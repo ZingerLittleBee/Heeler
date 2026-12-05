@@ -280,6 +280,7 @@ actor RexSSHTransport: RexTransport {
     private let nonce: @Sendable () -> String
     private(set) var control: RexControlLink
     private var reconnecting: Task<RexControlLink, any Error>?
+    private nonisolated let processReadCache = HostProcessReadCache()
 
     private init(
         connection: any RexHostConnection, socket: RexSocket, found: (socket: RexSocket, kernel: String?)?,
@@ -354,6 +355,7 @@ actor RexSSHTransport: RexTransport {
         do {
             let link = try await task.value
             control = link
+            await processReadCache.invalidateAll()
             return link
         } catch {
             throw Self.transportError(error)
@@ -371,9 +373,9 @@ actor RexSSHTransport: RexTransport {
         }
     }
 
-    /// The connection's reads behind a type of their own, so nothing handed
-    /// them can be cast back to the connection and write.
-    nonisolated var reads: any RexHostReads { RexReadsOnly(connection: connection) }
+    nonisolated var reads: any RexHostReads {
+        RexReadsOnly(connection: connection, processReadCache: processReadCache)
+    }
 
     nonisolated var amp: (any AmpChatHost)? { RexAmpOnly(connection: connection) }
 
@@ -398,11 +400,13 @@ actor RexSSHTransport: RexTransport {
     nonisolated var browsing: any RexHostBrowsing { RexBrowsingOnly(connection: connection) }
 
     func close() async {
+        await processReadCache.invalidateAll()
         await control.close()
         try? await connection.close()
     }
 
     func abandon() async {
+        await processReadCache.invalidateAll()
         await control.disconnect()
         await connection.abandon()
     }
@@ -513,9 +517,9 @@ actor RexSSHTransport: RexTransport {
     }
 }
 
-/// A Rex Host connection's reads, and nothing else of it.
 private struct RexReadsOnly: RexHostReads {
     let connection: any RexHostReads
+    let processReadCache: HostProcessReadCache
 
     func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
         try await connection.readFileSlice(range)
@@ -563,7 +567,9 @@ private struct RexReadsOnly: RexHostReads {
     }
 
     func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
-        try await connection.readProcesses(request)
+        try await processReadCache.read(request) {
+            try await connection.readProcesses(request)
+        }
     }
 
     func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing {

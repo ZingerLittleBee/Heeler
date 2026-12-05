@@ -44,13 +44,17 @@ final class RexComposerSend: CheckedComposerSend {
         self.clock = clock
     }
 
-    /// `attach` is the terminal the user is viewing, which only records what
-    /// was submitted: the draft itself goes on the control link either way.
+    func clearUnknownOutcomeLock() {
+        lastSendHasNoAnswer = false
+    }
+
     func send(_ text: String, route: ComposerRoute = .terminal, attach: AgentAttachStore?, verifying: ComposerWriteVerification? = nil) async -> Outcome {
         let previous = lastSend
         let send = Task {
             _ = await previous?.value
-            let outcome = await deliver(text, route: route, attach: attach, verifying: verifying)
+            let outcome = await SSHOperationContext.withInteractive {
+                await self.deliver(text, route: route, attach: attach, verifying: verifying)
+            }
             if outcome == .outcomeUnknown { lastSendHasNoAnswer = true }
             return outcome
         }
@@ -73,10 +77,11 @@ final class RexComposerSend: CheckedComposerSend {
         }
         if lastSendHasNoAnswer { return await settleLastSend(on: requests) }
 
-        // Run the three read-only pre-lane checks concurrently (saving 2 RTTs)
-        // while still evaluating their results in the exact original order.
+        let typing = try? projection.chatTyping(at: address.paneID)
+        let useCachedFlags = typing?.hasFreshCachedKittyFlags == true
         async let heldResult = readHeldAgent(on: requests, in: projection, route: route)
-        async let flagsResult: Result<UInt8, any Error> = {
+        async let flagsResult: Result<UInt8?, any Error> = {
+            guard !useCachedFlags else { return .success(nil) }
             do { return .success(try await RexChatScreen.kittyKeyboardFlags(on: requests)) }
             catch { return .failure(error) }
         }()
@@ -94,12 +99,27 @@ final class RexComposerSend: CheckedComposerSend {
         }
 
         if route == .chat, held.kind == ChatProgram.agy.rawValue {
-            guard verifying?.session != nil else { return .refused(.inputNotReady(AgentChatStore.rexReadOnlyConversation)) }
+            guard verifying?.session != nil else {
+                _ = await (flagsResult, modesRawResult)
+                return .refused(.inputNotReady(AgentChatStore.rexReadOnlyConversation))
+            }
         }
         let modes: TerminalModeTracker
         do {
-            let flags = try await flagsResult.get()
+            let prefetchedFlags = try await flagsResult.get()
             let rawModes = try await modesRawResult.get()
+            let screen = rawModes["screen"]?.stringValue
+            let flags: UInt8
+            if let prefetchedFlags {
+                flags = prefetchedFlags
+            } else if let screen, let cached = typing?.recentKittyKeyboardFlags(for: held, screen: screen) {
+                flags = cached
+            } else {
+                flags = try await RexChatScreen.kittyKeyboardFlags(on: requests)
+            }
+            if let screen {
+                typing?.noteKittyKeyboardFlags(flags, for: held, screen: screen)
+            }
             modes = try RexChatScreen.modes(from: rawModes, kittyKeyboardFlags: flags)
         } catch {
             return Self.beforePaste(error)
@@ -110,15 +130,50 @@ final class RexComposerSend: CheckedComposerSend {
             let submit = String(validating: enter, as: UTF8.self)
         else { return .refused(.inputNotReady(Self.notConnected)) }
 
+        let serverCoreID = requests.server.coreID
+        let paneAddress = address
         var pasteStart = clock.now()
         switch await sendInLane([.paste(text)], on: requests, check: { @MainActor in
-            try await self.stillHeld(held, on: requests, in: projection)
-            if route == .chat, !(await self.admitsPick(held, in: projection, verifying: verifying)) {
-                throw Halt(outcome: .refused(.inputNotReady(AgentChatStore.rexUnconfirmedConversation)))
-            }
             if let verifying {
-                if let refusal = await verifying.refusal() { throw Halt(outcome: .refused(refusal)) }
+                async let verifyRefusal: ComposerRefusal? = RexFreshForegroundContext.withProcess(
+                    address: paneAddress, serverCoreID: serverCoreID, process: held.process
+                ) {
+                    await verifying.refusal()
+                }
+                let currentHolder: RexAgentHolder
+                do {
+                    currentHolder = try await self.stillHeld(held, on: requests, in: projection)
+                } catch {
+                    _ = await verifyRefusal
+                    throw error
+                }
+                if route == .chat {
+                    let picked = await RexFreshForegroundContext.withProcess(
+                        address: paneAddress, serverCoreID: serverCoreID, process: currentHolder.process
+                    ) {
+                        await self.admitsPick(currentHolder, in: projection, verifying: verifying)
+                    }
+                    if !picked {
+                        _ = await verifyRefusal
+                        throw Halt(outcome: .refused(.inputNotReady(AgentChatStore.rexUnconfirmedConversation)))
+                    }
+                }
+                if let refusal = await verifyRefusal {
+                    throw Halt(outcome: .refused(refusal))
+                }
                 pasteStart = self.clock.now()
+            } else {
+                let currentHolder = try await self.stillHeld(held, on: requests, in: projection)
+                if route == .chat {
+                    let picked = await RexFreshForegroundContext.withProcess(
+                        address: paneAddress, serverCoreID: serverCoreID, process: currentHolder.process
+                    ) {
+                        await self.admitsPick(currentHolder, in: projection, verifying: nil)
+                    }
+                    if !picked {
+                        throw Halt(outcome: .refused(.inputNotReady(AgentChatStore.rexUnconfirmedConversation)))
+                    }
+                }
             }
         }) {
         case .success(.sent): break
@@ -129,13 +184,51 @@ final class RexComposerSend: CheckedComposerSend {
         }
 
         let submitted = await sendInLane([.text(submit)], on: requests, check: { @MainActor in
-            try await self.stillHoldsAfterPaste(held, on: requests, in: projection, pasteStart: pasteStart)
-            if route == .chat, !(await self.admitsPick(held, in: projection, verifying: verifying)) {
-                throw Halt(outcome: .refused(.notSubmitted(AgentChatStore.rexUnconfirmedAfterPaste)))
-            }
             if let verifying {
-                if let refusal = await verifying.refusal(staged: text) { throw Halt(outcome: .refused(refusal)) }
-                guard self.clock.now() - pasteStart < Self.submitWindow else { throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed))) }
+                let submitCheckStart = self.clock.now()
+                async let verifyRefusal: ComposerRefusal? = RexFreshForegroundContext.withProcess(
+                    address: paneAddress, serverCoreID: serverCoreID, process: held.process
+                ) {
+                    await verifying.refusal(staged: text)
+                }
+                let currentHolder: RexAgentHolder
+                do {
+                    currentHolder = try await self.stillHoldsAfterPaste(
+                        held, on: requests, in: projection, pasteStart: pasteStart)
+                } catch {
+                    _ = await verifyRefusal
+                    throw error
+                }
+                if route == .chat {
+                    let picked = await RexFreshForegroundContext.withProcess(
+                        address: paneAddress, serverCoreID: serverCoreID, process: currentHolder.process
+                    ) {
+                        await self.admitsPick(currentHolder, in: projection, verifying: verifying)
+                    }
+                    if !picked {
+                        _ = await verifyRefusal
+                        throw Halt(outcome: .refused(.notSubmitted(AgentChatStore.rexUnconfirmedAfterPaste)))
+                    }
+                }
+                if let refusal = await verifyRefusal {
+                    throw Halt(outcome: .refused(refusal))
+                }
+                guard self.clock.now() - submitCheckStart < Self.submitWindow else {
+                    throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed)))
+                }
+            } else {
+                let currentHolder = try await self.stillHoldsAfterPaste(
+                    held, on: requests, in: projection, pasteStart: pasteStart)
+                if route == .chat {
+                    let picked = await RexFreshForegroundContext.withProcess(
+                        address: paneAddress, serverCoreID: serverCoreID, process: currentHolder.process
+                    ) {
+                        await self.admitsPick(currentHolder, in: projection, verifying: nil)
+                    }
+                    if !picked {
+                        throw Halt(outcome: .refused(.notSubmitted(AgentChatStore.rexUnconfirmedAfterPaste)))
+                    }
+                }
             }
         })
         switch submitted {
@@ -202,7 +295,7 @@ final class RexComposerSend: CheckedComposerSend {
     /// bracketed paste still on, since the program can turn it off at any time.
     private func stillHeld(
         _ held: RexAgentHolder, on requests: RexBlockRequests, in projection: RexConsoleProjection
-    ) async throws {
+    ) async throws -> RexAgentHolder {
         async let readResult: Result<RexAgentHolder.Read, any Error> = {
             do { return .success(try await RexAgentHolder.read(on: requests)) }
             catch { return .failure(error) }
@@ -219,12 +312,14 @@ final class RexComposerSend: CheckedComposerSend {
             _ = await modesRawResult
             throw Halt(outcome: Self.beforePaste(error))
         }
+        let current: RexAgentHolder
         switch read {
         case .holds(let now) where now == held:
             if projection.agentStatus(at: address, heldBy: now) == .blocked {
                 _ = await modesRawResult
                 throw Halt(outcome: .refused(.agentBlocked))
             }
+            current = now
         case .ended:
             _ = await modesRawResult
             throw Halt(outcome: .refused(.inputNotReady(Self.agentEnded)))
@@ -239,14 +334,13 @@ final class RexComposerSend: CheckedComposerSend {
             throw Halt(outcome: Self.beforePaste(error))
         }
         guard modes.usesBracketedPaste else { throw Halt(outcome: .refused(.programNotAcceptingPaste)) }
+        return current
     }
 
-    /// In the lane before Enter: the process the paste went to still holds the
-    /// terminal with no question up, within the submit window.
     private func stillHoldsAfterPaste(
         _ held: RexAgentHolder, on requests: RexBlockRequests, in projection: RexConsoleProjection,
         pasteStart: ContinuousClock.Instant
-    ) async throws {
+    ) async throws -> RexAgentHolder {
         let read: RexAgentHolder.Read
         do {
             read = try await RexAgentHolder.read(on: requests)
@@ -261,6 +355,7 @@ final class RexComposerSend: CheckedComposerSend {
             guard clock.now() - pasteStart < Self.submitWindow else {
                 throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed)))
             }
+            return now
         case .ended:
             throw Halt(outcome: .refused(.notSubmitted(Self.programEnded)))
         case .notSampledYet, .holds, .agentLeft:

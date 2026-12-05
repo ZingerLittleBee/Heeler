@@ -107,9 +107,19 @@ struct ComposerWriteVerification: Sendable {
     }
 }
 
-/// How a Composer delivers a draft. The terminal's policy is the Composer's
-/// original behavior; Chat's validates the text, rewrites commands for the
-/// program, checks the Agent's input box first, and never touches the PTY.
+struct ChatPreflightSnapshot: Sendable {
+    let droidTarget: DroidDialogTarget?
+    let ampTarget: AmpChatTarget?
+    let requiresSpec: Bool
+    let completedAt: ContinuousClock.Instant
+
+    @TaskLocal static var current: ChatPreflightSnapshot?
+}
+
+enum ComposerDeliveryVerificationContext {
+    @TaskLocal static var messageID: UUID?
+}
+
 struct ComposerDeliveryPolicy: Sendable {
     var route: ComposerRoute
     var requiresSinglePrompt = false
@@ -158,6 +168,7 @@ struct ComposerDeliveryPolicy: Sendable {
         validate: { _ in nil }, preflight: nil, verify: nil)
 
     @MainActor mutating func prepare(_ text: String, for session: String?) async -> ComposerRefusal? {
+        var fetchedTarget: DroidDialogTarget?
         if requiresSinglePrompt {
             let shown = displayedDroidTarget?()
             guard let session, let droidTarget, let droidScreen,
@@ -165,9 +176,20 @@ struct ComposerDeliveryPolicy: Sendable {
                   displayedDroidTarget == nil || shown == target else {
                 return .inputNotReady(checkedProgram.draftOwnerGuidance)
             }
-            droidWrite = DroidSendVerification(target: target, readTarget: droidTarget, readScreen: droidScreen, requiresSpec: requiresSpec, program: checkedProgram)
+            fetchedTarget = target
+            droidWrite = DroidSendVerification(
+                target: target, readTarget: droidTarget, readScreen: droidScreen,
+                requiresSpec: requiresSpec, program: checkedProgram)
         }
-        return await preflight?(text)
+        let snapshot = ChatPreflightSnapshot(
+            droidTarget: fetchedTarget,
+            ampTarget: nil,
+            requiresSpec: requiresSpec,
+            completedAt: .now)
+        let runPreflight = preflight
+        return await ChatPreflightSnapshot.$current.withValue(snapshot) {
+            await runPreflight?(text)
+        }
     }
 
     /// Prepends a guard that runs before both the regular preflight and the

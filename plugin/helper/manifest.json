@@ -43,7 +43,7 @@
     },
     {
       "path": "extensions/heeler-session.js",
-      "sha256": "62443c3f16897fe9876d25909b590e4795e4f79ab379a062ac6f5a89e2fc9441"
+      "sha256": "ea6d6971724b02e1f4ba26f966d5aca5ed76a1a70324b5ac5361c486d4ee3f39"
     },
     {
       "path": "extensions/opencode/index.js",
@@ -55,7 +55,7 @@
     },
     {
       "path": "extensions/opencode/tui.js",
-      "sha256": "1440f8ccf401e23ee72b631689d0918a2529ccf420bb5a61e3e76f79af7c0e72"
+      "sha256": "ddc78a8e3318a14561346c76ff5882835974abadfa5cc2db294a510e7fe1510c"
     },
     {
       "path": "main.js",
@@ -163,7 +163,7 @@
     },
     {
       "path": "shared/usage/cache.js",
-      "sha256": "8a11927fa63d8f58d3c556d59c989e5f1212bcc4d0d704c7a8f03a48307433bb"
+      "sha256": "ac57b3f26b9b7f4379e82e83afadc96ddcd375ed46d66260f5a573af0abd7440"
     },
     {
       "path": "shared/usage/checkpoint.js",
@@ -231,19 +231,19 @@
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "f9c8b77ddb2ce1e13bf97c45d203e608347bedddefe028a4892e6b9400005314"
+      "sha256": "cecbb2ce8585908aea2a56803362311ecd9c162c8e54aa17866f32398beb5756"
     },
     {
       "path": "tmux/client.js",
-      "sha256": "7c1a28d2a6bb7045324808ef807389983306e15e8a0faacaedd012b239459869"
+      "sha256": "f57dbcc8f347d7902934e0624af6fc86c0dfd823e57e11a86750be40d67c65ba"
     },
     {
       "path": "tmux/follower.js",
-      "sha256": "14cb2112ec6f3afdf476434749c3dfed44359c778cfbf317c43d5587291e15fc"
+      "sha256": "7ebc4fa9ddad4721d70007d0c2ad652cc242557089b59c9546a1faf42e84f1cb"
     },
     {
       "path": "tmux/foreground.js",
-      "sha256": "ce039582874471e5c36e33f4de272b8d7c63d5dab30e58700c95e20f41ea4469"
+      "sha256": "c53b7fa23c4528ff28341e8946bf496e00e780b3be55545e97745d315145fa9d"
     },
     {
       "path": "tmux/osc7501.js",

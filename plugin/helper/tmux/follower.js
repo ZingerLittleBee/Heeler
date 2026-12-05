@@ -13,7 +13,7 @@ import { readHeelerStatus, wordForTmuxAgent } from "./status.js";
 
 export const TMUX_POLL_INTERVAL_MS = 5000;
 export const TMUX_BLOCKED_POLL_INTERVAL_MS = 1000;
-const RECONCILE_MS = 3000;
+const RECONCILE_MS = 10_000;
 
 const FIXED_FIELDS = [
   "#{pid}",
@@ -236,6 +236,9 @@ export function followTmuxServer(
   const foregrounds = createForegroundReader();
 
   let currentInstance = null;
+  let lastRawList = null;
+  let lastLeaders = null;
+  let idleLeaderSkips = 0;
   let said = null;
   const say = (line) => {
     if (line === said) return;
@@ -247,6 +250,9 @@ export function followTmuxServer(
     if (currentInstance === null) return;
     const endedInstance = currentInstance;
     currentInstance = null;
+    lastRawList = null;
+    lastLeaders = null;
+    idleLeaderSkips = 0;
     foregrounds.reset();
     await listener.serverEnded?.({ socket, instance: endedInstance, paths });
   };
@@ -287,8 +293,24 @@ export function followTmuxServer(
       say(`connected to tmux server pid ${serverPid}`);
     }
 
-    const leaders = await foregrounds.readForPanes(shown, { signal });
-    if (signal.aborted) return;
+    const canReuseLeaders =
+      process.platform !== "linux" &&
+      lastRawList !== null &&
+      lastLeaders !== null &&
+      Buffer.isBuffer(listed.stdout) &&
+      listed.stdout.equals(lastRawList) &&
+      idleLeaderSkips < 2;
+    let leaders;
+    if (canReuseLeaders) {
+      idleLeaderSkips += 1;
+      leaders = lastLeaders;
+    } else {
+      leaders = await foregrounds.readForPanes(shown, { signal });
+      if (signal.aborted) return;
+      lastRawList = Buffer.isBuffer(listed.stdout) ? listed.stdout : null;
+      lastLeaders = leaders;
+      idleLeaderSkips = 0;
+    }
     const enriched = shown.map((pane) => {
       const leader = leaders.get(pane.paneID);
       const withForeground = {

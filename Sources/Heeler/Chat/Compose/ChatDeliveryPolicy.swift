@@ -31,20 +31,59 @@ extension ComposerDeliveryPolicy {
         sendConcern: @escaping @MainActor (_ outgoing: String, _ screen: ANSIScreen) -> String? = { _, _ in nil },
         willReadScreen: @escaping @MainActor () -> Void = {},
         conversation: (@MainActor () -> Int)? = nil,
-        pause: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+        pause: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+        parallelPreflight: Bool = false,
+        onScreenConfirmed: (@MainActor (ANSIScreen) -> Void)? = nil,
+        isAlreadyConfirmed: (@MainActor () -> Bool)? = nil,
+        confirmNotDeliveredDelay: Duration? = nil
     ) -> ComposerDeliveryPolicy {
         let program = rules.program
         let runPreflight: @MainActor (String, Bool) async -> ComposerRefusal? = { text, allowUnconfirmed in
             let reported = activity()
             if reported == .blocked { return .agentBlocked }
             if let reason = heldSession?() { return .inputNotReady(reason) }
-            if let confirmSession, let reason = await confirmSession() { return .inputNotReady(reason) }
-            willReadScreen()
             let screen: ANSIScreen
-            do {
-                screen = try await readScreen()
-            } catch {
-                return .inputNotReady(Self.unreadableScreenReason(error))
+            if parallelPreflight {
+                willReadScreen()
+                if let confirmSession {
+                    let (sessionReason, screenResult) = await SSHOperationContext.withInteractive {
+                        () async -> (String?, Result<ANSIScreen, any Error>) in
+                        async let sessionTask = confirmSession()
+                        async let screenTask = Self.readScreenResult(readScreen)
+                        if let reason = await sessionTask {
+                            return (reason, .failure(CancellationError()))
+                        }
+                        return (nil, await screenTask)
+                    }
+                    if let reason = sessionReason { return .inputNotReady(reason) }
+                    switch screenResult {
+                    case .success(let value): screen = value
+                    case .failure(let error): return .inputNotReady(Self.unreadableScreenReason(error))
+                    }
+                } else {
+                    let screenResult = await SSHOperationContext.withInteractive {
+                        await Self.readScreenResult(readScreen)
+                    }
+                    switch screenResult {
+                    case .success(let value): screen = value
+                    case .failure(let error): return .inputNotReady(Self.unreadableScreenReason(error))
+                    }
+                }
+            } else {
+                if let confirmSession, let reason = await confirmSession() { return .inputNotReady(reason) }
+                willReadScreen()
+                do {
+                    screen = try await readScreen()
+                } catch {
+                    return .inputNotReady(Self.unreadableScreenReason(error))
+                }
+            }
+            onScreenConfirmed?(screen)
+            if ChatPreflightSnapshot.current?.requiresSpec == true {
+                let showsSpec = program == .devin ? DevinInputBox.isPlan(screen) : DroidInputBox.isSpec(screen)
+                guard showsSpec else {
+                    return .inputNotReady(String(localized: "Open this proposal’s empty message field in the terminal."))
+                }
             }
             switch PreSendGate.check(screen, program: program, activity: activity()) {
             case .send:
@@ -76,12 +115,22 @@ extension ComposerDeliveryPolicy {
             unconfirmedInputBoxPreflight: { text in await runPreflight(text, true) },
             verify: { sent in
                 await pause(DeliveryCheck.delay)
-                // A screen that cannot be read says nothing; the message
-                // stays marked as sent.
+                if isAlreadyConfirmed?() == true || activity() == .blocked { return true }
                 guard let screen = try? await readScreen() else { return true }
                 if case .notDelivered = DeliveryCheck.verdict(
                     screen, program: program, activity: activity(), sent: sent)
                 {
+                    if let confirmNotDeliveredDelay {
+                        await pause(confirmNotDeliveredDelay)
+                        if isAlreadyConfirmed?() == true || activity() == .blocked { return true }
+                        guard let recheckScreen = try? await readScreen() else { return true }
+                        if case .notDelivered = DeliveryCheck.verdict(
+                            recheckScreen, program: program, activity: activity(), sent: sent)
+                        {
+                            return false
+                        }
+                        return true
+                    }
                     return false
                 }
                 return true
@@ -91,6 +140,17 @@ extension ComposerDeliveryPolicy {
         policy.displayedDroidTarget = displayedDroidTarget
         if program.pinsComposerToSession { policy.droidScreen = readScreen; policy.checkedProgram = program }
         return policy
+    }
+
+    @MainActor
+    private static func readScreenResult(
+        _ readScreen: @MainActor () async throws -> ANSIScreen
+    ) async -> Result<ANSIScreen, any Error> {
+        do {
+            return .success(try await readScreen())
+        } catch {
+            return .failure(error)
+        }
     }
 
     private static func unreadableScreenReason(_ error: any Error) -> String {

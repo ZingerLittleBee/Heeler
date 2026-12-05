@@ -164,24 +164,31 @@ actor HerdrCoreLink {
     /// mutation already handed to the writer; the link stays up and the late
     /// reply is dropped.
     func call(
-        _ method: String, params: JSONValue = .object([:]), deadline: Duration, isMutation: Bool = false
+        _ method: String,
+        params: JSONValue = .object([:]),
+        deadline: Duration,
+        isMutation: Bool = false,
+        highPriority: Bool = false
     ) async throws -> JSONValue {
-        try await request(
+        let effectiveHighPriority = highPriority || SSHOperationContext.priority == .interactive
+        return try await request(
             method, params: params, deadline: deadline, isMutation: isMutation, opensStream: false,
-            creditsWhenConsumed: false
+            creditsWhenConsumed: false, highPriority: effectiveHighPriority
         ).result
     }
 
-    /// A call whose reply names a new channel, as `terminal.attach` does.
-    /// `creditsWhenConsumed` moves the stream's credit from each read to the
-    /// consumer's `consumed(_:)`.
     func openStream(
-        _ method: String, params: JSONValue, deadline: Duration, isMutation: Bool = false,
-        creditsWhenConsumed: Bool = false
+        _ method: String,
+        params: JSONValue,
+        deadline: Duration,
+        isMutation: Bool = false,
+        creditsWhenConsumed: Bool = false,
+        highPriority: Bool = false
     ) async throws -> (result: JSONValue, stream: HerdrCoreLinkStream) {
+        let effectiveHighPriority = highPriority || SSHOperationContext.priority == .interactive
         let reply = try await request(
             method, params: params, deadline: deadline, isMutation: isMutation, opensStream: true,
-            creditsWhenConsumed: creditsWhenConsumed)
+            creditsWhenConsumed: creditsWhenConsumed, highPriority: effectiveHighPriority)
         guard let channel = reply.streamChannel else {
             throw TransportError.malformedResponse(String(localized: "Herdr Core: \(method) named no channel."))
         }
@@ -189,7 +196,7 @@ actor HerdrCoreLink {
     }
 
     func serverStatus(deadline: Duration) async throws -> HerdrCoreServerStatus {
-        try HerdrCoreServerStatus(result: await call("server.status", deadline: deadline))
+        try HerdrCoreServerStatus(result: await call("server.status", deadline: deadline, highPriority: true))
     }
 
     /// Subscribes to every Terminal's events on a channel of their own, with
@@ -218,7 +225,7 @@ actor HerdrCoreLink {
         let line = try HerdrCoreServerInfo.helloRequestLine(id: Self.helloID)
         let reply = try await exchange(
             id: Self.helloID, bytes: Data(line.utf8), deadline: deadline,
-            isMutation: false, opensStream: false, creditsWhenConsumed: false)
+            isMutation: false, opensStream: false, creditsWhenConsumed: false, highPriority: false)
         let info = try HerdrCoreServerInfo(hello: reply.result)
         coreID = info.coreID
         return info
@@ -226,7 +233,7 @@ actor HerdrCoreLink {
 
     private func request(
         _ method: String, params: JSONValue, deadline: Duration, isMutation: Bool, opensStream: Bool,
-        creditsWhenConsumed: Bool
+        creditsWhenConsumed: Bool, highPriority: Bool
     ) async throws -> Reply {
         nextRequestID += 1
         let id = String(nextRequestID)
@@ -240,12 +247,12 @@ actor HerdrCoreLink {
         }
         return try await exchange(
             id: id, bytes: bytes, deadline: deadline, isMutation: isMutation, opensStream: opensStream,
-            creditsWhenConsumed: creditsWhenConsumed)
+            creditsWhenConsumed: creditsWhenConsumed, highPriority: highPriority)
     }
 
     private func exchange(
         id: String, bytes: Data, deadline: Duration, isMutation: Bool, opensStream: Bool,
-        creditsWhenConsumed: Bool
+        creditsWhenConsumed: Bool, highPriority: Bool
     ) async throws -> Reply {
         if let ending { throw ending.callFailure }
         return try await withTaskCancellationHandler {
@@ -258,7 +265,7 @@ actor HerdrCoreLink {
                     continuation: continuation, isMutation: isMutation, opensStream: opensStream,
                     creditsWhenConsumed: creditsWhenConsumed, deadline: deadline,
                     timer: armTimer(id: id, deadline: deadline))
-                enqueue(Outbound(bytes: bytes, callID: id))
+                enqueue(Outbound(bytes: bytes, callID: id), highPriority: highPriority)
             }
         } onCancel: {
             Task { await self.cancelCall(id) }
@@ -290,24 +297,28 @@ actor HerdrCoreLink {
         abandon(call, id: id, with: CancellationError())
     }
 
+    private func removeUndispatchedCall(_ id: String, from queue: inout [Outbound], head: inout Int) {
+        guard head < queue.count else { return }
+        var write = head
+        for read in head..<queue.count {
+            if queue[read].callID != id {
+                if write != read { queue[write] = queue[read] }
+                write += 1
+            }
+        }
+        if write < queue.count {
+            queue.removeSubrange(write..<queue.count)
+        }
+        if head >= queue.count {
+            queue.removeAll(keepingCapacity: true)
+            head = 0
+        }
+    }
+
     private func abandon(_ call: PendingCall, id: String, with error: any Error) {
         if !call.dispatched {
-            if normalHead < normalOutbox.count {
-                var write = normalHead
-                for read in normalHead..<normalOutbox.count {
-                    if normalOutbox[read].callID != id {
-                        if write != read { normalOutbox[write] = normalOutbox[read] }
-                        write += 1
-                    }
-                }
-                if write < normalOutbox.count {
-                    normalOutbox.removeSubrange(write..<normalOutbox.count)
-                }
-                if normalHead >= normalOutbox.count {
-                    normalOutbox.removeAll(keepingCapacity: true)
-                    normalHead = 0
-                }
-            }
+            removeUndispatchedCall(id, from: &highOutbox, head: &highHead)
+            removeUndispatchedCall(id, from: &normalOutbox, head: &normalHead)
         } else if call.opensStream {
             abandonedStreamOpens.insert(id)
         }

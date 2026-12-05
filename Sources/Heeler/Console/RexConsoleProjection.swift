@@ -1,5 +1,28 @@
 import Foundation
 
+enum RexFreshForegroundContext {
+    struct Reading: Sendable {
+        let address: RexPaneAddress
+        let serverCoreID: String
+        let process: RexInventoryWire.Process
+    }
+
+    @TaskLocal static var reading: Reading?
+
+    static func withProcess<T>(
+        address: RexPaneAddress,
+        serverCoreID: String,
+        process: RexInventoryWire.Process,
+        isolation: isolated (any Actor)? = #isolation,
+        _ operation: () async throws -> T
+    ) async rethrows -> T {
+        try await $reading.withValue(
+            Reading(address: address, serverCoreID: serverCoreID, process: process),
+            operation: operation,
+            isolation: isolation)
+    }
+}
+
 /// A Rex Host's share of the Console (ADRs 0049 and 0050): its connection, the
 /// server that answers on its socket, and the terminals that server lists. A
 /// session is a Workspace, a window a Tab and a terminal block a Pane, as
@@ -106,8 +129,14 @@ final class RexConsoleProjection: ConsoleHostProjection {
         let pid: Int?
         let startedAt: Date
     }
+    private struct ConfirmedAgyTranscriptKey: Hashable {
+        let serverInstance: String
+        let path: String
+    }
+
     private var antigravityStatusWaits: [String: AntigravityStatusWait] = [:]
     private var pendingAntigravityLaunches: [String: Date] = [:]
+    private var confirmedAgyTranscripts: Set<ConfirmedAgyTranscriptKey> = []
     private static let antigravityStatusWaitLimit: TimeInterval = 12
     /// Picks a send guard dropped, which a check already under way may still
     /// hold, by terminal.
@@ -304,6 +333,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
                     sessionEventCounts = [:]
                     antigravityStatusWaits = [:]
                     pendingAntigravityLaunches = [:]
+                    confirmedAgyTranscripts = []
                     droppedPicks = [:]
                     chatTypings = [:]
                     titleRenameTokens = [:]
@@ -311,6 +341,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
             } else if inventoryInstance != server.instanceID {
                 antigravityStatusWaits = [:]
                 pendingAntigravityLaunches = [:]
+                confirmedAgyTranscripts = []
                 droppedPicks = [:]
                 titleRenameTokens = [:]
             }
@@ -767,7 +798,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private func normalizedAntigravityEvidence(
-        _ evidence: ChatSessionEvidence, program: ChatProgram
+        _ evidence: ChatSessionEvidence, program: ChatProgram, serverInstance: String
     ) async throws -> ChatSessionEvidence? {
         switch evidence {
         case .unavailable(.noConversationYet):
@@ -775,13 +806,20 @@ final class RexConsoleProjection: ConsoleHostProjection {
         case .bound(let id, let root?, _):
             guard let uuid = ConversationReference.canonicalUUID(id) else { return nil }
             let path = AgyTranscriptLocator.transcriptPath(inFolder: AgyTranscriptLocator.folder(in: root, id: uuid))
-            let head: RemoteFileSlice?
-            do {
-                head = try await chatHostFiles().read(.init(path: path, offset: 0, maxBytes: 1))
-            } catch TransportError.hostFileUnreadable(_) {
-                head = nil
+            let cacheKey = ConfirmedAgyTranscriptKey(serverInstance: serverInstance, path: path)
+            if !confirmedAgyTranscripts.contains(cacheKey) {
+                let head: RemoteFileSlice?
+                do {
+                    head = try await chatHostFiles().read(.init(path: path, offset: 0, maxBytes: 1))
+                } catch TransportError.hostFileUnreadable(_) {
+                    head = nil
+                }
+                if head?.data.first == 0x7B {
+                    confirmedAgyTranscripts.insert(cacheKey)
+                } else {
+                    return .unavailable(.noConversationYet(program))
+                }
             }
-            if head?.data.first != 0x7B { return .unavailable(.noConversationYet(program)) }
             return evidence
         default:
             return nil
@@ -811,7 +849,9 @@ final class RexConsoleProjection: ConsoleHostProjection {
                 if details.processID == listedPID, RexAgentRule.agentKind(in: details) == program.rawValue {
                     let raw = try await chatBinder(at: address, details: details, program: program, server: activeServer)
                         .check(chatRecord(at: address, details: details))
-                    if let normalized = try await normalizedAntigravityEvidence(raw, program: program),
+                    if let normalized = try await normalizedAntigravityEvidence(
+                        raw, program: program, serverInstance: activeServer.instanceID
+                    ),
                        case .unavailable(.noConversationYet) = normalized {
                         guard server == activeServer else { throw TransportError.rexServerGone }
                         if let latestListed = listedDetails(at: address),
@@ -846,7 +886,9 @@ final class RexConsoleProjection: ConsoleHostProjection {
         var evidence = try await chatBinder(at: address, details: details, program: program, server: activeServer)
             .check(chatRecord(at: address, details: details))
         if program == .agy {
-            guard let normalized = try await normalizedAntigravityEvidence(evidence, program: program) else {
+            guard let normalized = try await normalizedAntigravityEvidence(
+                evidence, program: program, serverInstance: activeServer.instanceID
+            ) else {
                 return unavailable
             }
             evidence = normalized
@@ -957,6 +999,15 @@ final class RexConsoleProjection: ConsoleHostProjection {
     private func detailsWithCurrentForeground(
         at address: RexPaneAddress, listed: RexTerminalDetails, server activeServer: RexServerStatus
     ) async throws -> RexTerminalDetails {
+        if let fresh = RexFreshForegroundContext.reading,
+           fresh.address == address,
+           fresh.serverCoreID == activeServer.coreID
+        {
+            guard server == activeServer, listedDetails(at: address) != nil else { throw TransportError.rexServerGone }
+            var details = listed
+            details.noteForeground(fresh.process)
+            return details
+        }
         let requests = try await session.blockRequests(at: address, readDeadline: chatReadDeadline)
         guard requests.server == activeServer else { throw TransportError.rexServerGone }
         let answer = try await requests.read(.process)
