@@ -319,44 +319,6 @@ jobs:
             ios-full-cas-v4-${{ runner.arch }}-
             ios-deps-cas-v4-${{ runner.arch }}-
 
-      - name: Pre-boot iOS Simulator
-        run: |
-          udid="$(python3 - "${HEELER_CI_SIMULATOR_NAME:-iPhone 17}" "${HEELER_CI_SIMULATOR_OS:-}" <<'PYSIM'
-          import json, subprocess, sys
-
-          name, requested_os = sys.argv[1], sys.argv[2]
-          runtimes = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "--json"]))["runtimes"]
-          devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]))["devices"]
-          candidates = []
-          for runtime in runtimes:
-              if not runtime.get("isAvailable") or runtime.get("platform") != "iOS":
-                  continue
-              if requested_os and runtime.get("version") != requested_os:
-                  continue
-              version = tuple(int(part) for part in runtime["version"].split("."))
-              for device in devices.get(runtime["identifier"], []):
-                  if device.get("name") == name:
-                      candidates.append((version, device["udid"], device.get("state", "")))
-          if not candidates:
-              raise SystemExit(f"No available simulator matches name={name!r} os={requested_os!r}")
-          latest = max(v for v, _, _ in candidates)
-          matching = [(udid, state) for v, udid, state in candidates if v == latest]
-          udid, state = matching[-1]
-          if state not in ("Booted", "Booting"):
-              subprocess.Popen(
-                  ["xcrun", "simctl", "boot", udid],
-                  stdin=subprocess.DEVNULL,
-                  stdout=subprocess.DEVNULL,
-                  stderr=subprocess.DEVNULL,
-                  close_fds=True,
-                  start_new_session=True,
-              )
-          print(udid)
-          PYSIM
-          )"
-          printf 'HEELER_CI_SIMULATOR_UDID=%s\n' "$udid" >> "$GITHUB_ENV"
-          echo "==> Pre-booting simulator $udid"
-
       - name: Install tmux for tmux attach E2E
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -372,7 +334,7 @@ jobs:
           verify_pid=$!
           make check-test-membership &
           membership_pid=$!
-          make build-ci-app
+          make build-ci-app || make build-ci-app
           wait "$verify_pid"
           wait "$membership_pid"
 
