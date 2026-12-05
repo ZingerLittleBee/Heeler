@@ -1762,10 +1762,27 @@ package final class ConsoleStore {
                 {
                     return
                 }
+                let clearedProcessBinding =
+                    projection.usesProcessBoundChat
+                    && current.agent.agentSession == nil
+                    && (root == nil || rootID == nil)
+                let hadAgyTitle = self.agyTitles.knownTitle(for: current.agent, id: agent.id) != nil
+                var hadCachedTitle = false
+                if clearedProcessBinding, let live = projection.agentsByPane[paneID] {
+                    hadCachedTitle =
+                        self.cachedChats.cachedConversationTitle(
+                            for: live.agent, on: projection.host, coreScope: projection.chatCacheScope) != nil
+                    self.cachedChats.confirm(
+                        live.agent, for: live, conversationTitle: nil,
+                        coreScope: projection.chatCacheScope, on: projection.host)
+                }
                 self.agyTitles.noteChatBinding(
                     for: agent.id, agent: current.agent,
                     generation: projection.transportGeneration,
                     root: root, rootID: rootID)
+                if hadCachedTitle, !hadAgyTitle, !self.isRebuilding {
+                    self.rebuild(scopedHostIDs: [hostID])
+                }
                 self.reconcileAgyAnnotationTitles()
             }
         }
