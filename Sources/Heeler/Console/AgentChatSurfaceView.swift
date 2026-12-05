@@ -3025,6 +3025,7 @@ struct AgentChatSurfaceView: View {
     /// that Chat is reading it (`showsBlockedCard`).
     private var blockedCard: AnyView? {
         guard let chat, showsBlockedCard else { return nil }
+        let actions = timelineActions
         return AnyView(
             BlockedCardView(
                 store: chat.blocked,
@@ -3032,7 +3033,17 @@ struct AgentChatSurfaceView: View {
                 // the Background Work line comes out of the card's share.
                 maxHeight: max(
                     120, (surfaceHeight - composerKeyboardLayout.contentInset) * 0.4 - backgroundWorkHeight),
-                openTerminal: { showAgentTerminal() }))
+                openTerminal: { showAgentTerminal() })
+                // The paths a question names open as a message's do.
+                .environment(\.chatFileOpener, actions.offersFiles ? actions.previewFile : nil)
+                .environment(\.chatImageOpener, cardImageOpener(actions)))
+    }
+
+    /// Opens an image or video a Blocked card's question names. A video goes
+    /// to the Files preview, as it does from a Chat row.
+    private func cardImageOpener(_ actions: ChatTimelineActions) -> ChatImageOpener? {
+        guard actions.offersFiles, let previewFile = actions.previewFile else { return nil }
+        return ChatImageOpener { path, title in previewFile(path, title) }
     }
 
     // MARK: Background Work
