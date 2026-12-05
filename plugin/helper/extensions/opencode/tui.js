@@ -143,19 +143,10 @@ async function ownTerminal() {
     const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     return { group: fields[2], foreground: fields[5], device: Number(fields[4]) };
   }
-  const wantStart = ownStart === null;
   const output = await outputOf((finish) =>
-    execFile(
-      "/bin/ps",
-      ["-o", wantStart ? "pgid=,tpgid=,tty=,lstart=" : "pgid=,tpgid=,tty=", "-p", String(process.pid)],
-      { timeout: PS_TIMEOUT_MS, env: wantStart ? { LC_ALL: "C", TZ: "UTC" } : { LC_ALL: "C" } },
-      finish,
-    ),
+    execFile("/bin/ps", ["-o", "pgid=,tpgid=,tty=", "-p", String(process.pid)], { timeout: PS_TIMEOUT_MS, env: { LC_ALL: "C" } }, finish),
   );
-  const match = /^\s*(\d+)\s+(\d+)\s+(\S+)(?:\s+(.*))?$/.exec(output.trim());
-  if (!match) return null;
-  const [, group, foreground, tty, start] = match;
-  if (wantStart && start?.trim()) ownStart = start.trim();
+  const [group, foreground, tty] = output.trim().split(/\s+/);
   return tty && tty !== "??" ? { group, foreground, tty: `/dev/${tty}` } : null;
 }
 
