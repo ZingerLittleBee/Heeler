@@ -1,12 +1,25 @@
 # Simulator terminal link checks
 
-Run the URL policy and modifier tests with
-`make test-app TEST_SELECTOR='HeelerTests/TerminalLinkTests'`.
+Choose the test Simulator with `make simulator-ui` and set
+`SIMULATOR_UDID` to its UUID. Run the URL policy and modifier tests on
+that device.
 
-For gesture checks, start the disposable backend with
-`python3 scripts/isolated-herdr-backend.py start --sessions default,work --plugin --relay`.
-Connect the Simulator app to that backend. When finished, run
-`python3 scripts/isolated-herdr-backend.py stop`.
+```sh
+make test-app SIM_DESTINATION="platform=iOS Simulator,id=$SIMULATOR_UDID" \
+  TEST_SELECTOR=HeelerTests/TerminalLinkTests
+```
+
+For gesture checks, use a disposable herdr backend. Use the Host settings
+printed by the script to connect the Simulator app and authorize its Device Key
+if needed. Keep the same shell for the start and stop commands.
+
+```sh
+backend_dir=$(mktemp -d /tmp/heeler-links.XXXXXX)
+python3 scripts/isolated-herdr-backend.py --root "$backend_dir" start --sessions default,work --plugin --relay
+```
+
+After the gesture checks, stop the fixture with
+`python3 scripts/isolated-herdr-backend.py --root "$backend_dir" stop`.
 
 Run the following in the isolated backend's foreground PTY. Choose `disabled`, `cell`,
 `pixel`, or `remote-shift`, and give each run a fresh log path. A plain URL and
