@@ -1262,12 +1262,15 @@ struct AgentChatSurfaceView: View {
         let composerStore = composer
         let identityCache = chatStore?.identityCache
         let baseDroidTarget = chatStore?.droidScreen.droidTarget
-        let cachedDroidTarget: (@Sendable () async throws -> DroidDialogTarget?)? = baseDroidTarget.map { readTarget in
-            {
+        let cachedDroidTarget: (@Sendable () async throws -> DroidDialogTarget?)?
+        if let baseDroidTarget {
+            cachedDroidTarget = { @Sendable in
                 try await ProcessIdentityCache.withCache(identityCache) {
-                    try await readTarget()
+                    try await baseDroidTarget()
                 }
             }
+        } else {
+            cachedDroidTarget = nil
         }
         var policy = ComposerDeliveryPolicy.chat(
             rules: sendRules,

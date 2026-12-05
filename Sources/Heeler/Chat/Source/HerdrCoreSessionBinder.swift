@@ -652,7 +652,7 @@ struct HerdrCoreSessionBinder: Sendable {
     func readTerminalProcesses(
         of record: HerdrCoreTerminalRecord, ask: ProcessAsk, from root: Int? = nil
     ) async throws -> HerdrCoreTerminalProcesses? {
-        let isAmpLocationAsk = program == .amp && from == nil
+        let isAmpLocationAsk = program == .amp && root == nil
             && ask.values == [Self.homeVariable, Self.xdgConfigHomeVariable]
             && ask.namesOf.isEmpty && ask.arguments.isEmpty && !ask.readsOpenFiles
         if isAmpLocationAsk, !isOnWindows, let cache = activeProcessIdentityCache,

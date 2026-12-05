@@ -17,6 +17,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Speed up sending messages from **Chat** across Herdr TUI, herdr-core, tmux, and Rex Hosts by prioritizing interactive SSH traffic, reducing background host polling and process inspection churn, parallelizing preflight checks with short-lived process identity caching, reusing warm tmux and herdr-core send handles, and avoiding false undelivered locks.
 - Touch and hold a message in **Chat** to select its text right where it is, instead of a menu over a shrunken preview of the whole message. The word under your finger is selected with handles you can drag across paragraphs, and the menu above the selection offers **Copy**, **Copy Message** for the whole message, and previews of its images and videos. (PR #1034)
 - Separate **Model** and **Effort** into sibling menus under the **Chat** header title pill, allow selecting model and effort anytime (queuing changes while an Agent is working or switching settings and applying them automatically once idle), and keep the open header menu from refreshing, jumping back to the top, or closing on background Agent updates. (PR #1015)
 - Widen the keyboard-dismissal grabber along the top edge of the **Composer** card so it is easier to see and pull down. (PR #1014)

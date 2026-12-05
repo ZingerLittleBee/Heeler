@@ -2453,7 +2453,7 @@ final class AgentChatStore {
 
     /// Follows what a check of the Agent's process found, as `adoptRecord` does
     /// a herdr record.
-    private func readEvidence(_ fallback: @Sendable () async throws -> ChatSessionEvidence) async throws
+    private func readEvidence(_ fallback: @escaping @Sendable () async throws -> ChatSessionEvidence) async throws
         -> (ChatSessionEvidence, DroidDialogTarget?)
     {
         try Task.checkCancellation()
@@ -3726,7 +3726,7 @@ final class AgentChatStore {
     /// then, for a program that can leave its conversation with nothing there
     /// saying so, what its terminal's title says.
     private func confirmBindingBeforeSend(
-        _ sessionEvidence: @Sendable () async throws -> ChatSessionEvidence,
+        _ sessionEvidence: @escaping @Sendable () async throws -> ChatSessionEvidence,
         prefetchedDroidTarget: DroidDialogTarget? = nil
     ) async -> String? {
         let shown = followed
