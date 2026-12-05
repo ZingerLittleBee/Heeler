@@ -389,12 +389,13 @@ package struct AgentUsageScope: Equatable {
             case 3: slot3.add(part)
             default:
                 let index = slot - 4
-                if overflow == nil {
-                    overflow = Array(repeating: PartAccumulator(), count: index + 1)
-                } else if index >= overflow!.count {
-                    overflow!.append(contentsOf: repeatElement(PartAccumulator(), count: index + 1 - overflow!.count))
+                var extra = overflow ?? []
+                overflow = nil
+                if index >= extra.count {
+                    extra.append(contentsOf: repeatElement(PartAccumulator(), count: index + 1 - extra.count))
                 }
-                overflow![index].add(part)
+                extra[index].add(part)
+                overflow = extra
             }
         }
 
