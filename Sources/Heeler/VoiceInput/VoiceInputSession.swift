@@ -453,7 +453,7 @@ final class VoiceInputSession {
                 guard let sink = await startStream(for: input, generation: generation) else { return }
                 onAudio = sink
             }
-            beginRecording(input, generation: generation, onAudio: onAudio)
+            await beginRecording(input, generation: generation, onAudio: onAudio)
         }
         return .handled
     }
@@ -626,23 +626,34 @@ final class VoiceInputSession {
 
     private func beginRecording(
         _ input: ComposerVoiceInput, generation: Int, onAudio: VoiceAudioSink?
-    ) {
-        input.task = nil
+    ) async {
         guard input.generation == generation, activeInput === input else {
+            input.task = nil
             input.transcriber?.cancel()
             return
         }
         do {
-            try recorder.start(
+            try await recorder.start(
                 maxDuration: Self.maximumDuration,
                 builtInMicrophone: settings.alwaysUsesBuiltInMicrophone,
                 onAudio: onAudio)
         } catch {
+            input.task = nil
+            guard input.generation == generation, activeInput === input else {
+                input.transcriber?.cancel()
+                return
+            }
             clearActive(ifOwnedBy: input)
             input.transcriber?.cancel()
             input.fail(
                 VoiceInputFailure(
                     message: (error as? VoiceRecorderError ?? .microphoneUnavailable).message))
+            return
+        }
+        input.task = nil
+        guard input.generation == generation, activeInput === input else {
+            recorder.cancel()
+            input.transcriber?.cancel()
             return
         }
         isRecorderRunning = true

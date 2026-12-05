@@ -67,8 +67,49 @@ final class DeviceVoiceTranscriber: VoiceStreamRecognizer {
         self.keywords = keywords
     }
 
+    private struct PreparedAnalyzer: @unchecked Sendable {
+        let module: DictationTranscriber
+        let analyzer: SpeechAnalyzer
+        let input: AsyncStream<AnalyzerInput>.Continuation
+        let format: AVAudioFormat
+    }
+
     /// Loads the language's model, which must be installed already.
     func start(onText: @escaping @MainActor (VoiceHeard) -> Void) async throws -> VoiceAudioSink {
+        let prepared = try await Self.prepareAnalyzer(language: language, keywords: keywords)
+        if Task.isCancelled {
+            prepared.input.finish()
+            Task { await prepared.analyzer.cancelAndFinishNow() }
+            throw CancellationError()
+        }
+        self.analyzer = prepared.analyzer
+        self.input = prepared.input
+        let module = prepared.module
+        let input = prepared.input
+        results = Task { @MainActor in
+            var heard = VoiceHeard()
+            for try await result in module.results {
+                let text = String(result.text.characters)
+                if result.isFinal {
+                    heard.settled += text
+                    heard.revising = ""
+                } else {
+                    heard.revising = text
+                }
+                onText(heard)
+            }
+            return heard.text
+        }
+        let converter = VoicePCMConverter(to: prepared.format)
+        return { buffer in
+            guard let converted = converter.convert(buffer) else { return }
+            input.yield(AnalyzerInput(buffer: converted))
+        }
+    }
+
+    nonisolated private static func prepareAnalyzer(
+        language: String, keywords: [String]
+    ) async throws -> PreparedAnalyzer {
         let module = try await Self.module(for: language)
         guard await AssetInventory.status(forModules: [module]) == .installed else {
             throw DeviceVoiceTranscriberError.modelNotInstalled
@@ -85,27 +126,7 @@ final class DeviceVoiceTranscriber: VoiceStreamRecognizer {
         try await analyzer.prepareToAnalyze(in: format)
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         try await analyzer.start(inputSequence: stream)
-        self.analyzer = analyzer
-        self.input = input
-        results = Task { @MainActor in
-            var heard = VoiceHeard()
-            for try await result in module.results {
-                let text = String(result.text.characters)
-                if result.isFinal {
-                    heard.settled += text
-                    heard.revising = ""
-                } else {
-                    heard.revising = text
-                }
-                onText(heard)
-            }
-            return heard.text
-        }
-        let converter = VoicePCMConverter(to: format)
-        return { buffer in
-            guard let converted = converter.convert(buffer) else { return }
-            input.yield(AnalyzerInput(buffer: converted))
-        }
+        return PreparedAnalyzer(module: module, analyzer: analyzer, input: input, format: format)
     }
 
     func finish() async throws -> String {
@@ -180,7 +201,7 @@ final class DeviceVoiceTranscriber: VoiceStreamRecognizer {
     }
 
     /// The transcriber for the supported locale nearest `identifier`.
-    private static func module(for identifier: String) async throws -> DictationTranscriber {
+    nonisolated private static func module(for identifier: String) async throws -> DictationTranscriber {
         guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: identifier))
         else { throw DeviceVoiceTranscriberError.languageUnsupported }
         return DictationTranscriber(locale: locale, preset: .progressiveShortDictation)

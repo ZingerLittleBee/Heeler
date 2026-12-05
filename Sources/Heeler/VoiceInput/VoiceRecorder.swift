@@ -37,7 +37,7 @@ protocol VoiceRecorder: AnyObject {
     /// Ends on its own at `maxDuration`, calling `onEnded`. With
     /// `builtInMicrophone`, records from the device's own microphone whatever
     /// else is connected. `onAudio` hears the recording as it is made.
-    func start(maxDuration: TimeInterval, builtInMicrophone: Bool, onAudio: VoiceAudioSink?) throws
+    func start(maxDuration: TimeInterval, builtInMicrophone: Bool, onAudio: VoiceAudioSink?) async throws
     /// Ends the recording and hands back what it heard.
     func stop() throws -> VoiceRecording
     /// Ends the recording and throws it away.
@@ -149,13 +149,16 @@ final class VoicePCMConverter: @unchecked Sendable {
 /// the device's own microphone, or a wired one, records instead.
 @MainActor
 final class SystemVoiceRecorder: VoiceRecorder {
-    private static let log = Logger(subsystem: "dev.bybee.heeler", category: "VoiceInput")
+    private nonisolated static let log = Logger(subsystem: "dev.bybee.heeler", category: "VoiceInput")
 
     var onEnded: (@MainActor () -> Void)?
 
-    private var engine: AVAudioEngine?
+    private let controller = VoiceAudioController()
     private var tap: VoiceCaptureTap?
-    private var observers: [NSObjectProtocol] = []
+    private var generation = 0
+    private var startCancelFlag: VoiceStartCancelFlag?
+    private var interruptionObserver: NSObjectProtocol?
+    private var isStarting = false
 
     init() {}
 
@@ -172,67 +175,61 @@ final class SystemVoiceRecorder: VoiceRecorder {
         }
     }
 
-    func start(maxDuration: TimeInterval, builtInMicrophone: Bool, onAudio: VoiceAudioSink?) throws {
+    func start(maxDuration: TimeInterval, builtInMicrophone: Bool, onAudio: VoiceAudioSink?) async throws {
         cancel()
         guard let format = VoicePCM.format else { throw VoiceRecorderError.microphoneUnavailable }
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(
-                .playAndRecord, mode: .default,
-                options: Self.categoryOptions(builtInMicrophone: builtInMicrophone))
-            // A preference outlives the session, so it is cleared when off.
-            try? session.setPreferredInput(
-                builtInMicrophone
-                    ? session.availableInputs?.first { $0.portType == .builtInMic } : nil)
-            // The tap that stops a recording lands while the session still
-            // records, and iOS mutes haptics then unless this is on.
-            try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
-            try session.setActive(true)
-        } catch {
-            deactivate()
-            throw VoiceRecorderError.microphoneUnavailable
-        }
-        Self.logInput(of: session)
-        let engine = AVAudioEngine()
-        let inputNode = engine.inputNode
-        let inputFormat = inputNode.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            deactivate()
-            throw VoiceRecorderError.microphoneUnavailable
+        generation &+= 1
+        let myGeneration = generation
+        let cancelFlag = VoiceStartCancelFlag()
+        startCancelFlag = cancelFlag
+        isStarting = true
+        defer {
+            if generation == myGeneration {
+                isStarting = false
+                startCancelFlag = nil
+            }
         }
         let tap = VoiceCaptureTap(
             format: format, maxFrames: Int(maxDuration * VoicePCM.sampleRate), onAudio: onAudio,
             onLimit: { [weak self] in Task { @MainActor in self?.systemEnded() } })
-        // Sendable, so it does not inherit the main actor: the engine calls
-        // it on its own thread.
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { @Sendable buffer, _ in
-            tap.receive(buffer)
+        try await controller.start(
+            tap: tap,
+            builtInMicrophone: builtInMicrophone,
+            isCancelled: { cancelFlag.isCancelled },
+            onConfigurationChange: { [weak self] in Task { @MainActor in self?.systemEnded() } })
+        guard generation == myGeneration else {
+            controller.stop()
+            throw CancellationError()
         }
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            inputNode.removeTap(onBus: 0)
-            deactivate()
-            throw VoiceRecorderError.microphoneUnavailable
-        }
-        self.engine = engine
         self.tap = tap
-        observe(engine)
+        observeInterruption()
     }
 
     func stop() throws -> VoiceRecording {
         guard let tap else { throw VoiceRecorderError.recordingFailed }
-        end()
-        // A stop before the first buffer arrived leaves no frames: an empty
-        // recording, which the session ends without a notice.
+        generation &+= 1
+        startCancelFlag?.cancel()
+        startCancelFlag = nil
+        isStarting = false
+        removeInterruptionObserver()
+        self.tap = nil
         let (pcm, frames) = tap.finish()
+        controller.stop()
         return VoiceRecording(audio: VoicePCM.wav(pcm), duration: Double(frames) / VoicePCM.sampleRate)
     }
 
     func cancel() {
-        guard engine != nil else { return }
-        end()
+        generation &+= 1
+        startCancelFlag?.cancel()
+        startCancelFlag = nil
+        let shouldStopController = tap != nil || isStarting
+        tap?.stop()
+        tap = nil
+        isStarting = false
+        removeInterruptionObserver()
+        if shouldStopController {
+            controller.stop()
+        }
     }
 
     func level() -> Double {
@@ -260,7 +257,7 @@ final class SystemVoiceRecorder: VoiceRecorder {
 
     /// The input a recording uses, by kind only: a port's name can be the
     /// owner's.
-    private static func logInput(of session: AVAudioSession) {
+    nonisolated static func logInput(of session: AVAudioSession) {
         guard let input = session.currentRoute.inputs.first else { return }
         var highQuality = false
         if #available(iOS 26.0, *) {
@@ -273,47 +270,136 @@ final class SystemVoiceRecorder: VoiceRecorder {
     }
 
     private func systemEnded() {
-        guard engine != nil else { return }
+        guard tap != nil else { return }
         onEnded?()
-        if engine != nil {
+        if tap != nil {
             cancel()
         }
     }
 
-    private func end() {
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
-        tap = nil
-        deactivate()
+    private func observeInterruption() {
+        removeInterruptionObserver()
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            let began =
+                (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                .flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began
+            guard began else { return }
+            MainActor.assumeIsolated { self?.systemEnded() }
+        }
     }
 
-    /// A call or Siri interrupts the session; a change of audio hardware
-    /// stops the engine. Either way the recording ends with what was heard.
-    private func observe(_ engine: AVAudioEngine) {
-        let center = NotificationCenter.default
-        observers.append(
-            center.addObserver(
-                forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
-            ) { [weak self] notification in
-                let began =
-                    (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
-                    .flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began
-                guard began else { return }
-                MainActor.assumeIsolated { self?.systemEnded() }
-            })
-        observers.append(
-            center.addObserver(
-                forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.systemEnded() }
-            })
+    private func removeInterruptionObserver() {
+        if let interruptionObserver {
+            NotificationCenter.default.removeObserver(interruptionObserver)
+            self.interruptionObserver = nil
+        }
+    }
+}
+
+private final class VoiceStartCancelFlag: Sendable {
+    private let state = Mutex(false)
+
+    var isCancelled: Bool {
+        state.withLock { $0 }
     }
 
-    private func deactivate() {
-        let center = NotificationCenter.default
-        for observer in observers { center.removeObserver(observer) }
-        observers = []
+    func cancel() {
+        state.withLock { $0 = true }
+    }
+}
+
+private final class VoiceAudioController: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "dev.bybee.heeler.voice-audio", qos: .userInitiated)
+    private var activeEngine: AVAudioEngine?
+    private var configurationObserver: NSObjectProtocol?
+
+    func start(
+        tap: VoiceCaptureTap,
+        builtInMicrophone: Bool,
+        isCancelled: @escaping @Sendable () -> Bool,
+        onConfigurationChange: @escaping @Sendable () -> Void
+    ) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            queue.async {
+                self.stopLocked()
+                guard !isCancelled() else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                let session = AVAudioSession.sharedInstance()
+                do {
+                    try session.setCategory(
+                        .playAndRecord, mode: .default,
+                        options: SystemVoiceRecorder.categoryOptions(builtInMicrophone: builtInMicrophone))
+                    try? session.setPreferredInput(
+                        builtInMicrophone
+                            ? session.availableInputs?.first { $0.portType == .builtInMic } : nil)
+                    try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+                    try session.setActive(true)
+                } catch {
+                    self.deactivateSessionLocked()
+                    continuation.resume(throwing: VoiceRecorderError.microphoneUnavailable)
+                    return
+                }
+                SystemVoiceRecorder.logInput(of: session)
+                guard !isCancelled() else {
+                    self.deactivateSessionLocked()
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                let engine = AVAudioEngine()
+                let inputNode = engine.inputNode
+                let inputFormat = inputNode.outputFormat(forBus: 0)
+                guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+                    self.deactivateSessionLocked()
+                    continuation.resume(throwing: VoiceRecorderError.microphoneUnavailable)
+                    return
+                }
+                inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { @Sendable buffer, _ in
+                    tap.receive(buffer)
+                }
+                engine.prepare()
+                do {
+                    try engine.start()
+                } catch {
+                    inputNode.removeTap(onBus: 0)
+                    self.deactivateSessionLocked()
+                    continuation.resume(throwing: VoiceRecorderError.microphoneUnavailable)
+                    return
+                }
+                self.configurationObserver = NotificationCenter.default.addObserver(
+                    forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+                ) { _ in
+                    onConfigurationChange()
+                }
+                self.activeEngine = engine
+                continuation.resume(returning: ())
+            }
+        }
+    }
+
+    func stop() {
+        queue.async {
+            self.stopLocked()
+        }
+    }
+
+    private func stopLocked() {
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
+            self.configurationObserver = nil
+        }
+        if let engine = activeEngine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            activeEngine = nil
+            deactivateSessionLocked()
+        }
+    }
+
+    private func deactivateSessionLocked() {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
@@ -347,7 +433,16 @@ private final class VoiceCaptureTap: Sendable {
     var level: Double { recorded.withLock { $0.level } }
 
     func finish() -> (pcm: Data, frames: Int) {
-        recorded.withLock { ($0.pcm, $0.frames) }
+        recorded.withLock {
+            $0.isFull = true
+            return ($0.pcm, $0.frames)
+        }
+    }
+
+    func stop() {
+        recorded.withLock {
+            $0.isFull = true
+        }
     }
 
     func receive(_ buffer: AVAudioPCMBuffer) {
