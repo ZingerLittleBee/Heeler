@@ -1698,7 +1698,11 @@ package final class AgentChatStore {
         if let sessionConcern { return sessionConcern.reason }
         if case .otherSession(let reason) = verdict { return reason }
         let key = source.adapter.echoKey(outgoing)
-        if let send = sends.last(where: { $0.deliveredAt == nil && $0.key == key }), var witness = witnesses[send.id] {
+        guard let send = sends.last(where: { $0.deliveredAt == nil && $0.key == key }) else { return nil }
+        if case .text = InputBoxStateDetector.detect(screen, program: program) {
+            extendedSends.insert(send.id)
+        }
+        if var witness = witnesses[send.id] {
             switch witness.mark {
             case .taken(let mark): witness.mark = .sealed(mark)
             case .taking: witness.mark = .unavailable

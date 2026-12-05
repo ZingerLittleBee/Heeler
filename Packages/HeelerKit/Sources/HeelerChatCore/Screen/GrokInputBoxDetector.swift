@@ -91,11 +91,11 @@ package enum GrokInputBoxDetector {
                 String(localized: "Grok Build's input box is in remember mode, where a message is saved as a memory. Leave it in the terminal first.")
             )
         }
-        if !composer.draft.isEmpty { return .text(composer.draft) }
         if grok.sendableWait {
             return .disabled(
                 String(localized: "Grok Build is waiting on a subagent or a background task, and a message now would cancel that turn."))
         }
+        if !composer.draft.isEmpty { return .text(composer.draft) }
         return nil
     }
 }

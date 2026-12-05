@@ -171,10 +171,13 @@ struct ChatDeliveryPolicyTests {
             ).preflight)
     }
 
-    @Test func textAlreadyInTheBoxHoldsTheMessage() async throws {
-        let preflight = try #require(Self.policy { Self.draft("half typed") }.preflight)
+    @Test func textAlreadyInTheBoxHoldsTheMessageUntilSendAnyway() async throws {
+        let policy = Self.policy { Self.draft("half typed") }
+        let preflight = try #require(policy.preflight)
 
-        #expect(await preflight("hello") == .inputNotReady(InputBoxState.text("half typed").holdReason(for: .codex)))
+        #expect(
+            await preflight("hello") == .unconfirmedInputBox(InputBoxState.text("half typed").holdReason(for: .codex)))
+        #expect(await policy.admittingUnconfirmedInputBox().preflight?("hello") == nil)
     }
 
     /// Esc in Pi and Oh My Pi puts a steer the turn had not taken back into
@@ -184,7 +187,7 @@ struct ChatDeliveryPolicyTests {
         for program in [ChatProgram.pi, .omp] {
             #expect(
                 InputBoxState.text("steer").holdReason(for: program)
-                    == "The Agent's input box already has text, such as a draft or a steer that Stop returned. Send or clear it in the terminal first."
+                    == "The Agent's input box already has text, such as a draft or a steer that Stop returned. Send or clear it in the terminal first. Sending anyway adds your message to it."
             )
         }
         #expect(!InputBoxState.text("draft").holdReason(for: .droid).contains("Stop"))
@@ -207,14 +210,14 @@ struct ChatDeliveryPolicyTests {
     @Test func aCodexDraftMentionsWhatStopPutBack() {
         #expect(
             InputBoxState.text("follow-up").holdReason(for: .codex)
-                == "The Agent's input box already has text, such as a draft or a message Stop returned. Send or clear it in the terminal first."
+                == "The Agent's input box already has text, such as a draft or a message Stop returned. Send or clear it in the terminal first. Sending anyway adds your message to it."
         )
         #expect(
             InputBoxState.text("draft").holdReason(for: .claude)
-                == "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first.")
+                == "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it.")
         #expect(
             InputBoxState.text("draft").holdReason(for: .droid)
-                == "The Agent's input box already has text. Send or clear it in the terminal first.")
+                == "The Agent's input box already has text. Send or clear it in the terminal first. Sending anyway adds your message to it.")
     }
 
     /// OpenCode's `/undo` puts the undone prompt back in the box, and Up
@@ -222,7 +225,7 @@ struct ChatDeliveryPolicyTests {
     @Test func openCodeDraftHoldNamesUndoAndHistory() {
         #expect(
             InputBoxState.text("draft").holdReason(for: .opencode)
-                == "The Agent's input box already has text, such as a draft, a prompt /undo put back, or one recalled with Up. Send or clear it in the terminal first."
+                == "The Agent's input box already has text, such as a draft, a prompt /undo put back, or one recalled with Up. Send or clear it in the terminal first. Sending anyway adds your message to it."
         )
     }
 
@@ -289,8 +292,8 @@ struct ChatDeliveryPolicyTests {
         #expect(await (try preflight(queued))("hello") == nil)
         #expect(
             await (try preflight(draft))("hello")
-                == .inputNotReady(
-                    "Antigravity CLI's input box already has text, such as a draft or a queued message Stop put back. Send or clear it in the terminal first."
+                == .unconfirmedInputBox(
+                    "Antigravity CLI's input box already has text, such as a draft or a queued message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it."
                 ))
         #expect(
             await (try preflight(dialog))("hello")
@@ -393,8 +396,8 @@ struct ChatDeliveryPolicyTests {
     ])
     func grokNamesWhatHoldsTheSend(stem: String) async throws {
         let expected: [String: ComposerRefusal] = [
-            "grok-02-idle-draft": .inputNotReady(
-                "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first."
+            "grok-02-idle-draft": .unconfirmedInputBox(
+                "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it."
             ),
             // `/` is typed in the box beside the slash popup, so Send Anyway must not override it.
             "grok-07-slash-popup": .inputNotReady(
@@ -418,9 +421,9 @@ struct ChatDeliveryPolicyTests {
         #expect(await preflight("hello") == refusal)
     }
 
-    /// Send Anyway overrides overlay and unrecognized-box holds while still
-    /// keeping dialog, draft, shell-mode, Blocked, and send-concern checks.
-    @Test func sendAnywayOverridesOverlayAndUnknownWhileKeepingSafetyChecks() async throws {
+    /// Send Anyway overrides overlay, unrecognized-box and draft holds while
+    /// still keeping dialog, shell-mode, Blocked, and send-concern checks.
+    @Test func sendAnywayOverridesOverlayUnknownAndDraftWhileKeepingSafetyChecks() async throws {
         let overlay = try ScreenFixture.screen("agy-85-model-picker-120x40")
         let unknown = ScreenFixture.synthetic(["unrecognized screen"])
         let dialog = try ScreenFixture.screen("agy-47-perm-file-edit-default-120x40")
@@ -451,13 +454,16 @@ struct ChatDeliveryPolicyTests {
                 == .unconfirmedInputBox("Heeler can't find Antigravity CLI's input box on screen."))
         #expect(await unknownPolicy.admittingUnconfirmedInputBox().preflight?("hello") == nil)
 
+        let draftPolicy = policy(screen: draft)
+        #expect(
+            await draftPolicy.preflight?("hello")
+                == .unconfirmedInputBox(InputBoxState.text("x").holdReason(for: .agy)))
+        #expect(await draftPolicy.admittingUnconfirmedInputBox().preflight?("hello") == nil)
+
         // Safety checks still hold under Send Anyway.
         #expect(
             await policy(screen: dialog).admittingUnconfirmedInputBox().preflight?("hello")
                 == .inputNotReady("The Agent is showing a dialog. Answer it in the terminal first."))
-        #expect(
-            await policy(screen: draft).admittingUnconfirmedInputBox().preflight?("hello")
-                == .inputNotReady(InputBoxState.text("x").holdReason(for: .agy)))
         #expect(
             await policy(screen: shell).admittingUnconfirmedInputBox().preflight?("hello")
                 == .inputNotReady(InputBoxState.shellMode("").holdReason(for: .agy)))
@@ -547,8 +553,8 @@ struct ChatDeliveryPolicyTests {
         // A box the gate holds never gets that far.
         #expect(
             await gated("hello")
-                == .inputNotReady(
-                    "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first."
+                == .unconfirmedInputBox(
+                    "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it."
                 ))
         #expect(asked.entries == ["hello "])
     }

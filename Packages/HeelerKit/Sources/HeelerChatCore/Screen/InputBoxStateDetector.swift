@@ -35,14 +35,22 @@ package enum InputBoxState: Equatable, Sendable {
         if case .empty = self { true } else { false }
     }
 
-    /// Whether Send Anyway may override a hold on this screen state: only
+    /// Whether Send Anyway may override a hold on this screen state:
     /// overlay or unrecognized-box readings, where a CLI layout or custom
-    /// statusline change can false-positive. Dialogs, shell mode, existing
-    /// drafts, disabled states, and exited/dashboard screens never override.
+    /// statusline change can false-positive, and a draft, which the message
+    /// then joins. Dialogs, shell mode, disabled states, and
+    /// exited/dashboard screens never override.
     package var allowsSendAnyway: Bool {
         switch self {
-        case .overlay, .unknown: true
-        case .empty, .text, .shellMode, .disabled, .dialog, .noComposer: false
+        case .overlay, .unknown, .text: true
+        case .empty, .shellMode, .disabled, .dialog, .noComposer: false
+        }
+    }
+
+    package var isHardHold: Bool {
+        switch self {
+        case .empty, .overlay, .unknown: false
+        case .text, .shellMode, .disabled, .dialog, .noComposer: true
         }
     }
 }
@@ -278,21 +286,21 @@ package extension InputBoxState {
         case .text:
             switch program {
             case .droid, .devin:
-                String(localized: "The Agent's input box already has text. Send or clear it in the terminal first.")
+                String(localized: "The Agent's input box already has text. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .claude:
-                String(localized: "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first.")
+                String(localized: "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .codex:
-                String(localized: "The Agent's input box already has text, such as a draft or a message Stop returned. Send or clear it in the terminal first.")
+                String(localized: "The Agent's input box already has text, such as a draft or a message Stop returned. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .pi, .omp:
-                String(localized: "The Agent's input box already has text, such as a draft or a steer that Stop returned. Send or clear it in the terminal first.")
+                String(localized: "The Agent's input box already has text, such as a draft or a steer that Stop returned. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .grok:
-                String(localized: "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first.")
+                String(localized: "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .amp:
-                String(localized: "Amp already has a draft. Send or clear it in the terminal first.")
+                String(localized: "Amp already has a draft. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .opencode:
-                String(localized: "The Agent's input box already has text, such as a draft, a prompt /undo put back, or one recalled with Up. Send or clear it in the terminal first.")
+                String(localized: "The Agent's input box already has text, such as a draft, a prompt /undo put back, or one recalled with Up. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .agy:
-                String(localized: "Antigravity CLI's input box already has text, such as a draft or a queued message Stop put back. Send or clear it in the terminal first.")
+                String(localized: "Antigravity CLI's input box already has text, such as a draft or a queued message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             }
         case .shellMode:
             String(localized: "The Agent's input box is in shell mode. Leave it in the terminal first.")
