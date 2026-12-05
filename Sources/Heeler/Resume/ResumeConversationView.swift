@@ -225,7 +225,7 @@ private struct ResumeHostTitle: View {
                     Section("Server") {
                         Picker("Server", selection: $store.selectedHostID) {
                             ForEach(store.serversForSelectedHost) { server in
-                                Text(LaunchHostChoice.serverLabel(for: server)).tag(Host.ID?.some(server.id))
+                                Text(LaunchHostChoice.serverLabel(for: server)).tag(Optional<Host.ID>.some(server.id))
                             }
                         }
                     }

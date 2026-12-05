@@ -209,7 +209,7 @@ struct LicenseNoticeInventoryTests {
         #expect(easyTier.text.contains("Installation information (LGPL-3.0 section 4(e))"))
         for patch in [
             "0001-outbound-only-packet-proxy.patch", "0002-web-client-backend.patch",
-            "0003-websocket-verify-server-certificates.patch",
+            "0003-websocket-verify-server-certificates.patch", "0004-minimal-outbound-features.patch",
         ] {
             #expect(easyTier.text.contains(patch), "EasyTier notice is missing \(patch)")
         }
@@ -221,14 +221,14 @@ struct LicenseNoticeInventoryTests {
         let crates = try #require(byID["EasyTier-Rust-crates"])
         for crate in [
             "smoltcp | ", "tokio | ", "aes-gcm | ", "std | ", "compiler_builtins | ", "hashbrown | ",
-            "rustls | ", "rustls-platform-verifier | ", "tokio-websockets | ", "webpki-roots | ",
+            "rustls | ", "rustls-platform-verifier | ", "tokio-websockets | ", "option-ext | ",
         ] {
             #expect(crates.text.contains("\n" + crate), "Rust crate notice is missing \(crate)")
         }
-        #expect(crates.text.contains("Community Data License Agreement - Permissive - Version 2.0"))
+        #expect(!crates.text.contains("Community Data License Agreement - Permissive - Version 2.0"))
         #expect(crates.text.contains("LLVM Exceptions to the Apache 2.0 License"))
-        // No MPL-2.0 crate is linked, so the notice no longer carries its text.
-        #expect(!crates.text.contains("Mozilla Public License Version 2.0"))
+        #expect(crates.text.contains("Mozilla Public License Version 2.0"))
+        #expect(crates.text.contains("Source Code Form of the MPL-2.0 crates"))
     }
 
     @Test func ghosttyStackAndFontNoticesShipVerbatim() throws {
@@ -296,8 +296,15 @@ struct LicenseNoticeInventoryTests {
         #expect(try loadBinaryTargets(package: "HeelerOverlay").isEmpty,
                 "HeelerOverlay's native libraries come from heeler-overlay-natives")
 
+        #expect(
+            try loadBinaryTargets(package: "HeelerKit").isEmpty,
+            "HeelerKit is first-party pure Swift and must declare no binaryTarget")
+        #expect(
+            try loadExternalPackageURLs(package: "HeelerKit").isEmpty,
+            "HeelerKit is first-party pure Swift and must declare no external package dependencies")
+
         try assertCoverage(
-            discovered: Set(try loadHeelerAppProjectPackageNames()),
+            discovered: Set(try loadHeelerAppProjectPackageNames()).subtracting(Self.firstPartyPurePackages),
             mapped: coverage.projectPackages,
             inventoryIDs: inventoryIDs,
             source: "project.yml Heeler package dependency")
@@ -512,6 +519,15 @@ struct LicenseNoticeInventoryTests {
     }
 
     private static let nativesPackage = "heeler-overlay-natives"
+    private static let firstPartyPurePackages: Set<String> = ["HeelerKit"]
+
+    private func loadExternalPackageURLs(package: String) throws -> [String] {
+        let source = try String(
+            contentsOf: repositoryRoot.appendingPathComponent("Packages/\(package)/Package.swift"),
+            encoding: .utf8)
+        let pattern = #/\.package\(\s*url:\s*"([^"]+)"/#
+        return source.matches(of: pattern).map { String($0.1) }
+    }
 
     private func loadInventoryCoverage() throws -> LicenseInventory.DependencyCoverage {
         try LicenseNoticeCatalog.loadInventory().dependencyCoverage

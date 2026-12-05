@@ -1,0 +1,583 @@
+import Foundation
+import Observation
+
+/// The Console's bottom tabs (#316). Hosts is Host management, the screen
+/// the toolbar's Hosts button used to present, and Settings the sheet its
+/// gear used to. Agents and Terminals each search their own list. With both
+/// GitHub and Usage on, Settings opens from the Hosts tab instead (ADR 0065).
+package enum ConsoleTab: String, CaseIterable, Identifiable, Sendable {
+    case agents
+    case terminals
+    case github
+    case usage
+    case hosts
+    case settings
+
+    package var id: Self { self }
+
+    package var title: String {
+        switch self {
+        case .agents: String(localized: "Agents")
+        case .terminals: String(localized: "Terminals")
+        case .github: String(localized: "GitHub")
+        case .usage: String(localized: "Usage")
+        case .hosts: String(localized: "Hosts")
+        case .settings: String(localized: "Settings")
+        }
+    }
+
+    /// The GitHub tab's symbol, wherever the tab is named.
+    package static let gitHubSymbol = "arrow.triangle.pull"
+
+    /// Agents and Terminals are the lists the Console reopens on; GitHub,
+    /// Usage, Hosts and Settings sit on top of the remembered one.
+    package var isList: Bool { self == .agents || self == .terminals }
+}
+
+/// The Terminals tab's two groupings. By Workspace flattens every Host's
+/// Workspaces into one sequence of cards; By Host nests those cards under
+/// collapsible Host sections, as the Agents tab's By Host does.
+package enum TerminalListPresentationMode: String, CaseIterable, Identifiable, Sendable {
+    case byWorkspace
+    case byHost
+
+    package var id: Self { self }
+
+    package var title: String {
+        switch self {
+        case .byWorkspace: String(localized: "By Workspace")
+        case .byHost: String(localized: "By Host")
+        }
+    }
+
+    /// Beside the title in the picker, and alone on the toolbar button so
+    /// it shows the current choice.
+    package var systemImage: String {
+        switch self {
+        case .byWorkspace: "rectangle.3.group"
+        case .byHost: "list.bullet.indent"
+        }
+    }
+}
+
+/// One Workspace card: its ordinary shell panes, in tab order, then New
+/// Terminal where its Host starts terminals. Agent panes stay on the Agents
+/// tab, so a Workspace running only Agents holds New Terminal alone, and on a
+/// Host that starts none it would hold nothing and is not listed.
+package struct TerminalWorkspaceGroup: Identifiable, Equatable {
+    /// Workspace ids are opaque and scoped to their Host.
+    package struct ID: Hashable, Sendable {
+        package let hostID: Host.ID
+        package let workspaceID: String
+
+        package init(
+            hostID: Host.ID,
+            workspaceID: String
+        ) {
+            self.hostID = hostID
+            self.workspaceID = workspaceID
+        }
+    }
+
+    package let hostID: Host.ID
+    package let hostName: String
+    package let workspaceID: String
+    package let title: String
+    package let terminals: [ConsoleTerminal]
+    /// Where a new shell tab opens from the card's New Terminal: the
+    /// Workspace's checkout, else a shell's launch directory, else an
+    /// Agent's. Nil when nothing in the Workspace reports an absolute path.
+    package let directory: String?
+    package let isCollapsed: Bool
+
+    package var id: ID { ID(hostID: hostID, workspaceID: workspaceID) }
+
+    /// What VoiceOver hears for the card's header.
+    package var headerAccessibilityValue: String {
+        let state = isCollapsed ? String(localized: "Collapsed") : String(localized: "Expanded")
+        let running = runningCount > 0 ? TerminalRunningCount.text(runningCount) : nil
+        return [TerminalCount.text(terminals.count), running, state].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    package var runningCount: Int { terminals.count(where: { $0.runningCommand != nil }) }
+
+    package init(
+        hostID: Host.ID,
+        hostName: String,
+        workspaceID: String,
+        title: String,
+        terminals: [ConsoleTerminal],
+        directory: String?,
+        isCollapsed: Bool
+    ) {
+        self.hostID = hostID
+        self.hostName = hostName
+        self.workspaceID = workspaceID
+        self.title = title
+        self.terminals = terminals
+        self.directory = directory
+        self.isCollapsed = isCollapsed
+    }
+}
+
+/// Which ends of a By Host Workspace card a row closes. That plain list draws
+/// no cards, so each row rounds its own slice: the first row the top, the
+/// last the bottom. New Terminal ends a card where its Host starts terminals;
+/// otherwise the last shell does, as the grouped By Workspace list closes it.
+package struct TerminalCardEdges: Equatable {
+    package let isFirst: Bool
+    package let isLast: Bool
+
+    /// The shell at `index` of a card listing `count` shells.
+    package static func shell(at index: Int, of count: Int, endsInNewTerminal: Bool) -> Self {
+        Self(isFirst: index == 0, isLast: !endsInNewTerminal && index == count - 1)
+    }
+
+    /// New Terminal, after the card's `shellCount` shells.
+    package static func newTerminal(afterShells shellCount: Int) -> Self {
+        Self(isFirst: shellCount == 0, isLast: true)
+    }
+
+    package init(
+        isFirst: Bool,
+        isLast: Bool
+    ) {
+        self.isFirst = isFirst
+        self.isLast = isLast
+    }
+}
+
+/// A count of shells as the Terminals list words it.
+package enum TerminalCount {
+    package static func text(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 terminal") : String(localized: "\(count) terminals")
+    }
+}
+
+/// One Host section of the By Host presentation: a Host as the Hosts tab
+/// shows it, holding the Workspaces of every Server it has on (ADR 0047).
+package struct TerminalHostGroup: Identifiable, Equatable {
+    /// The first Server's record, which stands for the Host where one id is
+    /// asked for: the Hosts tab opens the Host from any of them.
+    package let hostID: Host.ID
+    /// The Host's name alone, whichever of its Servers are listed.
+    package let hostName: String
+    /// The Servers listed, in catalog order, `hostID`'s first.
+    package let servers: [ConsoleHostServerState]
+    package let readiness: HostReadiness
+    /// A failing Host opens its connection sheet instead of expanding. Only
+    /// a Host with one Server on: one with more expands, and each Server's
+    /// problem opens its own sheet from its row.
+    package let opensConnectionDetail: Bool
+    /// Each Server's Workspaces in its own order, Server after Server.
+    package let workspaces: [TerminalWorkspaceGroup]
+    package let isCollapsed: Bool
+
+    package var id: Host.ID { hostID }
+    package var hostIDs: [Host.ID] { servers.map(\.hostID) }
+    /// The Servers' conditions, in their order.
+    package var issues: [ConsoleHostStatusPresentation] { servers.compactMap(\.issue) }
+    package var terminalCount: Int { workspaces.reduce(0) { $0 + $1.terminals.count } }
+    package var runningCount: Int { workspaces.reduce(0) { $0 + $1.runningCount } }
+
+    package init(
+        hostID: Host.ID,
+        hostName: String,
+        servers: [ConsoleHostServerState],
+        readiness: HostReadiness,
+        opensConnectionDetail: Bool,
+        workspaces: [TerminalWorkspaceGroup],
+        isCollapsed: Bool
+    ) {
+        self.hostID = hostID
+        self.hostName = hostName
+        self.servers = servers
+        self.readiness = readiness
+        self.opensConnectionDetail = opensConnectionDetail
+        self.workspaces = workspaces
+        self.isCollapsed = isCollapsed
+    }
+}
+
+/// What one shell row shows. An idle shell's terminal title is its
+/// directory, so shells side by side in one directory would read alike: a
+/// Tab the user named leads the row, and a card holding several shells
+/// names each row's Tab beside its path. The Workspace drawer names shells
+/// by the same rules, so one shell reads alike one tap apart.
+package struct TerminalRowPresentation: Equatable {
+    package let title: String
+    package let subtitle: String
+    /// The shell's Tab, for a surface that shows it beside the title; nil
+    /// when the title already is the Tab's name.
+    package let tab: String?
+
+    package init(terminal: ConsoleTerminal, showsWorkspace: Bool = false, showsTab: Bool = false) {
+        let namedTitle = terminal.paneLabel.flatMap { $0.isEmpty ? nil : $0 }
+        let namedTab = terminal.tabLabelIsAutomatic ? nil : terminal.customTabLabel
+        title = namedTitle ?? namedTab ?? terminal.displayTitle
+        let titleIsTab = namedTitle == nil && namedTab != nil
+        tab = titleIsTab ? nil : terminal.displayTabTitle
+        var parts: [String] = []
+        if showsWorkspace { parts.append(terminal.workspaceLabel ?? terminal.hostName) }
+        if showsTab, let tab { parts.append(tab) }
+        if terminal.isRestarting { parts.append(String(localized: "Restarting")) }
+        parts.append(terminal.displayCwd.isEmpty ? String(localized: "Path unavailable") : terminal.displayCwd)
+        subtitle = parts.joined(separator: " · ")
+    }
+}
+
+/// How far closing one shell, or an Agent's pane, reaches, widest first.
+package enum TerminalCloseScope: Equatable {
+    case workspace
+    case tab
+    case pane
+
+    /// The close action: a menu item or the confirmation's button.
+    package var actionTitle: String {
+        switch self {
+        case .workspace: String(localized: "Close Workspace")
+        case .tab: String(localized: "Close Tab")
+        case .pane: String(localized: "Close Pane")
+        }
+    }
+
+    /// The confirmation's title.
+    package var confirmationTitle: String {
+        switch self {
+        case .workspace: String(localized: "Close Workspace?")
+        case .tab: String(localized: "Close Tab?")
+        case .pane: String(localized: "Close Pane?")
+        }
+    }
+
+    /// Names the Tab and Workspace being closed, since rows in one directory
+    /// can share a title.
+    package func message(for terminal: ConsoleTerminal) -> String {
+        let tab = terminal.displayTabTitle
+        guard let workspace = terminal.workspaceLabel else {
+            switch self {
+            case .workspace:
+                return String(localized: "Are you sure you want to also close this workspace? It is the workspace's last tab.")
+            case .tab:
+                return String(localized: "Closes \(tab) in this Workspace.")
+            case .pane:
+                return String(localized: "Closes this pane of \(tab) in this Workspace. The tab's other panes stay open.")
+            }
+        }
+        switch self {
+        case .workspace:
+            return String(localized: "Are you sure you want to also close workspace \(workspace)? It is the workspace's last tab.")
+        case .tab:
+            return String(localized: "Closes \(tab) in \(workspace).")
+        case .pane:
+            return String(localized: "Closes this pane of \(tab) in \(workspace). The tab's other panes stay open.")
+        }
+    }
+}
+
+/// Projects the Console's terminal inventory into Workspace cards. Pure, so
+/// ordering, grouping, and search stay testable without hosting a List.
+package struct TerminalListProjection {
+    package let hosts: [Host]
+    package let terminals: [ConsoleTerminal]
+    package let workspacesByHost: [Host.ID: [ConsoleWorkspace]]
+    package let agents: [ConsoleAgent]
+    package let hostStatuses: [Host.ID: EventsSessionStatus]
+    package let hostStandingFailures: [Host.ID: TransportError]
+    package let hostsAwaitingSnapshot: Set<Host.ID>
+    package let hostSyncErrors: [Host.ID: String]
+    package var collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = []
+    package var collapsedHosts: Set<Host.ID> = []
+    package var workspaceFallbackDirectories: [Host.ID: [String: String]]? = nil
+
+    package func workspaces(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
+        -> [TerminalWorkspaceGroup]
+    {
+        let shellsByHost = indexedShellsByHost()
+        return visibleGroups(filteredHostIDs).flatMap(\.servers)
+            .flatMap { workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery) }
+    }
+
+    package func hostGroups(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
+        -> [TerminalHostGroup]
+    {
+        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let shellsByHost = indexedShellsByHost()
+        return visibleGroups(filteredHostIDs).compactMap { group in
+            guard let first = group.servers.first else { return nil }
+            let cards = group.servers.flatMap {
+                workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery)
+            }
+            let servers = group.servers.map { host in
+                ConsoleHostServerState(
+                    hostID: host.id, connectionStatus: hostStatuses[host.id],
+                    isAwaitingSnapshot: hostsAwaitingSnapshot.contains(host.id), issue: issue(for: host))
+            }
+            if cards.isEmpty
+                && (isSearching || !group.keepsEmptySection(servers, listsTerminals: true))
+            {
+                return nil
+            }
+            return TerminalHostGroup(
+                hostID: first.id,
+                hostName: group.name,
+                servers: servers,
+                readiness: ConsoleHostSectionHeaderPresentation.readiness(
+                    servers: servers, isEmpty: cards.isEmpty, inventoryNoun: "Terminals"),
+                opensConnectionDetail: group.servers.count == 1
+                    && HostConnectionDetailPresentation(
+                        host: first, status: hostStatuses[first.id],
+                        standingFailure: hostStandingFailures[first.id]) != nil,
+                workspaces: cards,
+                isCollapsed: !isSearching && group.servers.contains { collapsedHosts.contains($0.id) })
+        }
+    }
+
+    /// Host problems, one for each Host (ADR 0058), in the order of the
+    /// cards, for the status tile that floats over both presentations.
+    package func issues(filteredHostIDs: Set<Host.ID> = []) -> [ConsoleHostStatusPresentation] {
+        visibleGroups(filteredHostIDs).compactMap {
+            ConsoleHostStatusPresentation.ranked(
+                $0, statuses: hostStatuses, standingFailures: hostStandingFailures,
+                awaitingSnapshot: hostsAwaitingSnapshot, syncErrors: hostSyncErrors,
+                inventoryNoun: "Terminals"
+            ).first
+        }
+    }
+
+    package func emptyStateIssues(filteredHostIDs: Set<Host.ID> = []) -> [ConsoleHostStatusPresentation] {
+        visibleGroups(filteredHostIDs).compactMap { group in
+            if let ranked = ConsoleHostStatusPresentation.ranked(
+                group, statuses: hostStatuses, standingFailures: hostStandingFailures,
+                awaitingSnapshot: hostsAwaitingSnapshot, syncErrors: hostSyncErrors,
+                inventoryNoun: "Terminals"
+            ).first {
+                return ranked
+            }
+            return group.servers.compactMap { server -> ConsoleHostStatusPresentation? in
+                guard let condition = ConsoleHostStatusPresentation(
+                    host: server, speakingFor: group, status: hostStatuses[server.id],
+                    standingFailure: hostStandingFailures[server.id],
+                    isAwaitingSnapshot: hostsAwaitingSnapshot.contains(server.id),
+                    syncError: hostSyncErrors[server.id], inventoryNoun: "Terminals")
+                else { return nil }
+                switch condition.condition {
+                case .connecting, .reconnecting, .loadingTerminals:
+                    return condition
+                case .paused, .cannotConnect, .syncIssue, .loadingAgents:
+                    return nil
+                }
+            }.first
+        }
+    }
+
+    private func visibleGroups(_ filteredHostIDs: Set<Host.ID>) -> [ConsoleHostSectionGroup] {
+        ConsoleHostSectionGroup.grouping(
+            hosts.filter { filteredHostIDs.isEmpty || filteredHostIDs.contains($0.id) })
+    }
+
+    private func indexedShellsByHost() -> [Host.ID: [ConsoleTerminal]] {
+        var result: [Host.ID: [ConsoleTerminal]] = [:]
+        for terminal in terminals where !terminal.isAgent {
+            result[terminal.hostID, default: []].append(terminal)
+        }
+        return result
+    }
+
+    private func workspaces(
+        on host: Host, shells hostShells: [ConsoleTerminal], searchQuery: String
+    ) -> [TerminalWorkspaceGroup] {
+        let needle = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shells = hostShells
+            .sorted {
+                ($0.workspaceOrder, $0.tabPosition ?? Int.max, $0.snapshotOrder)
+                    < ($1.workspaceOrder, $1.tabPosition ?? Int.max, $1.snapshotOrder)
+            }
+        let shellsByWorkspace = Dictionary(grouping: shells, by: \.workspaceID)
+        let known = (workspacesByHost[host.id] ?? []).sorted { $0.order < $1.order }
+        var ordered: [(id: String, workspace: ConsoleWorkspace?)] = known.map { ($0.id, $0) }
+        var seenWorkspaceIDs = Set(known.map(\.id))
+        for shell in shells where seenWorkspaceIDs.insert(shell.workspaceID).inserted {
+            ordered.append((shell.workspaceID, nil))
+        }
+        let offersNewTerminal = host.capabilities.startsTerminals
+        return ordered.compactMap { id, workspace in
+            let all = shellsByWorkspace[id] ?? []
+            if all.isEmpty && !offersNewTerminal { return nil }
+            let matching = needle.isEmpty ? all : all.filter { $0.matchesSearch(needle) }
+            if !needle.isEmpty && matching.isEmpty { return nil }
+            let label = (workspace?.label ?? all.first?.workspaceLabel)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let groupID = TerminalWorkspaceGroup.ID(hostID: host.id, workspaceID: id)
+            return TerminalWorkspaceGroup(
+                hostID: host.id,
+                hostName: host.hostName,
+                workspaceID: id,
+                title: label.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Workspace \(id)"),
+                terminals: matching,
+                directory: directory(of: workspace, host: host, workspaceID: id, shells: all),
+                isCollapsed: needle.isEmpty && collapsedWorkspaces.contains(groupID))
+        }
+    }
+
+    private func directory(
+        of workspace: ConsoleWorkspace?, host: Host, workspaceID: String,
+        shells: [ConsoleTerminal]
+    ) -> String? {
+        if let checkout = workspace?.checkoutPath, host.reportedDirectoryStartsTerminals(checkout) {
+            return checkout
+        }
+        if let shellDir = shells.lazy.compactMap(\.pane.cwd).first(where: host.reportedDirectoryStartsTerminals) {
+            return shellDir
+        }
+        if let fallback = workspaceFallbackDirectories?[host.id]?[workspaceID] {
+            return fallback
+        }
+        return agents.lazy
+            .filter { $0.hostID == host.id && $0.agent.workspaceID == workspaceID }
+            .map(\.agent.cwd)
+            .first(where: host.reportedDirectoryStartsTerminals)
+    }
+
+    private func issue(for host: Host) -> ConsoleHostStatusPresentation? {
+        ConsoleHostStatusPresentation(
+            host: host,
+            status: hostStatuses[host.id],
+            standingFailure: hostStandingFailures[host.id],
+            isAwaitingSnapshot: hostsAwaitingSnapshot.contains(host.id),
+            syncError: hostSyncErrors[host.id],
+            inventoryNoun: "Terminals")
+    }
+
+    package init(
+        hosts: [Host],
+        terminals: [ConsoleTerminal],
+        workspacesByHost: [Host.ID: [ConsoleWorkspace]],
+        agents: [ConsoleAgent],
+        hostStatuses: [Host.ID: EventsSessionStatus],
+        hostStandingFailures: [Host.ID: TransportError],
+        hostsAwaitingSnapshot: Set<Host.ID>,
+        hostSyncErrors: [Host.ID: String],
+        collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = [],
+        collapsedHosts: Set<Host.ID> = [],
+        workspaceFallbackDirectories: [Host.ID: [String: String]]? = nil
+    ) {
+        self.hosts = hosts
+        self.terminals = terminals
+        self.workspacesByHost = workspacesByHost
+        self.agents = agents
+        self.hostStatuses = hostStatuses
+        self.hostStandingFailures = hostStandingFailures
+        self.hostsAwaitingSnapshot = hostsAwaitingSnapshot
+        self.hostSyncErrors = hostSyncErrors
+        self.collapsedWorkspaces = collapsedWorkspaces
+        self.collapsedHosts = collapsedHosts
+        self.workspaceFallbackDirectories = workspaceFallbackDirectories
+    }
+}
+
+extension TerminalListProjection {
+    /// Reads the observable Console inputs on each render, as the Agents
+    /// sections do, so status and inventory changes re-project directly.
+    @MainActor
+    package init(
+        hosts: [Host], console: ConsoleStore,
+        collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = [],
+        collapsedHosts: Set<Host.ID> = []
+    ) {
+        var statuses = console.hostStatuses
+        var awaiting = console.hostsAwaitingSnapshot
+        for host in hosts where statuses[host.id] == nil {
+            statuses[host.id] = .connecting
+            awaiting.insert(host.id)
+        }
+        self.init(
+            hosts: hosts,
+            terminals: console.terminals,
+            workspacesByHost: console.workspacesByHost,
+            agents: [],
+            hostStatuses: statuses,
+            hostStandingFailures: console.hostStandingFailures,
+            hostsAwaitingSnapshot: awaiting,
+            hostSyncErrors: console.hostSyncErrors,
+            collapsedWorkspaces: collapsedWorkspaces,
+            collapsedHosts: collapsedHosts,
+            workspaceFallbackDirectories: console.workspaceFallbackDirectories)
+    }
+}
+
+/// Persists the Terminals tab's grouping and collapsed Workspace cards and
+/// Host sections. Like the Agents tab's store, collapsed ids outlive a Host
+/// disconnecting so a reconnect restores the choice.
+@MainActor
+@Observable
+package final class TerminalListPresentationStore {
+    private static let modeDefaultsKey = "terminal-list.presentation-mode"
+    private static let collapsedWorkspacesDefaultsKey = "terminal-list.collapsed-workspaces"
+    private static let collapsedHostsDefaultsKey = "terminal-list.collapsed-hosts"
+
+    package private(set) var mode: TerminalListPresentationMode
+    package private(set) var collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID>
+    package private(set) var collapsedHosts: Set<Host.ID>
+    // UserDefaults is documented thread-safe; Sendable modulo that promise.
+    @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
+
+    package init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        mode =
+            defaults.string(forKey: Self.modeDefaultsKey)
+            .flatMap(TerminalListPresentationMode.init(rawValue:)) ?? .byWorkspace
+        collapsedWorkspaces = Set(
+            (defaults.stringArray(forKey: Self.collapsedWorkspacesDefaultsKey) ?? [])
+                .compactMap(Self.workspaceID(from:)))
+        collapsedHosts = Set(
+            (defaults.stringArray(forKey: Self.collapsedHostsDefaultsKey) ?? [])
+                .compactMap(UUID.init(uuidString:)))
+    }
+
+    package func select(_ mode: TerminalListPresentationMode) {
+        guard mode != self.mode else { return }
+        self.mode = mode
+        defaults.set(mode.rawValue, forKey: Self.modeDefaultsKey)
+    }
+
+    package func toggleCollapsed(_ id: TerminalWorkspaceGroup.ID) {
+        if collapsedWorkspaces.remove(id) == nil { collapsedWorkspaces.insert(id) }
+        defaults.set(
+            collapsedWorkspaces.map(Self.key(for:)).sorted(),
+            forKey: Self.collapsedWorkspacesDefaultsKey)
+    }
+
+    /// Unfolds the Host whose Servers have the records `hostIDs`, folded while
+    /// any of them is, by dropping them all, or folds it by holding them all,
+    /// as the Agents list does.
+    package func toggleCollapsed(_ hostIDs: [Host.ID]) {
+        if hostIDs.contains(where: collapsedHosts.contains) {
+            collapsedHosts.subtract(hostIDs)
+        } else {
+            collapsedHosts.formUnion(hostIDs)
+        }
+        defaults.set(
+            collapsedHosts.map(\.uuidString).sorted(),
+            forKey: Self.collapsedHostsDefaultsKey)
+    }
+
+    package func projection(hosts: [Host], console: ConsoleStore) -> TerminalListProjection {
+        TerminalListProjection(
+            hosts: hosts, console: console,
+            collapsedWorkspaces: collapsedWorkspaces, collapsedHosts: collapsedHosts)
+    }
+
+    /// Host UUID first: it never contains the separator, so everything after
+    /// the first one is the opaque Workspace id, whatever it contains.
+    private static func key(for id: TerminalWorkspaceGroup.ID) -> String {
+        "\(id.hostID.uuidString)/\(id.workspaceID)"
+    }
+
+    private static func workspaceID(from key: String) -> TerminalWorkspaceGroup.ID? {
+        guard let separator = key.firstIndex(of: "/"),
+            let hostID = UUID(uuidString: String(key[..<separator]))
+        else { return nil }
+        return .init(hostID: hostID, workspaceID: String(key[key.index(after: separator)...]))
+    }
+}

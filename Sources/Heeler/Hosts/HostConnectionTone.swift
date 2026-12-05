@@ -5,21 +5,7 @@ import UIKit
 /// the Console's Host headers so one state never wears two looks. Wherever
 /// color alone would tell two tones apart, text says the state too: the
 /// Hosts rows' groups and details, and the headers' VoiceOver readiness.
-enum HostConnectionTone: Equatable, CaseIterable {
-    case connected
-    /// Connecting for the first time; no failure seen yet.
-    case pending
-    /// Deliberately torn down while the app is in the background.
-    case paused
-    /// Lost the connection and retrying on its own.
-    case reconnecting
-    /// Connected, but the inventory could not be synced.
-    case warning
-    /// Stopped on a failure only the user can fix, until a retry.
-    case unavailable
-
-    /// Muted system colors: a list of Hosts is mostly icons, and full
-    /// strength glares on a dark background.
+extension HostConnectionTone {
     var tint: Color {
         switch self {
         case .connected: .green.opacity(0.7)
