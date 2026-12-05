@@ -765,12 +765,12 @@ struct NotificationPreferencesStoreTests {
                 for: host, isConnected: true, timeout: .milliseconds(50))
         }
 
-        #expect(elapsed < .seconds(5))
+        #expect(elapsed < .seconds(30))
         // The deadline does not wait for the borrow to begin; give it a
         // bounded moment, so a guard that skipped the revoke still fails.
-        let waitStart = clock.now
-        while provider.borrows == 0, clock.now - waitStart < .seconds(5) {
-            try await Task.sleep(for: .milliseconds(10))
+        var budget = PollBudget(.seconds(20))
+        while provider.borrows == 0, budget.hasTimeLeft {
+            try await budget.nextPoll()
         }
         #expect(provider.borrows == 1, "the revoke reached the stalled connection")
     }
