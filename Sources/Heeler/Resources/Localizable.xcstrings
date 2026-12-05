@@ -22868,6 +22868,7 @@
         }
       }
     },
+    "Deleted Profile" : {},
     "Deleted empty file." : {
       "localizations" : {
         "ja" : {
@@ -70126,6 +70127,7 @@
         }
       }
     },
+    "The Host rejected the SSH certificate. Check that its sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include this Host's username, then run the checks again." : {},
     "The Host rejected the device key. Copy this Host's key line into ~/.ssh/authorized_keys on the Host, or for an administrator account on Windows into C:\\ProgramData\\ssh\\administrators_authorized_keys, which only Administrators and SYSTEM may access, then run the checks again." : {
       "localizations" : {
         "ja" : {
@@ -70839,6 +70841,7 @@
         }
       }
     },
+    "The Jump Host rejected the SSH certificate. Check that it trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username, then run the checks again." : {},
     "The Jump Host rejected the login. It must accept the same password configured for this Host; separate passwords are not supported." : {
       "localizations" : {
         "ja" : {
