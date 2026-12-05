@@ -51,7 +51,9 @@
     " · %@" : {
       "shouldTranslate" : false
     },
-    "!" : {},
+    "!" : {
+      "shouldTranslate" : false
+    },
     "\"%@\" is not a commit to start from." : {
       "localizations" : {
         "ja" : {
@@ -412,15 +414,96 @@
         }
       }
     },
-    "%@ certificate" : {},
-    "%@ certificate corrupted" : {},
-    "%@ certificate expired" : {},
+    "%@ certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の証明書"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 憑證"
+          }
+        }
+      }
+    },
+    "%@ certificate corrupted" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の証明書が破損しています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 证书已损坏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 憑證已損毀"
+          }
+        }
+      }
+    },
+    "%@ certificate expired" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の証明書の期限が切れています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 证书已过期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 憑證已過期"
+          }
+        }
+      }
+    },
     "%@ certificate expired on %@, so the Jump Host could not be reached. Renew it in Settings › SSH Identity, or switch this Host back to Device Key." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ certificate expired on %2$@, so the Jump Host could not be reached. Renew it in Settings › SSH Identity, or switch this Host back to Device Key."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ の証明書が %2$@ に期限切れになったため、ジャンプホストに到達できませんでした。「設定 › SSH ID」で更新するか、このホストの認証方式をデバイス鍵に戻してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 证书已于 %2$@ 过期，因此无法连接到跳板机。请前往“设置”›“SSH 身份”续期，或将此主机改回使用设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 憑證已於 %2$@ 過期，因此無法連線到跳板主機。請到「設定」›「SSH 身分」更新，或將此主機改回使用裝置金鑰。"
           }
         }
       }
@@ -432,16 +515,73 @@
             "state" : "new",
             "value" : "%1$@ certificate expired on %2$@. Renew it in Settings › SSH Identity, or switch this Host back to Device Key."
           }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ の証明書は %2$@ に期限切れになりました。「設定 › SSH ID」で更新するか、このホストの認証方式をデバイス鍵に戻してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 证书已于 %2$@ 过期。请前往“设置”›“SSH 身份”续期，或将此主机改回使用设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 憑證已於 %2$@ 過期。請到「設定」›「SSH 身分」更新，或將此主機改回使用裝置金鑰。"
+          }
         }
       }
     },
-    "%@ certificate is invalid" : {},
+    "%@ certificate is invalid" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の証明書が無効です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 证书无效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 憑證無效"
+          }
+        }
+      }
+    },
     "%@ certificate is not valid until %@, so the Jump Host could not be reached. Wait until then or manage certificates in Settings › SSH Identity." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ certificate is not valid until %2$@, so the Jump Host could not be reached. Wait until then or manage certificates in Settings › SSH Identity."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ の証明書は %2$@ まで有効にならないため、ジャンプホストに到達できませんでした。その時刻まで待つか、「設定 › SSH ID」で証明書を管理してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 证书要到 %2$@ 才生效，因此无法连接到跳板机。请等到那时，或前往“设置”›“SSH 身份”管理证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 憑證要到 %2$@ 才會生效，因此無法連線到跳板主機。請等到那時，或到「設定」›「SSH 身分」管理憑證。"
           }
         }
       }
@@ -453,11 +593,71 @@
             "state" : "new",
             "value" : "%1$@ certificate is not valid until %2$@. Wait until then, check this device's clock, or manage certificates in Settings › SSH Identity."
           }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ の証明書は %2$@ まで有効になりません。その時刻まで待つか、このデバイスの時計を確認するか、「設定 › SSH ID」で証明書を管理してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 证书要到 %2$@ 才生效。请等到那时、检查此设备的时钟，或前往“设置”›“SSH 身份”管理证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 憑證要到 %2$@ 才會生效。請等到那時、檢查此裝置的時鐘，或到「設定」›「SSH 身分」管理憑證。"
+          }
         }
       }
     },
-    "%@ certificate is not valid yet" : {},
-    "%@ certificate needed" : {},
+    "%@ certificate is not valid yet" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の証明書はまだ有効ではありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 证书尚未生效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 憑證尚未生效"
+          }
+        }
+      }
+    },
+    "%@ certificate needed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の証明書が必要です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 %@ 证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 %@ 憑證"
+          }
+        }
+      }
+    },
     "%@ charges extra for recordings sent with Keywords." : {
       "localizations" : {
         "ja" : {
@@ -5600,7 +5800,28 @@
         }
       }
     },
-    "%lldd" : {},
+    "%lldd" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 日"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 天"
+          }
+        }
+      }
+    },
     "%lldd %lldh" : {
       "localizations" : {
         "en" : {
@@ -5608,10 +5829,49 @@
             "state" : "new",
             "value" : "%1$lldd %2$lldh"
           }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 日 %2$lld 時間"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 天 %2$lld 小时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 天 %2$lld 小時"
+          }
         }
       }
     },
-    "%lldh" : {},
+    "%lldh" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 時間"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 小时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 小時"
+          }
+        }
+      }
+    },
     "%lldh %lldm" : {
       "localizations" : {
         "en" : {
@@ -5619,10 +5879,49 @@
             "state" : "new",
             "value" : "%1$lldh %2$lldm"
           }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 時間 %2$lld 分"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 小时 %2$lld 分钟"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 小時 %2$lld 分鐘"
+          }
         }
       }
     },
-    "%lldm" : {},
+    "%lldm" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分钟"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分鐘"
+          }
+        }
+      }
+    },
     "+%@ −%@ lines" : {
       "comment" : "Line counts added and removed",
       "localizations" : {
@@ -6346,7 +6645,28 @@
         }
       }
     },
-    "64-character hex fingerprint" : {},
+    "64-character hex fingerprint" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "64 文字の 16 進フィンガープリント"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "64 位十六进制指纹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "64 個字元的十六進位指紋"
+          }
+        }
+      }
+    },
     "7 Days" : {
       "localizations" : {
         "ja" : {
@@ -6392,7 +6712,28 @@
         }
       }
     },
-    "< 1m" : {},
+    "< 1m" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "< 1 分"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "< 1 分钟"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "< 1 分鐘"
+          }
+        }
+      }
+    },
     "<1 ms" : {
       "localizations" : {
         "ja" : {
@@ -6418,7 +6759,28 @@
     "=" : {
       "shouldTranslate" : false
     },
-    "> 99y" : {},
+    "> 99y" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "> 99 年"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "> 99 年"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "> 99 年"
+          }
+        }
+      }
+    },
     "@%@ has shown no recent progress" : {
       "localizations" : {
         "ja" : {
@@ -7802,7 +8164,28 @@
         }
       }
     },
-    "Active Certificate" : {},
+    "Active Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効な証明書"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有效证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有效憑證"
+          }
+        }
+      }
+    },
     "Activity recorded" : {
       "localizations" : {
         "ja" : {
@@ -7982,8 +8365,50 @@
         }
       }
     },
-    "Add Certificate" : {},
-    "Add Certificate Profile" : {},
+    "Add Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書を追加"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增憑證"
+          }
+        }
+      }
+    },
+    "Add Certificate Profile" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書プロファイルを追加"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加证书配置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增憑證設定檔"
+          }
+        }
+      }
+    },
     "Add Custom Field" : {
       "localizations" : {
         "ja" : {
@@ -12551,8 +12976,50 @@
         }
       }
     },
-    "Authenticates with a short-lived SSH certificate from %@ using this Device Key." : {},
-    "Authenticates with an SSH certificate from %@ using this Device Key." : {},
+    "Authenticates with a short-lived SSH certificate from %@ using this Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイス鍵と、%@ が発行する有効期間の短い SSH 証明書で認証します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用此设备密钥和来自 %@ 的短期有效 SSH 证书进行认证。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用此裝置金鑰與來自 %@ 的短期有效 SSH 憑證進行驗證。"
+          }
+        }
+      }
+    },
+    "Authenticates with an SSH certificate from %@ using this Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイス鍵と、%@ が発行する SSH 証明書で認証します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用此设备密钥和来自 %@ 的 SSH 证书进行认证。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用此裝置金鑰與來自 %@ 的 SSH 憑證進行驗證。"
+          }
+        }
+      }
+    },
     "Authentication" : {
       "localizations" : {
         "ja" : {
@@ -12664,7 +13131,28 @@
         }
       }
     },
-    "Automatic (e.g. alice, dev)" : {},
+    "Automatic (e.g. alice, dev)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動（例: alice, dev）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动（例如：alice, dev）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動（例如 alice, dev）"
+          }
+        }
+      }
+    },
     "Automatic detects what you speak. Choose languages to help recognize mixed speech." : {
       "localizations" : {
         "ja" : {
@@ -14026,7 +14514,28 @@
         }
       }
     },
-    "CA URL" : {},
+    "CA URL" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA URL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA URL"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA URL"
+          }
+        }
+      }
+    },
     "Cache read" : {
       "comment" : "Token type",
       "localizations" : {
@@ -14568,14 +15077,116 @@
         }
       }
     },
-    "Certificate Corrupted" : {},
-    "Certificate Expired" : {},
-    "Certificate Expiring Soon" : {},
-    "Certificate Not Valid Yet" : {},
-    "Certificate Profiles" : {},
-    "Certificate Renewal Failed" : {},
-    "Certificate Status" : {},
-    "Certificate request cancelled." : {},
+    "Certificate Corrupted" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書が破損しています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书已损坏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證已損毀"
+          }
+        }
+      }
+    },
+    "Certificate Profiles" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書プロファイル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书配置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證設定檔"
+          }
+        }
+      }
+    },
+    "Certificate Renewal Failed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書の更新に失敗しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书续期失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證更新失敗"
+          }
+        }
+      }
+    },
+    "Certificate Status" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書のステータス"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书状态"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證狀態"
+          }
+        }
+      }
+    },
+    "Certificate request cancelled." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書のリクエストをキャンセルしました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书申请已取消。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證申請已取消。"
+          }
+        }
+      }
+    },
     "Change the address in the Host's route." : {
       "localizations" : {
         "ja" : {
@@ -15429,7 +16040,28 @@
         }
       }
     },
-    "Check that the Jump Host trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username." : {},
+    "Check that the Jump Host trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストが TrustedUserCAKeys で CA を信頼していること、および証明書のプリンシパルにそのユーザー名が含まれていることを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请确认跳板机已通过 TrustedUserCAKeys 信任你的 CA，且证书的 Principal 包含其用户名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請確認跳板主機已透過 TrustedUserCAKeys 信任你的 CA，且憑證的 Principal 包含其使用者名稱。"
+          }
+        }
+      }
+    },
     "Check that the machine has joined the network, then verify its overlay address and port." : {
       "localizations" : {
         "ja" : {
@@ -15452,7 +16084,28 @@
         }
       }
     },
-    "Check that this Host's sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username." : {},
+    "Check that this Host's sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストの sshd が TrustedUserCAKeys で CA を信頼していること、および証明書のプリンシパルにそのユーザー名が含まれていることを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请确认此主机的 sshd 已通过 TrustedUserCAKeys 信任你的 CA，且证书的 Principal 包含其用户名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請確認此主機的 sshd 已透過 TrustedUserCAKeys 信任你的 CA，且憑證的 Principal 包含其使用者名稱。"
+          }
+        }
+      }
+    },
     "Check that this launcher exists, is executable, and can start Herdr. Pair the Host again if its path changed." : {
       "localizations" : {
         "ja" : {
@@ -16839,7 +17492,28 @@
       }
     },
     "Clear these variables with tmux set-environment -gu or restart the Tmux server from your own terminal. Heeler does not restart it." : {},
-    "Clipboard is empty." : {},
+    "Clipboard is empty." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップボードが空です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剪贴板为空。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剪貼簿是空的。"
+          }
+        }
+      }
+    },
     "Close" : {
       "localizations" : {
         "ja" : {
@@ -18250,7 +18924,28 @@
         }
       }
     },
-    "Command Mode" : {},
+    "Command Mode" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンドモード"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令模式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指令模式"
+          }
+        }
+      }
+    },
     "Commands" : {
       "localizations" : {
         "ja" : {
@@ -19559,8 +20254,50 @@
         }
       }
     },
-    "Copied Public Key" : {},
-    "Copied public key" : {},
+    "Copied Public Key" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公開鍵をコピーしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝公钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已複製公開金鑰"
+          }
+        }
+      }
+    },
+    "Copied public key" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公開鍵をコピーしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝公钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已複製公開金鑰"
+          }
+        }
+      }
+    },
     "Copies to the clipboard" : {
       "localizations" : {
         "ja" : {
@@ -20181,7 +20918,28 @@
         }
       }
     },
-    "Corrupted" : {},
+    "Corrupted" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "破損"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已损坏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已損毀"
+          }
+        }
+      }
+    },
     "Could Not Close" : {
       "localizations" : {
         "ja" : {
@@ -20293,7 +21051,28 @@
       }
     },
     "Could Not Turn On" : {},
-    "Could not build sign-in URL." : {},
+    "Could not build sign-in URL." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインイン URL を作成できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法生成登录 URL。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法建立登入 URL。"
+          }
+        }
+      }
+    },
     "Could not capture screenshot" : {},
     "Could not change the Accounts. Check the Host connection and try again." : {
       "localizations" : {
@@ -20449,7 +21228,28 @@
         }
       }
     },
-    "Could not load Device Key." : {},
+    "Could not load Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイス鍵を読み込めませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法載入裝置金鑰。"
+          }
+        }
+      }
+    },
     "Could not load this Host's credentials. (%@)" : {
       "comment" : "Preflight hint and plugin action failure; %@ is the error",
       "localizations" : {
@@ -20517,8 +21317,50 @@
         }
       }
     },
-    "Could not open the sign-in browser window. Try again." : {},
-    "Could not reach the Certificate Authority: %@" : {},
+    "Could not open the sign-in browser window. Try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインイン用のブラウザーウインドウを開けませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开登录浏览器窗口。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟登入瀏覽器視窗。請再試一次。"
+          }
+        }
+      }
+    },
+    "Could not reach the Certificate Authority: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認証局に接続できませんでした: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接证书颁发机构：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連線到憑證授權單位：%@"
+          }
+        }
+      }
+    },
     "Could not reach the Host over SSH. Check the address and port. (%@)" : {
       "comment" : "Preflight hint; %@ is the SSH error detail",
       "localizations" : {
@@ -20674,7 +21516,28 @@
         }
       }
     },
-    "Could not read an OpenSSH user certificate from that text." : {},
+    "Could not read an OpenSSH user certificate from that text." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのテキストから OpenSSH ユーザー証明書を読み取れませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从该文本中读取 OpenSSH 用户证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法從該文字讀取 OpenSSH 使用者憑證。"
+          }
+        }
+      }
+    },
     "Could not read more" : {
       "comment" : "In place of Show More under a GitHub list, after reading its next page failed.",
       "localizations" : {
@@ -20764,7 +21627,6 @@
         }
       }
     },
-    "Could not remove certificate from Keychain." : {},
     "Could not replace the Device Key" : {
       "localizations" : {
         "ja" : {
@@ -20831,7 +21693,6 @@
         }
       }
     },
-    "Could not save certificate to Keychain." : {},
     "Could not save the Host" : {
       "localizations" : {
         "ja" : {
@@ -22730,7 +23591,28 @@
         }
       }
     },
-    "Defaults to hostname" : {},
+    "Defaults to hostname" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "省略時はホスト名"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认为主机名"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預設為主機名稱"
+          }
+        }
+      }
+    },
     "Delete" : {
       "localizations" : {
         "ja" : {
@@ -22797,7 +23679,28 @@
         }
       }
     },
-    "Delete Certificate Profile?" : {},
+    "Delete Certificate Profile?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書プロファイルを削除しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除证书配置吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除憑證設定檔嗎？"
+          }
+        }
+      }
+    },
     "Delete Network" : {
       "localizations" : {
         "ja" : {
@@ -22820,8 +23723,28 @@
         }
       }
     },
-    "Delete Profile" : {},
-    "Delete Profile?" : {},
+    "Delete Profile" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイルを削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除配置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除設定檔"
+          }
+        }
+      }
+    },
     "Delete Route" : {
       "localizations" : {
         "ja" : {
@@ -22844,7 +23767,28 @@
         }
       }
     },
-    "Delete “%@”" : {},
+    "Delete “%@”" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」を削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除「%@」"
+          }
+        }
+      }
+    },
     "Deleted" : {
       "comment" : "A file a command deleted",
       "localizations" : {
@@ -22868,7 +23812,28 @@
         }
       }
     },
-    "Deleted Profile" : {},
+    "Deleted Profile" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除済みのプロファイル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已删除的配置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已刪除的設定檔"
+          }
+        }
+      }
+    },
     "Deleted empty file." : {
       "localizations" : {
         "ja" : {
@@ -25236,7 +26201,28 @@
       }
     },
     "Enter a number" : {},
-    "Enter a shell command to run." : {},
+    "Enter a shell command to run." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行するシェルコマンドを入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入要运行的 Shell 命令。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入要執行的 Shell 指令。"
+          }
+        }
+      }
+    },
     "Enter a title." : {
       "localizations" : {
         "ja" : {
@@ -25281,7 +26267,28 @@
         }
       }
     },
-    "Enter a valid CA hostname or HTTPS URL (for example, ca.example.com). Plain HTTP is not allowed." : {},
+    "Enter a valid CA hostname or HTTPS URL (for example, ca.example.com). Plain HTTP is not allowed." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効な CA のホスト名または HTTPS の URL を入力してください（例: ca.example.com）。暗号化されていない HTTP は使用できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入有效的 CA 主机名或 HTTPS URL（例如 ca.example.com）。不允许使用未加密的 HTTP。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入有效的 CA 主機名稱或 HTTPS URL（例如 ca.example.com）。不允許使用未加密的 HTTP。"
+          }
+        }
+      }
+    },
     "Enter a valid HTTP or HTTPS URL." : {
       "localizations" : {
         "ja" : {
@@ -25304,7 +26311,28 @@
         }
       }
     },
-    "Enter a valid HTTPS CA URL (for example, https://ca.example.com)." : {},
+    "Enter a valid HTTPS CA URL (for example, https://ca.example.com)." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効な HTTPS の CA URL を入力してください（例: https://ca.example.com）。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入有效的 HTTPS CA URL（例如 https://ca.example.com）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入有效的 HTTPS CA URL（例如 https://ca.example.com）。"
+          }
+        }
+      }
+    },
     "Enter a variable name of letters, digits and underscores, such as AMP_HOME." : {
       "localizations" : {
         "ja" : {
@@ -26197,8 +27225,50 @@
         }
       }
     },
-    "Exit Command Mode" : {},
-    "Exit Command Mode to retry this message." : {},
+    "Exit Command Mode" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンドモードを終了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出命令模式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束指令模式"
+          }
+        }
+      }
+    },
+    "Exit Command Mode to retry this message." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このメッセージを再試行するには、コマンドモードを終了してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请退出命令模式后再重试此消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請結束指令模式後再重試此訊息。"
+          }
+        }
+      }
+    },
     "Exit code %lld" : {
       "comment" : "Notice detail; %lld is the exit code of a background task",
       "localizations" : {
@@ -26401,10 +27471,72 @@
         }
       }
     },
-    "Expired %@ ago" : {},
-    "Expired %@." : {},
-    "Expired %@. Device Key connections will fail until you paste a renewed certificate or remove this one." : {},
-    "Expired Certificate" : {},
+    "Expired %@ ago" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@前に期限切れ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@前已过期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@前已過期"
+          }
+        }
+      }
+    },
+    "Expired %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に期限切れになりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已于 %@ 过期。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已於 %@ 過期。"
+          }
+        }
+      }
+    },
+    "Expired Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "期限切れの証明書"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已过期证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已過期憑證"
+          }
+        }
+      }
+    },
     "Expired · current usage unknown" : {
       "localizations" : {
         "ja" : {
@@ -26427,9 +27559,72 @@
         }
       }
     },
-    "Expires" : {},
-    "Expires in %@" : {},
-    "Expiring Soon" : {},
+    "Expires" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効期限"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "到期时间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "到期時間"
+          }
+        }
+      }
+    },
+    "Expires in %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あと %@ で期限切れ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@后过期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@後過期"
+          }
+        }
+      }
+    },
+    "Expiring Soon" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まもなく期限切れ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即将过期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即將過期"
+          }
+        }
+      }
+    },
     "Explains why" : {
       "localizations" : {
         "ja" : {
@@ -27909,7 +29104,28 @@
         }
       }
     },
-    "For private-CA step-ca servers not trusted by iOS, paste the fingerprint from `step certificate fingerprint root_ca.crt`. Register `heeler://oidc-callback` if using OIDC." : {},
+    "For private-CA step-ca servers not trusted by iOS, paste the fingerprint from `step certificate fingerprint root_ca.crt`. Register `heeler://oidc-callback` if using OIDC." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS が信頼していないプライベート CA の step-ca サーバーでは、`step certificate fingerprint root_ca.crt` が出力するフィンガープリントを貼り付けてください。OIDC を使う場合は `heeler://oidc-callback` を登録してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对于使用 iOS 不信任的私有 CA 的 step-ca 服务器，请粘贴 `step certificate fingerprint root_ca.crt` 输出的指纹。如使用 OIDC，请注册 `heeler://oidc-callback`。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "若 step-ca 伺服器使用 iOS 不信任的私人 CA，請貼上 `step certificate fingerprint root_ca.crt` 輸出的指紋。如使用 OIDC，請註冊 `heeler://oidc-callback`。"
+          }
+        }
+      }
+    },
     "For services that take OpenAI's audio/transcriptions request. Language and other options can be set in Advanced Request Fields after entering the URL and model." : {
       "localizations" : {
         "ja" : {
@@ -28286,8 +29502,50 @@
         }
       }
     },
-    "Get Certificate" : {},
-    "Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {},
+    "Get Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書を取得"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取得憑證"
+          }
+        }
+      }
+    },
+    "Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「設定 › SSH ID」で証明書を取得するか、このホストの認証方式をデバイス鍵に戻してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请前往“设置”›“SSH 身份”获取证书，或将此主机改回使用设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請到「設定」›「SSH 身分」取得憑證，或將此主機改回使用裝置金鑰。"
+          }
+        }
+      }
+    },
     "Get notified when an Agent is waiting for your input or finishes." : {
       "localizations" : {
         "ja" : {
@@ -32074,7 +33332,28 @@
         }
       }
     },
-    "Heeler discovers your CA's OIDC provisioner automatically and requests a short-lived SSH certificate." : {},
+    "Heeler discovers your CA's OIDC provisioner automatically and requests a short-lived SSH certificate." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は CA の OIDC プロビジョナーを自動で検出し、有効期間の短い SSH 証明書をリクエストします。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 会自动发现 CA 的 OIDC Provisioner，并申请短期有效的 SSH 证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 會自動探索 CA 的 OIDC Provisioner，並申請短期有效的 SSH 憑證。"
+          }
+        }
+      }
+    },
     "Heeler does not answer with Codex's Other yet." : {
       "localizations" : {
         "ja" : {
@@ -33742,7 +35021,28 @@
         }
       }
     },
-    "Herdr Core: Invalid DocumentData." : {},
+    "Herdr Core: Invalid DocumentData." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr Core: DocumentData が無効です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr Core：DocumentData 无效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr Core：無效的 DocumentData。"
+          }
+        }
+      }
+    },
     "Herdr Core: Invalid event notification." : {
       "localizations" : {
         "ja" : {
@@ -33765,7 +35065,28 @@
         }
       }
     },
-    "Herdr Core: Invalid event payload." : {},
+    "Herdr Core: Invalid event payload." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr Core: イベントのペイロードが無効です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr Core：事件负载无效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr Core：無效的事件承載。"
+          }
+        }
+      }
+    },
     "Herdr Core: Invalid subscription snapshot." : {
       "localizations" : {
         "ja" : {
@@ -36148,7 +37469,28 @@
         }
       }
     },
-    "Hosts continue using your Device Key unless you assign them a Certificate Profile in Host detail or Edit Host." : {},
+    "Hosts continue using your Device Key unless you assign them a Certificate Profile in Host detail or Edit Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストの詳細または「ホストを編集」で証明書プロファイルを割り当てない限り、ホストはデバイス鍵を使い続けます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除非在主机详情或“编辑主机”中为主机分配证书配置，否则主机会继续使用设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除非在主機詳細資料或「編輯主機」中為主機指派憑證設定檔，否則主機會繼續使用裝置金鑰。"
+          }
+        }
+      }
+    },
     "Hosts on %@ stay disconnected until you sign in again." : {
       "localizations" : {
         "ja" : {
@@ -36306,13 +37648,160 @@
     "IBM Plex Mono" : {
       "shouldTranslate" : false
     },
-    "ID token audience mismatch." : {},
-    "ID token is already expired." : {},
-    "ID token is missing expiration." : {},
-    "ID token is not valid yet." : {},
-    "ID token issuer mismatch." : {},
-    "ID token nonce mismatch." : {},
-    "ID: %@" : {},
+    "ID token audience mismatch." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID トークンのオーディエンスが一致しません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token 受众不匹配。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token 受眾不符。"
+          }
+        }
+      }
+    },
+    "ID token is already expired." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID トークンはすでに期限切れです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token 已过期。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token 已過期。"
+          }
+        }
+      }
+    },
+    "ID token is missing expiration." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID トークンに有効期限がありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token 缺少过期时间。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token 缺少到期時間。"
+          }
+        }
+      }
+    },
+    "ID token is not valid yet." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID トークンはまだ有効ではありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token 尚未生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token 尚未生效。"
+          }
+        }
+      }
+    },
+    "ID token issuer mismatch." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID トークンの発行者が一致しません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token 签发者不匹配。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token 簽發者不符。"
+          }
+        }
+      }
+    },
+    "ID token nonce mismatch." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID トークンの nonce が一致しません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token nonce 不匹配。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token nonce 不符。"
+          }
+        }
+      }
+    },
+    "ID: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID：%@"
+          }
+        }
+      }
+    },
     "IDE context" : {
       "localizations" : {
         "ja" : {
@@ -36357,15 +37846,204 @@
         }
       }
     },
-    "Identity provider URL must use HTTPS." : {},
-    "Identity provider did not return an authorization code." : {},
-    "Identity provider discovery returned HTTP %lld." : {},
-    "Identity provider endpoints must use HTTPS." : {},
-    "Identity provider issuer does not match discovery URL." : {},
-    "Identity provider returned a malformed ID token." : {},
-    "Identity provider returned an error." : {},
-    "Identity provider returned an unreadable configuration." : {},
-    "Identity provider token URL must use HTTPS." : {},
+    "Identity provider URL must use HTTPS." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID プロバイダーの URL は HTTPS を使用する必要があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份提供方 URL 必须使用 HTTPS。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分提供者 URL 必須使用 HTTPS。"
+          }
+        }
+      }
+    },
+    "Identity provider did not return an authorization code." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID プロバイダーが認可コードを返しませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份提供方未返回授权码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分提供者未傳回授權碼。"
+          }
+        }
+      }
+    },
+    "Identity provider discovery returned HTTP %lld." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID プロバイダーのディスカバリーが HTTP %lld を返しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份提供方的发现端点返回了 HTTP %lld。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分提供者的探索端點傳回了 HTTP %lld。"
+          }
+        }
+      }
+    },
+    "Identity provider endpoints must use HTTPS." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID プロバイダーのエンドポイントは HTTPS を使用する必要があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份提供方的端点必须使用 HTTPS。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分提供者的端點必須使用 HTTPS。"
+          }
+        }
+      }
+    },
+    "Identity provider issuer does not match discovery URL." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID プロバイダーの発行者がディスカバリー URL と一致しません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份提供方的签发者与发现 URL 不匹配。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分提供者的簽發者與探索 URL 不符。"
+          }
+        }
+      }
+    },
+    "Identity provider returned a malformed ID token." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID プロバイダーが不正な形式の ID トークンを返しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份提供方返回的 ID Token 格式有误。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分提供者傳回的 ID Token 格式不正確。"
+          }
+        }
+      }
+    },
+    "Identity provider returned an error." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID プロバイダーがエラーを返しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份提供方返回了错误。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分提供者傳回了錯誤。"
+          }
+        }
+      }
+    },
+    "Identity provider returned an unreadable configuration." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID プロバイダーが読み取れない構成を返しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份提供方返回的配置无法读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分提供者傳回的設定無法讀取。"
+          }
+        }
+      }
+    },
+    "Identity provider token URL must use HTTPS." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID プロバイダーのトークン URL は HTTPS を使用する必要があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份提供方的 Token URL 必须使用 HTTPS。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分提供者的 Token URL 必須使用 HTTPS。"
+          }
+        }
+      }
+    },
     "Idle" : {
       "comment" : "Agent status",
       "localizations" : {
@@ -37604,7 +39282,28 @@
         }
       }
     },
-    "Installing the Host Helper" : {},
+    "Installing the Host Helper" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host Helper のインストール"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装 Host Helper"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安裝 Host Helper"
+          }
+        }
+      }
+    },
     "Instructions dictated to a coding agent" : {
       "localizations" : {
         "ja" : {
@@ -37787,7 +39486,28 @@
         }
       }
     },
-    "Invalid identity provider authorization URL." : {},
+    "Invalid identity provider authorization URL." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID プロバイダーの認可 URL が無効です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份提供方的授权 URL 无效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分提供者的授權 URL 無效。"
+          }
+        }
+      }
+    },
     "Invalid input" : {
       "comment" : "Tool output when Grok Build reports only the failure's tag",
       "localizations" : {
@@ -38636,7 +40356,28 @@
         }
       }
     },
-    "Key ID" : {},
+    "Key ID" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鍵 ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "金鑰 ID"
+          }
+        }
+      }
+    },
     "Key Updates" : {
       "localizations" : {
         "ja" : {
@@ -40854,8 +42595,50 @@
         }
       }
     },
-    "Manual" : {},
-    "Manual Certificate" : {},
+    "Manual" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動"
+          }
+        }
+      }
+    },
+    "Manual Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動証明書"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動憑證"
+          }
+        }
+      }
+    },
     "Matches names and addresses." : {
       "localizations" : {
         "ja" : {
@@ -42910,9 +44693,72 @@
     "Night Owl" : {
       "shouldTranslate" : false
     },
-    "No %@ certificate is stored yet, so the Jump Host could not be reached. Get a certificate in Settings › SSH Identity." : {},
-    "No %@ certificate is stored yet. Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {},
-    "No Active Certificate" : {},
+    "No %@ certificate is stored yet, so the Jump Host could not be reached. Get a certificate in Settings › SSH Identity." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の証明書がまだ保存されていないため、ジャンプホストに到達できませんでした。「設定 › SSH ID」で証明書を取得してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未保存 %@ 证书，因此无法连接到跳板机。请前往“设置”›“SSH 身份”获取证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未儲存 %@ 憑證，因此無法連線到跳板主機。請到「設定」›「SSH 身分」取得憑證。"
+          }
+        }
+      }
+    },
+    "No %@ certificate is stored yet. Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の証明書がまだ保存されていません。「設定 › SSH ID」で証明書を取得するか、このホストの認証方式をデバイス鍵に戻してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未保存 %@ 证书。请前往“设置”›“SSH 身份”获取证书，或将此主机改回使用设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未儲存 %@ 憑證。請到「設定」›「SSH 身分」取得憑證，或將此主機改回使用裝置金鑰。"
+          }
+        }
+      }
+    },
+    "No Active Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効な証明書がありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无有效证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有有效憑證"
+          }
+        }
+      }
+    },
     "No Agent Selected" : {
       "localizations" : {
         "ja" : {
@@ -43140,8 +44986,50 @@
         }
       }
     },
-    "No Certificate" : {},
-    "No Certificate — Tap to Paste" : {},
+    "No Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書なし"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有憑證"
+          }
+        }
+      }
+    },
+    "No Certificate — Tap to Paste" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書なし — タップして貼り付け"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无证书 — 轻点以粘贴"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有憑證 — 點一下以貼上"
+          }
+        }
+      }
+    },
     "No Commits Yet" : {},
     "No Conversations Found" : {
       "localizations" : {
@@ -43607,7 +45495,28 @@
         }
       }
     },
-    "No OIDC provisioner was found on this Certificate Authority." : {},
+    "No OIDC provisioner was found on this Certificate Authority." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この認証局に OIDC プロビジョナーが見つかりませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此证书颁发机构上未找到 OIDC Provisioner。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此憑證授權單位上找不到 OIDC Provisioner。"
+          }
+        }
+      }
+    },
     "No Peers Yet" : {
       "localizations" : {
         "ja" : {
@@ -43699,10 +45608,94 @@
       }
     },
     "No Rex server socket was found" : {},
-    "No SSH certificate is stored for this Host" : {},
-    "No SSH certificate is stored for this profile." : {},
-    "No SSH certificate is stored yet, so the Jump Host could not be reached. Get a certificate in Settings › SSH Identity." : {},
-    "No SSH certificate is stored yet. Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {},
+    "No SSH certificate is stored for this Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストの SSH 証明書が保存されていません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机没有已保存的 SSH 证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主機沒有已儲存的 SSH 憑證"
+          }
+        }
+      }
+    },
+    "No SSH certificate is stored for this profile." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロファイルには SSH 証明書が保存されていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此配置没有已保存的 SSH 证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此設定檔沒有已儲存的 SSH 憑證。"
+          }
+        }
+      }
+    },
+    "No SSH certificate is stored yet, so the Jump Host could not be reached. Get a certificate in Settings › SSH Identity." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書がまだ保存されていないため、ジャンプホストに到達できませんでした。「設定 › SSH ID」で証明書を取得してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未保存 SSH 证书，因此无法连接到跳板机。请前往“设置”›“SSH 身份”获取证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未儲存 SSH 憑證，因此無法連線到跳板主機。請到「設定」›「SSH 身分」取得憑證。"
+          }
+        }
+      }
+    },
+    "No SSH certificate is stored yet. Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書がまだ保存されていません。「設定 › SSH ID」で証明書を取得するか、このホストの認証方式をデバイス鍵に戻してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未保存 SSH 证书。请前往“设置”›“SSH 身份”获取证书，或将此主机改回使用设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未儲存 SSH 憑證。請到「設定」›「SSH 身分」取得憑證，或將此主機改回使用裝置金鑰。"
+          }
+        }
+      }
+    },
     "No Skills" : {
       "localizations" : {
         "ja" : {
@@ -44210,7 +46203,28 @@
         }
       }
     },
-    "No expiration" : {},
+    "No expiration" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効期限なし"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "永不过期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "永不過期"
+          }
+        }
+      }
+    },
     "No fields" : {
       "localizations" : {
         "ja" : {
@@ -44746,7 +46760,28 @@
         }
       }
     },
-    "No sign-in callback received." : {},
+    "No sign-in callback received." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインのコールバックを受信しませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未收到登录回调。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未收到登入回呼。"
+          }
+        }
+      }
+    },
     "No skills found for this agent." : {
       "localizations" : {
         "ja" : {
@@ -45303,7 +47338,28 @@
         }
       }
     },
-    "Not Yet Valid" : {},
+    "Not Yet Valid" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効期間前"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未生效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未生效"
+          }
+        }
+      }
+    },
     "Not a Codex dialog." : {
       "localizations" : {
         "ja" : {
@@ -46635,7 +48691,28 @@
         }
       }
     },
-    "OIDC Redirect URI" : {},
+    "OIDC Redirect URI" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OIDC リダイレクト URI"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OIDC 重定向 URI"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OIDC 重新導向 URI"
+          }
+        }
+      }
+    },
     "OK" : {
       "localizations" : {
         "ja" : {
@@ -47315,7 +49392,28 @@
         }
       }
     },
-    "Only Ed25519 OpenSSH user certificates (ssh-ed25519-cert-v01@openssh.com) are supported." : {},
+    "Only Ed25519 OpenSSH user certificates (ssh-ed25519-cert-v01@openssh.com) are supported." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ed25519 の OpenSSH ユーザー証明書（ssh-ed25519-cert-v01@openssh.com）のみサポートされています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅支持 Ed25519 OpenSSH 用户证书（ssh-ed25519-cert-v01@openssh.com）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅支援 Ed25519 OpenSSH 使用者憑證（ssh-ed25519-cert-v01@openssh.com）。"
+          }
+        }
+      }
+    },
     "Only Tailscale networks have a sign-in to sign out of" : {
       "localizations" : {
         "ja" : {
@@ -48827,8 +50925,50 @@
         }
       }
     },
-    "OpenSSH Certificate" : {},
-    "OpenSSH certificate line" : {},
+    "OpenSSH Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH 証明書"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH 证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH 憑證"
+          }
+        }
+      }
+    },
+    "OpenSSH certificate line" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH 証明書の行"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH 证书行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH 憑證行"
+          }
+        }
+      }
+    },
     "Opened by %@" : {
       "comment" : "Who opened a pull request or an issue, read in the GitHub list.",
       "localizations" : {
@@ -49286,7 +51426,28 @@
       }
     },
     "Opens the Agent that already has this conversation open" : {},
-    "Opens the certificate paste sheet." : {},
+    "Opens the certificate paste sheet." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書の貼り付け画面を開きます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开证书粘贴页面。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟憑證貼上畫面。"
+          }
+        }
+      }
+    },
     "Opens the folder" : {
       "localizations" : {
         "ja" : {
@@ -49781,7 +51942,28 @@
         }
       }
     },
-    "Or Enter Manually" : {},
+    "Or Enter Manually" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "または手動で入力"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或手动输入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或手動輸入"
+          }
+        }
+      }
+    },
     "Other Folder…" : {
       "localizations" : {
         "ja" : {
@@ -50903,8 +53085,50 @@
         }
       }
     },
-    "Paste Certificate" : {},
-    "Paste Certificate Manually" : {},
+    "Paste Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書を貼り付け"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上憑證"
+          }
+        }
+      }
+    },
+    "Paste Certificate Manually" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書を手動で貼り付け"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动粘贴证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動貼上憑證"
+          }
+        }
+      }
+    },
     "Paste Image" : {
       "localizations" : {
         "ja" : {
@@ -50949,7 +53173,28 @@
         }
       }
     },
-    "Paste Renewed Certificate" : {},
+    "Paste Renewed Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新した証明書を貼り付け"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴续期后的证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上更新後的憑證"
+          }
+        }
+      }
+    },
     "Paste a new address when the server's key changes. Hosts on this tunnel keep their routes." : {
       "localizations" : {
         "ja" : {
@@ -50972,9 +53217,72 @@
         }
       }
     },
-    "Paste an OpenSSH user certificate line (ssh-ed25519-cert-v01@openssh.com …) signed for this Device Key." : {},
-    "Paste an OpenSSH user certificate signed for this Device Key." : {},
-    "Paste from Clipboard" : {},
+    "Paste an OpenSSH user certificate line (ssh-ed25519-cert-v01@openssh.com …) signed for this Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイス鍵に対して署名された OpenSSH ユーザー証明書の行（ssh-ed25519-cert-v01@openssh.com …）を貼り付けてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请粘贴为此设备密钥签发的 OpenSSH 用户证书行（ssh-ed25519-cert-v01@openssh.com …）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請貼上為此裝置金鑰簽發的 OpenSSH 使用者憑證行（ssh-ed25519-cert-v01@openssh.com …）。"
+          }
+        }
+      }
+    },
+    "Paste an OpenSSH user certificate signed for this Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイス鍵に対して署名された OpenSSH ユーザー証明書を貼り付けてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请粘贴为此设备密钥签发的 OpenSSH 用户证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請貼上為此裝置金鑰簽發的 OpenSSH 使用者憑證。"
+          }
+        }
+      }
+    },
+    "Paste from Clipboard" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップボードから貼り付け"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从剪贴板粘贴"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從剪貼簿貼上"
+          }
+        }
+      }
+    },
     "Pastes the clipboard into the Agent" : {
       "localizations" : {
         "ja" : {
@@ -52847,8 +55155,50 @@
         }
       }
     },
-    "Principals" : {},
-    "Principals: %@" : {},
+    "Principals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プリンシパル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Principal"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Principal"
+          }
+        }
+      }
+    },
+    "Principals: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プリンシパル: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Principal：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Principal：%@"
+          }
+        }
+      }
+    },
     "Privacy" : {
       "localizations" : {
         "ja" : {
@@ -52893,7 +55243,28 @@
         }
       }
     },
-    "Private Sign-In Session" : {},
+    "Private Sign-In Session" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プライベートなサインインセッション"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无痕登录会话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私密登入工作階段"
+          }
+        }
+      }
+    },
     "Process facts" : {
       "comment" : "Name of a feature that is unavailable, shown under \"This feature is unavailable on the Host\".",
       "localizations" : {
@@ -52917,7 +55288,28 @@
         }
       }
     },
-    "Profile Name" : {},
+    "Profile Name" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイル名"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置名称"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定檔名稱"
+          }
+        }
+      }
+    },
     "Program" : {
       "localizations" : {
         "ja" : {
@@ -53072,9 +55464,72 @@
         }
       }
     },
-    "Provisioner (optional)" : {},
-    "Provisioner “%@” is not a supported OIDC provisioner." : {},
-    "Provisioner “%@” was not found on this Certificate Authority." : {},
+    "Provisioner (optional)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロビジョナー（省略可）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provisioner（可选）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provisioner（選填）"
+          }
+        }
+      }
+    },
+    "Provisioner “%@” is not a supported OIDC provisioner." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロビジョナー「%@」はサポートされている OIDC プロビジョナーではありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provisioner“%@”不是受支持的 OIDC Provisioner。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provisioner「%@」不是支援的 OIDC Provisioner。"
+          }
+        }
+      }
+    },
+    "Provisioner “%@” was not found on this Certificate Authority." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この認証局にプロビジョナー「%@」が見つかりませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此证书颁发机构上未找到 Provisioner“%@”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此憑證授權單位上找不到 Provisioner「%@」。"
+          }
+        }
+      }
+    },
     "Pull Requests" : {
       "localizations" : {
         "ja" : {
@@ -55478,7 +57933,6 @@
         }
       }
     },
-    "Remove OpenSSH Certificate" : {},
     "Remove Saved Chat" : {
       "localizations" : {
         "ja" : {
@@ -56035,11 +58489,116 @@
         }
       }
     },
-    "Renew %@ certificate" : {},
-    "Renew Certificate" : {},
-    "Renew or replace the certificate in Settings › SSH Identity." : {},
-    "Renew the certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {},
-    "Renewing Certificate…" : {},
+    "Renew %@ certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の証明書を更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "续期 %@ 证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新 %@ 憑證"
+          }
+        }
+      }
+    },
+    "Renew Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書を更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "续期证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新憑證"
+          }
+        }
+      }
+    },
+    "Renew or replace the certificate in Settings › SSH Identity." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「設定 › SSH ID」で証明書を更新するか置き換えてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请前往“设置”›“SSH 身份”续期或更换证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請到「設定」›「SSH 身分」更新或更換憑證。"
+          }
+        }
+      }
+    },
+    "Renew the certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「設定 › SSH ID」で証明書を更新するか、このホストの認証方式をデバイス鍵に戻してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请前往“设置”›“SSH 身份”续期证书，或将此主机改回使用设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請到「設定」›「SSH 身分」更新憑證，或將此主機改回使用裝置金鑰。"
+          }
+        }
+      }
+    },
+    "Renewing Certificate…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書を更新中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在续期证书…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在更新憑證…"
+          }
+        }
+      }
+    },
     "Repair" : {
       "comment" : "Host Helper action button: repairs the Host Helper.",
       "localizations" : {
@@ -56129,7 +58688,6 @@
         }
       }
     },
-    "Replace OpenSSH Certificate" : {},
     "Replace Planet File…" : {
       "localizations" : {
         "ja" : {
@@ -56504,7 +59062,28 @@
         }
       }
     },
-    "Requesting Certificate…" : {},
+    "Requesting Certificate…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書をリクエスト中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在申请证书…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在申請憑證…"
+          }
+        }
+      }
+    },
     "Require Encryption" : {
       "localizations" : {
         "ja" : {
@@ -57674,9 +60253,72 @@
         }
       }
     },
-    "Root CA SHA-256 Fingerprint (optional)" : {},
-    "Root CA fingerprint must be 64 hexadecimal characters (colons and spaces are ignored)." : {},
-    "Root CA fingerprint must be a 64-character SHA-256 hex string." : {},
+    "Root CA SHA-256 Fingerprint (optional)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルート CA の SHA-256 フィンガープリント（省略可）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根 CA SHA-256 指纹（可选）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根 CA SHA-256 指紋（選填）"
+          }
+        }
+      }
+    },
+    "Root CA fingerprint must be 64 hexadecimal characters (colons and spaces are ignored)." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルート CA のフィンガープリントは 16 進数 64 文字にしてください（コロンとスペースは無視されます）。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根 CA 指纹必须是 64 个十六进制字符（冒号和空格会被忽略）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根 CA 指紋必須是 64 個十六進位字元（冒號與空格會被忽略）。"
+          }
+        }
+      }
+    },
+    "Root CA fingerprint must be a 64-character SHA-256 hex string." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルート CA のフィンガープリントは 64 文字の SHA-256 16 進文字列にしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根 CA 指纹必须是 64 位的 SHA-256 十六进制字符串。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根 CA 指紋必須是 64 個字元的 SHA-256 十六進位字串。"
+          }
+        }
+      }
+    },
     "Root node ID" : {
       "localizations" : {
         "ja" : {
@@ -58045,7 +60687,28 @@
         }
       }
     },
-    "Run Command" : {},
+    "Run Command" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンドを実行"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行命令"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行指令"
+          }
+        }
+      }
+    },
     "Run EasyTier on your Mac with network name %@ and the same secret. It appears here, ready to add as a Host." : {
       "localizations" : {
         "ja" : {
@@ -58068,7 +60731,28 @@
         }
       }
     },
-    "Run shell command…" : {},
+    "Run shell command…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シェルコマンドを実行…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行 Shell 命令…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行 Shell 指令…"
+          }
+        }
+      }
+    },
     "Run the Agent in a clean checkout instead of the one above." : {
       "localizations" : {
         "ja" : {
@@ -58334,7 +61018,28 @@
         }
       }
     },
-    "Runs the shell command in the Agent's terminal" : {},
+    "Runs the shell command in the Agent's terminal" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントのターミナルでシェルコマンドを実行します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 的终端中运行 Shell 命令"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 的終端機中執行 Shell 指令"
+          }
+        }
+      }
+    },
     "SFTP failed with status %llu." : {
       "localizations" : {
         "ja" : {
@@ -58424,8 +61129,50 @@
         }
       }
     },
-    "SSH Certificate" : {},
-    "SSH Certificate, %@" : {},
+    "SSH Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證"
+          }
+        }
+      }
+    },
+    "SSH Certificate, %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書、%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书，%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證，%@"
+          }
+        }
+      }
+    },
     "SSH Certificate, %@, %@" : {
       "localizations" : {
         "en" : {
@@ -58433,10 +61180,49 @@
             "state" : "new",
             "value" : "SSH Certificate, %1$@, %2$@"
           }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書、%1$@、%2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书，%1$@，%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證，%1$@，%2$@"
+          }
         }
       }
     },
-    "SSH Certificates" : {},
+    "SSH Certificates" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證"
+          }
+        }
+      }
+    },
     "SSH Host" : {
       "localizations" : {
         "zh-Hans" : {
@@ -58447,8 +61233,50 @@
         }
       }
     },
-    "SSH Identity" : {},
-    "SSH Principal(s) (optional)" : {},
+    "SSH Identity" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 身份"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 身分"
+          }
+        }
+      }
+    },
+    "SSH Principal(s) (optional)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH プリンシパル（省略可）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH Principal（可选）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH Principal（選填）"
+          }
+        }
+      }
+    },
     "SSH TCP forwarding is disabled" : {
       "localizations" : {
         "ja" : {
@@ -58493,13 +61321,160 @@
         }
       }
     },
-    "SSH certificate" : {},
-    "SSH certificate expired" : {},
-    "SSH certificate expired on %@, so the Jump Host could not be reached. Renew it in Settings › SSH Identity, or switch this Host back to Device Key." : {},
-    "SSH certificate expired on %@. Renew it in Settings › SSH Identity, or switch this Host back to Device Key." : {},
-    "SSH certificate is not valid until %@, so the Jump Host could not be reached. Wait until then or manage certificates in Settings › SSH Identity." : {},
-    "SSH certificate is not valid until %@. Wait until then, check this device's clock, or manage certificates in Settings › SSH Identity." : {},
-    "SSH certificate is not valid yet" : {},
+    "SSH certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證"
+          }
+        }
+      }
+    },
+    "SSH certificate expired" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書の期限が切れています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书已过期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證已過期"
+          }
+        }
+      }
+    },
+    "SSH certificate expired on %@, so the Jump Host could not be reached. Renew it in Settings › SSH Identity, or switch this Host back to Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書が %@ に期限切れになったため、ジャンプホストに到達できませんでした。「設定 › SSH ID」で更新するか、このホストの認証方式をデバイス鍵に戻してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书已于 %@ 过期，因此无法连接到跳板机。请前往“设置”›“SSH 身份”续期，或将此主机改回使用设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證已於 %@ 過期，因此無法連線到跳板主機。請到「設定」›「SSH 身分」更新，或將此主機改回使用裝置金鑰。"
+          }
+        }
+      }
+    },
+    "SSH certificate expired on %@. Renew it in Settings › SSH Identity, or switch this Host back to Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書は %@ に期限切れになりました。「設定 › SSH ID」で更新するか、このホストの認証方式をデバイス鍵に戻してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书已于 %@ 过期。请前往“设置”›“SSH 身份”续期，或将此主机改回使用设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證已於 %@ 過期。請到「設定」›「SSH 身分」更新，或將此主機改回使用裝置金鑰。"
+          }
+        }
+      }
+    },
+    "SSH certificate is not valid until %@, so the Jump Host could not be reached. Wait until then or manage certificates in Settings › SSH Identity." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書は %@ まで有効にならないため、ジャンプホストに到達できませんでした。その時刻まで待つか、「設定 › SSH ID」で証明書を管理してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书要到 %@ 才生效，因此无法连接到跳板机。请等到那时，或前往“设置”›“SSH 身份”管理证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證要到 %@ 才會生效，因此無法連線到跳板主機。請等到那時，或到「設定」›「SSH 身分」管理憑證。"
+          }
+        }
+      }
+    },
+    "SSH certificate is not valid until %@. Wait until then, check this device's clock, or manage certificates in Settings › SSH Identity." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書は %@ まで有効になりません。その時刻まで待つか、このデバイスの時計を確認するか、「設定 › SSH ID」で証明書を管理してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书要到 %@ 才生效。请等到那时、检查此设备的时钟，或前往“设置”›“SSH 身份”管理证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證要到 %@ 才會生效。請等到那時、檢查此裝置的時鐘，或到「設定」›「SSH 身分」管理憑證。"
+          }
+        }
+      }
+    },
+    "SSH certificate is not valid yet" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 証明書はまだ有効ではありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 证书尚未生效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 憑證尚未生效"
+          }
+        }
+      }
+    },
     "SSH connection" : {
       "localizations" : {
         "ja" : {
@@ -60605,8 +63580,28 @@
         }
       }
     },
-    "Shell commands can run only while the Agent is idle." : {},
-    "Shell commands must be a single line." : {},
+    "Shell commands must be a single line." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シェルコマンドは 1 行にしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell 命令必须为单行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell 指令必須是單行。"
+          }
+        }
+      }
+    },
     "Shell panes on your Hosts appear here, grouped by Workspace." : {
       "localizations" : {
         "ja" : {
@@ -62334,7 +65329,28 @@
         }
       }
     },
-    "Sign in to %@ to request a short-lived SSH certificate." : {},
+    "Sign in to %@ to request a short-lived SSH certificate." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効期間の短い SSH 証明書をリクエストするには、%@ にサインインしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请登录 %@ 以申请短期有效的 SSH 证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請登入 %@，以申請短期有效的 SSH 憑證。"
+          }
+        }
+      }
+    },
     "Sign in to Devin in this terminal, then return to Chat." : {},
     "Sign in to Factory in this terminal. Chat will check for the session after sign-in." : {},
     "Sign in to add this device to the tailnet again." : {
@@ -62447,8 +65463,50 @@
         }
       }
     },
-    "Sign-in failed: %@" : {},
-    "Sign-in state mismatch. Try again." : {},
+    "Sign-in failed: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインに失敗しました: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录失败：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入失敗：%@"
+          }
+        }
+      }
+    },
+    "Sign-in state mismatch. Try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインの状態が一致しません。もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录状态不匹配。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入狀態不符。請再試一次。"
+          }
+        }
+      }
+    },
     "Signal %@" : {
       "comment" : "Notice detail; %@ is the signal that ended a background task",
       "localizations" : {
@@ -62538,7 +65596,28 @@
         }
       }
     },
-    "Signs in to renew the certificate." : {},
+    "Signs in to renew the certificate." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインして証明書を更新します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录以续期证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入以更新憑證。"
+          }
+        }
+      }
+    },
     "Signs this device in without the browser. Heeler keeps it in the Keychain." : {
       "localizations" : {
         "ja" : {
@@ -64665,8 +67744,50 @@
         }
       }
     },
-    "Stored certificate could not be read." : {},
-    "Stored in Keychain. The private key never leaves this device. Add this line to ~/.ssh/authorized_keys on Linux/macOS, or C:\\ProgramData\\ssh\\administrators_authorized_keys for an administrator account on Windows." : {},
+    "Stored certificate could not be read." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されている証明書を読み取れませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取已保存的证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取已儲存的憑證。"
+          }
+        }
+      }
+    },
+    "Stored in Keychain. The private key never leaves this device. Add this line to ~/.ssh/authorized_keys on Linux/macOS, or C:\\ProgramData\\ssh\\administrators_authorized_keys for an administrator account on Windows." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーチェーンに保存されています。秘密鍵はこのデバイスから出ません。この行を Linux/macOS では ~/.ssh/authorized_keys に、Windows の管理者アカウントでは C:\\ProgramData\\ssh\\administrators_authorized_keys に追加してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存在钥匙串中。私钥绝不会离开此设备。请将此行添加到 Linux/macOS 上的 ~/.ssh/authorized_keys 中；Windows 管理员账户则添加到 C:\\ProgramData\\ssh\\administrators_authorized_keys。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存在鑰匙圈中。私密金鑰絕不會離開此裝置。請將這一行加入 Linux/macOS 上的 ~/.ssh/authorized_keys；Windows 系統管理員帳號則加入 C:\\ProgramData\\ssh\\administrators_authorized_keys。"
+          }
+        }
+      }
+    },
     "Stuck" : {
       "localizations" : {
         "ja" : {
@@ -65134,7 +68255,28 @@
         }
       }
     },
-    "Switch to Command Mode to retry this shell command." : {},
+    "Switch to Command Mode to retry this shell command." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このシェルコマンドを再試行するには、コマンドモードに切り替えてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请切换到命令模式后再重试此 Shell 命令。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請切換到指令模式後再重試此 Shell 指令。"
+          }
+        }
+      }
+    },
     "Switch to This Conversation" : {},
     "Switch to another conversation in this directory" : {},
     "Switch to another recent conversation" : {},
@@ -66816,8 +69958,6 @@
         }
       }
     },
-    "The Agent became busy before entering shell mode, so nothing was run." : {},
-    "The Agent became busy before the shell command was submitted. Check the terminal." : {},
     "The Agent could not generate or save the title." : {
       "localizations" : {
         "ja" : {
@@ -66862,7 +70002,28 @@
         }
       }
     },
-    "The Agent did not enter shell mode, so nothing was run. Check the terminal." : {},
+    "The Agent did not enter shell mode, so nothing was run. Check the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントがシェルモードに入らなかったため、何も実行されませんでした。ターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 未进入 Shell 模式，因此未运行任何内容。请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 沒有進入 Shell 模式，因此沒有執行任何內容。請查看終端機。"
+          }
+        }
+      }
+    },
     "The Agent ended before the message was submitted, so nothing was submitted." : {
       "localizations" : {
         "ja" : {
@@ -67421,7 +70582,28 @@
         }
       }
     },
-    "The Agent started asking something before the shell command was submitted. Check the terminal." : {},
+    "The Agent started asking something before the shell command was submitted. Check the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シェルコマンドを送信する前に、エージェントが質問を始めました。ターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在提交 Shell 命令前，Agent 开始提问了。请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在送出 Shell 指令前，Agent 開始提出問題。請查看終端機。"
+          }
+        }
+      }
+    },
     "The Agent starts in a new tab here, next to the one you opened this from." : {
       "localizations" : {
         "ja" : {
@@ -67722,8 +70904,50 @@
         }
       }
     },
-    "The CA's root certificate did not match the configured SHA-256 fingerprint." : {},
-    "The Certificate Authority rejected the request (HTTP %lld)." : {},
+    "The CA's root certificate did not match the configured SHA-256 fingerprint." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA のルート証明書が設定済みの SHA-256 フィンガープリントと一致しませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA 的根证书与配置的 SHA-256 指纹不匹配。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA 的根憑證與設定的 SHA-256 指紋不符。"
+          }
+        }
+      }
+    },
+    "The Certificate Authority rejected the request (HTTP %lld)." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認証局がリクエストを拒否しました（HTTP %lld）。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书颁发机构拒绝了请求（HTTP %lld）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證授權單位拒絕了請求（HTTP %lld）。"
+          }
+        }
+      }
+    },
     "The Certificate Authority rejected the request (HTTP %lld): %@" : {
       "localizations" : {
         "en" : {
@@ -67731,11 +70955,71 @@
             "state" : "new",
             "value" : "The Certificate Authority rejected the request (HTTP %1$lld): %2$@"
           }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認証局がリクエストを拒否しました（HTTP %1$lld）: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书颁发机构拒绝了请求（HTTP %1$lld）：%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證授權單位拒絕了請求（HTTP %1$lld）：%2$@"
+          }
         }
       }
     },
-    "The Certificate Authority returned an unexpected response (HTTP %lld)." : {},
-    "The Certificate Authority returned an unexpected response." : {},
+    "The Certificate Authority returned an unexpected response (HTTP %lld)." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認証局から予期しない応答が返されました（HTTP %lld）。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书颁发机构返回了意外响应（HTTP %lld）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證授權單位傳回了非預期的回應（HTTP %lld）。"
+          }
+        }
+      }
+    },
+    "The Certificate Authority returned an unexpected response." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認証局から予期しない応答が返されました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书颁发机构返回了意外响应。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證授權單位傳回了非預期的回應。"
+          }
+        }
+      }
+    },
     "The Checkout's path contains a line break, which Changes can't read." : {
       "localizations" : {
         "ja" : {
@@ -70107,7 +73391,28 @@
         }
       }
     },
-    "The Host rejected the SSH certificate. Check that its sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include this Host's username, then run the checks again." : {},
+    "The Host rejected the SSH certificate. Check that its sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include this Host's username, then run the checks again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストが SSH 証明書を拒否しました。ホストの sshd が TrustedUserCAKeys で CA を信頼していること、および証明書のプリンシパルにこのホストのユーザー名が含まれていることを確認してから、再確認を実行してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机拒绝了 SSH 证书。请确认其 sshd 已通过 TrustedUserCAKeys 信任你的 CA，且证书的 Principal 包含此主机的用户名，然后重新运行检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機拒絕了 SSH 憑證。請確認其 sshd 已透過 TrustedUserCAKeys 信任你的 CA，且憑證的 Principal 包含此主機的使用者名稱，然後再次執行檢查。"
+          }
+        }
+      }
+    },
     "The Host rejected the device key. Copy this Host's key line into ~/.ssh/authorized_keys on the Host, or for an administrator account on Windows into C:\\ProgramData\\ssh\\administrators_authorized_keys, which only Administrators and SYSTEM may access, then run the checks again." : {
       "localizations" : {
         "ja" : {
@@ -70821,7 +74126,28 @@
         }
       }
     },
-    "The Jump Host rejected the SSH certificate. Check that it trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username, then run the checks again." : {},
+    "The Jump Host rejected the SSH certificate. Check that it trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username, then run the checks again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストが SSH 証明書を拒否しました。ジャンプホストが TrustedUserCAKeys で CA を信頼していること、および証明書のプリンシパルにそのユーザー名が含まれていることを確認してから、再確認を実行してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机拒绝了 SSH 证书。请确认它已通过 TrustedUserCAKeys 信任你的 CA，且证书的 Principal 包含其用户名，然后重新运行检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機拒絕了 SSH 憑證。請確認它已透過 TrustedUserCAKeys 信任你的 CA，且憑證的 Principal 包含其使用者名稱，然後再次執行檢查。"
+          }
+        }
+      }
+    },
     "The Jump Host rejected the login. It must accept the same password configured for this Host; separate passwords are not supported." : {
       "localizations" : {
         "ja" : {
@@ -71559,7 +74885,28 @@
         }
       }
     },
-    "The certificate returned by the CA did not match this Device Key." : {},
+    "The certificate returned by the CA did not match this Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA から返された証明書がこのデバイス鍵と一致しませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA 返回的证书与此设备密钥不匹配。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA 傳回的憑證與此裝置金鑰不符。"
+          }
+        }
+      }
+    },
     "The change failed unexpectedly. (%@)" : {
       "localizations" : {
         "ja" : {
@@ -75157,8 +78504,50 @@
         }
       }
     },
-    "The shell command did not appear in the terminal's shell prompt, so Enter was not pressed. Check the terminal." : {},
-    "The shell command was cancelled." : {},
+    "The shell command did not appear in the terminal's shell prompt, so Enter was not pressed. Check the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シェルコマンドがターミナルのシェルプロンプトに表示されなかったため、Enter は押されていません。ターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell 命令未出现在终端的 Shell 提示符中，因此未按下 Enter。请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell 指令沒有出現在終端機的 Shell 提示字元中，因此沒有按下 Enter。請查看終端機。"
+          }
+        }
+      }
+    },
+    "The shell command was cancelled." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シェルコマンドはキャンセルされました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell 命令已取消。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell 指令已取消。"
+          }
+        }
+      }
+    },
     "The skill file is gone or unreadable on the Host." : {
       "localizations" : {
         "ja" : {
@@ -75447,13 +78836,160 @@
         }
       }
     },
-    "The stored %@ certificate does not match this Device Key or is corrupted. Renew or replace it in Settings › SSH Identity." : {},
-    "The stored %@ certificate is invalid, so the Jump Host could not be reached. Renew or replace it in Settings › SSH Identity." : {},
-    "The stored SSH certificate does not match this Device Key or is corrupted. Renew or replace it in Settings › SSH Identity." : {},
-    "The stored SSH certificate is invalid" : {},
-    "The stored SSH certificate is invalid, so the Jump Host could not be reached. Renew or replace it in Settings › SSH Identity." : {},
-    "The stored certificate could not be read. Request or paste a new certificate." : {},
-    "The stored certificate for this profile will be deleted and any Hosts assigned to it will return to your Device Key." : {},
+    "The stored %@ certificate does not match this Device Key or is corrupted. Renew or replace it in Settings › SSH Identity." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されている %@ の証明書がこのデバイス鍵と一致しないか、破損しています。「設定 › SSH ID」で更新するか置き換えてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的 %@ 证书与此设备密钥不匹配或已损坏。请前往“设置”›“SSH 身份”续期或更换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存的 %@ 憑證與此裝置金鑰不符或已損毀。請到「設定」›「SSH 身分」更新或更換。"
+          }
+        }
+      }
+    },
+    "The stored %@ certificate is invalid, so the Jump Host could not be reached. Renew or replace it in Settings › SSH Identity." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されている %@ の証明書が無効なため、ジャンプホストに到達できませんでした。「設定 › SSH ID」で更新するか置き換えてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的 %@ 证书无效，因此无法连接到跳板机。请前往“设置”›“SSH 身份”续期或更换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存的 %@ 憑證無效，因此無法連線到跳板主機。請到「設定」›「SSH 身分」更新或更換。"
+          }
+        }
+      }
+    },
+    "The stored SSH certificate does not match this Device Key or is corrupted. Renew or replace it in Settings › SSH Identity." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されている SSH 証明書がこのデバイス鍵と一致しないか、破損しています。「設定 › SSH ID」で更新するか置き換えてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的 SSH 证书与此设备密钥不匹配或已损坏。请前往“设置”›“SSH 身份”续期或更换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存的 SSH 憑證與此裝置金鑰不符或已損毀。請到「設定」›「SSH 身分」更新或更換。"
+          }
+        }
+      }
+    },
+    "The stored SSH certificate is invalid" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されている SSH 証明書が無効です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的 SSH 证书无效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存的 SSH 憑證無效"
+          }
+        }
+      }
+    },
+    "The stored SSH certificate is invalid, so the Jump Host could not be reached. Renew or replace it in Settings › SSH Identity." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されている SSH 証明書が無効なため、ジャンプホストに到達できませんでした。「設定 › SSH ID」で更新するか置き換えてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的 SSH 证书无效，因此无法连接到跳板机。请前往“设置”›“SSH 身份”续期或更换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存的 SSH 憑證無效，因此無法連線到跳板主機。請到「設定」›「SSH 身分」更新或更換。"
+          }
+        }
+      }
+    },
+    "The stored certificate could not be read. Request or paste a new certificate." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されている証明書を読み取れませんでした。新しい証明書をリクエストするか、貼り付けてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取已保存的证书。请申请或粘贴新的证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取已儲存的憑證。請申請或貼上新的憑證。"
+          }
+        }
+      }
+    },
+    "The stored certificate for this profile will be deleted and any Hosts assigned to it will return to your Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロファイルに保存されている証明書は削除され、割り当てられているホストはデバイス鍵に戻ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此配置保存的证书将被删除，分配给它的主机将改回使用设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此設定檔中儲存的憑證將被刪除，指派給它的主機都會改回使用裝置金鑰。"
+          }
+        }
+      }
+    },
     "The switch command may still be in the Agent's input box. Check the terminal." : {},
     "The switch was cancelled." : {},
     "The tailcat address is missing" : {
@@ -77409,9 +80945,50 @@
         }
       }
     },
-    "This certificate expired on %@. Paste a renewed certificate." : {},
-    "This certificate profile was created by a newer version of Heeler." : {},
-    "This certificate was signed for a different public key, not this Device Key." : {},
+    "This certificate profile was created by a newer version of Heeler." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この証明書プロファイルは、より新しいバージョンの Heeler で作成されました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此证书配置由更新版本的 Heeler 创建。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此憑證設定檔是由較新版本的 Heeler 建立的。"
+          }
+        }
+      }
+    },
+    "This certificate was signed for a different public key, not this Device Key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この証明書はこのデバイス鍵ではなく、別の公開鍵に対して署名されています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此证书是为另一个公钥签发的，而不是此设备密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此憑證是為另一個公開金鑰簽發的，而不是此裝置金鑰。"
+          }
+        }
+      }
+    },
     "This closes the pane on the Host and removes the agent everywhere. This can't be undone." : {
       "localizations" : {
         "ja" : {
@@ -77765,7 +81342,28 @@
         }
       }
     },
-    "This device does not trust the CA's HTTPS certificate. Add its SHA-256 Root CA fingerprint in Advanced settings, or install the root CA profile in iOS Settings." : {},
+    "This device does not trust the CA's HTTPS certificate. Add its SHA-256 Root CA fingerprint in Advanced settings, or install the root CA profile in iOS Settings." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスは CA の HTTPS 証明書を信頼していません。「詳細設定」でルート CA の SHA-256 フィンガープリントを追加するか、iOS の「設定」でルート CA のプロファイルをインストールしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备不信任该 CA 的 HTTPS 证书。请在“高级”设置中添加其根 CA 的 SHA-256 指纹，或在 iOS“设置”中安装根 CA 描述文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此裝置不信任該 CA 的 HTTPS 憑證。請在「進階」設定中加入其根 CA 的 SHA-256 指紋，或在 iOS「設定」中安裝根 CA 描述檔。"
+          }
+        }
+      }
+    },
     "This device gets a new one when it next connects a ZeroTier network. An admin who authorized this one has to authorize the new one." : {
       "localizations" : {
         "ja" : {
@@ -78497,7 +82095,28 @@
         }
       }
     },
-    "This is a host certificate, not a user certificate." : {},
+    "This is a host certificate, not a user certificate." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これはユーザー証明書ではなく、ホスト証明書です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是主机证书，不是用户证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是主機憑證，而不是使用者憑證。"
+          }
+        }
+      }
+    },
     "This is a shallow clone. Earlier commits aren't on the Host." : {},
     "This is no longer the same linked worktree. Nothing was removed." : {
       "localizations" : {
@@ -79934,7 +83553,28 @@
         }
       }
     },
-    "Token exchange failed (HTTP %lld)." : {},
+    "Token exchange failed (HTTP %lld)." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トークン交換に失敗しました（HTTP %lld）。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token 交换失败（HTTP %lld）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token 交換失敗（HTTP %lld）。"
+          }
+        }
+      }
+    },
     "Tokens" : {
       "localizations" : {
         "ja" : {
@@ -81111,7 +84751,28 @@
         }
       }
     },
-    "Unexpected sign-in callback URL." : {},
+    "Unexpected sign-in callback URL." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "予期しないサインインのコールバック URL です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录回调 URL 不符合预期。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入回呼 URL 不符合預期。"
+          }
+        }
+      }
+    },
     "Unified" : {
       "comment" : "Diff layout",
       "localizations" : {
@@ -83291,7 +86952,28 @@
         }
       }
     },
-    "Use short-lived OpenSSH user certificates from a step-ca server or an external CA instead of authorized_keys." : {},
+    "Use short-lived OpenSSH user certificates from a step-ca server or an external CA instead of authorized_keys." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "authorized_keys の代わりに、step-ca サーバーまたは外部 CA が発行する有効期間の短い OpenSSH ユーザー証明書を使用します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改用来自 step-ca 服务器或外部 CA 的短期有效 OpenSSH 用户证书，代替 authorized_keys。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改用來自 step-ca 伺服器或外部 CA 的短期有效 OpenSSH 使用者憑證，取代 authorized_keys。"
+          }
+        }
+      }
+    },
     "Use the Tunnel's Address" : {
       "localizations" : {
         "ja" : {
@@ -83536,11 +87218,116 @@
         }
       }
     },
-    "Valid from %@" : {},
-    "Valid from %@." : {},
-    "Valid in %@" : {},
-    "Valid until %@" : {},
-    "Valid until %@." : {},
+    "Valid from %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ から有効"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 起生效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 起生效"
+          }
+        }
+      }
+    },
+    "Valid from %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ から有効です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 起生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 起生效。"
+          }
+        }
+      }
+    },
+    "Valid in %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あと %@ で有効"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@后生效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@後生效"
+          }
+        }
+      }
+    },
+    "Valid until %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ まで有効"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有效期至 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有效期限至 %@"
+          }
+        }
+      }
+    },
+    "Valid until %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効期限は %@ です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有效期至 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有效期限至 %@。"
+          }
+        }
+      }
+    },
     "Value" : {
       "localizations" : {
         "ja" : {
@@ -84189,7 +87976,28 @@
         }
       }
     },
-    "Wait until the certificate becomes valid, check this device's clock, or manage certificates in Settings › SSH Identity." : {},
+    "Wait until the certificate becomes valid, check this device's clock, or manage certificates in Settings › SSH Identity." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書が有効になるまで待つか、このデバイスの時計を確認するか、「設定 › SSH ID」で証明書を管理してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请等待证书生效、检查此设备的时钟，或前往“设置”›“SSH 身份”管理证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請等待憑證生效、檢查此裝置的時鐘，或到「設定」›「SSH 身分」管理憑證。"
+          }
+        }
+      }
+    },
     "Wait until what Chat is typing into the Agent's terminal is done." : {},
     "Wait up to %@" : {
       "comment" : "Title of an Antigravity CLI tool row that waits: the longest wait, such as 30s"
@@ -86499,7 +90307,28 @@
         }
       }
     },
-    "ca.example.com" : {},
+    "ca.example.com" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ca.example.com"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ca.example.com"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ca.example.com"
+          }
+        }
+      }
+    },
     "checks %@" : {
       "comment" : "How a pull request's checks stand, read in the GitHub list: checks 3 failing.",
       "localizations" : {
@@ -86570,8 +90399,50 @@
         }
       }
     },
-    "e.g. Work Vault CA" : {},
-    "e.g. alice, dev" : {},
+    "e.g. Work Vault CA" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例: 仕事用 Vault CA"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如：工作用 Vault CA"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如 工作用 Vault CA"
+          }
+        }
+      }
+    },
+    "e.g. alice, dev" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例: alice, dev"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如：alice, dev"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例如 alice, dev"
+          }
+        }
+      }
+    },
     "e.g. reviewer" : {
       "localizations" : {
         "ja" : {
@@ -87692,7 +91563,28 @@
         }
       }
     },
-    "less than 1 minute" : {},
+    "less than 1 minute" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 分未満"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不到 1 分钟"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不到 1 分鐘"
+          }
+        }
+      }
+    },
     "macOS / Linux" : {
       "localizations" : {
         "ja" : {
@@ -87851,7 +91743,28 @@
         }
       }
     },
-    "more than 99 years" : {},
+    "more than 99 years" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "99 年以上"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超过 99 年"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超過 99 年"
+          }
+        }
+      }
+    },
     "no recent updates" : {
       "comment" : "A Background Work state in a spoken list",
       "localizations" : {
@@ -88353,7 +92266,28 @@
         }
       }
     },
-    "step-ca" : {},
+    "step-ca" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "step-ca"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "step-ca"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "step-ca"
+          }
+        }
+      }
+    },
     "stopped" : {
       "comment" : "A Background Work state in a spoken list",
       "localizations" : {
