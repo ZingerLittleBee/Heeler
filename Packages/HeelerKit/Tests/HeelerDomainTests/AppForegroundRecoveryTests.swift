@@ -450,6 +450,10 @@ struct AppForegroundRecoveryTests {
         try await waitUntil("the return should make its one attempt") {
             await stillStopped.pingCount == 1
         }
+        try await waitUntil("the still-broken Host should return to failed") {
+            let closed = await stillStopped.isClosed
+            return store.hostStatuses[host.id] == .failed(failure) && closed
+        }
         await settle()
 
         #expect(store.hostStatuses[host.id] == .failed(failure))
@@ -482,6 +486,9 @@ struct AppForegroundRecoveryTests {
         activity.didBecomeActive()
         try await waitUntil("the second return should make one more attempt") {
             await stillStopped.pingCount == 2
+        }
+        try await waitUntil("the still-broken Host should remain failed after the second return") {
+            store.hostStatuses[host.id] == .failed(failure)
         }
         await settle()
         #expect(await stillStopped.pingCount == 2)
@@ -1239,7 +1246,8 @@ struct AppForegroundRecoveryTests {
 
     /// Polls until `condition` holds, yielding so the store's tasks progress.
     private func waitUntil(
-        _ comment: Comment, timeout: Duration = .seconds(5),
+        _ comment: Comment, timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: () async -> Bool
     ) async throws {
         var budget = PollBudget(timeout)
@@ -1247,7 +1255,7 @@ struct AppForegroundRecoveryTests {
             if await condition() { break }
             try await budget.nextPoll()
         }
-        #expect(await condition(), comment)
+        #expect(await condition(), comment, sourceLocation: sourceLocation)
     }
 }
 

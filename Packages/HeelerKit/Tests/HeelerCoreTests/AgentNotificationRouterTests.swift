@@ -24,15 +24,16 @@ struct AgentNotificationRouterTests {
 
     /// Polls until `condition` holds, yielding so the router's tasks progress.
     private func waitUntil(
-        _ comment: Comment, timeout: Duration = .seconds(2),
+        _ comment: Comment, timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: () -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if condition() { break }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        #expect(condition(), comment)
+        #expect(condition(), comment, sourceLocation: sourceLocation)
     }
 
     @Test func tapOnAKnownAgentOpensItsDetail() {

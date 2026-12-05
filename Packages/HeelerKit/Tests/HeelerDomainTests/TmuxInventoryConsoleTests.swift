@@ -60,13 +60,16 @@ struct TmuxInventoryConsoleTests {
     }
 
     private func waitUntil(
-        _ what: String, _ condition: @MainActor () async -> Bool,
+        _ what: String, timeout: Duration = .seconds(15),
+        _ condition: @MainActor () async -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        for _ in 0..<500 {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
+            try await budget.nextPoll()
         }
+        if await condition() { return }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
 
@@ -165,7 +168,9 @@ struct TmuxInventoryConsoleTests {
         await tmux.failNextLoop(.channelFailed(detail: "no session left"))
         let store = try await launch(on: try device(), over: tmux, awaitingInventory: false)
 
-        try await waitUntil("the server's answer") { store.tmuxServer(on: host.id) != nil }
+        try await waitUntil("the server's answer") {
+            store.tmuxServer(on: host.id) != nil && store.hostStatuses[host.id] == .connected
+        }
         #expect(store.hostStatuses[host.id] == .connected)
         // The loop that could not start is tried again with the next ask.
         try await waitUntil("the inventory") { !store.hostsAwaitingSnapshot.contains(host.id) }
@@ -452,10 +457,14 @@ struct TmuxInventoryConsoleTests {
     @Test func aLoopThatEndsAsSoonAsItStartedWaitsForTheNextAsk() async throws {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make()])
-        let store = try await launch(on: try device(), over: tmux, keepalive: nil)
+        let store = try await launch(
+            on: try device(), over: tmux, keepalive: nil, settledLoopLife: .seconds(60))
         #expect(panes(store) == ["%0"])
 
         await tmux.breakLoops(.channelFailed(detail: "killed"))
+        try await waitUntil("the broken loop closes") {
+            await tmux.loopLog.contains("close")
+        }
         for _ in 0..<10 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(await tmux.loopLog == ["open", "close"])
         #expect(await tmux.log.filter { $0.hasPrefix("probe") } == ["probe stored"])

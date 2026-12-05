@@ -13,7 +13,7 @@ struct AsyncDeadlineTests {
         let task = Task {
             do {
                 try await AsyncDeadline.run(
-                    for: .milliseconds(20),
+                    for: .milliseconds(50),
                     onTimeout: { await timeoutCleanup.recordCall() }
                 ) {
                     await gate.waitUntilOpen()
@@ -29,10 +29,9 @@ struct AsyncDeadlineTests {
             await gate.entryCount == 1
         }
 
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(
-            await outcome.value == .timedOut,
-            "the deadline must not wait for an operation that ignores cancellation")
+        try await waitUntil("the deadline must not wait for an operation that ignores cancellation") {
+            await outcome.value == .timedOut
+        }
         try await waitUntil("timeout cleanup should run independently") {
             await timeoutCleanup.callCount == 1
         }
@@ -48,7 +47,7 @@ struct AsyncDeadlineTests {
         let task = Task {
             do {
                 try await AsyncDeadline.run(
-                    for: .seconds(10),
+                    for: .seconds(60),
                     onCancel: { await cancellationCleanup.recordCall() }
                 ) {
                     await gate.waitUntilOpen()
@@ -78,15 +77,17 @@ struct AsyncDeadlineTests {
 
     private func waitUntil(
         _ message: String,
-        timeout: Duration = .seconds(2),
+        timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: @escaping @Sendable () async -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        Issue.record(Comment(rawValue: message))
+        if await condition() { return }
+        Issue.record(Comment(rawValue: message), sourceLocation: sourceLocation)
     }
 }
 

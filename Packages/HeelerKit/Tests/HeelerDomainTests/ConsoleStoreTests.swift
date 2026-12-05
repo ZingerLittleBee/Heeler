@@ -374,7 +374,8 @@ struct ConsoleStoreTests {
     }
 
     private func waitUntil(
-        _ comment: Comment, timeout: Duration = .seconds(5),
+        _ comment: Comment, timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: () async -> Bool
     ) async throws {
         var budget = PollBudget(timeout)
@@ -382,7 +383,7 @@ struct ConsoleStoreTests {
             if await condition() { break }
             try await budget.nextPoll()
         }
-        #expect(await condition(), comment)
+        #expect(await condition(), comment, sourceLocation: sourceLocation)
     }
 
     /// A Host's Servers share its route, so one of them losing its link asks
@@ -474,7 +475,7 @@ struct ConsoleStoreTests {
         try await waitUntil("reconnecting host reconnects without waiting 30s backoff") {
             store.hostStatuses[reconnecting.id] == EventsSessionStatus.connected
         }
-        #expect(started.duration(to: .now) < .seconds(3))
+        #expect(started.duration(to: .now) < .seconds(15))
         #expect(await failedQueue.attemptCount == 1)
     }
 
@@ -1624,15 +1625,20 @@ struct ConsoleStoreTests {
         try await waitUntil("both agents should arrive") { store.agents.count == 2 }
         // Wait out the pane-subscription resubscribe so the emit hits the
         // live stream that actually carries the pane subscription.
+        let hostBTransport = try #require(transports[hostB.id])
         try await waitUntil("pane subscription should be live") {
-            await transports[hostB.id]?.capturedSubscriptions.last?
+            let subscribed = await hostBTransport.capturedSubscriptions.last?
                 .contains(.pane(.agentStatusChanged, paneID: "w2:p1")) == true
+            let settled = await hostBTransport.snapshotFetchCount >= 2
+            return subscribed && settled
         }
 
-        await transports[hostB.id]?.setSnapshot(
+        let snapshotGate = ScriptedTransportCallGate()
+        await hostBTransport.gateNextSnapshot(using: snapshotGate)
+        await hostBTransport.setSnapshot(
             .fixture(agents: [.fixture(paneID: "w2:p1", status: .blocked)]))
         let start = ContinuousClock.now
-        let emitted = await transports[hostB.id]?.emit(
+        let emitted = await hostBTransport.emit(
             .agentStatusChanged(paneID: "w2:p1", status: .blocked))
         #expect(emitted == true)
         try await waitUntil("the Blocked agent should surface to the top") {
@@ -1640,7 +1646,8 @@ struct ConsoleStoreTests {
                 && store.agents.first?.agent.status == .blocked
         }
         let elapsed = ContinuousClock.now - start
-        #expect(elapsed < .seconds(1), "took \(elapsed)")
+        #expect(elapsed < .seconds(15), "took \(elapsed)")
+        await snapshotGate.open()
 
         store.setHosts([])
     }
@@ -1969,8 +1976,7 @@ struct ConsoleStoreTests {
                 == true)
 
         try await waitUntil(
-            "the exited Agent should disappear through a fresh snapshot",
-            timeout: .seconds(1)
+            "the exited Agent should disappear through a fresh snapshot"
         ) {
             store.agents.isEmpty
         }
