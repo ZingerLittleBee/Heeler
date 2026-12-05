@@ -167,11 +167,11 @@
     },
     {
       "path": "shared/usage/checkpoint.js",
-      "sha256": "7bc7aae1e77cca831f4fdbf16723a4412a389b00cb27c57738a0341800cc3002"
+      "sha256": "f55d3f9b9e1515e60c76a89a0119a113654b8486230bc6921c6c20a40f081992"
     },
     {
       "path": "shared/usage/claude-limits.js",
-      "sha256": "dcf7f254d0893e24ac0da98e1bcb756f8c6fb99ea22d4d9fd00ef42a91df61d2"
+      "sha256": "74ac7a5a7ce5855bd6cf70f8194d7fbdfd696b2c92af8e57d19f089cc2541cfb"
     },
     {
       "path": "shared/usage/claude-scanner.js",
@@ -203,7 +203,7 @@
     },
     {
       "path": "shared/usage/limits-worker.js",
-      "sha256": "00066b0e39573f5eae425bb7d7d8b03aa522ed3bde57e2cb87400f5aff418aaf"
+      "sha256": "cce30e0c38d785f4ddae1993811330b28033fe59dc0730d16dfa873fd2d02828"
     },
     {
       "path": "shared/usage/pricing.LICENSE",

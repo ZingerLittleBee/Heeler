@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { setPriority } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -60,6 +60,11 @@ export async function refreshLimits({
   onProvidersChanged = () => {},
 }) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
+  try {
+    for (const name of readdirSync(directory)) {
+      if (/^limits\.json\..+\.tmp$/.test(name)) rmSync(join(directory, name), { force: true });
+    }
+  } catch {}
   const accountDir = accountDirectory ?? configDirectory;
   const accountFiles = readAccountFiles(accountDir, ACCOUNT_PROGRAMS);
   const accountsByProgram = Object.fromEntries(

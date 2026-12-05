@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { readdirSync, rmSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { readJSON, writeJSON } from "./cache.js";
 import { runLimitsRequest } from "./limits-process.js";
@@ -155,8 +156,14 @@ export const requestFileFor = token => `claude-request.${token}.json`;
 export const readingFileFor = token => `claude-reading.${token}.json`;
 
 async function answerOneClaudeRequest(runtime, directory, accounts, requestPath, readingPath, keychainOk) {
-  const request = readJSON(requestPath);
-  rmSync(requestPath, { force: true });
+  const claimedPath = `${requestPath}.claimed.${process.pid}.${randomUUID()}`;
+  try {
+    renameSync(requestPath, claimedPath);
+  } catch {
+    return;
+  }
+  const request = readJSON(claimedPath);
+  rmSync(claimedPath, { force: true });
   if (typeof request?.token !== "string") return;
   try {
     const account = accounts.find(entry => entry.state === "ok"
