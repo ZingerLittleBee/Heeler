@@ -27,7 +27,7 @@ def block(source: str, name: str) -> str:
 
 class LifecycleContracts(unittest.TestCase):
     def test_foreground_failure_waits_for_the_live_pane_stream_before_closing(self):
-        source = read("Tests/HeelerTests/AppForegroundRecoveryTests.swift")
+        source = read("Packages/HeelerKit/Tests/HeelerDomainTests/AppForegroundRecoveryTests.swift")
         body = block(source, "aFailedHostIsAskedAgainWhicheverNonRetryableClassStoppedIt")
         self.assertIn("waitUntilPaneResubscribeSettles(on: stopped)", body)
         self.assertLess(body.index("waitUntilPaneResubscribeSettles(on: stopped)"),
@@ -54,7 +54,7 @@ class LifecycleContracts(unittest.TestCase):
         self.assertIn("ContinuousClock.now.advanced(by: timeout)", source)
 
     def test_starvation_recovers_at_the_timeout_boundary_without_changing_deadlines(self):
-        source = read("Tests/HeelerTests/WeakNetworkE2ETests.swift")
+        source = read("Packages/HeelerKit/Tests/HeelerTransportE2ETests/WeakNetworkE2ETests.swift")
         method = block(source, "starvedLinkTimesOutAndRecovers")
         self.assertIn("settings.requestTimeout = .seconds(4)", method)
         self.assertIn("await transport.runNextStreamLocalTimeoutHookForTesting", method)
@@ -86,7 +86,7 @@ class LifecycleContracts(unittest.TestCase):
         self.assertIn("catch {\n                        invalidateResources()", exchange)
 
     def test_inventory_counter_is_captured_after_initial_subscription_resync(self):
-        source = read("Tests/HeelerTests/ConsoleTerminalInventoryTests.swift")
+        source = read("Packages/HeelerKit/Tests/HeelerDomainTests/ConsoleTerminalInventoryTests.swift")
         method = block(source, "frequentPaneUpdatesRefreshMetadataWithoutSnapshotRequests")
         self.assertIn("await transport.gateNextSnapshot(using: snapshotGate)", method)
         self.assertIn("await transport.gateNextSubscription(using: subscriptionGate)", method)
@@ -111,26 +111,26 @@ class LifecycleContracts(unittest.TestCase):
         self.assertIn("if !ownsSend, libssh2_channel_eof", source)
 
     def test_streams_are_registered_before_consumer_tasks(self):
-        source = block(read("Sources/Heeler/LiveActivities/HostLiveActivityCoordinator.swift"), "beginSession")
+        source = block(read("Packages/HeelerKit/Sources/HeelerDomain/LiveActivities/HostLiveActivityCoordinator.swift"), "beginSession")
         self.assertLess(source.index("controller.pushTokenUpdates"), source.index("Task {"))
         self.assertLess(source.index("controller.stateUpdates"), source.index("Task {"))
         self.assertNotIn("guard let self", source)
         self.assertEqual(source.count("guard !Task.isCancelled"), 2)
 
     def test_writer_is_owned_and_cannot_pump_after_cancellation(self):
-        source = block(read("Sources/Heeler/LiveActivities/HostLiveActivityCoordinator.swift"), "pump")
+        source = block(read("Packages/HeelerKit/Sources/HeelerDomain/LiveActivities/HostLiveActivityCoordinator.swift"), "pump")
         self.assertIn("writerTasks[hostID] = Task", source)
         self.assertLess(source.index("guard !Task.isCancelled"), source.index("self.pump(hostID)"))
 
     def test_stop_cancels_and_joins_owned_work(self):
-        source = block(read("Sources/Heeler/LiveActivities/HostLiveActivityCoordinator.swift"), "stop")
+        source = block(read("Packages/HeelerKit/Sources/HeelerDomain/LiveActivities/HostLiveActivityCoordinator.swift"), "stop")
         for owner in ("settleTasks", "writerTasks", "sessions"):
             self.assertIn(owner + ".values", source)
             self.assertIn(owner + ".removeAll()", source)
         self.assertLess(source.index("task.cancel()"), source.index("await task.value"))
 
     def test_fixture_teardown_runs_on_success_and_thrown_failure(self):
-        source = read("Tests/HeelerTests/HostLiveActivityCoordinatorTests.swift")
+        source = read("Packages/HeelerKit/Tests/HeelerDomainTests/HostLiveActivityCoordinatorTests.swift")
         scope = block(source, "withFixture")
         self.assertEqual(scope.count("await tearDown()"), 2)
         self.assertIn("throw error", scope)
@@ -139,7 +139,7 @@ class LifecycleContracts(unittest.TestCase):
                 self.assertIn("try await withFixture", block(source, name), name)
 
     def test_native_regressions_use_a_barrier_not_an_arbitrary_sleep(self):
-        source = read("Tests/HeelerTests/HostLiveActivityCoordinatorTests.swift")
+        source = read("Packages/HeelerKit/Tests/HeelerDomainTests/HostLiveActivityCoordinatorTests.swift")
         test = block(source, "stoppingCancelsAnInFlightTokenWrite")
         self.assertIn("CancellablePhaseGate()", test)
         self.assertIn("notificationRegistrationWriteIsBlocked", test)

@@ -197,24 +197,6 @@ struct HerdrCoreTerminalStoreTests {
         await fixture.finish()
     }
 
-    @Test func aViewedAttachReportsItsFactsChangingAndEveryResize() async throws {
-        let fixture = try await Fixture()
-        let store = fixture.store()
-        let attach = try await fixture.opened(store)
-        store.feed.updateDisplayFacts { $0 = Self.facts }
-        _ = await attach.socket.waitForFrame(channel: attach.channel, kind: .facts)
-        store.viewDidResize(cols: 100, rows: 30)
-        store.viewDidResize(cols: 80, rows: 24)
-        try await Self.until("two resizes") {
-            await attach.socket.frames(channel: attach.channel, kind: .resize).count == 2
-        }
-        #expect(
-            await attach.socket.frames(channel: attach.channel, kind: .resize).map(\.payload)
-                == [Data([100, 0, 30, 0]), Data([80, 0, 24, 0])])
-        await store.stop()
-        await fixture.finish()
-    }
-
     @Test func comingBackToTheForegroundReportsFocusAndNeverNudgesTheSize() async throws {
         let fixture = try await Fixture()
         let store = fixture.store()
@@ -239,28 +221,6 @@ struct HerdrCoreTerminalStoreTests {
         store.send(Data([0x1C]))
         let typed = await attach.socket.waitForFrame(channel: attach.channel, kind: .data)
         #expect(typed.payload == Data([0x1C]))
-        await store.stop()
-        await fixture.finish()
-    }
-
-    /// The request already went out hidden, so nobody but this report tells the
-    /// core a viewer is looking now.
-    @Test func anAttachOpenedHiddenThatComesIntoViewOpeningReportsOnceOpen() async throws {
-        let fixture = try await Fixture()
-        await fixture.scripted.holdAttachReplies()
-        let store = fixture.store(isViewed: false)
-        let attach = try await fixture.opened(store)
-        #expect(attach.params["resumed"] == .bool(true))
-        #expect(attach.params["display"] == nil)
-
-        store.setViewed(true)
-        await fixture.scripted.releaseAttachReplies()
-
-        try await Self.until("focus") {
-            await attach.socket.frames(channel: attach.channel, kind: .focus).map(\.payload) == [Data([1])]
-        }
-        store.feed.updateDisplayFacts { $0 = Self.facts }
-        _ = await attach.socket.waitForFrame(channel: attach.channel, kind: .facts)
         await store.stop()
         await fixture.finish()
     }
@@ -372,47 +332,6 @@ struct HerdrCoreTerminalStoreTests {
         await fixture.finish()
     }
 
-    /// Nothing orders the two channels on this side: the CLOSE can be read
-    /// before the event the core sent ahead of it, and neither that wait nor
-    /// the restart ever reads as an ended session.
-    @Test func aCloseReadBeforeWordOfTheLossNeverReadsAsAnEnd() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptRecord()])
-        let store = fixture.store()
-        let first = try await fixture.opened(store)
-        try await fixture.deliverOutput("x", on: first)
-        try await Self.until("the first output") { store.status == .live }
-
-        try await Self.deliverClose(on: first)
-        try await Task.sleep(for: .milliseconds(200))
-        if case .ended = store.status { Issue.record("read as ended before word of the loss") }
-
-        try await fixture.scripted.deliverEvent(Self.eventLine("lost", data: Self.lostEnd))
-        try await Self.until("restarting") { store.status == .restarting }
-        await store.stop()
-        await fixture.finish()
-    }
-
-    /// A slow reader can hear of the whole restart before its CLOSE: the new
-    /// shell's process says this is another program.
-    @Test func aCloseReadAfterTheRestartReattachesAtOnce() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptRecord()])
-        let store = fixture.store()
-        let first = try await fixture.opened(store)
-        try await fixture.deliverOutput("x", on: first)
-        try await Self.until("the first output") { store.status == .live }
-
-        try await fixture.scripted.deliverEvent(Self.eventLine("lost", data: Self.lostEnd))
-        try await fixture.scripted.deliverEvent(
-            Self.eventLine("restarted", data: Self.keptRecord(argv: "/bin/zsh", pid: 99)))
-        try await fixture.settle()
-        try await Self.deliverClose(on: first)
-        let second = try await fixture.opened(store, count: 2)
-        try await fixture.deliverOutput("y", on: second)
-        try await Self.until("the reattach") { store.status == .live }
-        await store.stop()
-        await fixture.finish()
-    }
-
     @Test func aFinishedProgramEndsForGoodWithNoReattach() async throws {
         let fixture = try await Fixture(terminals: [Self.keptRecord()])
         let store = fixture.store()
@@ -428,65 +347,6 @@ struct HerdrCoreTerminalStoreTests {
         try await fixture.settle()
         #expect(store.status == .finished)
         #expect(await fixture.scripted.attaches.count == 1)
-        await store.stop()
-        await fixture.finish()
-    }
-
-    @Test func openingATerminalBetweenProgramsWaitsForItsShell() async throws {
-        let fixture = try await Fixture(terminals: [Self.restartingRecord])
-        let store = fixture.store()
-        store.viewDidResize(cols: 80, rows: 24)
-        try await Self.until("restarting") { store.status == .restarting }
-        try await fixture.settle()
-        #expect(await fixture.scripted.attaches.isEmpty)
-
-        try await fixture.scripted.deliverEvent(
-            Self.eventLine("restarted", data: Self.keptRecord(argv: "/bin/zsh", pid: 99)))
-        let attach = try await fixture.opened(store)
-        try await fixture.deliverOutput("shell", on: attach)
-        try await Self.until("the shell") { store.status == .live }
-        await store.stop()
-        await fixture.finish()
-    }
-
-    @Test func openingATerminalThatEndedAttachesToNothing() async throws {
-        let fixture = try await Fixture(terminals: [Self.finishedRecord])
-        let store = fixture.store()
-        store.viewDidResize(cols: 80, rows: 24)
-        try await Self.until("the end") { store.status == .finished }
-        try await fixture.settle()
-        #expect(await fixture.scripted.attaches.isEmpty)
-        await store.stop()
-        await fixture.finish()
-    }
-
-    /// A core refuses an attach between a program's loss and its new shell.
-    /// Asked in that moment, before word of the loss, it is the same restart.
-    @Test func anAttachRefusedForALostProgramWaitsForTheShell() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptRecord()])
-        await fixture.scripted.refuseNextAttach(kind: "unavailable")
-        let store = fixture.store()
-        store.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach")
-
-        try await fixture.scripted.deliverEvent(Self.eventLine("lost", data: Self.lostEnd))
-        try await Self.until("restarting") { store.status == .restarting }
-        try await fixture.scripted.deliverEvent(
-            Self.eventLine("restarted", data: Self.keptRecord(argv: "/bin/zsh", pid: 99)))
-        await fixture.scripted.waitForMethod("terminal.attach", count: 2)
-        let attach = try #require(await fixture.scripted.attaches.last)
-        try await fixture.deliverOutput("shell", on: attach)
-        try await Self.until("the shell") { store.status == .live }
-        await store.stop()
-        await fixture.finish()
-    }
-
-    @Test func anAttachRefusedForAFinishedTerminalEndsIt() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptRecord()])
-        await fixture.scripted.refuseNextAttach(kind: "finished")
-        let store = fixture.store()
-        store.viewDidResize(cols: 80, rows: 24)
-        try await Self.until("the end") { store.status == .finished }
         await store.stop()
         await fixture.finish()
     }
@@ -507,29 +367,6 @@ struct HerdrCoreTerminalStoreTests {
         await fixture.finish()
     }
 
-    /// A hidden retained terminal comes back too, and stays quiet.
-    @Test func aHiddenAttachComesBackHiddenAfterARestart() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptRecord()])
-        let store = fixture.store(viewer: .resumed, isViewed: false)
-        let first = try await fixture.opened(store)
-        try await fixture.deliverOutput("x", on: first)
-        try await Self.until("the first output") { store.status == .live }
-
-        try await fixture.scripted.deliverEvent(Self.eventLine("lost", data: Self.lostEnd))
-        try await Self.deliverClose(on: first)
-        try await Self.until("restarting") { store.status == .restarting }
-        try await fixture.scripted.deliverEvent(
-            Self.eventLine("restarted", data: Self.keptRecord(argv: "/bin/zsh", pid: 99)))
-        let second = try await fixture.opened(store, count: 2)
-        #expect(second.params["resumed"] == .bool(true))
-        try await fixture.deliverOutput("y", on: second)
-        try await Self.until("the reattach") { store.status == .live }
-        try await fixture.settle()
-        #expect(await second.socket.frames(channel: second.channel, kind: .focus).isEmpty)
-        await store.stop()
-        await fixture.finish()
-    }
-
     // MARK: A detail over a kept restart
 
     private static let keptAgentRecord: JSONValue = .object([
@@ -545,45 +382,6 @@ struct HerdrCoreTerminalStoreTests {
     ])
 
     private static let restoredShell = keptRecord(argv: "/bin/zsh", pid: 99)
-
-    @Test func anAgentThatLeftItsShellRunningLeavesNoDetailBehind() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptAgentRecord])
-        let agent = try #require(fixture.console.agents.first)
-        try await fixture.scripted.deliverEvent(
-            Self.eventLine(
-                "foreground",
-                data: .object([
-                    "pid": .number(8), "name": .string("zsh"), "argv": .array([.string("/bin/zsh")]),
-                    "cwd": .string("/work/app"),
-                ])))
-        try await Self.until("no Agent") { fixture.console.agents.isEmpty }
-        #expect(fixture.console.detailAgent(for: agent.id) == nil)
-        await fixture.finish()
-    }
-
-    /// The same address can host an Agent again, and that one is on the list.
-    @Test func anAgentStartedInTheRestoredShellIsListedAgain() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptAgentRecord])
-        let agent = try #require(fixture.console.agents.first)
-        try await fixture.scripted.deliverEvent(Self.eventLine("lost", data: Self.lostEnd))
-        try await Self.until("no Agent") { fixture.console.agents.isEmpty }
-        try await fixture.scripted.deliverEvent(Self.eventLine("restarted", data: Self.restoredShell))
-        try await Self.until("the shell") {
-            fixture.console.terminals.first?.isRestarting == false
-        }
-        #expect(fixture.console.departedAgents.map(\.id) == [agent.id])
-
-        try await fixture.scripted.deliverEvent(
-            Self.eventLine(
-                "foreground",
-                data: .object([
-                    "pid": .number(120), "name": .string("claude"), "argv": .array([.string("claude")]),
-                    "cwd": .string("/work/app"),
-                ])))
-        try await Self.until("the Agent") { !fixture.console.agents.isEmpty }
-        #expect(fixture.console.departedAgents.isEmpty)
-        await fixture.finish()
-    }
 
     /// An Agent no lookup knows, listed only while it reports a status (#555).
     private static func genericAgentRecord(keep: Bool) -> JSONValue {
@@ -604,28 +402,6 @@ struct HerdrCoreTerminalStoreTests {
         "records": .object([:]), "reported": .bool(true), "status": .null,
     ])
 
-    /// One whose shell took the Terminal back only left, so the shell's own end
-    /// later brings nothing back.
-    @Test func aGenericAgentThatLeftItsShellRunningLeavesNoDetailBehind() async throws {
-        let fixture = try await Fixture(terminals: [Self.genericAgentRecord(keep: false)])
-        let agent = try #require(fixture.console.agents.first)
-        try await fixture.scripted.deliverEvent(Self.eventLine("status", data: Self.clearedStatus, sequence: 60))
-        try await Self.until("no Agent") { fixture.console.agents.isEmpty }
-        try await fixture.scripted.deliverEvent(
-            Self.eventLine(
-                "foreground",
-                data: .object([
-                    "pid": .number(8), "name": .string("bash"), "argv": .array([.string("/bin/bash")]),
-                    "cwd": .string("/work/app"),
-                ]), sequence: 61))
-        try await fixture.settle()
-        try await fixture.scripted.deliverEvent(Self.eventLine("finished", data: Self.exitedEnd, sequence: 62))
-        try await Self.until("the Terminal ends") { fixture.console.terminals.isEmpty }
-        #expect(fixture.console.departedAgents.isEmpty)
-        #expect(fixture.console.detailAgent(for: agent.id) == nil)
-        await fixture.finish()
-    }
-
     // MARK: Scrollback
 
     /// The core paints no history unless asked (`history` defaults to 0), and
@@ -642,26 +418,6 @@ struct HerdrCoreTerminalStoreTests {
         await first.socket.deliverEndOfFile()
         let second = try await fixture.opened(store, count: 2)
         #expect(second.params["history"] == nil)
-        await store.stop()
-        await fixture.finish()
-    }
-
-    @Test func aReattachBeforeAnyOutputStillAsksForScrollback() async throws {
-        let fixture = try await Fixture()
-        let store = fixture.store()
-        let first = try await fixture.opened(store)
-        await first.socket.deliverEndOfFile()
-        let second = try await fixture.opened(store, count: 2)
-        #expect(second.params["history"] == .number(10_000))
-        await store.stop()
-        await fixture.finish()
-    }
-
-    @Test func aHiddenAttachAsksForScrollbackToo() async throws {
-        let fixture = try await Fixture()
-        let store = fixture.store(isViewed: false)
-        let attach = try await fixture.opened(store)
-        #expect(attach.params["history"] == .number(10_000))
         await store.stop()
         await fixture.finish()
     }
@@ -698,70 +454,6 @@ struct HerdrCoreTerminalStoreTests {
     /// its status line.
     private static let cleared = "\u{1B}[?2026h\r\u{1B}[20A\u{1B}[Jstatus\u{1B}[?2026l"
     private static let reprint = "\u{1B}[2J\u{1B}[3J\u{1B}[H\u{1B}[?2026hhistory\r\n\u{1B}[?2026l"
-
-    /// The core sizes a Terminal to its viewer, and Antigravity CLI answers a
-    /// resize by erasing the screen and then printing its whole history again.
-    /// Where both hold, what follows the first paint waits for that reprint, so
-    /// the surface keeps the paint until then. The view here is 80 columns.
-    @Test(arguments: [("agy", 200, true), ("agy", 80, false), ("vim", 200, false)])
-    func onlyAnAntigravityTerminalItsAttachResizesKeepsItsFirstPaintUntilTheReprintIsWhole(
-        program: String, columns: Int, holds: Bool
-    ) async throws {
-        let fixture = try await Fixture(terminals: [Self.keptRecord(argv: program, columns: columns)])
-        let store = fixture.store()
-        let sink = TakeRecordingSink()
-        store.feed.attach(sink)
-        let attach = try await fixture.opened(store)
-        let (paint, cleared, reprint) = (Self.paint, Self.cleared, Self.reprint)
-
-        try await fixture.deliverOutput(paint, on: attach)
-        try await fixture.deliverOutput(cleared, on: attach)
-        // Held or taken, the frame's credit has gone back by now.
-        await attach.socket.waitForCredit(channel: attach.channel, total: paint.utf8.count + cleared.utf8.count)
-        #expect(sink.takes == (holds ? [paint] : [paint, cleared]).map { Data($0.utf8) })
-
-        try await fixture.deliverOutput(reprint, on: attach)
-        let all = paint + cleared + reprint
-        await attach.socket.waitForCredit(channel: attach.channel, total: all.utf8.count)
-        #expect(sink.takes.reduce(Data(), +) == Data(all.utf8))
-        if holds { #expect(sink.takes.last == Data((cleared + reprint).utf8)) }
-        await store.stop()
-        await fixture.finish()
-    }
-
-    /// A viewer that leaves with its connection gives the Terminal its own
-    /// size back, so the reattach resizes it again. It goes out while the new
-    /// link's snapshot is still settling, with no Agent listed yet.
-    @Test func aReattachToAnAntigravityTerminalKeepsItsFirstPaintUntilTheReprintIsWhole() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptRecord(argv: "agy")])
-        let store = fixture.store()
-        let sink = TakeRecordingSink()
-        store.feed.attach(sink)
-        let first = try await fixture.opened(store)
-        try await fixture.deliverOutput(Self.paint, on: first)
-        try await Self.until("the first output") { store.status == .live }
-
-        await fixture.console.suspend()
-        await fixture.scripted.setChannel(
-            .core(
-                .init(
-                    id: "c1", terminals: [Self.keptRecord(argv: "agy", columns: 200)],
-                    answersDocumentReads: false)))
-        await fixture.console.resume()
-        let second = try await fixture.opened(store, count: 2)
-        #expect(fixture.console.hostsAwaitingSnapshot.contains(fixture.host.id))
-        try await fixture.deliverOutput(Self.paint, on: second)
-        try await fixture.deliverOutput(Self.cleared, on: second)
-        let held = Self.paint.utf8.count + Self.cleared.utf8.count
-        await second.socket.waitForCredit(channel: second.channel, total: held)
-        #expect(sink.takes.last == Data(Self.paint.utf8))
-
-        try await fixture.deliverOutput(Self.reprint, on: second)
-        await second.socket.waitForCredit(channel: second.channel, total: held + Self.reprint.utf8.count)
-        #expect(sink.takes.last == Data((Self.cleared + Self.reprint).utf8))
-        await store.stop()
-        await fixture.finish()
-    }
 
     /// Each take apart, so a test can tell what a surface could draw between them.
     private final class TakeRecordingSink: TerminalByteSink {
@@ -829,182 +521,7 @@ struct HerdrCoreTerminalStoreTests {
 
     // MARK: Another core at the same socket
 
-    @Test func aReattachOntoAnotherCoreEndsTheTerminalWithNothingAttached() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptRecord()])
-        let store = fixture.store()
-        let first = try await fixture.opened(store)
-        try await fixture.deliverOutput("the old program", on: first)
-        try await Self.until("the first output") { store.status == .live }
-
-        // Another core, wiped or under another state directory, hands out t1 again.
-        await fixture.scripted.setChannel(.core(.init(id: "c2", terminals: [Self.keptRecord()])))
-        await first.socket.deliverEndOfFile()
-
-        try await Self.until("the store sees the end") { store.status == .finished }
-        #expect(await fixture.scripted.attaches.count == 1)
-        await store.stop()
-        await fixture.finish()
-    }
-
-    /// A replacement store for the same screen keeps what the first attach joined.
-    @Test func aPipelinesLaterStoresStayOnTheCoreItFirstJoined() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptRecord()])
-        let runner = fixture.runner
-        let first = AttachTerminalStore(target: .terminal("t1"), runTerminal: runner)
-        let attached = try await fixture.opened(first)
-        try await fixture.deliverOutput("x", on: attached)
-        try await Self.until("the first output") { first.status == .live }
-        await first.stop()
-
-        await fixture.scripted.setChannel(.core(.init(id: "c2", terminals: [Self.keptRecord()])))
-        await attached.socket.deliverEndOfFile()
-        try await Self.until("the new core's snapshot") { [console = fixture.console, host = fixture.host] in
-            console.hostStatuses[host.id] == .connected
-                && !console.hostsAwaitingSnapshot.contains(host.id)
-        }
-        await fixture.scripted.waitForMethod("events.subscribe", count: 2)
-
-        let replacement = AttachTerminalStore(target: .terminal("t1"), runTerminal: runner)
-        replacement.viewDidResize(cols: 80, rows: 24)
-        try await Self.until("the replacement sees the end") { replacement.status == .finished }
-        #expect(await fixture.scripted.attaches.count == 1)
-        await replacement.stop()
-        await fixture.finish()
-    }
-
-    /// Nobody holds it, so its address means whatever runs there now.
-    @Test func anEndedAgentTerminalReopenedAtItsAddressGetsAFreshStore() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptAgentRecord])
-        let agent = try #require(fixture.console.agents.first)
-        let cache = fixture.console.agentTerminals
-        let owner = UUID()
-        let ended = cache.acquire(agent: agent, console: fixture.console, ownerID: owner)
-        ended.attach.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach")
-        let first = try #require(await fixture.scripted.attaches.last)
-        try await fixture.deliverOutput("agent screen", on: first)
-
-        await fixture.scripted.setChannel(.core(.init(id: "c2", terminals: [Self.keptAgentRecord])))
-        await first.socket.deliverEndOfFile()
-        try await Self.until("the ended state") { ended.attach.terminalStatus == .finished }
-        cache.release(ended, ownerID: owner)
-        try await Self.until("the core's new Agent") { !fixture.console.agents.isEmpty }
-
-        let newAgent = try #require(fixture.console.agents.first)
-        let reopened = cache.acquire(agent: newAgent, console: fixture.console, ownerID: UUID())
-        #expect(reopened !== ended)
-        reopened.attach.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach", count: 2)
-        let second = try #require(await fixture.scripted.attaches.last)
-        #expect(second.socket !== first.socket)
-        await fixture.finish()
-    }
-
-    @Test func anEndedShellTerminalReopenedAtItsAddressGetsAFreshStore() async throws {
-        let fixture = try await Fixture(terminals: [Self.shellRecord])
-        let terminal = try #require(fixture.console.terminals.first)
-        let identity = ShellTerminalIdentity(
-            paneID: terminal.paneID, tabID: terminal.tabID, terminalID: terminal.terminalID)
-        let pool = fixture.console.terminalConnections
-        let owner = UUID()
-        let ended = try await pool.select(
-            hostID: fixture.host.id, identity: identity, ownerID: owner, generation: nil,
-            runTerminal: fixture.runner)
-        ended.store.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach")
-        let first = try #require(await fixture.scripted.attaches.last)
-        try await fixture.deliverOutput("x", on: first)
-
-        await fixture.scripted.setChannel(.core(.init(id: "c2", terminals: [Self.shellRecord])))
-        await first.socket.deliverEndOfFile()
-        try await Self.until("the ended state") { ended.store.terminalStatus == .finished }
-        pool.release(hostID: fixture.host.id, identity: identity, ownerID: owner)
-        await fixture.scripted.waitForMethod("events.subscribe", count: 2)
-        try await Self.until("the new core's snapshot") { [console = fixture.console, host = fixture.host] in
-            console.hostStatuses[host.id] == .connected
-                && !console.hostsAwaitingSnapshot.contains(host.id)
-        }
-
-        let returning = UUID()
-        #expect(pool.reclaim(hostID: fixture.host.id, identity: identity, ownerID: returning, generation: nil) == nil)
-        let reopened = try await pool.select(
-            hostID: fixture.host.id, identity: identity, ownerID: returning, generation: nil,
-            runTerminal: fixture.runner)
-        #expect(reopened !== ended)
-        reopened.store.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach", count: 2)
-        let second = try #require(await fixture.scripted.attaches.last)
-        #expect(second.socket !== first.socket)
-        await fixture.finish()
-    }
-
     // MARK: A detail and the core it opened on, through the real Console
-
-    /// As on a Herdr TUI Host: the detail stays up, input waits with nothing sent,
-    /// and a fresh snapshot decides whether the Agent is still there.
-    @Test func anAgentDetailStaysThroughRecoveryUntilAFreshSnapshotSays() async throws {
-        let fixture = try await Fixture(terminals: [Self.keptAgentRecord])
-        let agent = try #require(fixture.console.agents.first)
-        let hostID = fixture.host.id
-        #expect(fixture.console.isHostReadyForInput(hostID))
-
-        await fixture.console.suspend()
-        try await Self.until("suspended") { fixture.console.hostStatuses[hostID] == .suspended }
-        #expect(fixture.console.agents.isEmpty)
-        #expect(fixture.console.detailAgent(for: agent.id) == agent)
-        #expect(!fixture.console.isHostReadyForInput(hostID))
-        await #expect(throws: HerdrCoreChatTyping.Refusal.self) {
-            try await fixture.console.sendAgentKeys(["Enter"], to: agent.agent.paneID, on: hostID)
-        }
-
-        await fixture.scripted.setChannel(.core(.init(id: "c1", terminals: [])))
-        await fixture.console.resume()
-        try await Self.until("the fresh snapshot") {
-            fixture.console.hostStatuses[hostID] == .connected
-                && !fixture.console.hostsAwaitingSnapshot.contains(hostID)
-        }
-        #expect(fixture.console.detailAgent(for: agent.id) == nil)
-        #expect(fixture.console.isHostReadyForInput(hostID))
-        await fixture.finish()
-    }
-
-    /// A new screen in the window takes what its predecessor left, but not another
-    /// core's pipeline; another window's stays with that window.
-    @Test func aPipelineOnAnotherCoreMakesWayInItsOwnWindowOnly() async throws {
-        let fixture = try await Fixture(terminals: [Self.shellRecord])
-        let terminal = try #require(fixture.console.terminals.first)
-        let identity = ShellTerminalIdentity(
-            paneID: terminal.paneID, tabID: terminal.tabID, terminalID: terminal.terminalID)
-        let pool = fixture.console.terminalConnections
-        let hostID = fixture.host.id
-        let window = UUID()
-        let old = TerminalCorePin(joined: "c1")
-        let new = TerminalCorePin(joined: "c2")
-        let held = try await pool.select(
-            hostID: hostID, identity: identity, ownerID: UUID(), sceneID: window, generation: nil,
-            corePin: old, runTerminal: fixture.runner)
-
-        let sameCore = pool.reclaim(
-            hostID: hostID, identity: identity, ownerID: UUID(), sceneID: window, generation: nil,
-            corePin: TerminalCorePin(joined: "c1"))
-        #expect(sameCore === held)
-        #expect(
-            pool.reclaim(
-                hostID: hostID, identity: identity, ownerID: UUID(), sceneID: window, generation: nil,
-                corePin: new) == nil)
-        await #expect(throws: TerminalConnectionPool.Failure.alreadyVisible) {
-            _ = try await pool.select(
-                hostID: hostID, identity: identity, ownerID: UUID(), sceneID: UUID(), generation: nil,
-                corePin: new, runTerminal: fixture.runner)
-        }
-        #expect(pool.entries[.init(hostID: hostID, identity: identity)] === held)
-
-        let replaced = try await pool.select(
-            hostID: hostID, identity: identity, ownerID: UUID(), sceneID: window, generation: nil,
-            corePin: new, runTerminal: fixture.runner)
-        #expect(replaced !== held)
-        await fixture.finish()
-    }
 
     // MARK: Modes
 
@@ -1097,32 +614,6 @@ struct HerdrCoreTerminalStoreTests {
         await fixture.finish()
     }
 
-    @Test func aHiddenRetainedTerminalReportsNothingAndComesBackWithFocus() async throws {
-        let fixture = try await Fixture()
-        let pool = fixture.console.terminalConnections
-        let owner = UUID()
-        let (entry, attach) = try await open(1, in: fixture, ownerID: owner, count: 1)
-        try await fixture.deliverOutput("x", on: attach)
-        try await Self.until("the first output") { entry.store.terminalStatus == .live }
-        pool.release(hostID: fixture.host.id, identity: Self.identity(1), ownerID: owner)
-        try await Self.until("focus lost") {
-            await attach.socket.frames(channel: attach.channel, kind: .focus).last?.payload == Data([0])
-        }
-        let hidden = await attach.socket.frames(channel: attach.channel, kind: .focus).count
-        entry.store.terminalFeed.updateDisplayFacts { $0 = Self.facts }
-        try await fixture.settle()
-        #expect(await attach.socket.frames(channel: attach.channel, kind: .focus).count == hidden)
-        #expect(await attach.socket.frames(channel: attach.channel, kind: .facts).isEmpty)
-
-        let returning = UUID()
-        _ = try #require(
-            pool.reclaim(
-                hostID: fixture.host.id, identity: Self.identity(1), ownerID: returning, generation: nil))
-        _ = await attach.socket.waitForFrame(channel: attach.channel, kind: .facts)
-        #expect(await attach.socket.frames(channel: attach.channel, kind: .focus).last?.payload == Data([1]))
-        await fixture.finish()
-    }
-
     @Test func aRetainedTerminalWhoseFiveMinutesAreOverClosesItsChannel() async throws {
         let fixture = try await Fixture()
         let pool = TerminalConnectionPool(idleTimeout: .milliseconds(20))
@@ -1136,125 +627,6 @@ struct HerdrCoreTerminalStoreTests {
         pool.release(hostID: fixture.host.id, identity: Self.identity(1), ownerID: owner)
         _ = await attach.socket.waitForFrame(channel: attach.channel, kind: .close)
         #expect(pool.entries.isEmpty)
-        await fixture.finish()
-    }
-
-    @Test func anAgentIsHeldWhileItsDetailLivesAndFreeOnceItIsGone() async throws {
-        final class Detail {}
-        let fixture = try await Fixture(terminals: [Self.agentRecord])
-        let agent = try #require(fixture.console.agents.first)
-        let cache = fixture.console.agentTerminals
-        let first = UUID()
-        var detail: Detail? = Detail()
-        let entry = cache.acquire(agent: agent, console: fixture.console, ownerID: first, holder: detail)
-        #expect(!cache.isHeldByAnotherDetail(agent, ownerID: first))
-        #expect(cache.isHeldByAnotherDetail(agent, ownerID: UUID()))
-        cache.release(entry, ownerID: first)
-        #expect(!cache.isHeldByAnotherDetail(agent, ownerID: first))
-        #expect(cache.isHeldByAnotherDetail(agent, ownerID: UUID()))
-        detail = nil
-        #expect(!cache.isHeldByAnotherDetail(agent, ownerID: UUID()))
-        await fixture.finish()
-    }
-
-    /// The replaced detail's late release finds nothing to undo, and the
-    /// timer runs from the release of the detail that took over.
-    @Test func aDetailInTheOwnersWindowTakesTheEntryAndAnotherWindowDoesNot() async throws {
-        let fixture = try await Fixture(terminals: [Self.agentRecord])
-        let agent = try #require(fixture.console.agents.first)
-        let cache = AgentTerminalCache(idleTimeout: .milliseconds(20))
-        let scene = UUID()
-        let replaced = UUID()
-        let entry = cache.acquire(agent: agent, console: fixture.console, ownerID: replaced, sceneID: scene)
-        entry.attach.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach")
-        let attach = try #require(await fixture.scripted.attaches.last)
-
-        let replacement = UUID()
-        #expect(cache.isHeldByAnotherDetail(agent, ownerID: replacement))
-        #expect(cache.isHeldByAnotherDetail(agent, ownerID: replacement, sceneID: UUID()))
-        #expect(!cache.isHeldByAnotherDetail(agent, ownerID: replacement, sceneID: scene))
-
-        let taken = cache.acquire(agent: agent, console: fixture.console, ownerID: replacement, sceneID: scene)
-        #expect(taken === entry)
-        cache.release(entry, ownerID: replaced)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(entry.isRetained)
-        #expect(await attach.socket.frames(channel: attach.channel, kind: .close).isEmpty)
-
-        cache.release(entry, ownerID: replacement)
-        _ = await attach.socket.waitForFrame(channel: attach.channel, kind: .close)
-        #expect(cache.entries.isEmpty)
-        await fixture.finish()
-    }
-
-    /// A Herdr TUI detail passes no window, so its replacement closes the
-    /// entry and attaches anew, as it always has.
-    @Test func aDetailWithNoWindowClosesTheEntryItReplaces() async throws {
-        let fixture = try await Fixture(terminals: [Self.agentRecord])
-        let agent = try #require(fixture.console.agents.first)
-        let cache = AgentTerminalCache(idleTimeout: .seconds(300))
-        let entry = cache.acquire(agent: agent, console: fixture.console, ownerID: UUID())
-        let replacement = cache.acquire(agent: agent, console: fixture.console, ownerID: UUID())
-        #expect(replacement !== entry)
-        #expect(!entry.isRetained)
-        await cache.suspend()
-        await fixture.finish()
-    }
-
-    @Test func aWindowThatEndsStartsTheRetentionOfWhatItShows() async throws {
-        let fixture = try await Fixture(terminals: [Self.agentRecord])
-        let agent = try #require(fixture.console.agents.first)
-        let cache = AgentTerminalCache(idleTimeout: .milliseconds(20))
-        let scene = UUID()
-        let entry = cache.acquire(agent: agent, console: fixture.console, ownerID: UUID(), sceneID: scene)
-        entry.attach.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach")
-        let attach = try #require(await fixture.scripted.attaches.last)
-
-        cache.sceneDidEnd(UUID())
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(entry.isRetained)
-        #expect(await attach.socket.frames(channel: attach.channel, kind: .close).isEmpty)
-
-        cache.sceneDidEnd(scene)
-        _ = await attach.socket.waitForFrame(channel: attach.channel, kind: .close)
-        #expect(cache.entries.isEmpty)
-        await fixture.finish()
-    }
-
-    /// Going under Changes starts the five minutes; the window closing later
-    /// must not start them again.
-    @Test func aWindowThatEndsLeavesARunningTimerAlone() async throws {
-        final class Detail {}
-        let fixture = try await Fixture(terminals: [Self.agentRecord])
-        let agent = try #require(fixture.console.agents.first)
-        let cache = AgentTerminalCache(idleTimeout: .seconds(1))
-        let owner = UUID()
-        let scene = UUID()
-        let detail = Detail()
-        let entry = cache.acquire(
-            agent: agent, console: fixture.console, ownerID: owner, sceneID: scene, holder: detail)
-        entry.attach.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach")
-        let attach = try #require(await fixture.scripted.attaches.last)
-
-        let released = ContinuousClock.now
-        cache.release(entry, ownerID: owner)
-        try await Task.sleep(for: .milliseconds(900))
-        #expect(cache.isHeldByAnotherDetail(agent, ownerID: UUID()))
-        cache.sceneDidEnd(scene)
-        #expect(!cache.isHeldByAnotherDetail(agent, ownerID: UUID()))
-        _ = await attach.socket.waitForFrame(channel: attach.channel, kind: .close)
-        #expect(ContinuousClock.now - released < .milliseconds(1800))
-        withExtendedLifetime(detail) {}
-        await fixture.finish()
-    }
-
-    @Test func theFiveDefaultMinutesAreWhatTheConsoleRetainsFor() async throws {
-        let fixture = try await Fixture()
-        #expect(fixture.console.terminalConnections.idleTimeout == .seconds(300))
-        #expect(fixture.console.agentTerminals.idleTimeout == .seconds(300))
         await fixture.finish()
     }
 
@@ -1274,32 +646,6 @@ struct HerdrCoreTerminalStoreTests {
         ])
     }
 
-    @Test func aRetainedAgentGoesQuietWhenHiddenAndClosesItsChannelWhenEvicted() async throws {
-        let fixture = try await Fixture(terminals: [Self.agentRecord])
-        let agent = try #require(fixture.console.agents.first)
-        let cache = fixture.console.agentTerminals
-        let owner = UUID()
-        let entry = cache.acquire(agent: agent, console: fixture.console, ownerID: owner)
-        entry.attach.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach")
-        let attach = try #require(await fixture.scripted.attaches.last)
-        #expect(attach.params["terminal"] == .string("t1"))
-        #expect(attach.params["takeover"] == nil)
-        try await fixture.deliverOutput("x", on: attach)
-        try await Self.until("the first output") { entry.attach.terminalStatus == .live }
-
-        cache.release(entry, ownerID: owner)
-        try await Self.until("focus lost") {
-            await attach.socket.frames(channel: attach.channel, kind: .focus).last?.payload == Data([0])
-        }
-        #expect(await attach.socket.frames(channel: attach.channel, kind: .close).isEmpty)
-
-        await cache.suspend()
-        _ = await attach.socket.waitForFrame(channel: attach.channel, kind: .close)
-        #expect(await fixture.scripted.log.filter { $0.hasPrefix("open ") }.count == 1)
-        await fixture.finish()
-    }
-
     private typealias CoreAttach = (channel: UInt32, params: JSONValue, socket: FakeCoreSocket)
 
     // MARK: Shell Terminal windows
@@ -1314,95 +660,4 @@ struct HerdrCoreTerminalStoreTests {
 
     private static let shellRecord = shellRecord(address: "t1")
 
-    @Test func aWindowThatEndsStartsTheFiveMinutesOfTheShellItShows() async throws {
-        let fixture = try await Fixture()
-        let pool = TerminalConnectionPool(idleTimeout: .milliseconds(20))
-        let scene = UUID()
-        let entry = try await pool.select(
-            hostID: fixture.host.id, identity: Self.identity(1), ownerID: UUID(), sceneID: scene,
-            generation: nil, runTerminal: fixture.runner)
-        entry.store.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach")
-        let attach = try #require(await fixture.scripted.attaches.last)
-
-        pool.sceneDidEnd(UUID()) { _ in true }
-        pool.sceneDidEnd(scene) { _ in false }
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(pool.entries.count == 1)
-
-        pool.sceneDidEnd(scene) { $0 == fixture.host.id }
-        _ = await attach.socket.waitForFrame(channel: attach.channel, kind: .close)
-        #expect(pool.entries.isEmpty)
-        await fixture.finish()
-    }
-
-    /// Eviction skips what a window shows, so a closed window's Shell would
-    /// hold its slot for as long as the app runs.
-    @Test func aWindowThatEndsGivesUpTheSlotOfTheShellItShows() async throws {
-        let fixture = try await Fixture()
-        let pool = TerminalConnectionPool(maximumShellsPerHost: 1)
-        let scene = UUID()
-        let entry = try await pool.select(
-            hostID: fixture.host.id, identity: Self.identity(1), ownerID: UUID(), sceneID: scene,
-            generation: nil, runTerminal: fixture.runner)
-        entry.store.viewDidResize(cols: 80, rows: 24)
-        await fixture.scripted.waitForMethod("terminal.attach")
-        let attach = try #require(await fixture.scripted.attaches.last)
-        await #expect(throws: TerminalConnectionPool.Failure.self) {
-            try await pool.select(
-                hostID: fixture.host.id, identity: Self.identity(2), ownerID: UUID(), sceneID: UUID(),
-                generation: nil, runTerminal: fixture.runner)
-        }
-
-        pool.sceneDidEnd(scene) { _ in true }
-        _ = try await pool.select(
-            hostID: fixture.host.id, identity: Self.identity(2), ownerID: UUID(), sceneID: UUID(),
-            generation: nil, runTerminal: fixture.runner)
-        _ = await attach.socket.waitForFrame(channel: attach.channel, kind: .close)
-        await pool.suspend()
-        await fixture.finish()
-    }
-
-    /// A window SwiftUI brought back is a window again.
-    @Test func aWindowThatComesBackHasNotEnded() async throws {
-        let fixture = try await Fixture()
-        let scene = UUID()
-        #expect(!fixture.console.hasSceneEnded(nil, on: fixture.host.id))
-        #expect(!fixture.console.hasSceneEnded(scene, on: fixture.host.id))
-        fixture.console.sceneDidEnd(scene)
-        #expect(fixture.console.hasSceneEnded(scene, on: fixture.host.id))
-        fixture.console.sceneDidStart(scene)
-        #expect(!fixture.console.hasSceneEnded(scene, on: fixture.host.id))
-        await fixture.finish()
-    }
-
-    /// One Shell channel at a time still holds on Herdr TUI: a window's end
-    /// changes nothing there.
-    @Test func aHerdrTUIWindowThatEndsLeavesItsShellAsItWas() async throws {
-        let console = ConsoleStore(makeSession: { _, subscriptions in
-            EventsSession(
-                subscriptions: subscriptions,
-                connect: { throw TransportError.sshUnreachable(detail: "unused") },
-                keepalive: nil)
-        })
-        let host = Host(address: "tui.example", username: "dev", serverKind: .herdrTUI)
-        console.setHosts([host])
-        let pool = console.terminalConnections
-        let scene = UUID()
-        let owner = UUID()
-        _ = try await pool.select(
-            hostID: host.id, identity: Self.identity(1), ownerID: owner, sceneID: scene,
-            generation: nil, runTerminal: { _, _ in })
-
-        console.sceneDidEnd(scene)
-
-        #expect(!console.hasSceneEnded(scene, on: host.id))
-        await #expect(throws: TerminalConnectionPool.Failure.self) {
-            try await pool.select(
-                hostID: host.id, identity: Self.identity(1), ownerID: UUID(), sceneID: UUID(),
-                generation: nil, runTerminal: { _, _ in })
-        }
-        await pool.suspend()
-        console.setHosts([])
-    }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the tmux probe's script through real shells, and against a real tmux.
 
-Compiles Sources/Heeler/Transport/Tmux/TmuxProbe.swift with a small driver, feeds
+Compiles Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxProbe.swift with a small driver, feeds
 the script it builds to /bin/sh on standard input as an exec does, and hands the
 output to the Swift parser.
 
@@ -27,9 +27,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
-    ROOT / "Sources/Heeler/Transport/Tmux/TmuxProbe.swift",
-    ROOT / "Sources/Heeler/Transport/Tmux/TmuxVersion.swift",
-    ROOT / "Sources/Heeler/Transport/Tmux/TmuxSocketName.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxProbe.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxVersion.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxSocketName.swift",
     ROOT / "scripts/fixtures/string-localized-shim.swift",
 ]
 NONCE = "0123456789abcdef"
@@ -111,7 +111,7 @@ class ProbeTestCase(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "probe"
         subprocess.run(
-            ["swiftc", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
+            ["swiftc", "-package-name", "heelerkit", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )
 

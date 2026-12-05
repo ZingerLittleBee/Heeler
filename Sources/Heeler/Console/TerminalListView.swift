@@ -673,13 +673,6 @@ struct TerminalRunningBadge: View {
     }
 }
 
-enum TerminalRunningCount {
-    static func text(_ count: Int) -> String {
-        String(
-            localized: "Terminals running count", defaultValue: "\(count) running",
-            comment: "Shells running a command in a collapsed Workspace or Host of the Terminals list.")
-    }
-}
 
 private struct CappedWidth: Layout {
     let maxWidth: CGFloat

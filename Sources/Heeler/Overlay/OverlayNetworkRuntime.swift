@@ -227,7 +227,7 @@ actor OverlayNetworkRuntime {
     nonisolated func route(for networkID: UUID) -> OverlayRoute {
         let name = catalog.withLock { $0.networks[networkID]?.network.displayName }
         return OverlayRoute(networkName: name ?? String(localized: "Overlay network")) { host, port, timeout in
-            try await self.dial(networkID: networkID, host: host, port: port, timeout: timeout)
+            OverlayStream(try await self.dial(networkID: networkID, host: host, port: port, timeout: timeout))
         }
     }
 

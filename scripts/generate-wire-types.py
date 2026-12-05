@@ -6,7 +6,7 @@ Usage:
     scripts/generate-wire-types.py --schema herdr-schema.json
     scripts/generate-wire-types.py --check    # fail if the committed output is stale
 
-Output: Sources/Heeler/Transport/Generated/HerdrAPITypes.swift
+Output: Packages/HeelerKit/Sources/HeelerCore/Transport/Generated/HerdrAPITypes.swift
 
 Scope and shape are deliberate (see issue #7 and spec #20):
 
@@ -40,7 +40,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-OUTPUT_PATH = REPO_ROOT / "Sources/Heeler/Transport/Generated/HerdrAPITypes.swift"
+OUTPUT_PATH = REPO_ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Generated/HerdrAPITypes.swift"
 
 # The v1 method surface (#7). Params types are derived from the schema's
 # request oneOf; empty params objects are skipped (the hand-written envelope
@@ -277,25 +277,27 @@ def emit_struct(name: str, doc: str, fields: list[Field], conformances: list[str
     conformance_list = ", ".join(conformances)
     lines = [f"/// {doc}"]
     if not fields:
-        lines.append(f"struct {name}: {conformance_list} {{}}")
+        lines.append(f"package struct {name}: {conformance_list} {{")
+        lines.append("    package init() {}")
+        lines.append("}")
         return "\n".join(lines)
 
-    lines.append(f"struct {name}: {conformance_list} {{")
+    lines.append(f"package struct {name}: {conformance_list} {{")
     for field in fields:
-        lines.append(f"    let {field.name}: {field.swift_type}")
+        lines.append(f"    package let {field.name}: {field.swift_type}")
 
     # Required members first so call sites read `Type(key: ..., options...)`.
     ordered = [f for f in fields if not f.optional] + [f for f in fields if f.optional]
     parameters = ", ".join(
         f"{f.name}: {f.swift_type}" + (" = nil" if f.optional else "") for f in ordered
     )
-    signature = f"    init({parameters}) {{"
+    signature = f"    package init({parameters}) {{"
     if len(signature) > 96:
         wrapped = ",\n        ".join(
             f"{f.name}: {f.swift_type}" + (" = nil" if f.optional else "") for f in ordered
         )
         lines.append("")
-        lines.append("    init(")
+        lines.append("    package init(")
         lines.append(f"        {wrapped}")
         lines.append("    ) {")
     else:
@@ -325,16 +327,16 @@ def emit_string_wrapper(name: str, doc: str, values: list[str], conformances: li
         "///",
         "/// Closed set in the source schema, but herdr's API has no stability",
         "/// guarantee — unknown raw values decode intact instead of failing.",
-        f"struct {name}: {conformance_list} {{",
-        "    let rawValue: String",
+        f"package struct {name}: {conformance_list} {{",
+        "    package let rawValue: String",
         "",
-        "    init(rawValue: String) {",
+        "    package init(rawValue: String) {",
         "        self.rawValue = rawValue",
         "    }",
         "",
     ]
     for value in values:
-        lines.append(f'    static let {member_name(value)} = {name}(rawValue: "{value}")')
+        lines.append(f'    package static let {member_name(value)} = {name}(rawValue: "{value}")')
     lines.append("}")
     return "\n".join(lines)
 

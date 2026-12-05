@@ -333,28 +333,3 @@ private struct HostFoundServerChip: View {
         }
     }
 }
-
-extension HostServerKey {
-    /// Compact badge label on the Hosts list: a named Herdr TUI session shows
-    /// its session name directly without the `Herdr TUI` prefix, while
-    /// `herdr-core` and `tmux` read as `Herdr Core` and `Tmux`.
-    var badgeLabel: String {
-        guard let distinguishingName else { return kind.displayName }
-        if kind == .herdrTUI { return distinguishingName }
-        return "\(kind.displayName) · \(distinguishingName)"
-    }
-}
-
-extension HostConnectionTone {
-    /// The state in a word, for VoiceOver where only a colored mark shows it.
-    var spokenState: String {
-        switch self {
-        case .connected: String(localized: "connected")
-        case .pending: String(localized: "connecting")
-        case .paused: String(localized: "paused")
-        case .reconnecting: String(localized: "reconnecting")
-        case .warning: String(localized: "sync issue")
-        case .unavailable: String(localized: "unavailable")
-        }
-    }
-}

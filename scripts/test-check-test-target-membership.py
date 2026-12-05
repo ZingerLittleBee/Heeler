@@ -51,9 +51,9 @@ class MembershipTests(unittest.TestCase):
     def test_a_source_missing_from_the_test_sources_phase_fails_by_name(self):
         project = (self.root / PROJECT).read_text()
         entry = next(line for line in project.splitlines()
-                     if "/* WeakNetworkProxy.swift in Sources */," in line)
+                     if "/* TerminalGridReportPhaseRecorder.swift in Sources */," in line)
         self.edit(PROJECT, entry + "\n", "")
-        with self.assertRaisesRegex(ValueError, "WeakNetworkProxy.swift is not compiled into HeelerTests"):
+        with self.assertRaisesRegex(ValueError, "TerminalGridReportPhaseRecorder.swift is not compiled into HeelerTests"):
             membership.check(self.root)
 
     def test_a_new_source_without_a_regenerated_project_fails(self):

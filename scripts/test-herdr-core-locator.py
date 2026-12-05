@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the herdr-core locator's script against a fake home.
 
-Compiles Sources/Heeler/Transport/HerdrCore/HerdrCoreLocator.swift with a small
+Compiles Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreLocator.swift with a small
 driver, then feeds the script it builds to each POSIX shell found here, on
 standard input as an exec does, with a constructed environment, and hands the
 output to the Swift parser. A fake `hc` and fake `herdr-core` programs record
@@ -21,9 +21,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreLocator.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreSessionName.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreLocator.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreSessionName.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
     ROOT / "scripts/fixtures/herdr-core-tool-stubs.swift",
     ROOT / "scripts/fixtures/string-localized-shim.swift",
 ]
@@ -87,7 +87,7 @@ class LocatorTestCase(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "locator"
         subprocess.run(
-            ["swiftc", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
+            ["swiftc", "-package-name", "heelerkit", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )
 
