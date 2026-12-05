@@ -1324,7 +1324,7 @@ package final class ConsoleListPresentationStore {
         let agentsRevision = console.chatDisplayAgentsRevision
         let pinsRevision = console.pins.revision
         let hostStatuses = console.hostStatuses
-        let awaitingSnapshot = console.hostsAwaitingSnapshot
+        let awaitingSnapshot = console.hostsAwaitingAgentSnapshot
         let issues = console.hostIssues(for: hosts)
         let trimmedSearch = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = ConsoleSectionsCacheKey(

@@ -80,7 +80,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         fileprivate var shownOwnerAtSend: String? = nil
         fileprivate let draftText: String
         fileprivate var stagedImages: [ComposerImageAttachment]
-        fileprivate var agentWasWorkingAtSend: Bool
+        fileprivate(set) var agentWasWorkingAtSend: Bool
         fileprivate var statusRevisionAtSend: UInt64
         fileprivate var observedWorkingAfterSend: Bool
         /// Attach-inserted Blocked drafts are acked by the PTY write. They
@@ -462,22 +462,26 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package func setCommandMode(_ enabled: Bool) {
         guard enabled != isCommandMode else { return }
         if enabled {
-            guard agentStatus != .working && agentStatus != .blocked else { return }
-            voice.cancel()
+            guard agentStatus != .blocked else { return }
+            if voice.phase != .idle {
+                voice.cancel()
+            }
             savedChatDraft = (draft, draftSelection)
             isCommandMode = true
             let restored = savedCommandDraft ?? (text: "", selection: NSRange(location: 0, length: 0))
-            draft = restored.text
-            draftSelection = Self.clamped(restored.selection, to: restored.text)
-            notice = nil
+            let clamped = Self.clamped(restored.selection, to: restored.text)
+            if draft != restored.text { draft = restored.text }
+            if draftSelection != clamped { draftSelection = clamped }
+            if notice != nil { notice = nil }
         } else {
             savedCommandDraft = (draft, draftSelection)
             let restored = savedChatDraft ?? (text: "", selection: NSRange(location: 0, length: 0))
             savedChatDraft = nil
             isCommandMode = false
-            draft = restored.text
-            draftSelection = Self.clamped(restored.selection, to: restored.text)
-            notice = nil
+            let clamped = Self.clamped(restored.selection, to: restored.text)
+            if draft != restored.text { draft = restored.text }
+            if draftSelection != clamped { draftSelection = clamped }
+            if notice != nil { notice = nil }
         }
     }
 
@@ -491,9 +495,10 @@ package final class AgentComposerStore: ComposerDraftOperations {
         let restored = savedChatDraft ?? (text: "", selection: NSRange(location: 0, length: 0))
         savedChatDraft = nil
         isCommandMode = false
-        draft = restored.text
-        draftSelection = Self.clamped(restored.selection, to: restored.text)
-        notice = nil
+        let clamped = Self.clamped(restored.selection, to: restored.text)
+        if draft != restored.text { draft = restored.text }
+        if draftSelection != clamped { draftSelection = clamped }
+        if notice != nil { notice = nil }
     }
 
     package func replaceDraft(with text: String) {
@@ -999,7 +1004,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package func agentStatusDidChange(_ status: AgentStatus) {
         guard agentStatus != status else { return }
         agentStatus = status
-        if isCommandMode && (status == .working || status == .blocked) {
+        if isCommandMode && status == .blocked {
             setCommandMode(false)
         }
         statusRevision &+= 1

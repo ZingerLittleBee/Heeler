@@ -26,11 +26,25 @@ package enum ChatShellCommandSender {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    package static func shellModeCommand(from text: String, program: ChatProgram) -> String {
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if program == .pi || program == .omp {
+            if trimmed.hasPrefix("!") {
+                trimmed = String(trimmed.dropFirst())
+            }
+            if program == .omp {
+                trimmed = trimmed.replacingOccurrences(of: "▏", with: "")
+            }
+            trimmed = trimmed.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return trimmed
+    }
+
     package static func isEmptyShellMode(on screen: ANSIScreen, program: ChatProgram) -> Bool {
         guard case .shellMode(let text) = InputBoxStateDetector.detect(screen, program: program) else {
             return false
         }
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if shellModeCommand(from: text, program: program).isEmpty {
             return true
         }
         guard program == .codex, let composer = CodexComposer.locate(in: screen), composer.glyph == "!" else {
@@ -50,7 +64,7 @@ package enum ChatShellCommandSender {
             case .shellMode(let text) = InputBoxStateDetector.detect(screen, program: program)
         else { return false }
         let expected = squeezed(command)
-        let shown = squeezed(text)
+        let shown = squeezed(shellModeCommand(from: text, program: program))
         guard !expected.isEmpty, !shown.isEmpty else { return false }
         if shown == expected { return true }
         let minimumMatch = min(expected.count, 16)
@@ -69,12 +83,8 @@ package enum ChatShellCommandSender {
             return .refused(refusal)
         }
         let cleanCommand = outgoingText(command)
-        let initialActivity = activity()
-        if initialActivity == .blocked {
+        if activity() == .blocked {
             return .refused(.agentBlocked)
-        }
-        if initialActivity != .idle {
-            return .refused(.inputNotReady(String(localized: "Shell commands can run only while the Agent is idle.")))
         }
 
         do {
@@ -97,12 +107,8 @@ package enum ChatShellCommandSender {
             } catch {
                 return .refused(.inputNotReady(String(localized: "The shell command was cancelled.")))
             }
-            let nowActivity = activity()
-            if nowActivity == .blocked {
+            if activity() == .blocked {
                 return .refused(.agentBlocked)
-            }
-            if nowActivity != .idle {
-                return .refused(.inputNotReady(String(localized: "The Agent became busy before entering shell mode, so nothing was run.")))
             }
             guard let screen = try? await io.readScreen() else { continue }
             if isEmptyShellMode(on: screen, program: program) {
@@ -134,12 +140,8 @@ package enum ChatShellCommandSender {
             } catch {
                 return .outcomeUnknown
             }
-            let nowActivity = activity()
-            if nowActivity == .blocked {
+            if activity() == .blocked {
                 return .refused(.notSubmitted(String(localized: "The Agent started asking something before the shell command was submitted. Check the terminal.")))
-            }
-            if nowActivity != .idle {
-                return .refused(.notSubmitted(String(localized: "The Agent became busy before the shell command was submitted. Check the terminal.")))
             }
             guard let screen = try? await io.readScreen() else { continue }
             if shellModeShows(cleanCommand, on: screen, program: program) {

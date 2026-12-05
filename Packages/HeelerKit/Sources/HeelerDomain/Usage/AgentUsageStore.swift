@@ -592,7 +592,26 @@ package final class AgentUsageStore {
             consecutiveFailures += 1
         } else {
             let now = Date.now
-            snapshotState = next
+            let previousReport: AgentUsageReport? = if case .available(let existing) = snapshotState { existing } else { nil }
+            let previousIncluded = AgentUsageLimitsChoice(
+                claude: snapshotIncludesClaudeLimits,
+                codex: snapshotIncludesCodexLimits,
+                agy: snapshotIncludesAgyLimits)
+            let currentIncluded = AgentUsageLimitsChoice(
+                claude: claudeLimits,
+                codex: codexLimits,
+                agy: agyLimits)
+            let resolvedNext: State
+            if case .available(let report) = next, report.refreshing == true, let previousReport {
+                resolvedNext = .available(report.preservingLiveLimits(
+                    from: previousReport,
+                    previousIncluded: previousIncluded,
+                    currentIncluded: currentIncluded,
+                    now: now))
+            } else {
+                resolvedNext = next
+            }
+            snapshotState = resolvedNext
             snapshotIncludesClaudeLimits = claudeLimits
             snapshotIncludesCodexLimits = codexLimits
             snapshotIncludesAgyLimits = agyLimits
@@ -602,17 +621,25 @@ package final class AgentUsageStore {
             readAt = now
             consecutiveFailures = 0
             consecutiveWaits =
-                (next == .hostHelper(.waitingForCore)
-                    || next == .hostHelper(.waitingForTmux)
-                    || next == .hostHelper(.waitingForRex))
+                (resolvedNext == .hostHelper(.waitingForCore)
+                    || resolvedNext == .hostHelper(.waitingForTmux)
+                    || resolvedNext == .hostHelper(.waitingForRex))
                 ? consecutiveWaits + 1 : 0
-            if case .available(let report) = next {
+            if case .available(let report) = resolvedNext {
                 consecutiveRefreshingReads = report.refreshing == true ? consecutiveRefreshingReads + 1 : 0
                 if !report.isAwaitingInitialScan {
+                    let cachedReport: AgentUsageReport = if report.refreshing == true, let previousReport {
+                        report.preservingReadableLimits(
+                            from: previousReport,
+                            previousIncluded: previousIncluded,
+                            currentIncluded: currentIncluded)
+                    } else {
+                        report
+                    }
                     diskCache?.saveReport(
                         AgentUsageDiskCache.CachedReport(
                             version: AgentUsageDiskCache.currentVersion,
-                            report: report.withoutRefreshing(),
+                            report: cachedReport.withoutRefreshing(),
                             readAt: now,
                             pluginVersion: reading.pluginVersion.map(String.init(describing:)),
                             includesClaudeLimits: claudeLimits,
@@ -622,7 +649,7 @@ package final class AgentUsageStore {
                 }
             } else {
                 consecutiveRefreshingReads = 0
-                switch next {
+                switch resolvedNext {
                 case .requirement, .unsupportedPlatform, .hostHelper, .runtimeMissing, .updateRequired:
                     diskCache?.removeReport(for: hostID)
                 case .idle, .loading, .available, .failed:

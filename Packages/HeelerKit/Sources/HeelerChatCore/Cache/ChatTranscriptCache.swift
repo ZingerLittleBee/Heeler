@@ -218,6 +218,7 @@ package protocol ChatTranscriptCache: DeviceCache {
     func save(_ document: ChatCacheDocument) async
     func remove(_ key: ChatCacheKey) async
     func loadAgentDirectory(for host: HeelerCore.Host) async -> ChatAgentDirectory.Contents
+    func loadAgentDirectorySync(for host: HeelerCore.Host) -> ChatAgentDirectory.Contents?
     func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: HeelerCore.Host) async
     /// False only when a saved directory exists and no longer belongs to
     /// `host`, such as after the user trusted a replaced host key: the same
@@ -235,6 +236,7 @@ package protocol ChatTranscriptCache: DeviceCache {
 
 package extension ChatTranscriptCache {
     func loadAgentDirectory(for host: HeelerCore.Host) async -> ChatAgentDirectory.Contents { .init() }
+    func loadAgentDirectorySync(for host: HeelerCore.Host) -> ChatAgentDirectory.Contents? { nil }
     func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: HeelerCore.Host) async {}
     func agentDirectoryBelongs(to host: HeelerCore.Host) async -> Bool { true }
 }

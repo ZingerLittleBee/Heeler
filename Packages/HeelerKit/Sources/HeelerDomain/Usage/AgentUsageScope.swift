@@ -17,6 +17,15 @@ package struct AgentUsageScope: Equatable {
         package var isLoading = false
         package var isShowingCachedData = false
 
+        package var isRefreshingLimits: Bool {
+            guard refreshFailure == nil else { return false }
+            if isLoading { return true }
+            guard isConnected else { return false }
+            if isShowingCachedData { return true }
+            if case .available(let report) = state, report.refreshing == true { return true }
+            return false
+        }
+
         package init(
             id: Host.ID,
             name: String,
@@ -56,6 +65,12 @@ package struct AgentUsageScope: Equatable {
         package let isShowingCachedData: Bool
 
         package var programs: [AgentUsageReport.Program] { report.programs ?? [] }
+
+        package var isRefreshingLimits: Bool {
+            guard refreshFailure == nil else { return false }
+            if isLoading { return true }
+            return isConnected && (report.refreshing == true || isShowingCachedData)
+        }
 
         package init(
             id: Host.ID,

@@ -39,6 +39,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
     /// Until the server that answered has listed its panes, nothing says what
     /// the Host runs.
     package private(set) var isAwaitingSnapshot = true
+    package var isAwaitingCheckouts: Bool { checkoutTask != nil }
 
     package let syncError: String? = nil
     package private(set) var leakedEnvironmentNames: Set<String> = []
@@ -78,6 +79,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
     private var knownCheckouts: [String: HostCheckout] = [:]
     /// A newer inventory supersedes a checkout read still on its way.
     private var checkoutRefresh = 0
+    private var checkoutTask: Task<Void, Never>?
     private var worktreesBeingRemoved: Set<WorktreeIdentity> = []
     /// Per-instance Chat binding revisions and dropped candidate picks (ADRs 0034 and 0044).
     private var inventoryReplacements: UInt64 = 0
@@ -200,9 +202,11 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         consumeTask?.cancel()
         latencyTask?.cancel()
         pickRemoval?.cancel()
+        checkoutTask?.cancel()
         consumeTask = nil
         latencyTask = nil
         pickRemoval = nil
+        checkoutTask = nil
         endLaunchWatches()
         Task { [session] in await session.end() }
     }
@@ -401,6 +405,8 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         leakedEnvironmentNames = []
         titleRenameTokens = [:]
         lastReconcileSignature = nil
+        checkoutTask?.cancel()
+        checkoutTask = nil
     }
 
     /// Each snapshot is the whole inventory, so nothing is carried over. Its
@@ -1070,24 +1076,40 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         guard !missing.isEmpty else { return }
         checkoutRefresh &+= 1
         let generation = checkoutRefresh
-        Task { [weak self] in
+        checkoutTask?.cancel()
+        checkoutTask = Task { [weak self] in
             await self?.fetchCheckouts(missing, generation: generation)
         }
     }
 
     private func fetchCheckouts(_ directories: [String], generation: Int) async {
-        guard !hasEnded else { return }
-        guard let services = try? await session.withTransport({ $0.hostServices }) else { return }
-        let answers = try? await gitGate.run { try await services.checkouts(for: directories) }
-        guard let answers, generation == checkoutRefresh, !hasEnded else { return }
-        var noted = false
-        for (asked, checkout) in answers {
-            knownCheckouts[asked] = checkout
-            knownCheckouts[checkout.root] = checkout
-            noted = true
+        defer {
+            if generation == checkoutRefresh {
+                checkoutTask = nil
+            }
         }
-        guard noted else { return }
-        rebuildRows()
+        guard !hasEnded else { return }
+        guard let services = try? await session.withTransport({ $0.hostServices }) else {
+            if generation == checkoutRefresh {
+                checkoutTask = nil
+                onChange()
+            }
+            return
+        }
+        let answers = try? await gitGate.run { try await services.checkouts(for: directories) }
+        guard generation == checkoutRefresh, !hasEnded else { return }
+        checkoutTask = nil
+        var noted = false
+        if let answers {
+            for (asked, checkout) in answers {
+                knownCheckouts[asked] = checkout
+                knownCheckouts[checkout.root] = checkout
+                noted = true
+            }
+        }
+        if noted {
+            rebuildRows()
+        }
         onChange()
     }
 

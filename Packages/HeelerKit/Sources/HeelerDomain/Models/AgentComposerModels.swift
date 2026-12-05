@@ -42,7 +42,7 @@ package struct AgentComposerKeyboardLayout: Equatable {
 package enum AgentComposerKeyboardPull {
     package static let touchOverhang: CGFloat = 6
     package static let touchHeight: CGFloat = 22
-    package static let touchWidth: CGFloat = 160
+    package static let touchWidth: CGFloat = 200
 
     private static let hidingDistance: CGFloat = 44
     private static let flickDistance: CGFloat = 120

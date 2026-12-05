@@ -100,6 +100,16 @@ package actor FileChatTranscriptCache: ChatTranscriptCache {
         return directory.contents(for: host, hostKeys: await hostKeys)
     }
 
+    package nonisolated func loadAgentDirectorySync(for host: HeelerCore.Host) -> ChatAgentDirectory.Contents? {
+        guard let hostKeys = ChatAgentDirectory.trustedHostKeysSync(for: host.id, in: knownHosts) else {
+            return nil
+        }
+        guard let directory = readAgentDirectory(host.id) else {
+            return .init()
+        }
+        return directory.contents(for: host, hostKeys: hostKeys)
+    }
+
     package func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: HeelerCore.Host) async {
         let hostKeys = await ChatAgentDirectory.trustedHostKeys(for: host.id, in: knownHosts)
         guard isAllowed(host.id) else { return }

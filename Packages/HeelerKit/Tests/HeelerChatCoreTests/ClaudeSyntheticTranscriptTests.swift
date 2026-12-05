@@ -115,8 +115,8 @@ struct ClaudeSyntheticTranscriptTests {
                 == ChatEntry(
                     id: bubble, sourceOffset: lines[2].offset,
                     content: .user(ChatUserMessage(text: "Also check the README", delivery: .queued))))
-        #expect(waiting.recordedPrompts.last == ChatRecordedPrompt(
-            offset: lines[2].offset, text: "Also check the README", entryID: bubble))
+        #expect(waiting.recordedPrompts.contains(ChatRecordedPrompt(
+            offset: lines[2].offset, text: "Also check the README", entryID: bubble)))
         // The delivery shows it under another id, so it is never saved.
         #expect(waiting.unrecordedEntryIDs == [bubble])
 

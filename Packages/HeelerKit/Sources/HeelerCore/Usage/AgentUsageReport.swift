@@ -194,6 +194,18 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
 
             package static let keychainNeedsUserLogin = "keychainNeedsUserLogin"
 
+            package var isReadableState: Bool {
+                state == "ok" || state == "throttled"
+            }
+
+            package func hasLiveWindows(now: Date) -> Bool {
+                guard isReadableState else { return false }
+                return (windows ?? []).contains { window in
+                    !window.expired && window.usedPercent != nil
+                        && AgentUsageISO8601.date(window.resetsAt).map { $0 > now } != false
+                }
+            }
+
             package init(state: String, reason: String?, source: String?, observedAt: String?, retryAt: String?, plan: String?, windows: [Window]?) {
                 self.state = state
                 self.reason = reason
@@ -498,6 +510,89 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         replacingLimits(
             forProgram: "agy", state: "error", reason: "requestFailed",
             addedAccountState: "unavailable", addedAccountReason: "singleSignIn")
+    }
+
+    package func preservingLiveLimits(
+        from previous: AgentUsageReport,
+        previousIncluded: AgentUsageLimitsChoice,
+        currentIncluded: AgentUsageLimitsChoice,
+        now: Date
+    ) -> Self {
+        preservingLimits(from: previous, previousIncluded: previousIncluded, currentIncluded: currentIncluded) {
+            current, prev in
+            !current.hasLiveWindows(now: now) && prev.hasLiveWindows(now: now)
+        }
+    }
+
+    package func preservingReadableLimits(
+        from previous: AgentUsageReport,
+        previousIncluded: AgentUsageLimitsChoice,
+        currentIncluded: AgentUsageLimitsChoice
+    ) -> Self {
+        preservingLimits(from: previous, previousIncluded: previousIncluded, currentIncluded: currentIncluded) {
+            current, prev in
+            !current.isReadableState && prev.isReadableState
+        }
+    }
+
+    private func preservingLimits(
+        from previous: AgentUsageReport,
+        previousIncluded: AgentUsageLimitsChoice,
+        currentIncluded: AgentUsageLimitsChoice,
+        shouldKeep: (Program.UsageLimits, Program.UsageLimits) -> Bool
+    ) -> Self {
+        guard let previousPrograms = previous.programs, var updatedPrograms = programs else { return self }
+        var changed = false
+        for index in updatedPrograms.indices {
+            var program = updatedPrograms[index]
+            guard Self.includesLimits(for: program.program, in: previousIncluded),
+                Self.includesLimits(for: program.program, in: currentIncluded),
+                let previousProgram = previousPrograms.first(where: { $0.program == program.program })
+            else { continue }
+            var programChanged = false
+            if shouldKeep(program.usageLimits, previousProgram.usageLimits) {
+                program.usageLimits = previousProgram.usageLimits
+                programChanged = true
+            }
+            if var accounts = program.accounts, let previousAccounts = previousProgram.accounts {
+                var accountsChanged = false
+                let fallbackUnread = Program.UsageLimits(
+                    state: "unavailable", reason: "notReadYet", source: nil,
+                    observedAt: nil, retryAt: nil, plan: nil, windows: nil)
+                for accountIndex in accounts.indices where accounts[accountIndex].isReadable {
+                    let account = accounts[accountIndex]
+                    guard let previousAccount = previousAccounts.first(where: { $0.id == account.id }),
+                        let prevLimits = previousAccount.usageLimits
+                    else { continue }
+                    let currentLimits = account.usageLimits ?? fallbackUnread
+                    if shouldKeep(currentLimits, prevLimits) {
+                        accounts[accountIndex].usageLimits = prevLimits
+                        accountsChanged = true
+                    }
+                }
+                if accountsChanged {
+                    program.accounts = accounts
+                    programChanged = true
+                }
+            }
+            if programChanged {
+                updatedPrograms[index] = program
+                changed = true
+            }
+        }
+        guard changed else { return self }
+        var copy = self
+        copy.programs = updatedPrograms
+        return copy
+    }
+
+    private static func includesLimits(for program: String, in choice: AgentUsageLimitsChoice) -> Bool {
+        switch program {
+        case "claude": choice.claude
+        case "codex": choice.codex
+        case "agy": choice.agy
+        default: true
+        }
     }
 
     /// The Helper's reading of a Mac's login keychain says the same as the

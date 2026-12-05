@@ -16,6 +16,7 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
     var resetsAt: Date? = nil
     /// The Usage Limits card the chip reads, unique on its Host.
     var cardID: String
+    var isLoading: Bool = false
     var id: String { "\(hostID)\(cardID)" }
 
     /// The program, and the Account when its Host has several.
@@ -37,7 +38,7 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
     static func chips(in scope: AgentUsageScope, now: Date = .now) -> [Self] {
         let groups = scope.included.flatMap { host -> [[Self]] in
             let chips = AgentUsageLimitsCard.readings(for: host.report).compactMap { card in
-                chip(card, hostID: host.id, hostName: host.name, now: now)
+                chip(card, hostID: host.id, hostName: host.name, isRefreshing: host.isRefreshingLimits, now: now)
             }
             return chips.contains { $0.account != nil } ? [chips] : chips.map { [$0] }
         }
@@ -65,7 +66,9 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
     }
 
     /// A card's chip; turned-off limits read nothing.
-    private static func chip(_ card: AgentUsageLimitsCard, hostID: Host.ID, hostName: String, now: Date) -> Self? {
+    private static func chip(
+        _ card: AgentUsageLimitsCard, hostID: Host.ID, hostName: String, isRefreshing: Bool, now: Date
+    ) -> Self? {
         switch card {
         case .unread(_, let program, let account, let reason):
             return Self(hostID: hostID, hostName: hostName, program: program, account: account, percent: nil,
@@ -77,21 +80,41 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
                     && AgentUsageLimitsView.date(window.resetsAt).map { $0 > now } != false
             }
             let tightest = live.max { ($0.usedPercent ?? 0) < ($1.usedPercent ?? 0) }
-            let title: String
-            if let tightest, limits.state == "ok" || limits.state == "throttled" {
-                title = AgentUsageLimitsView.windowName(tightest, program: program)
-            } else if limits.state == "unavailable" && limits.reason == "notReadYet" {
-                title = String(localized: "Reading…")
-            } else {
-                title = String(localized: "Unavailable")
-            }
             let isLive = limits.state == "ok" || limits.state == "throttled"
+            let title: String
+            let percent: Double?
+            let resetsAt: Date?
+            let isLoading: Bool
+            if let tightest, isLive {
+                percent = tightest.usedPercent
+                title = AgentUsageLimitsView.windowName(tightest, program: program)
+                resetsAt = AgentUsageLimitsView.date(tightest.resetsAt)
+                isLoading = false
+            } else if (limits.state == "unavailable" && limits.reason == "notReadYet")
+                || (isRefreshing && limits.reason != "singleSignIn")
+            {
+                percent = nil
+                title = String(localized: "Reading…")
+                resetsAt = nil
+                isLoading = true
+            } else if isLive && !(limits.windows ?? []).isEmpty {
+                percent = nil
+                title = String(localized: "Expired")
+                resetsAt = nil
+                isLoading = false
+            } else {
+                percent = nil
+                title = String(localized: "Unavailable")
+                resetsAt = nil
+                isLoading = false
+            }
             return Self(
                 hostID: hostID, hostName: hostName, program: program, account: account,
-                percent: isLive ? tightest?.usedPercent : nil,
+                percent: percent,
                 title: title,
-                resetsAt: isLive ? AgentUsageLimitsView.date(tightest?.resetsAt) : nil,
-                cardID: card.id)
+                resetsAt: resetsAt,
+                cardID: card.id,
+                isLoading: isLoading)
         }
     }
 }
@@ -114,6 +137,9 @@ struct AgentUsageLimitChipView: View {
                         .font(.system(size: 10, weight: .semibold))
                         .monospacedDigit()
                         .minimumScaleFactor(0.7)
+                } else if chip.isLoading {
+                    ProgressView()
+                        .controlSize(.small)
                 }
             }
             .frame(width: 36, height: 36)
@@ -748,7 +774,9 @@ struct AgentUsageHostLimits: View {
             case .limits(_, let program, let account, let limits):
                 VStack(alignment: .leading, spacing: 6) {
                     AgentUsageProgramTitle(program: program, account: account, plan: limits.plan)
-                    AgentUsageLimitsView(program: program, limits: limits, showsTitle: false, style: style)
+                    AgentUsageLimitsView(
+                        program: program, limits: limits, showsTitle: false, style: style,
+                        isRefreshing: entry.reading.isRefreshingLimits)
                 }
                 .padding(.vertical, 4)
             case .unread(_, let program, let account, let reason):

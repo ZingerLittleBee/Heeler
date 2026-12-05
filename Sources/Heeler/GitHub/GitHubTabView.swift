@@ -512,54 +512,6 @@ private struct GitHubListTitle: ViewModifier {
     }
 }
 
-/// Crossfades the navigation bar when its title comes or goes, as a large
-/// title's collapse does: SwiftUI swaps a bar's title without animation.
-private struct BarTitleFade: UIViewRepresentable {
-    let isShown: Bool
-
-    func makeUIView(context: Context) -> FadeView { FadeView(isShown: isShown) }
-
-    func updateUIView(_ view: FadeView, context: Context) {
-        view.update(isShown: isShown)
-    }
-
-    final class FadeView: UIView {
-        private var isShown: Bool
-
-        init(isShown: Bool) {
-            self.isShown = isShown
-            super.init(frame: .zero)
-            isUserInteractionEnabled = false
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
-
-        func update(isShown: Bool) {
-            guard isShown != self.isShown else { return }
-            self.isShown = isShown
-            // In the same update as the title's change, so the fade
-            // covers it.
-            guard let bar = enclosingNavigationController()?.navigationBar else { return }
-            UIView.transition(
-                with: bar, duration: 0.2,
-                options: [.transitionCrossDissolve, .allowUserInteraction, .curveEaseInOut],
-                animations: nil)
-        }
-
-        private func enclosingNavigationController() -> UINavigationController? {
-            var responder: UIResponder? = self
-            while let current = responder {
-                if let controller = current as? UIViewController, let navigation = controller.navigationController {
-                    return navigation
-                }
-                responder = current.next
-            }
-            return nil
-        }
-    }
-}
-
 /// The list's first row, where a large title would be: the kind, whose
 /// menu switches it, over the line under it and the filters; over a screen
 /// in the list's place, GitHub alone. It scrolls with the rows.
@@ -590,33 +542,14 @@ private struct GitHubHeaderTitle: View {
     let subtitle: GitHubSubtitle?
     let barBottom: CGFloat
     @Binding var isUnderBar: Bool
-    /// Out from under the bar while the bar still fades its title out.
-    @State private var waitsForBar = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        ScrollHeaderTitle(barBottom: barBottom, isUnderBar: $isUnderBar, showsSubtitle: subtitle != nil) {
             title
-                .modifier(FadesUnderBar(barBottom: barBottom, isHeld: waitsForBar))
+        } subtitle: {
             if let subtitle {
                 GitHubSubtitleText(subtitle: subtitle)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .modifier(FadesUnderBar(barBottom: barBottom, isHeld: waitsForBar))
             }
-        }
-        .accessibilityHidden(isUnderBar || waitsForBar)
-        .onGeometryChange(for: Bool.self) { proxy in
-            proxy.frame(in: .global).maxY <= barBottom
-        } action: { isUnder in
-            if isUnderBar && !isUnder { waitsForBar = true }
-            isUnderBar = isUnder
-        }
-        .task(id: isUnderBar) {
-            guard !isUnderBar, waitsForBar else { return }
-            // The bar's crossfade takes 0.2 seconds.
-            try? await Task.sleep(for: .milliseconds(220))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.15)) { waitsForBar = false }
         }
     }
 
@@ -651,26 +584,6 @@ private struct GitHubHeaderTitle: View {
 
     static func title(of kind: GitHubItem.Kind) -> Text {
         kind == .pullRequest ? Text("Pull Requests") : Text("Issues")
-    }
-}
-
-/// Fades a piece of the list's header with the scroll: opaque until its top
-/// meets the bar's bottom, clear once its bottom has passed it.
-private struct FadesUnderBar: ViewModifier {
-    let barBottom: CGFloat
-    /// Kept clear whatever the scroll, while the bar fades its own out.
-    let isHeld: Bool
-
-    func body(content: Content) -> some View {
-        let barBottom = barBottom
-        let isHeld = isHeld
-        content.visualEffect { effect, proxy in
-            guard !isHeld else { return effect.opacity(0) }
-            let frame = proxy.frame(in: .global)
-            guard frame.height > 0 else { return effect.opacity(1) }
-            let shown = min(max((frame.maxY - barBottom) / frame.height, 0), 1)
-            return effect.opacity(shown)
-        }
     }
 }
 

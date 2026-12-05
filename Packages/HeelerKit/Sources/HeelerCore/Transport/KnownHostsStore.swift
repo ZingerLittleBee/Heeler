@@ -6,6 +6,7 @@ import Foundation
 /// impostors, it does not authenticate us.
 package protocol KnownHostsStore: Sendable {
     func fingerprints(host: String, port: Int) async -> [HostKeyFingerprint]
+    func fingerprintsSync(host: String, port: Int) -> [HostKeyFingerprint]?
     func fingerprint(host: String, port: Int, algorithm: String) async -> HostKeyFingerprint?
     func fingerprint(host: String, port: Int) async -> HostKeyFingerprint?
     func setFingerprint(_ fingerprint: HostKeyFingerprint, host: String, port: Int) async
@@ -20,6 +21,7 @@ package protocol KnownHostsStore: Sendable {
 }
 
 package extension KnownHostsStore {
+    func fingerprintsSync(host: String, port: Int) -> [HostKeyFingerprint]? { nil }
     func fingerprint(host: String, port: Int) async -> HostKeyFingerprint? {
         await fingerprints(host: host, port: port).first
     }
@@ -100,7 +102,7 @@ package actor InMemoryKnownHostsStore: KnownHostsStore {
 package actor UserDefaultsKnownHostsStore: KnownHostsStore {
     package static let shared = UserDefaultsKnownHostsStore()
     private static let defaultsKey = "knownHostFingerprints"
-    private let defaults: UserDefaults
+    private nonisolated(unsafe) let defaults: UserDefaults
 
     package init() {
         defaults = .standard
@@ -111,7 +113,7 @@ package actor UserDefaultsKnownHostsStore: KnownHostsStore {
         self.defaults = defaults
     }
 
-    package func fingerprints(host: String, port: Int) -> [HostKeyFingerprint] {
+    package nonisolated func fingerprintsSync(host: String, port: Int) -> [HostKeyFingerprint]? {
         let stored = storedValues()
         let prefix = InMemoryKnownHostsStore.algorithmKeyPrefix(host: host, port: port)
         var fingerprints = stored.compactMap { key, base64 -> HostKeyFingerprint? in
@@ -125,6 +127,10 @@ package actor UserDefaultsKnownHostsStore: KnownHostsStore {
             fingerprints.append(legacy)
         }
         return fingerprints
+    }
+
+    package func fingerprints(host: String, port: Int) -> [HostKeyFingerprint] {
+        fingerprintsSync(host: host, port: port) ?? []
     }
 
     package func fingerprint(host: String, port: Int, algorithm: String) -> HostKeyFingerprint? {
@@ -184,11 +190,11 @@ package actor UserDefaultsKnownHostsStore: KnownHostsStore {
         }
     }
 
-    private func storedValues() -> [String: String] {
+    nonisolated private func storedValues() -> [String: String] {
         defaults.dictionary(forKey: Self.defaultsKey) as? [String: String] ?? [:]
     }
 
-    private func legacyFingerprint(
+    nonisolated private func legacyFingerprint(
         in stored: [String: String], host: String, port: Int
     ) -> HostKeyFingerprint? {
         guard

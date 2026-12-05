@@ -279,10 +279,6 @@ struct ConsoleChatCacheTests {
         await relaunched.resume()
         await relaunched.cachedChats.settled()
 
-        // Live inventory sorts by status priority (working before idle), ignoring
-        // `agent_panel_sort = "spaces"`; offline saved entries carry no live status
-        // (`status == .unknown`) so they keep `snapshotOrder` while preserving the
-        // cached layout, rowGap, and every rendered field.
         #expect(
             liveOrder == [
                 ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"),
@@ -291,24 +287,20 @@ struct ConsoleChatCacheTests {
         let cachedLayout = relaunched.rowLayout(for: host.id)
         #expect(cachedLayout == liveLayout)
         #expect(cachedLayout.rowGap == 1)
-        #expect(
-            relaunched.chatDisplayAgents.map(\.id) == [
-                ConsoleAgent.ID(hostID: host.id, paneID: "w1:p2"),
-                ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"),
-            ])
+        #expect(relaunched.chatDisplayAgents.map(\.id) == liveOrder)
         let cachedCards = relaunched.chatDisplayAgents.map {
             AgentCardPresentation(agent: $0, layout: cachedLayout, leadsWithMark: true)
         }
-        #expect(cachedCards == Array(liveCards.reversed()))
-        #expect(cachedCards.first?.headline == "Cache row layout fields")
+        #expect(cachedCards == liveCards)
+        #expect(cachedCards.first?.headline == "Audit sidebar snapshot")
         #expect(
             cachedCards.first?.additionalRows == [
-                "feat/cache-fields · ◑ Cache row layout fields · Main pane",
+                "feat/sidebar · ◐ Audit sidebar snapshot · Review pane",
             ])
-        #expect(cachedCards.last?.headline == "Audit sidebar snapshot")
+        #expect(cachedCards.last?.headline == "Cache row layout fields")
         #expect(
             cachedCards.last?.additionalRows == [
-                "feat/sidebar · ◐ Audit sidebar snapshot · Review pane",
+                "feat/cache-fields · ◑ Cache row layout fields · Main pane",
             ])
 
         // Session snapshot lands while sidebar.json is still loading: layout does not revert.

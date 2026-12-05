@@ -21,7 +21,7 @@ package struct ClaudeTranscriptReducer: ChatTranscriptReducer {
     /// Bumped whenever the same lines start projecting to different entries,
     /// so a device cache written by an older build is dropped instead of
     /// mixed with new entries.
-    package static let revision = 20
+    package static let revision = 21
 
     package let role: Role
     /// The file being read, whose sidecar directory holds the outputs

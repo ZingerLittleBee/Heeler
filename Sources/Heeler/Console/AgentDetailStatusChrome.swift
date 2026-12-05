@@ -235,6 +235,8 @@ private struct AgentDetailChangesVisibility: ViewModifier {
 struct AgentSessionControls {
     /// Off while the Agent works: keys and `/model` would land in its turn.
     var isEnabled: Bool
+    var isModelControlsEnabled = true
+    var hasQueuedModelOrEffort = false
     /// Includes the preflight reads and waiting for terminal confirmation.
     var isSwitchingPermissionMode = false
     /// A launch opt-in or current live bypass, not a recorded transcript mode.

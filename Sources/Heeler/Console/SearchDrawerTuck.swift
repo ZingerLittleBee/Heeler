@@ -37,7 +37,9 @@ private struct SearchDrawerTucker: UIViewRepresentable {
     let tucksField: Bool
 
     func makeUIView(context: Context) -> TuckerView { TuckerView(tucksField: tucksField) }
-    func updateUIView(_ view: TuckerView, context: Context) {}
+    func updateUIView(_ view: TuckerView, context: Context) {
+        view.scheduleTuckIfNeeded()
+    }
 
     final class TuckerView: UIView {
         private let tucksField: Bool
@@ -61,7 +63,16 @@ private struct SearchDrawerTucker: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil { setNeedsLayout() }
+            scheduleTuckIfNeeded()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            scheduleTuckIfNeeded()
+        }
+
+        func scheduleTuckIfNeeded() {
+            if window != nil, !hasTucked { setNeedsLayout() }
         }
 
         override func layoutSubviews() {

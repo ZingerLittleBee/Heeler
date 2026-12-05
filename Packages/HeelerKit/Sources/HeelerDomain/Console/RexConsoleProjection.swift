@@ -42,6 +42,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     /// Until the server that answered has listed its terminals, nothing says
     /// what the Host runs.
     package private(set) var isAwaitingSnapshot = true
+    package var isAwaitingCheckouts: Bool { checkoutTask != nil || (kernel == nil && kernelTask != nil) }
     /// Listed terminals whose foreground this connection has yet to read. The
     /// first inventory lists every terminal before its details answer, so
     /// one of these may host the Agent a restored detail names.
@@ -346,10 +347,11 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             noteTurns(in: inventory)
             reportSeenMarks(ifChangedFrom: marksBefore)
             notePicks(in: inventory)
-            rebuildRows()
+            let changed = rebuildRows()
             if cachedCommandSchema?.instanceID != server.instanceID, commandSchemaTask == nil {
                 checkCommandSchema(on: server, deferInitialRead: true)
             }
+            if !changed { return }
         }
         onChange()
     }
@@ -412,7 +414,11 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             }
             guard let self, !Task.isCancelled else { return }
             kernelTask = nil
-            guard !hasEnded, kernel == nil, let found else { return }
+            guard !hasEnded, kernel == nil else { return }
+            guard let found else {
+                onChange()
+                return
+            }
             kernel = found
             memory.noteKernel(found, for: host.id)
             inventoryReplacements &+= 1
@@ -450,19 +456,70 @@ package final class RexConsoleProjection: ConsoleHostProjection {
 
     /// Each inventory is the server's whole list, so Pins on Panes it no
     /// longer lists go.
-    private func rebuildRows() {
-        guard let inventory else { return }
+    @discardableResult
+    private func rebuildRows() -> Bool {
+        guard let inventory else { return false }
+        let previousAgents = agentsByPane
+        let previousTerminals = terminalsByPane
+        let previousLastKnownAgents = lastKnownAgentsByPane
+        let previousWorkspaces = workspaces
+        let previousExplanations = statusExplanations
+        let previousAwaitingForeground = panesAwaitingForeground
+        let previousDeparted = departedAgentsByPane
+        let previousLeaving = leavingAgentsByPane
+        let previousAwaitingSnapshot = isAwaitingSnapshot
+        let previousSidebarRevision = sidebarRevision
         let builder = ConsolePaneRowBuilder(
             host: host,
             inventory: RexOrganization.build(
                 inventory, doneTerminals: doneTerminals, checkouts: knownCheckouts))
-        let agents = builder.agentRows(liveChange: { _ in nil })
-        let previousAgents = agentsByPane
+        var agents = builder.agentRows(liveChange: { _ in nil })
+        for (paneID, candidate) in agents {
+            guard let previous = previousAgents[paneID],
+                candidate.agent.terminalTitle != previous.agent.terminalTitle
+            else { continue }
+            var normalized = candidate
+            normalized.agent = candidate.agent.withRawTerminalTitle(previous.agent.terminalTitle)
+            if normalized == previous {
+                agents[paneID] = previous
+            }
+        }
         var rows = builder.terminalRows(agents: agents, liveChange: { _ in nil })
         for session in inventory.sessions {
             for terminal in session.terminals {
                 rows[RexPaneAddress(sessionID: session.id, blockID: terminal.blockID).paneID]?
                     .foregroundCommand = TerminalForegroundCommand.text(of: terminal.details)
+            }
+        }
+        for (paneID, candidate) in rows {
+            guard let previous = previousTerminals[paneID],
+                candidate.pane.terminalTitle != previous.pane.terminalTitle
+            else { continue }
+            let pane = candidate.pane
+            var normalized = candidate
+            normalized.pane = PaneInfo(
+                agentStatus: pane.agentStatus,
+                focused: pane.focused,
+                paneID: pane.paneID,
+                revision: pane.revision,
+                tabID: pane.tabID,
+                terminalID: pane.terminalID,
+                workspaceID: pane.workspaceID,
+                agent: pane.agent,
+                agentSession: pane.agentSession,
+                cwd: pane.cwd,
+                displayAgent: pane.displayAgent,
+                foregroundCwd: pane.foregroundCwd,
+                label: pane.label,
+                restoreError: pane.restoreError,
+                scroll: pane.scroll,
+                stateLabels: pane.stateLabels,
+                terminalTitle: previous.pane.terminalTitle,
+                terminalTitleStripped: pane.terminalTitleStripped,
+                title: pane.title,
+                tokens: pane.tokens)
+            if normalized == previous {
+                rows[paneID] = previous
             }
         }
         terminalsByPane = rows
@@ -504,6 +561,16 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             sidebarRevision &+= 1
         }
         refreshMissingCheckouts(in: inventory)
+        return agentsByPane != previousAgents
+            || terminalsByPane != previousTerminals
+            || lastKnownAgentsByPane != previousLastKnownAgents
+            || workspaces != previousWorkspaces
+            || statusExplanations != previousExplanations
+            || panesAwaitingForeground != previousAwaitingForeground
+            || departedAgentsByPane != previousDeparted
+            || leavingAgentsByPane != previousLeaving
+            || isAwaitingSnapshot != previousAwaitingSnapshot
+            || sidebarRevision != previousSidebarRevision
     }
 
     private func noteDepartedAgents(previous: [String: ConsoleAgent]) {
@@ -1191,8 +1258,17 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             let address = RexPaneAddress(paneID: paneID), let listed = listedDetails(at: address)
         else { throw Self.unavailable }
         try await verifyForegroundBeforeClose(at: address, listed: listed, server: server)
+        let emptiesSession = closeEmptiesSession(address.sessionID, closing: [address.blockID])
         try await session.closeBlock(address, undoable: true, keepingTo: server)
+        if emptiesSession {
+            await session.destroySessionIfEmpty(address.sessionID, keepingTo: server)
+        }
         await refreshTerminalInventory()
+    }
+
+    private func closeEmptiesSession(_ sessionID: String, closing blockIDs: Set<String>) -> Bool {
+        guard let owner = inventory?.sessions.first(where: { $0.id == sessionID }) else { return false }
+        return owner.terminals.allSatisfy { blockIDs.contains($0.blockID) }
     }
 
     package func closeTab(_ tabID: String) async throws {
@@ -1213,7 +1289,11 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             let address = RexPaneAddress(sessionID: owningSession.id, blockID: terminal.blockID)
             try await verifyForegroundBeforeClose(at: address, listed: terminal.details, server: server)
         }
+        let emptiesSession = closeEmptiesSession(owningSession.id, closing: Set(window.terminals.map(\.blockID)))
         try await session.closeWindow(sessionID: owningSession.id, windowID: tabID, undoable: true, keepingTo: server)
+        if emptiesSession {
+            await session.destroySessionIfEmpty(owningSession.id, keepingTo: server)
+        }
         await refreshTerminalInventory()
     }
 
@@ -1413,9 +1493,18 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private func fetchCheckouts(_ directories: [String], generation: Int) async {
+        defer {
+            if generation == checkoutRefresh {
+                checkoutTask = nil
+            }
+        }
         guard !hasEnded, supportsProjectOperations else { return }
         guard let (_, projects) = try? await projectConnection() else {
             for path in directories { askedCheckouts.remove(path) }
+            if generation == checkoutRefresh {
+                checkoutTask = nil
+                onChange()
+            }
             return
         }
         var noted = false
@@ -1435,8 +1524,11 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 for path in batch { askedCheckouts.remove(path) }
             }
         }
-        guard noted, !hasEnded, generation == checkoutRefresh else { return }
-        rebuildRows()
+        guard !hasEnded, generation == checkoutRefresh else { return }
+        checkoutTask = nil
+        if noted {
+            rebuildRows()
+        }
         onChange()
     }
     /// Done is per device, as `setAgentShown` reads it: nothing to tell the

@@ -28,6 +28,7 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
     package let tabPosition: Int?
     package let workspaceTabCount: Int
     package let snapshotOrder: Int?
+    package var sortBucket: Int?
 
     package init(_ agent: ConsoleAgent, conversationTitle: String? = nil, coreScope: String? = nil) {
         hostID = agent.hostID
@@ -53,13 +54,14 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
         tabPosition = agent.tabPosition
         workspaceTabCount = agent.workspaceTabCount
         snapshotOrder = agent.snapshotOrder
+        sortBucket = agent.agent.status == .unknown ? nil : agent.agent.status.consoleSortBucket
     }
 
     private enum CodingKeys: String, CodingKey {
         case hostID, paneID, terminalID, workspaceID, tabID, kind, name, title
         case terminalTitle, terminalTitleStripped, paneTitle, agentSession, tokens, conversationTitle, coreScope
         case cwd, foregroundCwd, workspaceLabel, tabLabel, paneLabel
-        case tabPosition, workspaceTabCount, snapshotOrder
+        case tabPosition, workspaceTabCount, snapshotOrder, sortBucket
     }
 
     package init(from decoder: any Decoder) throws {
@@ -87,6 +89,7 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
         tabPosition = try container.decodeIfPresent(Int.self, forKey: .tabPosition)
         workspaceTabCount = try container.decode(Int.self, forKey: .workspaceTabCount)
         snapshotOrder = try container.decodeIfPresent(Int.self, forKey: .snapshotOrder)
+        sortBucket = try container.decodeIfPresent(Int.self, forKey: .sortBucket)
     }
 
     package func consoleAgent(for host: HeelerCore.Host) -> ConsoleAgent {
@@ -260,5 +263,10 @@ package struct ChatAgentDirectory: Codable, Equatable, Sendable {
     package static func trustedHostKeys(for hostID: UUID, in knownHosts: any KnownHostsStore) async -> Set<Data> {
         let key = HostKeyTrust.hostKey(hostID)
         return Set(await knownHosts.fingerprints(host: key.host, port: key.port).map(\.digest))
+    }
+
+    static func trustedHostKeysSync(for hostID: UUID, in knownHosts: any KnownHostsStore) -> Set<Data>? {
+        let key = HostKeyTrust.hostKey(hostID)
+        return knownHosts.fingerprintsSync(host: key.host, port: key.port).map { Set($0.map(\.digest)) }
     }
 }

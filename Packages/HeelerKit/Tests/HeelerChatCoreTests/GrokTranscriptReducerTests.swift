@@ -335,7 +335,7 @@ struct GrokTranscriptReducerTests {
         let shell = try #require(transcript.entries.first { $0.id.rawValue == "grok:10718:notice" })
         #expect(shell.content == .notice(ChatNotice(kind: .shellCommand, title: "echo hi")))
         #expect(Self.ids(Self.users(transcript)) == ["grok:9552"])
-        #expect(transcript.recordedPrompts.map(\.text) == ["Reply with the word lime."])
+        #expect(transcript.recordedPrompts.map(\.text) == ["Reply with the word lime.", "!echo hi"])
         #expect(transcript.latestPromptOffset == 9552)
         #expect(transcript.turns.map(\.firstEntryID) == [ChatEntryID("grok:9552")])
     }
