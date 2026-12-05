@@ -239,7 +239,7 @@ struct AgentUsageBreakdown: View, Equatable {
         let id: String
         let program: String?
         let title: String
-        let subtitle: String?
+        var location: [String] = []
         /// The Host a directory is on, when the scope has several.
         var host: String? = nil
         let summary: AgentUsageReport.Summary
@@ -312,13 +312,16 @@ struct AgentUsageBreakdown: View, Equatable {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
-                    if let subtitle = row.subtitle {
-                        (Text(row.host.map { "\($0) · " } ?? "")
-                            + Text(subtitle).monospaced())
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                    if !row.location.isEmpty {
+                        ViewThatFits(in: .horizontal) {
+                            ForEach(row.location, id: \.self) { location in
+                                Text(row.host.map { "\($0) · \(location)" } ?? location)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 8)
@@ -366,6 +369,38 @@ struct AgentUsageBreakdown: View, Equatable {
             comment: "A Usage breakdown's title: Models, Directories or Days, then the day or range it covers")
     }
 
+    static func directoryLocation(_ path: String) -> [String] {
+        let separator: Character = path.hasPrefix("/") || !path.contains("\\") ? "/" : "\\"
+        var components = path.split(separator: separator, omittingEmptySubsequences: false).map(String.init)
+        while components.count > 1, components.last?.isEmpty == true { components.removeLast() }
+        guard components.count > 1 else { return [] }
+        components.removeLast()
+        if let home = homeComponentCount(components) {
+            components.replaceSubrange(0..<home, with: ["~"])
+        }
+        let joiner = String(separator)
+        if components == [""] { return [joiner] }
+        var forms = [components.joined(separator: joiner)]
+        for index in components.indices.dropLast() {
+            let part = components[index]
+            guard !part.isEmpty, part != "~", !part.hasSuffix(":") else { continue }
+            components[index] = String(part.prefix(part.hasPrefix(".") ? 2 : 1))
+            let form = components.joined(separator: joiner)
+            if form.count < forms[forms.count - 1].count { forms.append(form) }
+        }
+        return forms
+    }
+
+    private static func homeComponentCount(_ components: [String]) -> Int? {
+        guard let first = components.first else { return nil }
+        if first.isEmpty, components.count > 1, components[1] == "root" { return 2 }
+        guard components.count > 2, !components[2].isEmpty else { return nil }
+        let isPosixHome = first.isEmpty && (components[1] == "home" || components[1] == "Users")
+        let isWindowsHome = first.count == 2 && first.hasSuffix(":") && components[1].lowercased() == "users"
+        guard isPosixHome || isWindowsHome, !["Shared", "Public"].contains(components[2]) else { return nil }
+        return 3
+    }
+
     static func rows(
         _ kind: Kind, in scope: AgentUsageScope, period: AgentUsagePeriod, metric: AgentUsageMetric,
         locale: Locale, calendar: Calendar
@@ -374,7 +409,7 @@ struct AgentUsageBreakdown: View, Equatable {
         switch kind {
         case .models:
             rows = scope.models(in: period).map { model in
-                Row(id: model.id, program: model.program, title: model.model, subtitle: nil,
+                Row(id: model.id, program: model.program, title: model.model,
                     summary: model.summary, priced: model.priced)
             }
         case .directories:
@@ -383,7 +418,7 @@ struct AgentUsageBreakdown: View, Equatable {
                 let name = (entry.path as NSString).lastPathComponent
                 let summary = entry.summary
                 return Row(id: entry.id, program: nil, title: name.isEmpty ? entry.path : name,
-                    subtitle: entry.path, host: showsHost ? entry.hostName : nil,
+                    location: directoryLocation(entry.path), host: showsHost ? entry.hostName : nil,
                     summary: summary, priced: (summary.unpricedTokens ?? 0) == 0, parts: entry.parts)
             }
         case .days:
@@ -394,7 +429,7 @@ struct AgentUsageBreakdown: View, Equatable {
             return days.map { day in
                 Row(id: day, program: nil,
                     title: AgentUsageCalendarDay.text(day, locale: locale, calendar: calendar, includesYear: false),
-                    subtitle: nil, summary: scope.day(day), priced: true)
+                    summary: scope.day(day), priced: true)
             }
         }
         return rows.sorted { left, right in
