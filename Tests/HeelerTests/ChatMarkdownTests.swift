@@ -840,3 +840,25 @@ struct ChatMarkdownTests {
         return result
     }
 }
+
+@Suite("Blocked card path text")
+@MainActor
+struct BlockedPathTextTests {
+    private func links(_ content: AttributedString) -> [String] {
+        content.runs.compactMap { run in run.link.map { _ in String(content[run.range].characters) } }
+    }
+
+    @Test("A question's file and image paths become links")
+    func linksPaths() {
+        let text = "Open /home/dev/out/report.md and /home/dev/out/chart.png, then answer."
+        let content = BlockedPathText.linked(text, offersImages: true, offersFiles: true)
+        #expect(String(content.characters) == text)
+        #expect(links(content) == ["/home/dev/out/report.md", "/home/dev/out/chart.png"])
+    }
+
+    @Test("A Host without Files leaves the text plain")
+    func plainWithoutFiles() {
+        let content = BlockedPathText.linked("Open /home/dev/out/report.md", offersImages: false, offersFiles: false)
+        #expect(links(content).isEmpty)
+    }
+}
