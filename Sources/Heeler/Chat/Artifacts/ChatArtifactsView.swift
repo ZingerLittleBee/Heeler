@@ -27,9 +27,13 @@ struct ChatArtifactsListView: View {
     var body: some View {
         let snapshot = chat.artifacts
         let availableKinds = Self.availableKinds(in: snapshot.items)
+        let effectiveSelection = Binding<ChatArtifact.Kind?>(
+            get: { availableKinds.contains { $0 == selectedKind } ? selectedKind : nil },
+            set: { selectedKind = $0 }
+        )
         let filteredItems = Self.filtered(
             snapshot.items,
-            kind: availableKinds.contains { $0 == selectedKind } ? selectedKind : nil,
+            kind: effectiveSelection.wrappedValue,
             query: searchText
         )
 
@@ -43,15 +47,6 @@ struct ChatArtifactsListView: View {
 
                 if snapshot.isScanningEarlier || snapshot.missingFrameCount > 0 || snapshot.isIncomplete {
                     incompleteHistoryBanner(snapshot)
-                }
-
-                if availableKinds.count > 1 {
-                    Section {
-                        kindFilterStrip(kinds: availableKinds, items: snapshot.items)
-                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                    }
                 }
 
                 if !filteredItems.isEmpty {
@@ -71,7 +66,7 @@ struct ChatArtifactsListView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
-            .contentMargins(.top, 8, for: .scrollContent)
+            .contentMargins(.top, availableKinds.count > 1 ? 4 : 8, for: .scrollContent)
             .accessibilityIdentifier("chat.artifacts.list")
             .overlay {
                 if filteredItems.isEmpty {
@@ -83,6 +78,13 @@ struct ChatArtifactsListView: View {
                     await chat.refreshArtifactsAsync(retryingSFTP: true)
                 }
             }
+            .modifier(
+                ChatArtifactsKindFilterBar(
+                    kinds: availableKinds,
+                    items: snapshot.items,
+                    selection: effectiveSelection
+                )
+            )
             .modifier(
                 ChatArtifactsSearchableModifier(
                     isEnabled: snapshot.items.count >= 6 || !searchText.isEmpty,
@@ -236,55 +238,6 @@ struct ChatArtifactsListView: View {
             return String(localized: "Some earlier web artifacts were outside the loaded history window.")
         }
         return String(localized: "Earlier messages aren't loaded yet. Older plans or links may not appear.")
-    }
-
-    private func kindFilterStrip(kinds: [ChatArtifact.Kind], items: [ChatArtifact]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                filterPill(
-                    title: String(localized: "All"),
-                    count: items.count,
-                    isSelected: selectedKind == nil
-                ) {
-                    selectedKind = nil
-                }
-                ForEach(kinds, id: \.self) { kind in
-                    let count = items.count { $0.kind == kind }
-                    filterPill(
-                        title: kind.displayTitle,
-                        count: count,
-                        isSelected: selectedKind == kind
-                    ) {
-                        selectedKind = selectedKind == kind ? nil : kind
-                    }
-                }
-            }
-        }
-    }
-
-    private func filterPill(
-        title: String,
-        count: Int,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Text(verbatim: title)
-                Text(verbatim: "\(count)")
-                    .monospacedDigit()
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
-            }
-            .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .foregroundStyle(isSelected ? .white : .primary)
-            .background(
-                isSelected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
-                in: Capsule()
-            )
-        }
-        .buttonStyle(.plain)
     }
 
     private func artifactRowButton(_ artifact: ChatArtifact, now: Date) -> some View {
@@ -731,5 +684,95 @@ struct ChatArtifactMarkdownSheet: View {
                 ChatMarkdown.blocks(from: text)
             }.value
         }
+    }
+}
+
+private struct ChatArtifactsKindFilterBar: ViewModifier {
+    let kinds: [ChatArtifact.Kind]
+    let items: [ChatArtifact]
+    @Binding var selection: ChatArtifact.Kind?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.safeAreaBar(edge: .top, spacing: 0) { filter }
+        } else {
+            content.safeAreaInset(edge: .top, spacing: 0) {
+                filter.background(Color(uiColor: .systemGroupedBackground))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var filter: some View {
+        if kinds.count > 1 {
+            ChatArtifactsKindFilter(kinds: kinds, items: items, selection: $selection)
+        }
+    }
+}
+
+private struct ChatArtifactsKindFilter: View {
+    let kinds: [ChatArtifact.Kind]
+    let items: [ChatArtifact]
+    @Binding var selection: ChatArtifact.Kind?
+    @State private var listMargin: CGFloat = 16
+
+    var body: some View {
+        Group {
+            if kinds.count <= 3 {
+                Picker("Filter Artifacts", selection: $selection) {
+                    Text("All (\(items.count))").tag(ChatArtifact.Kind?.none)
+                    ForEach(kinds, id: \.self) { kind in
+                        let count = items.count { $0.kind == kind }
+                        Text("\(kind.displayTitle) (\(count))").tag(Optional(kind))
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, listMargin)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+                .accessibilityIdentifier("chat.artifacts.filter-segmented")
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        chip(title: String(localized: "All"), count: items.count, kind: nil)
+                        ForEach(kinds, id: \.self) { kind in
+                            chip(
+                                title: kind.displayTitle,
+                                count: items.count { $0.kind == kind },
+                                kind: kind
+                            )
+                        }
+                    }
+                }
+                .contentMargins(.horizontal, listMargin, for: .scrollContent)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+            }
+        }
+        .background(SystemLayoutMarginReader { listMargin = $0 })
+    }
+
+    private func chip(title: String, count: Int, kind: ChatArtifact.Kind?) -> some View {
+        let isSelected = selection == kind
+        return Button {
+            selection = kind
+        } label: {
+            HStack(spacing: 5) {
+                Text(verbatim: title)
+                Text(verbatim: "\(count)")
+                    .monospacedDigit()
+                    .foregroundStyle(isSelected ? AnyShapeStyle(Color(uiColor: .systemBackground).opacity(0.75)) : AnyShapeStyle(.secondary))
+            }
+            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+            .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : Color.primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .frame(minHeight: 34)
+            .background(isSelected ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.fill.tertiary), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
