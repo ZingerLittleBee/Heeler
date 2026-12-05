@@ -301,6 +301,29 @@ struct ChatTranscriptAdapter: Sendable {
     /// Converts older entries when the saved document contains all the source
     /// information required by the current revision.
     var migrateCache: (@Sendable (ChatCacheDocument) -> ChatCacheDocument?)? = nil
+    var extractsTranscriptArtifacts = false
+}
+
+struct ChatArtifactSideScanResult: Equatable, Sendable {
+    var directoryItems: [ChatArtifact]
+    var backscannedItems: [ChatArtifact]
+    var isScanningEarlier: Bool
+    var hitBackscanCap: Bool
+    var directoryFailure: HostFilesFailure?
+
+    init(
+        directoryItems: [ChatArtifact] = [],
+        backscannedItems: [ChatArtifact] = [],
+        isScanningEarlier: Bool = false,
+        hitBackscanCap: Bool = false,
+        directoryFailure: HostFilesFailure? = nil
+    ) {
+        self.directoryItems = directoryItems
+        self.backscannedItems = backscannedItems
+        self.isScanningEarlier = isScanningEarlier
+        self.hitBackscanCap = hitBackscanCap
+        self.directoryFailure = directoryFailure
+    }
 }
 
 /// One conversation's transcript on its Host: finds the file and follows
@@ -478,6 +501,14 @@ actor ChatConversationEngine {
     private var snapshot = ChatConversationSnapshot()
     private var nextEntriesVersion: UInt64 = 0
     private var lastSave: (revision: Int, date: Date)?
+    private var lastSavedArtifacts: [ChatArtifact]?
+    private var codexRoot: String?
+    private let artifactDirectoryLimits: ChatArtifactDirectoryFollower.Limits
+    private var artifactDirectoryFollower = ChatArtifactDirectoryFollower()
+    private let claudeArtifactBackscanLimits: ClaudeArtifactBackscan.Limits
+    private var claudeArtifactBackscan = ClaudeArtifactBackscan()
+    private var backscannedArtifacts: [ChatArtifact] = []
+    private var artifactScanCoverageStart: UInt64?
     private let workflowLimits: WorkflowLimits
     /// Journals by the Workflow's id, for the Workflows the transcript
     /// lists.
@@ -538,6 +569,8 @@ actor ChatConversationEngine {
         workflowLimits: WorkflowLimits = WorkflowLimits(),
         agyBackgroundWorkLimits: AgyBackgroundWorkFollower.Limits = AgyBackgroundWorkFollower.Limits(),
         agySwarmLimits: AgySwarmFollower.Limits = AgySwarmFollower.Limits(),
+        artifactDirectoryLimits: ChatArtifactDirectoryFollower.Limits = ChatArtifactDirectoryFollower.Limits(),
+        claudeArtifactBackscanLimits: ClaudeArtifactBackscan.Limits = ClaudeArtifactBackscan.Limits(),
         transcriptRoot: String? = nil,
         sessionMayPrecedeItsStore: Bool = false,
         localization: String = ChatCacheDocument.currentLocalization,
@@ -555,6 +588,8 @@ actor ChatConversationEngine {
         self.workflowLimits = workflowLimits
         self.agyBackgroundWorkLimits = agyBackgroundWorkLimits
         self.agySwarmLimits = agySwarmLimits
+        self.artifactDirectoryLimits = artifactDirectoryLimits
+        self.claudeArtifactBackscanLimits = claudeArtifactBackscanLimits
         self.now = now
     }
 
@@ -573,6 +608,7 @@ actor ChatConversationEngine {
         transcript.effort = document.effort
         transcript.permissionMode = document.permissionMode
         transcript.steps = document.steps
+        transcript.artifacts = document.artifacts ?? []
         return transcript
     }
 
@@ -587,6 +623,7 @@ actor ChatConversationEngine {
                 break
             }
             cached = document
+            artifactScanCoverageStart = document.artifactScanCoverageStart
             update(mayChangeEntries: true) {
                 $0.transcript = Self.restoredTranscript(from: document)
                 $0.readOffset = document.coverageEnd
@@ -914,14 +951,20 @@ actor ChatConversationEngine {
             let head = source.head, !entries.isEmpty
         else { return }
         let date = now()
-        if let lastSave {
-            if lastSave.revision == snapshot.revision { return }
-            if !force, date.timeIntervalSince(lastSave.date) < saveInterval { return }
-        }
         let windowStart = source.windowStart ?? source.readOffset
         let joined = joinedCache(windowStart: windowStart)
         let coverageStart = joined.map { min($0.coverageStart, windowStart) } ?? windowStart
         let transcript = snapshot.transcript
+        let mergedArtifacts = ChatArtifactMerger.merge(
+            transcript: transcript.artifacts,
+            earlier: backscannedArtifacts,
+            directory: artifactDirectoryFollower.currentResult.items)
+        if let lastSave {
+            if lastSave.revision == snapshot.revision, lastSavedArtifacts == mergedArtifacts { return }
+            if !force, date.timeIntervalSince(lastSave.date) < saveInterval { return }
+        }
+        let reachedStart = (joined?.reachedStart ?? (windowStart == 0)) || olderUnreadable
+        let savedArtifactScanCoverage = reachedStart ? 0 : min(artifactScanCoverageStart ?? windowStart, windowStart)
         let hadTransientState =
             !transcript.unrecordedEntryIDs.isEmpty
             || !transcript.pendingRequests.isEmpty
@@ -931,9 +974,8 @@ actor ChatConversationEngine {
         let document = ChatCacheDocument(
             key: cacheKey, adapterRevision: adapter.revision, transcriptPath: path, head: head,
             coverageStart: coverageStart, coverageEnd: source.readOffset,
-            reachedStart: (joined?.reachedStart ?? (windowStart == 0)) || olderUnreadable,
+            reachedStart: reachedStart,
             title: transcript.title, entries: entries, savedAt: date,
-            // A teammate found on the Host is looked for there again.
             backgroundWork: transcript.savedBackgroundWork.filter { item in
                 item.taskID.flatMap { foundTeammates[$0] }?.id != item.id
             },
@@ -943,12 +985,13 @@ actor ChatConversationEngine {
             effort: transcript.effort, permissionMode: transcript.permissionMode,
             tailAnchor: source.savedTailAnchor, hadTransientState: hadTransientState,
             olderAwaitsUser: snapshot.olderAwaitsUser ? true : nil,
+            artifacts: mergedArtifacts,
+            artifactScanCoverageStart: savedArtifactScanCoverage,
             localization: localization)
         await cache.save(document)
-        // What was just saved fills in above a later window: a moved file's
-        // fresh tail, or a rewrite's.
         cached = document
         lastSave = (snapshot.revision, date)
+        lastSavedArtifacts = mergedArtifacts
     }
 
     // MARK: Workflows
@@ -1551,6 +1594,89 @@ actor ChatConversationEngine {
         return agySwarm.snapshot(isLive: false, at: date)
     }
 
+    func followArtifacts(
+        isActive: Bool,
+        hintMarker: UInt64,
+        forceRefresh: Bool = false
+    ) async -> ChatArtifactSideScanResult {
+        let date = now()
+        guard case .following(let path) = snapshot.phase,
+            !snapshot.isFromCache,
+            snapshot.readFailure == nil
+        else {
+            let currentDir = artifactDirectoryFollower.currentResult
+            let currentBackscan = claudeArtifactBackscan.currentStatus
+            return ChatArtifactSideScanResult(
+                directoryItems: currentDir.items,
+                backscannedItems: backscannedArtifacts,
+                isScanningEarlier: false,
+                hitBackscanCap: currentBackscan.hitBudgetCap,
+                directoryFailure: currentDir.failure)
+        }
+
+        switch reference.program {
+        case .agy, .omp, .codex:
+            var follower = artifactDirectoryFollower
+            let result = await follower.poll(
+                program: reference.program,
+                transcriptPath: path,
+                sessionID: reference.sessionID,
+                codexRoot: codexRoot,
+                isActive: isActive,
+                hintMarker: hintMarker,
+                forceRefresh: forceRefresh,
+                files: files,
+                limits: artifactDirectoryLimits,
+                at: date,
+                isCancellation: Self.isCancellation)
+            if case .following(let currentPath) = snapshot.phase, currentPath == path {
+                artifactDirectoryFollower = follower
+            }
+            return ChatArtifactSideScanResult(
+                directoryItems: result.items,
+                backscannedItems: backscannedArtifacts,
+                isScanningEarlier: false,
+                hitBackscanCap: false,
+                directoryFailure: result.failure)
+        case .claude:
+            let windowStart = snapshot.windowStart ?? source?.windowStart ?? 0
+            let knownFrameURLs = Set(
+                snapshot.transcript.artifacts.compactMap { artifact -> String? in
+                    if case .webURL(let url, _) = artifact.target {
+                        return url.absoluteString
+                    }
+                    return nil
+                })
+            var scanner = claudeArtifactBackscan
+            let status = await scanner.poll(
+                path: path,
+                windowStart: windowStart,
+                expectedCount: snapshot.transcript.expectedFrameLinkCount,
+                knownFrameURLs: knownFrameURLs,
+                priorCoverageStart: artifactScanCoverageStart ?? cached?.artifactScanCoverageStart,
+                forceRefresh: forceRefresh,
+                files: files,
+                limits: claudeArtifactBackscanLimits,
+                at: date,
+                isCancellation: Self.isCancellation)
+            if case .following(let currentPath) = snapshot.phase, currentPath == path {
+                claudeArtifactBackscan = scanner
+                backscannedArtifacts = status.found
+                if let coverage = status.coverageStart {
+                    artifactScanCoverageStart = min(artifactScanCoverageStart ?? coverage, coverage)
+                }
+            }
+            return ChatArtifactSideScanResult(
+                directoryItems: [],
+                backscannedItems: backscannedArtifacts,
+                isScanningEarlier: status.isScanning,
+                hitBackscanCap: status.hitBudgetCap,
+                directoryFailure: nil)
+        default:
+            return ChatArtifactSideScanResult()
+        }
+    }
+
     /// Reads and incrementally follows the tail window of one Swarm member's
     /// `transcript_full.jsonl` on demand for the Swarm sheet's read-only worker
     /// conversation peek.
@@ -1798,6 +1924,7 @@ actor ChatConversationEngine {
             {
             case .success(let location):
                 guard let live = location.live else { return .unavailable(.notFound(searchedAll: true)) }
+                if !location.root.isEmpty { codexRoot = location.root }
                 return .found(live.path)
             case .failure(.notFound): return .unavailable(.notFound(searchedAll: true))
             case .failure(.compressed): return .unavailable(.compressed)
@@ -1928,6 +2055,7 @@ actor ChatConversationEngine {
             !savedAnchor.isEmpty,
             cached.coverageEnd >= UInt64(savedAnchor.count),
             cached.hadTransientState != true,
+            !adapter.extractsTranscriptArtifacts || cached.artifacts != nil,
             !cached.entries.isEmpty,
             context.activity != .blocked,
             context.skillNames.isEmpty || reference.program != .codex,
@@ -2291,6 +2419,7 @@ actor ChatConversationEngine {
                     transcript.steps = earlierSteps
                 }
             }
+            transcript.carryArtifacts(joined.artifacts ?? [], before: windowStart)
             reachedStart = joined.reachedStart
         } else if olderUnreadable {
             transcript.entries.insert(
@@ -2308,6 +2437,9 @@ actor ChatConversationEngine {
             transcript.carryBackgroundWork(
                 foundCommands.values.sorted { $0.launchOffset < $1.launchOffset }, launchedBefore: windowStart,
                 latestPromptOffset: nil)
+        }
+        if !backscannedArtifacts.isEmpty {
+            transcript.carryArtifacts(backscannedArtifacts, before: windowStart)
         }
         if let directory = transcript.links.relocatedCwd { relocatedDirectory = directory }
         let older: ChatOlderHistory =

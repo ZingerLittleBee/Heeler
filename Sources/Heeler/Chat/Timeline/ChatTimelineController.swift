@@ -98,7 +98,8 @@ enum ChatInitialEndPrepositionPlan: Equatable, Sendable {
         bottomObstruction: CGFloat,
         collapseControlReserve: CGFloat,
         jumpControlClearance: CGFloat,
-        currentJumpControlReserve: CGFloat
+        currentJumpControlReserve: CGFloat,
+        artifactControlReserve: CGFloat = 0
     ) -> Self {
         guard needsPreposition, isFollowing, !isJumpAnimating else { return .cancel }
         guard bounds.width > 0, bounds.height > 0, itemCount > 0 else { return .deferUntilSized }
@@ -111,7 +112,8 @@ enum ChatInitialEndPrepositionPlan: Equatable, Sendable {
                 && unreservedEnd > minOffsetY + 1)
             ? jumpControlClearance : nil
         let effectiveJumpReserve = nextJumpReserve ?? currentJumpControlReserve
-        let bottomInset = baseBottomInset + bottomObstruction + max(collapseControlReserve, effectiveJumpReserve)
+        let bottomInset = baseBottomInset + bottomObstruction
+            + max(collapseControlReserve, effectiveJumpReserve, artifactControlReserve)
         let targetOffsetY = max(
             minOffsetY,
             estimatedContentHeight + bottomInset - bounds.height)
@@ -224,6 +226,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     /// and how much of it the bottom inset keeps clear right now.
     private var jumpControlClearance: CGFloat = 0
     private var jumpControlReserve: CGFloat = 0
+    private var artifactControlReserve: CGFloat = 0
     /// Where the chrome floating over the list's bottom edge begins, in
     /// window coordinates, and how much of the list it covers.
     private var bottomEdge: CGFloat?
@@ -1007,6 +1010,16 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         reserveJumpControlRoom()
     }
 
+    func setArtifactControlClearance(_ height: CGFloat) {
+        loadViewIfNeeded()
+        let next = max(0, height)
+        guard artifactControlReserve != next else { return }
+        artifactControlReserve = next
+        applyBottomInset()
+        invalidateShortContentLayoutIfNeeded()
+        collectionView.setNeedsLayout()
+    }
+
     /// Keeps `width` at the trailing edge clear of rows, for chrome that
     /// floats over it, such as the Workspace terminals handle.
     func setTrailingReserve(_ width: CGFloat) {
@@ -1017,7 +1030,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     }
 
     private var bottomControlReserve: CGFloat {
-        max(collapseControlReserve, jumpControlReserve)
+        max(collapseControlReserve, jumpControlReserve, artifactControlReserve)
     }
 
     private var unreservedMaxOffsetY: CGFloat {
@@ -1311,6 +1324,39 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             return
         }
         animateToMessageJump(target)
+    }
+
+    func jumpToEntry(_ entryID: ChatEntryID) {
+        let rowID = ChatRowID.entry(entryID)
+        if rowsByID[rowID] == nil, let dataSource {
+            var expandedAny = false
+            var opened: Set<ChatRowID> = []
+            while rowsByID[rowID] == nil {
+                var newlyOpened = false
+                var cursor = rowID
+                while let owner = owners[cursor], opened.insert(owner).inserted {
+                    openHeaders.insert(owner)
+                    newlyOpened = true
+                    cursor = owner
+                }
+                guard newlyOpened else { break }
+                expandedAny = true
+                let oldRows = rowsByID
+                var snapshot = projectedSnapshot()
+                snapshot.reconfigureItems(changedRows(since: oldRows, in: snapshot))
+                UIView.performWithoutAnimation {
+                    dataSource.apply(snapshot, animatingDifferences: false)
+                    collectionView.layoutIfNeeded()
+                }
+            }
+            if expandedAny {
+                noteCollapseAvailability()
+                notePreviousMessageAvailability()
+            }
+        }
+        collectionView.layoutIfNeeded()
+        guard let destination = destinationOffset(for: rowID) else { return }
+        animateToMessageJump(MessageJumpTarget(id: rowID, contentOffsetY: destination))
     }
 
     private func settleCancelledUserScroll() {
@@ -1644,7 +1690,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             bottomObstruction: bottomObstruction,
             collapseControlReserve: collapseControlReserve,
             jumpControlClearance: jumpControlClearance,
-            currentJumpControlReserve: jumpControlReserve)
+            currentJumpControlReserve: jumpControlReserve,
+            artifactControlReserve: artifactControlReserve)
         switch decision {
         case .cancel:
             needsInitialEndPreposition = false

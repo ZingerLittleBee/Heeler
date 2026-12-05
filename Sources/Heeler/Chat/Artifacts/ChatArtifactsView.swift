@@ -1,0 +1,735 @@
+import SwiftUI
+import UIKit
+
+struct ChatArtifactsListView: View {
+    let chat: AgentChatStore
+    let isHostConnected: Bool
+    let offersFiles: Bool
+    let canInsertPath: Bool
+    let agentDirectory: String?
+    let usesWindowsFiles: Bool
+    let hostID: Host.ID
+    let openerTerminalID: String
+    let hostFileCache: HostFileCache
+    let onOpenURL: (URL) -> Void
+    let onInsertPath: ((String) -> Void)?
+    let onJumpToEntry: ((ChatEntryID) -> Void)?
+    let onLoadOlder: (() -> Void)?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedKind: ChatArtifact.Kind? = nil
+    @State private var searchText = ""
+    @State private var previewedFile: HostFilePreview?
+    @State private var previewPace = HostFilePace()
+    @State private var previewedMarkdown: ChatArtifact?
+    @State private var noticeMessage: String?
+
+    var body: some View {
+        let snapshot = chat.artifacts
+        let availableKinds = Self.availableKinds(in: snapshot.items)
+        let filteredItems = Self.filtered(
+            snapshot.items,
+            kind: availableKinds.contains { $0 == selectedKind } ? selectedKind : nil,
+            query: searchText
+        )
+
+        NavigationStack {
+            List {
+                if !isHostConnected {
+                    offlineBanner
+                } else if let failure = snapshot.directoryFailure {
+                    directoryFailureBanner(failure)
+                }
+
+                if snapshot.isScanningEarlier || snapshot.missingFrameCount > 0 || snapshot.isIncomplete {
+                    incompleteHistoryBanner(snapshot)
+                }
+
+                if availableKinds.count > 1 {
+                    Section {
+                        kindFilterStrip(kinds: availableKinds, items: snapshot.items)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                }
+
+                if !filteredItems.isEmpty {
+                    Section {
+                        let now = Date.now
+                        ForEach(filteredItems) { @Sendable artifact in
+                            MainActorContent {
+                                artifactRowButton(artifact, now: now)
+                            }
+                        }
+                    } footer: {
+                        Text("\(filteredItems.count) items")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .contentMargins(.top, 8, for: .scrollContent)
+            .accessibilityIdentifier("chat.artifacts.list")
+            .overlay {
+                if filteredItems.isEmpty {
+                    emptyOverlay(hasAnyItems: !snapshot.items.isEmpty)
+                }
+            }
+            .refreshable {
+                if isHostConnected {
+                    await chat.refreshArtifactsAsync(retryingSFTP: true)
+                }
+            }
+            .modifier(
+                ChatArtifactsSearchableModifier(
+                    isEnabled: snapshot.items.count >= 6 || !searchText.isEmpty,
+                    text: $searchText
+                )
+            )
+            .navigationTitle("Artifacts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close", systemImage: "xmark") {
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("chat.artifacts.close")
+                }
+            }
+        }
+        .task {
+            if isHostConnected {
+                chat.refreshArtifacts()
+            }
+        }
+        .onChange(of: isHostConnected) { _, connected in
+            if connected {
+                previewPace.reset()
+                chat.refreshArtifacts()
+            }
+        }
+        .fullScreenCover(item: $previewedFile) { preview in
+            HostFilePreviewView(
+                preview: preview,
+                insertPath: canInsertPath && onInsertPath != nil
+                    ? {
+                        let ref = relativeReference(for: preview.path)
+                        previewedFile = nil
+                        dismiss()
+                        onInsertPath?(ref)
+                    }
+                    : nil
+            )
+            .onDisappear {
+                preview.discard()
+            }
+        }
+        .sheet(item: $previewedMarkdown) { artifact in
+            if case .transcriptEntry(let entryID, let markdown) = artifact.target {
+                ChatArtifactMarkdownSheet(
+                    title: artifact.title,
+                    markdown: markdown,
+                    onJumpToMessage: onJumpToEntry.map { jump in
+                        {
+                            previewedMarkdown = nil
+                            dismiss()
+                            jump(entryID)
+                        }
+                    }
+                )
+            }
+        }
+        .alert(
+            "Couldn't Open Artifact",
+            isPresented: Binding(
+                get: { noticeMessage != nil },
+                set: { if !$0 { noticeMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(noticeMessage ?? "")
+        }
+    }
+
+    private var offlineBanner: some View {
+        Section {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "wifi.slash")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text("The Host is not connected. Web links and in-chat plans remain readable; Host files open when connected.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+            .accessibilityIdentifier("chat.artifacts.offline-banner")
+        }
+    }
+
+    private func directoryFailureBanner(_ failure: HostFilesFailure) -> some View {
+        Section {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: failure == .unavailable ? "externaldrive.badge.xmark" : "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(
+                        failure == .unavailable
+                            ? String(localized: "This Host's SSH server offers no SFTP, so session files couldn't be listed.")
+                            : failure.fileMessage
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Button(failure == .unavailable ? "Check Again" : "Try Again") {
+                    Task { await chat.refreshArtifactsAsync(retryingSFTP: true) }
+                }
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .padding(.vertical, 2)
+            .accessibilityIdentifier("chat.artifacts.directory-failure")
+        }
+    }
+
+    private func incompleteHistoryBanner(_ snapshot: ChatArtifactSnapshot) -> some View {
+        Section {
+            HStack(alignment: .center, spacing: 10) {
+                if snapshot.isScanningEarlier {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                Text(incompleteMessage(for: snapshot))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                if !snapshot.isScanningEarlier, let onLoadOlder, isHostConnected {
+                    Button("Load Older") {
+                        onLoadOlder()
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("chat.artifacts.load-older")
+                }
+            }
+            .padding(.vertical, 2)
+            .accessibilityIdentifier("chat.artifacts.incomplete-banner")
+        }
+    }
+
+    private func incompleteMessage(for snapshot: ChatArtifactSnapshot) -> String {
+        if snapshot.isScanningEarlier {
+            return String(localized: "Scanning earlier history for artifacts…")
+        }
+        if snapshot.missingFrameCount > 0 {
+            return String(localized: "Some earlier web artifacts were outside the loaded history window.")
+        }
+        return String(localized: "Earlier messages aren't loaded yet. Older plans or links may not appear.")
+    }
+
+    private func kindFilterStrip(kinds: [ChatArtifact.Kind], items: [ChatArtifact]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                filterPill(
+                    title: String(localized: "All"),
+                    count: items.count,
+                    isSelected: selectedKind == nil
+                ) {
+                    selectedKind = nil
+                }
+                ForEach(kinds, id: \.self) { kind in
+                    let count = items.count { $0.kind == kind }
+                    filterPill(
+                        title: kind.displayTitle,
+                        count: count,
+                        isSelected: selectedKind == kind
+                    ) {
+                        selectedKind = selectedKind == kind ? nil : kind
+                    }
+                }
+            }
+        }
+    }
+
+    private func filterPill(
+        title: String,
+        count: Int,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(verbatim: title)
+                Text(verbatim: "\(count)")
+                    .monospacedDigit()
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
+            }
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .foregroundStyle(isSelected ? .white : .primary)
+            .background(
+                isSelected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
+                in: Capsule()
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func artifactRowButton(_ artifact: ChatArtifact, now: Date) -> some View {
+        let canOpenHostFile = isHostConnected && offersFiles
+        let isInteractive: Bool = switch artifact.target {
+        case .hostFile: canOpenHostFile
+        case .webURL, .transcriptEntry: true
+        }
+        return Button {
+            open(artifact)
+        } label: {
+            ChatArtifactRow(
+                artifact: artifact,
+                subtitle: rowSubtitle(for: artifact),
+                detail: rowDetail(for: artifact, now: now),
+                isRecent: HostFileFormat.isRecent(artifact.updatedAt, now: now),
+                isDimmed: !isInteractive
+            )
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+        .contextMenu {
+            contextMenuItems(for: artifact)
+        }
+        .accessibilityIdentifier("chat.artifacts.row.\(artifact.id)")
+    }
+
+    @ViewBuilder
+    private func contextMenuItems(for artifact: ChatArtifact) -> some View {
+        switch artifact.target {
+        case .hostFile(let path, _, _):
+            if isHostConnected && offersFiles {
+                Button("Preview", systemImage: "eye") {
+                    open(artifact)
+                }
+            }
+            Button("Copy Path", systemImage: "doc.on.doc") {
+                UIPasteboard.general.string = preferredCopyPath(for: artifact, hostPath: path)
+            }
+            if canInsertPath, let onInsertPath {
+                Button("Add Path to Message", systemImage: "text.insert") {
+                    dismiss()
+                    onInsertPath(preferredInsertPath(for: artifact, hostPath: path))
+                }
+            }
+        case .webURL(let url, let sourcePath):
+            Button("Open in Browser", systemImage: "safari") {
+                open(artifact)
+            }
+            if let sourcePath, RemoteFilePath.isAcceptable(sourcePath), isHostConnected && offersFiles {
+                Button("Preview Source File", systemImage: "doc.text") {
+                    openHostFile(
+                        path: sourcePath,
+                        title: RemoteHostPath.lastComponent(of: sourcePath),
+                        size: nil,
+                        modified: artifact.updatedAt
+                    )
+                }
+            }
+            Button("Copy Link", systemImage: "link") {
+                UIPasteboard.general.string = url.absoluteString
+            }
+            if let sourcePath {
+                Button("Copy Source Path", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = sourcePath
+                }
+                if canInsertPath, let onInsertPath {
+                    Button("Add Path to Message", systemImage: "text.insert") {
+                        dismiss()
+                        onInsertPath(relativeReference(for: sourcePath))
+                    }
+                }
+            }
+        case .transcriptEntry(let entryID, let markdown):
+            Button("Read Plan", systemImage: "doc.richtext") {
+                previewedMarkdown = artifact
+            }
+            if let onJumpToEntry {
+                Button("Jump to Message", systemImage: "arrow.turn.up.left") {
+                    dismiss()
+                    onJumpToEntry(entryID)
+                }
+            }
+            Button("Copy Markdown", systemImage: "doc.on.doc") {
+                UIPasteboard.general.string = markdown
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func emptyOverlay(hasAnyItems: Bool) -> some View {
+        if hasAnyItems {
+            ContentUnavailableView {
+                Label("No Matching Artifacts", systemImage: "magnifyingglass")
+            } description: {
+                Text("Nothing in this conversation matches your current filter.")
+            } actions: {
+                Button("Reset Filters") {
+                    selectedKind = nil
+                    searchText = ""
+                }
+            }
+        } else {
+            ContentUnavailableView {
+                Label("No Artifacts", systemImage: "doc.on.doc")
+            } description: {
+                Text("Deliverables such as plans, published pages, generated images, and session files appear here.")
+            }
+        }
+    }
+
+    private func open(_ artifact: ChatArtifact) {
+        switch artifact.target {
+        case .hostFile(let path, let size, let modifiedAt):
+            guard isHostConnected else {
+                noticeMessage = String(localized: "Connect to the Host to preview this file.")
+                return
+            }
+            guard offersFiles else {
+                noticeMessage = HostFilesFailure.unavailable.fileMessage
+                return
+            }
+            openHostFile(path: path, title: artifact.title, size: size, modified: modifiedAt ?? artifact.updatedAt)
+        case .webURL(let url, _):
+            guard let safeURL = TerminalLinkPolicy.url(for: url.absoluteString) else {
+                noticeMessage = String(localized: "Heeler can't open this link.")
+                return
+            }
+            onOpenURL(safeURL)
+        case .transcriptEntry:
+            previewedMarkdown = artifact
+        }
+    }
+
+    private func openHostFile(path: String, title: String, size: UInt64?, modified: Date?) {
+        let normalized = usesWindowsFiles ? RemoteFilePath.windowsForSFTP(path) : path
+        guard RemoteFilePath.isAcceptable(normalized) else {
+            noticeMessage = String(localized: "Files can't open this path.")
+            return
+        }
+        let name = RemoteHostPath.lastComponent(of: normalized)
+        let displayTitle = title.isEmpty || title == name ? nil : title
+        previewedFile?.discard()
+        previewedFile = HostFilePreview(
+            path: normalized,
+            name: name,
+            displayTitle: displayTitle,
+            size: size,
+            modified: modified,
+            files: chat.hostFiles.finishingEachRequest,
+            hostID: hostID,
+            openedBy: openerTerminalID,
+            cache: hostFileCache,
+            pace: previewPace
+        )
+    }
+
+    private func preferredCopyPath(for artifact: ChatArtifact, hostPath: String) -> String {
+        if let displayPath = artifact.displayPath, displayPath.hasPrefix("local://") {
+            return displayPath
+        }
+        return hostPath
+    }
+
+    private func preferredInsertPath(for artifact: ChatArtifact, hostPath: String) -> String {
+        if let displayPath = artifact.displayPath, displayPath.hasPrefix("local://") {
+            return displayPath
+        }
+        return relativeReference(for: hostPath)
+    }
+
+    private func relativeReference(for path: String) -> String {
+        guard let agentDirectory, !agentDirectory.isEmpty else { return path }
+        let base = usesWindowsFiles ? RemoteFilePath.windowsForSFTP(agentDirectory) : agentDirectory
+        return HostFilesBrowser.reference(to: path, from: base)
+    }
+
+    private func rowSubtitle(for artifact: ChatArtifact) -> String? {
+        if let subtitle = artifact.subtitle, !subtitle.isEmpty {
+            return subtitle
+        }
+        if let displayPath = artifact.displayPath, !displayPath.isEmpty {
+            return displayPath
+        }
+        switch artifact.target {
+        case .hostFile(let path, _, _):
+            return relativeReference(for: path)
+        case .webURL(let url, _):
+            return url.host ?? url.absoluteString
+        case .transcriptEntry:
+            return String(localized: "In-chat plan")
+        }
+    }
+
+    private func rowDetail(for artifact: ChatArtifact, now: Date) -> String {
+        var parts: [String] = []
+        switch artifact.target {
+        case .hostFile(_, let size, _):
+            if let size {
+                parts.append(HostFileFormat.size(size))
+            }
+        case .webURL:
+            parts.append(String(localized: "Web page"))
+        case .transcriptEntry:
+            parts.append(String(localized: "In conversation"))
+        }
+        if let updatedAt = artifact.updatedAt {
+            parts.append(HostFileFormat.modified(updatedAt, now: now))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func availableKinds(in items: [ChatArtifact]) -> [ChatArtifact.Kind] {
+        ChatArtifact.Kind.allCases.filter { kind in
+            items.contains { $0.kind == kind }
+        }
+    }
+
+    private static func filtered(
+        _ items: [ChatArtifact],
+        kind: ChatArtifact.Kind?,
+        query: String
+    ) -> [ChatArtifact] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return items.filter { item in
+            if let kind, item.kind != kind {
+                return false
+            }
+            guard !trimmed.isEmpty else { return true }
+            if item.title.localizedCaseInsensitiveContains(trimmed) { return true }
+            if let subtitle = item.subtitle, subtitle.localizedCaseInsensitiveContains(trimmed) { return true }
+            if let displayPath = item.displayPath, displayPath.localizedCaseInsensitiveContains(trimmed) { return true }
+            switch item.target {
+            case .hostFile(let path, _, _):
+                return path.localizedCaseInsensitiveContains(trimmed)
+            case .webURL(let url, let sourcePath):
+                return url.absoluteString.localizedCaseInsensitiveContains(trimmed)
+                    || (sourcePath?.localizedCaseInsensitiveContains(trimmed) ?? false)
+            case .transcriptEntry:
+                return false
+            }
+        }
+    }
+}
+
+private struct ChatArtifactsSearchableModifier: ViewModifier {
+    let isEnabled: Bool
+    @Binding var text: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .searchable(
+                    text: $text,
+                    placement: .navigationBarDrawer(displayMode: .automatic),
+                    prompt: String(localized: "Filter artifacts")
+                )
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+        } else {
+            content
+        }
+    }
+}
+
+private struct ChatArtifactRow: View {
+    let artifact: ChatArtifact
+    let subtitle: String?
+    let detail: String
+    let isRecent: Bool
+    let isDimmed: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: artifact.kind.symbolName)
+                .font(.title3)
+                .foregroundStyle(iconTint)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(verbatim: artifact.title)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                    if artifact.needsFeedback {
+                        Text("Needs review")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color(uiColor: AgentStatusPalette.yellowInk))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                Color(uiColor: AgentStatusPalette.yellowInk).opacity(0.16),
+                                in: Capsule()
+                            )
+                            .fixedSize()
+                    }
+                }
+                if let subtitle, !subtitle.isEmpty {
+                    Text(verbatim: subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                }
+                if !detail.isEmpty {
+                    HStack(spacing: 5) {
+                        if isRecent {
+                            Circle()
+                                .fill(.green)
+                                .frame(width: 6, height: 6)
+                                .accessibilityHidden(true)
+                        }
+                        Text(verbatim: detail)
+                            .font(.caption)
+                            .foregroundStyle(isRecent ? AnyShapeStyle(.green) : AnyShapeStyle(.tertiary))
+                            .lineLimit(1)
+                    }
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            trailingAccessory
+        }
+        .opacity(isDimmed ? 0.55 : 1)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var iconTint: Color {
+        switch artifact.kind {
+        case .page: .accentColor
+        case .plan: Color(uiColor: AgentStatusPalette.yellowInk)
+        case .image, .media: .purple
+        case .document, .file: .secondary
+        }
+    }
+
+    @ViewBuilder
+    private var trailingAccessory: some View {
+        switch artifact.target {
+        case .webURL:
+            Image(systemName: "arrow.up.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        case .hostFile, .transcriptEntry:
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+struct ChatArtifactMarkdownSheet: View {
+    let title: String
+    let markdown: String
+    let onJumpToMessage: (() -> Void)?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var showsSource = false
+    @State private var blocks: [ChatMarkdownBlock]?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if markdown.isEmpty {
+                    ContentUnavailableView("Empty Plan", systemImage: "doc.text")
+                } else if let blocks, !showsSource {
+                    ScrollView {
+                        ChatMarkdownView(blocks: blocks)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .frame(maxWidth: ReadableColumn.width)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .accessibilityIdentifier("chat.artifacts.markdown-rendered")
+                } else {
+                    HostFileTextView(text: markdown, startsAtEnd: false)
+                        .ignoresSafeArea(edges: .bottom)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .systemBackground))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(verbatim: title)
+                            .font(.headline)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text("In-chat plan")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let onJumpToMessage {
+                        Button("Jump to Message", systemImage: "arrow.turn.up.left") {
+                            onJumpToMessage()
+                        }
+                        .accessibilityIdentifier("chat.artifacts.jump-to-message")
+                    }
+                    Menu {
+                        if blocks != nil {
+                            Button(
+                                showsSource ? "View Rendered" : "View Source",
+                                systemImage: showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
+                            ) {
+                                showsSource.toggle()
+                            }
+                        }
+                        Button("Copy Markdown", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = markdown
+                        }
+                        ShareLink(item: markdown) {
+                            Label("Share", systemImage: "square.and.arrow.up")
+                        }
+                    } label: {
+                        Label("More", systemImage: "ellipsis")
+                    }
+                }
+            }
+        }
+        .task(id: markdown) {
+            let text = markdown
+            guard text.utf8.count <= HostFilePreview.renderedMarkdownLimit else {
+                blocks = nil
+                return
+            }
+            blocks = await Task.detached {
+                ChatMarkdown.blocks(from: text)
+            }.value
+        }
+    }
+}

@@ -1640,6 +1640,8 @@ struct ChatTranscript: Equatable, Sendable {
     /// board wakeups, which prompts the engine to follow `.system_generated/swarm`.
     var hasSwarmActivity = false
     var steps: ChatStepList? = nil
+    var artifacts: [ChatArtifact] = []
+    var expectedFrameLinkCount: Int? = nil
 
     init(
         entries: [ChatEntry] = [], title: String? = nil, needsOlderHistory: Bool = false,
@@ -1739,6 +1741,20 @@ struct ChatTranscript: Equatable, Sendable {
         }
         backgroundWork = carried + backgroundWork
         if latestPromptOffset == nil { latestPromptOffset = earlierPrompt }
+    }
+
+    mutating func carryArtifacts(_ earlier: [ChatArtifact], before windowStart: UInt64) {
+        let carried = earlier.filter { item in
+            switch item.source {
+            case .transcript:
+                guard let offset = item.sourceOffset else { return true }
+                return offset < windowStart
+            case .sessionDirectory:
+                return false
+            }
+        }
+        guard !carried.isEmpty else { return }
+        artifacts = ChatArtifactMerger.merge(transcript: artifacts, earlier: carried, directory: [])
     }
 }
 

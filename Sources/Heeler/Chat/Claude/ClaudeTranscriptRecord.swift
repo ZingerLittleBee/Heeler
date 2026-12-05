@@ -353,6 +353,8 @@ enum ClaudeMetadata: Sendable, Equatable {
     case relocated(cwd: String)
     case continuedIn(sessionID: String)
     case queueOperation(operation: String, content: String?, timestamp: String?)
+    case frameLink(url: String, title: String?, path: String?, count: Int?, timestamp: String?)
+    case frameLinkCount(count: Int, timestamp: String?)
     /// A type with nothing Chat uses.
     case other(String)
 
@@ -388,6 +390,19 @@ enum ClaudeMetadata: Sendable, Equatable {
             self =
                 raw.operation.map { .queueOperation(operation: $0, content: raw.content, timestamp: raw.timestamp) }
                 ?? .other(type)
+        case "frame-link":
+            if let url = raw.frameUrl, !url.isEmpty {
+                self = .frameLink(
+                    url: url,
+                    title: raw.title,
+                    path: raw.path,
+                    count: raw.artifactCount,
+                    timestamp: raw.timestamp)
+            } else if let count = raw.artifactCount {
+                self = .frameLinkCount(count: count, timestamp: raw.timestamp)
+            } else {
+                self = .other(type)
+            }
         default:
             self = .other(type)
         }
@@ -689,6 +704,10 @@ private struct RawLine: Decodable {
     var pendingWorkflowCount: Int?
     var pendingBackgroundAgentCount: Int?
     var level: String?
+    var frameUrl: String?
+    var title: String?
+    var path: String?
+    var artifactCount: Int?
 
     private enum CodingKeys: String, CodingKey {
         case type, subtype, uuid, parentUuid, logicalParentUuid, isSidechain, isMeta, teamName
@@ -700,6 +719,7 @@ private struct RawLine: Decodable {
         case attachment, customTitle, aiTitle, summary, lastPrompt, permissionMode, relocatedCwd
         case continuedInSessionId, operation, cwd, timestamp
         case messageCount, pendingWorkflowCount, pendingBackgroundAgentCount, level
+        case frameUrl, title, path, artifactCount
     }
 
     init(from decoder: any Decoder) throws {
@@ -760,6 +780,10 @@ private struct RawLine: Decodable {
         pendingWorkflowCount = c.lenient(Int.self, .pendingWorkflowCount)
         pendingBackgroundAgentCount = c.lenient(Int.self, .pendingBackgroundAgentCount)
         level = c.lenient(String.self, .level)
+        frameUrl = c.lenient(String.self, .frameUrl)
+        title = c.lenient(String.self, .title)
+        path = c.lenient(String.self, .path)
+        artifactCount = c.lenient(Int.self, .artifactCount)
     }
 }
 

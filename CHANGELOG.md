@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Browse a conversation's deliverables in **Artifacts**: a floating glass button with an item count badge sits beside the jump-up button above the **Chat** input (and in the **More** menu on the terminal) whenever a conversation produces plans, Claude Code published pages, Antigravity CLI brain artifacts, Codex plans or generated images, or Oh My Pi `local://` documents. Tap an item to preview Markdown, images, HTML, or documents in place, open web links, jump directly to in-chat plans, copy paths or URLs, or insert paths into the Composer. (#1038)
 - Run shell commands from **Chat** Command Mode (`!`) while the Agent is working. Codex, OpenCode, Pi, and Oh My Pi run the command right away; Claude Code, Grok Build, and Antigravity CLI queue it, and **Chat** shows it as **Queued** until the turn ends and the command runs. (PR #1035)
 - Show Antigravity CLI shell commands (`!`) and their terminal output directly in **Chat** as expandable command entries, both right after running a command from Command Mode and when returning from the terminal, and extend **Chat** Command Mode (`!`) to Pi, Oh My Pi, Grok Build, and OpenCode Agents. (PR #1018)
 - Send messages from **Chat** while **Oh My Pi**, **OpenCode**, **Droid**, **Devin CLI**, or **Amp** is working, instead of waiting for the turn to finish or switching to the terminal to steer. (PR #1011)

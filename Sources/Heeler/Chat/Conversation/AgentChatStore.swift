@@ -300,6 +300,7 @@ final class AgentChatStore {
     /// Antigravity CLI's native Swarm (`members.json`, `board.jsonl`, member
     /// transcripts, and narrator `view.json`), as last read.
     private(set) var agySwarm: AgySwarmSnapshot?
+    private(set) var artifacts = ChatArtifactSnapshot()
     /// Isolated boolean for `ChatTurnSignals.isBackgroundWorkRunning` so 1-second
     /// Swarm / Background Work progress updates do not invalidate `AgentChatSurfaceView`.
     private(set) var isBackgroundWorkRunningForTurns = false
@@ -801,6 +802,8 @@ final class AgentChatStore {
     @ObservationIgnored private var agyFileEvidence: [String: ChatBackgroundWorkEvidence] = [:]
     @ObservationIgnored private var agyScreenEvidence: [String: ChatBackgroundWorkEvidence] = [:]
     @ObservationIgnored private var rawAgySwarm: AgySwarmSnapshot?
+    @ObservationIgnored private var artifactSideScan = ChatArtifactSideScanResult()
+    @ObservationIgnored private var artifactRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var needsAgyScreenCheck = true
     @ObservationIgnored private var lastAgyScreenCheck: Date?
     @ObservationIgnored private var agyScreenCheckUnavailable = false
@@ -1044,6 +1047,12 @@ final class AgentChatStore {
         backgroundWork = ChatBackgroundWork()
         rawAgySwarm = nil
         agySwarm = nil
+        artifactRefreshTask?.cancel()
+        artifactRefreshTask = nil
+        artifactSideScan = ChatArtifactSideScanResult()
+        if !artifacts.isEmpty || artifacts.isIncomplete || artifacts.directoryFailure != nil || artifacts.isScanningEarlier {
+            artifacts = ChatArtifactSnapshot()
+        }
         if isBackgroundWorkRunningForTurns { isBackgroundWorkRunningForTurns = false }
         notifyRunningBackgroundWorkIfNeeded()
     }
@@ -1175,6 +1184,33 @@ final class AgentChatStore {
     /// Host file access shared with the transcript loop, used by Chat media
     /// previews (such as playing a staged video).
     var hostFiles: ChatHostFiles { source.files }
+
+    func refreshArtifacts(retryingSFTP: Bool = false) {
+        artifactRefreshTask?.cancel()
+        artifactRefreshTask = Task { [weak self] in
+            await self?.refreshArtifactsAsync(retryingSFTP: retryingSFTP)
+        }
+    }
+
+    func refreshArtifactsAsync(retryingSFTP: Bool = false) async {
+        guard let engine, !hasEnded else { return }
+        if !retryingSFTP,
+            artifacts.directoryFailure == .unavailable || artifacts.directoryFailure == .denied
+        {
+            return
+        }
+        if retryingSFTP, artifacts.directoryFailure == .unavailable {
+            source.files.retrySFTP()
+        }
+        let scan = await engine.followArtifacts(
+            isActive: true,
+            hintMarker: artifactHintMarker(for: conversation),
+            forceRefresh: true)
+        guard !Task.isCancelled, engine === self.engine, !hasEnded else { return }
+        artifactSideScan = scan
+        recomputeArtifacts()
+        await engine.save(force: true)
+    }
 
     /// Preview reads use the same Host connection as the transcript;
     /// thumbnails come from ``thumbnails``. A path a message names may be
@@ -1949,6 +1985,26 @@ final class AgentChatStore {
                 let swarm = await engine.followAgySwarm()
                 if engine === self.engine {
                     rawAgySwarm = swarm
+                }
+            }
+        }
+        guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
+        if olderRequest == nil, polled || opened,
+            case .following = snapshot.phase, snapshot.readFailure == nil,
+            program == .agy || program == .omp || program == .codex || program == .claude
+        {
+            let isActive = agent.status == .working || snapshot.transcript.turns.last?.ending == nil
+            let scan = await engine.followArtifacts(
+                isActive: isActive,
+                hintMarker: artifactHintMarker(for: snapshot))
+            if engine === self.engine {
+                let changed = scan != artifactSideScan
+                artifactSideScan = scan
+                recomputeArtifacts()
+                if changed {
+                    Task(priority: .utility) {
+                        await engine.save()
+                    }
                 }
             }
         }
@@ -2993,6 +3049,12 @@ final class AgentChatStore {
         agyScreenEvidence = [:]
         rawAgySwarm = nil
         agySwarm = nil
+        artifactRefreshTask?.cancel()
+        artifactRefreshTask = nil
+        artifactSideScan = ChatArtifactSideScanResult()
+        if !artifacts.isEmpty || artifacts.isIncomplete || artifacts.directoryFailure != nil || artifacts.isScanningEarlier {
+            artifacts = ChatArtifactSnapshot()
+        }
         swarmBoard.reset()
         needsAgyScreenCheck = true
         lastAgyScreenCheck = nil
@@ -3703,6 +3765,7 @@ final class AgentChatStore {
         if olderRequest != nil, next.older == .available { next.older = .loading }
         if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
         conversation = next
+        recomputeArtifacts()
         // A prompt the transcript recorded since: the terminal is back in
         // this conversation.
         if let concern = sessionConcern, let latest = next.transcript.latestPromptOffset,
@@ -3794,6 +3857,55 @@ final class AgentChatStore {
             isBackgroundWorkRunningForTurns = nextRunningForTurns
         }
         notifyRunningBackgroundWorkIfNeeded()
+    }
+
+    private func artifactHintMarker(for snapshot: ChatConversationSnapshot) -> UInt64 {
+        var latest: UInt64 = 0
+        for entry in snapshot.transcript.entries {
+            switch entry.content {
+            case .tool(let tool):
+                if tool.kind == .fileWrite || tool.kind == .fileEdit || tool.kind == .image {
+                    latest = max(latest, entry.sourceOffset)
+                }
+            case .plan:
+                latest = max(latest, entry.sourceOffset)
+            default:
+                break
+            }
+        }
+        return latest
+    }
+
+    private func recomputeArtifacts() {
+        let merged = ChatArtifactMerger.merge(
+            transcript: conversation.transcript.artifacts,
+            earlier: artifactSideScan.backscannedItems,
+            directory: artifactSideScan.directoryItems)
+        let missingFrameCount: Int
+        if program == .claude, let expected = conversation.transcript.expectedFrameLinkCount, expected > 0 {
+            let resolved = Set(
+                merged.compactMap { artifact -> String? in
+                    if case .webURL(let url, _) = artifact.target {
+                        return url.absoluteString
+                    }
+                    return nil
+                }).count
+            missingFrameCount = max(0, expected - resolved)
+        } else {
+            missingFrameCount = 0
+        }
+        let isIncomplete =
+            conversation.older != .reachedStart
+            && (missingFrameCount > 0 || artifactSideScan.hitBackscanCap || program == .claude || program == .codex)
+        let next = ChatArtifactSnapshot(
+            items: merged,
+            isIncomplete: isIncomplete,
+            missingFrameCount: missingFrameCount,
+            isScanningEarlier: artifactSideScan.isScanningEarlier,
+            directoryFailure: artifactSideScan.directoryFailure)
+        if next != artifacts {
+            artifacts = next
+        }
     }
 
     private func mergedBackgroundWorkEvidence() -> [String: ChatBackgroundWorkEvidence] {

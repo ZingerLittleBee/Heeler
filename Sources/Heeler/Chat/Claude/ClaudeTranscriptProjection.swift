@@ -53,8 +53,33 @@ enum ClaudeTranscriptProjection {
             transcript.permissionMode = index.permissionMode
             transcript.lastPrompt = index.lastPrompt
             transcript.teammateEvents = builder.teammateEvents
+            transcript.expectedFrameLinkCount = index.expectedFrameLinkCount
+            transcript.artifacts = ChatArtifactMerger.merge(
+                transcript: frameArtifacts(from: index) + builder.artifacts,
+                earlier: [],
+                directory: [])
         }
         return transcript
+    }
+
+    private static func frameArtifacts(from index: ClaudeTranscriptIndex) -> [ChatArtifact] {
+        index.frameLinksByURL.values.compactMap { link in
+            guard let url = TerminalLinkPolicy.url(for: link.url) else { return nil }
+            let validSourcePath = link.path.flatMap { RemoteFilePath.isAcceptable($0) ? $0 : nil }
+            let cleanTitle = link.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = (cleanTitle?.isEmpty == false ? cleanTitle : nil) ?? url.host ?? String(localized: "Published Page")
+            let subtitle = validSourcePath.map(RemoteHostPath.lastComponent(of:)) ?? url.host
+            return ChatArtifact(
+                id: ChatArtifact.webURLID(for: url),
+                title: title,
+                subtitle: subtitle,
+                kind: .page,
+                target: .webURL(url: url, sourcePath: validSourcePath),
+                source: .transcript,
+                sourceOffset: link.offset,
+                updatedAt: date(link.timestamp),
+                displayPath: validSourcePath)
+        }
     }
 
     /// The output `record` holds for the call `use`, as its row's preview
@@ -509,6 +534,7 @@ private struct Builder {
     private(set) var backgroundWorkTurnCaps: [ChatTurnPendingAllowance] = []
     /// What the loaded records say about teammates, in file order.
     private(set) var teammateEvents: [ChatTeammateEvent] = []
+    private(set) var artifacts: [ChatArtifact] = []
 
     private var selected: [String: ClaudeRecord] = [:]
     private var children: [String: [ClaudeRecord]] = [:]
@@ -1068,16 +1094,44 @@ private struct Builder {
         case "ExitPlanMode":
             let filePath =
                 structured?.filePath ?? answer.flatMap { planExitPaths[$0.record.uuid] } ?? use.input.planFilePath
-            // Claude Code 2.1.301 fills `input.plan` from the plan file as
-            // it stood before a Write in the same message; until the result
-            // says which plan it was, the latest Write is the plan.
             let written = use.input.planFilePath.flatMap { planWrites[$0] }
+            let planText = structured?.plan ?? written ?? use.input.plan ?? ""
             placed = add(
                 entryID, at: record,
                 .plan(
                     ChatPlan(
-                        text: structured?.plan ?? written ?? use.input.plan ?? "", filePath: filePath,
+                        text: planText, filePath: filePath,
                         status: status, note: outcome?.note, callID: callID)))
+            if placed, role == .main {
+                if let filePath, RemoteFilePath.isAcceptable(filePath) {
+                    let fileName = RemoteHostPath.lastComponent(of: filePath)
+                    let title = ChatArtifact.markdownHeadingTitle(in: planText) ?? fileName
+                    artifacts.append(
+                        ChatArtifact(
+                            id: ChatArtifact.hostFileID(for: filePath),
+                            title: title,
+                            subtitle: fileName,
+                            kind: .plan,
+                            target: .hostFile(path: filePath, size: nil, modifiedAt: nil),
+                            source: .transcript,
+                            sourceOffset: record.byteOffset,
+                            updatedAt: ClaudeTranscriptProjection.date(record.timestamp),
+                            displayPath: filePath))
+                } else if !planText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let chatEntryID = ChatEntryID(entryID)
+                    let title = ChatArtifact.markdownHeadingTitle(in: planText) ?? String(localized: "Plan")
+                    artifacts.append(
+                        ChatArtifact(
+                            id: ChatArtifact.transcriptEntryID(for: chatEntryID),
+                            title: title,
+                            subtitle: nil,
+                            kind: .plan,
+                            target: .transcriptEntry(entryID: chatEntryID, markdown: planText),
+                            source: .transcript,
+                            sourceOffset: record.byteOffset,
+                            updatedAt: ClaudeTranscriptProjection.date(record.timestamp)))
+                }
+            }
         case "Write" where use.input.planContent != nil:
             if let path = use.input.filePath, let content = use.input.planContent,
                 status != .failed, status != .declined

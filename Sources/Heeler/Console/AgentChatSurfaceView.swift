@@ -56,6 +56,9 @@ struct AgentChatSurfaceView: View {
     @State private var followRequest = 0
     @State private var collapseRequest = 0
     @State private var collapseControlHeight: CGFloat = 0
+    @State private var artifactControlHeight: CGFloat = 0
+    @State private var entryJumpRequest: ChatTimelineEntryJumpRequest?
+    @State private var entryJumpSequence = 0
     /// Whether this Chat has offered the Workspace terminals drawer
     /// (`edgeHandleReserve`).
     @State private var hasOfferedWorkspaceDrawer = false
@@ -98,6 +101,7 @@ struct AgentChatSurfaceView: View {
     @State private var isShowingBackgroundWork = false
     @State private var isShowingSwarm = false
     @State private var isShowingSteps = false
+    @State private var isShowingArtifacts = false
     @State private var isChoosingConversation = false
     @State private var conversationSwitch: ChatSwitchRequest?
     /// The row the Background Work sheet opened from.
@@ -231,6 +235,7 @@ struct AgentChatSurfaceView: View {
                 || isShowingBackgroundWork
                 || isShowingSwarm
                 || isShowingSteps
+                || isShowingArtifacts
                 || switchQuestion != nil
                 || openCodeEditFlow != nil
                 || extensionFlow != nil
@@ -288,6 +293,36 @@ struct AgentChatSurfaceView: View {
                 }
             }
         }
+        .sheet(isPresented: $isShowingArtifacts) {
+            if let chat {
+                ChatArtifactsListView(
+                    chat: chat,
+                    isHostConnected: isHostConnected,
+                    offersFiles: showFiles != nil,
+                    canInsertPath: showsChatInput && !console.isSavedChat(agent.id),
+                    agentDirectory: agent.directory,
+                    usesWindowsFiles: console.capabilities(for: agent.hostID).offersWindowsFiles,
+                    hostID: agent.hostID,
+                    openerTerminalID: agent.agent.terminalID,
+                    hostFileCache: console.hostFileCache,
+                    onOpenURL: { url in
+                        if let portPreview, portPreview.accepts(url) {
+                            composerKeyboardDismissRequest += 1
+                            if portPreview.open(url) { return }
+                        }
+                        openURL(url)
+                    },
+                    onInsertPath: { path in
+                        composer.insertIntoDraft(path)
+                    },
+                    onJumpToEntry: { entryID in
+                        entryJumpSequence += 1
+                        entryJumpRequest = ChatTimelineEntryJumpRequest(token: entryJumpSequence, entryID: entryID)
+                    },
+                    onLoadOlder: chat.canLoadOlder ? { chat.loadOlder() } : nil
+                )
+            }
+        }
         .sheet(isPresented: $isChoosingConversation) {
             if let chat {
                 ChatCandidatePickerView(chat: chat, corePin: session.corePin)
@@ -331,7 +366,10 @@ struct AgentChatSurfaceView: View {
             composer.insertIntoDraft(path)
             previewedFile = nil
         }
-        return HostFilePreviewView(preview: preview, insertPath: showFiles == nil ? nil : insert)
+        return HostFilePreviewView(
+            preview: preview,
+            insertPath: showFiles != nil && showsChatInput && !console.isSavedChat(agent.id) ? insert : nil
+        )
             .onDisappear { preview.discard() }
     }
 
@@ -662,10 +700,18 @@ struct AgentChatSurfaceView: View {
         ChatFloatingTimelineControlsOverlay(
             controls: floatingControls,
             timeline: activeTimeline,
+            chat: chat,
             showsTimeline: presentation == .timeline,
             isHoldingTopJump: isHoldingTopJump,
             onCollapseHeightChange: { collapseControlHeight = $0 },
+            onArtifactHeightChange: { height in
+                if artifactControlHeight != height { artifactControlHeight = height }
+            },
             collapse: { collapseRequest += 1 },
+            openArtifacts: {
+                composerKeyboardDismissRequest += 1
+                isShowingArtifacts = true
+            },
             jumpPrevious: { previousMessageRequest += 1 },
             jumpTop: { topJumpRequest += 1 },
             jumpTopHoldingChanged: { isHoldingTopJump = $0 },
@@ -706,6 +752,8 @@ struct AgentChatSurfaceView: View {
                 bottomEdge: bottomEdge,
                 collapseControlClearance: collapseControlHeight,
                 jumpControlClearance: AgentDetailHeader.controlSize,
+                artifactControlClearance: artifactControlHeight,
+                entryJumpRequest: entryJumpRequest,
                 trailingReserve: edgeHandleReserve,
                 textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
                 font: chatFont,
@@ -3335,10 +3383,13 @@ private struct ComposerChromeKey: Equatable, Sendable {
 private struct ChatFloatingTimelineControlsOverlay: View {
     let controls: ChatFloatingControlsState
     let timeline: ChatTimelineModel
+    let chat: AgentChatStore?
     let showsTimeline: Bool
     let isHoldingTopJump: Bool
     let onCollapseHeightChange: (CGFloat) -> Void
+    let onArtifactHeightChange: (CGFloat) -> Void
     let collapse: () -> Void
+    let openArtifacts: () -> Void
     let jumpPrevious: () -> Void
     let jumpTop: () -> Void
     let jumpTopHoldingChanged: (Bool) -> Void
@@ -3353,6 +3404,11 @@ private struct ChatFloatingTimelineControlsOverlay: View {
                 isVisible: showsTimeline && isReady && controls.canCollapseTrajectory,
                 action: collapse)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onCollapseHeightChange($0) }
+            ChatFloatingArtifactsControl(
+                chat: chat,
+                isVisible: showsTimeline && isReady,
+                onClearanceChange: onArtifactHeightChange,
+                open: openArtifacts)
             ChatMessageJumpControl(
                 showsPrevious: showsTimeline && isReady
                     && (controls.canJumpToPreviousMessage || isHoldingTopJump),

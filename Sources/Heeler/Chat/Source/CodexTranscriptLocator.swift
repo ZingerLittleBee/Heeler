@@ -8,10 +8,13 @@ struct CodexRolloutSegment: Hashable, Sendable {
 
 /// Where a Codex thread's rollout files live on the Host.
 struct CodexTranscriptLocation: Hashable, Sendable {
-    /// The thread's readable segments, oldest first. The last is the live
-    /// segment Codex appends to; a revert's segment names its base segment
-    /// in its `session_meta`, which may be any earlier one.
     let segments: [CodexRolloutSegment]
+    let root: String
+
+    init(segments: [CodexRolloutSegment], root: String = "") {
+        self.segments = segments
+        self.root = root
+    }
 
     var live: CodexRolloutSegment? { segments.last }
 }
@@ -82,7 +85,7 @@ struct CodexTranscriptLocator: Sendable {
             let readable = ordered.filter { segment in
                 !segment.name.isCompressed
             }
-            return .success(CodexTranscriptLocation(segments: readable))
+            return .success(CodexTranscriptLocation(segments: readable, root: root))
         } ?? .failure(.notFound)
     }
 
@@ -118,6 +121,19 @@ struct CodexTranscriptLocator: Sendable {
             }
         }
         return days
+    }
+
+    static func root(ofRolloutPath path: String) -> String? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        if parts.count >= 6, parts[parts.count - 5] == "sessions" {
+            let root = parts.dropLast(5).joined(separator: "/")
+            return root.isEmpty ? nil : root
+        }
+        if parts.count >= 3, parts[parts.count - 2] == "archived_sessions" {
+            let root = parts.dropLast(2).joined(separator: "/")
+            return root.isEmpty ? nil : root
+        }
+        return nil
     }
 
     private static func padded(_ value: Int, _ width: Int) -> String {

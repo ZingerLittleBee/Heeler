@@ -13,7 +13,8 @@ extension ChatTranscriptAdapter {
                 makeReducer: { ClaudeTranscriptReducer(role: .main, transcriptPath: $0.path) },
                 echoKey: { ClaudeTranscriptReducer.echoKey($0) },
                 pastedImageEcho: { ClaudeImagePaste.recordedText($0) },
-                pastedImagePaths: { ClaudeImagePaste.parse($0)?.imagePaths ?? [] })
+                pastedImagePaths: { ClaudeImagePaste.parse($0)?.imagePaths ?? [] },
+                extractsTranscriptArtifacts: true)
         case .codex:
             // Line 1's `session_meta` names the rollout's dialect, so a tail
             // window that starts past it still needs it.
@@ -27,7 +28,8 @@ extension ChatTranscriptAdapter {
                     if let firstLine = seed.firstLine { reducer.setSessionMeta(firstLine) }
                     return reducer
                 },
-                echoKey: { codexEchoKey($0) })
+                echoKey: { codexEchoKey($0) },
+                extractsTranscriptArtifacts: true)
         case .pi, .omp:
             // Oh My Pi rewrites its title slot in place and its whole file
             // atomically, header included, keeping every entry's id.

@@ -1,0 +1,286 @@
+import Foundation
+
+struct ChatArtifact: Identifiable, Equatable, Codable, Sendable {
+    enum Kind: String, Codable, Sendable, CaseIterable {
+        case page
+        case plan
+        case image
+        case document
+        case media
+        case file
+
+        var displayTitle: String {
+            switch self {
+            case .page: String(localized: "Pages")
+            case .plan: String(localized: "Plans")
+            case .image: String(localized: "Images")
+            case .document: String(localized: "Docs")
+            case .media: String(localized: "Media")
+            case .file: String(localized: "Files")
+            }
+        }
+
+        var symbolName: String {
+            switch self {
+            case .page: "globe"
+            case .plan: "list.clipboard"
+            case .image: "photo"
+            case .document: "doc.richtext"
+            case .media: "film"
+            case .file: "doc"
+            }
+        }
+
+        static func fromFileName(_ name: String) -> Kind {
+            let lower = name.lowercased()
+            let fileKind = HostFileKind(name: name)
+            switch fileKind {
+            case .image:
+                return .image
+            case .video, .audio:
+                return .media
+            case .html:
+                return .document
+            case .document:
+                return .document
+            case .markdown:
+                if isPlanFileName(lower) {
+                    return .plan
+                }
+                return .document
+            case .other:
+                if lower.hasSuffix(".svg") {
+                    return .image
+                }
+                return .file
+            }
+        }
+
+        private static func isPlanFileName(_ lowerName: String) -> Bool {
+            let stem: String
+            if let dot = lowerName.lastIndex(of: ".") {
+                stem = String(lowerName[..<dot])
+            } else {
+                stem = lowerName
+            }
+            if stem == "plan" || stem == "implementation_plan" || stem == "spec" {
+                return true
+            }
+            return stem.hasSuffix("_plan") || stem.hasSuffix("-plan") || stem.hasPrefix("plan_") || stem.hasPrefix("plan-")
+        }
+    }
+
+    enum Target: Equatable, Codable, Sendable {
+        case hostFile(path: String, size: UInt64?, modifiedAt: Date?)
+        case webURL(url: URL, sourcePath: String?)
+        case transcriptEntry(entryID: ChatEntryID, markdown: String)
+    }
+
+    enum Source: String, Codable, Sendable {
+        case transcript
+        case sessionDirectory
+    }
+
+    let id: String
+    var title: String
+    var subtitle: String?
+    var kind: Kind
+    var target: Target
+    var source: Source
+    var sourceOffset: UInt64?
+    var updatedAt: Date?
+    var displayPath: String?
+    var needsFeedback: Bool
+
+    init(
+        id: String,
+        title: String,
+        subtitle: String? = nil,
+        kind: Kind,
+        target: Target,
+        source: Source,
+        sourceOffset: UInt64? = nil,
+        updatedAt: Date? = nil,
+        displayPath: String? = nil,
+        needsFeedback: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.kind = kind
+        self.target = target
+        self.source = source
+        self.sourceOffset = sourceOffset
+        self.updatedAt = updatedAt
+        self.displayPath = displayPath
+        self.needsFeedback = needsFeedback
+    }
+
+    static func hostFileID(for path: String) -> String {
+        "file:\(path)"
+    }
+
+    static func webURLID(for url: URL) -> String {
+        "url:\(url.absoluteString)"
+    }
+
+    static func transcriptEntryID(for entryID: ChatEntryID) -> String {
+        "entry:\(entryID.rawValue)"
+    }
+
+    static func markdownHeadingTitle(in markdown: String) -> String? {
+        for rawLine in markdown.split(separator: "\n", omittingEmptySubsequences: true).prefix(12) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("#") else { continue }
+            let heading = trimmed.drop { $0 == "#" }.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !heading.isEmpty {
+                return String(heading.prefix(120))
+            }
+        }
+        return nil
+    }
+}
+
+struct ChatArtifactSnapshot: Equatable, Sendable {
+    var items: [ChatArtifact]
+    var isIncomplete: Bool
+    var missingFrameCount: Int
+    var isScanningEarlier: Bool
+    var directoryFailure: HostFilesFailure?
+
+    init(
+        items: [ChatArtifact] = [],
+        isIncomplete: Bool = false,
+        missingFrameCount: Int = 0,
+        isScanningEarlier: Bool = false,
+        directoryFailure: HostFilesFailure? = nil
+    ) {
+        self.items = items
+        self.isIncomplete = isIncomplete
+        self.missingFrameCount = missingFrameCount
+        self.isScanningEarlier = isScanningEarlier
+        self.directoryFailure = directoryFailure
+    }
+
+    var isEmpty: Bool { items.isEmpty }
+    var count: Int { items.count }
+    var hasFeedbackRequest: Bool { items.contains(where: \.needsFeedback) }
+}
+
+enum ChatArtifactMerger {
+    static func merge(
+        transcript: [ChatArtifact],
+        earlier: [ChatArtifact],
+        directory: [ChatArtifact]
+    ) -> [ChatArtifact] {
+        var byID: [String: ChatArtifact] = [:]
+        byID.reserveCapacity(earlier.count + transcript.count + directory.count)
+
+        for item in earlier {
+            insertOrCombine(item, into: &byID)
+        }
+        for item in transcript {
+            insertOrCombine(item, into: &byID)
+        }
+        for item in directory {
+            mergeDirectoryItem(item, into: &byID)
+        }
+
+        return byID.values.sorted(by: isOrderedBefore)
+    }
+
+    private static func insertOrCombine(_ incoming: ChatArtifact, into map: inout [String: ChatArtifact]) {
+        guard let existing = map[incoming.id] else {
+            map[incoming.id] = incoming
+            return
+        }
+        let incomingIsNewer: Bool
+        if let lhs = incoming.sourceOffset, let rhs = existing.sourceOffset, lhs != rhs {
+            incomingIsNewer = lhs > rhs
+        } else if let lhs = incoming.updatedAt, let rhs = existing.updatedAt, lhs != rhs {
+            incomingIsNewer = lhs > rhs
+        } else {
+            incomingIsNewer = true
+        }
+        var winner = incomingIsNewer ? incoming : existing
+        let fallback = incomingIsNewer ? existing : incoming
+        if winner.title.isEmpty { winner.title = fallback.title }
+        if winner.subtitle == nil { winner.subtitle = fallback.subtitle }
+        if winner.updatedAt == nil { winner.updatedAt = fallback.updatedAt }
+        if winner.displayPath == nil { winner.displayPath = fallback.displayPath }
+        winner.needsFeedback = winner.needsFeedback || fallback.needsFeedback
+        switch (winner.target, fallback.target) {
+        case (.webURL(let url, nil), .webURL(_, let sourcePath?)):
+            winner.target = .webURL(url: url, sourcePath: sourcePath)
+        case (.hostFile(let path, let size, let modified), .hostFile(_, let fallbackSize, let fallbackModified)):
+            winner.target = .hostFile(
+                path: path,
+                size: size ?? fallbackSize,
+                modifiedAt: modified ?? fallbackModified)
+        default:
+            break
+        }
+        map[incoming.id] = winner
+    }
+
+    private static func mergeDirectoryItem(_ disk: ChatArtifact, into map: inout [String: ChatArtifact]) {
+        guard let existing = map[disk.id] else {
+            map[disk.id] = disk
+            return
+        }
+        var combined = existing
+        if case .hostFile(let path, let size, let modifiedAt) = disk.target {
+            combined.target = .hostFile(path: path, size: size, modifiedAt: modifiedAt)
+            if let modifiedAt {
+                combined.updatedAt = max(combined.updatedAt ?? modifiedAt, modifiedAt)
+            }
+        }
+        if combined.title.isEmpty || isGenericTitle(combined.title) {
+            combined.title = disk.title
+        }
+        if let diskSubtitle = disk.subtitle, !diskSubtitle.isEmpty {
+            combined.subtitle = diskSubtitle
+        }
+        if let displayPath = disk.displayPath {
+            combined.displayPath = displayPath
+        }
+        if disk.kind == .plan && combined.kind == .document {
+            combined.kind = .plan
+        }
+        combined.needsFeedback = disk.needsFeedback || combined.needsFeedback
+        map[disk.id] = combined
+    }
+
+    private static func isGenericTitle(_ title: String) -> Bool {
+        let lower = title.lowercased()
+        return lower == "image generation" || lower == "plan"
+    }
+
+    private static func isOrderedBefore(_ lhs: ChatArtifact, _ rhs: ChatArtifact) -> Bool {
+        switch (lhs.updatedAt, rhs.updatedAt) {
+        case (let left?, let right?) where left != right:
+            return left > right
+        case (.some, .none):
+            return true
+        case (.none, .some):
+            return false
+        default:
+            break
+        }
+        switch (lhs.sourceOffset, rhs.sourceOffset) {
+        case (let left?, let right?) where left != right:
+            return left > right
+        case (.some, .none):
+            return true
+        case (.none, .some):
+            return false
+        default:
+            break
+        }
+        let compare = lhs.title.localizedStandardCompare(rhs.title)
+        if compare != .orderedSame {
+            return compare == .orderedAscending
+        }
+        return lhs.id < rhs.id
+    }
+}

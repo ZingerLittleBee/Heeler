@@ -126,6 +126,7 @@ enum CodexTimelineProjector {
         var chatTurns: [ChatTurn] = []
         var precedingTurnEnd: ChatTurnEnd?
         var echoCandidates: [CodexEchoCandidate] = []
+        var artifacts: [ChatArtifact] = []
     }
 
     static func project(
@@ -137,7 +138,7 @@ enum CodexTimelineProjector {
             output.entries.append(
                 project(
                     entry, delivery: .direct, open: .noResult, answers: answers, context: context,
-                    liveRolloutID: liveRolloutID, output: &output))
+                    liveRolloutID: liveRolloutID, turnDate: nil, output: &output))
         }
         // Only the newest turn can still be running: Codex runs one turn at
         // a time, so an older turn left open was cut off.
@@ -151,17 +152,18 @@ enum CodexTimelineProjector {
                 output.pendingRequests.append(contentsOf: turn.execApprovals)
             }
             var entryIDs: [ChatEntryID] = []
+            let turnDate = turn.endedAt ?? turn.startedAt
             for (position, entry) in turn.entries.enumerated() {
                 let chatEntry = project(
                     entry, delivery: position > 0 ? .steered : .direct, open: open, answers: answers, context: context,
-                    liveRolloutID: liveRolloutID, output: &output)
+                    liveRolloutID: liveRolloutID, turnDate: turnDate, output: &output)
                 output.entries.append(chatEntry)
                 entryIDs.append(chatEntry.id)
             }
             if let ending = turn.ending {
                 let chatEntry = project(
                     ending, delivery: .direct, open: open, answers: answers, context: context,
-                    liveRolloutID: liveRolloutID, output: &output)
+                    liveRolloutID: liveRolloutID, turnDate: turnDate, output: &output)
                 output.entries.append(chatEntry)
                 entryIDs.append(chatEntry.id)
             }
@@ -208,7 +210,7 @@ enum CodexTimelineProjector {
 
     private static func project(
         _ entry: CodexTimelineEntry, delivery: ChatUserMessage.Delivery, open: ChatToolActivity.Status, answers: Answers,
-        context: ChatProjectionContext, liveRolloutID: String, output: inout Output
+        context: ChatProjectionContext, liveRolloutID: String, turnDate: Date?, output: inout Output
     ) -> ChatEntry {
         let isLive = entry.rolloutID == liveRolloutID
         let content: ChatEntry.Content
@@ -273,6 +275,19 @@ enum CodexTimelineProjector {
             content = .reasoning(ChatReasoning(text: text, durationMilliseconds: duration))
         case .item(.plan(let text)):
             content = .plan(ChatPlan(text: text, status: .succeeded))
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let title = ChatArtifact.markdownHeadingTitle(in: text) ?? String(localized: "Plan")
+                output.artifacts.append(
+                    ChatArtifact(
+                        id: ChatArtifact.transcriptEntryID(for: entry.id),
+                        title: title,
+                        subtitle: nil,
+                        kind: .plan,
+                        target: .transcriptEntry(entryID: entry.id, markdown: text),
+                        source: .transcript,
+                        sourceOffset: entry.sourceOffset,
+                        updatedAt: turnDate))
+            }
         case .item(.compaction):
             content = .divider(ChatDivider(kind: .compaction))
             if isLive {
@@ -296,6 +311,25 @@ enum CodexTimelineProjector {
                     status: status, note: snapshot.note, diff: snapshot.diff, exitCode: snapshot.exitCode,
                     callID: snapshot.callID, preview: snapshot.preview, output: reference,
                     subagentActivity: snapshot.subagentActivity, imagePath: snapshot.imagePath))
+            if snapshot.name == "image_generation",
+                status != .failed,
+                let imagePath = snapshot.imagePath,
+                RemoteFilePath.isAcceptable(imagePath)
+            {
+                let fileName = RemoteHostPath.lastComponent(of: imagePath)
+                let title = snapshot.title.isEmpty ? fileName : snapshot.title
+                output.artifacts.append(
+                    ChatArtifact(
+                        id: ChatArtifact.hostFileID(for: imagePath),
+                        title: title,
+                        subtitle: snapshot.subtitle ?? fileName,
+                        kind: .image,
+                        target: .hostFile(path: imagePath, size: nil, modifiedAt: nil),
+                        source: .transcript,
+                        sourceOffset: entry.sourceOffset,
+                        updatedAt: turnDate,
+                        displayPath: snapshot.subtitle ?? imagePath))
+            }
             if status == .running || status == .awaitingApproval {
                 output.pendingRequests.append(
                     ChatPendingRequest(

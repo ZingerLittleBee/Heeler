@@ -19,6 +19,7 @@ struct ClaudeTranscriptIndex: Sendable {
     private var orderedRecords: [ClaudeRecord] = []
     /// Queue operations by byte offset.
     private(set) var queueOperations: [UInt64: QueueOperation] = [:]
+    private(set) var frameLinksByURL: [String: FrameLink] = [:]
     private(set) var unknownRecordTypes: Set<String> = []
 
     private var customTitle = Latest<String>()
@@ -31,6 +32,7 @@ struct ClaudeTranscriptIndex: Sendable {
     private var effortValue = Latest<String?>()
     private var relocatedCwd = Latest<String>()
     private var continuedIn = Latest<String>()
+    private var frameLinkCount = Latest<Int>()
     /// Where the newest assistant record of the session itself starts.
     private var lastAssistantOffset: UInt64?
     /// Offsets rather than counts, so a line fed twice counts once.
@@ -41,6 +43,14 @@ struct ClaudeTranscriptIndex: Sendable {
         var offset: UInt64
         var operation: String
         var content: String?
+        var timestamp: String?
+    }
+
+    struct FrameLink: Sendable, Equatable {
+        var offset: UInt64
+        var url: String
+        var title: String?
+        var path: String?
         var timestamp: String?
     }
 
@@ -134,6 +144,17 @@ struct ClaudeTranscriptIndex: Sendable {
         case .queueOperation(let operation, let content, let timestamp):
             queueOperations[offset] = QueueOperation(
                 offset: offset, operation: operation, content: content, timestamp: timestamp)
+        case .frameLink(let url, let title, let path, let count, let timestamp):
+            if let count {
+                frameLinkCount.offer(count, at: offset)
+            }
+            if let existing = frameLinksByURL[url], existing.offset > offset {
+                break
+            }
+            frameLinksByURL[url] = FrameLink(
+                offset: offset, url: url, title: title, path: path, timestamp: timestamp)
+        case .frameLinkCount(let count, _):
+            frameLinkCount.offer(count, at: offset)
         case .other(let type):
             if !ClaudeMetadata.knownTypes.contains(type) {
                 unknownRecordTypes.insert(type)
@@ -153,6 +174,8 @@ struct ClaudeTranscriptIndex: Sendable {
 
     /// The effort of the session's newest model reply.
     var effort: String? { effortValue.value ?? nil }
+
+    var expectedFrameLinkCount: Int? { frameLinkCount.value }
 
     /// The newest `relocated` and `continued-in`. A hand-off the session
     /// wrote assistant messages after is history, not where the
