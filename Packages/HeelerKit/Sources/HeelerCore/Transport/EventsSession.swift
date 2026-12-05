@@ -476,12 +476,13 @@ package actor EventsSession {
         _ operation: @escaping @Sendable (any Transport) async throws -> ErasedSendable
     ) async throws -> ErasedSendable {
         let transport = try await awaitUsableTransport()
+        let activityBefore = lastConnectionActivity
         do {
             let value = try await operation(transport)
             noteConnectionActivity()
             return value
         } catch {
-            if await connectionSurvives(error, on: transport) {
+            if await connectionSurvives(error, on: transport, activityBefore: activityBefore) {
                 throw error
             }
             guard Self.isTransportLinkFailure(error) else {
@@ -500,18 +501,24 @@ package actor EventsSession {
         }
     }
 
-    /// A deadline is not proof the connection died. A timeout the driver
-    /// survived gets one probe, and only a failed probe replaces the connection.
-    /// A channel-open timeout retires the session in the driver, so it skips the
-    /// probe: that session must not admit more work even if the socket lives.
-    /// When this deadline was the one that cancelled the open, the driver first
-    /// gives the server two more seconds to answer; the probe waits behind that
-    /// and fails if the session was retired after all.
-    private func connectionSurvives(_ error: any Error, on transport: any Transport) async -> Bool {
+    private func connectionSurvives(
+        _ error: any Error,
+        on transport: any Transport,
+        activityBefore: ContinuousClock.Instant?
+    ) async -> Bool {
         guard error as? TransportError == .timedOut, await transport.isConnected else {
             return false
         }
-        return await checkConnection(transport, warnImmediately: true)?.value == true
+        if lastConnectionActivity != activityBefore {
+            return true
+        }
+        let policy = keepalive ?? .default
+        let warningDelay = min(policy.warningDelay, .seconds(2))
+        return await checkConnection(
+            transport,
+            fromRequestTimeout: true,
+            warningDelayOverride: warningDelay
+        )?.value == true
     }
 
     /// Link-level failures worth one redial-and-retry: the SSH connection
@@ -597,6 +604,7 @@ package actor EventsSession {
     ) async throws -> Value {
         try await acquireTerminal(target: target)
         var acquired: (any Transport)?
+        var activityBefore: ContinuousClock.Instant?
         do {
             try Task.checkCancellation()
             let ready = try await awaitTerminalTransport()
@@ -605,19 +613,15 @@ package actor EventsSession {
                 throw TransportError.cancelled
             }
             acquired = ready.transport
+            activityBefore = lastConnectionActivity
             let value = try await operation(ready.transport, ready.transportGeneration)
             noteConnectionActivity()
             releaseTerminal(target: target)
             return value
         } catch {
             releaseTerminal(target: target)
-            // A live terminal is often the first to hit a dead link. Unless it
-            // only ran out a deadline on a connection that still answers,
-            // distrust the transport as `withTransport` does, so the run loop
-            // redials now instead of at the next keepalive and a reattach can
-            // ride the replacement (#523).
             if let acquired, Self.isTransportLinkFailure(error),
-                await !connectionSurvives(error, on: acquired)
+                await !connectionSurvives(error, on: acquired, activityBefore: activityBefore)
             {
                 await distrust(acquired)
             }
@@ -1029,18 +1033,19 @@ package actor EventsSession {
 
     private func checkConnection(
         _ transport: any Transport,
-        warnImmediately: Bool = false,
+        fromRequestTimeout: Bool = false,
+        warningDelayOverride: Duration? = nil,
         timeout overrideTimeout: Duration? = nil,
         skipDelayOnFailure: Bool = false
     ) -> Task<Bool, Never>? {
         guard phase == .active,
             isSameTransport(currentTransport, transport)
         else { return nil }
-        if warnImmediately { setCheckingConnection(true) }
         let policy = keepalive ?? .default
+        let warningDelay = warningDelayOverride ?? policy.warningDelay
         let deadline = ContinuousClock.now.advanced(
             by: overrideTimeout
-                ?? (warnImmediately ? policy.timeout - policy.warningDelay : policy.timeout))
+                ?? (fromRequestTimeout ? policy.timeout - policy.warningDelay : policy.timeout))
         if let probe = connectionProbe {
             if skipDelayOnFailure { skipDelayOnProbeFailure = true }
             guard probe.deadline > deadline else { return probe.task }
@@ -1055,6 +1060,7 @@ package actor EventsSession {
                 transport,
                 generation: generation,
                 id: id,
+                warningDelay: warningDelay,
                 deadline: deadline)
             if self.connectionProbe?.id == id {
                 self.connectionProbe = nil
@@ -1068,11 +1074,12 @@ package actor EventsSession {
 
     private func runConnectionProbe(
         _ transport: any Transport, generation: UInt64, id: UUID,
+        warningDelay: Duration,
         deadline: ContinuousClock.Instant
     ) async -> Bool {
         let policy = keepalive ?? .default
         let warning = Task {
-            do { try await Task.sleep(for: policy.warningDelay) } catch { return }
+            do { try await Task.sleep(for: warningDelay) } catch { return }
             guard connectionProbe?.id == id, activationIsCurrent(generation),
                 isSameTransport(currentTransport, transport)
             else { return }

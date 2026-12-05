@@ -29,7 +29,8 @@ struct TmuxInventoryLoopTests {
         let script = script()
         let commands = script.split(separator: "\n").filter { $0.contains("\"$t\"") }
         #expect(commands.count == 2)
-        #expect(commands.first?.contains(#""$t" -N -u -S "$s" list-panes -a -F "$K""#) == true)
+        #expect(commands.first?.contains(#"-- "$t" "$s""#) == true)
+        #expect(script.contains(#"open(my $lh,"-|""# + #",$t,"-N","-u","-S",$s,"list-panes","-a","-F",$F)"#))
         #expect(commands.last?.contains(#""$t" -N -u -S "$s" list-panes -a -F "$F""#) == true)
         #expect(script.contains("\nt='/usr/bin/tmux'\n"))
         #expect(script.contains("\ns='/tmp/tmux-501/default'\n"))
@@ -50,7 +51,7 @@ struct TmuxInventoryLoopTests {
         let lines = script().split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         #expect(lines.first == "{")
         #expect(Array(lines.suffix(6)) == ["p=$!", "read -r x", #"kill "$p" 2>/dev/null"#, "exit 0", "}", ""])
-        #expect(script().contains("sleep 1\n"))
+        #expect(script().contains(#"sleep "$sl""#))
     }
 
     @Test func theChangeFormatHoldsOnlyWhatChangesWhenSomethingHappensAndRowsAddTheTitle() {
@@ -362,8 +363,10 @@ struct TmuxInventoryLoopTests {
         let psInLoop = loop.split(separator: "\n").filter { $0.contains("/bin/ps") }
         let psInForeground = foreground.split(separator: "\n").filter { $0.contains("/bin/ps") }
         #expect(!psInLoop.isEmpty)
-        #expect(psInForeground == psInLoop)
-        #expect(foreground.contains("a 1"))
+        #expect(!psInForeground.isEmpty)
+        #expect(foreground.contains("/bin/ps -o tpgid= -p"))
+        #expect(foreground.contains("/bin/ps -ww -o args= -p"))
+        #expect(loop.contains("/bin/ps -o pid=,tpgid= -p"))
         #expect(!foreground.contains(" -L "))
     }
 

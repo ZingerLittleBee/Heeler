@@ -19,45 +19,74 @@ extension HerdrCoreSessionBinder {
     package func checkPiFamily(
         _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses
     ) async throws -> ChatSessionEvidence {
+        try await checkPiFamilyWithCacheability(record, tree: tree).evidence
+    }
+
+    func checkPiFamilyWithCacheability(
+        _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses
+    ) async throws -> (evidence: ChatSessionEvidence, cacheable: Bool) {
         guard let pid = piFamilyAgent(in: tree), let process = tree.facts[pid],
             case .value(let start) = process.start
-        else { return cannotTell }
+        else { return (cannotTell, false) }
 
         let hints = await readHints(in: record, tree: tree, pid: pid, start: start)
         let places = PiSessionLayout(program: program).places(in: process.variables)
         for hint in hints {
             guard let session = hint.piSession(onWindows: isOnWindows) else { continue }
-            // A file reads with no root, which an id cannot: it would look under the
-            // Host's default, and only the Agent's own environment says where (ADR 0034).
             if places != nil || session.hasPrefix("/") {
-                return .bound(sessionID: session, transcriptRoot: places?.sessions, directory: nil)
+                return (.bound(sessionID: session, transcriptRoot: places?.sessions, directory: nil), true)
             }
         }
-        guard let places else { return cannotTell }
+        guard let places else { return (cannotTell, false) }
         func bound(_ session: String) -> ChatSessionEvidence {
             .bound(sessionID: session, transcriptRoot: places.sessions, directory: nil)
         }
         if let session = try await rexSession(agentDirectory: places.agent, pid: pid, start: start) {
-            return bound(session)
+            return (bound(session), true)
         }
         if !isOnWindows {
             if program == .pi, pid == record.pid.map(String.init), let id = record.piLaunchSession,
                 await !isDroppedPick(id)
             {
-                return .picked(sessionID: id, transcriptRoot: places.sessions)
+                return (.picked(sessionID: id, transcriptRoot: places.sessions), false)
             }
             if program == .omp, let file = try await confirmedBreadcrumbFile(of: process, agentDirectory: places.agent) {
-                return bound(file)
+                return (bound(file), false)
             }
         }
         if case .rex = processScope {
-            guard await holdsHeelersExtension(agentDirectory: places.agent) else { return cannotTell }
-            return .unavailable(.cannotTellSessionOnRex(program, extensionInPlace: true))
+            guard await holdsHeelersExtension(agentDirectory: places.agent) else { return (cannotTell, false) }
+            return (.unavailable(.cannotTellSessionOnRex(program, extensionInPlace: true)), false)
         }
-        guard !isOnWindows else { return cannotTell }
-        guard await holdsHeelersExtension(agentDirectory: places.agent) else { return cannotTell }
-        return .unavailable(
-            .extensionNotLoaded(program, turnedOff: turnsExtensionsOff(process, pid: pid, record: record)))
+        guard !isOnWindows else { return (cannotTell, false) }
+        guard await holdsHeelersExtension(agentDirectory: places.agent) else { return (cannotTell, false) }
+        return (
+            .unavailable(
+                .extensionNotLoaded(program, turnedOff: turnsExtensionsOff(process, pid: pid, record: record))),
+            false
+        )
+    }
+
+    func checkCachedPiFamily(
+        labels: [String: String], pid: String, start: String, facts: HostProcessReader.Facts
+    ) async throws -> ChatSessionEvidence? {
+        let places = PiSessionLayout(program: program).places(in: facts.variables)
+        if let value = labels[HerdrCoreSessionHint.sessionLabel],
+            let hint = HerdrCoreSessionHint(label: value),
+            String(hint.pid) == pid,
+            hint.start == start,
+            let session = hint.piSession(onWindows: isOnWindows)
+        {
+            if places != nil || session.hasPrefix("/") {
+                return .bound(sessionID: session, transcriptRoot: places?.sessions, directory: nil)
+            }
+        }
+        if case .rex = processScope, let places,
+            let session = try await rexSession(agentDirectory: places.agent, pid: pid, start: start)
+        {
+            return .bound(sessionID: session, transcriptRoot: places.sessions, directory: nil)
+        }
+        return nil
     }
 
     /// Whether a Pi's launch hint is there and no send guard dropped it, for a check

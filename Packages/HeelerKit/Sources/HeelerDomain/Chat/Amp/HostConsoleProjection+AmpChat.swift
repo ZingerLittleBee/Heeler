@@ -1,9 +1,19 @@
 import Foundation
 
 extension HostConsoleProjection: AmpChatProjection {
+    package func verifiedForegroundPID(in pane: String) async throws -> Int? {
+        AmpPluginLocation.foreground(try await processInfo(paneID: pane))
+    }
+
     package func ampPluginLocation(in pane: String) async throws -> AmpPluginLocation {
         guard let pid = AmpPluginLocation.foreground(try await processInfo(paneID: pane)) else {
+            ProcessIdentityCache.current?.invalidateAmp(pane: pane)
             throw AmpChatProblem.unidentified
+        }
+        if let cached = ProcessIdentityCache.current?.lookupAmpLocation(
+            pane: pane, foregroundPID: pid, serverInstance: nil)
+        {
+            return cached
         }
         let key = String(pid)
         let facts = try await withHostServices {
@@ -12,6 +22,7 @@ extension HostConsoleProjection: AmpChatProjection {
         guard let fact = facts[key], let place = AmpPluginLocation(pid: pid, facts: fact),
             AmpPluginLocation.foreground(try await processInfo(paneID: pane)) == pid
         else { throw AmpChatProblem.unidentified }
+        ProcessIdentityCache.current?.storeAmpLocation(place, pane: pane)
         return place
     }
 

@@ -2,7 +2,7 @@ import Foundation
 
 /// Which machine a core Host is, where its binder and Chat read differently: from the
 /// kernel its locator printed, nil or any other reading as neither.
-package enum HerdrCoreHostSystem: Equatable, Sendable {
+package enum HerdrCoreHostSystem: Hashable, Sendable {
     case windows
     case macOS
     case other
@@ -44,7 +44,7 @@ package enum HerdrCoreHostSystem: Equatable, Sendable {
 /// Claude Code's `<config dir>/sessions/<pid>.json` is read by name, so the
 /// `<pid>.<hash>.key` beside it before the prompt is never read or listed.
 package struct HerdrCoreSessionBinder: Sendable {
-    package enum ProcessScope: Equatable, Sendable {
+    package enum ProcessScope: Hashable, Sendable {
         case herdrCore
         case tmux(paneID: String, socketPath: String, serverPID: Int)
         /// A Rex terminal: the session and block every process typed into it
@@ -76,6 +76,7 @@ package struct HerdrCoreSessionBinder: Sendable {
     package var macOSExactPrograms = HostCapabilities.macOSExactCoreChatPrograms
     /// How a Terminal's processes identify their Pane and server instance.
     package var processScope = ProcessScope.herdrCore
+    package var processIdentityCache: ProcessIdentityCache? = nil
 
     package init(
         program: ChatProgram,
@@ -88,7 +89,8 @@ package struct HerdrCoreSessionBinder: Sendable {
         now: @escaping @Sendable () -> Date = { Date() },
         hostSystem: HerdrCoreHostSystem = .other,
         macOSExactPrograms: Set<ChatProgram> = HostCapabilities.macOSExactCoreChatPrograms,
-        processScope: ProcessScope = .herdrCore
+        processScope: ProcessScope = .herdrCore,
+        processIdentityCache: ProcessIdentityCache? = nil
     ) {
         self.program = program
         self.processes = processes
@@ -101,9 +103,14 @@ package struct HerdrCoreSessionBinder: Sendable {
         self.hostSystem = hostSystem
         self.macOSExactPrograms = macOSExactPrograms
         self.processScope = processScope
+        self.processIdentityCache = processIdentityCache
     }
 
     @TaskLocal package static var leavesLabels = false
+
+    var activeProcessIdentityCache: ProcessIdentityCache? {
+        processIdentityCache ?? ProcessIdentityCache.current
+    }
 
     /// What an npm install runs as on Windows, where a program cannot retitle itself.
     package static let windowsRuntimes: Set<String> = ["node", "bun"]
@@ -119,9 +126,18 @@ package struct HerdrCoreSessionBinder: Sendable {
     package func check(_ record: HerdrCoreTerminalRecord, coreCarries: Set<String> = []) async throws -> ChatSessionEvidence {
         if isOnWindows, !HostCapabilities.windowsCoreChatCandidates.contains(program) { return cannotTell }
         let bindsExactly = !isOnMacOS || macOSExactPrograms.contains(program)
-        // A Terminal's record starts with no foreground, and Heeler's launch of agy
-        // runs as the Terminal's own process until the core samples it.
         let isUnsampledLaunch = bindsExactly && record.foreground == nil && antigravityLaunch(in: record) != nil
+        let cache = activeProcessIdentityCache
+        let cacheKey = (bindsExactly && !isOnWindows && !isUnsampledLaunch)
+            ? cache.flatMap { processKey(for: record, cache: $0) }
+            : nil
+        if let cache, let cacheKey, let cached = cache.lookupProcess(cacheKey) {
+            if let cachedEvidence = try await checkFromCachedProcess(
+                record, key: cacheKey, cached: cached, cache: cache)
+            {
+                return cachedEvidence
+            }
+        }
         guard
             let tree = try await readTerminalProcesses(
                 of: record, ask: processAsk, from: isUnsampledLaunch ? record.pid : nil)
@@ -129,28 +145,207 @@ package struct HerdrCoreSessionBinder: Sendable {
             return await evidenceWithoutProcesses(in: record)
         }
         let evidence: ChatSessionEvidence
+        var piCacheable = false
         if !bindsExactly {
             evidence = try await evidenceOfAnUnconfirmedProgram(record, tree: tree)
         } else {
-            evidence =
-                switch program {
-                case .claude: try await checkClaudeCode(record, tree: tree, coreCarries: coreCarries)
-                case .codex: try await checkCodex(record, tree: tree)
-                case .grok: try await checkGrokBuild(tree)
-                case .devin:
-                    if let target = try await devinTarget(record, tree: tree, scope: ""), let id = target.sessionID {
-                        .bound(sessionID: id, transcriptRoot: target.transcriptFolder, directory: target.directory)
-                    } else { cannotTell }
-                case .droid: try await checkDroid(tree, directory: record.foreground?.cwd ?? record.cwd)
-                case .amp: .unavailable(.amp(.unidentified))
-                case .opencode: try await checkOpenCode(record, tree: tree)
-                case .pi, .omp: try await checkPiFamily(record, tree: tree)
-                case .agy: checkAntigravity(record, tree: tree)
+            switch program {
+            case .claude:
+                evidence = try await checkClaudeCode(record, tree: tree, coreCarries: coreCarries)
+            case .codex:
+                evidence = try await checkCodex(record, tree: tree)
+            case .grok:
+                evidence = try await checkGrokBuild(tree)
+            case .devin:
+                if let target = try await devinTarget(record, tree: tree, scope: ""), let id = target.sessionID {
+                    evidence = .bound(sessionID: id, transcriptRoot: target.transcriptFolder, directory: target.directory)
+                } else {
+                    evidence = cannotTell
                 }
+            case .droid:
+                evidence = try await checkDroid(tree, directory: record.foreground?.cwd ?? record.cwd)
+            case .amp:
+                evidence = .unavailable(.amp(.unidentified))
+            case .opencode:
+                evidence = try await checkOpenCode(record, tree: tree)
+            case .pi, .omp:
+                let result = try await checkPiFamilyWithCacheability(record, tree: tree)
+                evidence = result.evidence
+                piCacheable = result.cacheable
+            case .agy:
+                evidence = checkAntigravity(record, tree: tree)
+            }
         }
-        // No process of the program runs yet that a pick could be held against.
+        if let cache, let cacheKey, case .bound = evidence {
+            cacheVerifiedProcess(key: cacheKey, tree: tree, cache: cache, piCacheable: piCacheable)
+        }
         if evidence == .launching { return evidence }
         return await applyingPick(to: evidence, record: record, tree: tree)
+    }
+
+    private func checkFromCachedProcess(
+        _ record: HerdrCoreTerminalRecord,
+        key: ProcessIdentityCache.ProcessKey,
+        cached: ProcessIdentityCache.ProcessEntry,
+        cache: ProcessIdentityCache
+    ) async throws -> ChatSessionEvidence? {
+        let labels = await currentLabels() ?? record.labels
+        if labels[HerdrCoreSessionHint.pickLabel] != nil {
+            return nil
+        }
+        do {
+            let evidence: ChatSessionEvidence?
+            switch program {
+            case .claude:
+                evidence = try await checkCachedClaudeCode(
+                    labels: labels, pid: cached.agentPID, start: cached.start, facts: cached.facts)
+            case .grok:
+                evidence = try await checkCachedGrokBuild(
+                    pid: cached.agentPID, start: cached.start, facts: cached.facts)
+            case .opencode:
+                evidence = try await checkCachedOpenCode(
+                    labels: labels, pid: cached.agentPID, start: cached.start, facts: cached.facts)
+            case .pi, .omp:
+                evidence = try await checkCachedPiFamily(
+                    labels: labels, pid: cached.agentPID, start: cached.start, facts: cached.facts)
+            case .droid:
+                let directory = record.foreground?.cwd ?? record.cwd
+                let result = try await checkDroid(
+                    pid: cached.agentPID, start: cached.start, process: cached.facts, directory: directory)
+                if case .bound = result {
+                    evidence = result
+                } else {
+                    evidence = nil
+                }
+            case .codex:
+                evidence = try await checkCachedCodex(
+                    pid: cached.agentPID, start: cached.start, facts: cached.facts)
+            case .agy:
+                evidence = try await checkCachedAntigravity(
+                    pid: cached.agentPID, start: cached.start)
+            case .devin, .amp:
+                return nil
+            }
+            if let evidence {
+                return evidence
+            }
+            cache.invalidateProcess(key)
+            return nil
+        } catch {
+            if error is CancellationError || error as? TransportError == .cancelled {
+                throw error
+            }
+            cache.invalidateProcess(key)
+            return nil
+        }
+    }
+
+    private func processKey(
+        for record: HerdrCoreTerminalRecord,
+        cache: ProcessIdentityCache
+    ) -> ProcessIdentityCache.ProcessKey? {
+        guard let foreground = record.foreground, let pid = foreground.pid, pid > 0 else { return nil }
+        return ProcessIdentityCache.ProcessKey(
+            scope: processScope,
+            program: program,
+            address: record.address,
+            terminalIdentity: record.identity,
+            foregroundPID: pid,
+            foregroundName: foreground.name,
+            foregroundArgv: foreground.argv,
+            hostSystem: hostSystem,
+            serverInstance: cache.serverInstance)
+    }
+
+    private func cacheVerifiedProcess(
+        key: ProcessIdentityCache.ProcessKey,
+        tree: HerdrCoreTerminalProcesses,
+        cache: ProcessIdentityCache,
+        piCacheable: Bool
+    ) {
+        guard let pid = agentProcess(in: tree), let process = tree.facts[pid] else { return }
+        switch program {
+        case .claude:
+            guard Self.isClaudeCode(process),
+                Self.hasNoTranscriptOff(process),
+                transcriptRoot(of: process) != nil
+            else { return }
+        case .grok:
+            guard process.name == "grok", grokHome(of: process) != nil else { return }
+        case .opencode:
+            guard process.name == "opencode" else { return }
+        case .pi, .omp:
+            guard piCacheable, process.name == program.rawValue else { return }
+        case .droid:
+            guard process.name == "droid",
+                case .value(let home)? = process.variables[Self.homeVariable],
+                RemoteFilePath.isAcceptable(home)
+            else { return }
+        case .codex:
+            guard isCodexCacheable(tree: tree, process: process) else { return }
+        case .agy:
+            guard process.name == "agy",
+                tree.walkAnswered,
+                !tree.descendants.contains(where: { tree.facts[$0]?.name == "agy" })
+            else { return }
+        case .devin, .amp:
+            return
+        }
+        cacheProcessIfEligible(key: key, pid: pid, process: process, tree: tree, cache: cache)
+    }
+
+    private func cacheProcessIfEligible(
+        key: ProcessIdentityCache.ProcessKey,
+        pid: String,
+        process: HostProcessReader.Facts,
+        tree: HerdrCoreTerminalProcesses,
+        cache: ProcessIdentityCache
+    ) {
+        guard pid == tree.root,
+            pid == String(key.foregroundPID),
+            tree.rootIsForeground,
+            tree.sharesScope(pid),
+            let scope = tree.scope,
+            case .value(let start) = process.start
+        else { return }
+        var stripped = process
+        stripped.openFiles = .unavailable
+        stripped.descendants = .unavailable
+        cache.storeProcess(
+            ProcessIdentityCache.ProcessEntry(
+                agentPID: pid,
+                start: start,
+                facts: stripped,
+                scope: scope,
+                scriptInterpreter: tree.scriptInterpreter,
+                storedAt: .now),
+            for: key)
+    }
+
+    private static func hasNoTranscriptOff(_ process: HostProcessReader.Facts) -> Bool {
+        guard case .value(let names) = process.nonEmptyNames else { return false }
+        return !ChatTranscriptOffVariable.allCases.contains { names.contains($0.rawValue) }
+    }
+
+    private func checkCachedClaudeCode(
+        labels: [String: String],
+        pid: String,
+        start: String,
+        facts: HostProcessReader.Facts
+    ) async throws -> ChatSessionEvidence? {
+        guard let configRoot = transcriptRoot(of: facts) else { return nil }
+        if let entry = try await readEntry(under: configRoot, pid: pid, start: start) {
+            return .bound(sessionID: entry.sessionID, transcriptRoot: configRoot, directory: entry.directory)
+        }
+        if let value = labels[HerdrCoreSessionHint.sessionLabel],
+            let hint = HerdrCoreSessionHint(label: value),
+            String(hint.pid) == pid,
+            hint.start == start,
+            let session = ConversationReference.canonicalUUID(hint.session)
+        {
+            return .bound(sessionID: session, transcriptRoot: configRoot, directory: nil)
+        }
+        return nil
     }
 
     /// Nothing binds exactly, and a Codex on the shared daemon still gets only its
@@ -313,14 +508,38 @@ package struct HerdrCoreSessionBinder: Sendable {
     /// The hook atomically replaces one file per foreground Droid. A label can
     /// wake Chat, but only the process's current record authorizes a send.
     package func droidDialogTarget(_ record: HerdrCoreTerminalRecord, scope: String) async throws -> DroidDialogTarget? {
+        let directory = record.foreground?.cwd ?? record.cwd
+        if program == .droid, !isOnWindows, let cache = activeProcessIdentityCache,
+            let key = processKey(for: record, cache: cache),
+            let cached = cache.lookupProcess(key)
+        {
+            do {
+                if case .bound(let id, let folder, _) = try await checkDroid(
+                    pid: cached.agentPID, start: cached.start, process: cached.facts, directory: directory)
+                {
+                    return .init(
+                        scope: scope, pid: cached.agentPID, start: cached.start, directory: directory,
+                        sessionID: id, transcriptFolder: folder, userHooksDisabled: false)
+                }
+            } catch {
+                if error is CancellationError || error as? TransportError == .cancelled { throw error }
+            }
+            cache.invalidateProcess(key)
+        }
         guard let tree = try await readTerminalProcesses(of: record, ask: processAsk) else { return nil }
         if program == .devin { return try await devinTarget(record, tree: tree, scope: scope) }
         guard let pid = agentProcess(in: tree), let process = tree.facts[pid], process.name == "droid",
               case .value(let start) = process.start else { return nil }
         let id: String?
         let folder: String?
-        switch try await checkDroid(tree, directory: record.foreground?.cwd ?? record.cwd) {
-        case .bound(let session, let root, _): (id, folder) = (session, root)
+        switch try await checkDroid(pid: pid, start: start, process: process, directory: directory) {
+        case .bound(let session, let root, _):
+            (id, folder) = (session, root)
+            if !isOnWindows, let cache = activeProcessIdentityCache,
+                let key = processKey(for: record, cache: cache)
+            {
+                cacheProcessIfEligible(key: key, pid: pid, process: process, tree: tree, cache: cache)
+            }
         case .unavailable(.cannotTellSession(.droid)), .unavailable(.droidSessionUnconfirmed): (id, folder) = (nil, nil)
         default: return nil
         }
@@ -329,14 +548,20 @@ package struct HerdrCoreSessionBinder: Sendable {
            let settings = try? await files.read(.init(path: RemoteFilePath.join(home, ".factory", "settings.json"), offset: 0, maxBytes: 256 << 10)) {
             disabled = DroidChatHook.disabled(in: settings.data)
         }
-        return .init(scope: scope, pid: pid, start: start, directory: record.foreground?.cwd ?? record.cwd,
+        return .init(scope: scope, pid: pid, start: start, directory: directory,
                      sessionID: id, transcriptFolder: folder, userHooksDisabled: disabled)
     }
 
     private func checkDroid(_ tree: HerdrCoreTerminalProcesses, directory: String) async throws -> ChatSessionEvidence {
         guard let pid = agentProcess(in: tree), let process = tree.facts[pid], process.name == "droid",
-              case .value(let start) = process.start,
-              case .value(let home)? = process.variables[Self.homeVariable],
+              case .value(let start) = process.start else { return cannotTell }
+        return try await checkDroid(pid: pid, start: start, process: process, directory: directory)
+    }
+
+    private func checkDroid(
+        pid: String, start: String, process: HostProcessReader.Facts, directory: String
+    ) async throws -> ChatSessionEvidence {
+        guard case .value(let home)? = process.variables[Self.homeVariable],
               RemoteFilePath.isAcceptable(home) else { return cannotTell }
         let path = RemoteFilePath.join(home, ".factory", "heeler-session", "\(pid).json")
         let slice = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: Self.entryLimit))
@@ -347,8 +572,6 @@ package struct HerdrCoreSessionBinder: Sendable {
               let folder = DroidTranscriptLocator.reportedFolder(file: file, sessionID: id)
         else { return cannotTell }
         if let foregroundDroid {
-            // The hook installs its PID hint under HOME. Factory may separately
-            // keep its own lifecycle log and transcripts in an override home.
             var factoryHome = home
             if case .tmux = processScope, case .value(let override)? = process.variables[Self.factoryHomeOverride],
                !override.isEmpty {
@@ -407,6 +630,37 @@ package struct HerdrCoreSessionBinder: Sendable {
     /// Agent (herdr compatibility). `root` stands in for a foreground the core has not
     /// sampled yet.
     package func readTerminalProcesses(
+        of record: HerdrCoreTerminalRecord, ask: ProcessAsk, from root: Int? = nil
+    ) async throws -> HerdrCoreTerminalProcesses? {
+        let isAmpLocationAsk = program == .amp && root == nil
+            && ask.values == [Self.homeVariable, Self.xdgConfigHomeVariable]
+            && ask.namesOf.isEmpty && ask.arguments.isEmpty && !ask.readsOpenFiles
+        if isAmpLocationAsk, !isOnWindows, let cache = activeProcessIdentityCache,
+            let key = processKey(for: record, cache: cache),
+            let cached = cache.lookupProcess(key)
+        {
+            return HerdrCoreTerminalProcesses(
+                facts: [cached.agentPID: cached.facts],
+                root: cached.agentPID,
+                scope: cached.scope,
+                rootIsForeground: true,
+                scriptInterpreter: cached.scriptInterpreter)
+        }
+        guard let tree = try await readTerminalProcessesUncached(of: record, ask: ask, from: root) else {
+            return nil
+        }
+        if isAmpLocationAsk, !isOnWindows, let cache = activeProcessIdentityCache,
+            let key = processKey(for: record, cache: cache),
+            let pid = ampProcess(in: tree, foreground: record.foreground),
+            let process = tree.facts[pid],
+            AmpPluginLocation(pid: key.foregroundPID, facts: process) != nil
+        {
+            cacheProcessIfEligible(key: key, pid: pid, process: process, tree: tree, cache: cache)
+        }
+        return tree
+    }
+
+    private func readTerminalProcessesUncached(
         of record: HerdrCoreTerminalRecord, ask: ProcessAsk, from root: Int? = nil
     ) async throws -> HerdrCoreTerminalProcesses? {
         switch processScope {

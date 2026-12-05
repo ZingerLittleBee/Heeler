@@ -421,6 +421,10 @@ package final class AgentChatStore {
     @ObservationIgnored private var lastFollow = Follow(generation: 0, follows: false)
     /// Each message `updateSends(_:)` reported, by Composer message id.
     package private(set) var sendStatuses: [UUID: SendStatus] = [:]
+
+    package func isSendRecorded(_ id: UUID) -> Bool {
+        sendStatuses[id] == .recorded
+    }
     /// The dialog the Agent waits on while herdr reports it Blocked.
     package let blocked: BlockedCardStore
     /// Output read again for expanded tool rows in this conversation.
@@ -556,8 +560,13 @@ package final class AgentChatStore {
     /// local to this Chat, until a host check supplies a real session ID.
     private let firstDraftID = UUID()
 
-    package func confirmSessionBeforeSend(for composer: AgentComposerStore) async -> String? {
-        if let reason = await confirmSessionBeforeSend() { return reason }
+    package func confirmSessionBeforeSend(
+        for composer: AgentComposerStore,
+        prefetchedDroidTarget: DroidDialogTarget? = nil
+    ) async -> String? {
+        if let reason = await confirmSessionBeforeSend(prefetchedDroidTarget: prefetchedDroidTarget) {
+            return reason
+        }
         return tracksConversationDraft && !composer.draftMatches(composerSessionID) ? program.draftOwnerGuidance : nil
     }
 
@@ -609,8 +618,11 @@ package final class AgentChatStore {
     private func independentInputSession(allowFirstPrompt: Bool = false) -> ChatSessionInputCheck {
         let shown = followed
         return { [weak self] in
-            guard let self, let read = self.source.sessionEvidence,
-                  let fresh = try? await read(), !Task.isCancelled else { return false }
+            guard let self, let read = self.source.sessionEvidence else { return false }
+            let fresh = try? await ProcessIdentityCache.withCache(self.processIdentityCache) {
+                try await read()
+            }
+            guard let fresh, !Task.isCancelled else { return false }
             switch fresh {
             case .bound(let id, _, _), .picked(let id, _):
                 guard let shown, self.followed?.namesSameSession(as: shown) == true else { return false }
@@ -669,8 +681,11 @@ package final class AgentChatStore {
                   self.followed?.namesSameSession(as: shown) == true, self.activeRecordedTurn == turn,
                   !self.program.pinsComposerToSession || (pinnedSession != nil && self.composerSessionID == pinnedSession)
             else { return false }
-            guard await self.performVerifiedStep(), self.activeRecordedTurn == turn,
-                  let id = Self.stopSessionID(in: try? await evidence(), admitsPick: admitsPick) else { return false }
+            guard await self.performVerifiedStep(), self.activeRecordedTurn == turn else { return false }
+            let liveEvidence = try? await ProcessIdentityCache.withCache(self.processIdentityCache) {
+                try await evidence()
+            }
+            guard let id = Self.stopSessionID(in: liveEvidence, admitsPick: admitsPick) else { return false }
             return !Task.isCancelled && ConversationReference(program: self.program, sessionID: id).namesSameSession(as: shown)
                 && self.followed?.namesSameSession(as: shown) == true && self.activeRecordedTurn == turn
                 && (!self.program.pinsComposerToSession || self.composerSessionID == pinnedSession)
@@ -697,6 +712,25 @@ package final class AgentChatStore {
     package var droidTaskActionInFlight = false
     @ObservationIgnored package var droidTaskStops: Set<String> = []
     @ObservationIgnored private let source: AgentChatSource
+    @ObservationIgnored private let processIdentityCache: ProcessIdentityCache
+    package var identityCache: ProcessIdentityCache { processIdentityCache }
+
+    @MainActor
+    private final class InFlightEvidenceRead {
+        let id = UUID()
+        let revision: Int
+        let leavesLabels: Bool
+        var task: Task<Void, Never>?
+        var continuations: [UUID: CheckedContinuation<(ChatSessionEvidence, DroidDialogTarget?), any Error>] = [:]
+        var result: Result<(ChatSessionEvidence, DroidDialogTarget?), any Error>?
+
+        init(revision: Int, leavesLabels: Bool) {
+            self.revision = revision
+            self.leavesLabels = leavesLabels
+        }
+    }
+
+    @ObservationIgnored private var inFlightEvidenceRead: InFlightEvidenceRead?
     /// Where this Agent's images are kept, as `source.fileCache` allows.
     @ObservationIgnored private let keptFiles: ChatImagePreviewReader.Kept?
     @ObservationIgnored private let dismissedLaunchNotices: ChatLaunchNoticeDismissalStore
@@ -1000,6 +1034,7 @@ package final class AgentChatStore {
         self.agent = agent
         self.program = program
         self.source = source
+        self.processIdentityCache = ProcessIdentityCache(serverInstance: source.coreScope)
         self.dismissedLaunchNotices = dismissedLaunchNotices
         self.dismissedLaunchNotice = dismissedLaunchNotices.dismissedNotice(
             hostID: source.hostID, terminalID: agent.terminalID)
@@ -1405,6 +1440,7 @@ package final class AgentChatStore {
     package func hostConnectionChanged(_ isConnected: Bool) {
         thumbnails.hostConnectionChanged(isConnected)
         guard isConnected != isHostConnected else { return }
+        processIdentityCache.invalidateAll()
         isHostConnected = isConnected
         refreshBackgroundWork()
         guard isConnected else {
@@ -1682,6 +1718,7 @@ package final class AgentChatStore {
         let sessionChanged = next.agentSession != agent.agentSession
         let identityChanged = !sameIdentity(agent, next)
         if identityChanged {
+            processIdentityCache.invalidateAll()
             let previousTerminalID = agent.terminalID
             if previousTerminalID != next.terminalID {
                 dismissedLaunchNotices.clear(hostID: source.hostID, terminalID: previousTerminalID)
@@ -2192,20 +2229,23 @@ package final class AgentChatStore {
             let pinsComposer = program.pinsComposerToSession
             let droidTarget = source.screen.droidTarget
             let leavesLabels = isUnseenBackgroundRead
+            let cache = processIdentityCache
             let task = Task.detached(priority: .userInitiated) { () async -> ParallelRefreshResult in
                 do {
                     let (evidence, target): (ChatSessionEvidence, DroidDialogTarget?) =
-                        try await HerdrCoreSessionBinder.$leavesLabels.withValue(leavesLabels) {
-                            if pinsComposer, let target = try? await droidTarget?(), let id = target.sessionID {
-                                return (
-                                    .bound(
-                                        sessionID: id,
-                                        transcriptRoot: target.transcriptFolder,
-                                        directory: target.directory),
-                                    target
-                                )
+                        try await ProcessIdentityCache.withCache(cache) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
+                            try await HerdrCoreSessionBinder.$leavesLabels.withValue(leavesLabels) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
+                                if pinsComposer, let target = try? await droidTarget?(), let id = target.sessionID {
+                                    return (
+                                        .bound(
+                                            sessionID: id,
+                                            transcriptRoot: target.transcriptFolder,
+                                            directory: target.directory),
+                                        target
+                                    )
+                                }
+                                return (try await sessionEvidence(), nil)
                             }
-                            return (try await sessionEvidence(), nil)
                         }
                     return .evidence(evidence, target)
                 } catch {
@@ -2532,6 +2572,7 @@ package final class AgentChatStore {
     private func adoptRecord(_ fresh: Agent) {
         let identityChanged = !sameIdentity(agent, fresh)
         if identityChanged {
+            processIdentityCache.invalidateAll()
             agent = fresh
             blocked.update(activity: ChatAgentActivity(fresh.status))
             noteActivity(ChatAgentActivity(fresh.status))
@@ -2547,12 +2588,96 @@ package final class AgentChatStore {
 
     /// Follows what a check of the Agent's process found, as `adoptRecord` does
     /// a herdr record.
-    private func readEvidence(_ fallback: @Sendable () async throws -> ChatSessionEvidence) async throws
-        -> (ChatSessionEvidence, DroidDialogTarget?) {
-        if program.pinsComposerToSession, let target = try? await source.screen.droidTarget?(), let id = target.sessionID {
-            return (.bound(sessionID: id, transcriptRoot: target.transcriptFolder, directory: target.directory), target)
+    private func readEvidence(_ fallback: @escaping @Sendable () async throws -> ChatSessionEvidence) async throws
+        -> (ChatSessionEvidence, DroidDialogTarget?)
+    {
+        try Task.checkCancellation()
+        let revision = sessionRecordRevision
+        let leavesLabels = HerdrCoreSessionBinder.leavesLabels
+        let flight: InFlightEvidenceRead
+        if let existing = inFlightEvidenceRead,
+            existing.revision == revision,
+            existing.leavesLabels == leavesLabels,
+            existing.result == nil
+        {
+            flight = existing
+        } else {
+            let created = InFlightEvidenceRead(revision: revision, leavesLabels: leavesLabels)
+            let pinsComposer = program.pinsComposerToSession
+            let droidTarget = source.screen.droidTarget
+            let cache = processIdentityCache
+            let priority = SSHOperationContext.priority
+            inFlightEvidenceRead = created
+            created.task = Task { @MainActor [weak self, weak created] in
+                let outcome: Result<(ChatSessionEvidence, DroidDialogTarget?), any Error>
+                do {
+                    let value: (ChatSessionEvidence, DroidDialogTarget?) =
+                        try await SSHOperationContext.$priority.withValue(priority) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
+                            try await ProcessIdentityCache.withCache(cache) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
+                                try await HerdrCoreSessionBinder.$leavesLabels.withValue(leavesLabels) { () async throws -> (ChatSessionEvidence, DroidDialogTarget?) in
+                                    if pinsComposer, let target = try? await droidTarget?(), let id = target.sessionID {
+                                        return (
+                                            .bound(
+                                                sessionID: id,
+                                                transcriptRoot: target.transcriptFolder,
+                                                directory: target.directory),
+                                            target
+                                        )
+                                    }
+                                    return (try await fallback(), nil)
+                                }
+                            }
+                        }
+                    outcome = .success(value)
+                } catch {
+                    outcome = .failure(error)
+                }
+                guard let created else { return }
+                created.result = outcome
+                if self?.inFlightEvidenceRead?.id == created.id {
+                    self?.inFlightEvidenceRead = nil
+                }
+                let waiters = created.continuations
+                created.continuations.removeAll()
+                for continuation in waiters.values {
+                    continuation.resume(with: outcome)
+                }
+            }
+            flight = created
         }
-        return (try await fallback(), nil)
+        let waiterID = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    if flight.continuations.isEmpty, flight.result == nil {
+                        if self.inFlightEvidenceRead?.id == flight.id {
+                            self.inFlightEvidenceRead = nil
+                        }
+                        flight.task?.cancel()
+                    }
+                    return
+                }
+                if let outcome = flight.result {
+                    continuation.resume(with: outcome)
+                    return
+                }
+                flight.continuations[waiterID] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor [weak self, weak flight] in
+                guard let flight, let continuation = flight.continuations.removeValue(forKey: waiterID) else {
+                    return
+                }
+                continuation.resume(throwing: CancellationError())
+                if flight.continuations.isEmpty, flight.result == nil {
+                    if self?.inFlightEvidenceRead?.id == flight.id {
+                        self?.inFlightEvidenceRead = nil
+                    }
+                    flight.task?.cancel()
+                }
+            }
+        }
     }
 
     private func adoptEvidence(_ evidence: ChatSessionEvidence, droid: DroidDialogTarget? = nil) {
@@ -3662,9 +3787,13 @@ package final class AgentChatStore {
     /// then compares the terminal title with the conversation's. Returns
     /// why the message would land outside the conversation Chat shows, or
     /// nil to go on.
-    package func confirmSessionBeforeSend() async -> String? {
+    package func confirmSessionBeforeSend(prefetchedDroidTarget: DroidDialogTarget? = nil) async -> String? {
+        postOpenParallelRefreshTask?.cancel()
+        postOpenParallelRefreshTask = nil
         if let sessionEvidence = source.sessionEvidence {
-            return await confirmBindingBeforeSend(sessionEvidence)
+            return await confirmBindingBeforeSend(
+                sessionEvidence,
+                prefetchedDroidTarget: prefetchedDroidTarget ?? ChatPreflightSnapshot.current?.droidTarget)
         }
         guard program.confirmsSessionBeforeSend else { return nil }
         let shown = followed
@@ -3732,15 +3861,26 @@ package final class AgentChatStore {
     /// then, for a program that can leave its conversation with nothing there
     /// saying so, what its terminal's title says.
     private func confirmBindingBeforeSend(
-        _ sessionEvidence: @Sendable () async throws -> ChatSessionEvidence
+        _ sessionEvidence: @escaping @Sendable () async throws -> ChatSessionEvidence,
+        prefetchedDroidTarget: DroidDialogTarget? = nil
     ) async -> String? {
         let shown = followed
-        // Read before the check: the Send emptying the draft must not end it.
         let movedUnseen = movedSinceDraft
         let recordRevision = sessionRecordRevision
-        guard let (evidence, target) = try? await readEvidence(sessionEvidence), !Task.isCancelled,
-            recordRevision == sessionRecordRevision
-        else { return Self.uncheckedSessionReason(program) }
+        let evidence: ChatSessionEvidence
+        let target: DroidDialogTarget?
+        if program.pinsComposerToSession, let prefetched = prefetchedDroidTarget, let id = prefetched.sessionID {
+            evidence = .bound(
+                sessionID: id,
+                transcriptRoot: prefetched.transcriptFolder,
+                directory: prefetched.directory)
+            target = prefetched
+        } else {
+            guard let read = try? await readEvidence(sessionEvidence), !Task.isCancelled,
+                recordRevision == sessionRecordRevision
+            else { return Self.uncheckedSessionReason(program) }
+            (evidence, target) = read
+        }
         let before = resolution
         adoptEvidence(evidence, droid: target)
         if resolution != before { wake() }

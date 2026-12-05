@@ -82,7 +82,7 @@ package enum RexChatScreen {
     }
 
     /// The first page, which says how long the whole answer is.
-    package static let firstPageBytes = 1024
+    package static let firstPageBytes = 16 * 1024
     /// The tails read in turn until one holds the screen and the line above
     /// it. The last bounds what one read costs: a screen longer than that, as
     /// rows of many long hyperlinks can be, is too long.
@@ -113,8 +113,10 @@ package enum RexChatScreen {
     /// requests throw.
     package static func read(on requests: RexBlockRequests) async throws -> Reading {
         try await logging("screen") {
-            let grid = try Self.grid(from: await requests.read(.size))
-            let first = try await requests.read(.format(maxBytes: firstPageBytes, kittyKeyboard: true))
+            async let sizeAnswer = requests.read(.size)
+            async let formatAnswer = requests.read(.format(maxBytes: firstPageBytes, kittyKeyboard: true))
+            let (rawSize, first) = try await (sizeAnswer, formatAnswer)
+            let grid = try Self.grid(from: rawSize)
             guard let content = first["content"]?.stringValue else { throw RexScreenProblem.unreadableAnswer }
             let reading: Reading
             if first["eof"] == .bool(true) {
@@ -129,13 +131,9 @@ package enum RexChatScreen {
         }
     }
 
-    /// The kitty keyboard flags of the screen showing, from the end of a short
-    /// read: what a key is encoded with. Rex starts no other sequence with
-    /// `ESC [ =`, and a hyperlink's URI holds no escape, so a link's end
-    /// cannot read as the flags.
     package static func kittyKeyboardFlags(on requests: RexBlockRequests) async throws -> UInt8 {
         try await logging("kitty keyboard flags") {
-            let first = try await requests.read(.format(maxBytes: flagsTailBytes, kittyKeyboard: true))
+            let first = try await requests.read(.format(maxBytes: firstPageBytes, kittyKeyboard: true))
             guard let content = first["content"]?.stringValue else { throw RexScreenProblem.unreadableAnswer }
             var end = content
             if first["eof"] != .bool(true) {

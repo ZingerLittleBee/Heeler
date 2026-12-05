@@ -16,8 +16,8 @@ package final class TmuxComposerSend: CheckedComposerSend {
     package typealias Outcome = CheckedSendOutcome
 
     package nonisolated static let submitWindow: Duration = .seconds(2)
-    package nonisolated static let stepTimeout: Duration = .seconds(5)
-    package nonisolated static let liveAttachTimeout: Duration = .seconds(5)
+    package nonisolated static let stepTimeout: Duration = .seconds(10)
+    package nonisolated static let liveAttachTimeout: Duration = .seconds(10)
 
     /// Shells seen dropping a pending paste on one `0x03` (ADR 0035).
     private static let shellsDroppingPasteOnInterrupt: Set<String> = ["bash", "fish", "dash", "zsh"]
@@ -53,11 +53,17 @@ package final class TmuxComposerSend: CheckedComposerSend {
         self.clock = clock
     }
 
+    package func clearUnknownOutcomeLock() {
+        lastSendHasNoAnswer = false
+    }
+
     package func send(_ text: String, route: ComposerRoute = .terminal, attach: AgentAttachStore?, verifying: ComposerWriteVerification? = nil) async -> Outcome {
         let previous = lastSend
         let send = Task {
             _ = await previous?.value
-            let outcome = await deliver(text, route: route, attach: attach, verifying: verifying)
+            let outcome = await SSHOperationContext.withInteractive {
+                await self.deliver(text, route: route, attach: attach, verifying: verifying)
+            }
             if outcome == .outcomeUnknown { lastSendHasNoAnswer = true }
             return outcome
         }
@@ -135,7 +141,7 @@ package final class TmuxComposerSend: CheckedComposerSend {
         in projection: TmuxConsoleProjection, verifying: ComposerWriteVerification?
     ) async -> Outcome {
         guard projection.admits(corePin) else { return .refused(.inputNotReady(Self.serverGone)) }
-        if let changed = await changeWhileAttachOpened(from: held, in: projection) {
+        if !chatAttach.wasWarm, let changed = await changeWhileAttachOpened(from: held, in: projection) {
             return changed
         }
         return await pasteAndSubmit(
@@ -215,6 +221,9 @@ package final class TmuxComposerSend: CheckedComposerSend {
             if await tmuxSend.settle(clock.sleep) == .unknown {
                 return .failed(Self.noAnswerBeforePaste)
             }
+        }
+        if await projection.settleChatControlClient(sleep: clock.sleep) == .unknown {
+            return .failed(Self.noAnswerBeforePaste)
         }
         let sample: TmuxPaneForeground
         do {

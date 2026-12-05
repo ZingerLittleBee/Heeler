@@ -42,8 +42,8 @@ package enum DeliveryVerdict: Equatable, Sendable {
 
 /// The check after Chat sends a message.
 package enum DeliveryCheck {
-    /// How long after the `agent.prompt` acknowledgement to re-read.
     package static let delay: Duration = .seconds(3)
+    package static let confirmNotDeliveredDelay: Duration = .seconds(4)
 
     package static func verdict(_ state: InputBoxState, activity: ChatAgentActivity) -> DeliveryVerdict {
         if activity == .blocked { return .delivered }

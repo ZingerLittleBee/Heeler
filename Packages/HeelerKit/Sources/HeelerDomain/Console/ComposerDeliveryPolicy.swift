@@ -26,6 +26,31 @@ package struct ComposerWriteVerification: Sendable {
 /// How a Composer delivers a draft. The terminal's policy is the Composer's
 /// original behavior; Chat's validates the text, rewrites commands for the
 /// program, checks the Agent's input box first, and never touches the PTY.
+package struct ChatPreflightSnapshot: Sendable {
+    package let droidTarget: DroidDialogTarget?
+    package let ampTarget: AmpChatTarget?
+    package let requiresSpec: Bool
+    package let completedAt: ContinuousClock.Instant
+
+    package init(
+        droidTarget: DroidDialogTarget?,
+        ampTarget: AmpChatTarget?,
+        requiresSpec: Bool,
+        completedAt: ContinuousClock.Instant
+    ) {
+        self.droidTarget = droidTarget
+        self.ampTarget = ampTarget
+        self.requiresSpec = requiresSpec
+        self.completedAt = completedAt
+    }
+
+    @TaskLocal package static var current: ChatPreflightSnapshot?
+}
+
+package enum ComposerDeliveryVerificationContext {
+    @TaskLocal package static var messageID: UUID?
+}
+
 package struct ComposerDeliveryPolicy: Sendable {
     package var route: ComposerRoute
     package var requiresSinglePrompt = false
@@ -116,6 +141,7 @@ package struct ComposerDeliveryPolicy: Sendable {
         validate: { _ in nil }, preflight: nil, verify: nil)
 
     @MainActor package mutating func prepare(_ text: String, for session: String?) async -> ComposerRefusal? {
+        var fetchedTarget: DroidDialogTarget?
         if requiresSinglePrompt {
             let shown = displayedDroidTarget?()
             guard let session, let droidTarget, let droidScreen,
@@ -123,9 +149,20 @@ package struct ComposerDeliveryPolicy: Sendable {
                   displayedDroidTarget == nil || shown == target else {
                 return .inputNotReady(checkedProgram.draftOwnerGuidance)
             }
-            droidWrite = DroidSendVerification(target: target, readTarget: droidTarget, readScreen: droidScreen, requiresSpec: requiresSpec, program: checkedProgram)
+            fetchedTarget = target
+            droidWrite = DroidSendVerification(
+                target: target, readTarget: droidTarget, readScreen: droidScreen,
+                requiresSpec: requiresSpec, program: checkedProgram)
         }
-        return await preflight?(text)
+        let snapshot = ChatPreflightSnapshot(
+            droidTarget: fetchedTarget,
+            ampTarget: nil,
+            requiresSpec: requiresSpec,
+            completedAt: .now)
+        let runPreflight = preflight
+        return await ChatPreflightSnapshot.$current.withValue(snapshot) {
+            await runPreflight?(text)
+        }
     }
 
     /// Prepends a guard that runs before both the regular preflight and the

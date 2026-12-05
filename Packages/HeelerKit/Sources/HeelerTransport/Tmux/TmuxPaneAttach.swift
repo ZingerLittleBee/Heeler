@@ -732,7 +732,7 @@ package actor TmuxPaneAttach {
 
     /// How long tmux may take to answer a read of `#{pane_key_mode}`, whose
     /// key is then dropped, or a paste, whose buffer is then deleted.
-    private static let answerTimeout = Duration.seconds(5)
+    static let answerTimeout = Duration.seconds(10)
 
     package func type(_ bytes: Data, moreQueued: @Sendable () -> Bool = { false }) async throws {
         try await typeBatch([bytes], moreQueued: moreQueued)

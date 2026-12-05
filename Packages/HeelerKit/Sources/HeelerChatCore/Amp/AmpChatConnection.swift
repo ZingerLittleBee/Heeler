@@ -1,11 +1,53 @@
 import Foundation
 
+package protocol AmpLocationCache: Sendable {
+    func lookupAmpLocation(
+        pane: String,
+        foregroundPID: Int,
+        serverInstance: String?,
+        now: ContinuousClock.Instant
+    ) -> AmpPluginLocation?
+    func storeAmpLocation(
+        _ location: AmpPluginLocation,
+        pane: String,
+        now: ContinuousClock.Instant
+    )
+    @discardableResult
+    func invalidateAmp(pane: String) -> Bool
+}
+
+extension AmpLocationCache {
+    package func lookupAmpLocation(
+        pane: String,
+        foregroundPID: Int,
+        serverInstance: String?
+    ) -> AmpPluginLocation? {
+        lookupAmpLocation(pane: pane, foregroundPID: foregroundPID, serverInstance: serverInstance, now: .now)
+    }
+
+    package func storeAmpLocation(
+        _ location: AmpPluginLocation,
+        pane: String
+    ) {
+        storeAmpLocation(location, pane: pane, now: .now)
+    }
+}
+
+package enum AmpLocationCacheContext {
+    @TaskLocal package static var current: (any AmpLocationCache)?
+}
+
 @MainActor
 package protocol AmpChatProjection: AnyObject {
     func ampPluginLocation(in pane: String) async throws -> AmpPluginLocation
     func chatHostFiles() -> ChatHostFiles
     func exchangeAmp(_ request: AmpChatRequest, record: AmpPluginRecord, at place: AmpPluginLocation, in pane: String) async throws -> AmpChatReply
     func installAmp(at place: AmpPluginLocation, replacing previous: Data?, in pane: String) async throws
+    func verifiedForegroundPID(in pane: String) async throws -> Int?
+}
+
+extension AmpChatProjection {
+    package func verifiedForegroundPID(in _: String) async throws -> Int? { nil }
 }
 
 /// Follows the socket published by the current foreground CLI's own plugin.
@@ -29,16 +71,17 @@ package final class AmpChatConnection {
         inspection &+= 1
         let check = inspection
         do {
-            let place = try await projection().ampPluginLocation(in: pane)
+            var place = try await projection().ampPluginLocation(in: pane)
             let files = try projection().chatHostFiles()
-            let record: AmpPluginRecord?
-            do {
-                let slice = try await files.read(.init(path: place.recordPath, offset: 0, maxBytes: 4096))
-                record = try? JSONDecoder().decode(AmpPluginRecord.self, from: slice.data)
-            } catch TransportError.hostFileUnreadable(let status) where status == 2 || status == 10 {
-                record = nil
-            }
+            var record = try await readRecord(at: place, files: files)
             guard check == inspection else { throw CancellationError() }
+            if record == nil || record?.pid != place.pid || record?.start != place.start,
+                AmpLocationCacheContext.current?.invalidateAmp(pane: pane) == true
+            {
+                place = try await projection().ampPluginLocation(in: pane)
+                record = try await readRecord(at: place, files: files)
+                guard check == inspection else { throw CancellationError() }
+            }
             location = place
             guard let record, record.pid == place.pid, record.start == place.start else {
                 throw try await place.installation(files).problem
@@ -49,7 +92,10 @@ package final class AmpChatConnection {
             guard check == inspection else { throw CancellationError() }
             guard let binding = reply.binding, binding.version == 1, binding.instance == record.instance,
                 binding.pid == place.pid, binding.start == place.start, binding.revision >= 0
-            else { throw AmpChatProblem.incompatible }
+            else {
+                AmpLocationCacheContext.current?.invalidateAmp(pane: pane)
+                throw AmpChatProblem.incompatible
+            }
             guard let thread = binding.thread else { throw AmpChatProblem.noThread }
             guard Self.threadID(thread) != nil else { throw AmpChatProblem.incompatible }
             current = AmpChatTarget(record: record, binding: binding)
@@ -57,11 +103,23 @@ package final class AmpChatConnection {
         } catch let problem as AmpChatProblem {
             guard check == inspection else { throw CancellationError() }
             current = nil
-            if problem == .unidentified { location = nil }
+            if problem == .unidentified {
+                location = nil
+                AmpLocationCacheContext.current?.invalidateAmp(pane: pane)
+            }
             return .unavailable(.amp(problem))
         } catch {
             if check == inspection { current = nil }
             throw error
+        }
+    }
+
+    private func readRecord(at place: AmpPluginLocation, files: ChatHostFiles) async throws -> AmpPluginRecord? {
+        do {
+            let slice = try await files.read(.init(path: place.recordPath, offset: 0, maxBytes: 4096))
+            return try? JSONDecoder().decode(AmpPluginRecord.self, from: slice.data)
+        } catch TransportError.hostFileUnreadable(let status) where status == 2 || status == 10 {
+            return nil
         }
     }
 
@@ -120,7 +178,9 @@ package final class AmpChatConnection {
         return (target, page)
     }
 
-    package func send(id: UUID, text: String, target: AmpChatTarget?) async -> CheckedSendOutcome {
+    package func send(
+        id: UUID, text: String, target: AmpChatTarget?, preflightVerified: Bool = false
+    ) async -> CheckedSendOutcome {
         guard !isReadOnly else { return .refused(.inputNotReady(AmpChatProblem.readOnly.explanation)) }
         guard text.utf8.count <= 96 * 1024 else {
             return .refused(.inputNotReady(String(localized: "This message is too long for Amp Chat.")))
@@ -128,11 +188,23 @@ package final class AmpChatConnection {
         guard let target, let thread = target.binding.thread, current == target else {
             return .refused(.inputNotReady(AmpChatProblem.changed.explanation))
         }
-        do {
-            guard case .bound(let live, _, _) = try await evidence(), live == thread, current == target else {
-                return .refused(.inputNotReady(AmpChatProblem.changed.explanation))
-            }
-        } catch { return .refused(.inputNotReady(AmpChatProblem.unreachable.explanation)) }
+        if preflightVerified {
+            do {
+                let currentProjection = try projection()
+                if let livePID = try await currentProjection.verifiedForegroundPID(in: pane),
+                    livePID != target.record.pid
+                {
+                    AmpLocationCacheContext.current?.invalidateAmp(pane: pane)
+                    return .refused(.inputNotReady(AmpChatProblem.changed.explanation))
+                }
+            } catch { return .refused(.inputNotReady(AmpChatProblem.unreachable.explanation)) }
+        } else {
+            do {
+                guard case .bound(let live, _, _) = try await evidence(), live == thread, current == target else {
+                    return .refused(.inputNotReady(AmpChatProblem.changed.explanation))
+                }
+            } catch { return .refused(.inputNotReady(AmpChatProblem.unreachable.explanation)) }
+        }
         var request = AmpChatRequest("send", target: target)
         request.requestID = id
         request.text = text
@@ -142,8 +214,14 @@ package final class AmpChatConnection {
         do {
             let reply = try await exchange(request, record: target.record)
             if reply.sent == true { return .submitted }
-            if reply.error == "stale" { return .refused(.inputNotReady(AmpChatProblem.changed.explanation)) }
+            if reply.error == "stale" {
+                AmpLocationCacheContext.current?.invalidateAmp(pane: pane)
+                return .refused(.inputNotReady(AmpChatProblem.changed.explanation))
+            }
             if reply.error == "invalid" || reply.error == "reload" {
+                if reply.error == "reload" {
+                    AmpLocationCacheContext.current?.invalidateAmp(pane: pane)
+                }
                 return .refused(.inputNotReady(String(localized: "Amp could not accept this message. Check its size or reload the plugin.")))
             }
             return .outcomeUnknown

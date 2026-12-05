@@ -190,14 +190,24 @@ struct HostProcessReaderTests {
             decoding: try HostProcessReader.script(
                 Self.everything, nonce: Self.nonce, platform: .macOS),
             as: UTF8.self)
-        #expect(script.contains("TZ=UTC /bin/ps -o lstart= -p"))
-        #expect(script.contains("/bin/ps -ax -o pid=,ppid="))
-        #expect(script.contains("/bin/ps -ww -o comm= -p"))
+        #expect(script.contains("TZ=UTC /bin/ps -o pid=,lstart= -p"))
         #expect(script.contains("/usr/bin/perl -e"))
-        #expect(script.contains("/usr/sbin/lsof -nP -a -d 0-65535 -Fn -p"))
+        #expect(script.contains("/usr/sbin/lsof -nP -a -d 0-65535 -Fpn -p"))
         #expect(!script.contains("ps -E"))
         #expect(!script.contains("sysctl"))
         #expect(!script.contains("/proc"))
+
+        var withWalk = Self.everything
+        withWalk.descendantsOf = "13"
+        let walkScript = String(
+            decoding: try HostProcessReader.script(
+                withWalk, nonce: Self.nonce, platform: .macOS),
+            as: UTF8.self)
+        #expect(walkScript.contains("/bin/ps -ax -o pid=,ppid="))
+        #expect(walkScript.contains("/bin/ps -ww -o pid=,ppid=,comm= -p"))
+        #expect(!walkScript.contains("ps -E"))
+        #expect(!walkScript.contains("sysctl"))
+        #expect(!walkScript.contains("/proc"))
     }
 
     @Test func theNonceIsTwentyFourHexDigits() {

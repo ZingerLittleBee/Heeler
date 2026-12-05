@@ -24,7 +24,7 @@ package final class TmuxComposerStop {
 
     package static let notSent = String(localized: "The terminal isn't connected, so Stop wasn't sent.")
 
-    private static let liveAttachTimeout: Duration = .seconds(5)
+    private static let liveAttachTimeout: Duration = .seconds(10)
 
     private let paneID: String
     private let program: ChatProgram

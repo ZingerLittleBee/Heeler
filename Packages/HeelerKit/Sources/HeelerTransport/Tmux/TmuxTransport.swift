@@ -54,6 +54,35 @@ package struct TmuxInventoryBootstrap: Sendable {
     }
 }
 
+package struct TmuxChatSendHandle: Sendable {
+    package let tmuxSend: TmuxAttachSend
+    package let wasWarm: Bool
+    package let release: @Sendable () async -> Void
+
+    package init(
+        tmuxSend: TmuxAttachSend,
+        wasWarm: Bool,
+        release: @escaping @Sendable () async -> Void
+    ) {
+        self.tmuxSend = tmuxSend
+        self.wasWarm = wasWarm
+        self.release = release
+    }
+}
+
+package struct TmuxCapturedPaneScreen: Equatable, Sendable {
+    package let instance: TmuxServerInstance
+    package let text: String
+
+    package init(
+        instance: TmuxServerInstance,
+        text: String
+    ) {
+        self.instance = instance
+        self.text = text
+    }
+}
+
 /// What a tmux Host offers the app, beside and never through the Herdr TUI
 /// `Transport` or `HerdrCoreTransport` (ADR 0044). Connecting never starts a
 /// server. Linux New Workspace is the one launch that does, and only through
@@ -117,6 +146,12 @@ package protocol TmuxTransport: HostHelperConnection {
     /// foreground process group, in one bounded exec (ADR 0045).
     func readPaneForeground(_ pane: String) async throws -> TmuxPaneForeground
 
+    func capturePaneScreen(_ pane: String, keepingTo instance: String?) async throws -> TmuxCapturedPaneScreen?
+
+    func openChatSend(for pane: String, keepingTo instance: String?) async throws -> TmuxChatSendHandle?
+
+    func settleChatControlClient(sleep: @escaping TmuxAttachSend.Sleep) async -> TmuxSendWriteOutcome
+
     nonisolated var lastAttachActivity: ContinuousClock.Instant? { get }
 
     func close() async throws
@@ -131,6 +166,18 @@ extension TmuxTransport {
 
     package func bootstrapStoredInventory() async throws -> TmuxInventoryBootstrap? {
         nil
+    }
+
+    package func capturePaneScreen(_ pane: String, keepingTo instance: String?) async throws -> TmuxCapturedPaneScreen? {
+        nil
+    }
+
+    package func openChatSend(for pane: String, keepingTo instance: String?) async throws -> TmuxChatSendHandle? {
+        nil
+    }
+
+    package func settleChatControlClient(sleep: @escaping TmuxAttachSend.Sleep) async -> TmuxSendWriteOutcome {
+        .left
     }
 
     package func abandon() async {
@@ -206,6 +253,7 @@ package actor TmuxSSHTransport: TmuxTransport {
     /// Asking it again would get the same answer, at the cost of its startup
     /// files on every poll of a Host whose server is simply not running.
     private var resolvedSinceLastAnswer = false
+    private var chatControlClient: TmuxChatControlClient?
     private var closed = false
 
     package init(
@@ -517,15 +565,51 @@ package actor TmuxSSHTransport: TmuxTransport {
         return reading
     }
 
+    package func capturePaneScreen(_ pane: String, keepingTo instance: String?) async throws -> TmuxCapturedPaneScreen? {
+        try requireOpen()
+        guard let paths else { throw TransportError.tmuxServerNotRunning(socketName: socketName) }
+        return try await chatClient().capturePaneScreen(pane: pane, paths: paths, expectedInstance: instance)
+    }
+
+    package func openChatSend(for pane: String, keepingTo instance: String?) async throws -> TmuxChatSendHandle? {
+        try requireOpen()
+        guard let paths else { throw TransportError.tmuxServerNotRunning(socketName: socketName) }
+        return try await chatClient().openChatSend(pane: pane, paths: paths, expectedInstance: instance)
+    }
+
+    package func settleChatControlClient(sleep: @escaping TmuxAttachSend.Sleep) async -> TmuxSendWriteOutcome {
+        guard !closed, let chatControlClient else { return .left }
+        return await chatControlClient.settle(sleep: sleep)
+    }
+
+    private func chatClient() -> TmuxChatControlClient {
+        if let existing = chatControlClient { return existing }
+        let created = TmuxChatControlClient(
+            connection: connection,
+            nextAttachSession: nextAttachSession,
+            startLimit: attachStartLimit,
+            onActivity: { [weak self] in self?.attachActivityBox.withLock { $0 = .now } })
+        chatControlClient = created
+        return created
+    }
+
     package func close() async throws {
         guard !closed else { return }
         closed = true
+        if let chatControlClient {
+            self.chatControlClient = nil
+            await chatControlClient.close()
+        }
         try await connection.close()
     }
 
     package func abandon() async {
         guard !closed else { return }
         closed = true
+        if let chatControlClient {
+            self.chatControlClient = nil
+            await chatControlClient.abandon()
+        }
         await connection.abandon()
     }
 }

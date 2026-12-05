@@ -411,9 +411,17 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     /// program was launched.
     package func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget? {
         let generation = transportGeneration
-        let agent = try await agentInfo(paneID: paneID)
-        guard agent.kind == "droid" else { return nil }
-        let foreground = try await processInfo(paneID: paneID)
+        async let agentRead = agentInfo(paneID: paneID)
+        async let foregroundRead: Result<PaneProcessInfo, any Error> = {
+            do { return .success(try await self.processInfo(paneID: paneID)) }
+            catch { return .failure(error) }
+        }()
+        let agent = try await agentRead
+        guard agent.kind == "droid" else {
+            _ = await foregroundRead
+            return nil
+        }
+        let foreground = try await foregroundRead.get()
         let candidates = (foreground.foregroundProcesses ?? []).filter { ($0.name as NSString).lastPathComponent == "droid" }
         guard let group = foreground.foregroundProcessGroupID,
               let process = candidates.first(where: { $0.pid == group }),
@@ -438,10 +446,25 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         if program == .droid { return try await droidDialogTarget(paneID: paneID) }
         guard program == .devin else { return nil }
         let generation = transportGeneration
+        async let agentRead: Result<Agent, any Error> = {
+            do { return .success(try await self.agentInfo(paneID: paneID)) }
+            catch { return .failure(error) }
+        }()
+        async let snapshotRead: Result<PaneProcessInfo, any Error> = {
+            do { return .success(try await self.processInfo(paneID: paneID)) }
+            catch { return .failure(error) }
+        }()
         let agent: Agent
-        do { agent = try await agentInfo(paneID: paneID) }
-        catch let error as HerdrAPIError where error.code == "agent_not_found" { return nil }
-        let snapshot = try await processInfo(paneID: paneID)
+        do {
+            agent = try await agentRead.get()
+        } catch let error as HerdrAPIError where error.code == "agent_not_found" {
+            _ = await snapshotRead
+            return nil
+        } catch {
+            _ = await snapshotRead
+            throw error
+        }
+        let snapshot = try await snapshotRead.get()
         guard agent.kind == "devin", let group = snapshot.foregroundProcessGroupID,
               let foreground = snapshot.foregroundProcesses,
               let client = foreground.first(where: { $0.pid == group && $0.name == "devin" }),
@@ -572,7 +595,10 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             try await transport.readAgent(
                 AgentReadParams(source: .visible, target: paneID, format: .ansi, stripANSI: false))
         }
-        return ANSIScreenDecoder.decode(read.text)
+        let text = read.text
+        return await Task.detached(priority: .userInitiated) {
+            ANSIScreenDecoder.decode(text)
+        }.value
     }
 
     package func readTerminalScreen(_ paneID: String) async throws -> ANSIScreen {
@@ -580,7 +606,10 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             try await transport.readPane(
                 PaneReadParams(paneID: paneID, source: .visible, format: .ansi, stripANSI: false))
         }
-        return ANSIScreenDecoder.decode(read.text)
+        let text = read.text
+        return await Task.detached(priority: .userInitiated) {
+            ANSIScreenDecoder.decode(text)
+        }.value
     }
 
     /// Presses keys in the Agent's program (`agent.send_keys`).

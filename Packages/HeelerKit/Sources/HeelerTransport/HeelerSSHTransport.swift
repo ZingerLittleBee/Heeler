@@ -488,16 +488,16 @@ package actor HeelerSSHTransport: Transport {
     private var imageStageClients: [UUID: AdmittedStagingSFTPClient] = [:]
     private var notificationFileClients: [UUID: SSHSFTPClient] = [:]
     private var pooledNotificationFileOperations: Set<UUID> = []
-    /// Shared SFTP channels held for ranged Host-file reads (#325): one
-    /// active healthy client plus any condemned clients draining their last
-    /// in-flight readers before closing and releasing their admission leases.
     private var sessionFilePool = SessionFileClientPool<SSHSFTPClient>()
-    /// The open in flight, so readers that arrive while nothing healthy is
-    /// installed share it instead of opening duplicate channels.
     private var sessionFileClientOpening: Task<Void, any Error>?
-    /// Returns the active channel once no follower has read for a while.
     private var sessionFileClientIdleRelease: Task<Void, Never>?
+    private var sessionFileReopenFailureCount = 0
+    private var sessionFileReopenNotBefore: ContinuousClock.Instant?
+    private var sessionFileDrainWaiters: [UUID: CheckedContinuation<Void, any Error>] = [:]
+    private let processReadCache = HostProcessReadCache()
     package static let sessionFileClientIdleTimeout: Duration = .seconds(30)
+    private static let sessionFileOpenReclamationTimeout: Duration = .seconds(30)
+    private static let streamLocalSettleMargin: Duration = .seconds(4)
     /// The Host's refusal of the SFTP subsystem, which every SFTP open here
     /// honors and records (`openSFTP`).
     private let sftpRefusal: HostSFTPRefusal
@@ -807,7 +807,14 @@ package actor HeelerSSHTransport: Transport {
         readsChatFilesOnWindows = false
         servesRexHost = false
         sftpRefusal = HostSFTPRefusal()
-        channelAdmission = SSHChannelAdmission()
+        let admission = SSHChannelAdmission()
+        channelAdmission = admission
+        Task { [weak self] in
+            guard let self else { return }
+            await admission.setSessionPressureHandler { [weak self] in
+                Task { await self?.evictIdleSFTPClientsForPressure() }
+            }
+        }
     }
 
     package init(connection: SSHConnection, settings: SSHTransportSettings, routeID: UUID?) {
@@ -832,7 +839,14 @@ package actor HeelerSSHTransport: Transport {
             settings.serverKind == .herdrTUI || settings.serverKind == .herdrCore || settings.serverKind == .rex
         servesRexHost = settings.serverKind == .rex
         sftpRefusal = settings.sftpRefusal ?? HostSFTPRefusal()
-        channelAdmission = SSHChannelAdmission()
+        let admission = SSHChannelAdmission()
+        channelAdmission = admission
+        Task { [weak self] in
+            guard let self else { return }
+            await admission.setSessionPressureHandler { [weak self] in
+                Task { await self?.evictIdleSFTPClientsForPressure() }
+            }
+        }
     }
 
     private static func connectDirect(
@@ -955,14 +969,14 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func ping() async throws -> ServerInfo {
-        let pong = try await request(method: "ping", decoding: PongResponse.self)
+        let pong = try await request(method: "ping", decoding: PongResponse.self, priority: .interactive)
         return try Self.serverInfo(from: pong)
     }
 
     package func ping(timeout: Duration) async throws -> ServerInfo {
         let pong = try await request(
             method: "ping", params: HerdrWire.EmptyParams(),
-            decoding: PongResponse.self, timeout: timeout)
+            decoding: PongResponse.self, timeout: timeout, priority: .interactive)
         return try Self.serverInfo(from: pong)
     }
 
@@ -1026,7 +1040,7 @@ package actor HeelerSSHTransport: Transport {
                 commandPrefix: source.commandPrefix)
         }
         guard !resolved.isEmpty else { return [] }
-        let output = try await runHostCommand(SkillProbe.command(for: resolved))
+        let output = try await runHostCommand(SkillProbe.command(for: resolved), priority: .background)
         return SkillProbe.skills(fromProbeOutput: output, sources: resolved)
     }
 
@@ -1056,18 +1070,15 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func listAgents() async throws -> [Agent] {
-        try await request(method: "agent.list", decoding: AgentListResponse.self)
+        try await request(method: "agent.list", decoding: AgentListResponse.self, priority: .background)
             .agents.map(Agent.init)
     }
 
-    /// Asks omp for the model's window. An omp missing from the Host (exit
-    /// 127) is an answer of "unknown", not a failure: the strip shows the
-    /// figure without its window, as it does for a model omp does not list.
     package func modelContextWindow(selector: String) async throws -> Int? {
         if isWindowsHost { return nil }
         guard let command = AgentModelProbe.command(selector: selector) else { return nil }
         let result = try await withRequestDeadline {
-            try await self.runExec(Self.cLocaleCommand(command))
+            try await self.runExec(Self.cLocaleCommand(command), priority: .background)
         }
         guard result.exitStatus == 0, result.reachedEOF else { return nil }
         return AgentModelProbe.contextWindow(in: result.stdout, selector: selector)
@@ -1116,24 +1127,23 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
-    /// Opens an SFTP channel, unless the Host has refused one.
-    ///
-    /// A refusal usually costs the connection, so the Host is asked once: the
-    /// refusal then stands for every connection to the Host until the user
-    /// asks again (`HostSFTPRefusal`), and each open meanwhile fails as the
-    /// refused one did, without a request. `askingAgain` is for the one act
-    /// here that is the user asking: attaching a file.
-    private func openSFTP(askingAgain: Bool = false) async throws -> SSHSFTPClient {
+    private func openSFTP(
+        askingAgain: Bool = false,
+        interactive: Bool = false,
+        timeout: Duration? = nil
+    ) async throws -> SSHSFTPClient {
         let connection = connection
-        let timeout = requestTimeout
+        let effectiveTimeout = timeout ?? requestTimeout
         return try await sftpRefusal.asking(again: askingAgain) {
-            try await connection.openSFTP(timeout: timeout)
+            try await connection.openSFTP(timeout: effectiveTimeout, interactive: interactive)
         }
     }
 
     private func acquireSessionFileClient(
         recordingInto box: AcquiredSessionFileClientID? = nil
     ) async throws -> (id: UInt64, client: SSHSFTPClient) {
+        let priority = SSHOperationContext.effectivePriority(.background)
+        let isInteractive = priority == .interactive
         while true {
             try Task.checkCancellation()
             guard connected else {
@@ -1149,34 +1159,93 @@ package actor HeelerSSHTransport: Transport {
                 try await opening.value
                 continue
             }
-            // Inherits this actor's isolation, so the task installs the holder
-            // itself; every caller, first or later, awaits it and loops to
-            // acquire a counted slot on the healthy client.
+            if !isInteractive {
+                if sessionFilePool.entryCount >= 1 {
+                    try await waitForSessionFileDrain()
+                    continue
+                }
+                if let notBefore = sessionFileReopenNotBefore, ContinuousClock.now < notBefore {
+                    try await Task.sleep(until: notBefore, clock: .continuous)
+                    continue
+                }
+            } else if sessionFilePool.entryCount >= 2 {
+                try await waitForSessionFileDrain()
+                continue
+            }
             let opening = Task { () throws -> Void in
                 defer { sessionFileClientOpening = nil }
-                let lease = try await channelAdmission.acquire(.ordinarySession, priority: .normal)
+                let lease = try await channelAdmission.acquire(.ordinarySession, priority: priority)
+                let openTimeout = max(requestTimeout, Self.sessionFileOpenReclamationTimeout)
                 let client: SSHSFTPClient
                 do {
-                    client = try await openSFTP()
+                    client = try await openSFTP(interactive: isInteractive, timeout: openTimeout)
                 } catch {
                     await lease.release()
                     throw error
                 }
                 guard connected else {
-                    // Closed while the open was in flight: `close()` already
-                    // drained the holders, so this channel would be unowned.
                     try? await client.close(timeout: .seconds(2))
                     await lease.release()
                     throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
                 }
                 let id = sessionFilePool.install(client: client, lease: lease)
-                // A Chat read whose deadline passed during the open has already
-                // left; without this the channel would wait for the next read.
                 scheduleSessionFileClientIdleRelease(for: id)
             }
             sessionFileClientOpening = opening
             try await opening.value
         }
+    }
+
+    private func waitForSessionFileDrain() async throws {
+        try Task.checkCancellation()
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation {
+                (continuation: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else if !connected {
+                    continuation.resume(
+                        throwing: TransportError.sshUnreachable(
+                            detail: String(localized: "The Host is not connected.")))
+                } else {
+                    sessionFileDrainWaiters[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelSessionFileDrainWaiter(id: id) }
+        }
+    }
+
+    private func cancelSessionFileDrainWaiter(id: UUID) {
+        sessionFileDrainWaiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
+    }
+
+    private func wakeSessionFileDrainWaiters() {
+        let waiters = Array(sessionFileDrainWaiters.values)
+        sessionFileDrainWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    private func recordSessionFileCondemnation() {
+        sessionFileReopenFailureCount = min(sessionFileReopenFailureCount + 1, 3)
+        let backoffSeconds = Int64(1 << sessionFileReopenFailureCount)
+        sessionFileReopenNotBefore = ContinuousClock.now.advanced(by: .seconds(backoffSeconds))
+    }
+
+    private func evictIdleSFTPClientsForPressure() async {
+        guard connected else { return }
+        if let idleStaging = takeIdleStagingSFTPClient() {
+            try? await idleStaging.client.close(timeout: .seconds(2))
+            await idleStaging.lease.release()
+        }
+        guard await channelAdmission.hasPrioritySessionWaiter(),
+            let idleID = sessionFilePool.currentID,
+            sessionFilePool.isCurrentIdle(idleID)
+        else { return }
+        await releaseSessionFileClientIfIdle(id: idleID)
     }
 
     @inline(never)
@@ -1199,6 +1268,7 @@ package actor HeelerSSHTransport: Transport {
     private func condemnSessionFileClient(id: UInt64) async {
         let wasCurrent = sessionFilePool.currentID == id
         let retired = sessionFilePool.condemn(id: id)
+        recordSessionFileCondemnation()
         if wasCurrent {
             sessionFileClientIdleRelease?.cancel()
             sessionFileClientIdleRelease = nil
@@ -1206,12 +1276,19 @@ package actor HeelerSSHTransport: Transport {
         if let retired {
             try? await retired.client.close(timeout: .seconds(2))
             await retired.lease.release()
+            wakeSessionFileDrainWaiters()
         }
     }
 
     private func finishSessionFileRead(id: UInt64, retiresChannel: Bool) async {
         let wasCurrent = sessionFilePool.currentID == id
         let outcome = sessionFilePool.finishRead(id: id, retiresChannel: retiresChannel)
+        if retiresChannel {
+            recordSessionFileCondemnation()
+        } else {
+            sessionFileReopenFailureCount = 0
+            sessionFileReopenNotBefore = nil
+        }
         if wasCurrent, sessionFilePool.currentID != id {
             sessionFileClientIdleRelease?.cancel()
             sessionFileClientIdleRelease = nil
@@ -1219,6 +1296,7 @@ package actor HeelerSSHTransport: Transport {
         if let retired = outcome.retired {
             try? await retired.client.close(timeout: .seconds(2))
             await retired.lease.release()
+            wakeSessionFileDrainWaiters()
         } else if let idleID = outcome.becameIdleCurrentID {
             scheduleSessionFileClientIdleRelease(for: idleID)
         }
@@ -1357,14 +1435,15 @@ package actor HeelerSSHTransport: Transport {
 
     package func agentInfo(_ target: AgentTarget) async throws -> Agent {
         Agent(
-            try await request(method: "agent.get", params: target, decoding: AgentInfoResponse.self)
+            try await request(
+                method: "agent.get", params: target, decoding: AgentInfoResponse.self, priority: .background)
                 .agent)
     }
 
     package func paneProcessInfo(paneID: String) async throws -> PaneProcessInfo {
         try await request(
             method: "pane.process_info", params: PaneProcessInfoParams(paneID: paneID),
-            decoding: PaneProcessInfoResponse.self
+            decoding: PaneProcessInfoResponse.self, priority: .background
         ).processInfo
     }
 
@@ -1494,23 +1573,26 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func sessionSnapshot() async throws -> SessionSnapshot {
-        try await request(method: "session.snapshot", decoding: SessionSnapshotResponse.self)
+        try await request(
+            method: "session.snapshot", decoding: SessionSnapshotResponse.self, priority: .background)
             .snapshot
     }
 
     package func readPane(_ params: PaneReadParams) async throws -> PaneReadResult {
-        try await request(method: "pane.read", params: params, decoding: PaneReadResponse.self)
+        try await request(
+            method: "pane.read", params: params, decoding: PaneReadResponse.self, priority: .background)
             .read
     }
 
     package func readAgent(_ params: AgentReadParams) async throws -> PaneReadResult {
-        try await request(method: "agent.read", params: params, decoding: PaneReadResponse.self)
+        try await request(
+            method: "agent.read", params: params, decoding: PaneReadResponse.self, priority: .background)
             .read
     }
 
     package func promptAgent(_ params: AgentPromptParams) async throws -> Agent {
         let response = try await request(
-            method: "agent.prompt", params: params, decoding: AgentPromptedResponse.self)
+            method: "agent.prompt", params: params, decoding: AgentPromptedResponse.self, priority: .interactive)
         return Agent(response.agent)
     }
 
@@ -1518,14 +1600,16 @@ package actor HeelerSSHTransport: Transport {
         _ = try await request(
             method: "agent.send_keys",
             params: params,
-            decoding: OkResponse.self)
+            decoding: OkResponse.self,
+            priority: .interactive)
     }
 
     package func sendPaneInput(_ params: PaneSendInputParams) async throws {
         _ = try await request(
             method: "pane.send_input",
             params: params,
-            decoding: OkResponse.self)
+            decoding: OkResponse.self,
+            priority: .interactive)
     }
 
     /// Renames a tab. Best-effort at launch sites: the reply is `tab_info`
@@ -1677,7 +1761,8 @@ package actor HeelerSSHTransport: Transport {
         try await request(
             method: "worktree.list",
             params: WorktreeListParams(workspaceID: workspaceID),
-            decoding: WorktreeListResponse.self)
+            decoding: WorktreeListResponse.self,
+            priority: .background)
     }
 
     package func removeWorktree(
@@ -2863,7 +2948,7 @@ package actor HeelerSSHTransport: Transport {
 
     private func createStageParentDirectory() async throws -> String {
         do {
-            let result = try await runExec(Self.cLocaleCommand(stageDirectoryCommand))
+            let result = try await runExec(Self.cLocaleCommand(stageDirectoryCommand), priority: .interactive)
             guard
                 result.exitStatus == 0,
                 result.reachedEOF,
@@ -2888,13 +2973,151 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
+    private final class StagingSFTPOpenCoordinator: Sendable {
+        private struct State: ~Copyable {
+            var continuation: CheckedContinuation<SSHSFTPClient, any Error>?
+            var result: Result<SSHSFTPClient, any Error>?
+            var cancelled = false
+        }
+
+        enum CompletionAction {
+            case resume(CheckedContinuation<SSHSFTPClient, any Error>)
+            case store
+            case discard(SSHSFTPClient?)
+        }
+
+        enum EntryAction {
+            case resume(Result<SSHSFTPClient, any Error>)
+            case cancel(hadResult: Bool, late: SSHSFTPClient?)
+            case park
+        }
+
+        enum CancelAction {
+            case resume(CheckedContinuation<SSHSFTPClient, any Error>)
+            case discardLate(SSHSFTPClient?)
+            case none
+        }
+
+        private let state = Mutex(State())
+
+        func finish(with result: Result<SSHSFTPClient, any Error>) -> CompletionAction {
+            state.withLock { s in
+                if s.cancelled {
+                    if case .success(let client) = result { return .discard(client) }
+                    return .discard(nil)
+                }
+                if let continuation = s.continuation {
+                    s.continuation = nil
+                    return .resume(continuation)
+                }
+                s.result = result
+                return .store
+            }
+        }
+
+        func register(
+            _ continuation: CheckedContinuation<SSHSFTPClient, any Error>,
+            isTaskCancelled: Bool
+        ) -> EntryAction {
+            state.withLock { s in
+                if isTaskCancelled || s.cancelled {
+                    s.cancelled = true
+                    if let result = s.result {
+                        s.result = nil
+                        if case .success(let client) = result {
+                            return .cancel(hadResult: true, late: client)
+                        }
+                        return .cancel(hadResult: true, late: nil)
+                    }
+                    return .cancel(hadResult: false, late: nil)
+                }
+                if let result = s.result {
+                    s.result = nil
+                    return .resume(result)
+                }
+                s.continuation = continuation
+                return .park
+            }
+        }
+
+        func cancel() -> CancelAction {
+            state.withLock { s in
+                guard !s.cancelled else { return .none }
+                s.cancelled = true
+                if let continuation = s.continuation {
+                    s.continuation = nil
+                    return .resume(continuation)
+                }
+                if let result = s.result {
+                    s.result = nil
+                    if case .success(let client) = result { return .discardLate(client) }
+                    return .discardLate(nil)
+                }
+                return .none
+            }
+        }
+    }
+
     private func openAdmittedStagingSFTPClient() async throws -> AdmittedStagingSFTPClient {
-        let lease = try await channelAdmission.acquire(.ordinarySession)
+        let lease = try await channelAdmission.acquire(.ordinarySession, priority: .interactive)
+        let openTimeout = max(requestTimeout, Self.sessionFileOpenReclamationTimeout)
+        let coordinator = StagingSFTPOpenCoordinator()
+        Task {
+            let result: Result<SSHSFTPClient, any Error>
+            do {
+                result = .success(
+                    try await self.openSFTP(askingAgain: true, interactive: true, timeout: openTimeout))
+            } catch {
+                result = .failure(error)
+            }
+            switch coordinator.finish(with: result) {
+            case .resume(let continuation):
+                continuation.resume(with: result)
+            case .store:
+                break
+            case .discard(let client):
+                if let client {
+                    try? await client.close(timeout: .seconds(2))
+                }
+                await lease.release()
+            }
+        }
         let client: SSHSFTPClient
         do {
-            client = try await openSFTP(askingAgain: true)
+            client = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    switch coordinator.register(continuation, isTaskCancelled: Task.isCancelled) {
+                    case .resume(let result):
+                        continuation.resume(with: result)
+                    case .cancel(let hadResult, let late):
+                        if hadResult {
+                            Task {
+                                if let late { try? await late.close(timeout: .seconds(2)) }
+                                await lease.release()
+                            }
+                        }
+                        continuation.resume(throwing: CancellationError())
+                    case .park:
+                        break
+                    }
+                }
+            } onCancel: {
+                switch coordinator.cancel() {
+                case .resume(let continuation):
+                    continuation.resume(throwing: CancellationError())
+                case .discardLate(let late):
+                    Task {
+                        if let late { try? await late.close(timeout: .seconds(2)) }
+                        await lease.release()
+                    }
+                case .none:
+                    break
+                }
+            }
         } catch {
-            await lease.release()
+            if !(error is CancellationError) {
+                await lease.release()
+            }
             throw error
         }
         guard connected else {
@@ -3164,9 +3387,13 @@ package actor HeelerSSHTransport: Transport {
     package func close() async throws {
         guard connected else { return }
         connected = false
+        await processReadCache.invalidateAll()
         invalidateHeelerPluginCache()
         invalidateHostHelperProbeCache()
         cachedStageParentDirectory = nil
+        sessionFileReopenFailureCount = 0
+        sessionFileReopenNotBefore = nil
+        wakeSessionFileDrainWaiters()
         if let idleStaging = takeIdleStagingSFTPClient() {
             try? await idleStaging.client.close(timeout: .seconds(2))
             await idleStaging.lease.release()
@@ -3209,9 +3436,13 @@ package actor HeelerSSHTransport: Transport {
     package func abandon() async {
         guard connected else { return }
         connected = false
+        await processReadCache.invalidateAll()
         invalidateHeelerPluginCache()
         invalidateHostHelperProbeCache()
         cachedStageParentDirectory = nil
+        sessionFileReopenFailureCount = 0
+        sessionFileReopenNotBefore = nil
+        wakeSessionFileDrainWaiters()
         if let idleStaging = takeIdleStagingSFTPClient() {
             await idleStaging.lease.release()
         }
@@ -3233,12 +3464,14 @@ package actor HeelerSSHTransport: Transport {
 
     private func request<R: Decodable & Sendable>(
         method: String,
-        decoding type: R.Type
+        decoding type: R.Type,
+        priority: SSHChannelAdmission.Priority = .normal
     ) async throws -> R {
         try await request(
             method: method,
             params: HerdrWire.EmptyParams(),
-            decoding: type)
+            decoding: type,
+            priority: priority)
     }
 
     private func request<P: Encodable & Sendable, R: Decodable & Sendable>(
@@ -3276,6 +3509,8 @@ package actor HeelerSSHTransport: Transport {
                 detail: String(localized: "The SSH connection is closed."))
         }
         let timeout = timeout ?? requestTimeout
+        let effectivePriority = SSHOperationContext.effectivePriority(priority)
+        let isInteractive = effectivePriority == .interactive
         let requestID = UUID().uuidString
         let line = try HerdrWire.requestLine(
             id: requestID,
@@ -3286,7 +3521,7 @@ package actor HeelerSSHTransport: Transport {
             let socketPath = try await self.resolvedSocketPath()
             if environment.isWindows {
                 try await self.checkWindowsBridge()
-                return try await self.channelAdmission.withChannel(.ordinarySession, priority: priority) {
+                return try await self.channelAdmission.withChannel(.ordinarySession, priority: effectivePriority) {
                     let exec: SSHExecChannel
                     do {
                         exec = try await self.connection.openExec(
@@ -3294,7 +3529,7 @@ package actor HeelerSSHTransport: Transport {
                                 arguments: ["remote-api-bridge"], socketPath: socketPath,
                                 location: self.socketLocation, streaming: true),
                             timeout: timeout,
-                            interactive: priority == .interactive)
+                            interactive: isInteractive)
                     } catch { throw await self.mapOperationError(error) }
                     let channel = BootstrappedExecChannel(channel: exec)
                     do {
@@ -3329,13 +3564,14 @@ package actor HeelerSSHTransport: Transport {
             }
             let lease = try await self.channelAdmission.acquire(
                 .ordinaryForwarding,
-                priority: priority)
+                priority: effectivePriority)
             do {
                 return try await self.connection.exchangeStreamLocal(
                     socketPath: socketPath,
                     request: Data(line.utf8),
                     maximumResponseBytes: Self.maximumResponseBytes,
-                    timeout: timeout,
+                    timeout: timeout + Self.streamLocalSettleMargin,
+                    interactive: isInteractive,
                     beforeRequestWrite: beforeDispatch,
                     onRequestWritten: onDispatched,
                     onChannelClosed: { await lease.release() })
@@ -3540,7 +3776,11 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
-    private func runHostCommand(_ command: String) async throws -> Data {
+    private func runHostCommand(
+        _ command: String,
+        priority: SSHChannelAdmission.Priority = .normal
+    ) async throws -> Data {
+        let effectivePriority = SSHOperationContext.effectivePriority(priority)
         do {
             return try await withRequestDeadline {
                 let environment = try await self.hostCommandEnvironment()
@@ -3559,7 +3799,8 @@ package actor HeelerSSHTransport: Transport {
                     invocation = Self.cLocaleCommand(HerdrHostPath.wrappingBareHerdr(command))
                 }
                 let result = try await self.runExec(
-                    invocation)
+                    invocation,
+                    priority: effectivePriority)
                 // Only the session list runs herdr here; Agent discovery and
                 // skill probes never reach the endpoint's launcher.
                 if let missing = HerdrHostPath.missingBinaryError(
@@ -3678,6 +3919,7 @@ package actor HeelerSSHTransport: Transport {
                     request: line,
                     maximumResponseBytes: 3 << 20,
                     timeout: timeout,
+                    interactive: true,
                     onChannelClosed: { await lease.release() })
             } catch {
                 await lease.release()
@@ -3738,12 +3980,11 @@ package actor HeelerSSHTransport: Transport {
     /// Internal plumbing for the purpose-built Changes reads. The script
     /// owns POSIX quoting, locale, output caps and completeness markers.
     package func runGitScript(_ script: Data) async throws -> GitExecResult {
-        // POSIX sleep accepts whole seconds. Round down, with a one-second
-        // minimum for short injected deadlines; the local timer stays exact.
         try await runBoundedScript(
             script, feature: String(localized: "Changes"), deadline: gitExecTimeout,
             remoteSeconds: max(1, gitExecTimeout.components.seconds),
-            timeoutMarkerPrefix: "__HEELER_GIT_TIMEOUT_", timedOut: .gitTimedOut)
+            timeoutMarkerPrefix: "__HEELER_GIT_TIMEOUT_", timedOut: .gitTimedOut,
+            priority: .background)
     }
 
     private func requireConnected() throws {
@@ -3770,27 +4011,27 @@ package actor HeelerSSHTransport: Transport {
     ) async throws -> GitExecResult {
         try await requirePOSIXHost(feature: feature)
         try requireConnected()
+        let effectivePriority = SSHOperationContext.effectivePriority(priority)
+        let isInteractive = effectivePriority == .interactive
         do {
             try Task.checkCancellation()
             let timeoutMarker = "\(timeoutMarkerPrefix)\(UUID().uuidString)__"
             let input = Self.boundedScript(
                 script, remoteSeconds: remoteSeconds, timeoutMarker: timeoutMarker)
-            // Allow startup, transfer and reap time outside the remote bound.
-            // This is resource reclamation time, not the caller's read budget.
             let exchangeTimeout = Duration.seconds(remoteSeconds)
                 + max(requestTimeout, SSHTransportSettings.defaultRequestTimeout)
             return try await Self.runInLane(deadline: deadline, lane: lane) {
-                try await self.channelAdmission.withChannel(.ordinarySession, priority: priority) {
+                try await self.channelAdmission.withChannel(.ordinarySession, priority: effectivePriority) {
                     try Task.checkCancellation()
                     try await self.requireConnected()
-                    // Awaiting an unstructured task does not forward cancellation.
-                    // Never cancel this task: its remote bound supplies the exit
-                    // that lets libssh2 reclaim the channel without killing SSH.
                     dispatched?()
                     let execution = Task.detached {
                         do {
                             return try await self.connection.execute(
-                                Self.gitScriptCommand, input: input, timeout: exchangeTimeout)
+                                Self.gitScriptCommand,
+                                input: input,
+                                timeout: exchangeTimeout,
+                                interactive: isInteractive)
                         } catch {
                             throw await self.mapOperationError(error)
                         }
@@ -3806,7 +4047,6 @@ package actor HeelerSSHTransport: Transport {
         } catch AsyncDeadlineError.timedOut {
             throw timedOut
         } catch TransportError.timedOut {
-            // Preserve the classification if the package exhausts its budget.
             throw timedOut
         } catch is CancellationError {
             throw TransportError.cancelled
@@ -3835,6 +4075,8 @@ package actor HeelerSSHTransport: Transport {
     ) async throws -> GitExecResult {
         try await requirePOSIXHost(feature: feature)
         try requireConnected()
+        let effectivePriority = SSHOperationContext.effectivePriority(priority)
+        let isInteractive = effectivePriority == .interactive
         do {
             try Task.checkCancellation()
             let timeoutMarker = "\(timeoutMarkerPrefix)\(UUID().uuidString)__"
@@ -3843,14 +4085,17 @@ package actor HeelerSSHTransport: Transport {
             let exchangeTimeout = Duration.seconds(remoteSeconds)
                 + max(requestTimeout, SSHTransportSettings.defaultRequestTimeout)
             return try await Self.runInLane(deadline: deadline, lane: lane) {
-                try await self.channelAdmission.withChannel(.ordinarySession, priority: priority) {
+                try await self.channelAdmission.withChannel(.ordinarySession, priority: effectivePriority) {
                     try Task.checkCancellation()
                     try await self.requireConnected()
                     dispatched?()
                     let execution = Task.detached {
                         do {
                             return try await self.connection.execute(
-                                wrapped, input: input, timeout: exchangeTimeout)
+                                wrapped,
+                                input: input,
+                                timeout: exchangeTimeout,
+                                interactive: isInteractive)
                         } catch {
                             throw await self.mapOperationError(error)
                         }
@@ -3942,11 +4187,14 @@ package actor HeelerSSHTransport: Transport {
         timeout: Duration? = nil,
         priority: SSHChannelAdmission.Priority = .normal
     ) async throws -> SSHExecResult {
-        try await channelAdmission.withChannel(.ordinarySession, priority: priority) {
+        let effectivePriority = SSHOperationContext.effectivePriority(priority)
+        let isInteractive = effectivePriority == .interactive
+        return try await channelAdmission.withChannel(.ordinarySession, priority: effectivePriority) {
             do {
                 return try await self.connection.execute(
                     command,
-                    timeout: timeout ?? self.requestTimeout)
+                    timeout: timeout ?? self.requestTimeout,
+                    interactive: isInteractive)
             } catch {
                 throw await self.mapOperationError(error)
             }
@@ -4783,7 +5031,8 @@ extension HeelerSSHTransport: TmuxHostConnection {
         try await runBoundedScript(
             script, feature: String(localized: "Tmux Hosts"),
             deadline: .seconds(14), remoteSeconds: 10,
-            timeoutMarkerPrefix: "__HEELER_TMUX_FOREGROUND_TIMEOUT_", timedOut: .timedOut)
+            timeoutMarkerPrefix: "__HEELER_TMUX_FOREGROUND_TIMEOUT_", timedOut: .timedOut,
+            priority: .interactive)
     }
 
     /// One long exec of `/bin/sh -s`, with the script as all it is given to
@@ -4909,7 +5158,8 @@ extension HeelerSSHTransport: HostHelperHost {
         case .usageQuery, .tmuxUsageQuery, .rexUsageQuery:
             return try await runBoundedScript(
                 Data(script.text.utf8), feature: String(localized: "Usage"), deadline: .seconds(10), remoteSeconds: 8,
-                timeoutMarkerPrefix: "__HEELER_USAGE_TIMEOUT_", timedOut: .hostFileTimedOut)
+                timeoutMarkerPrefix: "__HEELER_USAGE_TIMEOUT_", timedOut: .hostFileTimedOut,
+                priority: .background)
         case .probe:
             if let inFlight = hostHelperProbeTask {
                 let result = try await inFlight.task.value
@@ -4922,7 +5172,8 @@ extension HeelerSSHTransport: HostHelperHost {
             let task = Task<GitExecResult, any Error> {
                 try await self.runBoundedScript(
                     probeText, feature: String(localized: "The Host Helper"), deadline: .seconds(40), remoteSeconds: 30,
-                    timeoutMarkerPrefix: "__HEELER_HOST_HELPER_TIMEOUT_", timedOut: .timedOut)
+                    timeoutMarkerPrefix: "__HEELER_HOST_HELPER_TIMEOUT_", timedOut: .timedOut,
+                    priority: .background)
             }
             hostHelperProbeTask = (nonce: probeNonce, task: task)
             do {
@@ -5093,22 +5344,25 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
     }
 
     package func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
+        try await processReadCache.read(request) {
+            try await self.fetchProcesses(request)
+        }
+    }
+
+    private func fetchProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
         let platform = try await hostPlatform()
-        // A Rex Host's Chat reads a native Windows Host's processes as a core's
-        // does: one PowerShell exec, with no argv or open files (ADR 0034).
         if servesRexHost, platform == .nativeWindows {
             return try await HostProcessReader.readWindows(request) { [self] command in
                 try await runWindowsProcessRead(command)
             }
         }
-        // Windows' existing reader does not expose argv. Unknown stays hidden.
         guard platform == .posix else { return [:] }
         let nonce = HostProcessReader.makeNonce()
         let result = try await runBoundedScript(
             HostProcessReader.script(request, nonce: nonce), feature: String(localized: "Agent permission modes"),
             deadline: .seconds(12), remoteSeconds: 8,
             timeoutMarkerPrefix: "__HEELER_PROCESS_READ_TIMEOUT_", timedOut: .hostFileTimedOut,
-            priority: .normal)
+            priority: .background)
         guard result.exitStatus == 0 else { return [:] }
         return try HostProcessReader.parse(stdout: result.stdout, nonce: nonce, request: request)
     }
@@ -5121,7 +5375,7 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
             try HostConversationScan.script(request), feature: String(localized: "Resume Conversation"),
             deadline: HostConversationScan.deadline, remoteSeconds: HostConversationScan.remoteSeconds,
             timeoutMarkerPrefix: "__HEELER_RESUME_SCAN_TIMEOUT_", timedOut: .hostFileTimedOut,
-            priority: .normal)
+            priority: .background)
         guard result.exitStatus == 0 else {
             throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume Conversation"))
         }
@@ -5131,7 +5385,7 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
     private func runWindowsProcessRead(_ command: String) async throws -> GitExecResult {
         let bound = WindowsHostExec.processRead.bound
         let result = try await withRequestDeadline(timeout: bound) {
-            try await self.runExec(command, timeout: bound, priority: .normal)
+            try await self.runExec(command, timeout: bound, priority: .background)
         }
         return GitExecResult(stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus)
     }
@@ -5140,7 +5394,7 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         try await runBoundedScript(
             script, feature: String(localized: "Herdr Core Hosts"), deadline: .seconds(12), remoteSeconds: 8,
             timeoutMarkerPrefix: "__HEELER_PROCESS_READ_TIMEOUT_", timedOut: .timedOut,
-            priority: .normal)
+            priority: .background)
     }
 
     /// One bounded exec, cut off on the Host if a startup file waits for input
@@ -5490,7 +5744,7 @@ extension HeelerSSHTransport: PortPreviewConnection {
         try await runBoundedScript(
             script, feature: String(localized: "Ports"), deadline: .seconds(12), remoteSeconds: 8,
             timeoutMarkerPrefix: "__HEELER_PORTS_READ_TIMEOUT_", timedOut: .hostFileTimedOut,
-            priority: .normal)
+            priority: .background)
     }
 
     package func answers() async -> Bool {

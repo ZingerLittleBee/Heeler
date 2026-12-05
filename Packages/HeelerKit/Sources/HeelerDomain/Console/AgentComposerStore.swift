@@ -206,10 +206,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
         sender.replaceDraft(with: revision.text)
         var delivery = policy
         delivery.requiresSpec = true
+        if delivery.droidScreen == nil {
+            delivery.droidScreen = readScreen
+        }
         delivery.prependingPreflight { _ in
-            guard let screen = try? await readScreen(),
-                  self.draftProgram == .devin ? DevinInputBox.isPlan(screen) && DevinInputBox.read(screen).isSendable : DroidInputBox.isEmptySpec(screen),
-                  self.droidDraftMatches(revision.session) else {
+            guard self.droidDraftMatches(revision.session) else {
                 return .inputNotReady(String(localized: "Open this proposal’s empty message field in the terminal."))
             }
             return nil
@@ -777,7 +778,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     @discardableResult
     package func send(policy: ComposerDeliveryPolicy = .terminal) async -> SendResult {
-        noting(await sendDraft(policy: policy), policy: policy)
+        let result = await SSHOperationContext.withInteractive {
+            await HerdrCoreSendLeaseContext.withLease {
+                await sendDraft(policy: policy)
+            }
+        }
+        return noting(result, policy: policy)
     }
 
     package var canSendAnyway: Bool {
@@ -852,7 +858,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// was and becomes the notice.
     @discardableResult
     package func retry(_ id: Message.ID, policy: ComposerDeliveryPolicy = .terminal) async -> SendResult {
-        noting(await retryMessage(id, policy: policy), policy: policy, retried: id)
+        let result = await SSHOperationContext.withInteractive {
+            await HerdrCoreSendLeaseContext.withLease {
+                await retryMessage(id, policy: policy)
+            }
+        }
+        return noting(result, policy: policy, retried: id)
     }
 
     private func retryMessage(_ id: Message.ID, policy: ComposerDeliveryPolicy) async -> SendResult {
@@ -1000,11 +1011,32 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// The Transcript recorded these, so a step with no answer reached the
     /// program after all, and nothing is left to decide about them.
     package func settleUnknownOutcomes(recorded: Set<Message.ID>) {
-        for index in messages.indices
-        where messages[index].state == .outcomeUnknown && recorded.contains(messages[index].id) {
-            messages[index].state = .delivered(.acknowledged)
-            releaseStagedImages(ofMessageAt: index)
+        var settledUnknown = false
+        for index in messages.indices where recorded.contains(messages[index].id) {
+            switch messages[index].state {
+            case .outcomeUnknown:
+                messages[index].state = .delivered(.acknowledged)
+                releaseStagedImages(ofMessageAt: index)
+                settledUnknown = true
+            case .undelivered:
+                messages[index].state = .delivered(.acknowledged)
+                releaseStagedImages(ofMessageAt: index)
+            default:
+                break
+            }
         }
+        if settledUnknown, !messages.contains(where: { $0.state == .outcomeUnknown }) {
+            checkedSend?.clearUnknownOutcomeLock()
+        }
+    }
+
+    package func isMessageConfirmed(_ id: Message.ID) -> Bool {
+        guard let message = messages.first(where: { $0.id == id }) else { return false }
+        if message.observedWorkingAfterSend { return true }
+        if case .delivered(let progress) = message.state {
+            return progress == .working || progress == .done
+        }
+        return false
     }
 
     package func workingInBackgroundOnlyDidChange(_ isBackgroundOnly: Bool) {
@@ -1091,7 +1123,14 @@ package final class AgentComposerStore: ComposerDraftOperations {
             }
             if let verify = policy.verify {
                 Task { [weak self] in
-                    guard !(await verify(outgoing)) else { return }
+                    let delivered = await HerdrCoreSendLeaseContext.withoutLease {
+                        await SSHOperationContext.$priority.withValue(.normal) {
+                            await ComposerDeliveryVerificationContext.$messageID.withValue(id) {
+                                await verify(outgoing)
+                            }
+                        }
+                    }
+                    guard !delivered else { return }
                     self?.markUndelivered(id)
                 }
             }
@@ -1132,7 +1171,14 @@ package final class AgentComposerStore: ComposerDraftOperations {
             releaseStagedImages(ofMessageAt: index)
             if let verify = policy.verify {
                 Task { [weak self] in
-                    guard !(await verify(outgoing)) else { return }
+                    let delivered = await HerdrCoreSendLeaseContext.withoutLease {
+                        await SSHOperationContext.$priority.withValue(.normal) {
+                            await ComposerDeliveryVerificationContext.$messageID.withValue(id) {
+                                await verify(outgoing)
+                            }
+                        }
+                    }
+                    guard !delivered else { return }
                     self?.markUndelivered(id)
                 }
             }

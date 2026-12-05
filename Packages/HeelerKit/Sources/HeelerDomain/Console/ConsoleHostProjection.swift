@@ -242,12 +242,15 @@ package protocol CheckedComposerSend: AnyObject {
     func send(
         _ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?
     ) async -> CheckedSendOutcome
+    func clearUnknownOutcomeLock()
 }
 
 extension CheckedComposerSend {
     package func send(_ text: String, route: ComposerRoute, attach: AgentAttachStore?) async -> CheckedSendOutcome {
         await send(text, route: route, attach: attach, verifying: nil)
     }
+
+    package func clearUnknownOutcomeLock() {}
 }
 
 /// A projection's terminal Stop for one Pane. `.keepSend` is a Pane that gets

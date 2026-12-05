@@ -122,6 +122,52 @@ package enum TmuxAttachScript {
         ].joined(separator: "\n")
     }
 
+    package static func controlClientScript(paths: TmuxPaths, session: String) -> String {
+        let createWords = [
+            "new-session -d -E -s \"$n\" -P -F '#{session_id}' sleep 2147483647",
+            "set-option -t \"=$n:\" @heeler-attach \"chat\"",
+            "set-option -t \"=$n:\" destroy-unattached off",
+            "set-option -t \"=$n:\" detach-on-destroy on",
+        ].joined(separator: " ';' ")
+        let attachWords = "attach-session -t \"$id\" -f ignore-size"
+        let feeder = [
+            "trap 'kill \"$!\" 2>/dev/null || :; exit 0' TERM;",
+            "echo \"$$\";",
+            "(LC_ALL=C; while IFS= read -r l; do printf '%s\\n' \"$l\" || exit 0; done) <&3 3<&- &",
+            "exec 3<&-;",
+            "wait \"$!\" 2>/dev/null || :;",
+            "trap \"\" PIPE;",
+            "printf \"kill-session -t '%s'\\n\" \"$1\" 2>/dev/null || :;",
+            "sleep 2 &",
+            "wait \"$!\" 2>/dev/null || :",
+        ].joined(separator: " ")
+        return [
+            "{",
+            "trap '' HUP",
+            "t=\(quoted(paths.executable))",
+            "s=\(quoted(paths.socket))",
+            "n=\(quoted(session))",
+            "rc=0",
+            "id=$(\"$t\" -u -N -S \"$s\" \(createWords) </dev/null 2>/dev/null) || rc=$?",
+            "case \"${id#\\$}\" in",
+            "\"$id\"|''|*[!0-9]*) ;;",
+            "*)",
+            "if [ \"$rc\" -eq 0 ]; then",
+            "sh -c \(quoted(feeder)) sh \"$id\" 3<&0 | {",
+            "IFS= read -r p",
+            "\"$t\" -u -N -S \"$s\" -C \(attachWords)",
+            "kill \"$p\" 2>/dev/null || :",
+            "} | { cat; cat >/dev/null; }",
+            "fi",
+            "\"$t\" -u -N -S \"$s\" kill-session -t \"$id\" </dev/null >/dev/null 2>&1 || :",
+            ";;",
+            "esac",
+            "exit",
+            "}",
+            "",
+        ].joined(separator: "\n")
+    }
+
     /// The first command the client writes. Its reply lists the session's
     /// panes, each with the server's instance.
     package static func barrier(session: String) -> TmuxControlCommand {
