@@ -638,13 +638,8 @@ struct AgentChatSurfaceView: View {
                 .ignoresSafeArea(.all, edges: surfaceEdges)
         }
         .ignoresSafeArea(.container, edges: .top)
-        .navigationBarBackButtonHidden(true)
         .interactivePopGestureEnabled(showsBackButton)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.clear, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar(.visible, for: .navigationBar)
+        .detailHeaderNavigationBar(headerControlPlacement)
         .detailHeaderBarControls(
             headerControlPlacement,
             palette: themePalette,
