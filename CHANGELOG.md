@@ -36,6 +36,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep the software keyboard open, match the Composer card height, and offload audio/speech setup off the main thread when starting or stopping on-device **Voice Input** in **Chat**, eliminating the mid-air freeze and sudden height jump. (PR #1042)
 - Open **New Agent** on the directory a new worktree was last started from, instead of on that worktree's Workspace, so the next Agent can start another worktree of the same repository right away. (PR #1051)
 - Keep the floating Back, Chat, Terminal, and More header controls visible and tappable on iOS 18 across Agent terminal, Chat, shell terminal, and loading detail screens by hiding the overlapping navigation bar when controls float while preserving status-bar contrast and iOS 26+ behavior. (PR #1048)
 - Show the Antigravity CLI folder trust prompt immediately in **Chat** when starting a new Agent on a Rex Host, instead of falling back to the unavailable terminal prompt or an unreadable waiting card while waiting for initial status. (PR #1049)
