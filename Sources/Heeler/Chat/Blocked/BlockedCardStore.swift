@@ -162,6 +162,14 @@ final class BlockedCardStore {
     }
     var droidRevision: DroidRevision?
     @ObservationIgnored var unsentAnswers: UnsentText?
+    @ObservationIgnored var onRecoverUnsentAnswer: (@MainActor (String) -> Void)?
+
+    private func recoverUnsentAnswers(excluding activeFingerprint: String? = nil) {
+        guard let unsentAnswers, let onRecoverUnsentAnswer else { return }
+        let recovered = unsentAnswers.takeAnswers(otherThan: activeFingerprint)
+        guard !recovered.isEmpty else { return }
+        onRecoverUnsentAnswer(recovered.joined(separator: "\n\n"))
+    }
 
     func typedAnswer(field: Int, on card: BlockedCard) -> String {
         unsentAnswers?.answer(to: card.dialog.fingerprint.value, field: field) ?? ""
@@ -209,9 +217,15 @@ final class BlockedCardStore {
     func displayedInputSessionChanged() {
         guard captureSessionCheck != nil else { return }
         inputConversationGeneration += 1
+        consecutiveCleanIdleReads = 0
         firstSeen = nil
         shownSessionCheck = nil
         if progress != .acting { clear() }
+        if progress != .acting, isVisible, !isSuspended, readsScreen {
+            watcher?.cancel()
+            watcher = nil
+            updateWatching()
+        }
     }
 
     private(set) var dialogGeneration = 0
@@ -328,6 +342,9 @@ final class BlockedCardStore {
         consecutiveCleanIdleReads = 0
         if program == .claude, activity == .idle, content == .none { readsIdleOnce = true }
         updateWatching()
+        if activity != .unknown, !readsScreen, !replacesComposer {
+            recoverUnsentAnswers(excluding: nil)
+        }
     }
 
     func hide() {
@@ -376,7 +393,7 @@ final class BlockedCardStore {
         if activity == .blocked { quietSince = clock.now() }
         if progress != .acting {
             if !readsScreen {
-                clear()
+                clear(recoveringUnsentAnswers: activity != .unknown)
             } else if program == .claude, activity == .idle, !showsCard {
                 clear()
             }
@@ -439,7 +456,7 @@ final class BlockedCardStore {
         }
         resolvedToolUseIDs = resolved
         // An idle Claude's question reads only while its call is open.
-        if !readsScreen, progress != .acting, content != .none { clear() }
+        if !readsScreen, progress != .acting, content != .none { clear(recoveringUnsentAnswers: activity != .unknown) }
         updateWatching()
     }
 
@@ -451,7 +468,7 @@ final class BlockedCardStore {
         let readUnknown = readsUnknownTrust
         self.awaitingSession = awaitingSession
         if !awaitingSession { droidStartupGuidance = nil; droidStartupStep = nil }
-        if !readsScreen, progress != .acting { clear() }
+        if !readsScreen, progress != .acting { clear(recoveringUnsentAnswers: activity != .unknown) }
         noteUnknownTrust(wasRead: readUnknown)
         updateWatching()
     }
@@ -858,6 +875,14 @@ final class BlockedCardStore {
 
     private var currentWatchInterval: Duration {
         guard activity != .blocked, content == .none else { return timing.watchInterval }
+        if readsUnknownTrust, program == .agy {
+            switch consecutiveCleanIdleReads {
+            case ..<6: return min(timing.watchInterval, .milliseconds(500))
+            case ..<10: return timing.watchInterval
+            case 10: return timing.watchInterval * 2
+            default: return timing.watchInterval * 5
+            }
+        }
         switch consecutiveCleanIdleReads {
         case ..<2: return timing.watchInterval
         case 2: return timing.watchInterval * 2
@@ -887,10 +912,10 @@ final class BlockedCardStore {
         guard progress != .acting, readsScreen else { return }
         limitFirstUnknownRead()
         let observation = await observe()
-        // Whatever it found, or if it failed, the read decided: a card it
-        // shows holds the Composer's place itself, and no card gives the
-        // Composer back.
-        defer { endFirstUnknownRead() }
+        let holdsAwaitingRexTrust =
+            readRexRequests != nil && observation?.result.dialog?.kind == .agyWorkspaceTrust
+            && captureSessionCheck?() == nil && activity != .blocked
+        defer { if !holdsAwaitingRexTrust { endFirstUnknownRead() } }
         guard progress != .acting, readsScreen else { return }
         guard let observation else {
             if activity == .blocked, content == .none, !isQuiet {
@@ -901,7 +926,7 @@ final class BlockedCardStore {
             }
             if content == .none {
                 if activity != .blocked { consecutiveCleanIdleReads += 1 }
-                endIdleRead()
+                endIdleRead(didObserveScreen: false)
             } else {
                 consecutiveCleanIdleReads = 0
             }
@@ -909,13 +934,15 @@ final class BlockedCardStore {
         }
         releaseIfChanged(observation)
         present(observation)
-        if observation.result.dialog == nil {
+        if holdsAwaitingRexTrust {
+            consecutiveCleanIdleReads = 0
+        } else if observation.result.dialog == nil {
             if activity != .blocked, content == .none {
                 consecutiveCleanIdleReads += 1
             } else {
                 consecutiveCleanIdleReads = 0
             }
-            endIdleRead()
+            endIdleRead(didObserveScreen: true)
         } else {
             consecutiveCleanIdleReads = 0
         }
@@ -925,10 +952,10 @@ final class BlockedCardStore {
     /// read (`readsIdleOnce`). Unless another reason reads the screen, the
     /// card clears, so a screen Heeler can't name never stays a generic
     /// card there.
-    private func endIdleRead() {
+    private func endIdleRead(didObserveScreen: Bool) {
         guard readsIdleOnce else { return }
         readsIdleOnce = false
-        if !readsScreen, progress != .acting { clear() }
+        if !readsScreen, progress != .acting { clear(recoveringUnsentAnswers: didObserveScreen) }
         updateWatching()
     }
 
@@ -1333,7 +1360,8 @@ final class BlockedCardStore {
     }
 
     private func stillAnswersRex(_ card: BlockedCard) -> Bool {
-        !Task.isCancelled && activity != .unknown && actingRexCard == card
+        let allowsUnknown = Self.rexKey(of: card) == .beforeConversation
+        return !Task.isCancelled && (activity != .unknown || allowsUnknown) && actingRexCard == card
             && card.conversationGeneration == inputConversationGeneration
             && canAnswerRex(Self.rexKey(of: card), in: actingSessionCheck)
     }
@@ -1609,9 +1637,8 @@ final class BlockedCardStore {
             }
         }
         if !changedCall, let seen = firstSeen, let fingerprint, seen.fingerprint.matches(fingerprint) {
-            // The same dialog, its focus perhaps moved: keep when it showed,
-            // and the lines each read showed of it.
             firstSeen = (seen.fingerprint.merging(fingerprint), seen.at)
+            if shownSessionCheck == nil { shownSessionCheck = captureSessionCheck?() }
         } else if fingerprint != nil || firstSeen != nil {
             firstSeen = fingerprint.map { ($0, clock.now()) }
             shownSessionCheck = fingerprint == nil ? nil : captureSessionCheck?()
@@ -1623,7 +1650,10 @@ final class BlockedCardStore {
         let next: Content
         switch observation.result {
         case .dialog(let dialog):
-            if readRexRequests != nil,
+            if readRexRequests != nil, rexKey == .beforeConversation, shownSessionCheck == nil, activity != .blocked {
+                firstSeen = nil
+                next = .none
+            } else if readRexRequests != nil,
                !canAnswerRex(rexKey, in: shownSessionCheck) || degraded?.fingerprint.matches(dialog.fingerprint) == true {
                 next = .unreadable
             } else if let degraded, degraded.fingerprint.matches(dialog.fingerprint) {
@@ -1643,6 +1673,14 @@ final class BlockedCardStore {
         if note != unreadableNote { unreadableNote = note }
         if next != .none, answerHandedTurnBack { answerHandedTurnBack = false }
         if next != content { content = next }
+        switch content {
+        case .card(let card):
+            recoverUnsentAnswers(excluding: card.dialog.fingerprint.value)
+        case .none where !replacesComposer:
+            recoverUnsentAnswers(excluding: nil)
+        case .none, .generic, .unreadable:
+            break
+        }
     }
 
     /// Why the Agent is Blocked, said in place of the key pad, for a
@@ -1687,7 +1725,7 @@ final class BlockedCardStore {
         return clock.now() - quietSince < timing.unreadableAfter
     }
 
-    private func clear() {
+    private func clear(recoveringUnsentAnswers: Bool = false) {
         if content != .none { content = .none }
         if unreadableNote != nil { unreadableNote = nil }
         if progress != .ready { progress = .ready }
@@ -1699,6 +1737,9 @@ final class BlockedCardStore {
         shownSessionCheck = nil
         displayedRexKey = nil
         degraded = nil
+        if recoveringUnsentAnswers, !replacesComposer {
+            recoverUnsentAnswers(excluding: nil)
+        }
     }
 
     /// A recognized dialog as the generic card shows it.

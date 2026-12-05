@@ -40,8 +40,15 @@ actor TmuxControlClient {
     private enum Waiter {
         case tagged(UInt64)
         case run(UInt64)
+        case sequence(UInt64)
         case dropped(skipFollowingOnError: Int)
         case setup(forRun: UInt64)
+    }
+
+    private struct PendingSequence {
+        let expected: Int
+        var replies: [TmuxControlReply]
+        let continuation: CheckedContinuation<[TmuxControlReply], any Error>
     }
 
     private struct QueuedLine: Sendable {
@@ -69,6 +76,7 @@ actor TmuxControlClient {
     private var writerWaiter: CheckedContinuation<[QueuedLine]?, Never>?
     private var writerInFlight = false
     private var runs: [UInt64: CheckedContinuation<TmuxControlReply, any Error>] = [:]
+    private var sequences: [UInt64: PendingSequence] = [:]
     private var nextRun: UInt64 = 0
     private var writeWaiters: [UInt64: CheckedContinuation<Void, any Error>] = [:]
     private var nextWriteWaiterID: UInt64 = 0
@@ -190,6 +198,48 @@ actor TmuxControlClient {
             timeout: timeout, sleep: sleep, onSent: onSent)
     }
 
+    func runSequence(
+        _ commands: [TmuxControlCommand],
+        timeout: Duration,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        onSent: (@Sendable () -> Void)? = nil
+    ) async throws -> [TmuxControlReply] {
+        guard !commands.isEmpty else { return [] }
+        if let end { throw Ended(end: end) }
+        try Task.checkCancellation()
+        nextRun += 1
+        let id = nextRun
+        for _ in commands {
+            waiters.append(.sequence(id))
+        }
+        var payload = Data()
+        for command in commands {
+            payload.append(Self.line(command))
+        }
+        enqueueLine(QueuedLine(data: payload, writeWaiterID: nil))
+        onSent?()
+        let timer = Task { [weak self] in
+            try await sleep(timeout)
+            await self?.stopWaitingSequence(id, with: TransportError.timedOut)
+        }
+        defer { timer.cancel() }
+        let expected = commands.count
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    sequences[id] = PendingSequence(
+                        expected: expected,
+                        replies: [],
+                        continuation: continuation)
+                }
+            }
+        } onCancel: {
+            Task { await self.stopWaitingSequence(id, with: CancellationError()) }
+        }
+    }
+
     private func enqueueAndRun(
         line: Data,
         hasSetup: Bool,
@@ -266,6 +316,10 @@ actor TmuxControlClient {
 
     private func stopWaiting(_ id: UInt64, with error: any Error) {
         runs.removeValue(forKey: id)?.resume(throwing: error)
+    }
+
+    private func stopWaitingSequence(_ id: UInt64, with error: any Error) {
+        sequences.removeValue(forKey: id)?.continuation.resume(throwing: error)
     }
 
     private func read() async {
@@ -369,6 +423,16 @@ actor TmuxControlClient {
                 eventSink.yield(.replied(tag: tag, reply))
             case .run(let id):
                 runs.removeValue(forKey: id)?.resume(returning: reply)
+            case .sequence(let id):
+                if var pending = sequences[id] {
+                    pending.replies.append(reply)
+                    if pending.replies.count >= pending.expected {
+                        sequences.removeValue(forKey: id)
+                        pending.continuation.resume(returning: pending.replies)
+                    } else {
+                        sequences[id] = pending
+                    }
+                }
             case .dropped(let skipFollowingOnError):
                 if !reply.succeeded, skipFollowingOnError > 0 {
                     dropWaiters(skipFollowingOnError)
@@ -515,6 +579,9 @@ actor TmuxControlClient {
         let waiting = runs
         runs = [:]
         for continuation in waiting.values { continuation.resume(throwing: Ended(end: end)) }
+        let waitingSequences = sequences
+        sequences = [:]
+        for pending in waitingSequences.values { pending.continuation.resume(throwing: Ended(end: end)) }
         let waitingWrites = writeWaiters
         writeWaiters = [:]
         for continuation in waitingWrites.values { continuation.resume(throwing: Ended(end: end)) }

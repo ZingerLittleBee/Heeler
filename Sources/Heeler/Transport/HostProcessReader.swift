@@ -137,295 +137,352 @@ enum HostProcessReader {
             "exec 2>/dev/null",
             "set -f",
         ]
+        let singleOpenFilesFastPath =
+            request.pids.count == 1
+            && request.descendantsOf == nil
+            && !request.readsEnvironment
+            && !request.readsArguments
+            && request.readsStart
+            && request.readsOpenFiles
         switch platform {
         case .linux(let root):
             guard isProcRoot(root) else { throw Refusal.procRoot(root) }
-            lines += linuxReads(request, root: root)
+            lines += linuxReads(request, root: root, singleOpenFilesFastPath: singleOpenFilesFastPath)
         case .macOS:
-            lines += macOSReads(request)
+            lines += macOSReads(request, singleOpenFilesFastPath: singleOpenFilesFastPath)
         case .hostKernel:
             lines.append("case $(uname -s) in")
             lines.append("Linux)")
-            lines += linuxReads(request, root: "/proc")
+            lines += linuxReads(request, root: "/proc", singleOpenFilesFastPath: singleOpenFilesFastPath)
             lines.append(";;")
             lines.append("Darwin)")
-            lines += macOSReads(request)
+            lines += macOSReads(request, singleOpenFilesFastPath: singleOpenFilesFastPath)
             lines.append(";;")
             lines.append("*)")
-            lines += unavailableReads()
+            lines += unavailableReads(request)
             lines.append(";;")
             lines.append("esac")
         }
         lines.append("{")
         lines.append("printf '%s\\n' '\(beginMarker(nonce))'")
-        for pid in request.pids {
-            if request.readsStart { lines.append("s \(pid)") }
-            if request.readsEnvironment { lines.append("e \(pid)") }
-            if request.readsOpenFiles { lines.append("f \(pid)") }
-            if request.readsArguments { lines.append("a \(pid)") }
-        }
-        if let root = request.descendantsOf {
-            lines += [
-                "o=$(w \(root))",
-                "printf '%s\\n' \"$o\"",
-                "for x in $(printf '%s\\n' \"$o\" | awk -v r=\(root) '$1==\"T\"&&$2!=r{print $2}'); do",
-            ]
-            if request.readsStart { lines.append("s \"$x\"") }
-            if request.readsEnvironment { lines.append("e \"$x\"") }
-            if request.readsOpenFiles { lines.append("f \"$x\"") }
-            if request.readsArguments { lines.append("a \"$x\"") }
-            lines += [":", "done"]
-        }
+        lines.append("run_all")
         lines.append("printf '\\n%s\\n' '\(endMarker(nonce))'")
         lines.append("} | head -c \(outputCap)")
         return Data((lines.joined(separator: "\n") + "\n").utf8)
     }
 
-    private static func linuxReads(_ request: Request, root: String) -> [String] {
-        [
+    private static func linuxReads(
+        _ request: Request, root: String, singleOpenFilesFastPath: Bool
+    ) -> [String] {
+        let pidArgs = request.pids.joined(separator: " ")
+        let walkRoot = request.descendantsOf ?? ""
+        var perlLines: [String] = [
+            "use strict;",
+            "my $R=shift @ARGV;",
+            "my @pids=@ARGV;",
+            "my %seen=map{$_=>1}@pids;",
+            "my %SS;",
+        ]
+        if request.descendantsOf != nil {
+            perlLines += [
+                "my $root=\"\(walkRoot)\";my $cap=\(processCap);",
+                "my(%P,%N,%K);",
+                "if(opendir(my $dh,$R)){for my $pid(readdir($dh)){next unless $pid=~/\\A[0-9]+\\z/;next if -d \"$R/$pid/stat\";open(my $sf,\"<\",\"$R/$pid/stat\") or next;local $/;my $st=<$sf>;close($sf);next unless defined $st&&$st=~/\\A([0-9]+) \\((.*)\\) ([^)]*)\\z/s&&$1 eq $pid;my($nm,$tl)=($2,$3);$nm=\"-\" unless $nm=~/\\A[A-Za-z0-9._-]+\\z/;my @fl=split(\" \",$tl);my $pp=$fl[1]//\"\";next unless $pp=~/\\A[0-9]+\\z/;$P{$pid}=$pp;$N{$pid}=$nm;$K{$pp}.=\" $pid\";$SS{$pid}=$fl[19] if defined $fl[19]&&$fl[19]=~/\\A[0-9]+\\z/;}closedir($dh);}",
+                "my @Q=($root);my %QS=($root=>1);my $qi=0;",
+                "while($qi<@Q){my $cur=$Q[$qi++];if(exists $K{$cur}){for my $kid(split(\" \",$K{$cur})){next if !length($kid)||$QS{$kid}++;push @Q,$kid;}}}",
+                "if(@Q-1>$cap){print \"W $root -\\n\";}else{print \"T $root $P{$root} $N{$root}\\n\" if exists $N{$root};for my $i(1..$#Q){my $y=$Q[$i];print \"T $y $P{$y} $N{$y}\\n\";if(!$seen{$y}++){push @pids,$y;}}print \"W $root ok\\n\";}",
+            ]
+        }
+        if request.readsStart {
+            perlLines += [
+                "for my $p(@pids){my $v=$SS{$p};if(!defined $v){if(!-d \"$R/$p/stat\"&&open(my $sf,\"<\",\"$R/$p/stat\")){local $/;my $st=<$sf>;close($sf);if(defined $st){my $ix=rindex($st,\") \");if($ix>=0){my @fl=split(\" \",substr($st,$ix+2));$v=$fl[19] if defined $fl[19]&&$fl[19]=~/\\A[0-9]+\\z/;}}}}print \"S $p \".(defined $v?$v:\"-\").\"\\n\";}",
+            ]
+        }
+        if request.readsEnvironment {
+            perlLines += [
+                "my %WE=map{$_=>1}qw(\(request.valuesOf.joined(separator: " ")));",
+                "my %NE=map{$_=>1}qw(\(request.namesOf.joined(separator: " ")));",
+                "my @PE=qw(\(request.namesWithPrefix.joined(separator: " ")));",
+                "for my $p(@pids){my $ep=\"$R/$p/environ\";if(-d $ep||!open(my $ef,\"<\",$ep)){print \"E $p -\\n\";next;}local $/;my $dt=<$ef>;close($ef);if(!defined $dt||!length $dt){print \"E $p -\\n\";next;}my @en=split(/\\0/,$dt,-1);pop @en if @en&&$en[-1] eq \"\";my %G;my $o=\"\";for my $x(@en){my($k,$v)=split(/=/,$x,2);next unless defined $v&&$k=~/\\A[A-Za-z0-9_]+\\z/&&!$G{$k}++;$o.=\"V $p $k \".(length $v?unpack(\"H*\",$v):\"-\").\"\\n\" if $WE{$k};$o.=\"N $p $k\\n\" if length $v&&($NE{$k}||grep{index($k,$_)==0}@PE);}print $o,\"E $p ok\\n\";}",
+            ]
+        }
+        if request.readsOpenFiles {
+            perlLines += [
+                "for my $p(@pids){my $dp=\"$R/$p/fd\";if(!-r $dp||!-x $dp||!opendir(my $fdh,$dp)){print \"O $p -\\n\";next;}my @es=grep{$_ ne \".\"&&$_ ne \"..\"}readdir($fdh);closedir($fdh);if(@es>\(openFileCap)){print \"O $p -\\n\";next;}my $o=\"\";for my $nm(@es){my $tg=readlink(\"$dp/$nm\");$o.=\"F $p \".unpack(\"H*\",$tg).\"\\n\" if defined $tg&&substr($tg,0,1) eq \"/\";}if(-r $dp){print $o,\"O $p ok\\n\";}else{print \"O $p -\\n\";}}",
+            ]
+        }
+        if request.readsArguments {
+            perlLines += [
+                "my %WA=map{$_=>1}qw(\(request.argumentsAmong.joined(separator: " ")));",
+                "for my $p(@pids){my $cp=\"$R/$p/cmdline\";if(-d $cp||!open(my $cf,\"<\",$cp)){print \"B $p -\\n\";next;}local $/;my $dt=<$cf>;close($cf);if(!defined $dt||!length $dt){print \"B $p -\\n\";next;}$dt=~s/\\0\\z//;my @ar=split(/\\0/,$dt,-1);my %G;my $o=\"\";for my $v(@ar){$o.=\"A $p \".unpack(\"H*\",$v).\"\\n\" if $WA{$v}&&!$G{$v}++;"
+                    + (request.preservesArgumentOrder
+                        ? "my($k,$rv)=split(/=/,$v,2);my $rd=$WA{$v}?$v:defined($rv)&&$WA{$k}&&substr($k,0,1) eq \"-\"?\"$k=\":\"\";$rd=\"-\" if !length($rd)&&substr($v,0,1) eq \"-\";$o.=\"R $p \".(length($rd)?unpack(\"H*\",$rd):\"-\").\"\\n\";"
+                        : "")
+                    + "}print $o,\"B $p ok\\n\";}",
+            ]
+        }
+
+        var fallback: [String] = []
+        if request.readsStart {
+            fallback += [
+                "sb() {",
+                "  awk -v root=\"$R\" -v list=\"$*\" 'BEGIN{n=split(list,P,\" \");for(i=1;i<=n;i++){p=P[i];file=root \"/\" p \"/stat\";ok=(getline st <file);while(ok>0&&(more=(getline ex <file))>0)st=st \"\\n\" ex;close(file);v=\"-\";if(ok==1&&more>=0&&match(st,/\\) [^)]*$/)){split(substr(st,RSTART+2),fl,\" \");if(fl[20]~/^[0-9]+$/)v=fl[20]}print \"S\",p,v}}'",
+                "}",
+            ]
+        }
+        if request.readsEnvironment && !singleOpenFilesFastPath {
+            fallback += [
+                "e() {",
+                "  { od -An -v -tx1 <\"$R/$1/environ\" && echo ok; } | awk -v p=\"$1\" '",
+                "function d(x,i,s,c){for(i=1;i<length(x);i+=2){c=T[substr(x,i,2)];if(c==\"\")return \"\";s=s c}return s}",
+                "function f(){if(m!=\"\"&&!(m in G)){G[m]=1;if(m in W)o=o \"V \" p \" \" m \" \" (v==\"\"?\"-\":v) \"\\n\";if(z&&((m in N)||\(prefixTest(request))))o=o \"N \" p \" \" m \"\\n\"}c++;n=\"\";v=\"\";e=0;z=0;m=\"\"}",
+                "BEGIN{x=\"\(nameBytesHex)\";y=\"\(nameBytes)\";for(i=1;i<=length(y);i++)T[substr(x,2*i-1,2)]=substr(y,i,1)",
+                (request.valuesOf.map { "W[\"\($0)\"]=1" } + request.namesOf.map { "N[\"\($0)\"]=1" }).joined(separator: ";"),
+                "}",
+                "$1==\"ok\"{k=1;next}",
+                "{for(i=1;i<=NF;i++){b=$i;if(b==\"00\")f();else if(e){z=1;if(m in W)v=v b}else if(b==\"3d\"){e=1;m=d(n)}else n=n b}}",
+                "END{if(n!=\"\"||e)f();if(k&&c>0){printf \"%s\",o;print \"E\",p,\"ok\"}else print \"E\",p,\"-\"}",
+                "'",
+                "}",
+            ]
+        }
+        if request.readsOpenFiles {
+            fallback += [
+                "readlink_mode=",
+                "f() {",
+                "  p=$1",
+                "  d=$R/$p/fd",
+                "  if [ ! -r \"$d\" ] || [ ! -x \"$d\" ] || ! command -v readlink >/dev/null; then printf 'O %s -\\n' \"$p\"; return; fi",
+                "  set +f; set -- \"$d\"/*; set -f",
+                "  if [ \"$#\" -gt \(openFileCap) ]; then printf 'O %s -\\n' \"$p\"; return; fi",
+                "  if [ -z \"$readlink_mode\" ]; then",
+                "    if readlink -z /proc/self/exe /proc/self/exe | od -An -v -tx1 | awk '{for(i=1;i<=NF;i++)if($i==\"00\")n++} END{exit n!=2}'; then readlink_mode=batch",
+                "    elif readlink -n /proc/self/exe >/dev/null || readlink -n /dev/stdin >/dev/null; then readlink_mode=single",
+                "    else readlink_mode=unavailable; fi",
+                "  fi",
+                "  if [ \"$readlink_mode\" = unavailable ]; then printf 'O %s -\\n' \"$p\"; return; fi",
+                "  { if [ \"$readlink_mode\" = batch ]; then readlink -z \"$@\"; else for l in \"$@\"; do readlink -n \"$l\" && printf '\\000'; done; fi | od -An -v -tx1; [ -r \"$d\" ] && echo ok; } | awk -v p=\"$p\" '",
+                "$1==\"ok\"{k=1;next}",
+                "{for(i=1;i<=NF;i++){if($i==\"00\"){if(substr(v,1,2)==\"2f\")o=o \"F \" p \" \" v \"\\n\";v=\"\"}else v=v $i}}",
+                "END{if(k){printf \"%s\",o;print \"O\",p,\"ok\"}else print \"O\",p,\"-\"}",
+                "'",
+                "}",
+            ]
+        }
+        if request.readsArguments && !singleOpenFilesFastPath {
+            fallback += [
+                "a() {",
+                "  { od -An -v -tx1 <\"$R/$1/cmdline\" && echo ok; } | awk -v p=\"$1\" '",
+                "BEGIN{\(request.argumentsAmong.map { "W[\"\(hex($0))\"]=1" }.joined(separator: ";"))}",
+                "function r(v,j,q){if(v in W)return v;for(j=1;j<=length(v);j+=2)if(substr(v,j,2)==\"3d\"){q=substr(v,1,j-1);if((q in W)&&substr(q,1,2)==\"2d\")return q \"3d\";break}return substr(v,1,2)==\"2d\"?\"2d\":\"-\"}",
+                "function t(){if(v in W)o=o \"A \" p \" \" v \"\\n\";"
+                    + (request.preservesArgumentOrder ? "o=o \"R \" p \" \" r(v) \"\\n\";" : "") + "v=\"\"}",
+                "$1==\"ok\"{k=1;next}",
+                "{for(i=1;i<=NF;i++){c=1;if($i==\"00\")t();else v=v $i}}",
+                "END{if(v!=\"\")t();if(k&&c){printf \"%s\",o;print \"B\",p,\"ok\"}else print \"B\",p,\"-\"}",
+                "'",
+                "}",
+            ]
+        }
+        if request.descendantsOf != nil {
+            fallback += [
+                "w() {",
+                "  q=$1",
+                "  set +f; set -- \"$R\"/[0-9]*; set -f",
+                "  for d in \"$@\"; do c=${d##*/}; case $c in *[!0-9]*) continue ;; esac; printf '%s\\n' \"$c\"; done | awk -v root=\"$R\" -v r=\"$q\" -v m=\(processCap) '",
+                "{pid=$0;file=root \"/\" pid \"/stat\";ok=(getline stat <file);while(ok>0&&(more=(getline extra <file))>0)stat=stat \"\\n\" extra;close(file);if(ok!=1||more<0||index(stat,pid \" (\")!=1||!match(stat,/\\) [^)]*$/))next;tail=substr(stat,RSTART+2);name=substr(stat,1,RSTART-1);sub(/^[^(]*\\(/,\"\",name);if(name!~/^[A-Za-z0-9._-]+$/)name=\"-\";split(tail,fields,\" \");parent=fields[2];if(parent!~/^[0-9]+$/)next;P[pid]=parent;N[pid]=name;K[parent]=K[parent] \" \" pid}",
+                "END{Q[1]=r;h=1;e=1;while(h<=e){x=Q[h++];u=split(K[x],A,\" \");for(i=1;i<=u;i++)if(!(A[i] in S)&&A[i]!=r){S[A[i]]=1;Q[++e]=A[i]}}if(e-1>m){print \"W\",r,\"-\";exit}if(r in N)print \"T\",r,P[r],N[r];for(i=2;i<=e;i++){y=Q[i];print \"T\",y,P[y],N[y]}print \"W\",r,\"ok\"}",
+                "'",
+                "}",
+            ]
+        }
+
+        var runFallback: [String] = [
+            "  all_pids=\"\(pidArgs)\"",
+        ]
+        if let descRoot = request.descendantsOf {
+            runFallback += [
+                "  o=$(w \(descRoot))",
+                "  printf '%s\\n' \"$o\"",
+                "  while read -r k p _; do",
+                "    if [ \"$k\" = T ] && [ \"$p\" != \"\(descRoot)\" ]; then",
+                "      case \" $all_pids \" in *\" $p \"*) ;; *) all_pids=\"$all_pids $p\" ;; esac",
+                "    fi",
+                "  done <<EOF",
+                "$o",
+                "EOF",
+            ]
+        }
+        if request.readsStart {
+            runFallback.append("  sb $all_pids")
+        }
+        if request.readsEnvironment || request.readsOpenFiles || request.readsArguments {
+            runFallback.append("  for x in $all_pids; do")
+            if request.readsEnvironment { runFallback.append("    e \"$x\"") }
+            if request.readsOpenFiles { runFallback.append("    f \"$x\"") }
+            if request.readsArguments { runFallback.append("    a \"$x\"") }
+            runFallback.append("  done")
+        }
+
+        return [
             "R=\(root)",
-            "readlink_mode=",
-            // `od` keeps the environment's NUL framing exact whatever a value
-            // holds, and awk keeps a value only for an exact name asked for.
-            // `ok` follows only a whole read, and an empty read (a zombie, a
-            // kernel thread) says nothing about any name.
-            "e() {",
-            "  { od -An -v -tx1 <\"$R/$1/environ\" && echo ok; } | awk -v p=\"$1\" '",
-            "function d(x,i,s,c){for(i=1;i<length(x);i+=2){c=T[substr(x,i,2)];"
-                + "if(c==\"\")return \"\";s=s c}return s}",
-            "function f(){if(m!=\"\"&&!(m in G)){G[m]=1;"
-                + "if(m in W)o=o \"V \" p \" \" m \" \" (v==\"\"?\"-\":v) \"\\n\";"
-                + "if(z&&((m in N)||\(prefixTest(request))))o=o \"N \" p \" \" m \"\\n\"}"
-                + "c++;n=\"\";v=\"\";e=0;z=0;m=\"\"}",
-            "BEGIN{x=\"\(nameBytesHex)\";y=\"\(nameBytes)\";"
-                + "for(i=1;i<=length(y);i++)T[substr(x,2*i-1,2)]=substr(y,i,1)",
-            (request.valuesOf.map { "W[\"\($0)\"]=1" } + request.namesOf.map { "N[\"\($0)\"]=1" })
-                .joined(separator: ";"),
-            "}",
-            "$1==\"ok\"{k=1;next}",
-            "{for(i=1;i<=NF;i++){b=$i",
-            "if(b==\"00\")f()",
-            "else if(e){z=1;if(m in W)v=v b}",
-            "else if(b==\"3d\"){e=1;m=d(n)}",
-            "else n=n b}}",
-            "END{if(n!=\"\"||e)f();if(k&&c>0){printf \"%s\",o;print \"E\",p,\"ok\"}"
-                + "else print \"E\",p,\"-\"}",
-            "'",
-            "}",
-            // Field 22 counted past the last `) `, which ends the command
-            // name whatever the name holds.
-            "s() {",
-            "  t=$(cat \"$R/$1/stat\") || t=",
-            "  p=$1",
-            "  t=${t##*\") \"}",
-            "  set -- $t",
-            "  v=${20}",
-            "  case $v in",
-            "  ''|*[!0-9]*) v=- ;;",
-            "  esac",
-            "  printf 'S %s %s\\n' \"$p\" \"$v\"",
-            "}",
-            // Only targets that are paths. A process that ends during the
-            // loop must not read as one that closed everything, and past the
-            // cap a partial list could hide the one file a caller looks for.
-            "f() {",
-            "  p=$1",
-            "  d=$R/$p/fd",
-            "  if [ ! -r \"$d\" ] || [ ! -x \"$d\" ] || ! command -v readlink >/dev/null; then",
-            "    printf 'O %s -\\n' \"$p\"",
+        ] + fallback + [
+            "run_all() {",
+            "  P=$(command -v perl)",
+            "  if [ -n \"$P\" ] && [ -x \"$P\" ]; then",
+            "    \"$P\" -e '",
+        ] + perlLines + [
+            "    ' -- \"$R\" \(pidArgs) </dev/null",
             "    return",
             "  fi",
-            "  set +f",
-            "  set -- \"$d\"/*",
-            "  set -f",
-            "  if [ \"$#\" -gt \(openFileCap) ]; then",
-            "    printf 'O %s -\\n' \"$p\"",
-            "    return",
-            "  fi",
-            // Test for multiple NUL-terminated results once. Some readlink
-            // implementations accept one operand or lack -z. Read those
-            // targets without a delimiter and append a NUL only on success.
-            "  if [ -z \"$readlink_mode\" ]; then",
-            "    if readlink -z /proc/self/exe /proc/self/exe | od -An -v -tx1 |",
-            "      awk '{for(i=1;i<=NF;i++)if($i==\"00\")n++} END{exit n!=2}'; then",
-            "      readlink_mode=batch",
-            "    elif readlink -n /proc/self/exe >/dev/null || readlink -n /dev/stdin >/dev/null; then",
-            "      readlink_mode=single",
-            "    else",
-            "      readlink_mode=unavailable",
-            "    fi",
-            "  fi",
-            "  if [ \"$readlink_mode\" = unavailable ]; then printf 'O %s -\\n' \"$p\"; return; fi",
-            "  {",
-            "    if [ \"$readlink_mode\" = batch ]; then",
-            "      readlink -z \"$@\"",
-            "    else",
-            "      for l in \"$@\"; do",
-            "        readlink -n \"$l\" && printf '\\000'",
-            "      done",
-            "    fi | od -An -v -tx1",
-            "    [ -r \"$d\" ] && echo ok",
-            "  } | awk -v p=\"$p\" '",
-            "$1==\"ok\"{k=1;next}",
-            "{for(i=1;i<=NF;i++){if($i==\"00\"){",
-            "if(substr(v,1,2)==\"2f\")o=o \"F \" p \" \" v \"\\n\";v=\"\"}else v=v $i}}",
-            "END{if(k){printf \"%s\",o;print \"O\",p,\"ok\"}else print \"O\",p,\"-\"}",
-            "'",
-            "}",
-            // Compared as hex, so an argument cannot be taken for anything but
-            // itself. An empty read (a zombie, a kernel thread) says nothing.
-            "a() {",
-            "  { od -An -v -tx1 <\"$R/$1/cmdline\" && echo ok; } | awk -v p=\"$1\" '",
-            "BEGIN{\(request.argumentsAmong.map { "W[\"\(hex($0))\"]=1" }.joined(separator: ";"))}",
-            "function r(v,j,q){if(v in W)return v;for(j=1;j<=length(v);j+=2)if(substr(v,j,2)==\"3d\"){"
-                + "q=substr(v,1,j-1);if((q in W)&&substr(q,1,2)==\"2d\")return q \"3d\";break}"
-                + "return substr(v,1,2)==\"2d\"?\"2d\":\"-\"}",
-            "function t(){if(v in W)o=o \"A \" p \" \" v \"\\n\";"
-                + (request.preservesArgumentOrder ? "o=o \"R \" p \" \" r(v) \"\\n\";" : "") + "v=\"\"}",
-            "$1==\"ok\"{k=1;next}",
-            "{for(i=1;i<=NF;i++){c=1;if($i==\"00\")t();else v=v $i}}",
-            "END{if(v!=\"\")t();if(k&&c){printf \"%s\",o;print \"B\",p,\"ok\"}else print \"B\",p,\"-\"}",
-            "'",
-            "}",
-            // The shell passes decimal directory names to one awk process.
-            // It reads and closes each stat, including newlines in a command.
-            // The parent follows the last closing parenthesis in the record.
-            "w() {",
-            "  q=$1",
-            "  set +f",
-            "  set -- \"$R\"/[0-9]*",
-            "  set -f",
-            "  for d in \"$@\"; do",
-            "    c=${d##*/}",
-            "    case $c in *[!0-9]*) continue ;; esac",
-            "    printf '%s\\n' \"$c\"",
-            "  done | awk -v root=\"$R\" -v r=\"$q\" -v m=\(processCap) '",
-            "{pid=$0;file=root \"/\" pid \"/stat\";ok=(getline stat <file)",
-            "while(ok>0&&(more=(getline extra <file))>0)stat=stat \"\\n\" extra",
-            "close(file);if(ok!=1||more<0||index(stat,pid \" (\")!=1||!match(stat,/\\) [^)]*$/))next",
-            "tail=substr(stat,RSTART+2);name=substr(stat,1,RSTART-1);sub(/^[^(]*\\(/,\"\",name)",
-            "if(name!~/^[A-Za-z0-9._-]+$/)name=\"-\"",
-            "split(tail,fields,\" \");parent=fields[2];if(parent!~/^[0-9]+$/)next",
-            "P[pid]=parent;N[pid]=name;K[parent]=K[parent] \" \" pid}",
-            "END{Q[1]=r;h=1;e=1;",
-            "while(h<=e){x=Q[h++];u=split(K[x],A,\" \");",
-            "for(i=1;i<=u;i++)if(!(A[i] in S)&&A[i]!=r){S[A[i]]=1;Q[++e]=A[i]}}",
-            "if(e-1>m){print \"W\",r,\"-\";exit}",
-            "if(r in N)print \"T\",r,P[r],N[r];",
-            "for(i=2;i<=e;i++){y=Q[i];print \"T\",y,P[y],N[y]}",
-            "print \"W\",r,\"ok\"}",
-            "'",
+        ] + runFallback + [
             "}",
         ]
     }
 
-    /// Only the methods the macOS recordings confirmed; herdr compatibility records
-    /// each one with its macOS version. `ps -o lstart=` for the start,
-    /// `KERN_PROCARGS2` through `/usr/bin/perl` for variables (`ps -E` cannot
-    /// frame a value holding a space) and arguments, `lsof -F` for descriptors,
-    /// a bounded process tree whose `W ok` says the walk is whole. macOS
-    /// withholds a platform binary's environment and ends the buffer there, so
-    /// no entries read as unavailable, as an empty read does on Linux. Anywhere
-    /// else dyld's own `apple` strings follow the environment, so an empty
-    /// environment still has entries past its NULs and holds no asked name.
-    ///
-    /// `argc` frames an argv the process left alone. One that took a title
-    /// (Node's `process.title`) has the title and NULs in the same bytes, so
-    /// the NULs past `argc` strings are skipped to find the environment. A title
-    /// that fills the area leaves fewer strings than `argc`, and entries sit
-    /// where arguments should. The bytes cannot tell `NAME=x` the argument from
-    /// `NAME=x` the entry, so an asked name among those strings makes the read
-    /// unavailable, and neither `unset` nor the wrong value can come of it.
-    private static func macOSReads(_ request: Request) -> [String] {
+    private static func macOSReads(
+        _ request: Request, singleOpenFilesFastPath: Bool
+    ) -> [String] {
+        let pidArgs = request.pids.joined(separator: " ")
+        let pidCSV = request.pids.joined(separator: ",")
+        if singleOpenFilesFastPath, let pid = request.pids.first {
+            return [
+                "run_all() {",
+                "  t=$(TZ=UTC /bin/ps -o lstart= -p \(pid) </dev/null) || t=",
+                "  printf 'S %s %s\\n' \(pid) \"${t:--}\"",
+                "  /usr/sbin/lsof -nP -a -d 0-65535 -Fn -p \(pid) </dev/null | awk -v p=\(pid) '",
+                "substr($0,1,2)==\"n/\"{c++;if(c<=\(openFileCap))o=o \"G \" p \" \" substr($0,2) \"\\n\"}",
+                "END{if(c>0&&c<=\(openFileCap)){printf \"%s\",o;print \"O\",p,\"ok\"}else print \"O\",p,\"-\"}",
+                "'",
+                "}",
+            ]
+        }
+
+        var lines: [String] = []
+        if request.descendantsOf != nil && request.prefersDarwinChildPIDs {
+            lines.append(darwinParentList)
+        }
         let parents = request.prefersDarwinChildPIDs ? "child_parents \"$1\"" : "/bin/ps -ax -o pid=,ppid= </dev/null"
-        let scopedWalk = request.prefersDarwinChildPIDs ? darwinParentList + "\n" : ""
-        return [
-            // In UTC, as Claude Code writes it, and so that a label compared later
-            // does not depend on the zone an exec's startup files set.
-            "s() {",
-            "  t=$(TZ=UTC /bin/ps -o lstart= -p \"$1\" </dev/null) || t=",
-            "  printf 'S %s %s\\n' \"$1\" \"${t:--}\"",
-            "}",
-            "e() {",
-            "  /usr/bin/perl -e '",
-            "use strict;my $p=shift;",
-            "my %W=map{($_,1)}qw(\(request.valuesOf.joined(separator: " ")));",
-            "my %N=map{($_,1)}qw(\(request.namesOf.joined(separator: " ")));",
-            "my @P=qw(\(request.namesWithPrefix.joined(separator: " ")));",
-            "sub l{my $k=shift;$N{$k}||grep{index($k,$_)==0}@P}",
-            "my $m=pack(\"i3\",1,49,$p);my $b=\"\\0\"x1048576;my $l=pack(\"Q\",1048576);",
-            "syscall(202,$m,3,$b,$l,0,0)==0 or exit 1;",
-            "my $d=substr($b,0,unpack(\"Q\",$l));my $c=unpack(\"i\",$d);",
-            "my $r=substr($d,4);$r=~s/^[^\\0]*\\0+//;",
-            "my @a=split(/\\0/,$r,-1);$c++ while $c<@a&&$a[$c] eq \"\";",
-            "for my $x(splice(@a,0,$c)){my($k,$v)=split(/=/,$x,2);"
-                + "exit 1 if defined $v&&($W{$k}||l($k));}",
-            "my $o=\"\";my $n=0;my %G;",
-            "for my $x(@a){last if $x eq \"\";$n++;my($k,$v)=split(/=/,$x,2);",
-            "next if !defined $v||$G{$k}++;",
-            "$o.=\"V $p $k \".(length $v?unpack(\"H*\",$v):\"-\").\"\\n\" if $W{$k};",
-            "$o.=\"N $p $k\\n\" if length $v&&$k=~/\\A[A-Za-z0-9_]+\\z/&&l($k);}",
-            "exit 1 if !$n;print $o,\"E $p ok\\n\";",
-            "' \"$1\" </dev/null || printf 'E %s -\\n' \"$1\"",
-            "}",
-            "f() {",
-            "  /usr/sbin/lsof -nP -a -d 0-65535 -Fn -p \"$1\" </dev/null | awk -v p=\"$1\" '",
-            "substr($0,1,2)==\"n/\"{c++;if(c<=\(openFileCap))o=o \"G \" p \" \" substr($0,2) \"\\n\"}",
-            "END{if(c>0&&c<=\(openFileCap)){printf \"%s\",o;print \"O\",p,\"ok\"}"
-                + "else print \"O\",p,\"-\"}",
-            "'",
-            "}",
-            // The listing holds only numbers, so nothing a process wrote over its
-            // argv can pass for a row, and a process's name is one read of its own.
-            // `comm` is argv[0], which holds a title (Node's `process.title`) where
-            // the kernel's name would still say `node`. Only its last path part is
-            // printed, and only when it cannot be taken for anything else: another
-            // user's reads `(name)`. An empty listing did not answer: `ps` lists itself.
-            scopedWalk + "w() {",
-            "  \(parents) | awk -v r=\"$1\" -v m=\(processCap) '",
-            "{P[$1]=$2;K[$2]=K[$2] \" \" $1}",
-            "END{if(!NR){print \"W\",r,\"-\";exit}",
-            "Q[1]=r;h=1;e=1;",
-            "while(h<=e){x=Q[h++];u=split(K[x],A,\" \");",
-            "for(i=1;i<=u;i++)if(!(A[i] in S)&&A[i]!=r){S[A[i]]=1;Q[++e]=A[i]}}",
-            "if(e-1>m){print \"W\",r,\"-\";exit}",
-            "if(r in P)print \"T\",r,P[r];",
-            "for(i=2;i<=e;i++){y=Q[i];print \"T\",y,P[y]}",
-            "print \"W\",r,\"ok\"}",
-            "' | while read -r k c p; do",
-            "  case $k in",
-            "  T)",
-            "    n=$(/bin/ps -ww -o comm= -p \"$c\" </dev/null | { read -r n; printf '%s' \"$n\"; })",
-            "    n=${n##*/}",
-            "    case $n in ''|*[!A-Za-z0-9._-]*) n=- ;; esac",
-            "    printf 'T %s %s %s\\n' \"$c\" \"$p\" \"$n\"",
-            "    ;;",
-            "  *) printf '%s %s %s\\n' \"$k\" \"$c\" \"$p\" ;;",
-            "  esac",
-            "done",
-            "}",
-            // The strings before `argc` runs out, hex, compared whole. Nothing else
-            // of an argv leaves here, `w`'s name being the one thing that does.
-            // Ordered reads retain only whitelisted words and argument placeholders.
-            "a() {",
-            "  /usr/bin/perl -e '",
-            "use strict;my $p=shift;my %W=map{($_,1)}qw(\(request.argumentsAmong.joined(separator: " ")));",
-            "my $m=pack(\"i3\",1,49,$p);my $b=\"\\0\"x1048576;my $l=pack(\"Q\",1048576);",
-            "syscall(202,$m,3,$b,$l,0,0)==0 or exit 1;",
-            "my $d=substr($b,0,unpack(\"Q\",$l));my $c=unpack(\"i\",$d);",
-            "my $r=substr($d,4);$r=~s/^[^\\0]*\\0+//;",
-            "my @a=split(/\\0/,$r,-1);my %G;my $o=\"\";",
-            "exit 1 if $c<1||$c>@a;",
-            "for my $x(splice(@a,0,$c)){$o.=\"A $p \".unpack(\"H*\",$x).\"\\n\" if $W{$x}&&!$G{$x}++;"
-                + (request.preservesArgumentOrder
-                    ? "my($k,$v)=split(/=/,$x,2);my $r=$W{$x}?$x:defined($v)&&$W{$k}&&index($k,\"-\")==0?$k.\"=\":\"\";"
-                        + "$r=\"-\" if !length($r)&&index($x,\"-\")==0;"
-                        + "$o.=\"R $p \".(length($r)?unpack(\"H*\",$r):\"-\").\"\\n\";"
-                    : "") + "}",
-            "print $o,\"B $p ok\\n\";",
-            "' \"$1\" </dev/null || printf 'B %s -\\n' \"$1\"",
-            "}",
+        var body: [String] = [
+            "  all_pids=\"\(pidArgs)\"",
+            "  all_csv=\"\(pidCSV)\"",
         ]
+        if let root = request.descendantsOf {
+            lines += [
+                "w() {",
+                "  walk_raw=$(\(parents) | awk -v r=\"$1\" -v m=\(processCap) '",
+                "{P[$1]=$2;K[$2]=K[$2] \" \" $1}",
+                "END{if(!NR){print \"W\",r,\"-\";exit}",
+                "Q[1]=r;h=1;e=1;",
+                "while(h<=e){x=Q[h++];u=split(K[x],A,\" \");",
+                "for(i=1;i<=u;i++)if(!(A[i] in S)&&A[i]!=r){S[A[i]]=1;Q[++e]=A[i]}}",
+                "if(e-1>m){print \"W\",r,\"-\";exit}",
+                "if(r in P)print \"T\",r,P[r];",
+                "for(i=2;i<=e;i++){y=Q[i];print \"T\",y,P[y]}",
+                "print \"W\",r,\"ok\"}",
+                "')",
+                "  tree_csv=",
+                "  while read -r wk wc wp; do",
+                "    if [ \"$wk\" = T ]; then tree_csv=\"${tree_csv:+${tree_csv},}$wc\"; fi",
+                "  done <<EOF",
+                "$walk_raw",
+                "EOF",
+                "  if [ -z \"$tree_csv\" ]; then",
+                "    printf '%s\\n' \"$walk_raw\"",
+                "    return",
+                "  fi",
+                "  { printf '%s\\n' \"$walk_raw\"; echo =; /bin/ps -ww -o pid=,ppid=,comm= -p \"$tree_csv\" </dev/null; } | awk '",
+                "!b{if($0==\"=\"){b=1;next}if($1==\"T\"){O[++n]=$2;P[$2]=$3}else W=$0;next}",
+                "{sub(/^[ \\t]+/,\"\");if(!match($0,/^[0-9]+[ \\t]+[0-9]+[ \\t]+/))next;h=substr($0,1,RLENGTH);c=substr($0,RLENGTH+1);split(h,f,/[ \\t]+/);if(P[f[1]]==f[2]&&!(f[1] in C)){sub(/[ \\t]+$/,\"\",c);sub(/^.*\\//,\"\",c);if(c!~/^[A-Za-z0-9._-]+$/)c=\"-\";C[f[1]]=c}}",
+                "END{for(i=1;i<=n;i++){id=O[i];print \"T\",id,P[id],(id in C?C[id]:\"-\")}if(W!=\"\")print W}",
+                "'",
+                "}",
+            ]
+            body += [
+                "  o=$(w \(root))",
+                "  printf '%s\\n' \"$o\"",
+                "  while read -r k p _; do",
+                "    if [ \"$k\" = T ] && [ \"$p\" != \"\(root)\" ]; then",
+                "      case \" $all_pids \" in *\" $p \"*) ;; *) all_pids=\"$all_pids $p\"; all_csv=\"${all_csv:+${all_csv},}$p\" ;; esac",
+                "    fi",
+                "  done <<EOF",
+                "$o",
+                "EOF",
+            ]
+        }
+        if request.readsStart {
+            body += [
+                "  TZ=UTC /bin/ps -o pid=,lstart= -p \"$all_csv\" </dev/null | awk -v list=\"$all_pids\" '",
+                "BEGIN{n=split(list,L,\" \")}",
+                "{sub(/^[ \\t]+/,\"\");if(match($0,/^[0-9]+[ \\t]+/)){p=substr($0,1,RLENGTH);sub(/[ \\t]+$/,\"\",p);v=substr($0,RLENGTH+1);sub(/[ \\t]+$/,\"\",v);if(v!=\"\")S[p]=v}}",
+                "END{for(i=1;i<=n;i++){p=L[i];print \"S\",p,(p in S?S[p]:\"-\")}}",
+                "'",
+            ]
+        }
+        if request.readsEnvironment || request.readsArguments {
+            var perlLines: [String] = [
+                "use strict;",
+                "my $b=\"\\0\"x1048576;",
+            ]
+            if request.readsEnvironment {
+                perlLines += [
+                    "my %WE=map{($_,1)}qw(\(request.valuesOf.joined(separator: " ")));",
+                    "my %NE=map{($_,1)}qw(\(request.namesOf.joined(separator: " ")));",
+                    "my @PE=qw(\(request.namesWithPrefix.joined(separator: " ")));",
+                    "sub le{my $k=shift;$NE{$k}||grep{index($k,$_)==0}@PE}",
+                ]
+            }
+            if request.readsArguments {
+                perlLines += [
+                    "my %WA=map{($_,1)}qw(\(request.argumentsAmong.joined(separator: " ")));",
+                ]
+            }
+            perlLines += [
+                "for my $p(@ARGV){",
+                "my $m=pack(\"i3\",1,49,$p);my $l=pack(\"Q\",1048576);",
+                "if(syscall(202,$m,3,$b,$l,0,0)!=0){"
+                    + (request.readsEnvironment ? "print \"E $p -\\n\";" : "")
+                    + (request.readsArguments ? "print \"B $p -\\n\";" : "")
+                    + "next;}",
+                "my $d=substr($b,0,unpack(\"Q\",$l));my $c=unpack(\"i\",$d);",
+                "my $r=substr($d,4);$r=~s/^[^\\0]*\\0+//;",
+                "my @all=split(/\\0/,$r,-1);",
+            ]
+            if request.readsEnvironment {
+                perlLines += [
+                    "my $sk=$c;$sk++ while $sk<@all&&$all[$sk] eq \"\";",
+                    "my $bad=0;my $lim=$sk<@all?$sk-1:$#all;",
+                    "for my $i(0..$lim){my($k,$v)=split(/=/,$all[$i],2);if(defined $v&&($WE{$k}||le($k))){$bad=1;last;}}",
+                    "if($bad){print \"E $p -\\n\";}else{my $o=\"\";my $n=0;my %G;for my $i($sk..$#all){my $x=$all[$i];last if $x eq \"\";$n++;my($k,$v)=split(/=/,$x,2);next if !defined $v||$G{$k}++;$o.=\"V $p $k \".(length $v?unpack(\"H*\",$v):\"-\").\"\\n\" if $WE{$k};$o.=\"N $p $k\\n\" if length $v&&$k=~/\\A[A-Za-z0-9_]+\\z/&&le($k);}print $n?\"${o}E $p ok\\n\":\"E $p -\\n\";}",
+                ]
+            }
+            if request.readsArguments {
+                perlLines += [
+                    "if($c<1||$c>@all){print \"B $p -\\n\";}else{my %G;my $o=\"\";for my $i(0..$c-1){my $x=$all[$i];$o.=\"A $p \".unpack(\"H*\",$x).\"\\n\" if $WA{$x}&&!$G{$x}++;"
+                        + (request.preservesArgumentOrder
+                            ? "my($k,$v)=split(/=/,$x,2);my $rd=$WA{$x}?$x:defined($v)&&$WA{$k}&&index($k,\"-\")==0?$k.\"=\":\"\";$rd=\"-\" if !length($rd)&&index($x,\"-\")==0;$o.=\"R $p \".(length($rd)?unpack(\"H*\",$rd):\"-\").\"\\n\";"
+                            : "")
+                        + "}print $o,\"B $p ok\\n\";}",
+                ]
+            }
+            perlLines.append("}")
+            body += [
+                "  /usr/bin/perl -e '",
+            ] + perlLines + [
+                "  ' -- $all_pids </dev/null",
+            ]
+        }
+        if request.readsOpenFiles {
+            body += [
+                "  /usr/sbin/lsof -nP -a -d 0-65535 -Fpn -p \"$all_csv\" </dev/null | awk -v list=\"$all_pids\" '",
+                "BEGIN{n=split(list,L,\" \")}",
+                "substr($0,1,1)==\"p\"{cur=substr($0,2);next}",
+                "substr($0,1,2)==\"n/\"&&cur!=\"\"{c[cur]++;if(c[cur]<=\(openFileCap))o[cur]=o[cur] \"G \" cur \" \" substr($0,2) \"\\n\"}",
+                "END{for(i=1;i<=n;i++){p=L[i];if(c[p]>0&&c[p]<=\(openFileCap)){printf \"%s\",o[p];print \"O\",p,\"ok\"}else print \"O\",p,\"-\"}}",
+                "'",
+            ]
+        }
+        return lines + ["run_all() {"] + body + ["}"]
     }
 
     /// libproc's parent query returns a count of PIDs. Collect the same bounded tree
@@ -493,13 +550,26 @@ enum HostProcessReader {
         return request.namesWithPrefix.map { "index(m,\"\($0)\")==1" }.joined(separator: "||")
     }
 
-    private static func unavailableReads() -> [String] {
-        [
+    private static func unavailableReads(_ request: Request) -> [String] {
+        var run: [String] = []
+        for pid in request.pids {
+            if request.readsStart { run.append("  s \(pid)") }
+            if request.readsEnvironment { run.append("  e \(pid)") }
+            if request.readsOpenFiles { run.append("  f \(pid)") }
+            if request.readsArguments { run.append("  a \(pid)") }
+        }
+        if let root = request.descendantsOf {
+            run.append("  w \(root)")
+        }
+        return [
             "s() { printf 'S %s -\\n' \"$1\"; }",
             "e() { printf 'E %s -\\n' \"$1\"; }",
             "f() { printf 'O %s -\\n' \"$1\"; }",
             "w() { printf 'W %s -\\n' \"$1\"; }",
             "a() { printf 'B %s -\\n' \"$1\"; }",
+            "run_all() {",
+        ] + (run.isEmpty ? ["  :"] : run) + [
+            "}",
         ]
     }
 

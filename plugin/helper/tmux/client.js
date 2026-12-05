@@ -4,7 +4,7 @@
 
 import { execFile } from "node:child_process";
 
-const DEFAULT_TIMEOUT_MS = 3000;
+const DEFAULT_TIMEOUT_MS = 8000;
 const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
 
 export function runStoredTmux(target, args, { timeoutMs = DEFAULT_TIMEOUT_MS, signal, buffer = false } = {}) {
