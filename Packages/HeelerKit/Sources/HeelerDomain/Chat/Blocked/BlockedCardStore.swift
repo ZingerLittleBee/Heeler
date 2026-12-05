@@ -800,8 +800,11 @@ package final class BlockedCardStore {
     }
 
     private var showsCard: Bool {
-        if case .card = content { return true }
-        return false
+        switch content {
+        case .card: true
+        case .generic(let excerpt): excerpt.isQuestion
+        case .none, .unreadable: false
+        }
     }
 
     /// The dialog the card shows, nil when it shows none.
@@ -878,7 +881,7 @@ package final class BlockedCardStore {
         present(observation)
         if holdsAwaitingRexTrust {
             consecutiveCleanIdleReads = 0
-        } else if observation.result.dialog == nil {
+        } else if observation.result.dialog == nil, observation.result.excerpt?.isQuestion != true {
             if activity != .blocked, content == .none {
                 consecutiveCleanIdleReads += 1
             } else {

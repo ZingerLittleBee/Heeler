@@ -38,6 +38,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep a card in **Chat** for a Claude Code question too tall for the terminal, as with the keyboard up, instead of dropping it for the Composer. Its top is off screen, so the card shows the rows that are on screen with a button per option, or keys while **Type something.** has the focus. (PR #1039)
 - Tap a Host file path in the question or plan a **Chat** card shows to open it, as in a message. (PR #1040)
 - Keep the software keyboard open, match the Composer card height, and offload audio/speech setup off the main thread when starting or stopping on-device **Voice Input** in **Chat**, eliminating the mid-air freeze and sudden height jump. (PR #1042)
 - Open **New Agent** on the directory a new worktree was last started from, instead of on that worktree's Workspace, so the next Agent can start another worktree of the same repository right away. (PR #1051)

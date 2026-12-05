@@ -179,6 +179,31 @@ struct ClaudeDialogParserTests {
         #expect(dialog.focus == DialogFocusState(focusedOrdinal: 1))
     }
 
+    @Test("A question whose top is off screen offers its digits unless its field has the focus")
+    func questionWithItsTopOffScreen() throws {
+        let onField = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-48-c14-keyboard-question-clipped-field")).excerpt)
+        #expect(onField.isQuestion)
+        #expect(onField.numbered.isEmpty)
+        let onOption = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-49-c14-keyboard-question-clipped")).excerpt)
+        #expect(onOption.isQuestion)
+        #expect(onOption.numbered == [1: "Small", 2: "Medium", 3: "Large", 4: "Type something."])
+    }
+
+    @Test("Any other colored row over the footer is not a live question")
+    func questionOverAStrayRow() throws {
+        let screen = try questionScreen(overFooter: "3 more lines to go")
+        #expect(ClaudeDialogParser.parse(screen).dialog == nil)
+    }
+
+    private func questionScreen(overFooter text: String) throws -> ANSIScreen {
+        var rows = try ScreenFixture.text("claude-39-c8-phone-question-titled-rule").components(separatedBy: "\r\n")
+        let footer = try #require(rows.lastIndex { $0.contains("Esc to cancel") })
+        rows[footer - 1] = SGR.reset + " " + SGR.fg(229, 192, 123) + text + SGR.reset
+        return ScreenFixture.synthetic(rows)
+    }
+
     @Test("A question with previews")
     func questionWithPreviews() throws {
         // Claude Code 2.1.301 draws the focused option's preview in a box

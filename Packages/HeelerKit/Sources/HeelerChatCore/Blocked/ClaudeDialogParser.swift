@@ -291,6 +291,14 @@ private struct ClaudeDialogReader {
             return unrecognized(from: nil, String(localized: "The options do not start at 1, so the list may be scrolled."))
         }
         guard let top = topRule(above: firstRow) else {
+            if let scan = scanOptions(from: firstRow, isQuestionPage: true), scan.problem == nil, scan.footer != nil,
+                scan.drafts.contains(where: \.isChat)
+            {
+                let field = scan.drafts.lastIndex { $0.number != nil && !$0.isChat }
+                return unrecognized(
+                    from: nil, String(localized: "The top of the question is off screen."), scan: scan,
+                    offersDigits: field.map { !scan.drafts[$0].isFocused } ?? true, isQuestion: true)
+            }
             return unrecognized(from: nil, String(localized: "The top of the dialog is off screen."))
         }
         guard let headerRow = (top + 1..<firstRow).first(where: { !rows[$0].isBlank }) else {
@@ -784,11 +792,10 @@ private struct ClaudeDialogReader {
                 chat.number == (drafts.last { $0.number != nil }?.number ?? 0) + 1
             {
                 drafts.append(readNumbered(chat, isQuestionPage: true, isChat: true))
-            } else if var last = drafts.popLast(), !last.isButton, let indent = current.indent,
+            } else if let last = drafts.last, !last.isButton, let indent = current.indent,
                 indent >= last.labelColumn
             {
-                continueOption(&last, with: current)
-                drafts.append(last)
+                continueOption(&drafts[drafts.count - 1], with: current)
             } else {
                 break
             }
@@ -837,6 +844,12 @@ private struct ClaudeDialogReader {
         while index < rows.count, !rows[index].isBlank {
             skipSessionRule()
             if sawSessionRule { break }
+            // `↑ 3 more lines`, in a color of its own, can sit right over
+            // the footer.
+            if footerRows.isEmpty, isMoreLinesRow(rows[index]) {
+                index += 1
+                continue
+            }
             guard isInactiveRow(rows[index]) else { return nil }
             footerRows.append(rows[index])
             index += 1
@@ -1218,6 +1231,10 @@ private struct ClaudeDialogReader {
         return !visible.isEmpty && visible.allSatisfy { $0.style.foreground == block.inactive }
     }
 
+    private func isMoreLinesRow(_ row: ScreenRow) -> Bool {
+        row.trimmedText.wholeMatch(of: /↑ [0-9]+ more lines?/) != nil
+    }
+
     private func isBoldRow(_ row: ScreenRow) -> Bool {
         let visible = row.visibleRuns
         return !visible.isEmpty && visible.allSatisfy(\.style.isBold)
@@ -1283,7 +1300,7 @@ private struct ClaudeDialogReader {
     /// offers no option buttons, only the key pad: beside a preview a digit
     /// only moves the focus, so a button would never answer.
     private func unrecognized(
-        from top: Int?, _ reason: String, scan: OptionScan? = nil, offersDigits: Bool = true
+        from top: Int?, _ reason: String, scan: OptionScan? = nil, offersDigits: Bool = true, isQuestion: Bool = false
     ) -> DialogParseResult {
         let firstOption = block.rows.first?.rowIndex ?? 0
         let start = top ?? max(0, firstOption - 12)
@@ -1301,7 +1318,9 @@ private struct ClaudeDialogReader {
         }
         let footerRows = Set(scan?.footer?.rows.map(\.index) ?? [])
         return .unrecognized(
-            ClaudeExcerpt.make(rows: Array(rows[start...end]), footerRows: footerRows, numbered: numbered, reason: reason))
+            ClaudeExcerpt.make(
+                rows: Array(rows[start...end]), footerRows: footerRows, numbered: numbered, reason: reason,
+                isQuestion: isQuestion))
     }
 
     /// The last non-blank row of the trailing block after `row`.
@@ -1338,14 +1357,14 @@ private enum ClaudeAutoBlockCountdown {
 
 /// Builds generic-card excerpts for Claude screens.
 package enum ClaudeExcerpt {
-    package static func make(rows: [ScreenRow], footerRows: Set<Int>, numbered: [Int: String], reason: String)
-        -> GenericDialogExcerpt
-    {
+    package static func make(
+        rows: [ScreenRow], footerRows: Set<Int>, numbered: [Int: String], reason: String, isQuestion: Bool = false
+    ) -> GenericDialogExcerpt {
         let trimmed = Array(rows.drop(while: \.isBlank).reversed().drop(while: \.isBlank).reversed())
         let fingerprintRows = Self.fingerprintRows(from: trimmed, footerRows: footerRows)
         return GenericDialogExcerpt(
             rows: trimmed, numbered: numbered, reason: reason,
-            fingerprint: DialogFingerprint(program: .claude, excerptRows: fingerprintRows))
+            fingerprint: DialogFingerprint(program: .claude, excerptRows: fingerprintRows), isQuestion: isQuestion)
     }
 
     private static func fingerprintRows(from rows: [ScreenRow], footerRows: Set<Int>) -> [String] {

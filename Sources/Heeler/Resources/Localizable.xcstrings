@@ -75404,6 +75404,28 @@
         }
       }
     },
+    "The top of the question is off screen." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問の上部が画面外です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "问题顶部在屏幕外。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "問題的頂部超出螢幕範圍。"
+          }
+        }
+      }
+    },
     "The transcript isn't on the Host any more. Showing saved messages." : {
       "comment" : "Chat banner over saved messages",
       "localizations" : {
