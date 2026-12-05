@@ -421,7 +421,7 @@ run_swift_test() {
     fi
     if [[ "$expected_skips" != "-" ]]; then
         local skips
-        skips=$(grep -cE '(Test|Suite) .* skipped' "$log" || true)
+        skips=$(grep -cE '(Test|Suite) .* skipped(\.?[[:space:]]*$|:)' "$log" || true)
         if [[ "$skips" != "$expected_skips" ]]; then
             echo "$label skipped $skips tests; expected $expected_skips skips" >&2
             return 1
@@ -500,7 +500,7 @@ run_suite() {
     done
     run_app_test_bundle "$lane" "$log" "false" "true" "${args[@]}"
     local skips
-    skips=$(grep -cE '(Test|Suite) .* skipped' "$log" || true)
+    skips=$(grep -cE '(Test|Suite) .* skipped(\.?[[:space:]]*$|:)' "$log" || true)
     if [[ "$skips" != "$expected_skips" ]]; then
         echo "$lane skipped $skips tests; expected $expected_skips skips" >&2
         return 1
