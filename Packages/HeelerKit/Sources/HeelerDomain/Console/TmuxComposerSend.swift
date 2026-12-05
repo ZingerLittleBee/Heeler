@@ -169,6 +169,18 @@ package final class TmuxComposerSend: CheckedComposerSend {
         case .unknown: return .outcomeUnknown
         }
 
+        if held.kind == ChatProgram.claude.rawValue, ClaudeImagePaste.mayDropEnter(after: text) {
+            let sleep = clock.sleep
+            await ClaudeImagePaste.waitUntilInputShows(
+                since: pasteStart, within: Self.submitWindow, clock: clock
+            ) {
+                guard case .text(let captured) = await tmuxSend.capturePane(sleep) else {
+                    throw TransportError.cancelled
+                }
+                return ANSIScreenDecoder.decode(captured)
+            }
+        }
+
         let after: TmuxPaneForeground
         do {
             after = try await readForeground(in: projection)
