@@ -5,26 +5,6 @@ import SwiftUI
 import Synchronization
 import UIKit
 
-/// Remote terminal output is untrusted. Only ordinary web links cross from
-/// Ghostty into the system URL opener; local files and executable schemes do not.
-enum TerminalLinkPolicy {
-    static func url(for link: String) -> URL? {
-        guard let url = URL(string: link), let scheme = url.scheme?.lowercased() else {
-            return nil
-        }
-        guard scheme == "http" || scheme == "https", url.host != nil else { return nil }
-        return url
-    }
-
-    static func preservesFingerTap(
-        localInputEnabled: Bool, isFirstResponder: Bool,
-        isOnCursorRow: @autoclosure () -> Bool, tapAction: @autoclosure () -> TerminalTapAction
-    ) -> Bool {
-        guard localInputEnabled else { return false }
-        return isOnCursorRow() || (!isFirstResponder && tapAction() == .report(raisesKeyboard: true))
-    }
-}
-
 /// The standard keyboard asks the terminal for clipboard state synchronously.
 /// Keep that system IPC behind a seam so unit tests never depend on the
 /// Simulator pasteboard service being responsive.
