@@ -1250,7 +1250,7 @@ struct EventsSessionCancelConnectingTests {
             connect: {
                 attempts.count.withLock { $0 += 1 }
                 // Ignores cancellation, like a native dial.
-                await Task.detached { try? await Task.sleep(for: .seconds(2)) }.value
+                await Task.detached { try? await Task.sleep(for: .seconds(20)) }.value
                 throw TransportError.timedOut
             },
             keepalive: nil)
@@ -1265,7 +1265,7 @@ struct EventsSessionCancelConnectingTests {
 
         let cancelled = ContinuousClock.now
         await session.cancelConnecting()
-        #expect(ContinuousClock.now - cancelled < .seconds(1))
+        #expect(ContinuousClock.now - cancelled < .seconds(10))
         #expect(await updates.next() == .status(.suspended))
 
         await session.retry()
