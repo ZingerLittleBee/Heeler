@@ -17,7 +17,7 @@ import { createDecipheriv } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const NOTIFY_SCRIPT = fileURLToPath(new URL("../src/notify-hook.js", import.meta.url));
@@ -913,5 +913,101 @@ suite("notify-hook: herdr sessions", () => {
       readRegistration().devices.map((d) => [d.token, d.session]),
       [[TOKEN_B, "work"]],
     );
+  });
+});
+
+/**
+ * Write an `ioreg` stub into the stub dir, standing in for macOS's tool: it
+ * answers the IOHIDSystem query with an input idle time and the Root query
+ * with the console's lock state, in ioreg's own line shapes.
+ */
+function writeIoregStub({ idleSeconds, locked = false }) {
+  writeFileSync(
+    join(stubDir, "ioreg"),
+    [
+      "#!/bin/sh",
+      'case "$*" in',
+      `  *IOHIDSystem*) echo '    | |     "HIDIdleTime" = ${idleSeconds * 1_000_000_000}' ;;`,
+      `  *Root*) echo '  "IOConsoleUsers" = ({"IOConsoleLocked"=${locked ? "Yes" : "No"}})' ;;`,
+      "esac",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+}
+
+/** PATH that finds the stubs first, and node for the herdr stub's shebang. */
+function stubPath({ withSystem = true } = {}) {
+  const nodeDir = dirname(process.execPath);
+  return withSystem ? `${stubDir}:${process.env.PATH}` : `${stubDir}:${nodeDir}`;
+}
+
+suite("notify-hook: quiet while the user is active at the machine", () => {
+  test("recent input on an unlocked console sends nothing and marks the pane notified", async () => {
+    await startFakeRelay();
+    writeConfig({ quiet_while_active_seconds: 300 });
+    writeRegistration([device()]);
+    writeHerdrStub({ status: "blocked" });
+    writeIoregStub({ idleSeconds: 20 });
+
+    const result = await runHook(statusEvent("blocked"), { env: { PATH: stubPath() } });
+    writeIoregStub({ idleSeconds: 3600 });
+    const later = await runHook(statusEvent("blocked"), { env: { PATH: stubPath() } });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(later.status, 0, later.stderr);
+    assert.equal(relay.requests.length, 0);
+  });
+
+  test("input older than the quiet window still sends", async () => {
+    await startFakeRelay();
+    writeConfig({ quiet_while_active_seconds: 300 });
+    writeRegistration([device()]);
+    writeHerdrStub({ status: "blocked" });
+    writeIoregStub({ idleSeconds: 301 });
+
+    const result = await runHook(statusEvent("blocked"), { env: { PATH: stubPath() } });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(relay.requests.length, 1);
+  });
+
+  test("a locked console still sends, however recent the input", async () => {
+    await startFakeRelay();
+    writeConfig({ quiet_while_active_seconds: 300 });
+    writeRegistration([device()]);
+    writeHerdrStub({ status: "done" });
+    writeIoregStub({ idleSeconds: 2, locked: true });
+
+    const result = await runHook(statusEvent("done"), { env: { PATH: stubPath() } });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(relay.requests.length, 1);
+  });
+
+  test("without the setting, recent input still sends (off by default)", async () => {
+    await startFakeRelay();
+    writeConfig();
+    writeRegistration([device()]);
+    writeHerdrStub({ status: "blocked" });
+    writeIoregStub({ idleSeconds: 2 });
+
+    const result = await runHook(statusEvent("blocked"), { env: { PATH: stubPath() } });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(relay.requests.length, 1);
+  });
+
+  test("a machine without ioreg still sends", async () => {
+    await startFakeRelay();
+    writeConfig({ quiet_while_active_seconds: 300 });
+    writeRegistration([device()]);
+    writeHerdrStub({ status: "blocked" });
+
+    const result = await runHook(statusEvent("blocked"), {
+      env: { PATH: stubPath({ withSystem: false }) },
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(relay.requests.length, 1);
   });
 });
