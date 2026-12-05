@@ -453,6 +453,7 @@ actor HeelerSSHTransport: Transport {
     private var detectedWindows = false
     private let notificationConfigDirectory = SharedAsyncOperation<String>(cachesSuccess: true)
     private let cachedHostHelperLayout = SharedAsyncOperation<HostHelperLayout>(cachesSuccess: true)
+    private var usageLimitsOnlySupported: Bool?
     private var seededEnvironment: RemoteHostEnvironment?
     private var heelerPluginFetchTask: Task<HeelerPluginInstallation?, any Error>?
     private var heelerPluginCacheGeneration: UInt64 = 0
@@ -2483,20 +2484,87 @@ actor HeelerSSHTransport: Transport {
         }
     }
 
-    /// Executes an already resolved plugin installation, so one read lists
-    /// plugins once. Real-SSH fixtures supply a scratch installation.
     func readAgentUsage(
         timeZone: String, claudeLimits: Bool, codexLimits: Bool = true,
         agyLimits: Bool = true, pluginRoot: String
     ) async throws -> AgentUsageReport {
+        try await readAgentUsage(
+            timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
+            agyLimits: agyLimits, forceRefresh: false, pluginRoot: pluginRoot)
+    }
+
+    func readAgentUsage(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
+        forceRefresh: Bool, pluginRoot: String
+    ) async throws -> AgentUsageReport {
         let nonce = UUID().uuidString
+        let cachedConfigDir = await notificationConfigDirectory.cachedValue
         let script = try AgentUsageProbe.script(
             pluginRoot: pluginRoot, timeZone: timeZone, claudeLimits: claudeLimits,
-            codexLimits: codexLimits, agyLimits: agyLimits, nonce: nonce, launcher: herdrLauncher)
+            codexLimits: codexLimits, agyLimits: agyLimits, nonce: nonce, launcher: herdrLauncher,
+            configDirectory: cachedConfigDir, forceRefresh: forceRefresh,
+            supportsNoCodexLimits: usageLimitsOnlySupported,
+            supportsRefreshFlag: usageLimitsOnlySupported)
         let result = try await runBoundedScript(
             script, feature: String(localized: "Usage"), deadline: .seconds(10), remoteSeconds: 8,
             timeoutMarkerPrefix: "__HEELER_USAGE_TIMEOUT_", timedOut: .hostFileTimedOut)
+        if cachedConfigDir == nil,
+            let dir = AgentUsageProbe.parseDirectory(stdout: result.stdout, nonce: nonce)
+        {
+            await notificationConfigDirectory.seed(dir)
+        }
         return try AgentUsageProbe.parse(stdout: result.stdout, nonce: nonce)
+    }
+
+    func readUsageLimitsSnapshot(cachedRuntimeDirectory: String?) async throws -> AgentUsageLimitsSnapshot? {
+        try await requirePOSIXHost(feature: String(localized: "Usage"))
+        let directory = await notificationConfigDirectory.cachedValue ?? cachedRuntimeDirectory
+        guard let directory, RemoteShellPath.isQuotableAbsolute(directory) else { return nil }
+        let path = "\(directory)/\(AgentUsageProbe.limitsSnapshotFileName)"
+        let data: Data?
+        do {
+            data = try await withNotificationFileRequestDeadline {
+                guard await self.notificationConnectionIsAvailable() else { return nil }
+                return try await self.performNotificationFileRead(
+                    at: path, configDirectory: directory, enforcesPermissions: false, operationID: UUID())
+            }
+        } catch {
+            return nil
+        }
+        guard let data, let snapshot = try? AgentUsageLimitsSnapshot.decode(data) else { return nil }
+        await notificationConfigDirectory.seed(directory)
+        usageLimitsOnlySupported = true
+        return snapshot
+    }
+
+    func readAgentUsageLimits(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
+        forceRefresh: Bool, pluginRoot: String
+    ) async throws -> AgentUsageLimitsSnapshot? {
+        if usageLimitsOnlySupported == false { return nil }
+        let nonce = UUID().uuidString
+        let cachedConfigDir = await notificationConfigDirectory.cachedValue
+        let script = try AgentUsageProbe.limitsScript(
+            pluginRoot: pluginRoot, timeZone: timeZone, claudeLimits: claudeLimits,
+            codexLimits: codexLimits, agyLimits: agyLimits, forceRefresh: forceRefresh,
+            nonce: nonce, launcher: herdrLauncher,
+            configDirectory: cachedConfigDir,
+            skipFlagProbes: usageLimitsOnlySupported == true)
+        let result = try await runBoundedScript(
+            script, feature: String(localized: "Usage"), deadline: .seconds(10), remoteSeconds: 8,
+            timeoutMarkerPrefix: "__HEELER_USAGE_TIMEOUT_", timedOut: .hostFileTimedOut)
+        if cachedConfigDir == nil,
+            let dir = AgentUsageProbe.parseDirectory(stdout: result.stdout, nonce: nonce)
+        {
+            await notificationConfigDirectory.seed(dir)
+        }
+        let snapshot = try AgentUsageProbe.parseLimits(stdout: result.stdout, nonce: nonce)
+        usageLimitsOnlySupported = snapshot != nil
+        return snapshot
+    }
+
+    func cachedUsageRuntimeDirectory() async -> String? {
+        await notificationConfigDirectory.cachedValue
     }
 
     func runHeelerPluginStep(_ step: HeelerPluginStep) async throws {
@@ -5157,7 +5225,7 @@ extension HeelerSSHTransport: HostHelperHost {
             return try await runBoundedScript(
                 Data(script.text.utf8), feature: String(localized: "Usage"), deadline: .seconds(10), remoteSeconds: 8,
                 timeoutMarkerPrefix: "__HEELER_USAGE_TIMEOUT_", timedOut: .hostFileTimedOut,
-                priority: .background)
+                priority: .normal)
         case .probe:
             if let inFlight = hostHelperProbeTask {
                 let result = try await inFlight.task.value
@@ -5224,6 +5292,30 @@ extension HeelerSSHTransport: HostHelperHost {
             return try await self.performNotificationFileRead(
                 at: path, configDirectory: privateDirectory, operationID: operationID)
         }
+    }
+
+    func readHostHelperFileUnchecked(at path: String) async throws -> Data? {
+        do {
+            return try await withNotificationFileRequestDeadline {
+                guard await self.notificationConnectionIsAvailable() else { return nil }
+                return try await self.performNotificationFileRead(
+                    at: path, configDirectory: "", enforcesPermissions: false, operationID: UUID())
+            }
+        } catch {
+            return nil
+        }
+    }
+
+    func knownHostHelperLayout() async -> HostHelperLayout? {
+        await cachedHostHelperLayout.cachedValue
+    }
+
+    func usageLimitsOnlySupport() async -> Bool? {
+        usageLimitsOnlySupported
+    }
+
+    func setUsageLimitsOnlySupport(_ supported: Bool) async {
+        usageLimitsOnlySupported = supported
     }
 
     func replaceHostHelperFile(_ contents: Data, at path: String, privateDirectory: String?) async throws {

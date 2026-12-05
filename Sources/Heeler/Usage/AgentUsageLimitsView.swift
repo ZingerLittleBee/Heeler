@@ -1,4 +1,3 @@
-import os
 import SwiftUI
 
 /// Program-reported account windows, kept separate from the Host's token totals.
@@ -38,7 +37,7 @@ struct AgentUsageLimitsView: View {
 
     private func content(now: Date) -> some View {
         let showsLoading = (limits.state == "unavailable" && limits.reason == "notReadYet")
-            || (isRefreshing && limits.state != "disabled" && limits.reason != "singleSignIn"
+            || (isRefreshing && limits.state != "disabled" && !limits.isKnownUnavailable
                 && !((limits.state == "ok" || limits.state == "throttled") && hasLiveWindow(now: now)))
         return VStack(alignment: .leading, spacing: 8) {
             if showsTitle {
@@ -274,14 +273,6 @@ struct AgentUsageLimitsView: View {
         }
     }
 
-    private enum CachedDate: Sendable {
-        case valid(Date)
-        case invalid
-    }
-
-    private nonisolated static let isoFractionalStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-    private nonisolated static let isoPlainStyle = Date.ISO8601FormatStyle()
-    private nonisolated static let dateCache = OSAllocatedUnfairLock<[String: CachedDate]>(initialState: [:])
     private static var relativeFormatters: [String: RelativeDateTimeFormatter] = [:]
 
     private func sourceSummary(now: Date) -> String? {
@@ -311,22 +302,7 @@ struct AgentUsageLimitsView: View {
     private func date(_ value: String?) -> Date? { Self.date(value) }
 
     nonisolated static func date(_ value: String?) -> Date? {
-        guard let value else { return nil }
-        if let cached = dateCache.withLock({ $0[value] }) {
-            switch cached {
-            case .valid(let date): return date
-            case .invalid: return nil
-            }
-        }
-        let parsed =
-            (try? Date(value, strategy: isoFractionalStyle))
-            ?? (try? Date(value, strategy: isoPlainStyle))
-        let entry: CachedDate = parsed.map(CachedDate.valid) ?? .invalid
-        dateCache.withLock { cache in
-            if cache.count >= 512 { cache.removeAll(keepingCapacity: true) }
-            cache[value] = entry
-        }
-        return parsed
+        AgentUsageISO8601.date(value)
     }
 }
 

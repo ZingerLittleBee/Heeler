@@ -36,6 +36,20 @@ protocol HostNotificationFiles: Sendable {
         timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool, pluginRoot: String
     ) async throws -> AgentUsageReport
 
+    func readAgentUsage(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
+        forceRefresh: Bool, pluginRoot: String
+    ) async throws -> AgentUsageReport
+
+    func readUsageLimitsSnapshot(cachedRuntimeDirectory: String?) async throws -> AgentUsageLimitsSnapshot?
+
+    func readAgentUsageLimits(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
+        forceRefresh: Bool, pluginRoot: String
+    ) async throws -> AgentUsageLimitsSnapshot?
+
+    func cachedUsageRuntimeDirectory() async -> String?
+
     /// Reads the Claude Code Account file (`usage-accounts.json`, ADR 0030)
     /// from this Host's Heeler plugin config dir; nil when no Account was
     /// ever added. Same plugin gate and POSIX-only reach as the registration
@@ -98,6 +112,30 @@ extension HostNotificationFiles {
         timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool, pluginRoot: String
     ) async throws -> AgentUsageReport {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Usage"))
+    }
+
+    func readAgentUsage(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
+        forceRefresh: Bool, pluginRoot: String
+    ) async throws -> AgentUsageReport {
+        try await readAgentUsage(
+            timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
+            agyLimits: agyLimits, pluginRoot: pluginRoot)
+    }
+
+    func readUsageLimitsSnapshot(cachedRuntimeDirectory: String?) async throws -> AgentUsageLimitsSnapshot? {
+        nil
+    }
+
+    func readAgentUsageLimits(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
+        forceRefresh: Bool, pluginRoot: String
+    ) async throws -> AgentUsageLimitsSnapshot? {
+        nil
+    }
+
+    func cachedUsageRuntimeDirectory() async -> String? {
+        nil
     }
 
     func readUsageAccountFile() async throws -> Data? {

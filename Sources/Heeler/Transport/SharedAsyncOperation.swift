@@ -34,6 +34,15 @@ actor SharedAsyncOperation<Value: Sendable> {
         self.cachesSuccess = cachesSuccess
     }
 
+    var cachedValue: Value? {
+        cached
+    }
+
+    func seed(_ value: Value) {
+        guard cachesSuccess, cached == nil else { return }
+        cached = value
+    }
+
     /// Returns the memoized value, or joins the in-flight run (starting one
     /// if idle) and waits for its result. Waiting is cancellation-responsive;
     /// the operation itself is never cancelled. Failures are delivered to

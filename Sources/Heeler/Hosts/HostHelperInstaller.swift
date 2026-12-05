@@ -14,12 +14,34 @@ protocol HostHelperHost: Sendable {
     func readHostHelperFile(at path: String, privateDirectory: String) async throws -> Data?
 
     func replaceHostHelperFile(_ contents: Data, at path: String, privateDirectory: String?) async throws
+
+    func readHostHelperFileUnchecked(at path: String) async throws -> Data?
+
+    func knownHostHelperLayout() async -> HostHelperLayout?
+
+    func usageLimitsOnlySupport() async -> Bool?
+
+    func setUsageLimitsOnlySupport(_ supported: Bool) async
 }
 
 extension HostHelperHost {
     func runHostHelperBinaryScript(_ script: HostHelperBinaryScript, input: Data) async throws -> GitExecResult {
         throw HostHelperError.unsupportedPlatform
     }
+
+    func readHostHelperFileUnchecked(at path: String) async throws -> Data? {
+        nil
+    }
+
+    func knownHostHelperLayout() async -> HostHelperLayout? {
+        nil
+    }
+
+    func usageLimitsOnlySupport() async -> Bool? {
+        nil
+    }
+
+    func setUsageLimitsOnlySupport(_ supported: Bool) async {}
 }
 
 /// An SSH connection that carries Host Helper reads, installs and removals:

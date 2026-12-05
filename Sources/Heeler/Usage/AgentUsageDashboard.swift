@@ -106,7 +106,7 @@ struct AgentUsageDashboard: View {
     }
 
     var body: some View {
-        let scope = AgentUsageScope(readings: scopedEntries.map(\.reading))
+        let scope = AgentUsageScope.cached(for: scopedEntries.map(\.reading))
         let subtitle = subtitleText(for: scope)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -178,9 +178,16 @@ struct AgentUsageDashboard: View {
             isUnderBar: titleIsUnderBar))
         .background {
             ForEach(entries) { entry in
+                let isScoped = scopeHostID == nil || scopeHostID == entry.id
                 ForEach(entry.servers) { server in
                     if server.id == entry.recordID || !entry.isConnected || entry.store.refreshFailure != nil {
-                        Color.clear.task(id: server.store.refreshKey) { await server.store.refresh() }
+                        Color.clear.task(id: server.store.refreshKey) {
+                            if !isScoped {
+                                try? await Task.sleep(for: .milliseconds(250))
+                                guard !Task.isCancelled else { return }
+                            }
+                            await server.store.refresh(userInitiated: isScoped)
+                        }
                     }
                 }
             }
@@ -357,14 +364,25 @@ struct AgentUsageDashboard: View {
                 loadingWideBreakdown(scope)
             }
             .padding(.top, 30)
-            AgentUsageLimitsStrip(
-                entries: scopedEntries.filter(\.isConnected),
-                isLoading: true
-            ) { showsLimits = true }
-            .padding(.top, 30)
+            if scope.hasReadyLimits {
+                AgentUsageLimitsStrip(entries: scopedEntries.filter { entry in
+                    scope.included.contains { $0.id == entry.id }
+                }) { showsLimits = true }
+                .padding(.top, 30)
+            } else {
+                AgentUsageLimitsStrip(
+                    entries: scopedEntries.filter(\.isConnected),
+                    isLoading: true
+                ) { showsLimits = true }
+                .padding(.top, 30)
+            }
         } else {
             loadingHero(scope)
-            loadingLimitsSection(scope)
+            if scope.hasReadyLimits {
+                limitsSection(scope)
+            } else {
+                loadingLimitsSection(scope)
+            }
             loadingChartCard
             loadingCalendarCard
             if showsHosts(scope) { loadingHostsSection(scope) }

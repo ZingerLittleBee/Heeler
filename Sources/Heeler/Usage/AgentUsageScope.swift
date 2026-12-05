@@ -19,11 +19,22 @@ struct AgentUsageScope: Equatable {
 
         var isRefreshingLimits: Bool {
             guard refreshFailure == nil else { return false }
+            if case .available(let report) = state, report.limitsRefreshing != nil || report.refreshingProviders != nil {
+                return isConnected && (report.isLimitsRefreshing || (isLoading && !report.hasReadyLimits))
+            }
             if isLoading { return true }
             guard isConnected else { return false }
             if isShowingCachedData { return true }
-            if case .available(let report) = state, report.refreshing == true { return true }
+            if case .available(let report) = state, report.isLimitsRefreshing { return true }
             return false
+        }
+
+        func isRefreshingLimits(for program: String) -> Bool {
+            guard refreshFailure == nil else { return false }
+            if case .available(let report) = state, report.limitsRefreshing != nil || report.refreshingProviders != nil {
+                return isConnected && (report.isProgramLimitsRefreshing(program) || (isLoading && !report.hasReadyLimits))
+            }
+            return isRefreshingLimits
         }
     }
 
@@ -44,8 +55,19 @@ struct AgentUsageScope: Equatable {
 
         var isRefreshingLimits: Bool {
             guard refreshFailure == nil else { return false }
+            if report.limitsRefreshing != nil || report.refreshingProviders != nil {
+                return isConnected && (report.isLimitsRefreshing || (isLoading && !report.hasReadyLimits))
+            }
             if isLoading { return true }
-            return isConnected && (report.refreshing == true || isShowingCachedData)
+            return isConnected && (report.isLimitsRefreshing || isShowingCachedData)
+        }
+
+        func isRefreshingLimits(for program: String) -> Bool {
+            guard refreshFailure == nil else { return false }
+            if report.limitsRefreshing != nil || report.refreshingProviders != nil {
+                return isConnected && (report.isProgramLimitsRefreshing(program) || (isLoading && !report.hasReadyLimits))
+            }
+            return isRefreshingLimits
         }
     }
 
@@ -172,6 +194,15 @@ struct AgentUsageScope: Equatable {
     var isInitialLoading: Bool {
         if included.isEmpty { return !loading.isEmpty }
         return included.allSatisfy { $0.isConnected && $0.report.isAwaitingInitialScan && $0.refreshFailure == nil }
+    }
+
+    var hasReadyLimits: Bool {
+        included.contains { $0.report.hasReadyLimits }
+    }
+
+    @MainActor
+    static func cached(for readings: [HostReading]) -> Self {
+        AgentUsageScopeMemo.scope(for: readings)
     }
 
     var refreshing: Bool {
@@ -475,5 +506,22 @@ extension AgentUsageReport.Program {
 extension AgentUsageReport.Daily {
     var summary: AgentUsageReport.Summary {
         .init(tokens: tokens, estimatedCostUSD: estimatedCostUSD, unpricedTokens: unpricedTokens)
+    }
+}
+
+@MainActor
+private enum AgentUsageScopeMemo {
+    private static var entries: [(readings: [AgentUsageScope.HostReading], scope: AgentUsageScope)] = []
+
+    static func scope(for readings: [AgentUsageScope.HostReading]) -> AgentUsageScope {
+        if let index = entries.firstIndex(where: { $0.readings == readings }) {
+            return entries[index].scope
+        }
+        let built = AgentUsageScope(readings: readings)
+        if entries.count >= 8 {
+            entries.removeFirst()
+        }
+        entries.append((readings, built))
+        return built
     }
 }
