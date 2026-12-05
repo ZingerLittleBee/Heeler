@@ -20,6 +20,7 @@ struct AgentUsageBreakdownTable: View, Equatable {
     }
 
     private var showsHost: Bool { kind == .directories && scope.included.count > 1 }
+    private var showsDisclosure: Bool { kind == .directories }
 
     var body: some View {
         let rows = AgentUsageBreakdown.rows(
@@ -27,7 +28,7 @@ struct AgentUsageBreakdownTable: View, Equatable {
         let largest = rows.map { metric.value(of: $0.summary) }.max() ?? 0
         VStack(spacing: 0) {
             line(rank: Text("#"), name: Text(kind == .models ? "Model" : kind == .directories ? "Directory" : "Day"),
-                host: Text("Host"), cost: Text("Est. cost"), tokens: Text("Tokens"))
+                host: Text("Host"), cost: Text("Est. cost"), tokens: Text("Tokens"), disclosure: false)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 8)
@@ -47,12 +48,9 @@ struct AgentUsageBreakdownTable: View, Equatable {
             HStack {
                 if rows.count > limit {
                     NavigationLink(kind.showAll(rows.count)) {
-                        List {
-                            AgentUsageBreakdown(scope: scope, kind: kind, metric: metric, period: period)
-                        }
-                        .navigationTitle(
-                            AgentUsageBreakdown.title(kind, period: period, locale: locale, calendar: calendar))
-                        .navigationBarTitleDisplayMode(.inline)
+                        AgentUsageBreakdownPage(
+                            scope: scope, kind: kind, metric: metric, period: period,
+                            title: AgentUsageBreakdown.title(kind, period: period, locale: locale, calendar: calendar))
                     }
                 }
                 Spacer(minLength: 8)
@@ -62,7 +60,23 @@ struct AgentUsageBreakdownTable: View, Equatable {
         }
     }
 
+    @ViewBuilder
     private func rowView(_ row: AgentUsageBreakdown.Row, rank: Int, largest: Double) -> some View {
+        if row.children.isEmpty {
+            rowContent(row, rank: rank, largest: largest)
+        } else {
+            NavigationLink {
+                AgentUsageBreakdownPage(
+                    scope: scope, kind: kind, metric: metric, period: period, directory: row.id,
+                    title: AgentUsageBreakdown.directoryTitle(row.title, period: period, locale: locale, calendar: calendar))
+            } label: {
+                rowContent(row, rank: rank, largest: largest)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func rowContent(_ row: AgentUsageBreakdown.Row, rank: Int, largest: Double) -> some View {
         // The bar under a name is relative to the largest row's.
         let share = largest > 0 ? metric.value(of: row.summary) / largest : 0
         let color = row.program.map(AgentUsageStyle.color(for:)) ?? Color.secondary
@@ -88,15 +102,17 @@ struct AgentUsageBreakdownTable: View, Equatable {
             name: name,
             host: Text(row.host ?? "").foregroundStyle(.secondary),
             cost: Text(AgentUsageStyle.cost(row.summary.estimatedCostUSD, locale: locale)).fontWeight(.semibold),
-            tokens: Text(AgentUsageStyle.tokens(row.summary.tokens.total, locale: locale)).foregroundStyle(.secondary))
+            tokens: Text(AgentUsageStyle.tokens(row.summary.tokens.total, locale: locale)).foregroundStyle(.secondary),
+            disclosure: !row.children.isEmpty)
             .font(.body)
             .frame(minHeight: 44)
+            .contentShape(.rect)
             .accessibilityElement(children: .combine)
             .accessibilityValue(AgentUsageBreakdown.partsDescription(row.parts, metric: metric, locale: locale))
     }
 
     private func line(
-        rank: some View, name: some View, host: some View, cost: some View, tokens: some View
+        rank: some View, name: some View, host: some View, cost: some View, tokens: some View, disclosure: Bool
     ) -> some View {
         HStack(spacing: 12) {
             rank.frame(width: 18, alignment: .leading)
@@ -106,6 +122,14 @@ struct AgentUsageBreakdownTable: View, Equatable {
             }
             cost.lineLimit(1).frame(width: 96, alignment: .trailing)
             tokens.lineLimit(1).frame(width: 56, alignment: .trailing)
+            if showsDisclosure {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .opacity(disclosure ? 1 : 0)
+                    .frame(width: 10)
+                    .accessibilityHidden(true)
+            }
         }
         .monospacedDigit()
     }
@@ -164,6 +188,9 @@ struct AgentUsageBreakdownTablePlaceholder: View {
             }
             cost.lineLimit(1).frame(width: 96, alignment: .trailing)
             tokens.lineLimit(1).frame(width: 56, alignment: .trailing)
+            if kind == .directories {
+                Color.clear.frame(width: 10)
+            }
         }
         .monospacedDigit()
     }

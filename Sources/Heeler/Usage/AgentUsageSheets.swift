@@ -214,6 +214,7 @@ struct AgentUsageBreakdown: View, Equatable {
             && lhs.metric == rhs.metric
             && lhs.period == rhs.period
             && lhs.limit == rhs.limit
+            && lhs.directory == rhs.directory
     }
 
     enum Kind: String, CaseIterable, Identifiable, Sendable {
@@ -247,6 +248,7 @@ struct AgentUsageBreakdown: View, Equatable {
         let summary: AgentUsageReport.Summary
         let priced: Bool
         var parts: [AgentUsageScope.ProgramPart]? = nil
+        var children: [Row] = []
     }
 
     let scope: AgentUsageScope
@@ -255,11 +257,14 @@ struct AgentUsageBreakdown: View, Equatable {
     let period: AgentUsagePeriod
     /// Rows before Show All; nil shows every row.
     var limit: Int?
+    var directory: String? = nil
+    var open: ((Row) -> Void)? = nil
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
 
     var body: some View {
-        let rows = Self.rows(kind, in: scope, period: period, metric: metric, locale: locale, calendar: calendar)
+        let all = Self.rows(kind, in: scope, period: period, metric: metric, locale: locale, calendar: calendar)
+        let rows = directory.map { id in all.first { $0.id == id }?.children ?? [] } ?? all
         let total = rows.reduce(0) { $0 + metric.value(of: $1.summary) }
         let largest = rows.map { metric.value(of: $0.summary) }.max() ?? 0
         let shown = limit.map { Array(rows.prefix($0)) } ?? rows
@@ -277,12 +282,9 @@ struct AgentUsageBreakdown: View, Equatable {
             if let limit, rows.count > limit {
                 Divider()
                 NavigationLink {
-                    List {
-                        AgentUsageBreakdown(scope: scope, kind: kind, metric: metric, period: period)
-                    }
-                    .navigationTitle(Self.title(kind, period: period, locale: locale, calendar: calendar))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar(.visible, for: .navigationBar)
+                    AgentUsageBreakdownPage(
+                        scope: scope, kind: kind, metric: metric, period: period,
+                        title: Self.title(kind, period: period, locale: locale, calendar: calendar))
                 } label: {
                     HStack {
                         Text(kind.showAll(rows.count))
@@ -298,7 +300,30 @@ struct AgentUsageBreakdown: View, Equatable {
         }
     }
 
+    @ViewBuilder
     private func rowView(_ row: Row, total: Double, largest: Double) -> some View {
+        if row.children.isEmpty {
+            rowContent(row, total: total, largest: largest, disclosure: false)
+        } else if let open {
+            Button {
+                open(row)
+            } label: {
+                rowContent(row, total: total, largest: largest, disclosure: true)
+            }
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink {
+                AgentUsageBreakdownPage(
+                    scope: scope, kind: kind, metric: metric, period: period, directory: row.id,
+                    title: Self.directoryTitle(row.title, period: period, locale: locale, calendar: calendar))
+            } label: {
+                rowContent(row, total: total, largest: largest, disclosure: true)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func rowContent(_ row: Row, total: Double, largest: Double, disclosure: Bool) -> some View {
         let value = metric.value(of: row.summary)
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 10) {
@@ -339,6 +364,12 @@ struct AgentUsageBreakdown: View, Equatable {
                 }
                 .monospacedDigit()
                 .layoutPriority(1)
+                if disclosure {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
             }
             if let parts = row.parts {
                 AgentUsagePartsBar(parts: parts, metric: metric, share: largest > 0 ? value / largest : 0)
@@ -346,6 +377,7 @@ struct AgentUsageBreakdown: View, Equatable {
         }
         .padding(.vertical, 8)
         .frame(minHeight: 56)
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityValue(Self.partsDescription(row.parts, metric: metric, locale: locale))
     }
@@ -369,6 +401,13 @@ struct AgentUsageBreakdown: View, Equatable {
         return String(
             localized: "Usage breakdown title", defaultValue: "\(kind.title) · \(place)",
             comment: "A Usage breakdown's title: Models, Directories or Days, then the day or range it covers")
+    }
+
+    static func directoryTitle(_ name: String, period: AgentUsagePeriod, locale: Locale, calendar: Calendar) -> String {
+        let place = period.name(locale: locale, calendar: calendar)
+        return String(
+            localized: "Usage directory breakdown title", defaultValue: "\(name) · \(place)",
+            comment: "The title over the folders one directory's usage came from: the directory's name, then the day or range it covers")
     }
 
     static func directoryLocation(_ path: String) -> [String] {
@@ -417,11 +456,9 @@ struct AgentUsageBreakdown: View, Equatable {
         case .directories:
             let showsHost = scope.included.count > 1
             rows = scope.directories(in: period).map { entry in
-                let name = (entry.path as NSString).lastPathComponent
-                let summary = entry.summary
-                return Row(id: entry.id, program: nil, title: name.isEmpty ? entry.path : name,
-                    location: directoryLocation(entry.path), host: showsHost ? entry.hostName : nil,
-                    summary: summary, priced: (summary.unpricedTokens ?? 0) == 0, parts: entry.parts)
+                var row = directoryRow(entry, host: showsHost ? entry.hostName : nil)
+                row.children = sorted(entry.paths.map { directoryRow($0, host: nil) }, metric: metric)
+                return row
             }
         case .days:
             let days: [String] = switch period {
@@ -434,7 +471,19 @@ struct AgentUsageBreakdown: View, Equatable {
                     summary: scope.day(day), priced: true)
             }
         }
-        return rows.sorted { left, right in
+        return sorted(rows, metric: metric)
+    }
+
+    private static func directoryRow(_ entry: AgentUsageScope.DirectoryUsage, host: String?) -> Row {
+        let name = (entry.path as NSString).lastPathComponent
+        let summary = entry.summary
+        return Row(id: entry.id, program: nil, title: name.isEmpty ? entry.path : name,
+            location: directoryLocation(entry.path), host: host,
+            summary: summary, priced: (summary.unpricedTokens ?? 0) == 0, parts: entry.parts)
+    }
+
+    private static func sorted(_ rows: [Row], metric: AgentUsageMetric) -> [Row] {
+        rows.sorted { left, right in
             let leftValue = metric.value(of: left.summary)
             let rightValue = metric.value(of: right.summary)
             if leftValue != rightValue { return leftValue > rightValue }
@@ -442,6 +491,40 @@ struct AgentUsageBreakdown: View, Equatable {
                 return left.summary.tokens.total > right.summary.tokens.total
             }
             return left.id < right.id
+        }
+    }
+}
+
+struct AgentUsageBreakdownPage: View {
+    private struct Opened: Hashable {
+        let id: String
+        let title: String
+    }
+
+    let scope: AgentUsageScope
+    let kind: AgentUsageBreakdown.Kind
+    let metric: AgentUsageMetric
+    let period: AgentUsagePeriod
+    var directory: String? = nil
+    let title: String
+    @State private var opened: Opened?
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        List {
+            AgentUsageBreakdown(
+                scope: scope, kind: kind, metric: metric, period: period, directory: directory,
+                open: { opened = Opened(id: $0.id, title: $0.title) })
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .navigationDestination(item: $opened) { opened in
+            AgentUsageBreakdownPage(
+                scope: scope, kind: kind, metric: metric, period: period, directory: opened.id,
+                title: AgentUsageBreakdown.directoryTitle(
+                    opened.title, period: period, locale: locale, calendar: calendar))
         }
     }
 }
@@ -691,12 +774,8 @@ struct AgentUsageDaySheet: View {
                     kind, period: .range(.last30Days), locale: locale, calendar: calendar)
                 if kind == .directories { Divider() }
                 NavigationLink {
-                    List {
-                        AgentUsageBreakdown(scope: scope, kind: kind, metric: .cost, period: .range(.last30Days))
-                    }
-                    .navigationTitle(title)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar(.visible, for: .navigationBar)
+                    AgentUsageBreakdownPage(
+                        scope: scope, kind: kind, metric: .cost, period: .range(.last30Days), title: title)
                 } label: {
                     HStack {
                         Text(title)
