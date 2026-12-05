@@ -1,10 +1,11 @@
 import Foundation
 
 enum ChatShellCommandSender {
-    static let shellModePollInterval: Duration = .milliseconds(80)
-    static let shellModeWaitBudget: Duration = .milliseconds(1_500)
-    static let pastePollInterval: Duration = .milliseconds(80)
-    static let pasteWaitBudget: Duration = .milliseconds(1_200)
+    static let shellModePollInterval: Duration = .milliseconds(100)
+    static let shellModeWaitBudget: Duration = .milliseconds(5_000)
+    static let pastePollInterval: Duration = .milliseconds(100)
+    static let pasteWaitBudget: Duration = .milliseconds(5_000)
+    static let maxPollInterval: Duration = .milliseconds(500)
 
     static func validate(_ draft: String) -> ComposerRefusal? {
         let clean = ChatSendRules.removingInvisibles(draft)
@@ -101,12 +102,17 @@ enum ChatShellCommandSender {
 
         let shellDeadline = clock.now() + shellModeWaitBudget
         var enteredShellMode = false
-        while clock.now() < shellDeadline {
+        var shellPollDelay = shellModePollInterval
+        while true {
+            let now = clock.now()
+            guard now < shellDeadline else { break }
+            let delay = min(shellPollDelay, now.duration(to: shellDeadline))
             do {
-                try await clock.sleep(shellModePollInterval)
+                try await clock.sleep(delay)
             } catch {
                 return .refused(.inputNotReady(String(localized: "The shell command was cancelled.")))
             }
+            shellPollDelay = min(shellPollDelay * 2, maxPollInterval)
             if activity() == .blocked {
                 return .refused(.agentBlocked)
             }
@@ -134,12 +140,17 @@ enum ChatShellCommandSender {
 
         let pasteDeadline = clock.now() + pasteWaitBudget
         var commandShown = false
-        while clock.now() < pasteDeadline {
+        var pastePollDelay = pastePollInterval
+        while true {
+            let now = clock.now()
+            guard now < pasteDeadline else { break }
+            let delay = min(pastePollDelay, now.duration(to: pasteDeadline))
             do {
-                try await clock.sleep(pastePollInterval)
+                try await clock.sleep(delay)
             } catch {
                 return .outcomeUnknown
             }
+            pastePollDelay = min(pastePollDelay * 2, maxPollInterval)
             if activity() == .blocked {
                 return .refused(.notSubmitted(String(localized: "The Agent started asking something before the shell command was submitted. Check the terminal.")))
             }

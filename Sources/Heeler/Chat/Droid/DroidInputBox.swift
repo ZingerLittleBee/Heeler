@@ -183,8 +183,17 @@ struct DroidSendVerification: Sendable {
         let afterPaste = program == .devin
             ? String(localized: "Devin’s session or input changed. Check the terminal before sending again.")
             : String(localized: "The Droid session or its input changed. Check the text in the terminal before sending again.")
-        guard !Task.isCancelled, (try? await readTarget()) == target,
-              let screen = try? await readScreen(), !Task.isCancelled, !requiresSpec || (program == .devin ? DevinInputBox.isPlan(screen) : DroidInputBox.isSpec(screen))
+        guard !Task.isCancelled else {
+            return text == nil ? .inputNotReady(held) : .notSubmitted(afterPaste)
+        }
+        let readTarget = readTarget
+        let readScreen = readScreen
+        async let targetResult = readTarget()
+        async let screenResult = readScreen()
+        guard let liveTarget = (try? await targetResult) ?? nil, liveTarget == target,
+              !Task.isCancelled,
+              let screen = try? await screenResult, !Task.isCancelled,
+              !requiresSpec || (program == .devin ? DevinInputBox.isPlan(screen) : DroidInputBox.isSpec(screen))
         else { return text == nil ? .inputNotReady(held) : .notSubmitted(afterPaste) }
         if let text {
             let matches = program == .devin ? DevinInputBox.showsPaste(text, on: screen) : DroidInputBox.showsPaste(text, on: screen)
