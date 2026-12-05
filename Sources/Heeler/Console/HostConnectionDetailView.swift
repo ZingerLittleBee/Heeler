@@ -208,9 +208,7 @@ struct HostConnectionDetailContent: View {
             isBusy: busy)
 
         Button {
-            renewal.startRenewal(for: profile) { _, _ in
-                onRetry()
-            }
+            renewal.startRenewal(for: profile)
         } label: {
             Text(title)
                 .overlay(alignment: .leading) {

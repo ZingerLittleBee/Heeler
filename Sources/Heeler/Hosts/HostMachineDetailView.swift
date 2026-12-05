@@ -543,7 +543,7 @@ struct HostMachineDetailView: View {
                 }
 
                 if !isNotYetValid {
-                    renewCertificateRowButton(profile: profile, machine: machine)
+                    renewCertificateRowButton(profile: profile)
                 }
             } footer: {
                 if let error = renewal.errorMessage {
@@ -555,10 +555,7 @@ struct HostMachineDetailView: View {
         }
     }
 
-    private func renewCertificateRowButton(
-        profile: SSHCertificateProfile,
-        machine: HostMachine
-    ) -> some View {
+    private func renewCertificateRowButton(profile: SSHCertificateProfile) -> some View {
         let title = SSHCertificateActionCopy.buttonTitle(
             profile: profile,
             hasCertificate: deviceCertificate != nil,
@@ -566,9 +563,6 @@ struct HostMachineDetailView: View {
         return Button {
             renewal.startRenewal(for: profile) { _, _ in
                 reloadCertificate()
-                if let reconnect = console.reconnect {
-                    Task { await reconnect(machine) }
-                }
                 Task { await look() }
             }
         } label: {
@@ -689,7 +683,7 @@ struct HostMachineDetailView: View {
                         $0.isValid(at: certificateTick) && $0.isExpiringSoon(at: certificateTick)
                     } ?? false
                     if isExpiringSoonOnly {
-                        renewCertificateRowButton(profile: profile, machine: machine)
+                        renewCertificateRowButton(profile: profile)
                     }
                 }
             }
