@@ -165,88 +165,127 @@ struct AgentDetailHeader: View {
             controls.modelChoices.first { controls.modelMatches(sessionSettings?.model, $0.id) }?.id
         } ?? ""
         let selectedEffort = sessionSettings?.effort ?? ""
-        let key = TitlePillMenuKey(
+        let offersModelMenu = !modelChoices.isEmpty
+        let isDisabled = !(sessionControls?.isModelControlsEnabled ?? false) || statusTitle != nil
+        let menuKey = TitlePillMenuContentKey(
+            hasMenu: offersModelMenu,
+            isDisabled: isDisabled,
+            modelChoices: modelChoices,
+            effortChoices: effortChoices,
+            selectedModelID: selectedModelID,
+            selectedEffort: selectedEffort)
+        let labelSnapshot = TitlePillLabelSnapshot(
             title: title,
             statusTitle: statusTitle,
             model: sessionSettings?.model,
             effort: sessionSettings?.effort,
+            modelLine: sessionSettings?.modelLine,
             hasQueuedModelOrEffort: sessionControls?.hasQueuedModelOrEffort ?? false,
-            isModelControlsEnabled: sessionControls?.isModelControlsEnabled ?? false,
-            modelChoices: modelChoices,
-            effortChoices: effortChoices,
-            selectedModelID: selectedModelID,
-            selectedEffort: selectedEffort,
+            offersModelMenu: offersModelMenu,
             foregroundColor: palette.foreground)
-        KeyedContent(key: key) {
-            titlePillContent(
-                title,
-                selectedModelID: selectedModelID,
-                selectedEffort: selectedEffort)
-        }
-        .equatable()
+        let controls = sessionControls
+        TitlePillHost(
+            labelSnapshot: labelSnapshot,
+            menuKey: menuKey,
+            setModel: { controls?.setModel($0) },
+            setEffort: { controls?.setEffort($0) })
+    }
+}
+
+private struct HeaderMenuChoice: Equatable, Sendable {
+    var id: String
+    var title: String
+}
+
+private struct TitlePillMenuContentKey: Equatable, Sendable {
+    var hasMenu: Bool
+    var isDisabled: Bool
+    var modelChoices: [HeaderMenuChoice]
+    var effortChoices: [String]
+    var selectedModelID: String
+    var selectedEffort: String
+}
+
+private struct TitlePillLabelSnapshot: Equatable, Sendable {
+    var title: AgentDetailHeaderTitle
+    var statusTitle: String?
+    var model: String?
+    var effort: String?
+    var modelLine: String?
+    var hasQueuedModelOrEffort: Bool
+    var offersModelMenu: Bool
+    var foregroundColor: Color
+}
+
+@MainActor
+@Observable
+private final class TitlePillLabelBox {
+    var snapshot: TitlePillLabelSnapshot
+
+    init(snapshot: TitlePillLabelSnapshot) {
+        self.snapshot = snapshot
+    }
+}
+
+@MainActor
+private final class TitlePillActionBox {
+    var setModel: @MainActor (String) -> Void
+    var setEffort: @MainActor (String) -> Void
+
+    init(
+        setModel: @escaping @MainActor (String) -> Void,
+        setEffort: @escaping @MainActor (String) -> Void
+    ) {
+        self.setModel = setModel
+        self.setEffort = setEffort
+    }
+}
+
+private struct TitlePillHost: View {
+    let labelSnapshot: TitlePillLabelSnapshot
+    let menuKey: TitlePillMenuContentKey
+    let setModel: @MainActor (String) -> Void
+    let setEffort: @MainActor (String) -> Void
+
+    @State private var labelBox: TitlePillLabelBox
+    @State private var actionBox: TitlePillActionBox
+
+    init(
+        labelSnapshot: TitlePillLabelSnapshot,
+        menuKey: TitlePillMenuContentKey,
+        setModel: @escaping @MainActor (String) -> Void,
+        setEffort: @escaping @MainActor (String) -> Void
+    ) {
+        self.labelSnapshot = labelSnapshot
+        self.menuKey = menuKey
+        self.setModel = setModel
+        self.setEffort = setEffort
+        _labelBox = State(initialValue: TitlePillLabelBox(snapshot: labelSnapshot))
+        _actionBox = State(initialValue: TitlePillActionBox(setModel: setModel, setEffort: setEffort))
     }
 
-    @ViewBuilder
-    private func titlePillContent(
-        _ title: AgentDetailHeaderTitle,
-        selectedModelID: String,
-        selectedEffort: String
-    ) -> some View {
-        let mark = AgentKindMark(kind: title.kind)
-        let primary = statusTitle ?? title.title
-        let subtitleParts = title.connection.map { [$0] } ?? [
+    var body: some View {
+        let _ = actionBox.setModel = setModel
+        let _ = actionBox.setEffort = setEffort
+        let mark = AgentKindMark(kind: labelSnapshot.title.kind)
+        let primary = labelSnapshot.statusTitle ?? labelSnapshot.title.title
+        let subtitleParts = labelSnapshot.title.connection.map { [$0] } ?? [
             mark.artwork == nil ? mark.label : nil,
-            title.folder,
-            sessionSettings?.modelLine,
-            title.sessionID.map { "#\($0)" },
+            labelSnapshot.title.folder,
+            labelSnapshot.modelLine,
+            labelSnapshot.title.sessionID.map { "#\($0)" },
         ].compactMap { $0 }
         let largeContentText = subtitleParts.isEmpty
             ? primary : "\(primary)\n\(subtitleParts.joined(separator: " · "))"
 
-        Group {
-            if let controls = sessionControls, !controls.modelChoices.isEmpty {
-                let isDisabled = !controls.isModelControlsEnabled || statusTitle != nil
-                Menu {
-                    Menu("Model", systemImage: "cpu") {
-                        Picker("Model", selection: Binding(
-                            get: { selectedModelID },
-                            set: { controls.setModel($0) })
-                        ) {
-                            ForEach(controls.modelChoices, id: \.id) { choice in
-                                Text(choice.title).tag(choice.id)
-                            }
-                        }
-                        .labelsHidden()
-                        .disabled(isDisabled)
-                    }
-                    if !controls.effortChoices.isEmpty {
-                        Menu("Effort", systemImage: "gauge.with.needle") {
-                            Picker("Effort", selection: Binding(
-                                get: { selectedEffort },
-                                set: { controls.setEffort($0) })
-                            ) {
-                                ForEach(controls.effortChoices, id: \.self) { level in
-                                    Text(level).tag(level)
-                                }
-                            }
-                            .labelsHidden()
-                            .disabled(isDisabled)
-                        }
-                    }
-                } label: {
-                    titleLabel(title)
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .menuOrder(.fixed)
-                .accessibilityLabel("Agent settings")
-                .accessibilityValue(sessionSettings?.modelLine ?? String(localized: "Model"))
-                .accessibilityHint("Select model and effort for \(title.title)")
-                .accessibilityIdentifier("agent-header-model")
-            } else {
-                titleLabel(title)
-            }
+        KeyedContent(key: menuKey) {
+            TitlePillMenuBody(menuKey: menuKey, labelBox: labelBox, actionBox: actionBox)
         }
+        .equatable()
+        .modifier(TitlePillMenuAccessibility(
+            isEnabled: menuKey.hasMenu,
+            modelLine: labelSnapshot.modelLine,
+            titleText: labelSnapshot.title.title))
         .accessibilityShowsLargeContentViewer {
             if let artwork = mark.artwork {
                 Label {
@@ -259,25 +298,98 @@ struct AgentDetailHeader: View {
                 Text(verbatim: largeContentText)
             }
         }
+        .onChange(of: labelSnapshot) { _, next in
+            labelBox.snapshot = next
+        }
     }
+}
 
-    private func titleLabel(_ title: AgentDetailHeaderTitle) -> some View {
+private struct TitlePillMenuAccessibility: ViewModifier {
+    let isEnabled: Bool
+    let modelLine: String?
+    let titleText: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .accessibilityLabel("Agent settings")
+                .accessibilityValue(modelLine ?? String(localized: "Model"))
+                .accessibilityHint("Select model and effort for \(titleText)")
+                .accessibilityIdentifier("agent-header-model")
+        } else {
+            content
+        }
+    }
+}
+
+private struct TitlePillMenuBody: View {
+    let menuKey: TitlePillMenuContentKey
+    let labelBox: TitlePillLabelBox
+    let actionBox: TitlePillActionBox
+
+    var body: some View {
+        if menuKey.hasMenu {
+            Menu {
+                Menu("Model", systemImage: "cpu") {
+                    Picker("Model", selection: Binding(
+                        get: { menuKey.selectedModelID },
+                        set: { actionBox.setModel($0) })
+                    ) {
+                        ForEach(menuKey.modelChoices, id: \.id) { choice in
+                            Text(choice.title).tag(choice.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .disabled(menuKey.isDisabled)
+                }
+                if !menuKey.effortChoices.isEmpty {
+                    Menu("Effort", systemImage: "gauge.with.needle") {
+                        Picker("Effort", selection: Binding(
+                            get: { menuKey.selectedEffort },
+                            set: { actionBox.setEffort($0) })
+                        ) {
+                            ForEach(menuKey.effortChoices, id: \.self) { level in
+                                Text(level).tag(level)
+                            }
+                        }
+                        .labelsHidden()
+                        .disabled(menuKey.isDisabled)
+                    }
+                }
+            } label: {
+                TitlePillLabelView(box: labelBox)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .menuOrder(.fixed)
+        } else {
+            TitlePillLabelView(box: labelBox)
+        }
+    }
+}
+
+private struct TitlePillLabelView: View {
+    let box: TitlePillLabelBox
+
+    var body: some View {
+        let snapshot = box.snapshot
+        let title = snapshot.title
         let mark = AgentKindMark(kind: title.kind)
         let markSize: CGFloat = mark.artwork == AgentKindMark.artwork(for: .claude) ? 18 : 12
-        let hasModel = !(sessionSettings?.model ?? "").isEmpty
+        let hasModel = !(snapshot.model ?? "").isEmpty
         let hasSessionID = title.sessionID != nil
-        let offersModelMenu = !(sessionControls?.modelChoices.isEmpty ?? true)
         return VStack(spacing: 1) {
             HStack(spacing: 6) {
-                if statusTitle != nil {
+                if snapshot.statusTitle != nil {
                     ProgressView()
                         .controlSize(.mini)
-                        .tint(palette.foreground)
+                        .tint(snapshot.foregroundColor)
                         .accessibilityHidden(true)
                 }
-                Text(statusTitle ?? title.title)
+                Text(snapshot.statusTitle ?? title.title)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(palette.foreground)
+                    .foregroundStyle(snapshot.foregroundColor)
                     .lineLimit(1)
             }
             Group {
@@ -290,34 +402,32 @@ struct AgentDetailHeader: View {
                 } else if title.folder != nil && (hasModel || hasSessionID) {
                     ViewThatFits(in: .horizontal) {
                         subtitleRow(
-                            title, mark: mark, markSize: markSize, includeFolder: true,
-                            offersModelMenu: offersModelMenu)
+                            snapshot, mark: mark, markSize: markSize, includeFolder: true)
                         subtitleRow(
-                            title, mark: mark, markSize: markSize, includeFolder: false,
-                            offersModelMenu: offersModelMenu)
+                            snapshot, mark: mark, markSize: markSize, includeFolder: false)
                     }
                 } else {
                     subtitleRow(
-                        title, mark: mark, markSize: markSize, includeFolder: true,
-                        offersModelMenu: offersModelMenu)
+                        snapshot, mark: mark, markSize: markSize, includeFolder: true)
                 }
             }
             .font(.system(size: 12))
-            .foregroundStyle(palette.foreground.opacity(0.6))
+            .foregroundStyle(snapshot.foregroundColor.opacity(0.6))
             .lineLimit(1)
         }
         .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, minHeight: Self.controlSize, maxHeight: Self.controlSize)
+        .frame(maxWidth: .infinity, minHeight: AgentDetailHeader.controlSize, maxHeight: AgentDetailHeader.controlSize)
         .headerGlass(in: .capsule)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
     private func subtitleRow(
-        _ title: AgentDetailHeaderTitle, mark: AgentKindMark, markSize: CGFloat,
-        includeFolder: Bool, offersModelMenu: Bool
+        _ snapshot: TitlePillLabelSnapshot, mark: AgentKindMark, markSize: CGFloat,
+        includeFolder: Bool
     ) -> some View {
-        HStack(spacing: 4) {
+        let title = snapshot.title
+        return HStack(spacing: 4) {
             Group {
                 if let artwork = mark.artwork {
                     Image(artwork.template)
@@ -342,11 +452,11 @@ struct AgentDetailHeader: View {
                 Text(verbatim: folder)
                     .truncationMode(.middle)
             }
-            if let rawModel = sessionSettings?.model, !rawModel.isEmpty {
+            if let rawModel = snapshot.model, !rawModel.isEmpty {
                 Text(verbatim: "·")
                     .fixedSize()
                     .accessibilityHidden(true)
-                if sessionControls?.hasQueuedModelOrEffort == true {
+                if snapshot.hasQueuedModelOrEffort {
                     Image(systemName: "clock")
                         .font(.system(size: 10))
                         .accessibilityHidden(true)
@@ -354,23 +464,23 @@ struct AgentDetailHeader: View {
                 Text(verbatim: AgentSessionSettings.modelTitle(rawModel))
                     .truncationMode(.middle)
                     .layoutPriority(1)
-                if let effort = sessionSettings?.effort, !effort.isEmpty {
+                if let effort = snapshot.effort, !effort.isEmpty {
                     Text(verbatim: "·")
                         .fixedSize()
                         .accessibilityHidden(true)
                     Text(verbatim: effort)
                         .layoutPriority(2)
                 }
-            } else if offersModelMenu {
+            } else if snapshot.offersModelMenu {
                 Text(verbatim: "·")
                     .fixedSize()
                     .accessibilityHidden(true)
-                if sessionControls?.hasQueuedModelOrEffort == true {
+                if snapshot.hasQueuedModelOrEffort {
                     Image(systemName: "clock")
                         .font(.system(size: 10))
                         .accessibilityHidden(true)
                 }
-                if let effort = sessionSettings?.effort, !effort.isEmpty {
+                if let effort = snapshot.effort, !effort.isEmpty {
                     Text(verbatim: effort)
                         .fixedSize()
                         .layoutPriority(2)
@@ -391,25 +501,6 @@ struct AgentDetailHeader: View {
             }
         }
     }
-}
-
-private struct HeaderMenuChoice: Equatable, Sendable {
-    var id: String
-    var title: String
-}
-
-private struct TitlePillMenuKey: Equatable, Sendable {
-    var title: AgentDetailHeaderTitle
-    var statusTitle: String?
-    var model: String?
-    var effort: String?
-    var hasQueuedModelOrEffort: Bool
-    var isModelControlsEnabled: Bool
-    var modelChoices: [HeaderMenuChoice]
-    var effortChoices: [String]
-    var selectedModelID: String
-    var selectedEffort: String
-    var foregroundColor: Color
 }
 
 /// Where the detail header's actions are drawn. Vertical wins when a regular

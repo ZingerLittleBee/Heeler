@@ -58,7 +58,7 @@ enum RexOrganization {
                             agentStatus: status, focused: false, paneID: paneID, revision: 0, tabID: tab.id,
                             terminalID: paneID, workspaceID: session.id, agent: kind, cwd: details.directory,
                             foregroundCwd: details.directory, label: terminal.label,
-                            terminalTitle: details.title, terminalTitleStripped: details.title,
+                            terminalTitle: details.title, terminalTitleStripped: details.title.map(TerminalTitleGlyphs.strip),
                             title: details.program))
                     if let kind {
                         agents.append(
