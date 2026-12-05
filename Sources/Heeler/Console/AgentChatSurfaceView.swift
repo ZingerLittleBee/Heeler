@@ -924,25 +924,31 @@ struct AgentChatSurfaceView: View {
                         }
                     }
                 } actions: {
-                    Button {
-                        certRenewal.startRenewal(for: profile)
-                    } label: {
-                        HStack(spacing: 8) {
-                            if certRenewal.isRenewing {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .tint(.white)
+                    VStack(spacing: 10) {
+                        Button {
+                            certRenewal.startRenewal(for: profile)
+                        } label: {
+                            HStack(spacing: 8) {
+                                if certRenewal.isRenewing {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .tint(themeColors.background)
+                                }
+                                Text(SSHCertificateActionCopy.buttonTitle(
+                                    profile: profile,
+                                    hasCertificate: hasCert,
+                                    isBusy: certRenewal.isRenewing))
                             }
-                            Text(SSHCertificateActionCopy.buttonTitle(
-                                profile: profile,
-                                hasCertificate: hasCert,
-                                isBusy: certRenewal.isRenewing))
                         }
+                        .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+                        .allowsHitTesting(!certRenewal.isRenewing)
+                        .accessibilityIdentifier("console.agentChat.renewCertificate")
+                        Button(action: { showAgentTerminal() }) {
+                            Text(AgentDetailSurface.terminal.showTitle)
+                        }
+                        .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                    .disabled(certRenewal.isRenewing)
-                    .accessibilityIdentifier("console.agentChat.renewCertificate")
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             } else {
                 ContentUnavailableView {
