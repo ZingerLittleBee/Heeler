@@ -21,6 +21,8 @@ package struct MissingAgentPresentation: Equatable {
     package let detail: String
     package let hostName: String?
     package let serverKind: ServerKind?
+    package let failure: TransportError?
+    package let certificateProfileID: String?
     private let namesHost: Bool
 
     package var message: String {
@@ -51,6 +53,8 @@ package struct MissingAgentPresentation: Equatable {
         hostName = host?.displayName
         serverKind = host?.serverKind
         let usesHerdrEndpoint = host?.herdrEndpoint != nil
+        let assignedProfileID = host?.authMethod == .deviceKey ? host?.certificateProfileID : nil
+        certificateProfileID = assignedProfileID
         func applyFailed(_ failure: TransportError) -> (
             Cause, String, String, String
         ) {
@@ -59,11 +63,18 @@ package struct MissingAgentPresentation: Equatable {
                 String(localized: "Host Unavailable"),
                 failure.isHostKeySecurityFailure
                     ? "exclamationmark.shield.fill" : "exclamationmark.triangle.fill",
-                failure.presentation(usesHerdrEndpoint: usesHerdrEndpoint).message
+                failure.presentation(
+                    usesHerdrEndpoint: usesHerdrEndpoint,
+                    usesCertificate: assignedProfileID != nil).message
             )
         }
         let hostStatus = hostStatuses[agentID.hostID]
         let standingFailure = hostStandingFailures[agentID.hostID]
+        failure = switch hostStatus {
+        case .failed(let failure): failure
+        case .connecting: standingFailure
+        default: nil
+        }
         switch hostStatus {
         case .suspended:
             cause = .hostSuspended

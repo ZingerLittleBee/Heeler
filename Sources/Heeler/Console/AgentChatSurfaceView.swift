@@ -32,8 +32,6 @@ struct AgentChatSurfaceView: View {
     private let selectSurface: (AgentDetailSurface) -> Void
 
     @State private var fallbackTimeline = ChatTimelineModel()
-    @State private var certProfileStore = SSHCertificateProfileStore.shared
-    @State private var certRenewal = SSHCertificateRenewalController()
     private var activeTimeline: ChatTimelineModel { chat?.timeline ?? fallbackTimeline }
     @State private var skillsStore: SkillsPaneStore?
     @State private var closer: ClosePaneStore
@@ -820,14 +818,11 @@ struct AgentChatSurfaceView: View {
 
     @ViewBuilder
     private var placeholder: some View {
-        Group {
-            if chat?.isReadingSavedCopy == true, presentation != .timeline {
-                ProgressView()
-            } else {
-                presentationPlaceholder
-            }
+        if chat?.isReadingSavedCopy == true, presentation != .timeline {
+            ProgressView()
+        } else {
+            presentationPlaceholder
         }
-        .sshCertificateRenewalSheets(controller: certRenewal)
     }
 
     @ViewBuilder
@@ -902,89 +897,17 @@ struct AgentChatSurfaceView: View {
                 }
             }
         case .disconnected:
-            if let certIssue = actionableCertificateIssueForAgent {
-                let profile = certIssue.profile
-                let hasCert = certIssue.isExpired
-                ContentUnavailableView {
-                    Label(
-                        hasCert
-                            ? String(localized: "\(profile.displayName) Certificate Expired")
-                            : String(localized: "\(profile.displayName) Certificate Needed"),
-                        systemImage: "key.slash")
-                } description: {
-                    VStack(spacing: 6) {
-                        Text(
-                            hasCert
-                                ? String(localized: "Renew your \(profile.displayName) certificate to reconnect to \(agent.hostName).")
-                                : String(localized: "Get a \(profile.displayName) certificate to connect to \(agent.hostName)."))
-                        if let error = certRenewal.errorMessage {
-                            Text(error)
-                                .font(.caption)
-                                .foregroundStyle(.errorInk)
-                        }
-                    }
-                } actions: {
-                    VStack(spacing: 10) {
-                        Button {
-                            certRenewal.startRenewal(for: profile)
-                        } label: {
-                            HStack(spacing: 8) {
-                                if certRenewal.isRenewing {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                        .tint(themeColors.background)
-                                }
-                                Text(SSHCertificateActionCopy.buttonTitle(
-                                    profile: profile,
-                                    hasCertificate: hasCert,
-                                    isBusy: certRenewal.isRenewing))
-                            }
-                        }
-                        .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
-                        .allowsHitTesting(!certRenewal.isRenewing)
-                        .accessibilityIdentifier("console.agentChat.renewCertificate")
-                        Button(action: { showAgentTerminal() }) {
-                            Text(AgentDetailSurface.terminal.showTitle)
-                        }
-                        .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
+            ContentUnavailableView {
+                Label("Not Connected", systemImage: "wifi.slash")
+            } description: {
+                Text("Chat shows the conversation once this Agent's Host connects.")
+            } actions: {
+                Button(action: { showAgentTerminal() }) {
+                    Text(AgentDetailSurface.terminal.showTitle)
                 }
-            } else {
-                ContentUnavailableView {
-                    Label("Not Connected", systemImage: "wifi.slash")
-                } description: {
-                    Text("Chat shows the conversation once this Agent's Host connects.")
-                } actions: {
-                    Button(action: { showAgentTerminal() }) {
-                        Text(AgentDetailSurface.terminal.showTitle)
-                    }
-                    .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
-                }
-                .accessibilityIdentifier("chat.disconnected")
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
             }
-        }
-    }
-
-    /// Returns the Host's assigned Certificate Profile when its stored certificate is missing,
-    /// expired, or corrupt (excluding `.notYetValid`), so the disconnected state offers 1-tap renewal.
-    private var actionableCertificateIssueForAgent: (profile: SSHCertificateProfile, isExpired: Bool)? {
-        let _ = certProfileStore.revision
-        guard let host = hosts.first(where: { $0.id == agent.hostID }),
-              host.authMethod == .deviceKey,
-              let profileID = host.certificateProfileID,
-              let profile = certProfileStore.profile(id: profileID)
-        else {
-            return nil
-        }
-        switch certProfileStore.cachedCertificateStatus(for: profile.id) {
-        case .valid(let cert):
-            if case .expired = cert.validity() {
-                return (profile, true)
-            }
-            return nil
-        case .missing, .corrupt:
-            return (profile, false)
+            .accessibilityIdentifier("chat.disconnected")
         }
     }
 

@@ -1067,20 +1067,81 @@ extension ConsoleView {
                 appearance: themeAppearance,
                 showsStatus: !isRestoring)
         } else {
-            ContentUnavailableView {
-                Label(presentation.title, systemImage: presentation.systemImage)
-            } description: {
+            MissingAgentUnavailableView(presentation: presentation) { clearSelection() }
+        }
+    }
+}
+
+private struct MissingAgentUnavailableView: View {
+    let presentation: MissingAgentPresentation
+    let onBack: () -> Void
+
+    @State private var profileStore = SSHCertificateProfileStore.shared
+    @State private var renewal = SSHCertificateRenewalController()
+    @Environment(\.themeColors) private var themeColors
+
+    var body: some View {
+        let profile = renewableProfile
+        ContentUnavailableView {
+            Label(presentation.title, systemImage: presentation.systemImage)
+        } description: {
+            VStack(spacing: 6) {
                 Text(presentation.message)
-            } actions: {
-                if presentation.cause == .paneGone {
-                    Button("Back to Agents") { clearSelection() }
-                        .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
-                        .fixedSize(horizontal: true, vertical: false)
-                        .hoverEffect(.highlight)
-                        .accessibilityIdentifier("console.agentGone.backToAgents")
+                if profile != nil, let error = renewal.errorMessage {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.errorInk)
                 }
             }
+        } actions: {
+            if let profile {
+                renewButton(profile)
+            } else if presentation.cause == .paneGone {
+                Button("Back to Agents", action: onBack)
+                    .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .hoverEffect(.highlight)
+                    .accessibilityIdentifier("console.agentGone.backToAgents")
+            }
         }
+        .sshCertificateRenewalSheets(controller: renewal)
+    }
+
+    private var renewableProfile: SSHCertificateProfile? {
+        let _ = profileStore.revision
+        guard presentation.cause == .hostFailed,
+              presentation.failure?.isActionableCertificateFailure == true,
+              let profileID = presentation.certificateProfileID,
+              let profile = profileStore.profile(id: profileID),
+              profileStore.cachedCertificate(for: profileID)?.isValid() != true
+        else {
+            return nil
+        }
+        return profile
+    }
+
+    private func renewButton(_ profile: SSHCertificateProfile) -> some View {
+        let isBusy = renewal.isRenewing
+        return Button {
+            renewal.startRenewal(for: profile)
+        } label: {
+            HStack(spacing: 8) {
+                if isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(themeColors.background)
+                }
+                Text(SSHCertificateActionCopy.buttonTitle(
+                    profile: profile,
+                    hasCertificate: profileStore.cachedCertificate(for: profile.id) != nil,
+                    isBusy: isBusy))
+            }
+        }
+        .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+        .fixedSize(horizontal: true, vertical: false)
+        .allowsHitTesting(!isBusy)
+        .hoverEffect(.highlight)
+        .accessibilityIdentifier("console.agentUnavailable.renewCertificate")
     }
 }
 

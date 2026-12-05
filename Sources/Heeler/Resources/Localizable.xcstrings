@@ -140,8 +140,6 @@
     "%@ (%@)" : {
       "shouldTranslate" : false
     },
-    "%@ Certificate Expired" : {},
-    "%@ Certificate Needed" : {},
     "%@ Check the network's settings." : {
       "comment" : "Overlay failure explanation. %@ is the overlay's own detail sentence, which may be English.",
       "localizations" : {
@@ -28289,16 +28287,6 @@
       }
     },
     "Get Certificate" : {},
-    "Get a %@ certificate to connect to %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Get a %1$@ certificate to connect to %2$@."
-          }
-        }
-      }
-    },
     "Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {},
     "Get notified when an Agent is waiting for your input or finishes." : {
       "localizations" : {
@@ -56051,16 +56039,6 @@
     "Renew Certificate" : {},
     "Renew or replace the certificate in Settings › SSH Identity." : {},
     "Renew the certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {},
-    "Renew your %@ certificate to reconnect to %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Renew your %1$@ certificate to reconnect to %2$@."
-          }
-        }
-      }
-    },
     "Renewing Certificate…" : {},
     "Repair" : {
       "comment" : "Host Helper action button: repairs the Host Helper.",
