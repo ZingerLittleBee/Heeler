@@ -465,7 +465,7 @@ package enum HostProcessReader {
                     "my %WE=map{($_,1)}qw(\(request.valuesOf.joined(separator: " ")));",
                     "my %NE=map{($_,1)}qw(\(request.namesOf.joined(separator: " ")));",
                     "my @PE=qw(\(request.namesWithPrefix.joined(separator: " ")));",
-                    "sub le{my $k=shift;$NE{$k}||grep{index($k,$_)==0}@PE}",
+                    "sub listed{my $k=shift;$NE{$k}||grep{index($k,$_)==0}@PE}",
                 ]
             }
             if request.readsArguments {
@@ -488,8 +488,8 @@ package enum HostProcessReader {
                 perlLines += [
                     "my $sk=$c;$sk++ while $sk<@all&&$all[$sk] eq \"\";",
                     "my $bad=0;my $lim=$sk<@all?$sk-1:$#all;",
-                    "for my $i(0..$lim){my($k,$v)=split(/=/,$all[$i],2);if(defined $v&&($WE{$k}||le($k))){$bad=1;last;}}",
-                    "if($bad){print \"E $p -\\n\";}else{my $o=\"\";my $n=0;my %G;for my $i($sk..$#all){my $x=$all[$i];last if $x eq \"\";$n++;my($k,$v)=split(/=/,$x,2);next if !defined $v||$G{$k}++;$o.=\"V $p $k \".(length $v?unpack(\"H*\",$v):\"-\").\"\\n\" if $WE{$k};$o.=\"N $p $k\\n\" if length $v&&$k=~/\\A[A-Za-z0-9_]+\\z/&&le($k);}print $n?\"${o}E $p ok\\n\":\"E $p -\\n\";}",
+                    "for my $i(0..$lim){my($k,$v)=split(/=/,$all[$i],2);if(defined $v&&($WE{$k}||listed($k))){$bad=1;last;}}",
+                    "if($bad){print \"E $p -\\n\";}else{my $o=\"\";my $n=0;my %G;for my $i($sk..$#all){my $x=$all[$i];last if $x eq \"\";$n++;my($k,$v)=split(/=/,$x,2);next if !defined $v||$G{$k}++;$o.=\"V $p $k \".(length $v?unpack(\"H*\",$v):\"-\").\"\\n\" if $WE{$k};$o.=\"N $p $k\\n\" if length $v&&$k=~/\\A[A-Za-z0-9_]+\\z/&&listed($k);}print $n?\"${o}E $p ok\\n\":\"E $p -\\n\";}",
                 ]
             }
             if request.readsArguments {
