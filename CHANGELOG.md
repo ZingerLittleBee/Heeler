@@ -19,6 +19,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Offer **Send Anyway** when **Chat** holds a message because the Agent's input box already has text, such as a draft, a message **Stop** put back, or an **Oh My Pi** predicted prompt read as a draft. Your message is added to that text and both are sent as one. A menu open over the text, Grok Build waiting on a subagent, a key waiting for its second press in Antigravity CLI, or OpenCode's home screen still hold it. (PR #1059)
 - Speed up **Usage Limits** loading across Herdr TUI, herdr-core, tmux, and Rex Hosts by decoupling host-side limits refreshes from transcript scanning with progressive per-provider updates and batched macOS desktop probes, reading `limits-snapshot.json` directly over SFTP with a fast `--limits-only` fallback, pre-warming limits on Host connect, reusing ephemeral SSH connections across polls, and keeping cached unavailable states steady while refreshing.
 - Lower other apps' audio volume while **Voice Input** is recording and restore it when recording ends. (PR #1052)
 - Show the folder each directory sits in under its name in **Usage**'s **Directories** breakdown, with your home folder written as `~` and leading folders shortened to their first letter when the row is narrow, as in **Agents** (`~/D/worktree/Heeler`), so worktrees and same-named directories can be told apart instead of every row reading `/Users/…/Documen…`. (PR #1050)
@@ -38,6 +39,8 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep a card in **Chat** for a Claude Code question too tall for the terminal, as with the keyboard up, instead of dropping it for the Composer. Its top is off screen, so the card shows the rows that are on screen with a button per option, or keys while **Type something.** has the focus. (PR #1039)
+- Tap a Host file path in the question or plan a **Chat** card shows to open it, as in a message. (PR #1040)
 - Keep the software keyboard open, match the Composer card height, and offload audio/speech setup off the main thread when starting or stopping on-device **Voice Input** in **Chat**, eliminating the mid-air freeze and sudden height jump. (PR #1042)
 - Open **New Agent** on the directory a new worktree was last started from, instead of on that worktree's Workspace, so the next Agent can start another worktree of the same repository right away. (PR #1051)
 - Keep the floating Back, Chat, Terminal, and More header controls visible and tappable on iOS 18 across Agent terminal, Chat, shell terminal, and loading detail screens by hiding the overlapping navigation bar when controls float while preserving status-bar contrast and iOS 26+ behavior. (PR #1048)

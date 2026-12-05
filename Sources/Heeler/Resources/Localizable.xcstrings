@@ -11075,12 +11075,12 @@
         }
       }
     },
-    "Amp already has a draft. Send or clear it in the terminal first." : {
+    "Amp already has a draft. Send or clear it in the terminal first. Sending anyway adds your message to it." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Amp 终端里已有草稿。请先在终端发送或清空草稿。"
+            "value" : "Amp 终端里已有草稿。请先在终端发送或清空草稿。仍要发送的话，你的消息会加到这份草稿里。"
           }
         }
       }
@@ -11661,7 +11661,7 @@
     "Antigravity CLI takes a note only with a command's Yes or No." : {},
     "Antigravity CLI won't ask again in this conversation for commands that start this way." : {},
     "Antigravity CLI's answer field is open, so keys would be typed into it." : {},
-    "Antigravity CLI's input box already has text, such as a draft or a queued message Stop put back. Send or clear it in the terminal first." : {},
+    "Antigravity CLI's input box already has text, such as a draft or a queued message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it." : {},
     "Antigravity CLI's input box is in bash mode with a command typed, and Esc would drop it. Stop it in the terminal." : {
       "comment" : "Why Chat's Stop pressed nothing in Antigravity CLI"
     },
@@ -31413,24 +31413,24 @@
         }
       }
     },
-    "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first." : {
+    "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grok Build の入力欄には既にテキスト（下書きや「停止」で戻されたメッセージなど）が入っています。まずターミナルで送信またはクリアしてください。"
+            "value" : "Grok Build の入力欄には既にテキスト（下書きや「停止」で戻されたメッセージなど）が入っています。まずターミナルで送信またはクリアしてください。それでも送信すると、メッセージはこのテキストに追加されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grok Build 的输入栏中已有文本（例如草稿或因停止而退回的消息）。请先在终端中发送或清空。"
+            "value" : "Grok Build 的输入栏中已有文本（例如草稿或因停止而退回的消息）。请先在终端中发送或清空。仍要发送的话，你的消息会加到这段文本里。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grok Build 的輸入框已有文字，例如草稿或被「停止」放回的訊息。請先在終端機中送出或清除。"
+            "value" : "Grok Build 的輸入框已有文字，例如草稿或被「停止」放回的訊息。請先在終端機中送出或清除。若仍要送出，你的訊息會加到這段文字裡。"
           }
         }
       }
@@ -62760,6 +62760,7 @@
         }
       }
     },
+    "Send commands from the Antigravity terminal." : {},
     "Send to Agent" : {
       "localizations" : {
         "ja" : {
@@ -62871,7 +62872,8 @@
         }
       }
     },
-    "Sends the message even though Heeler couldn't confirm the input box is clear" : {},
+    "Sends the command as typed, though Chat's menu doesn't offer it" : {},
+    "Sends the message even though the Agent's input box may not be empty" : {},
     "Sends this key directly to the Agent" : {
       "localizations" : {
         "ja" : {
@@ -70692,91 +70694,91 @@
         }
       }
     },
-    "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first." : {},
-    "The Agent's input box already has text, such as a draft or a message Stop returned. Send or clear it in the terminal first." : {
+    "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it." : {},
+    "The Agent's input box already has text, such as a draft or a message Stop returned. Send or clear it in the terminal first. Sending anyway adds your message to it." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントの入力欄には既にテキスト（下書きや「停止」で戻されたメッセージなど）が入っています。まずターミナルで送信またはクリアしてください。"
+            "value" : "エージェントの入力欄には既にテキスト（下書きや「停止」で戻されたメッセージなど）が入っています。まずターミナルで送信またはクリアしてください。それでも送信すると、メッセージはこのテキストに追加されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的输入栏中已有文本（例如草稿或因停止而退回的消息）。请先在终端中发送或清空。"
+            "value" : "Agent 的输入栏中已有文本（例如草稿或因停止而退回的消息）。请先在终端中发送或清空。仍要发送的话，你的消息会加到这段文本里。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的輸入框已有文字，例如草稿或停止後退回的訊息。請先在終端機中送出或清除。"
+            "value" : "Agent 的輸入框已有文字，例如草稿或停止後退回的訊息。請先在終端機中送出或清除。若仍要送出，你的訊息會加到這段文字裡。"
           }
         }
       }
     },
-    "The Agent's input box already has text, such as a draft or a steer that Stop returned. Send or clear it in the terminal first." : {
+    "The Agent's input box already has text, such as a draft or a steer that Stop returned. Send or clear it in the terminal first. Sending anyway adds your message to it." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントの入力欄には既にテキスト（下書きや「停止」で戻されたステアなど）が入っています。まずターミナルで送信またはクリアしてください。"
+            "value" : "エージェントの入力欄には既にテキスト（下書きや「停止」で戻されたステアなど）が入っています。まずターミナルで送信またはクリアしてください。それでも送信すると、メッセージはこのテキストに追加されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的输入栏中已有文本（例如草稿或因停止而退回的引导消息）。请先在终端中发送或清空。"
+            "value" : "Agent 的输入栏中已有文本（例如草稿或因停止而退回的引导消息）。请先在终端中发送或清空。仍要发送的话，你的消息会加到这段文本里。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的輸入框已有文字，例如草稿或停止後退回的引導訊息。請先在終端機中送出或清除。"
+            "value" : "Agent 的輸入框已有文字，例如草稿或停止後退回的引導訊息。請先在終端機中送出或清除。若仍要送出，你的訊息會加到這段文字裡。"
           }
         }
       }
     },
-    "The Agent's input box already has text, such as a draft, a prompt /undo put back, or one recalled with Up. Send or clear it in the terminal first." : {
+    "The Agent's input box already has text, such as a draft, a prompt /undo put back, or one recalled with Up. Send or clear it in the terminal first. Sending anyway adds your message to it." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントの入力欄には既にテキスト（下書き、/undo で戻されたプロンプト、Up で呼び戻したものなど）が入っています。まずターミナルで送信またはクリアしてください。"
+            "value" : "エージェントの入力欄には既にテキスト（下書き、/undo で戻されたプロンプト、Up で呼び戻したものなど）が入っています。まずターミナルで送信またはクリアしてください。それでも送信すると、メッセージはこのテキストに追加されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的输入框中已有文本（如草稿、通过 /undo 放回的提示词，或按 Up 调出的内容）。请先在终端中发送或清空。"
+            "value" : "Agent 的输入框中已有文本（如草稿、通过 /undo 放回的提示词，或按 Up 调出的内容）。请先在终端中发送或清空。仍要发送的话，你的消息会加到这段文本里。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的輸入框已有文字，例如草稿、/undo 放回的提示，或用上方向鍵叫回的提示。請先在終端機中送出或清除。"
+            "value" : "Agent 的輸入框已有文字，例如草稿、/undo 放回的提示，或用上方向鍵叫回的提示。請先在終端機中送出或清除。若仍要送出，你的訊息會加到這段文字裡。"
           }
         }
       }
     },
-    "The Agent's input box already has text. Send or clear it in the terminal first." : {
+    "The Agent's input box already has text. Send or clear it in the terminal first. Sending anyway adds your message to it." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントの入力欄には既にテキストが入っています。まずターミナルで送信またはクリアしてください。"
+            "value" : "エージェントの入力欄には既にテキストが入っています。まずターミナルで送信またはクリアしてください。それでも送信すると、メッセージはこのテキストに追加されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的输入框中已有文本。请先在终端中发送或清空。"
+            "value" : "Agent 的输入框中已有文本。请先在终端中发送或清空。仍要发送的话，你的消息会加到这段文本里。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的輸入框已有文字。請先在終端機中送出或清除。"
+            "value" : "Agent 的輸入框已有文字。請先在終端機中送出或清除。若仍要送出，你的訊息會加到這段文字裡。"
           }
         }
       }
@@ -79194,6 +79196,28 @@
         }
       }
     },
+    "The top of the question is off screen." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問の上部が画面外です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "问题顶部在屏幕外。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "問題的頂部超出螢幕範圍。"
+          }
+        }
+      }
+    },
     "The transcript isn't on the Host any more. Showing saved messages." : {
       "comment" : "Chat banner over saved messages",
       "localizations" : {
@@ -86974,6 +86998,7 @@
         }
       }
     },
+    "Use the Antigravity terminal for commands." : {},
     "Use the Tunnel's Address" : {
       "localizations" : {
         "ja" : {

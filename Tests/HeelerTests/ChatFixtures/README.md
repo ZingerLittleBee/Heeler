@@ -253,6 +253,16 @@ capture.
   checked labels that hold a comma or a quote are listed in quotes, their
   quotes escaped (`"Apple Watch \"lite\" for notifications"`). The prompt in
   `claude-46` starts with a stray `1` typed into the box.
+- `claude-48` and `claude-49` come from Claude Code 2.1.337 on herdr 0.9.5
+  (2026-12-05, isolated backend, `--setting-sources project,local` in a
+  scratch directory), read at 72×17, a wide phone's grid with the keyboard
+  up, for #1029. The question is taller than the pane, so Claude scrolled
+  its rule and header off the top and drew a yellow `↑ 1 more line` in
+  place of the blank row over the footer. In `claude-48` the focus is on
+  `Type something.`, the footer wraps between `Esc to` and `cancel`, and
+  herdr reported Idle; `claude-49` is the same question after `up`, the
+  focus on `Large` and the footer on one row, which herdr reported
+  Blocked. Nothing needed scrubbing.
 
 Scrubbing used the same same-length replacements as above, so every column
 is as captured. The shell prompt on the first row of `claude-00-trust.ansi`

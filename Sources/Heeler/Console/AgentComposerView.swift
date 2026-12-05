@@ -656,7 +656,7 @@ struct AgentComposerView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .accessibilityHint(
-                String(localized: "Sends the message even though Heeler couldn't confirm the input box is clear")
+                String(localized: "Sends the message even though the Agent's input box may not be empty")
             )
             .accessibilityIdentifier("composer.sendAnyway")
         }

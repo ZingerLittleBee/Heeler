@@ -526,6 +526,7 @@ package struct GenericDialogExcerpt: Sendable, Hashable {
     /// panel without its borders, which wrap at a phone's width, and with
     /// its nerd-font glyphs mapped or dropped. `ruleLine` marks a rule.
     package var displayLines: [String]? = nil
+    package var isQuestion = false
 
     package static let ruleLine = "───"
 
@@ -534,13 +535,15 @@ package struct GenericDialogExcerpt: Sendable, Hashable {
         numbered: [Int: String],
         reason: String,
         fingerprint: DialogFingerprint,
-        displayLines: [String]? = nil
+        displayLines: [String]? = nil,
+        isQuestion: Bool = false
     ) {
         self.rows = rows
         self.numbered = numbered
         self.reason = reason
         self.fingerprint = fingerprint
         self.displayLines = displayLines
+        self.isQuestion = isQuestion
     }
 }
 

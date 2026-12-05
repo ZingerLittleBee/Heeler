@@ -57,6 +57,8 @@ Codex tells Herdr about a conversation only when you send it a prompt. After `/n
 
 Chat only types into an empty input box. Tap **Open in Terminal**, send or delete the text there, then tap **Send** again. Your message is kept.
 
+To send now instead, tap **Send Anyway**. Your message is added to the text in the box, and both go as one message.
+
 ## Not delivered. The text is still in the Agent's input box
 
 Your message is in the Agent's input box but wasn't sent, for example because a popup caught the Enter or **Stop** put it back. Tap **Show Agent Terminal**, then press Enter to send it, or clear it. Don't send it again from Chat.

@@ -250,7 +250,7 @@ private struct BlockedDialogCard: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                Text(verbatim: subject.question ?? dialog.title)
+                BlockedPathText(subject.question ?? dialog.title)
                     .font(.body.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if case .text(_, _, _, let rangeHint?, _) = subject.ompFieldKind {
@@ -1705,6 +1705,36 @@ struct BlockedCardText: View {
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A question's text, with the Host paths it names opening as they do in a
+/// Chat message. Option rows stay plain: a tap there answers.
+struct BlockedPathText: View {
+    let text: String
+    @Environment(\.chatImageOpener) private var imageOpener
+    @Environment(\.chatFileOpener) private var fileOpener
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(Self.linked(text, offersImages: imageOpener != nil, offersFiles: fileOpener != nil))
+            .chatMessageLinks(opener: imageOpener)
+    }
+
+    static func linked(_ text: String, offersImages: Bool, offersFiles: Bool) -> AttributedString {
+        var marked = AttributedString()
+        ChatImageLink.append(text, attributes: AttributeContainer(), to: &marked)
+        var result = marked
+        if offersImages {
+            for run in marked.runs {
+                guard let path = run[ChatImageLink.PathAttribute.self] else { continue }
+                result[run.range].link = ChatImageLink.url(for: path)
+            }
+        }
+        return ChatFileLink.enabling(in: result, enabled: offersFiles)
     }
 }
 

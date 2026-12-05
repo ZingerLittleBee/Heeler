@@ -58,6 +58,8 @@ Codex 只有在你给对话发送提示时，才会把这个对话告诉 Herdr�
 
 Chat 只会在 Agent 的输入框为空时输入消息。轻点 **Open in Terminal**，在那里发送或删除这些文字，然后再轻点 **Send**。你的消息会保留。
 
+如果想现在就发，轻点 **Send Anyway**。你的消息会加到输入框里已有的文字中，两者合成一条消息发出。
+
 ## Not delivered. The text is still in the Agent's input box
 
 你的消息已经在 Agent 的输入框里，但没有发出去，例如弹出窗口吞掉了 Enter，或者 **Stop** 把它放了回去。轻点 **Show Agent Terminal**，按 Enter 发送，或者把它清空。不要从 Chat 再发送一次。
