@@ -32,6 +32,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep the floating Back, Chat, Terminal, and More header controls visible and tappable on iOS 18 across Agent terminal, Chat, shell terminal, and loading detail screens by hiding the overlapping navigation bar when controls float while preserving status-bar contrast and iOS 26+ behavior. (#651)
 - Close a Rex Workspace along with its last Agent or terminal, instead of leaving an empty session behind in Rex. (PR #1033)
 - Keep the open **Chat** header **Model** and **Effort** menu from refreshing or jumping back to the top when the title pill or a Rex terminal title updates in the background. (PR #1024)
 - Stop pulling down Notification Center or the Lock Screen and swiping it back up from leaving **Chat**'s Composer raised above the bottom of the screen with an empty gap underneath: `TerminalKeyboardInset` now rejects positive keyboard frames when no keyboard responder is active in the window, reconciles stale keyboard layout-guide geometry across scene activation and hide transitions, and restores mismatched heights when returning with an active keyboard. (PR #1020)
