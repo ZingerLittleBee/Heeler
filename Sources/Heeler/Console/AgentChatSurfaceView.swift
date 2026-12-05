@@ -3616,42 +3616,7 @@ private struct ChatScrollEdgeEffect: View {
     }
 }
 
-/// Follows the Chat in place when the Console ends one and makes another, as
-/// after a long time away when the Host reconnects, or makes the first only
-/// once its Host is back after a relaunch. Chat otherwise follows only on
-/// appear, so the Chat in place would never read and would stay loading
-/// until Chat appeared again.
-@MainActor
-enum ChatStageEntry {
-    static func chatDidChange(to chat: AgentChatStore?, viewer: UUID, isOnStage: Bool) {
-        guard let chat, isOnStage else { return }
-        chat.show(viewer)
-    }
-}
 
-/// Hides Chat once the router says it left, after a disappear. SwiftUI also
-/// hands out disappears nobody caused, and after one it may never report the
-/// real departure, so a disappear while Chat is still on stage keeps checking
-/// until it isn't, or until the view appears again and cancels the wait.
-@MainActor
-enum ChatStageExit {
-    static func watch(
-        isOnStage: @escaping () -> Bool,
-        interval: Duration = .seconds(1),
-        hide: @escaping () -> Void
-    ) -> Task<Void, Never> {
-        Task { @MainActor in
-            await Task.yield()
-            while !Task.isCancelled {
-                if !isOnStage() {
-                    hide()
-                    return
-                }
-                try? await Task.sleep(for: interval)
-            }
-        }
-    }
-}
 
 /// Claude Code's "Switch model?" dialog as the screen shows it (2.1.319).
 private struct SwitchQuestion: Equatable, Sendable {

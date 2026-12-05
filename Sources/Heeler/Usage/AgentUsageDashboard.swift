@@ -1,49 +1,5 @@
 import SwiftUI
 
-/// One Host the Usage tab can read, with the store that reads it.
-@MainActor
-struct AgentUsageHostEntry: Identifiable {
-    /// One of the Host's Servers Usage can be read through, by its record.
-    struct Server: Identifiable {
-        let id: Host.ID
-        let store: AgentUsageStore
-    }
-
-    let id: Host.ID
-    let name: String
-    let store: AgentUsageStore
-    let isConnected: Bool
-    /// A herdr-core Host, whose Host Helper reads Usage in place of the plugin.
-    var readsOverHostHelper = false
-    /// The record of the Server `store` reads through, which the Host's
-    /// Accounts are reached over too. `id` stays the Host's whichever Server
-    /// that is (`AgentUsageHost`).
-    let recordID: Host.ID
-    /// Every Server the Host's Usage can be read through, `store`'s among
-    /// them. All are kept read while the page is on screen, so the Host's
-    /// reading moves to another Server when this one stops answering.
-    let servers: [Server]
-
-    init(
-        id: Host.ID, name: String, store: AgentUsageStore, isConnected: Bool, readsOverHostHelper: Bool = false,
-        recordID: Host.ID? = nil, servers: [Server]? = nil
-    ) {
-        self.id = id
-        self.name = name
-        self.store = store
-        self.isConnected = isConnected
-        self.readsOverHostHelper = readsOverHostHelper
-        self.recordID = recordID ?? id
-        self.servers = servers ?? [Server(id: recordID ?? id, store: store)]
-    }
-
-    var reading: AgentUsageScope.HostReading {
-        .init(id: id, name: name, state: store.state, refreshFailure: store.refreshFailure,
-            isRetryingRefresh: store.isRetryingRefresh, isConnected: isConnected,
-            readsOverHostHelper: readsOverHostHelper, pluginVersion: store.pluginVersion,
-            isLoading: store.isLoading, isShowingCachedData: store.isShowingCachedData)
-    }
-}
 
 /// The Usage tab's page: Token Usage added up across the scope's Hosts,
 /// read by day, with Usage Limits kept per Host.

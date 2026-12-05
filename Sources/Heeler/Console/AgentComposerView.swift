@@ -1,93 +1,9 @@
 import SwiftUI
 import UIKit
 
-enum AgentComposerKeyboardPresentation: Equatable, Sendable {
-    case hidden
-    case system
-    case tools
-
-    /// The tools dock follows the Keys dock's responder policy; see
-    /// `TerminalKeyboardMode.controlsReleaseFirstResponder`.
+extension AgentComposerKeyboardPresentation {
     @MainActor static var toolsDockReleasesFocus: Bool {
         TerminalKeyboardMode.controlsReleaseFirstResponder
-    }
-}
-
-/// Pulling the Composer's grabber down to hide the keyboard. The system's
-/// interactive dismissal belongs to scroll views and starts only once the
-/// finger reaches the keyboard, a whole card away from here. So the grabber
-/// alone follows the finger, against growing resistance, and the keyboard
-/// goes the moment the pull is long enough, without waiting for the release.
-enum AgentComposerKeyboardPull {
-    /// The grabber's touch area: it reaches this far above the card, into
-    /// the gap under the status line, and stops short of the input's text.
-    static let touchOverhang: CGFloat = 6
-    static let touchHeight: CGFloat = 22
-    /// Narrower than the card, clear of the screen edge's back gesture.
-    static let touchWidth: CGFloat = 200
-
-    private static let hidingDistance: CGFloat = 44
-    private static let flickDistance: CGFloat = 120
-    /// How far the grabber could go, however long the pull.
-    private static let travel: CGFloat = 18
-    /// `UIScrollView`'s rubber-band coefficient.
-    private static let resistance: CGFloat = 0.55
-
-    /// Downward only, each point of the finger moving the grabber less.
-    static func grabberOffset(translation: CGFloat) -> CGFloat {
-        let pull = max(0, translation)
-        return (1 - 1 / (pull * resistance / travel + 1)) * travel
-    }
-
-    static func reachesHidingDistance(translation: CGFloat) -> Bool {
-        translation >= hidingDistance
-    }
-
-    /// A release short of the distance that was still heading down fast.
-    static func isFlickDown(translation: CGFloat, predictedTranslation: CGFloat) -> Bool {
-        translation > 0 && predictedTranslation >= flickDistance
-    }
-}
-
-struct AgentComposerKeyboardLayout: Equatable {
-    /// Used only when `lastPresentedHeight` is still zero. Any positive
-    /// measurement is the tools footprint as-is, even when it is shorter
-    /// than this value.
-    static let minimumToolsHeight: CGFloat = 260
-
-    let contentInset: CGFloat
-    let availableToolsHeight: CGFloat
-
-    /// `softwareKeyboardDismissed` releases the `.system` pin once the
-    /// software keyboard really left while focus stayed (a hardware keyboard
-    /// attached); see ``TerminalKeyboardInset/isSoftwareKeyboardDismissed``.
-    init(
-        currentHeight: CGFloat,
-        lastPresentedHeight: CGFloat,
-        presentation: AgentComposerKeyboardPresentation,
-        softwareKeyboardDismissed: Bool = false
-    ) {
-        switch presentation {
-        case .hidden:
-            availableToolsHeight = lastPresentedHeight
-            contentInset = currentHeight
-        case .system:
-            availableToolsHeight = lastPresentedHeight
-            // The pin bridges transient dips (Tools→iOS pre-show, input-view
-            // swaps), never a confirmed dismissal.
-            contentInset =
-                softwareKeyboardDismissed
-                ? currentHeight : max(currentHeight, lastPresentedHeight)
-        case .tools:
-            // Only the unmeasured path may invent a height. A positive
-            // measurement, including compact landscape footprints below
-            // `minimumToolsHeight`, is the tools dock's exact size.
-            let toolsHeight =
-                lastPresentedHeight > 0
-                ? lastPresentedHeight : Self.minimumToolsHeight
-            availableToolsHeight = toolsHeight
-            contentInset = toolsHeight
-        }
     }
 }
 
@@ -132,65 +48,8 @@ struct AgentComposerActions {
     var removesSavedChat = false
 }
 
-/// What removing a saved Chat entry says, from its row or its detail.
-enum SavedChatRemovalCopy {
-    static let action = String(localized: "Remove Saved Chat")
-    static let question = String(localized: "Remove Saved Chat?")
-    static let confirm = String(localized: "Remove")
 
-    static func message(naming name: String) -> String {
-        String(localized: "Removes \u{201C}\(name)\u{201D} and its saved messages from this device. If the Agent is still running, it returns when the Host connects.")
-    }
-}
 
-/// What Close Agent's dialog asks for, fixed when it opens. A Host that
-/// connects behind the dialog must not turn the removal it promised into a
-/// remote close, so the dialog never rereads whether the Chat is still saved.
-enum AgentCloseRequest: Equatable, Sendable {
-    case closeAgent
-    case removeSavedChat
-}
-
-/// Close Agent's confirmation, hung off the More button that asked for it:
-/// on iOS 26 the dialog is a popover, and anchored to the whole Agent screen
-/// its arrow pointed at nothing in the middle of the terminal.
-struct AgentCloseConfirmation {
-    let title: String
-    let isPresented: Binding<Bool>
-    let request: AgentCloseRequest
-    let removeSavedChat: () -> Void
-    let closeAgent: () -> Void
-
-    var question: String {
-        switch request {
-        case .closeAgent: String(localized: "Close \(title)?")
-        case .removeSavedChat: SavedChatRemovalCopy.question
-        }
-    }
-
-    var confirmLabel: String {
-        switch request {
-        case .closeAgent: String(localized: "Close Agent")
-        case .removeSavedChat: SavedChatRemovalCopy.confirm
-        }
-    }
-
-    var message: String {
-        switch request {
-        case .closeAgent:
-            String(localized: "This closes the pane on the Host and removes the agent everywhere. This can't be undone.")
-        case .removeSavedChat:
-            SavedChatRemovalCopy.message(naming: title)
-        }
-    }
-
-    func confirm() {
-        switch request {
-        case .closeAgent: closeAgent()
-        case .removeSavedChat: removeSavedChat()
-        }
-    }
-}
 
 extension View {
     @ViewBuilder

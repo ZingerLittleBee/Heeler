@@ -33,7 +33,7 @@ RESOURCES = Path("Sources/Heeler/Resources")
 LOCALIZABLE = RESOURCES / "Localizable.xcstrings"
 INFO_PLIST = RESOURCES / "InfoPlist.xcstrings"
 # The targets whose resources include Localizable.xcstrings (project.yml).
-CATALOG_TARGETS = ("Heeler", "HeelerWidgets", "HeelerNotificationService")
+CATALOG_TARGETS = ("Heeler", "HeelerWidgets", "HeelerNotificationService", "HeelerCore", "HeelerChatCore", "HeelerTransport", "HeelerDomain")
 EXTENSION_CATALOGS: dict[str, Path] = {
     "HeelerNotificationService": Path("Sources/HeelerNotificationService/Resources/Localizable.xcstrings"),
     "HeelerWidgets": Path("Sources/HeelerWidgets/Resources/Localizable.xcstrings"),
@@ -216,11 +216,16 @@ def stringsdata(derived_data: Path, targets: tuple[str, ...] = CATALOG_TARGETS) 
     """
     build = derived_data / "Build" / "Intermediates.noindex"
     found = []
+    seen: set[Path] = set()
     for target in targets:
-        for path in sorted(build.glob(f"**/{target}.build/**/*.stringsdata")):
-            source = json.loads(path.read_text(encoding="utf-8")).get("source", "")
-            if source and Path(source).exists():
-                found.append(path)
+        for pattern in (f"*/*/{target}.build/**/*.stringsdata", f"*/*/{target}-t.build/**/*.stringsdata"):
+            for path in sorted(build.glob(pattern)):
+                if path in seen:
+                    continue
+                seen.add(path)
+                source = json.loads(path.read_text(encoding="utf-8")).get("source", "")
+                if source and Path(source).exists():
+                    found.append(path)
     return found
 
 

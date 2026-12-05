@@ -1,0 +1,42 @@
+import Foundation
+import UIKit
+import UserNotifications
+
+@MainActor
+final class PushRegistrationDelegate: NSObject, UIApplicationDelegate {
+    let registration = PushRegistrationStore()
+    let sceneDirectory: AgentSceneDirectory
+    private let notificationCenterDelegate: AgentNotificationCenterDelegate
+
+    private(set) lazy var appModel = HeelerAppModel(
+        pushRegistration: registration, sceneDirectory: sceneDirectory)
+
+    override init() {
+        let directory = AgentSceneDirectory()
+        sceneDirectory = directory
+        notificationCenterDelegate = AgentNotificationCenterDelegate(directory: directory)
+        super.init()
+    }
+
+    func application(
+        _ application: UIApplication,
+        willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        UNUserNotificationCenter.current().delegate = notificationCenterDelegate
+        return true
+    }
+
+    func application(
+        _ application: UIApplication,
+        didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+    ) {
+        registration.deviceTokenDidArrive(deviceToken)
+    }
+
+    func application(
+        _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: any Error
+    ) {
+        registration.registrationDidFail(error)
+    }
+}
