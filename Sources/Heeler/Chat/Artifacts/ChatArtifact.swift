@@ -20,14 +20,14 @@ struct ChatArtifact: Identifiable, Equatable, Codable, Sendable {
             }
         }
 
-        var symbolName: String {
+        var singularTitle: String {
             switch self {
-            case .page: "globe"
-            case .plan: "list.clipboard"
-            case .image: "photo"
-            case .document: "doc.richtext"
-            case .media: "film"
-            case .file: "doc"
+            case .page: String(localized: "Page")
+            case .plan: String(localized: "Plan")
+            case .image: String(localized: "Image")
+            case .document: String(localized: "Document")
+            case .media: String(localized: "Media")
+            case .file: String(localized: "File")
             }
         }
 
@@ -128,13 +128,24 @@ struct ChatArtifact: Identifiable, Equatable, Codable, Sendable {
         "entry:\(entryID.rawValue)"
     }
 
+    static func cleanInlineMarkdown(_ text: String) -> String {
+        let stripped = text
+            .replacingOccurrences(of: "`", with: "")
+            .replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "__", with: "")
+        return stripped
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
     static func markdownHeadingTitle(in markdown: String) -> String? {
         for rawLine in markdown.split(separator: "\n", omittingEmptySubsequences: true).prefix(12) {
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("#") else { continue }
-            let heading = trimmed.drop { $0 == "#" }.trimmingCharacters(in: .whitespacesAndNewlines)
+            let heading = cleanInlineMarkdown(String(trimmed.drop { $0 == "#" }))
             if !heading.isEmpty {
-                return String(heading.prefix(120))
+                return String(heading.prefix(140))
             }
         }
         return nil
@@ -150,8 +161,9 @@ struct ChatArtifact: Identifiable, Equatable, Codable, Sendable {
             while let first = trimmed.first, first == "-" || first == "*" || first == ">" {
                 trimmed = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
             }
-            if !trimmed.isEmpty {
-                return String(trimmed.prefix(72))
+            let cleaned = cleanInlineMarkdown(trimmed)
+            if !cleaned.isEmpty {
+                return String(cleaned.prefix(140))
             }
         }
         return nil

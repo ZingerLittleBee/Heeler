@@ -132,7 +132,7 @@ struct ChatArtifactsListView: View {
         .sheet(item: $previewedMarkdown) { artifact in
             if case .transcriptEntry(let entryID, let markdown) = artifact.target {
                 ChatArtifactMarkdownSheet(
-                    title: artifact.title,
+                    title: ChatArtifact.cleanInlineMarkdown(artifact.title),
                     markdown: markdown,
                     onJumpToMessage: onJumpToEntry.map { jump in
                         {
@@ -258,7 +258,7 @@ struct ChatArtifactsListView: View {
             )
         }
         .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16))
         .contextMenu {
             contextMenuItems(for: artifact)
         }
@@ -416,19 +416,19 @@ struct ChatArtifactsListView: View {
     }
 
     private func rowSubtitle(for artifact: ChatArtifact) -> String? {
-        if let subtitle = artifact.subtitle, !subtitle.isEmpty {
-            return subtitle
-        }
-        if let displayPath = artifact.displayPath, !displayPath.isEmpty {
-            return displayPath
-        }
         switch artifact.target {
-        case .hostFile(let path, _, _):
-            return relativeReference(for: path)
-        case .webURL(let url, _):
-            return url.host ?? url.absoluteString
-        case .transcriptEntry:
-            return String(localized: "In-chat plan")
+        case .hostFile:
+            guard let subtitle = artifact.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !subtitle.isEmpty,
+                  subtitle != "scratch",
+                  subtitle != artifact.title,
+                  subtitle != artifact.displayPath
+            else {
+                return nil
+            }
+            return subtitle
+        case .webURL, .transcriptEntry:
+            return nil
         }
     }
 
@@ -436,13 +436,29 @@ struct ChatArtifactsListView: View {
         var parts: [String] = []
         switch artifact.target {
         case .hostFile(_, let size, _):
+            let locationTag: String?
+            if artifact.subtitle == "scratch" {
+                locationTag = "scratch"
+            } else if let displayPath = artifact.displayPath,
+                      displayPath.hasPrefix("local://") || displayPath.contains("/")
+            {
+                locationTag = displayPath
+            } else {
+                locationTag = nil
+            }
+            if let locationTag {
+                parts.append(locationTag)
+            }
             if let size {
                 parts.append(HostFileFormat.size(size))
             }
-        case .webURL:
-            parts.append(String(localized: "Web page"))
+            if locationTag == nil && size == nil {
+                parts.append(artifact.kind.singularTitle)
+            }
+        case .webURL(let url, _):
+            parts.append(url.host ?? String(localized: "Web page"))
         case .transcriptEntry:
-            parts.append(String(localized: "In conversation"))
+            parts.append(artifact.kind.singularTitle)
         }
         if let updatedAt = artifact.updatedAt {
             parts.append(HostFileFormat.modified(updatedAt, now: now))
@@ -513,19 +529,13 @@ private struct ChatArtifactRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: artifact.kind.symbolName)
-                .font(.title3)
-                .foregroundStyle(iconTint)
-                .frame(width: 28)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: artifact.title)
+                    Text(verbatim: displayTitle)
                         .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(2)
-                        .truncationMode(.middle)
+                        .truncationMode(titleTruncationMode)
                     if artifact.needsFeedback {
                         Text("Needs review")
                             .font(.caption2.weight(.semibold))
@@ -544,7 +554,7 @@ private struct ChatArtifactRow: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
-                        .truncationMode(.middle)
+                        .truncationMode(.tail)
                 }
                 if !detail.isEmpty {
                     HStack(spacing: 5) {
@@ -556,7 +566,7 @@ private struct ChatArtifactRow: View {
                         }
                         Text(verbatim: detail)
                             .font(.caption)
-                            .foregroundStyle(isRecent ? AnyShapeStyle(.green) : AnyShapeStyle(.tertiary))
+                            .foregroundStyle(isRecent ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                             .lineLimit(1)
                     }
                 }
@@ -571,12 +581,20 @@ private struct ChatArtifactRow: View {
         .contentShape(Rectangle())
     }
 
-    private var iconTint: Color {
-        switch artifact.kind {
-        case .page: .accentColor
-        case .plan: Color(uiColor: AgentStatusPalette.yellowInk)
-        case .image, .media: .purple
-        case .document, .file: .secondary
+    private var displayTitle: String {
+        switch artifact.target {
+        case .transcriptEntry:
+            let cleaned = ChatArtifact.cleanInlineMarkdown(artifact.title)
+            return cleaned.isEmpty ? artifact.title : cleaned
+        case .hostFile, .webURL:
+            return artifact.title
+        }
+    }
+
+    private var titleTruncationMode: Text.TruncationMode {
+        switch artifact.target {
+        case .hostFile: .middle
+        case .webURL, .transcriptEntry: .tail
         }
     }
 
