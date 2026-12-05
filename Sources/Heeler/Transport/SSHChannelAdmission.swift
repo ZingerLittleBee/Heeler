@@ -11,6 +11,26 @@ import Synchronization
 /// server session slot can remain occupied (#148). App counters and
 /// `isConnected` may therefore still look available after the server has
 /// already spent the slot; they cannot promise MaxSessions safety.
+enum SSHOperationContext {
+    @TaskLocal static var priority: SSHChannelAdmission.Priority = .normal
+
+    static func withInteractive<T>(
+        isolation: isolated (any Actor)? = #isolation,
+        _ operation: () async throws -> T
+    ) async rethrows -> T {
+        try await $priority.withValue(.interactive, operation: operation, isolation: isolation)
+    }
+
+    static func effectivePriority(
+        _ explicit: SSHChannelAdmission.Priority
+    ) -> SSHChannelAdmission.Priority {
+        if explicit == .interactive || priority == .interactive {
+            return .interactive
+        }
+        return explicit
+    }
+}
+
 actor SSHChannelAdmission {
     enum ChannelClass: Sendable {
         case ordinaryForwarding
@@ -20,6 +40,7 @@ actor SSHChannelAdmission {
     }
 
     enum Priority: Sendable {
+        case background
         case normal
         case interactive
     }
@@ -72,6 +93,7 @@ actor SSHChannelAdmission {
     private var pendingRequests: Set<UInt64> = []
     private var cancelledRequests: Set<UInt64> = []
     private var nextRequestID: UInt64 = 0
+    private var sessionPressureHandler: (@Sendable () -> Void)?
 
     init(limits: Limits = .production) {
         precondition(limits.ordinaryForwarding > 0)
@@ -116,8 +138,13 @@ actor SSHChannelAdmission {
                 (continuation: CheckedContinuation<Void, any Error>) in
                 if cancelledRequests.contains(requestID) {
                     continuation.resume(throwing: CancellationError())
-                } else if canAcquire(channelClass) {
+                } else if canAcquire(channelClass, priority: priority) {
                     increment(channelClass)
+                    if channelClass == .ordinarySession,
+                        counts.ordinarySession >= max(1, limits.ordinarySession - 1)
+                    {
+                        sessionPressureHandler?()
+                    }
                     continuation.resume()
                 } else {
                     waiters.append(Waiter(
@@ -125,6 +152,9 @@ actor SSHChannelAdmission {
                         channelClass: channelClass,
                         priority: priority,
                         continuation: continuation))
+                    if channelClass == .ordinarySession, priority != .background {
+                        sessionPressureHandler?()
+                    }
                 }
             }
         } onCancel: {
@@ -140,8 +170,15 @@ actor SSHChannelAdmission {
 
     func snapshot() -> Snapshot { counts }
 
-    /// Requests waiting for a slot.
     func waitingRequests() -> Int { waiters.count }
+
+    func hasPrioritySessionWaiter() -> Bool {
+        waiters.contains { $0.channelClass == .ordinarySession && $0.priority != .background }
+    }
+
+    func setSessionPressureHandler(_ handler: (@Sendable () -> Void)?) {
+        sessionPressureHandler = handler
+    }
 
     func admitCoreLink(
         open: @escaping @Sendable () async throws -> any HeelerSSHAPIChannel
@@ -237,22 +274,44 @@ actor SSHChannelAdmission {
 
     private func nextEligibleWaiterIndex() -> Int? {
         if let interactive = waiters.firstIndex(where: {
-            $0.priority == .interactive && canAcquire($0.channelClass)
+            $0.priority == .interactive && canAcquire($0.channelClass, priority: .interactive)
         }) {
             return interactive
         }
-        return waiters.firstIndex(where: { canAcquire($0.channelClass) })
+        if let normal = waiters.firstIndex(where: {
+            $0.priority == .normal && canAcquire($0.channelClass, priority: .normal)
+        }) {
+            return normal
+        }
+        return waiters.firstIndex(where: {
+            $0.priority == .background && canAcquire($0.channelClass, priority: .background)
+        })
     }
 
-    private func canAcquire(_ channelClass: ChannelClass) -> Bool {
+    private func canAcquire(_ channelClass: ChannelClass, priority: Priority) -> Bool {
         guard counts.connection < limits.connection else { return false }
-        if windowsSessionBudget, counts.connection >= 9 { return false }
+        if windowsSessionBudget {
+            let cap = priority == .background ? 8 : 9
+            guard counts.connection < cap else { return false }
+        }
         switch channelClass {
         case .ordinaryForwarding:
+            if priority == .background {
+                let cap = limits.ordinaryForwarding >= 4
+                    ? limits.ordinaryForwarding - 2
+                    : max(1, limits.ordinaryForwarding - 1)
+                return counts.ordinaryForwarding < cap
+            }
             return counts.ordinaryForwarding < limits.ordinaryForwarding
         case .events:
             return counts.events < limits.events
         case .ordinarySession:
+            if priority == .background {
+                let cap = limits.ordinarySession >= 2
+                    ? limits.ordinarySession - 1
+                    : limits.ordinarySession
+                return counts.ordinarySession < cap
+            }
             return counts.ordinarySession < limits.ordinarySession
         case .attach:
             return counts.attach < limits.attach

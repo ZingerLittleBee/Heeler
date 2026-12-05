@@ -13,22 +13,16 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Where Chat looks for the session (ADR 0034). The value is a JSON object. */
 const SESSION_LABEL = "heeler.session";
-const SOCKET_TIMEOUT_MS = 500;
-const PS_TIMEOUT_MS = 1000;
-/** PowerShell's own start takes a few seconds on a slow machine. */
-const POWERSHELL_TIMEOUT_MS = 5000;
-/** Pi's loader resolves these names to Pi itself, its former name included. Kept apart from `import` so it resolves them at run time. */
+const SOCKET_TIMEOUT_MS = 1200;
+const PS_TIMEOUT_MS = 5000;
+const POWERSHELL_TIMEOUT_MS = 10000;
 const PI_PACKAGES = ["@earendil-works/pi-coding-agent", "@mariozechner/pi-coding-agent"];
-/** The release that reports its own OSC 7501 (herdr compatibility). */
 const FIRST_STATUS_RELEASE = { major: 1, minor: 1 };
-/** Characters, so at most the 2048 bytes Pi itself sends. */
 const STATUS_MESSAGE_LIMIT = 512;
-/** Where a tmux Pane keeps its Program Status and the session its program holds (ADR 0046). */
 const TMUX_STATUS_OPTION = "@heeler-status";
 const TMUX_SESSION_OPTION = "@heeler-session";
-const TMUX_TIMEOUT_MS = 2000;
+const TMUX_TIMEOUT_MS = 8000;
 /** Beside this extension's own folder: where a Rex terminal's session goes, one file per process (ADR 0056). */
 // Rex session report format v2: a block can report without REX_SESSION.
 const REX_SESSION_FOLDER = "heeler-session";
@@ -341,7 +335,6 @@ function runTmux(target, args) {
   );
 }
 
-/** This process's process group, its terminal's foreground group, and that terminal, or null. */
 async function ownTerminal() {
   if (process.platform === "linux") {
     const stat = readFileSync("/proc/self/stat", "utf8");
@@ -349,18 +342,12 @@ async function ownTerminal() {
     return { group: fields[2], foreground: fields[5], device: Number(fields[4]) };
   }
   const output = await outputOf((finish) =>
-    execFile(
-      "/bin/ps",
-      ["-o", "pgid=,tpgid=,tty=", "-p", String(process.pid)],
-      { timeout: PS_TIMEOUT_MS, env: { LC_ALL: "C" } },
-      finish,
-    ),
+    execFile("/bin/ps", ["-o", "pgid=,tpgid=,tty=", "-p", String(process.pid)], { timeout: PS_TIMEOUT_MS, env: { LC_ALL: "C" } }, finish),
   );
   const [group, foreground, tty] = output.trim().split(/\s+/);
   return tty && tty !== "??" ? { group, foreground, tty: `/dev/${tty}` } : null;
 }
 
-/** Whether `paneTty` is this process's terminal and this process leads its foreground group. */
 async function leadsThePane(paneTty) {
   const own = await ownTerminal();
   const pid = String(process.pid);
@@ -368,37 +355,66 @@ async function leadsThePane(paneTty) {
   return own.tty ? own.tty === paneTty : statSync(paneTty).rdev === own.device;
 }
 
-// One after another, so a later report never lands before an earlier one.
 let tmuxWrites = Promise.resolve();
+let pendingTmuxWrites = [];
+let tmuxFlushScheduled = false;
 
-/** Settles once every write asked for so far has finished. */
 export function tmuxWritesSettled() {
   return tmuxWrites;
 }
 
-/**
- * Sets the Pane's options from what `change(status)` makes of its current
- * `@heeler-status`, only while this process leads the foreground of the
- * Pane's own terminal on the server named in `TMUX`: a `pi -p` a tool
- * started, or a Pi in a terminal of its own inside the Pane, writes nothing,
- * and hears so through `notWritten`.
- */
+function sameTmuxTarget(a, b) {
+  return a.tmux === b.tmux && a.socket === b.socket && a.serverPid === b.serverPid && a.pane === b.pane;
+}
+
+async function flushTmuxGroup(group) {
+  const { target } = group[0];
+  try {
+    const read = await runTmux(target, [
+      "display-message", "-p", "-t", target.pane, `#{pid}\t#{pane_tty}\t#{${TMUX_STATUS_OPTION}}`,
+    ]);
+    const [serverPid, paneTty, initialStatus = ""] = read.replace(/\n$/, "").split("\t");
+    if (serverPid !== target.serverPid || !(await leadsThePane(paneTty))) {
+      for (const item of group) item.notWritten();
+      return;
+    }
+    let currentStatus = initialStatus;
+    const merged = new Map();
+    for (const item of group) {
+      const options = await item.change(currentStatus);
+      for (const [name, value] of options) {
+        merged.set(name, value);
+        if (name === TMUX_STATUS_OPTION) currentStatus = value;
+      }
+    }
+    const entries = [...merged.entries()];
+    if (entries.length === 0) return;
+    const commands = entries.flatMap(([name, value], index) => [
+      ...(index > 0 ? [";"] : []), "set-option", "-p", "-t", target.pane, name, value,
+    ]);
+    await runTmux(target, commands);
+  } catch {
+    for (const item of group) item.notWritten();
+  }
+}
+
 function writeToPane(target, change, notWritten = () => {}) {
+  pendingTmuxWrites.push({ target, change, notWritten });
+  if (tmuxFlushScheduled) return;
+  tmuxFlushScheduled = true;
   tmuxWrites = tmuxWrites.then(async () => {
-    try {
-      const read = await runTmux(target, [
-        "display-message", "-p", "-t", target.pane, `#{pid}\t#{pane_tty}\t#{${TMUX_STATUS_OPTION}}`,
-      ]);
-      const [serverPid, paneTty, status = ""] = read.replace(/\n$/, "").split("\t");
-      if (serverPid !== target.serverPid || !(await leadsThePane(paneTty))) return notWritten();
-      const options = await change(status);
-      if (options.length === 0) return;
-      const commands = options.flatMap(([name, value], index) => [
-        ...(index > 0 ? [";"] : []), "set-option", "-p", "-t", target.pane, name, value,
-      ]);
-      await runTmux(target, commands);
-    } catch {
-      notWritten();
+    const batch = pendingTmuxWrites;
+    pendingTmuxWrites = [];
+    tmuxFlushScheduled = false;
+    let index = 0;
+    while (index < batch.length) {
+      const group = [batch[index]];
+      index += 1;
+      while (index < batch.length && sameTmuxTarget(group[0].target, batch[index].target)) {
+        group.push(batch[index]);
+        index += 1;
+      }
+      await flushTmuxGroup(group);
     }
   });
 }
