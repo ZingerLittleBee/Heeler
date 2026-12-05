@@ -179,15 +179,16 @@ struct ClaudeDialogParserTests {
         #expect(dialog.focus == DialogFocusState(focusedOrdinal: 1))
     }
 
-    @Test("A question with a `more lines` row over its footer", arguments: ["↑ 1 more line", "↑ 3 more lines"])
-    func questionOverAMoreLinesRow(marker: String) throws {
-        // The row replaces the blank one over the footer, in yellow.
-        let screen = try questionScreen(overFooter: marker)
-        let dialog = try #require(ClaudeDialogParser.parse(screen).dialog)
-        #expect(dialog.kind == .claudeQuestion)
-        #expect(dialog.title == "Which size?")
-        #expect(dialog.options.map(\.label) == ["Small", "Large", "Type something.", "Chat about this"])
-        #expect(dialog.focus == DialogFocusState(focusedOrdinal: 1))
+    @Test("A question whose top is off screen offers its digits unless its field has the focus")
+    func questionWithItsTopOffScreen() throws {
+        let onField = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-48-c14-keyboard-question-clipped-field")).excerpt)
+        #expect(onField.isQuestion)
+        #expect(onField.numbered.isEmpty)
+        let onOption = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-49-c14-keyboard-question-clipped")).excerpt)
+        #expect(onOption.isQuestion)
+        #expect(onOption.numbered == [1: "Small", 2: "Medium", 3: "Large", 4: "Type something."])
     }
 
     @Test("Any other colored row over the footer is not a live question")
