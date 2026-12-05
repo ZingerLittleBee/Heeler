@@ -1147,6 +1147,11 @@ actor RexHostSession {
         }
     }
 
+    func destroySessionIfEmpty(_ sessionID: String, keepingTo server: RexServerStatus) async {
+        guard let ready = readyConnection, ready.server == server else { return }
+        await destroyEmptySession(sessionID, on: ready.control)
+    }
+
     private func destroyEmptySession(_ sessionID: String, on control: RexControlLink) async {
         do {
             try await attachSession(sessionID, on: control)

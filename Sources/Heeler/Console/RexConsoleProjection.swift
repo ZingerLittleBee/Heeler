@@ -1258,8 +1258,17 @@ final class RexConsoleProjection: ConsoleHostProjection {
             let address = RexPaneAddress(paneID: paneID), let listed = listedDetails(at: address)
         else { throw Self.unavailable }
         try await verifyForegroundBeforeClose(at: address, listed: listed, server: server)
+        let emptiesSession = closeEmptiesSession(address.sessionID, closing: [address.blockID])
         try await session.closeBlock(address, undoable: true, keepingTo: server)
+        if emptiesSession {
+            await session.destroySessionIfEmpty(address.sessionID, keepingTo: server)
+        }
         await refreshTerminalInventory()
+    }
+
+    private func closeEmptiesSession(_ sessionID: String, closing blockIDs: Set<String>) -> Bool {
+        guard let owner = inventory?.sessions.first(where: { $0.id == sessionID }) else { return false }
+        return owner.terminals.allSatisfy { blockIDs.contains($0.blockID) }
     }
 
     func closeTab(_ tabID: String) async throws {
@@ -1280,7 +1289,11 @@ final class RexConsoleProjection: ConsoleHostProjection {
             let address = RexPaneAddress(sessionID: owningSession.id, blockID: terminal.blockID)
             try await verifyForegroundBeforeClose(at: address, listed: terminal.details, server: server)
         }
+        let emptiesSession = closeEmptiesSession(owningSession.id, closing: Set(window.terminals.map(\.blockID)))
         try await session.closeWindow(sessionID: owningSession.id, windowID: tabID, undoable: true, keepingTo: server)
+        if emptiesSession {
+            await session.destroySessionIfEmpty(owningSession.id, keepingTo: server)
+        }
         await refreshTerminalInventory()
     }
 
