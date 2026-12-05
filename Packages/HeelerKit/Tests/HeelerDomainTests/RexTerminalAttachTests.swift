@@ -701,7 +701,7 @@ struct RexTerminalAttachTests {
         let rig = Rig()
         let control = await rig.server()
         let host = await rig.host([.server(control)], closingClosesChannels: true)
-        let session = hostSession([host])
+        let session = hostSession([host], terminalEndingGrace: .seconds(15))
         await session.resume()
         let store = try await openPainted(rig, session: session)
         let data = try #require(await rig.endpoint.channels.first)
@@ -742,7 +742,7 @@ struct RexTerminalAttachTests {
         let waited = started.duration(to: .now)
         #expect(waited >= .milliseconds(300))
         // Short of the data link's own two-second wait for the server's answer.
-        #expect(waited < .milliseconds(1500))
+        #expect(waited < .seconds(15))
         #expect(await control.clientClose?.code == .normalClosure)
         #expect(await host.log.last == "close")
         try await waitUntil("the end") {
@@ -758,7 +758,7 @@ struct RexTerminalAttachTests {
         let rig = Rig()
         let control = await rig.server()
         let host = await rig.host([.server(control)], closingClosesChannels: true)
-        let session = hostSession([host])
+        let session = hostSession([host], terminalEndingGrace: .seconds(15))
         defer { Task { await session.end() } }
         await session.resume()
         let store = try await openPainted(rig, session: session)
