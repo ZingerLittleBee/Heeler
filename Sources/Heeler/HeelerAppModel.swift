@@ -275,6 +275,7 @@ final class HeelerAppModel {
     }
 
     private func protectedDataDidBecomeAvailable() {
+        SSHCertificateProfileStore.shared.reloadIfAwaitingProtectedData()
         guard hostStore.reloadIfAwaitingProtectedData() else { return }
         if !hostStore.isCatalogUnavailable {
             liveActivityHosts.publish(hostStore.hosts)

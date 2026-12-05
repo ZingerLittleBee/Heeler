@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// A user-configured SSH certificate profile: either an automated `step-ca` server
 /// (OIDC + PKCE) or a manual profile for certificates pasted from external CAs
@@ -236,17 +239,43 @@ package final class SSHCertificateProfileStore {
     /// Cached per-profile certificate load state so SwiftUI view bodies never hit Keychain synchronously.
     package private(set) var certificateCache: [String: DeviceKeyCertificateStore.LoadResult] = [:]
     package private(set) var revision: Int = 0
+    /// True while the profiles were not read because protected data was unavailable
+    /// (a launch before first unlock). Persisting then would overwrite the stored profiles.
+    package private(set) var isAwaitingProtectedData = false
+    @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
 
     package init(
         defaults: UserDefaults = .standard,
-        credentials: HostCredentialsProvider = HostCredentialsProvider()
+        credentials: HostCredentialsProvider = HostCredentialsProvider(),
+        isProtectedDataAvailable: @escaping @MainActor () -> Bool = {
+            #if canImport(UIKit)
+            UIApplication.shared.isProtectedDataAvailable
+            #else
+            true
+            #endif
+        }
     ) {
         self.defaults = defaults
         self.credentials = credentials
-        let decoded = Self.decodeResilient(from: defaults)
-        self.profiles = decoded.profiles
-        self.preservedUnknownEntries = decoded.unknownEntries
-        refreshCertificates()
+        self.isProtectedDataAvailable = isProtectedDataAvailable
+        if isProtectedDataAvailable() {
+            let decoded = Self.decodeResilient(from: defaults)
+            self.profiles = decoded.profiles
+            self.preservedUnknownEntries = decoded.unknownEntries
+            refreshCertificates()
+        } else {
+            isAwaitingProtectedData = true
+        }
+    }
+
+    /// Loads the profiles once protected data becomes available after a deferred launch.
+    /// Returns `true` when loading ran.
+    @discardableResult
+    package func reloadIfAwaitingProtectedData() -> Bool {
+        guard isAwaitingProtectedData, isProtectedDataAvailable() else { return false }
+        isAwaitingProtectedData = false
+        reload()
+        return true
     }
 
     package func reload() {
@@ -363,6 +392,7 @@ package final class SSHCertificateProfileStore {
     // MARK: - Private Persistence
 
     private func persistProfiles() {
+        guard !isAwaitingProtectedData else { return }
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
         var rawEntries: [JSONValue] = []
