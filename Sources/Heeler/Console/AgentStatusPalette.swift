@@ -1,10 +1,6 @@
 import UIKit
 
 extension AgentStatus {
-    /// A reported core failure asks for attention without claiming that an
-    /// approval dialog is blocking input. Keep it distinct from `.blocked`.
-    static let error = AgentStatus(rawValue: "error")
-
     /// The one status palette in the app, in two roles: `tintUIColor` is the
     /// wash (low-opacity capsule fills), `inkUIColor` the foreground (badge
     /// text, the switcher's dot). Both read from the same palette, so a

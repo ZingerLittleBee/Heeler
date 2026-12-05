@@ -1,0 +1,489 @@
+import Foundation
+import Testing
+
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
+import HeelerDomain
+import HeelerCoreTestSupport
+import HeelerChatCoreTestSupport
+import HeelerTransportTestSupport
+import HeelerDomainTestSupport
+
+/// Several questions filled in on the card, then answered page by page:
+/// which cards get a form, the action each page takes, and the drive
+/// against a drawn program, which stops wherever a page isn't the one
+/// expected.
+@MainActor
+@Suite("Question form", .timeLimit(.minutes(1)))
+struct QuestionFormTests {
+    // MARK: Which cards
+
+    @Test func theFirstPageOfAnAskTheTranscriptSpellsOutGetsAForm() throws {
+        let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
+        #expect(form.questions.map(\.text) == ["Which colors?", "Which size?"])
+        #expect(QuestionForm(card: try Self.card("codex-04-x3-q1", Self.codexRequest)) != nil)
+    }
+
+    @Test func otherPagesAndAsksKeepTheCardTheyShow() throws {
+        // A later page goes on as the screen shows it.
+        #expect(QuestionForm(card: try Self.card("claude-11-c4-q2", Self.claudeRequest)) == nil)
+        #expect(QuestionForm(card: try Self.card("codex-05-x3-q2", Self.codexRequest)) == nil)
+        let colors = try Self.dialog("claude-08-c4-auq-q1")
+        #expect(QuestionForm(card: BlockedCard(dialog: colors, request: nil)) == nil)
+
+        var single = Self.claudeRequest
+        single.questions.removeLast()
+        #expect(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", single)) == nil)
+        var otherOptions = Self.claudeRequest
+        otherOptions.questions[0].options = ["Red", "Green", "Purple"]
+        #expect(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", otherOptions)) == nil)
+        var singleSelect = Self.claudeRequest
+        singleSelect.questions[0].isMultiSelect = false
+        #expect(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", singleSelect)) == nil)
+    }
+
+    // MARK: Actions
+
+    @Test func eachAnswerBecomesTheActionItsPageTakes() throws {
+        let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
+        let colors = try Self.dialog("claude-08-c4-auq-q1")
+        #expect(try form.action(.options([0, 2]), forQuestion: 0, on: colors) == .submitSelection([1, 3]))
+        #expect(throws: DialogPlanError.self) { try form.action(.option(0), forQuestion: 0, on: colors) }
+        #expect(throws: DialogPlanError.self) { try form.action(.text("Teal"), forQuestion: 0, on: colors) }
+
+        let size = try Self.dialog("claude-11-c4-q2")
+        #expect(try form.action(.option(1), forQuestion: 1, on: size) == .choose(ordinal: 2))
+        #expect(try form.action(.text("Medium"), forQuestion: 1, on: size) == .respond(ordinal: 3, text: "Medium"))
+        // A page answers only its own question.
+        #expect(throws: DialogPlanError.self) { try form.action(.option(1), forQuestion: 0, on: size) }
+
+        let codex = try #require(QuestionForm(card: try Self.card("codex-04-x3-q1", Self.codexRequest)))
+        let color = try Self.dialog("codex-04-x3-q1")
+        #expect(try codex.action(.option(1), forQuestion: 0, on: color) == .choose(ordinal: 2))
+        #expect(
+            try codex.action(.text("Medium please"), forQuestion: 1, on: try Self.dialog("codex-05-x3-q2"))
+                == .respond(ordinal: 3, text: "Medium please"))
+    }
+
+    /// Antigravity CLI's pages read `Question i/n`; a multi-select page
+    /// draws check boxes and takes a set.
+    @Test func agyPagesTakeTheAnswersTheirQuestionsDo() throws {
+        let request = ChatPendingRequest(
+            entryID: ChatEntryID("agy:9:tool:0"), callID: "agy:9:tool:0", kind: .question, toolName: "ask_question",
+            summary: "Which fruits do you like?",
+            questions: [
+                ChatQuestion(text: "Which fruits do you like?", options: ["apple", "pear", "plum"], isMultiSelect: true),
+                ChatQuestion(text: "What is your favorite season?", options: ["summer", "winter"]),
+            ])
+        let form = try #require(QuestionForm(card: try Self.card("agy-113-ask-question-multiselect-q1-of-2-62x41", request)))
+        let fruits = try Self.dialog("agy-113-ask-question-multiselect-q1-of-2-62x41")
+        #expect(try form.action(.options([0, 2]), forQuestion: 0, on: fruits) == .submitSelection([1, 3]))
+        #expect(throws: DialogPlanError.self) { try form.action(.option(0), forQuestion: 0, on: fruits) }
+        let season = try Self.dialog("agy-114-ask-question-multiselect-q1-after-enter-62x41")
+        #expect(try form.action(.option(1), forQuestion: 1, on: season) == .choose(ordinal: 2))
+        #expect(try form.action(.text("spring"), forQuestion: 1, on: season) == .respond(ordinal: 3, text: "spring"))
+
+        var singleSelect = request
+        singleSelect.questions[0].isMultiSelect = false
+        #expect(QuestionForm(card: try Self.card("agy-113-ask-question-multiselect-q1-of-2-62x41", singleSelect)) == nil)
+    }
+
+    /// Antigravity CLI's multi-select page takes a written answer with its
+    /// checks or alone, since Enter in its `Write-in...` field submits
+    /// both. Claude Code's form keeps its Other row in the terminal.
+    @Test func anAgyMultiSelectPageTakesAWrittenAnswer() throws {
+        let stem = "agy-163-ask-question-multiselect-q1-of-2-checked-120x40"
+        let form = try #require(QuestionForm(card: try Self.card(stem, Self.fruitsAndSizeRequest)))
+        #expect(form.writesInWithSelection)
+        let fruits = try Self.dialog(stem)
+        #expect(
+            try form.action(.options([0], text: "mango"), forQuestion: 0, on: fruits)
+                == .submitSelection([1], text: "mango"))
+        #expect(
+            try form.action(.options([], text: "mango"), forQuestion: 0, on: fruits)
+                == .submitSelection([], text: "mango"))
+        #expect(form.text(of: .options([0], text: "mango"), for: form.questions[0]) == "apple, mango")
+
+        var draft = QuestionFormDraft(form: form)
+        #expect(draft.answer(at: 0) == nil)
+        draft.type("mango ")
+        #expect(draft.answer(at: 0) == .options([], text: "mango"))
+        draft.toggle(0)
+        #expect(draft.answer(at: 0) == .options([0], text: "mango"))
+        draft.type(" ")
+        #expect(draft.answer(at: 0) == .options([0]))
+
+        let claude = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
+        #expect(!claude.writesInWithSelection)
+        var claudeDraft = QuestionFormDraft(form: claude)
+        claudeDraft.type("Teal")
+        #expect(claudeDraft.answer(at: 0) == nil)
+        claudeDraft.toggle(0)
+        #expect(claudeDraft.answer(at: 0) == .options([0]))
+    }
+
+    /// Antigravity CLI's Esc skips the question on screen, which stays the
+    /// first until the answers go out, so Skip on a later page is held as
+    /// that page's answer and goes out only once that page shows.
+    @Test func anAgySkipIsThePagesOwnAnswer() throws {
+        let form = try #require(QuestionForm(card: try Self.card("agy-44-ask-question-multi-120x40", Self.agyRequest)))
+        #expect(form.skipsPageByPage)
+        let first = try Self.dialog("agy-44-ask-question-multi-120x40")
+        let second = try Self.dialog("agy-45-ask-question-multi-q2-120x40")
+        #expect(try form.action(.skipped, forQuestion: 1, on: second) == .skipQuestion)
+        #expect(try form.action(.skipped, forQuestion: 0, on: first) == .skipQuestion)
+        // The second page's skip never goes to the first question.
+        #expect(throws: DialogPlanError.self) { try form.action(.skipped, forQuestion: 1, on: first) }
+
+        // Claude Code's and Codex's Esc ends the whole ask: no page skips.
+        let claude = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
+        let codex = try #require(QuestionForm(card: try Self.card("codex-04-x3-q1", Self.codexRequest)))
+        #expect(!claude.skipsPageByPage && !codex.skipsPageByPage)
+        #expect(throws: DialogPlanError.self) {
+            try codex.action(.skipped, forQuestion: 0, on: try Self.dialog("codex-04-x3-q1"))
+        }
+        var draft = QuestionFormDraft(form: codex)
+        draft.skip()
+        #expect(draft.page == 0)
+        #expect(draft.answer(at: 0) == nil)
+    }
+
+    /// Skip on the card's second page skips the second question; the
+    /// first keeps its answer, and an answer given later replaces a skip.
+    @Test func anAgyDraftSkipsThePageItShows() throws {
+        let form = try #require(QuestionForm(card: try Self.card("agy-44-ask-question-multi-120x40", Self.agyRequest)))
+        var draft = QuestionFormDraft(form: form)
+        draft.choose(1)
+        #expect(draft.page == 1)
+        draft.skip()
+        #expect(draft.page == 1)
+        #expect(draft.isSkipped)
+        #expect(draft.answers == [.option(1), .skipped])
+
+        var first = QuestionFormDraft(form: form)
+        first.skip()
+        #expect(first.page == 1)
+        #expect(first.answers == nil)
+        first.go(to: 0)
+        first.type("Green")
+        #expect(first.answer(at: 0) == .text("Green"))
+        first.type("")
+        first.choose(0)
+        #expect(!first.skipped.contains(0))
+        #expect(first.page == 1)
+        first.choose(1)
+        #expect(first.answers == [.option(0), .option(1)])
+    }
+
+    @Test func theReviewMustListTheAnswersGiven() throws {
+        let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
+        let review = try Self.dialog("claude-14-c4-review")
+        #expect(form.reviewDifference(review, from: [.options([0, 2]), .text("Medium")]) == nil)
+        #expect(form.reviewDifference(review, from: [.options([0]), .text("Medium")]) == .question(0))
+        #expect(form.reviewDifference(review, from: [.options([0, 2]), .option(0)]) == .question(1))
+        #expect(
+            form.reviewDifference(try Self.dialog("claude-11-c4-q2"), from: [.options([0, 2]), .text("Medium")]) == .page)
+    }
+
+    @Test func aWrappedReviewWithQuotedLabelsListsTheAnswersGiven() throws {
+        let long = try #require(QuestionForm(card: try Self.card("claude-44-c13-phone-long-q1", Self.longRequest)))
+        let wrapped = try Self.dialog("claude-45-c13-phone-long-review-wrapped")
+        #expect(long.reviewDifference(wrapped, from: [.option(0), .option(0), .option(0)]) == nil)
+        #expect(long.reviewDifference(wrapped, from: [.option(0), .option(1), .option(0)]) == .question(1))
+
+        let mixed = try #require(QuestionForm(card: try Self.card("claude-46-c13-phone-mixed-q1", Self.mixedRequest)))
+        let quoted = try Self.dialog("claude-47-c13-phone-mixed-review-quoted")
+        let name = QuestionFormAnswer.text("Paper Trail, for drafts (working title)")
+        #expect(mixed.reviewDifference(quoted, from: [.option(1), .options([0, 1, 2]), name]) == nil)
+        #expect(mixed.reviewDifference(quoted, from: [.option(1), .options([0, 1]), name]) == .question(1))
+        #expect(mixed.reviewDifference(quoted, from: [.option(1), .options([0, 1, 2]), .option(1)]) == .question(2))
+    }
+
+    // MARK: The drawn program
+
+    @Test func theDrawnProgramReadsLikeTheCaptures() async throws {
+        for (stem, program, questions) in [
+            ("claude-08-c4-auq-q1", ChatProgram.claude, Self.claudeQuestions),
+            ("codex-04-x3-q1", .codex, Self.codexQuestions),
+        ] {
+            let screen = await FakeQuestionTUI(program, questions).read()
+            let drawn = try #require(BlockedDialogParser.parse(screen, program: program).dialog)
+            let captured = try Self.dialog(stem)
+            #expect(drawn.kind == captured.kind)
+            #expect(drawn.title == captured.title)
+            #expect(drawn.progress == captured.progress)
+            #expect(drawn.subject.questionHeaders == captured.subject.questionHeaders)
+            #expect(drawn.options.map(\.label) == captured.options.map(\.label))
+            #expect(drawn.options.map(\.role) == captured.options.map(\.role))
+            #expect(drawn.options.map(\.number) == captured.options.map(\.number))
+            #expect(drawn.focus == captured.focus)
+        }
+    }
+
+    @Test func aLongAnswerWrappedOnTheReviewReadsWhole() async throws {
+        let answer = "Something between the two, about the size of a paperback"
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions, reviewWidth: 30)
+        for keys in [["1"], ["down"], ["down"], ["down"], ["down"], ["enter"], ["3"]] { await tui.send(keys) }
+        await tui.paste(answer)
+        await tui.send(["enter"])
+
+        let screen = await tui.read()
+        let review = try #require(ClaudeDialogParser.parse(screen).dialog)
+        #expect(review.kind == .claudeQuestionReview)
+        #expect(review.subject.reviewAnswers.map(\.answer) == ["Red", answer])
+    }
+
+    // MARK: Driving
+
+    @Test func claudeGetsEveryPageAnsweredThenItsReviewSubmitted() async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+
+        await store.submit([.options([0, 2]), .text("Medium")])
+
+        let colors = [["1"], ["3"], ["down"], ["down"], ["down"], ["down"], ["enter"]]
+        #expect(await tui.keys == colors + [["3"], ["enter"], ["1"]])
+        #expect(await tui.pastes == ["Medium"])
+        #expect(await tui.answers == ["Red, Blue", "Medium"])
+        #expect(await tui.state == .submitted)
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
+    @Test func codexSubmitsEveryAnswerWithTheLast() async throws {
+        let tui = FakeQuestionTUI(.codex, Self.codexQuestions)
+        let store = try await Self.store(tui, request: Self.codexRequest)
+
+        await store.submit([.option(1), .text("Medium please")])
+
+        #expect(await tui.keys == [["2"], ["down"], ["down"], ["tab"], ["enter"]])
+        #expect(await tui.pastes == ["Medium please"])
+        #expect(await tui.answers == ["Green", "None of the above: Medium please"])
+        #expect(await tui.state == .submitted)
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+    }
+
+    @Test func aPageAskingSomethingElseStopsBeforeItsKeys() async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        await tui.draw(question: 1, as: "Which shape?")
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+
+        await store.submit([.options([0, 2]), .option(0)])
+
+        #expect(await tui.keys == [["1"], ["3"], ["down"], ["down"], ["down"], ["down"], ["enter"]])
+        #expect(await tui.state == .asking)
+        guard case .generic(let excerpt) = store.content else {
+            Issue.record("Expected the generic card, got \(store.content)")
+            return
+        }
+        #expect(excerpt.numbered[1] == "Small")
+        #expect(store.notice == "Question 2 on screen isn't the one the card showed. Finish here or in the terminal.")
+        #expect(store.progress == .ready)
+    }
+
+    @Test func aKeyTheProgramIgnoresStopsTheAnswersThere() async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        await tui.ignore("enter")
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+
+        await store.submit([.options([0]), .option(1)])
+
+        #expect(await tui.keys == [["1"], ["down"], ["down"], ["down"], ["down"], ["enter"]])
+        guard case .generic = store.content else {
+            Issue.record("Expected the generic card, got \(store.content)")
+            return
+        }
+        #expect(store.notice?.hasPrefix("Heeler stopped at question 1:") == true)
+    }
+
+    /// The keys took, so the notice names the next page, not the answered
+    /// one.
+    @Test func aTurnedPageHeelerCantReadStopsTheAnswersAfterTheLastThatTook() async throws {
+        let colors = [["1"], ["3"], ["down"], ["down"], ["down"], ["down"], ["enter"]]
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        await tui.drawUnreadable(page: 1)
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+
+        await store.submit([.options([0, 2]), .option(0)])
+
+        #expect(await tui.keys == colors)
+        #expect(await tui.answers == ["Red, Blue", nil])
+        #expect(
+            store.notice == "Heeler answered question 1 and can't read question 2. Finish here or in the terminal.")
+        #expect(store.progress == .ready)
+
+        let review = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        await review.drawUnreadable(page: 2)
+        let reviewStore = try await Self.store(review, request: Self.claudeRequest)
+
+        await reviewStore.submit([.options([0, 2]), .option(0)])
+
+        #expect(await review.keys == colors + [["1"]])
+        #expect(
+            reviewStore.notice
+                == "Heeler answered question 2 and can't read Claude's review. Finish here or in the terminal.")
+    }
+
+    @Test func aReviewListingOtherAnswersIsNeverSubmitted() async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        await tui.review(question: 1, as: "Large")
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+
+        await store.submit([.options([0, 2]), .option(0)])
+
+        #expect(await tui.keys.last == ["1"])
+        #expect(await tui.keys.count == 8)
+        #expect(await tui.state == .asking)
+        guard case .generic(let excerpt) = store.content else {
+            Issue.record("Expected the generic card, got \(store.content)")
+            return
+        }
+        #expect(excerpt.numbered == [1: "Submit answers", 2: "Cancel"])
+        #expect(
+            store.notice
+                == "Claude's review doesn't match the card at question 2, so Heeler didn't submit the answers. Check them here or in the terminal.")
+    }
+
+    @Test func textTheDialogWontTakeSendsNothing() async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+
+        await store.submit([.options([0]), .text("Medium\nplease")])
+
+        #expect(await tui.keys.isEmpty)
+        #expect(store.notice == DialogPlanError.multilineText.message)
+        #expect(store.progress == .ready)
+    }
+
+    // MARK: Helpers
+
+    static let claudeQuestions = [
+        FakeQuestionTUI.Question(
+            header: "Colors", text: "Which colors?", options: ["Red", "Green", "Blue"], isMultiSelect: true),
+        FakeQuestionTUI.Question(header: "Size", text: "Which size?", options: ["Small", "Large"]),
+    ]
+
+    static let codexQuestions = [
+        FakeQuestionTUI.Question(header: "Color", text: "Pick a color", options: ["Red", "Green"]),
+        FakeQuestionTUI.Question(header: "Size", text: "Pick a size", options: ["Small", "Large"]),
+    ]
+
+    static let claudeRequest = ChatPendingRequest(
+        entryID: ChatEntryID("tool:toolu_q"), callID: "toolu_q", kind: .question, toolName: "AskUserQuestion",
+        summary: "Which colors?\nWhich size?",
+        questions: claudeQuestions.map {
+            ChatQuestion(
+                header: $0.header, text: $0.text, options: $0.options.map { ChatQuestion.Option(label: $0) },
+                isMultiSelect: $0.isMultiSelect)
+        })
+
+    private static let longRequest = ChatPendingRequest(
+        entryID: ChatEntryID("tool:toolu_long"), callID: "toolu_long", kind: .question, toolName: "AskUserQuestion",
+        summary: "Storage, conflicts and retries",
+        questions: [
+            ChatQuestion(
+                header: "Storage",
+                text:
+                    "Which storage approach should the sync service use for offline drafts, given that the app must keep working on flaky networks and older devices?",
+                options: [
+                    "SQLite with a write-ahead log, synced in batches (Recommended)",
+                    "Plain JSON files per draft, uploaded one by one",
+                    "Core Data with CloudKit mirroring, if the account allows it",
+                ].map { ChatQuestion.Option(label: $0) }),
+            ChatQuestion(
+                header: "Conflicts",
+                text:
+                    "How should conflicts be resolved when the same draft was edited on two devices before either of them reconnected to the server?",
+                options: [
+                    "Last writer wins, keeping the older copy in history (Recommended)",
+                    "Ask the user to pick a version, showing both side by side",
+                    "Merge line by line, falling back to asking on overlap",
+                ].map { ChatQuestion.Option(label: $0) }),
+            ChatQuestion(
+                header: "Retries",
+                text:
+                    "When should the app retry uploads that failed, and how long should it keep trying before it gives up and tells the user about the failure?",
+                options: [
+                    "Exponential backoff up to an hour, then notify (Recommended)",
+                    "Retry on every launch and network change, never give up",
+                    "Retry three times within a minute, then show an error",
+                ].map { ChatQuestion.Option(label: $0) }),
+        ])
+
+    private static let mixedRequest = ChatPendingRequest(
+        entryID: ChatEntryID("tool:toolu_mixed"), callID: "toolu_mixed", kind: .question, toolName: "AskUserQuestion",
+        summary: "Size, platforms and name",
+        questions: [
+            ChatQuestion(header: "Size", text: "Which size?", options: ["Small", "Large"].map { ChatQuestion.Option(label: $0) }),
+            ChatQuestion(
+                header: "Platforms",
+                text:
+                    "Which platforms should the first release support, given that the team has only two engineers and a fixed launch date in the spring?",
+                options: [
+                    "iPhone and iPad, sharing one universal build (Recommended)",
+                    "Mac, through Catalyst, if it costs under a week",
+                    #"Apple Watch "lite" for notifications"#,
+                ].map { ChatQuestion.Option(label: $0) },
+                isMultiSelect: true),
+            ChatQuestion(
+                header: "Name", text: "What should the app be called on the store?",
+                options: ["Drafts Sync", "Paper Trail"].map { ChatQuestion.Option(label: $0) }),
+        ])
+
+    static let codexRequest = ChatPendingRequest(
+        entryID: ChatEntryID("call_q"), callID: "call_q", kind: .question, toolName: "request_user_input",
+        summary: "Pick a color\nPick a size",
+        questions: codexQuestions.map {
+            ChatQuestion(header: $0.header, text: $0.text, options: $0.options.map { ChatQuestion.Option(label: $0) })
+        })
+
+    private static func dialog(_ stem: String) throws -> BlockedDialog {
+        let result = BlockedDialogParser.parse(try ScreenFixture.screen(stem), program: ScreenFixture.program(stem))
+        return try #require(result.dialog, "\(stem) parsed as \(result)")
+    }
+
+    private static let agyRequest = ChatPendingRequest(
+        entryID: ChatEntryID("agy:9:tool:0"), callID: "agy:9:tool:0", kind: .question, toolName: "ask_question",
+        summary: "What is your favorite color?",
+        questions: [
+            ChatQuestion(text: "What is your favorite color?", options: ["Red", "Blue"].map { .init(label: $0) }),
+            ChatQuestion(text: "What is your favorite season?", options: ["Summer", "Winter"].map { .init(label: $0) }),
+        ])
+
+    /// The two questions agy-163 to agy-168 ask.
+    private static let fruitsAndSizeRequest = ChatPendingRequest(
+        entryID: ChatEntryID("agy:9:tool:0"), callID: "agy:9:tool:0", kind: .question, toolName: "ask_question",
+        summary: "Which fruits do you like?",
+        questions: [
+            ChatQuestion(
+                text: "Which fruits do you like?", options: ["apple", "banana", "cherry"], isMultiSelect: true),
+            ChatQuestion(text: "Which size?", options: ["small", "large"]),
+        ])
+
+    private static func card(_ stem: String, _ request: ChatPendingRequest) throws -> BlockedCard {
+        BlockedCard(dialog: try dialog(stem), request: request)
+    }
+
+    /// A store showing the drawn program's first page as a form.
+    private static func store(_ tui: FakeQuestionTUI, request: ChatPendingRequest) async throws -> BlockedCardStore {
+        let store = BlockedCardStore(
+            program: await tui.program,
+            io: BlockedScreenIO(
+                readScreen: { await tui.read() },
+                sendKeys: { await tui.send($0) },
+                paste: { await tui.paste($0) }),
+            clock: ManualClock().clock)
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card, got \(store.content)")
+            return store
+        }
+        _ = try #require(QuestionForm(card: card))
+        return store
+    }
+}

@@ -3,48 +3,6 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A value-typed drop payload. The view adapts `Transferable` values into
-/// these cases; the Composer store is the only place that mutates the draft
-/// or starts staging.
-enum ComposerDropItem: Equatable, Sendable {
-    case text(String)
-    case image(Data, suggestedName: String?)
-    case file(URL, cleanupURL: URL?)
-    case oversizedFile
-    case unsupported
-
-    static func textDrop(_ text: String) -> ComposerDropItem {
-        text.isEmpty ? .unsupported : .text(text)
-    }
-
-    static func imageDrop(_ data: Data, suggestedName: String?) -> ComposerDropItem {
-        data.isEmpty ? .unsupported : .image(data, suggestedName: suggestedName)
-    }
-
-    /// Copies an ephemeral dropped video/file URL into an app-owned inbox
-    /// before `FileRepresentation`'s callback ends, rejecting oversized items
-    /// without copying them.
-    static func fileDrop(
-        from sourceURL: URL,
-        fallbackType: UTType,
-        maximumByteCount: Int64 = Int64(FilePreparer.maximumByteCount),
-        inboxRoot: URL = FilePreparer.defaultDirectory
-    ) -> ComposerDropItem {
-        do {
-            let materialized = try FileInbox.copyToInbox(
-                from: sourceURL,
-                fallbackType: fallbackType,
-                defaultStem: "video",
-                maximumByteCount: maximumByteCount,
-                inboxRoot: inboxRoot)
-            return .file(materialized.url, cleanupURL: materialized.cleanupURL)
-        } catch FilePreparationError.sourceTooLarge {
-            return .oversizedFile
-        } catch {
-            return .unsupported
-        }
-    }
-}
 
 /// Drop is Composer-only. Direct Input and any future non-Composer mode
 /// keep the destination uninstalled.

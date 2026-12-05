@@ -227,20 +227,7 @@ struct AgentUsageLimitsView: View {
     nonisolated static func windowName(
         _ window: AgentUsageReport.Program.UsageLimits.Window, program: String
     ) -> String {
-        if let label = window.label, !label.isEmpty { return label }
-        if program == "claude" {
-            switch window.id {
-            case "sevenDayOpus": return String(localized: "Weekly · Opus")
-            case "sevenDaySonnet": return String(localized: "Weekly · Sonnet")
-            default: break
-            }
-        }
-        guard let minutes = window.durationMinutes, minutes > 0 else { return String(localized: "Usage window") }
-        if minutes == 10_080 { return String(localized: "Weekly") }
-        if minutes == 1_440 { return String(localized: "Daily") }
-        if minutes.isMultiple(of: 1_440) { return String(localized: "\(minutes / 1_440)-day") }
-        if minutes.isMultiple(of: 60) { return String(localized: "\(minutes / 60)-hour") }
-        return String(localized: "\(minutes)-minute")
+        AgentUsageLimitsCopy.windowName(window, program: program)
     }
 
     private var retrySummary: String {
@@ -252,25 +239,10 @@ struct AgentUsageLimitsView: View {
 
     private var unavailableMessage: String { Self.unavailableMessage(limits, program: program) }
 
-    /// Why a program's Usage Limits have no windows to show.
     nonisolated static func unavailableMessage(
         _ limits: AgentUsageReport.Program.UsageLimits, program: String
     ) -> String {
-        let programName = AgentUsageReport.Program.displayName(for: program)
-        if limits.state == "disabled" { return String(localized: "Usage Limits are off.") }
-        switch limits.reason {
-        case "programMissing": return String(localized: "\(programName) is not installed or cannot run on this Host.")
-        case "programTooOld": return String(localized: "Update \(programName) on this Host to read Usage Limits.")
-        case "notSignedIn": return String(localized: "Sign in to \(programName) on this Host to read Usage Limits.")
-        case "noPlanLimits": return String(localized: "This sign-in has no plan Usage Limits.")
-        case "singleSignIn":
-            return String(localized: "\(programName) signs in once per Host; Usage Limits are shown on the Default Account.")
-        case "keychainUnavailable":
-            return String(localized: "\(programName) could not use this Mac’s keychain. Start Herdr from a terminal on the Mac, then refresh.")
-        case AgentUsageReport.Program.UsageLimits.keychainNeedsUserLogin:
-            return String(localized: "\(programName)’s Usage Limits need your own login on this Mac. The Host Helper and SSH cannot reach its login keychain.")
-        default: return String(localized: "Usage Limits could not be read. Try refreshing.")
-        }
+        AgentUsageLimitsCopy.unavailableMessage(limits, program: program)
     }
 
     private static var relativeFormatters: [String: RelativeDateTimeFormatter] = [:]
@@ -302,7 +274,7 @@ struct AgentUsageLimitsView: View {
     private func date(_ value: String?) -> Date? { Self.date(value) }
 
     nonisolated static func date(_ value: String?) -> Date? {
-        AgentUsageISO8601.date(value)
+        AgentUsageLimitsCopy.date(value)
     }
 }
 
