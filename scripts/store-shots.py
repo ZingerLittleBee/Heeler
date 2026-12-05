@@ -10,7 +10,7 @@
   down     stop everything and remove what the Agents left in the home directory
   asc      read or replace App Store Connect assets through ego-browser
 
-See docs/agents/store-screenshots.md for the whole flow.
+See .agents/skills/whats-new/references/store-shots-rig.md for the rig, and `asc --help` for App Store Connect.
 """
 
 from __future__ import annotations
@@ -377,7 +377,7 @@ class Rig:
         payments = self.workspace / "payments-api"
         present = [p for p in STAGED_PATHS if (payments / p).exists()]
         subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "add", *present], cwd=payments, check=True)
-        print("Ready. Next: seed a simulator (see docs/agents/store-screenshots.md).")
+        print("Ready. Next: seed a simulator (see .agents/skills/whats-new/references/store-shots-rig.md).")
 
     @property
     def advertisers(self) -> Path:
