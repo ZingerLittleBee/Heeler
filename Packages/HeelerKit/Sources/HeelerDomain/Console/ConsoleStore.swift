@@ -1600,6 +1600,10 @@ package final class ConsoleStore {
     /// The Agent's Chat (ADR 0024), made on first use and kept while the
     /// Agent and its Host entry last. Nil when the Host is not in the
     /// catalog or the program has no transcript adapter.
+    package func existingChatStore(for id: ConsoleAgent.ID) -> AgentChatStore? {
+        chatStores[id]
+    }
+
     package func chatStore(for agent: ConsoleAgent, program: ChatProgram) -> AgentChatStore? {
         let capabilities = capabilities(for: agent.hostID)
         let savedChat = isSavedChat(agent.id)

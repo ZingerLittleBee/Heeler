@@ -152,4 +152,21 @@ package struct ChatHostFiles: Sendable {
         case unterminated
         case tooLong
     }
+
+    package var finishingEachRequest: ChatHostFiles {
+        ChatHostFiles(
+            status: { path in try await Self.finished { try await status(path) } },
+            list: { request in try await Self.finished { try await list(request) } },
+            read: { range in try await Self.finished { try await read(range) } },
+            home: { try await Self.finished { try await home() } },
+            retrySFTP: retrySFTP)
+    }
+
+    private static func finished<Value: Sendable>(
+        _ request: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        let value = try await Task { try await request() }.value
+        try Task.checkCancellation()
+        return value
+    }
 }

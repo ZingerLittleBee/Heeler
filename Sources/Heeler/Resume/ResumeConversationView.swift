@@ -363,7 +363,7 @@ private struct ResumeProgramFilter: View {
     }
 }
 
-private struct SystemLayoutMarginReader: UIViewRepresentable {
+struct SystemLayoutMarginReader: UIViewRepresentable {
     let onChange: @MainActor (CGFloat) -> Void
 
     func makeUIView(context: Context) -> Probe { Probe() }
