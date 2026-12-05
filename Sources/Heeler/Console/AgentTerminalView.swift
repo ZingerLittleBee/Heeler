@@ -1216,16 +1216,8 @@ struct AgentTerminalView: View {
             terminal.themes.selection(for: themeAppearance)
                 .chromeColorScheme(for: themeAppearance),
             for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
         .interactivePopGestureEnabled(showsBackButton)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        // `toolbarColorScheme` takes effect only while the bar background is
-        // visible. A clear visible background keeps the bar visually absent
-        // and the terminal unobscured while still applying status-bar contrast.
-        .toolbarBackground(Color.clear, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar(.visible, for: .navigationBar)
+        .detailHeaderNavigationBar(headerControlPlacement)
         .modifier(AgentDetailHeaderBarControlsHost(
             placement: headerControlPlacement,
             palette: themePalette,
@@ -2183,7 +2175,7 @@ struct AgentTerminalView: View {
     }
 
     static func displayTitle(for agent: ConsoleAgent) -> String {
-        agent.agent.title.isEmpty ? agent.agent.displayName : agent.agent.title
+        AgentTerminalDisplayTitle.title(for: agent)
     }
 }
 

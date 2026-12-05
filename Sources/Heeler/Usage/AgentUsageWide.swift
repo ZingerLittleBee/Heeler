@@ -191,9 +191,11 @@ struct AgentUsageLimitsStrip: View {
                 Button("Details", action: showDetails)
             }
             if !isLoading, let cards = Self.accountCards(activeEntries) {
-                let refreshing = activeEntries.first?.reading.isRefreshingLimits ?? false
+                let firstEntry = activeEntries.first
                 AgentUsageTwoColumns(items: cards) { card in
-                    readingCard(card, isRefreshing: refreshing)
+                    readingCard(
+                        card,
+                        isRefreshing: firstEntry?.reading.isRefreshingLimits(for: card.program) ?? false)
                 }
             } else if activeEntries.isEmpty {
                 Button(action: showDetails) {
@@ -241,7 +243,7 @@ struct AgentUsageLimitsStrip: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(entry.name, systemImage: "desktopcomputer")
                 .font(.headline)
-            if isLoading || (entry.isConnected && entry.store.isInitialLoading) {
+            if isLoading || (entry.isConnected && entry.store.isInitialLoading && !entry.store.hasReadyLimits) {
                 ForEach(0..<2, id: \.self) { _ in
                     Divider()
                     placeholderRow
@@ -251,7 +253,9 @@ struct AgentUsageLimitsStrip: View {
                     Divider()
                     HStack(alignment: .top, spacing: 12) {
                         name(reading)
-                        readingContent(reading, isRefreshing: entry.reading.isRefreshingLimits)
+                        readingContent(
+                            reading,
+                            isRefreshing: entry.reading.isRefreshingLimits(for: reading.program))
                     }
                 }
             } else {
@@ -386,7 +390,7 @@ struct AgentUsageLimitsPage: View {
 
     @ViewBuilder
     private func hostLimits(_ entry: AgentUsageHostEntry) -> some View {
-        if entry.isConnected && entry.store.isInitialLoading {
+        if entry.isConnected && entry.store.isInitialLoading && !entry.store.hasReadyLimits {
             HStack(alignment: .top, spacing: 30) {
                 VStack(alignment: .leading, spacing: 16) {
                     loadingLimitsCard
@@ -430,7 +434,7 @@ struct AgentUsageLimitsPage: View {
         if case .limits(_, let program, _, _) = card, card.isOff {
             AgentUsageLimitsOffLink(program: program, hostID: entry.id, isCard: true)
         } else {
-            readingCard(card, isRefreshing: entry.reading.isRefreshingLimits)
+            readingCard(card, isRefreshing: entry.reading.isRefreshingLimits(for: card.program))
         }
     }
 
@@ -507,7 +511,7 @@ struct AgentUsageLimitsPage: View {
     }
 
     private func tokenUsageCard(_ entry: AgentUsageHostEntry) -> some View {
-        let scope = AgentUsageScope(readings: [entry.reading])
+        let scope = AgentUsageScope.cached(for: [entry.reading])
         let total = scope.total(.last30Days)
         return HStack(alignment: .top, spacing: 14) {
             Image(systemName: "chart.bar.xaxis").foregroundStyle(.secondary)

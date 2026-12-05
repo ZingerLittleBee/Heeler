@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the herdr-core Start command through real shells against a fake core.
 
-Compiles Sources/Heeler/Transport/HerdrCore/HerdrCoreStart.swift with a small
+Compiles Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreStart.swift with a small
 driver, then feeds the script it builds to /bin/sh on standard input, as a
 bounded exec does, with SHELL naming each login shell found here. Startup files
 in a temporary HOME print noise and aim HC_SESSION at another session; a fake
@@ -20,10 +20,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreStart.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreLocator.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreSessionName.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreStart.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreLocator.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreSessionName.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
     ROOT / "scripts/fixtures/herdr-core-tool-stubs.swift",
     ROOT / "scripts/fixtures/string-localized-shim.swift",
 ]
@@ -94,7 +94,7 @@ class StartCommandTests(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "start"
         subprocess.run(
-            ["swiftc", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
+            ["swiftc", "-package-name", "heelerkit", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )
 

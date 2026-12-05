@@ -3,21 +3,29 @@ import { lstatSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { setPriority } from "node:os";
 import { readUsageRuntime } from "./runtime-record.js";
-import { cacheDirectory, readJSON, writeJSON, releaseWorker, activeLock, recordFailure, clearFailures, RETENTION } from "./cache.js";
+import { cacheDirectory, readJSON, writeJSON, releaseWorker, activeLock, activeLimitsLock, recordFailure, clearFailures, RETENTION } from "./cache.js";
 import { claudeFiles, claudeContribution, claudeLineFilter, forEachTranscriptEntry } from "./claude-scanner.js";
 import { loadCheckpointMeta, loadCheckpointLog, loadSelectiveCheckpointLog, hydrateBucketsFromSnapshot, truncateCheckpointLog, startLog, openLog, saveCheckpoint, matchFiles, fileStatesEqual, removeAbandonedTemporaries } from "./checkpoint.js";
 import { changeBucket } from "./buckets.js";
 import { priceContribution, pricingVersion } from "./pricing.js";
 import { codexFiles, codexLineFilter, codexTokenCountFilter, forEachCodexLine, readCodexFirstLine, ArchiveUnavailableError } from "./codex-files.js";
 import { createCodexState, consumeCodexLine, finishCodexRead, codexTotalSignature } from "./codex-scanner.js";
-import { readCodexLimits, codexRolloutLimits, codexLimitsWithFallback, codexAccountRuntime, codexLimitsEntries, nextCodexRead } from "./codex-limits.js";
-import { readClaudeLimits, cacheClaudeLimits, claudeVersion, accountRuntime, claudeLimitsEntries, nextClaudeRead } from "./claude-limits.js";
+import { codexRolloutLimits } from "./codex-limits.js";
 import { agyFiles, agyDirectories, agyLineFilter, consumeAgyLine } from "./agy-scanner.js";
-import { readAgyLimits, cacheAgyLimits, agyVersion, nextAgyRead } from "./agy-limits.js";
 import { programAccounts, readAccountFiles } from "./accounts.js";
 import { homeCandidates } from "./account-suggestions.js";
 import { ACCOUNT_PROGRAMS } from "./programs.js";
 import { scanFilesInPool } from "./scan-worker.js";
+import {
+  buildLimitsSnapshot,
+  codexFallbackFromFileStates,
+  normalizeLimits,
+  overlayUsageLimits,
+  readLimitsPrefs,
+  readRuntimeDirectories,
+  writeCodexFallback,
+  writeLimitsSnapshotFiles,
+} from "./limits-snapshot.js";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const POOL_BYTE_THRESHOLD = 2 * 1024 * 1024;
@@ -61,7 +69,7 @@ function preferredClaude(a, b) {
     || collisionFields(a).localeCompare(collisionFields(b));
 }
 
-export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgyLimitsElsewhere = null } = {}) {
+export async function runUsageWorker() {
   const { values } = parseArgs({
     options: {
       config: { type: "string" },
@@ -72,8 +80,6 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
       "no-agy-limits": { type: "boolean", default: false },
     },
   });
-  const codexLimitsEnabled = !values["no-codex-limits"];
-  const agyLimitsEnabled = !values["no-agy-limits"];
   try { setPriority(10); } catch {}
   const runtime = readUsageRuntime(values.config);
   if (!runtime) return;
@@ -104,24 +110,23 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     cacheWrite(() => removeAbandonedTemporaries(directory));
     const previousSnapshot = readJSON(join(directory, "buckets.json"));
-    const limits = readJSON(join(directory, "limits.json")) || {};
     const maintainHeartbeat = () => { if (Date.now() - lock.heartbeat >= 1000) heartbeat(); };
     const meta = loadCheckpointMeta(directory, previousSnapshot);
     const accountDir = values.accounts ?? values.config;
     const accountFiles = readAccountFiles(accountDir, ACCOUNT_PROGRAMS);
-    const accounts = programAccounts(runtime, accountFiles.claude, "claude").filter(account => account.state === "ok");
+    const accountsByProgram = Object.fromEntries(
+      ACCOUNT_PROGRAMS.map(program => [program, programAccounts(runtime, accountFiles[program], program)]),
+    );
+    const accounts = accountsByProgram.claude.filter(account => account.state === "ok");
     const counted = new Set(accounts.map(account => account.id));
-    const codexAccounts = programAccounts(runtime, accountFiles.codex, "codex").filter(account => account.state === "ok");
+    const codexAccounts = accountsByProgram.codex.filter(account => account.state === "ok");
     const codexCounted = new Set(codexAccounts.map(account => account.id));
     const addedCodexAccounts = codexAccounts.filter(account => !account.isDefault);
-    const agyAccounts = programAccounts(runtime, accountFiles.agy, "agy").filter(account => account.state === "ok");
+    const agyAccounts = accountsByProgram.agy.filter(account => account.state === "ok");
     const agyCounted = new Set(agyAccounts.map(account => account.id));
     const claudeCandidates = homeCandidates(runtime);
     const codexCandidates = homeCandidates(runtime, "codex");
     const agyCandidates = homeCandidates(runtime, "agy");
-    limits.claude = claudeLimitsEntries(limits.claude, accounts);
-    limits.codexAccounts = codexLimitsEntries(limits.codexAccounts, addedCodexAccounts);
-    if (typeof limits.agy !== "object" || !limits.agy || Array.isArray(limits.agy)) limits.agy = undefined;
 
     const leaving = record => record.program === "claude" ? !counted.has(record.account)
       : record.program === "codex" ? (record.account !== undefined && !codexCounted.has(record.account))
@@ -203,111 +208,41 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
       && !needsBreakdownsMigration && !hasExpiredLogs && !previousSnapshot?.rebuilding
       && Array.isArray(previousSnapshot?.buckets);
 
-    const startDueLimits = () => {
-      const limitNow = Date.now();
-      const dueCodexDefault = codexLimitsEnabled && (!limits.codex || !Number.isFinite(limits.codex.nextAllowedAt) || limitNow >= limits.codex.nextAllowedAt);
-      const dueCodexAdded = codexLimitsEnabled ? addedCodexAccounts.filter(account => {
-        const entry = limits.codexAccounts[account.id];
-        return !Number.isFinite(entry?.nextAllowedAt) || limitNow >= entry.nextAllowedAt;
-      }) : [];
-      const dueClaudeAccounts = values["claude-limits"] ? accounts.filter(account => {
-        const entry = limits.claude[account.id];
-        return !Number.isFinite(entry?.nextAllowedAt) || limitNow >= entry.nextAllowedAt;
-      }) : [];
-      const dueAgy = agyLimitsEnabled && (!limits.agy || !Number.isFinite(limits.agy.nextAllowedAt) || limitNow >= limits.agy.nextAllowedAt);
-      const anyDue = dueCodexDefault || dueCodexAdded.length > 0 || dueClaudeAccounts.length > 0 || dueAgy;
-      if (!anyDue) return null;
-
-      if (dueCodexDefault) limits.codex = { ...limits.codex, nextAllowedAt: limitNow + 60_000 };
-      for (const account of dueCodexAdded) limits.codexAccounts[account.id] = { ...limits.codexAccounts[account.id], nextAllowedAt: limitNow + 60_000 };
-      for (const account of dueClaudeAccounts) limits.claude[account.id] = { ...limits.claude[account.id], nextAllowedAt: limitNow + 60_000 };
-      if (dueAgy) limits.agy = { ...limits.agy, nextAllowedAt: limitNow + 60_000 };
-      writeJSON(join(directory, "limits.json"), limits);
-
-      const tasks = [];
-      if (dueCodexDefault) {
-        tasks.push((async () => {
-          const service = await readCodexLimits(runtime, directory);
-          return { kind: "codexDefault", service, nextAllowedAt: Date.now() + 60_000 };
-        })());
-      }
-      for (const account of dueCodexAdded) {
-        tasks.push((async () => {
-          const service = await readCodexLimits(codexAccountRuntime(runtime, account), directory);
-          return { kind: "codexAdded", id: account.id, service, nextAllowedAt: Date.now() + 60_000 };
-        })());
-      }
-      if (dueClaudeAccounts.length > 0) {
-        tasks.push((async () => {
-          const version = await claudeVersion(runtime, directory, limits.claudeVersion);
-          const readOne = async account => {
-            const elsewhere = readClaudeLimitsElsewhere ? await readClaudeLimitsElsewhere(runtime, directory, version?.version, {
-              account, configDirectory: values.config, accountsDirectory: accountDir,
-              wait: async () => { await sleep(25); maintainHeartbeat(); },
-            }) : null;
-            const reading = elsewhere ?? await readClaudeLimits(accountRuntime(runtime, account), directory, version?.version);
-            return { id: account.id, reading };
-          };
-          let readings;
-          if (readClaudeLimitsElsewhere) {
-            readings = [];
-            for (const account of dueClaudeAccounts) readings.push(await readOne(account));
-          } else {
-            readings = await Promise.all(dueClaudeAccounts.map(readOne));
-          }
-          return { kind: "claude", version, readings };
-        })());
-      }
-      if (dueAgy) {
-        tasks.push((async () => {
-          const agyVer = await agyVersion(runtime, directory, limits.agyVersion);
-          const elsewhere = readAgyLimitsElsewhere ? await readAgyLimitsElsewhere(runtime, directory, agyVer?.version, {
-            configDirectory: values.config, wait: async () => { await sleep(25); maintainHeartbeat(); },
-          }) : null;
-          const reading = elsewhere ?? await readAgyLimits(runtime, directory, agyVer?.version);
-          return { kind: "agy", version: agyVer, reading };
-        })());
-      }
-      return Promise.all(tasks);
-    };
-
-    const applyLimitsResults = (results, fileStates) => {
-      if (results) {
-        for (const item of results) {
-          if (item.kind === "codexDefault") {
-            limits.codex = { service: item.service, nextAllowedAt: item.nextAllowedAt };
-          } else if (item.kind === "codexAdded") {
-            limits.codexAccounts[item.id] = { service: item.service, nextAllowedAt: item.nextAllowedAt };
-          } else if (item.kind === "claude") {
-            limits.claudeVersion = item.version ?? undefined;
-            for (const { id, reading } of item.readings) {
-              limits.claude[id] = cacheClaudeLimits(limits.claude[id], reading);
-            }
-          } else if (item.kind === "agy") {
-            limits.agyVersion = item.version ?? undefined;
-            limits.agy = cacheAgyLimits(limits.agy, item.reading);
-          }
+    const updateCodexFallback = fileStates => {
+      const codexFallback = codexFallbackFromFileStates(fileStates, addedCodexAccounts);
+      writeCodexFallback(directory, codexFallback);
+      const rawLimits = readJSON(join(directory, "limits.json"));
+      const normalizedLimits = normalizeLimits(rawLimits || {}, accountsByProgram);
+      if (rawLimits && !activeLimitsLock(directory)) {
+        const claudeChanged = Object.keys(rawLimits.claude || {}).length !== Object.keys(normalizedLimits.claude || {}).length;
+        const codexChanged = Object.keys(rawLimits.codexAccounts || {}).length !== Object.keys(normalizedLimits.codexAccounts || {}).length;
+        if (claudeChanged || codexChanged) {
+          cacheWrite(() => writeJSON(join(directory, "limits.json"), normalizedLimits));
         }
       }
-      if (codexLimitsEnabled) {
-        const fallback = accountID => Object.values(fileStates).filter(file => file.program === "codex" && file.account === accountID)
-          .map(file => file.carry.latestLimits).filter(reading => reading?.windows?.length)
-          .sort((a, b) => b.observedAt.localeCompare(a.observedAt))[0];
-        const report = (entry, accountID) => codexLimitsWithFallback(entry.service || entry.report
-          || { state: "error", reason: "requestFailed" }, fallback(accountID));
-        limits.codex = limits.codex || {};
-        limits.codex.report = report(limits.codex, undefined);
-        for (const { id } of addedCodexAccounts) {
-          limits.codexAccounts[id] = limits.codexAccounts[id] || {};
-          limits.codexAccounts[id].report = report(limits.codexAccounts[id], id);
-        }
+      if (!activeLimitsLock(directory)) {
+        const snapshot = buildLimitsSnapshot({
+          limits: normalizedLimits,
+          accountsByProgram,
+          codexFallback,
+          prefs: readLimitsPrefs(directory),
+          now: Date.now(),
+          refreshingProviders: [],
+          limitsRefreshing: false,
+        });
+        writeLimitsSnapshotFiles({
+          directory,
+          runtimeDirectories: readRuntimeDirectories(directory),
+          snapshot,
+        });
       }
-      if (results || codexLimitsEnabled) {
-        writeJSON(join(directory, "limits.json"), limits);
-      }
+      return codexFallback;
     };
 
-    const buildProgress = (complete, final, bucketList, fileStates, isRebuilding = needsRebuild) => {
+    const buildProgress = (complete, final, bucketList, fileStates, isRebuilding = needsRebuild, codexFallback = null) => {
+      const latestLimits = readJSON(join(directory, "limits.json")) || {};
+      const fallback = codexFallback ?? codexFallbackFromFileStates(fileStates, addedCodexAccounts);
+      const overlay = overlayUsageLimits(previousSnapshot, latestLimits, fallback, accountsByProgram);
       const scan = final ? { complete, coveredThrough: new Date(now).toISOString(), generatedAt: new Date().toISOString(),
         countedAccounts: [...counted], countedCodexAccounts: [...codexCounted], countedAgyAccounts: [...agyCounted] }
         : { complete: !isRebuilding && previousSnapshot?.complete === true, coveredThrough: previousSnapshot?.coveredThrough ?? null,
@@ -315,11 +250,9 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
           countedCodexAccounts: previousSnapshot?.countedCodexAccounts, countedAgyAccounts: previousSnapshot?.countedAgyAccounts };
       return {
         ...scan, pricingVersion, breakdownsVersion: 1, buckets: bucketList, errors, claudeCandidates, codexCandidates, agyCandidates,
-        limitsVersion: 1, usageLimits: { codex: limits.codex?.report, claude: limits.claude.default?.report, agy: limits.agy?.report,
-          claudeAccounts: Object.fromEntries(accounts.map(({ id }) => [id, limits.claude[id]?.report])),
-          codexAccounts: Object.fromEntries(addedCodexAccounts.map(({ id }) => [id, limits.codexAccounts[id]?.report])) },
-        nextLimitsAt: nextCodexRead(limits, addedCodexAccounts), nextClaudeLimitsAt: nextClaudeRead(limits.claude, accounts),
-        nextAgyLimitsAt: nextAgyRead(limits.agy),
+        limitsVersion: 1, usageLimits: overlay.usageLimits,
+        nextLimitsAt: overlay.nextLimitsAt, nextClaudeLimitsAt: overlay.nextClaudeLimitsAt,
+        nextAgyLimitsAt: overlay.nextAgyLimitsAt,
         skippedArchives: Object.values(fileStates).filter(file => file.skipped).length,
         unreadableFiles: unlistedPaths.length + files.filter(file => fileStates[file.logicalPath || file.path]?.unreadable).length,
         coveredSince: Object.values(fileStates).reduce((earliest, file) => Number.isFinite(file.firstAt) && (earliest === null || file.firstAt < earliest)
@@ -339,16 +272,10 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
 
     if (canAvoidFullLog && !hasUnfinishedFiles) {
       cacheWrite(() => truncateCheckpointLog(directory, meta.keyBytes, meta.logSize));
-      const limitsPromise = startDueLimits();
       const fileStates = match.states;
-      if (limitsPromise) {
-        const results = await limitsPromise;
-        applyLimitsResults(results, fileStates);
-      } else if (codexLimitsEnabled) {
-        applyLimitsResults(null, fileStates);
-      }
+      const codexFallback = updateCodexFallback(fileStates);
       heartbeat();
-      const progress = buildProgress(true, true, previousSnapshot.buckets, fileStates);
+      const progress = buildProgress(true, true, previousSnapshot.buckets, fileStates, needsRebuild, codexFallback);
       cacheWrite(() => saveCheckpoint(directory, fileStates, null, { ...progress, rebuilding: false }, {
         keyBytes: meta.keyBytes,
         generation: meta.generation,
@@ -534,20 +461,9 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
               appendKey(candidate);
             }
           }
-          const limitsPromise = startDueLimits();
-          if (limitsPromise) {
-            heartbeat();
-            const firstProgress = buildProgress(!pendingPrefix, true, [...buckets.values()], stagedStates);
-            cacheWrite(() => saveCheckpoint(directory, stagedStates, log, { ...firstProgress, rebuilding: false }, {
-              keyBytes: meta.keyBytes, generation: meta.generation, earliestLogAt,
-            }));
-            const limitResults = await limitsPromise;
-            applyLimitsResults(limitResults, stagedStates);
-          } else if (codexLimitsEnabled) {
-            applyLimitsResults(null, stagedStates);
-          }
+          const codexFallback = updateCodexFallback(stagedStates);
           heartbeat();
-          const finalProgress = buildProgress(!pendingPrefix, true, [...buckets.values()], stagedStates);
+          const finalProgress = buildProgress(!pendingPrefix, true, [...buckets.values()], stagedStates, needsRebuild, codexFallback);
           cacheWrite(() => saveCheckpoint(directory, stagedStates, log, { ...finalProgress, rebuilding: false }, {
             keyBytes: meta.keyBytes, generation: meta.generation, earliestLogAt,
           }));
@@ -605,7 +521,6 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
     };
     const snapshotDue = () => { if (performance.now() - lastSnapshot >= 1000) snapshot(false); };
     if (newGeneration) snapshot(false);
-    const limitsPromise = startDueLimits();
     const appendKey = record => {
       if (record.timestamp !== undefined) noteLogTimestamp(record.timestamp);
       cacheWrite(() => log.append(record));
@@ -904,15 +819,14 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
       }
     }
 
-    if (limitsPromise) {
-      snapshot(!pendingPrefix, true);
-      const limitResults = await limitsPromise;
-      applyLimitsResults(limitResults, fileStates);
-      snapshot(!pendingPrefix, true);
-    } else {
-      if (codexLimitsEnabled) applyLimitsResults(null, fileStates);
-      snapshot(!pendingPrefix, true);
-    }
+    const codexFallback = updateCodexFallback(fileStates);
+    heartbeat();
+    const finalProgress = buildProgress(!pendingPrefix, true, [...buckets.values()], fileStates, rebuilding, codexFallback);
+    cacheWrite(() => saveCheckpoint(directory, fileStates, log, preserveSnapshot && !finalProgress.complete
+      ? { ...previousSnapshot, complete: false, rebuilding: true, limitsVersion: 1, claudeCandidates, codexCandidates, agyCandidates,
+        usageLimits: finalProgress.usageLimits, nextLimitsAt: finalProgress.nextLimitsAt, nextClaudeLimitsAt: finalProgress.nextClaudeLimitsAt,
+        nextAgyLimitsAt: finalProgress.nextAgyLimitsAt }
+      : { ...finalProgress, rebuilding: false }, { earliestLogAt }));
     log.close();
     clearFailures(directory);
   } catch (error) {

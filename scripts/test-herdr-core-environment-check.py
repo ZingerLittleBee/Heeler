@@ -19,8 +19,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
-    ROOT / "Sources/Heeler/Transport/HostProcessReader.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreEnvironmentCheck.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HostProcessReader.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreEnvironmentCheck.swift",
 ]
 NONCE = "0123456789abcdef01234567"
 
@@ -104,7 +104,7 @@ class CheckTestCase(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "check"
         subprocess.run(
-            ["swiftc", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
+            ["swiftc", "-package-name", "heelerkit", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )
 

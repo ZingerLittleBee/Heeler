@@ -8,6 +8,8 @@ PROJECT_DIR="$(cd "${PACKAGE_DIR}/../.." && pwd)"
 ARTIFACT_DIR="${PACKAGE_DIR}/Artifacts"
 EXPECTED_TARGET="$(awk -F'"' '/^[[:space:]]*iOS: / { print $2; exit }' "${PROJECT_DIR}/project.yml")"
 EXPECTED_MAJOR="${EXPECTED_TARGET%%.*}"
+EXPECTED_MACOS_TARGET="15.0"
+EXPECTED_MACOS_MAJOR="${EXPECTED_MACOS_TARGET%%.*}"
 
 [[ -n "${EXPECTED_TARGET}" ]] || {
     echo "error: could not read the iOS deployment target from project.yml" >&2
@@ -19,8 +21,18 @@ grep -Fq ".iOS(.v${EXPECTED_MAJOR})" "${PACKAGE_DIR}/Package.swift" || {
     exit 1
 }
 
+grep -Fq ".macOS(.v${EXPECTED_MACOS_MAJOR})" "${PACKAGE_DIR}/Package.swift" || {
+    echo "error: HeelerSSH Package.swift does not target macOS ${EXPECTED_MACOS_MAJOR}" >&2
+    exit 1
+}
+
 grep -Fq "DEPLOYMENT_TARGET=\"${EXPECTED_TARGET}\"" "${SCRIPT_DIR}/build-native.sh" || {
     echo "error: native build target does not match iOS ${EXPECTED_TARGET}" >&2
+    exit 1
+}
+
+grep -Fq "MACOS_DEPLOYMENT_TARGET=\"${EXPECTED_MACOS_TARGET}\"" "${SCRIPT_DIR}/build-native.sh" || {
+    echo "error: native build target does not match macOS ${EXPECTED_MACOS_TARGET}" >&2
     exit 1
 }
 
@@ -47,33 +59,54 @@ for framework in COpenSSL CLibSSH2; do
             echo "error: ${framework} has no Simulator slice" >&2
             exit 1
         }
+    plutil -convert json -o - "${info}" \
+        | grep -q '"SupportedPlatform":"macos"' || {
+            echo "error: ${framework} has no macOS slice" >&2
+            exit 1
+        }
 
-    for platform_info in "${ARTIFACT_DIR}/${framework}.xcframework"/*/*.framework/Info.plist; do
-        minimum_version="$(plutil -extract MinimumOSVersion raw -o - "${platform_info}")"
-        [[ "${minimum_version}" == "${EXPECTED_TARGET}" ]] || {
-            echo "error: ${platform_info} targets iOS ${minimum_version}, expected ${EXPECTED_TARGET}" >&2
+    for slice_dir in "${ARTIFACT_DIR}/${framework}.xcframework"/*; do
+        [[ -d "${slice_dir}" ]] || continue
+        slice_name="$(basename "${slice_dir}")"
+        [[ "${slice_name}" != "_CodeSignature" ]] || continue
+        fw_dir="${slice_dir}/${framework}.framework"
+        if [[ "${slice_name}" == macos-* ]]; then
+            platform_info="${fw_dir}/Resources/Info.plist"
+            minimum_version="$(plutil -extract LSMinimumSystemVersion raw -o - "${platform_info}")"
+            expected_slice_target="${EXPECTED_MACOS_TARGET}"
+        else
+            platform_info="${fw_dir}/Info.plist"
+            minimum_version="$(plutil -extract MinimumOSVersion raw -o - "${platform_info}")"
+            expected_slice_target="${EXPECTED_TARGET}"
+        fi
+        [[ "${minimum_version}" == "${expected_slice_target}" ]] || {
+            echo "error: ${platform_info} targets ${minimum_version}, expected ${expected_slice_target}" >&2
+            exit 1
+        }
+        library="${fw_dir}/${framework}"
+        binary_targets="$(
+            xcrun otool -l "${library}" \
+                | awk '$1 == "minos" { print $2 }' \
+                | LC_ALL=C sort -u
+        )"
+        [[ "${binary_targets}" == "${expected_slice_target}" ]] || {
+            echo "error: ${library} contains deployment targets '${binary_targets}', expected ${expected_slice_target}" >&2
             exit 1
         }
     done
 done
 
-for library in \
-    "${ARTIFACT_DIR}/COpenSSL.xcframework"/*/COpenSSL.framework/COpenSSL \
-    "${ARTIFACT_DIR}/CLibSSH2.xcframework"/*/CLibSSH2.framework/CLibSSH2; do
-    binary_targets="$(
-        xcrun otool -l "${library}" \
-            | awk '$1 == "minos" { print $2 }' \
-            | LC_ALL=C sort -u
-    )"
-    [[ "${binary_targets}" == "${EXPECTED_TARGET}" ]] || {
-        echo "error: ${library} contains deployment targets '${binary_targets}', expected ${EXPECTED_TARGET}" >&2
-        exit 1
-    }
-done
-
-for framework in "${ARTIFACT_DIR}/COpenSSL.xcframework"/*/COpenSSL.framework; do
+for slice_dir in "${ARTIFACT_DIR}/COpenSSL.xcframework"/*; do
+    [[ -d "${slice_dir}" ]] || continue
+    slice_name="$(basename "${slice_dir}")"
+    [[ "${slice_name}" != "_CodeSignature" ]] || continue
+    framework="${slice_dir}/COpenSSL.framework"
     configuration="${framework}/Headers/openssl/configuration.h"
-    privacy_manifest="${framework}/PrivacyInfo.xcprivacy"
+    if [[ "${slice_name}" == macos-* ]]; then
+        privacy_manifest="${framework}/Resources/PrivacyInfo.xcprivacy"
+    else
+        privacy_manifest="${framework}/PrivacyInfo.xcprivacy"
+    fi
     [[ -f "${configuration}" ]] || {
         echo "error: missing OpenSSL configuration header in ${framework}" >&2
         exit 1
@@ -144,5 +177,6 @@ grep -q 'OpenSSL features:.*legacy provider' Artifacts/PROVENANCE.md
 grep -q 'OpenSSL privacy manifest: upstream' Artifacts/PROVENANCE.md
 grep -q 'libssh2 crypto backend: OpenSSL' Artifacts/PROVENANCE.md
 grep -Fq "Deployment target: iOS ${EXPECTED_TARGET}" Artifacts/PROVENANCE.md
+grep -Fq "macOS deployment target: macOS ${EXPECTED_MACOS_TARGET}" Artifacts/PROVENANCE.md
 
 echo "HeelerSSH artifact checksums, slices, privacy manifest, signature, provenance, and algorithm policy are valid."

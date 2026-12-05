@@ -1,17 +1,18 @@
 import SwiftUI
 
-/// App entry point. M0 ships only the buildable skeleton; the Console UI
-/// arrives in M1 once the Transport underneath it exists.
 @main
 struct HeelerApp: App {
-    /// APNs delivers device tokens through UIApplicationDelegate callbacks
-    /// only, so push bootstrap (#71) needs this adaptor.
     @UIApplicationDelegateAdaptor(PushRegistrationDelegate.self)
     private var pushDelegate
-    /// The aggregate phase across every window: active while any one is.
     @Environment(\.scenePhase) private var scenePhase
 
+    private nonisolated static let isRunningTests =
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
     init() {
+        OverlayRouteDefaults.register(OverlayNetworkRuntime.shared)
+        GitHubStore.registerClearLayoutCache { GitHubBodyView.clearLayoutCache() }
+        guard !Self.isRunningTests else { return }
         PerfTrace.startIfEnabled()
         Task.detached(priority: .background) {
             try? await Task.sleep(for: .seconds(2))
@@ -21,29 +22,35 @@ struct HeelerApp: App {
     }
 
     var body: some Scene {
-        // Valued by the Agent a window shows, so Open in New Window and a
-        // dragged Console row each get a window restored to their Agent. A
-        // cold launch opens the Console with no value.
         WindowGroup(for: AgentRoute.self) { $route in
-            #if DEBUG && targetEnvironment(simulator)
-                if DemoScreenshotMode.isEnabled {
-                    DemoScreenshotRootView()
-                } else {
+            if Self.isRunningTests {
+                EmptyView()
+            } else {
+                #if DEBUG && targetEnvironment(simulator)
+                    if DemoScreenshotMode.isEnabled {
+                        DemoScreenshotRootView()
+                    } else {
+                        productionContent(route: $route)
+                    }
+                #else
                     productionContent(route: $route)
-                }
-            #else
-                productionContent(route: $route)
-            #endif
+                #endif
+            }
         }
-        .commands { ConsoleCommands() }
-        // Keeps the Usage widgets current while the app is closed.
+        .commands {
+            if !Self.isRunningTests {
+                ConsoleCommands()
+            }
+        }
         .backgroundTask(.appRefresh(AgentUsageBackgroundRefresh.identifier)) { [pushDelegate] in
+            guard !Self.isRunningTests else { return }
             #if DEBUG && targetEnvironment(simulator)
                 guard !DemoScreenshotMode.isEnabled else { return }
             #endif
             await pushDelegate.appModel.refreshUsageInBackground()
         }
         .onChange(of: scenePhase) {
+            guard !Self.isRunningTests else { return }
             #if DEBUG && targetEnvironment(simulator)
                 guard !DemoScreenshotMode.isEnabled else { return }
             #endif
