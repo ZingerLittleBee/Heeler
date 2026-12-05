@@ -326,6 +326,7 @@ final class VoiceInputSession {
     static let minimumDuration: TimeInterval = 0.5
     /// How often the bar's waveform takes the microphone's level.
     static let levelInterval: Duration = .milliseconds(70)
+    private static let preDuckDelay: Duration = .milliseconds(250)
 
     let settings: VoiceInputSettings
     @ObservationIgnored private var resolvedRecorder: (any VoiceRecorder)?
@@ -338,6 +339,7 @@ final class VoiceInputSession {
     @ObservationIgnored private var activeInputID: UUID?
     @ObservationIgnored private var activeTranscriber: (any VoiceStreamRecognizer)?
     @ObservationIgnored private var isRecorderRunning = false
+    @ObservationIgnored private var isPreDucked = false
 
     private var recorder: any VoiceRecorder {
         if let resolvedRecorder { return resolvedRecorder }
@@ -421,7 +423,7 @@ final class VoiceInputSession {
             stop(other)
         } else if activeInput === input {
             cancel(input)
-        } else if activeInputID != nil || isRecorderRunning || activeTranscriber != nil {
+        } else if activeInputID != nil || isRecorderRunning || isPreDucked || activeTranscriber != nil {
             abortOrphanedCapture()
         }
         input.session = self
@@ -438,21 +440,42 @@ final class VoiceInputSession {
         input.task = Task { [weak self, weak input] in
             guard let self else { return }
             let granted = await recorder.requestPermission()
+            let preDuckStart: ContinuousClock.Instant?
+            do {
+                guard let currentInput = input else {
+                    abortIfOwned(by: ownerID)
+                    return
+                }
+                guard currentInput.generation == generation, activeInput === currentInput else { return }
+                guard granted else {
+                    clearActive(ifOwnedBy: currentInput)
+                    currentInput.fail(.microphoneDenied)
+                    return
+                }
+                let didPreDuck = recorder.prepareDucking()
+                isPreDucked = didPreDuck
+                preDuckStart = didPreDuck ? ContinuousClock.now : nil
+            }
+            var onAudio: VoiceAudioSink?
+            if streams {
+                guard let currentInput = input else {
+                    abortIfOwned(by: ownerID)
+                    return
+                }
+                guard let sink = await startStream(for: currentInput, generation: generation) else { return }
+                onAudio = sink
+            }
+            if let preDuckStart {
+                let elapsed = ContinuousClock.now - preDuckStart
+                if elapsed < Self.preDuckDelay {
+                    try? await Task.sleep(for: Self.preDuckDelay - elapsed)
+                }
+            }
             guard let input else {
                 abortIfOwned(by: ownerID)
                 return
             }
             guard input.generation == generation, activeInput === input else { return }
-            guard granted else {
-                clearActive(ifOwnedBy: input)
-                input.fail(.microphoneDenied)
-                return
-            }
-            var onAudio: VoiceAudioSink?
-            if streams {
-                guard let sink = await startStream(for: input, generation: generation) else { return }
-                onAudio = sink
-            }
             beginRecording(input, generation: generation, onAudio: onAudio)
         }
         return .handled
@@ -529,8 +552,9 @@ final class VoiceInputSession {
             activeInputID = nil
             let tracked = activeTranscriber
             activeTranscriber = nil
-            if isRecorderRunning {
+            if isRecorderRunning || isPreDucked {
                 isRecorderRunning = false
+                isPreDucked = false
                 resolvedRecorder?.cancel()
             }
             if let tracked, tracked !== input.transcriber {
@@ -571,6 +595,7 @@ final class VoiceInputSession {
         let transcriber = activeTranscriber
         activeTranscriber = nil
         isRecorderRunning = false
+        isPreDucked = false
         resolvedRecorder?.cancel()
         transcriber?.cancel()
     }
@@ -580,6 +605,10 @@ final class VoiceInputSession {
         activeInput = nil
         activeInputID = nil
         activeTranscriber = nil
+        if isPreDucked {
+            isPreDucked = false
+            resolvedRecorder?.cancel()
+        }
     }
 
     fileprivate func composerDidLeaveScreen(_ input: ComposerVoiceInput) {
@@ -645,6 +674,7 @@ final class VoiceInputSession {
                     message: (error as? VoiceRecorderError ?? .microphoneUnavailable).message))
             return
         }
+        isPreDucked = false
         isRecorderRunning = true
         activeInput = input
         activeInputID = input.instanceID

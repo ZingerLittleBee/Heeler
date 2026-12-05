@@ -34,6 +34,7 @@ typealias VoiceAudioSink = @Sendable (AVAudioPCMBuffer) -> Void
 protocol VoiceRecorder: AnyObject {
     /// Asks the first time; afterwards reports the user's choice.
     func requestPermission() async -> Bool
+    func prepareDucking() -> Bool
     /// Ends on its own at `maxDuration`, calling `onEnded`. With
     /// `builtInMicrophone`, records from the device's own microphone whatever
     /// else is connected. `onAudio` hears the recording as it is made.
@@ -49,6 +50,10 @@ protocol VoiceRecorder: AnyObject {
     /// a change of audio hardware. `stop()` still returns what was heard
     /// before it.
     var onEnded: (@MainActor () -> Void)? { get set }
+}
+
+extension VoiceRecorder {
+    func prepareDucking() -> Bool { false }
 }
 
 /// The one format Voice Input records: 16 kHz mono 16-bit linear PCM.
@@ -156,6 +161,7 @@ final class SystemVoiceRecorder: VoiceRecorder {
     private var engine: AVAudioEngine?
     private var tap: VoiceCaptureTap?
     private var observers: [NSObjectProtocol] = []
+    private var isSessionActive = false
 
     init() {}
 
@@ -172,22 +178,43 @@ final class SystemVoiceRecorder: VoiceRecorder {
         }
     }
 
+    func prepareDucking() -> Bool {
+        if engine != nil || isSessionActive { return isSessionActive }
+        let session = AVAudioSession.sharedInstance()
+        guard session.isOtherAudioPlaying else { return false }
+        do {
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
+            try session.setActive(true)
+            isSessionActive = true
+            return true
+        } catch {
+            deactivate()
+            return false
+        }
+    }
+
     func start(maxDuration: TimeInterval, builtInMicrophone: Bool, onAudio: VoiceAudioSink?) throws {
-        cancel()
-        guard let format = VoicePCM.format else { throw VoiceRecorderError.microphoneUnavailable }
+        if engine != nil { end() }
+        guard let format = VoicePCM.format else {
+            if isSessionActive { deactivate() }
+            throw VoiceRecorderError.microphoneUnavailable
+        }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(
                 .playAndRecord, mode: .default,
                 options: Self.categoryOptions(builtInMicrophone: builtInMicrophone))
             // A preference outlives the session, so it is cleared when off.
-            try? session.setPreferredInput(
-                builtInMicrophone
-                    ? session.availableInputs?.first { $0.portType == .builtInMic } : nil)
+            if builtInMicrophone || session.preferredInput != nil {
+                try? session.setPreferredInput(
+                    builtInMicrophone
+                        ? session.availableInputs?.first { $0.portType == .builtInMic } : nil)
+            }
             // The tap that stops a recording lands while the session still
             // records, and iOS mutes haptics then unless this is on.
             try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
+            isSessionActive = true
         } catch {
             deactivate()
             throw VoiceRecorderError.microphoneUnavailable
@@ -231,7 +258,7 @@ final class SystemVoiceRecorder: VoiceRecorder {
     }
 
     func cancel() {
-        guard engine != nil else { return }
+        guard engine != nil || isSessionActive else { return }
         end()
     }
 
@@ -313,6 +340,7 @@ final class SystemVoiceRecorder: VoiceRecorder {
     }
 
     private func deactivate() {
+        isSessionActive = false
         let center = NotificationCenter.default
         for observer in observers { center.removeObserver(observer) }
         observers = []
