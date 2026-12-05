@@ -1,8 +1,14 @@
 # Simulator terminal link checks
 
-## Terminal links
+Run the URL policy and modifier tests with
+`make test-app TEST_SELECTOR='HeelerTests/TerminalLinkTests'`.
 
-Run this in the isolated backend's foreground PTY. Choose `disabled`, `cell`,
+For gesture checks, start the disposable backend with
+`python3 scripts/isolated-herdr-backend.py start --sessions default,work --plugin --relay`.
+Connect the Simulator app to that backend. When finished, run
+`python3 scripts/isolated-herdr-backend.py stop`.
+
+Run the following in the isolated backend's foreground PTY. Choose `disabled`, `cell`,
 `pixel`, or `remote-shift`, and give each run a fresh log path. A plain URL and
 a labeled OSC 8 link appear on separate rows. Press Control-C in the terminal
 to end the recorder and restore the PTY settings and mouse modes.
