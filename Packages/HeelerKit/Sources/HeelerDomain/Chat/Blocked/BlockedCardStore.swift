@@ -140,6 +140,7 @@ package final class BlockedCardStore {
     /// manually selected conversation. Keep the displayed session with it.
     package typealias RexSessionCheck = (sessionID: String, verify: ChatSessionInputCheck)
     @ObservationIgnored package var captureSessionCheck: (@MainActor () -> RexSessionCheck?)?
+    @ObservationIgnored package var isAwaitingRexSessionCheck: (@MainActor () -> Bool)?
     /// Rex's live, fully read record.
     @ObservationIgnored package var readRexRequests: (@MainActor () async -> [ChatPendingRequest]?)?
     @ObservationIgnored package var readRexRecordEnd: (@MainActor () async -> UInt64?)?
@@ -819,8 +820,9 @@ package final class BlockedCardStore {
     // MARK: Watching
 
     private var currentWatchInterval: Duration {
-        guard activity != .blocked, content == .none else { return timing.watchInterval }
-        if readsUnknownTrust, program == .agy {
+        if program == .agy, content == .none, awaitingSession,
+           readsUnknownTrust || activity == .blocked
+        {
             switch consecutiveCleanIdleReads {
             case ..<6: return min(timing.watchInterval, .milliseconds(500))
             case ..<10: return timing.watchInterval
@@ -828,6 +830,7 @@ package final class BlockedCardStore {
             default: return timing.watchInterval * 5
             }
         }
+        guard activity != .blocked, content == .none else { return timing.watchInterval }
         switch consecutiveCleanIdleReads {
         case ..<2: return timing.watchInterval
         case 2: return timing.watchInterval * 2
@@ -857,10 +860,15 @@ package final class BlockedCardStore {
         guard progress != .acting, readsScreen else { return }
         limitFirstUnknownRead()
         let observation = await observe()
+        let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
         let holdsAwaitingRexTrust =
             readRexRequests != nil && observation?.result.dialog?.kind == .agyWorkspaceTrust
-            && captureSessionCheck?() == nil && activity != .blocked
-        defer { if !holdsAwaitingRexTrust { endFirstUnknownRead() } }
+            && captureSessionCheck?() == nil
+            && (activity != .blocked || awaitingRexSessionCheck)
+        let holdsAgyStartup =
+            program == .agy && awaitingSession && observation?.result == .none
+            && (observation.map { AgyScreen($0.screen).showsSigningIn } == true || awaitingRexSessionCheck)
+        defer { if !holdsAwaitingRexTrust && !holdsAgyStartup { endFirstUnknownRead() } }
         guard progress != .acting, readsScreen else { return }
         guard let observation else {
             if activity == .blocked, content == .none, !isQuiet {
@@ -879,7 +887,7 @@ package final class BlockedCardStore {
         }
         releaseIfChanged(observation)
         present(observation)
-        if holdsAwaitingRexTrust {
+        if holdsAwaitingRexTrust || holdsAgyStartup {
             consecutiveCleanIdleReads = 0
         } else if observation.result.dialog == nil, observation.result.excerpt?.isQuestion != true {
             if activity != .blocked, content == .none {
@@ -1592,10 +1600,13 @@ package final class BlockedCardStore {
             if fingerprint != nil { isCollapsed = false }
             notice = nil
         }
+        let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
         let next: Content
         switch observation.result {
         case .dialog(let dialog):
-            if readRexRequests != nil, rexKey == .beforeConversation, shownSessionCheck == nil, activity != .blocked {
+            if readRexRequests != nil, rexKey == .beforeConversation, shownSessionCheck == nil,
+               activity != .blocked || awaitingRexSessionCheck
+            {
                 firstSeen = nil
                 next = .none
             } else if readRexRequests != nil,
@@ -1612,7 +1623,14 @@ package final class BlockedCardStore {
         case .unrecognized(let excerpt):
             next = .generic(excerpt)
         case .none:
-            next = observation.activity == .blocked && !isQuiet ? .unreadable : .none
+            if program == .agy, awaitingSession,
+               AgyScreen(observation.screen).showsSigningIn || awaitingRexSessionCheck
+            {
+                quietSince = clock.now()
+                next = .none
+            } else {
+                next = observation.activity == .blocked && !isQuiet ? .unreadable : .none
+            }
         }
         let note = next == .unreadable ? whyBlocked(on: observation.screen, showsDialog: observation.result.dialog != nil) : nil
         if note != unreadableNote { unreadableNote = note }

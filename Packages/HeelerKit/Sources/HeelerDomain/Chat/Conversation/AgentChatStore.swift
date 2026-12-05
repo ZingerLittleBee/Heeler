@@ -800,7 +800,10 @@ package final class AgentChatStore {
     /// Why the last check of the Agent's process bound nothing.
     private var evidenceReason: ChatUnavailableReason? {
         didSet {
-            guard followed == nil, Self.awaitsFirstPrompt(oldValue) != Self.awaitsFirstPrompt(evidenceReason) else { return }
+            guard followed == nil,
+                  Self.awaitsFirstPrompt(oldValue) != Self.awaitsFirstPrompt(evidenceReason)
+                    || (oldValue == nil) != (evidenceReason == nil)
+            else { return }
             blocked.displayedInputSessionChanged()
         }
     }
@@ -1063,6 +1066,10 @@ package final class AgentChatStore {
                 if let session = followed?.sessionID { return (session, self.independentInputSession()) }
                 guard case .noConversationYet = evidenceReason else { return nil }
                 return (firstDraftID.uuidString, self.independentInputSession(allowFirstPrompt: true))
+            }
+            blocked.isAwaitingRexSessionCheck = { [weak self] in
+                guard let self else { return false }
+                return self.followed == nil && self.evidenceReason == nil
             }
             blocked.readRexRequests = { [weak self] in
                 await self?.readRexRecord()?.transcript.pendingRequests

@@ -294,6 +294,7 @@ package struct AgyScreen: Sendable {
     package let showsDialog: Bool
     /// agy's full-screen `/swarm board` view (`alt+s`) in the box's place.
     package let showsSwarmBoard: Bool
+    package let showsSigningIn: Bool
     /// agy has exited: its last frame stays above `Resume with -c (or
     /// command below):` and the shell's prompt.
     package let hasExited: Bool
@@ -428,6 +429,7 @@ package struct AgyScreen: Sendable {
         hasExited = exited
         showsDialog = dialog
         showsSwarmBoard = swarmBoard
+        showsSigningIn = composer == nil && !dialog && !exited && Self.showsSigningIn(rows)
         if footerRow == nil, dialog, live < rows.count {
             footerRow = rows[live...].last { !$0.isBlank }
         }
@@ -794,6 +796,12 @@ package struct AgyScreen: Sendable {
 
     private static func showsSpinner(_ rows: [ScreenRow]) -> Bool {
         rows.filter { !$0.isBlank }.suffix(spinnerRows).contains(where: isSpinnerRow)
+    }
+
+    private static func showsSigningIn(_ rows: [ScreenRow]) -> Bool {
+        rows.filter { !$0.isBlank }.suffix(spinnerRows).contains {
+            $0.trimmedText.range(of: #"^[\x{2801}-\x{28FF}]+\s+Signing in"#, options: .regularExpression) != nil
+        }
     }
 
     private static func trailingShellCommands(
