@@ -19,14 +19,261 @@ defaults:
     shell: bash
 
 jobs:
-  app-build:
-    name: App & package build (shared)
+  macos-unit-tests:
+    name: macOS unit tests (HeelerKit)
     runs-on: xcode-27
-    timeout-minutes: 55
+    timeout-minutes: 25
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Normalize SwiftPM source mtimes
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          paths = ["Packages/HeelerKit", "Packages/HeelerSSH"]
+          tracked = set(
+              subprocess.check_output(["git", "ls-files", "-z", "--", *paths])
+              .decode("utf-8", "surrogateescape")
+              .split("\0")
+          )
+          tracked.discard("")
+          raw = subprocess.check_output(
+              ["git", "log", "-m", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
+          )
+          mtimes = {}
+          cur_ts = None
+          for token in raw.split(b"\0"):
+              part = token.lstrip(b"\n")
+              if not part:
+                  continue
+              if part.startswith(b"\x01"):
+                  cur_ts = int(part[1:].strip())
+                  continue
+              name = part.decode("utf-8", "surrogateescape")
+              if name in tracked and name not in mtimes and cur_ts is not None:
+                  mtimes[name] = cur_ts
+                  if len(mtimes) == len(tracked):
+                      break
+          for path, ts in mtimes.items():
+              if os.path.lexists(path):
+                  os.utime(path, (ts, ts), follow_symlinks=False)
+          PY
+
+      - name: Restore HeelerKit build cache
+        id: heelerkit-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: Packages/HeelerKit/.build
+          key: macos-heelerkit-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          restore-keys: |
+            macos-heelerkit-build-v1-${{ runner.arch }}-
+
+      - name: Run HeelerKit unit tests
+        timeout-minutes: 20
+        run: make test-ci-macos-unit
+
+      - name: Save HeelerKit build cache
+        if: ${{ success() && steps.heelerkit-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: Packages/HeelerKit/.build
+          key: ${{ steps.heelerkit-cache.outputs.cache-primary-key }}
+
+      - name: Upload macOS unit diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-unit-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/heeler-ci-diagnostics-*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  macos-e2e-session-weak:
+    name: macOS E2E (session, weak network, herdr-core)
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Normalize SwiftPM source mtimes
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          paths = ["Packages/HeelerKit", "Packages/HeelerSSH"]
+          tracked = set(
+              subprocess.check_output(["git", "ls-files", "-z", "--", *paths])
+              .decode("utf-8", "surrogateescape")
+              .split("\0")
+          )
+          tracked.discard("")
+          raw = subprocess.check_output(
+              ["git", "log", "-m", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
+          )
+          mtimes = {}
+          cur_ts = None
+          for token in raw.split(b"\0"):
+              part = token.lstrip(b"\n")
+              if not part:
+                  continue
+              if part.startswith(b"\x01"):
+                  cur_ts = int(part[1:].strip())
+                  continue
+              name = part.decode("utf-8", "surrogateescape")
+              if name in tracked and name not in mtimes and cur_ts is not None:
+                  mtimes[name] = cur_ts
+                  if len(mtimes) == len(tracked):
+                      break
+          for path, ts in mtimes.items():
+              if os.path.lexists(path):
+                  os.utime(path, (ts, ts), follow_symlinks=False)
+          PY
+
+      - name: Restore HeelerKit build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: Packages/HeelerKit/.build
+          key: macos-heelerkit-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          restore-keys: |
+            macos-heelerkit-build-v1-${{ runner.arch }}-
+
+      - name: Restore HeelerSSH build cache
+        id: heelerssh-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: Packages/HeelerSSH/.build
+          key: macos-heelerssh-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerSSH/**') }}
+          restore-keys: |
+            macos-heelerssh-build-v1-${{ runner.arch }}-
+
+      - name: Cache pinned herdr-core archive
+        uses: actions/cache@v4
+        with:
+          path: .ci/herdr-core-archive
+          key: herdr-core-archive-${{ runner.arch }}-${{ hashFiles('scripts/fixtures/herdr-core-archive.sha256') }}
+
+      - name: Run macOS session and weak-network E2E tests
+        timeout-minutes: 30
+        run: make test-ci-macos-session-weak
+
+      - name: Save HeelerSSH build cache
+        if: ${{ success() && steps.heelerssh-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: Packages/HeelerSSH/.build
+          key: ${{ steps.heelerssh-cache.outputs.cache-primary-key }}
+
+      - name: Upload macOS session-weak diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-session-weak-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/heeler-ci-diagnostics-*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  macos-e2e-transport:
+    name: macOS E2E (transport, pairing, tmux)
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Normalize SwiftPM source mtimes
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          paths = ["Packages/HeelerKit", "Packages/HeelerSSH"]
+          tracked = set(
+              subprocess.check_output(["git", "ls-files", "-z", "--", *paths])
+              .decode("utf-8", "surrogateescape")
+              .split("\0")
+          )
+          tracked.discard("")
+          raw = subprocess.check_output(
+              ["git", "log", "-m", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
+          )
+          mtimes = {}
+          cur_ts = None
+          for token in raw.split(b"\0"):
+              part = token.lstrip(b"\n")
+              if not part:
+                  continue
+              if part.startswith(b"\x01"):
+                  cur_ts = int(part[1:].strip())
+                  continue
+              name = part.decode("utf-8", "surrogateescape")
+              if name in tracked and name not in mtimes and cur_ts is not None:
+                  mtimes[name] = cur_ts
+                  if len(mtimes) == len(tracked):
+                      break
+          for path, ts in mtimes.items():
+              if os.path.lexists(path):
+                  os.utime(path, (ts, ts), follow_symlinks=False)
+          PY
+
+      - name: Restore HeelerKit build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: Packages/HeelerKit/.build
+          key: macos-heelerkit-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          restore-keys: |
+            macos-heelerkit-build-v1-${{ runner.arch }}-
+
+      - name: Install tmux for the tmux Host suite
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          command -v tmux >/dev/null || brew install tmux
+          tmux -V
+
+      - name: Run macOS transport E2E tests
+        timeout-minutes: 30
+        run: make test-ci-macos-transport
+
+      - name: Upload macOS transport diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-transport-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/heeler-ci-diagnostics-*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ios-simulator-tests:
+    name: iOS Simulator tests (UI & tmux attach)
+    runs-on: xcode-27
+    timeout-minutes: 55
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      HEELER_CI_SIMULATOR_OS: '27.2'
+      HEELER_CI_APP_DERIVED_DATA_PATH: ${{ github.workspace }}/.ci/app-derived
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
 
       - name: Cache SwiftPM checkouts
         uses: actions/cache@v4
@@ -38,87 +285,41 @@ jobs:
           restore-keys: |
             spm-${{ runner.os }}-
 
+      - name: Compute iOS compilation cache key
+        id: cas-key
+        run: |
+          hash=$(git ls-files -s -- \
+            project.yml \
+            Heeler.xcodeproj/project.pbxproj \
+            Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved \
+            Packages/HeelerKit/Package.swift \
+            Packages/HeelerKit/Sources \
+            Packages/HeelerKit/Tests/HeelerCoreTestSupport \
+            Packages/HeelerKit/Tests/HeelerChatCoreTestSupport \
+            Packages/HeelerKit/Tests/HeelerTransportTestSupport \
+            Packages/HeelerKit/Tests/HeelerDomainTestSupport \
+            Packages/HeelerSSH/Package.swift \
+            Packages/HeelerSSH/Sources \
+            Packages/HeelerSSH/NativeSupport \
+            Packages/HeelerSSH/Artifacts/SHA256SUMS \
+            Packages/HeelerOverlay/Package.swift \
+            Packages/HeelerOverlay/Sources \
+            Sources \
+            Tests/HeelerTests \
+            | shasum -a 256 | awk '{print $1}')
+          printf 'hash=%s\n' "$hash" >> "$GITHUB_OUTPUT"
+
       - name: Restore compilation cache
         id: compilation-cache
         uses: actions/cache/restore@v4
         with:
           path: .ci/app-compilation-cache
-          key: ios-full-cas-v3-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.pbxproj', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift') }}-${{ github.sha }}
+          key: ios-full-cas-v4-${{ runner.arch }}-${{ steps.cas-key.outputs.hash }}
           restore-keys: |
-            ios-full-cas-v3-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.pbxproj', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift') }}-
-            ios-full-cas-v3-${{ runner.arch }}-
+            ios-full-cas-v4-${{ runner.arch }}-
+            ios-deps-cas-v4-${{ runner.arch }}-
 
-      - name: Build and pack app and HeelerSSH test products
-        timeout-minutes: 45
-        run: |
-          make verify-ssh-artifacts
-          make check-test-membership
-          make build-ci-app
-          make build-ci-package
-          make pack-ci-app-products
-          make pack-ci-package-products
-
-      - name: Upload app build products
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-ci-app-products-${{ github.run_id }}
-          path: .ci/app-products.tar
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
-          overwrite: true
-
-      - name: Upload HeelerSSH build products
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-ci-package-products-${{ github.run_id }}
-          path: .ci/package-products.tar
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
-          overwrite: true
-
-      - name: Save compilation cache
-        if: ${{ success() && steps.compilation-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: .ci/app-compilation-cache
-          key: ${{ steps.compilation-cache.outputs.cache-primary-key }}
-
-  app-tests:
-    name: App & SSH tests (${{ matrix.shard }})
-    needs: app-build
-    runs-on: xcode-27
-    timeout-minutes: ${{ matrix.shard == 'ordinary' && 50 || 40 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [session-weak, transport, ordinary]
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      HEELER_CI_SIMULATOR_OS: '27.2'
-      HEELER_CI_APP_DERIVED_DATA_PATH: ${{ github.workspace }}/.ci/app-derived
-      HEELER_CI_APP_PRODUCTS_ARCHIVE: ${{ github.workspace }}/.ci/app-products/app-products.tar
-      HEELER_CI_PACKAGE_PRODUCTS_ARCHIVE: ${{ matrix.shard == 'session-weak' && format('{0}/.ci/package-products/package-products.tar', github.workspace) || '' }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v5
-        if: ${{ matrix.shard != 'ordinary' }}
-        with:
-          node-version: 24
-
-      - name: Cache pinned herdr-core archive
-        if: ${{ matrix.shard == 'session-weak' }}
-        uses: actions/cache@v4
-        with:
-          path: .ci/herdr-core-archive
-          key: herdr-core-archive-${{ runner.arch }}-${{ hashFiles('scripts/fixtures/herdr-core-archive.sha256') }}
-
-      - name: Install tmux for the tmux Host suite
-        if: ${{ matrix.shard == 'transport' }}
+      - name: Install tmux for tmux attach E2E
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -126,28 +327,33 @@ jobs:
           command -v tmux >/dev/null || brew install tmux
           tmux -V
 
-      - name: Download app build products
-        uses: actions/download-artifact@v4
-        with:
-          name: ios-ci-app-products-${{ github.run_id }}
-          path: .ci/app-products
+      - name: Build app and test bundle
+        timeout-minutes: 35
+        run: |
+          make verify-ssh-artifacts &
+          verify_pid=$!
+          make check-test-membership &
+          membership_pid=$!
+          make build-ci-app || make build-ci-app
+          wait "$verify_pid"
+          wait "$membership_pid"
 
-      - name: Download HeelerSSH build products
-        if: ${{ matrix.shard == 'session-weak' }}
-        uses: actions/download-artifact@v4
-        with:
-          name: ios-ci-package-products-${{ github.run_id }}
-          path: .ci/package-products
-
-      - name: Run tests
-        timeout-minutes: ${{ matrix.shard == 'ordinary' && 45 || 35 }}
-        run: make test-ci-app CI_APP_SHARD="${{ matrix.shard }}"
+      - name: Run iOS Simulator tests
+        timeout-minutes: 40
+        run: make test-ci-ios-simulator
 
       - name: Upload iOS CI diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-ci-diagnostics-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ios-ci-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/heeler-ci-diagnostics-*
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Save compilation cache
+        if: ${{ success() && steps.compilation-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .ci/app-compilation-cache
+          key: ${{ steps.compilation-cache.outputs.cache-primary-key }}

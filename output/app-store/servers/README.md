@@ -28,7 +28,7 @@ The iPhone Duo image is composed from the iPhone captures. Folded, the Duo lays
 these pages out as an iPhone does; no capture was taken on the Duo simulator.
 
 Studio Mac is one sshd on this Mac in front of four isolated servers, as
-[the runbook](../../../docs/agents/store-screenshots.md#servers) describes. No
+[the rig reference](../../../.agents/skills/whats-new/references/store-shots-rig.md#servers) describes. No
 Agent runs on any of them.
 
 ## Regenerate

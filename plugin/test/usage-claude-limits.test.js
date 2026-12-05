@@ -235,7 +235,7 @@ test("cached windows expire per query and null reset windows stay current", asyn
   assert.equal(f.requests().length, 2);
 });
 
-test("opting in during a disabled worker schedules Claude after that worker finishes", async t => {
+test("opting in during a disabled worker schedules Claude immediately without waiting for the scan", async t => {
   const f = fixture(t);
   const directory = join(f.env.CLAUDE_CONFIG_DIR, "projects", "one");
   mkdirSync(directory, { recursive: true });
@@ -246,10 +246,11 @@ test("opting in during a disabled worker schedules Claude after that worker fini
   assert.equal(existsSync(join(f.root, "held")), true);
   const midway = f.query();
   assert.equal(midway.refreshing, true);
-  // Limits are read after the scan; until then neither program is reported missing.
-  for (const program of midway.programs) assert.deepEqual(program.usageLimits, { state: "unavailable", reason: "notReadYet" });
   assert.deepEqual(reading(f.query(false)), { state: "disabled" });
-  assert.equal(f.requests().length, 0);
+  for (let i = 0; i < 100 && f.requests().length < 2; i++) await sleep(10);
+  assert.equal(f.requests().length, 2);
+  assert.equal(reading(f.query()).state, "ok");
+  assert.deepEqual(reading(f.query(false)), { state: "disabled" });
   rmSync(join(f.root, "hold"));
   assert.equal(reading(await f.finish()).state, "ok");
   assert.equal(f.requests().length, 2);
@@ -309,8 +310,9 @@ test("an added Account reads with its own CLAUDE_CONFIG_DIR and the Default Acco
   const f = fixture(t, "success", { configDir: false });
   const second = withAccount(f);
   const report = await f.finish();
-  assert.deepEqual(f.requests().map(request => [request.request.subtype, request.configDir]),
-    [["initialize", null], ["get_usage", null], ["initialize", second], ["get_usage", second]]);
+  assert.equal(f.requests().length, 4);
+  assert.deepEqual(f.requests().filter(request => request.configDir === null).map(request => request.request.subtype), ["initialize", "get_usage"]);
+  assert.deepEqual(f.requests().filter(request => request.configDir === second).map(request => request.request.subtype), ["initialize", "get_usage"]);
   assert.equal(f.versions(), 1);
   assert.deepEqual(accountLimits(report).map(limits => limits?.state), ["ok", "ok", undefined]);
   // The program's reading stays the Default Account's.
@@ -331,7 +333,9 @@ test("an added ~/.claude is read without CLAUDE_CONFIG_DIR, as a plain claude si
   f.accounts([{ id: "home-dir", directory: home, name: "claude" }]);
   assert.deepEqual(accountLimits(await f.finish()).map(limits => limits.state), ["ok", "ok"]);
   // The Default Account keeps the recorded variable; the added ~/.claude runs without one.
-  assert.deepEqual(f.requests().map(request => request.configDir), [f.env.CLAUDE_CONFIG_DIR, f.env.CLAUDE_CONFIG_DIR, null, null]);
+  assert.equal(f.requests().length, 4);
+  assert.deepEqual(f.requests().filter(request => request.configDir === f.env.CLAUDE_CONFIG_DIR).map(request => request.request.subtype), ["initialize", "get_usage"]);
+  assert.deepEqual(f.requests().filter(request => request.configDir === null).map(request => request.request.subtype), ["initialize", "get_usage"]);
 });
 
 test("each Account keeps its own throttle, back-off and last good reading", async t => {
@@ -339,27 +343,34 @@ test("each Account keeps its own throttle, back-off and last good reading", asyn
   const second = withAccount(f);
   writeFileSync(join(second, "stub-mode"), "error");
   const reads = () => f.requests().filter(request => request.request.subtype === "get_usage").map(request => request.configDir);
+  let seenReads = 0;
+  const nextReads = () => {
+    const all = reads();
+    const batch = all.slice(seenReads);
+    seenReads = all.length;
+    return batch.sort((a, b) => (a ?? "").localeCompare(b ?? ""));
+  };
   const nextRead = () => JSON.parse(readFileSync(join(f.cache(), "buckets.json"))).nextClaudeLimitsAt;
   let [primary, added] = accountLimits(await f.finish());
   assert.equal(primary.state, "ok");
   // The Default Account's reading is not the failed Account's last good one.
   assert.deepEqual(added, { state: "error", reason: "requestFailed" });
-  assert.deepEqual(reads(), [null, second]);
+  assert.deepEqual(nextReads(), [null, second]);
   assert.equal(nextRead(), f.now + 60_000);
   // The Default Account is read again after a minute while the other backs off for five.
   f.setClock(f.now + 60_000);
   await f.finish();
-  assert.deepEqual(reads(), [null, second, null]);
+  assert.deepEqual(nextReads(), [null]);
   assert.equal(nextRead(), f.now + 120_000);
   writeFileSync(join(second, "stub-mode"), "success");
   f.setClock(f.now + 300_000);
   [primary, added] = accountLimits(await f.finish());
-  assert.deepEqual(reads(), [null, second, null, null, second]);
+  assert.deepEqual(nextReads(), [null, second]);
   assert.equal(added.state, "ok");
   writeFileSync(join(second, "stub-mode"), "error");
   f.setClock(f.now + 360_000);
   [primary, added] = accountLimits(await f.finish());
-  assert.deepEqual(reads(), [null, second, null, null, second, null, second]);
+  assert.deepEqual(nextReads(), [null, second]);
   assert.equal(primary.state, "ok");
   assert.equal(added.state, "throttled");
   assert.equal(added.observedAt, new Date(f.now + 300_000).toISOString());
@@ -372,7 +383,7 @@ test("on macOS each Account is read through the action, which refuses a director
   const second = withAccount(f);
   assert.deepEqual(accountLimits(await f.finish()).map(limits => limits?.state), ["ok", "ok", undefined]);
   assert.equal(readFileSync(join(f.root, "herdr-invocations"), "utf8").trim().split("\n").length, 2);
-  assert.deepEqual(f.requests().map(request => request.configDir), [null, null, second, second]);
+  assert.deepEqual(f.requests().map(request => request.configDir).sort((a, b) => (a ?? "").localeCompare(b ?? "")), [null, null, second, second]);
   const answer = directory => {
     writeFileSync(join(f.cache(), "claude-request.json"), JSON.stringify({ token: "refused", version: null, directory }));
     const result = spawnSync(process.execPath, [join(plugin, "src/usage-claude-action.js")], {

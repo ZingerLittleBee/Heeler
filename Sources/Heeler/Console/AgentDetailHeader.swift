@@ -124,10 +124,11 @@ struct AgentDetailHeader: View {
     @ViewBuilder
     private var leadingSlot: some View {
         if controlPlacement != .verticalToolbar {
-            if let onBack {
+            if isExpanded, let onBack {
                 AgentDetailHeaderButton("Back", systemImage: "chevron.left", action: onBack)
                     .headerGlass(in: .circle)
-                    .frame(width: showsTitle ? slotWidth : nil, alignment: .leading)
+                    .frame(width: slotWidth, alignment: .leading)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             } else if showsTitle {
                 Color.clear.frame(width: slotWidth)
             }
@@ -833,7 +834,60 @@ struct AgentDetailHeaderButton: View {
     }
 }
 
+struct DetailHeaderNavigationBarStyle: Equatable {
+    let visibility: Visibility
+    let backgroundVisibility: Visibility
+    let usesClearBackground: Bool
+
+    static func resolve(
+        placement: AgentDetailHeaderControlPlacement,
+        usesLiquidGlassBars: Bool
+    ) -> Self {
+        if usesLiquidGlassBars {
+            return Self(
+                visibility: .visible,
+                backgroundVisibility: .visible,
+                usesClearBackground: true)
+        }
+        return Self(
+            visibility: placement == .floating ? .hidden : .visible,
+            backgroundVisibility: .hidden,
+            usesClearBackground: false)
+    }
+}
+
 extension View {
+    @ViewBuilder
+    func detailHeaderNavigationBar(
+        _ placement: AgentDetailHeaderControlPlacement
+    ) -> some View {
+        let usesLiquidGlassBars: Bool = {
+            if #available(iOS 26, *) {
+                return true
+            }
+            return false
+        }()
+        let style = DetailHeaderNavigationBarStyle.resolve(
+            placement: placement,
+            usesLiquidGlassBars: usesLiquidGlassBars)
+        if style.usesClearBackground {
+            self
+                .navigationBarBackButtonHidden(true)
+                .navigationTitle("")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Color.clear, for: .navigationBar)
+                .toolbarBackground(style.backgroundVisibility, for: .navigationBar)
+                .toolbar(style.visibility, for: .navigationBar)
+        } else {
+            self
+                .navigationBarBackButtonHidden(true)
+                .navigationTitle("")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(style.backgroundVisibility, for: .navigationBar)
+                .toolbar(style.visibility, for: .navigationBar)
+        }
+    }
+
     /// Puts `AgentDetailHeader`'s controls in their resolved bar. A horizontal
     /// bar keeps the existing custom capsule; a vertical bar uses native
     /// toolbar items and the system overflow menu.

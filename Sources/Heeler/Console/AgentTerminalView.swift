@@ -205,6 +205,7 @@ struct AgentTerminalView: View {
     private let showChanges: (() -> Void)?
     /// Opens Files over this screen; nil hides the menu entry.
     private let showFiles: (() -> Void)?
+    private let showArtifacts: (() -> Void)?
     /// Opens Changes for a Worktree directory after its sheet has dismissed.
     private let showWorktreeChanges: ((String) -> Void)?
     /// Swaps this screen for Chat in place; nil for an Agent without Chat,
@@ -344,6 +345,7 @@ struct AgentTerminalView: View {
         openTerminal: @escaping () -> Void = {},
         showChanges: (() -> Void)? = nil,
         showFiles: (() -> Void)? = nil,
+        showArtifacts: (() -> Void)? = nil,
         showWorktreeChanges: ((String) -> Void)? = nil,
         showChat: (() -> Void)? = nil,
         session: AgentComposerSession,
@@ -375,6 +377,7 @@ struct AgentTerminalView: View {
         self.openTerminal = openTerminal
         self.showChanges = showChanges
         self.showFiles = showFiles
+        self.showArtifacts = showArtifacts
         self.showWorktreeChanges = showWorktreeChanges
         self.showChat = showChat
         self.session = session
@@ -1213,16 +1216,8 @@ struct AgentTerminalView: View {
             terminal.themes.selection(for: themeAppearance)
                 .chromeColorScheme(for: themeAppearance),
             for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
         .interactivePopGestureEnabled(showsBackButton)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        // `toolbarColorScheme` takes effect only while the bar background is
-        // visible. A clear visible background keeps the bar visually absent
-        // and the terminal unobscured while still applying status-bar contrast.
-        .toolbarBackground(Color.clear, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar(.visible, for: .navigationBar)
+        .detailHeaderNavigationBar(headerControlPlacement)
         .modifier(AgentDetailHeaderBarControlsHost(
             placement: headerControlPlacement,
             palette: themePalette,
@@ -1274,6 +1269,14 @@ struct AgentTerminalView: View {
             ) {
                 hideKeyboard()
                 showFiles()
+            })
+        }
+        if let showArtifacts {
+            actions.append(AgentDetailHeaderAction(
+                id: "artifacts", title: "Artifacts", systemImage: "cube"
+            ) {
+                hideKeyboard()
+                showArtifacts()
             })
         }
         if let portPreview, portPreview.isOffered {
@@ -2172,7 +2175,7 @@ struct AgentTerminalView: View {
     }
 
     static func displayTitle(for agent: ConsoleAgent) -> String {
-        agent.agent.title.isEmpty ? agent.agent.displayName : agent.agent.title
+        AgentTerminalDisplayTitle.title(for: agent)
     }
 }
 

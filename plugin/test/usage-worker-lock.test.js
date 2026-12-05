@@ -84,6 +84,7 @@ wait();
   };
   const cache = () => join(env.HERDR_PLUGIN_STATE_DIR, "usage", readdirSync(join(env.HERDR_PLUGIN_STATE_DIR, "usage"))[0]);
   const lock = () => { try { return JSON.parse(readFileSync(join(cache(), "worker.lock"), "utf8")); } catch { return null; } };
+  const limitsLock = () => { try { return JSON.parse(readFileSync(join(cache(), "limits.lock"), "utf8")); } catch { return null; } };
   const finish = async options => {
     for (let i = 0; i < 300; i++) {
       const report = query(options);
@@ -105,13 +106,13 @@ wait();
     return child.pid;
   };
   t.after(() => {
-    for (const pid of [...spawned, ...codexLaunches(), lock()?.pid]) {
+    for (const pid of [...spawned, ...codexLaunches(), lock()?.pid, limitsLock()?.pid]) {
       if (pid && pid !== process.pid && alive(pid)) try { process.kill(pid, "SIGKILL"); } catch { /* Already gone. */ }
     }
     rmSync(root, { recursive: true, force: true });
   });
   const releaseCodex = () => writeFileSync(release, "");
-  return { root, env, query, cache, lock, finish, stale, sleeper, codexStub, codexLaunches, releaseCodex };
+  return { root, env, query, cache, lock, limitsLock, finish, stale, sleeper, codexStub, codexLaunches, releaseCodex };
 }
 
 test("the Linux start time is field 22 even when the command name holds spaces and parentheses", () => {
@@ -128,13 +129,13 @@ test("without any start-time source a running worker keeps its lock and no secon
   f.codexStub(30_000);
   assert.equal(f.query({ processStart: false }).refreshing, true);
   for (let i = 0; i < 300 && f.codexLaunches().length === 0; i++) await sleep(10);
-  const first = f.lock();
-  assert.ok(first, "the worker holds its lock during the limits read");
+  const first = f.limitsLock();
+  assert.ok(first, "the limits worker holds its lock during the limits read");
   assert.equal(first.processStart, null);
   assert.notEqual(first.pid, process.pid);
   for (let i = 0; i < 3; i++) {
     assert.equal(f.query({ processStart: false }).refreshing, true);
-    const current = f.lock();
+    const current = f.limitsLock();
     assert.equal(current?.token, first.token);
     assert.equal(current?.pid, first.pid);
     await sleep(50);
@@ -194,7 +195,7 @@ test("a worker that dies during the Codex limits read leaves the read throttled"
   assert.equal(f.query().refreshing, true);
   for (let i = 0; i < 300 && f.codexLaunches().length === 0; i++) await sleep(10);
   assert.equal(f.codexLaunches().length, 1);
-  const worker = f.lock().pid;
+  const worker = f.limitsLock().pid;
   process.kill(worker, "SIGKILL");
   process.kill(f.codexLaunches()[0], "SIGKILL");
   for (let i = 0; i < 300 && alive(worker); i++) await sleep(10);

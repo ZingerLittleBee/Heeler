@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
-const PS_TIMEOUT_MS = 2000;
+const PS_TIMEOUT_MS = 5000;
 const ARGUMENT_BYTES = 4096;
 
 function runPs(args, signal) {
