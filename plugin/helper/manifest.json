@@ -231,7 +231,7 @@
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "f9c8b77ddb2ce1e13bf97c45d203e608347bedddefe028a4892e6b9400005314"
+      "sha256": "cecbb2ce8585908aea2a56803362311ecd9c162c8e54aa17866f32398beb5756"
     },
     {
       "path": "tmux/client.js",
