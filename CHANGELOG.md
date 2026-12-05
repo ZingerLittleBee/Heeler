@@ -33,7 +33,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
-- Open **New Agent** on the directory a new worktree was last started from, instead of on that worktree's Workspace, so the next Agent can start another worktree of the same repository right away. (PR #TBD)
+- Open **New Agent** on the directory a new worktree was last started from, instead of on that worktree's Workspace, so the next Agent can start another worktree of the same repository right away. (PR #1051)
 - Show the Antigravity CLI folder trust prompt immediately in **Chat** when starting a new Agent on a Rex Host, instead of falling back to the unavailable terminal prompt or an unreadable waiting card while waiting for initial status. (PR #1049)
 - Show errors recorded on Antigravity CLI `PLANNER_RESPONSE` steps (such as provider stop or stream EOF failures) and invalid tool call results in **Chat**, keep failed turns and subagents from being marked completed or interrupted, and allow screen checks to retire finished background tasks when an Agent reports an error. (PR #1047)
 - Move unsent text typed into a **Chat** question or prompt card into the Composer draft (preserving any existing draft) if the card disappears without being answered through the card. (PR #1044)
