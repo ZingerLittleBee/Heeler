@@ -661,6 +661,12 @@ struct StartWorkspacePicker: View {
                 options
                     .navigationTitle("Workspace")
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("New Workspace", systemImage: "folder.badge.plus", action: browse)
+                                .accessibilityIdentifier("new-workspace")
+                        }
+                    }
                     .navigationDestination(isPresented: $isBrowsing) {
                         if let browser {
                             RemoteDirectoryBrowserView(
@@ -711,31 +717,22 @@ struct StartWorkspacePicker: View {
                     option(Text("Home"), detail: nil, isSelected: true, action: onSelectNewWorkspace)
                 }
             }
-            Section {
-                Button(action: browse) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "folder.badge.plus")
-                            .foregroundStyle(.tint)
-                            .frame(width: 24)
-                            .accessibilityHidden(true)
-                        Text("New Workspace")
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.forward")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityHint("Open folder")
-                .accessibilityIdentifier("new-workspace")
-            }
         }
         .buttonStyle(.plain)
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
+        .overlay {
+            if workspaces.isEmpty && savedDirectories.isEmpty && !isNewWorkspaceSelected {
+                ContentUnavailableView {
+                    Label("No Workspaces", systemImage: "folder")
+                } description: {
+                    Text("Choose a directory on this Host to start a new Workspace.")
+                } actions: {
+                    Button("New Workspace", action: browse)
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        }
     }
 
     private func directoryOption(_ directory: String) -> some View {

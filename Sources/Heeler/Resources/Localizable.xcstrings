@@ -16687,6 +16687,28 @@
         }
       }
     },
+    "Choose a directory on this Host to start a new Workspace." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストのディレクトリを選んで、新しいワークスペースを作成します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择此主机上的一个目录来新建工作区。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇此主機上的一個資料夾來新增工作區。"
+          }
+        }
+      }
+    },
     "Choose a folder for %@’s settings." : {
       "localizations" : {
         "ja" : {
@@ -46044,6 +46066,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未回報用量上限時段。"
+          }
+        }
+      }
+    },
+    "No Workspaces" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースなし"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有工作區"
           }
         }
       }
