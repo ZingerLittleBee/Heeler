@@ -350,7 +350,7 @@ struct ChatArtifactsListView: View {
             }
         } else {
             ContentUnavailableView {
-                Label("No Artifacts", systemImage: "doc.on.doc")
+                Label("No Artifacts", systemImage: "cube")
             } description: {
                 Text("Deliverables such as plans, published pages, generated images, and session files appear here.")
             }

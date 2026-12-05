@@ -1281,7 +1281,7 @@ struct AgentTerminalView: View {
         }
         if let showArtifacts {
             actions.append(AgentDetailHeaderAction(
-                id: "artifacts", title: "Artifacts", systemImage: "doc.on.doc"
+                id: "artifacts", title: "Artifacts", systemImage: "cube"
             ) {
                 hideKeyboard()
                 showArtifacts()

@@ -19,7 +19,7 @@ struct ChatFloatingArtifactsControl: View {
                     open()
                 } label: {
                     ZStack {
-                        ChatFloatingIcon(systemImage: "doc.on.doc")
+                        ChatFloatingIcon(systemImage: "cube")
                         badge(count: snapshot.count)
                             .frame(
                                 width: ChatFloatingIcon.diameter,
