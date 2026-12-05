@@ -27,6 +27,7 @@ struct ChatRowView: View {
     /// The changed files whose diffs are open, by recorded path.
     var expandedFiles: Set<String> = []
     let actions: ChatRowActions
+    var selection: ChatTextSelection? = nil
 
     var body: some View {
         let _ = PerfTrace.count("ChatRowView.body")
@@ -71,10 +72,15 @@ struct ChatRowView: View {
             if let command = message.queuedShellCommand {
                 ChatQueuedShellCommandBubble(command: command)
             } else {
-                ChatUserBubble(message: message, precomputedMarked: row.precomputedMarkedText)
+                ChatUserBubble(message: message, precomputedMarked: row.precomputedMarkedText, selection: selection)
             }
         case .assistant(_, let blocks):
-            ChatMarkdownView(blocks: blocks, isMuted: row.isMuted)
+            if let selection {
+                ChatSelectableText(source: .markdown(blocks, isMuted: row.isMuted), selection: selection)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ChatMarkdownView(blocks: blocks, isMuted: row.isMuted)
+            }
         case .reasoning(let reasoning):
             ChatReasoningRow(reasoning: reasoning, isExpanded: isExpanded) { actions.toggle(row.id) }
         case .tool(let tool):
@@ -92,7 +98,7 @@ struct ChatRowView: View {
                     previewImage: { path, image in actions.previewImage(path, nil, image) })
             }
         case .plan(let plan, let blocks):
-            ChatPlanRow(plan: plan, blocks: blocks)
+            ChatPlanRow(plan: plan, blocks: blocks, selection: selection)
         case .questions(let questions):
             ChatQuestionsView(questions: questions)
         case .notice(let notice):
@@ -100,7 +106,7 @@ struct ChatRowView: View {
         case .divider(let divider):
             ChatDividerRow(divider: divider)
         case .pending(let echo):
-            ChatPendingBubble(echo: echo, precomputedMarked: row.precomputedMarkedText)
+            ChatPendingBubble(echo: echo, precomputedMarked: row.precomputedMarkedText, selection: selection)
         case .olderHistory(let older):
             ChatOlderHistoryRow(older: older, pull: actions.olderPull?.phase ?? .idle, loadOlder: actions.loadOlder)
         case .turnHeader(let header):
@@ -262,13 +268,17 @@ private struct ChatQueuedShellCommandBubble: View {
 private struct ChatUserBubble: View {
     let message: ChatUserMessage
     var precomputedMarked: AttributedString? = nil
+    var selection: ChatTextSelection? = nil
     @Environment(\.chatImageOpener) private var imageOpener
 
     var body: some View {
         let marked = precomputedMarked ?? markedContent
         ChatBubble {
             VStack(alignment: .trailing, spacing: 6) {
-                if let command = message.command {
+                if let selection {
+                    ChatSelectableText(
+                        source: .message(marked, command: message.command?.name), hugs: true, selection: selection)
+                } else if let command = message.command {
                     if command.arguments.isEmpty {
                         Text("/\(command.name)").fontDesign(.monospaced).foregroundStyle(.tint)
                             .font(.body)
@@ -420,12 +430,13 @@ private struct ChatAttachmentChips: View {
 private struct ChatPendingBubble: View {
     let echo: ChatPendingEcho
     var precomputedMarked: AttributedString? = nil
+    var selection: ChatTextSelection? = nil
     @Environment(\.chatImageOpener) private var imageOpener
 
     var body: some View {
         let marked = precomputedMarked ?? ChatImageLink.marking(echo.text, stagedImagePaths: echo.stagedImagePaths)
         VStack(alignment: .trailing, spacing: 4) {
-            if echo.text.hasPrefix("!"), echo.text.count > 1 {
+            if ChatRow.isShellCommand(echo.text) {
                 let command = String(echo.text.dropFirst()).trimmingCharacters(in: .whitespaces)
                 let spoken = "! \(command)"
                 ChatCommandBubble(
@@ -435,11 +446,15 @@ private struct ChatPendingBubble: View {
                     .opacity(echo.state == .sending ? 0.6 : 1)
             } else {
                 ChatBubble {
-                    ChatMarkdownView.text(
-                        marked,
-                        in: .body, opensImages: imageOpener != nil)
-                        .font(.body)
-                        .chatMessageLinks(opener: imageOpener)
+                    if let selection {
+                        ChatSelectableText(source: .message(marked, command: nil), hugs: true, selection: selection)
+                    } else {
+                        ChatMarkdownView.text(
+                            marked,
+                            in: .body, opensImages: imageOpener != nil)
+                            .font(.body)
+                            .chatMessageLinks(opener: imageOpener)
+                    }
                 }
                 .opacity(echo.state == .sending ? 0.6 : 1)
             }
@@ -1270,6 +1285,7 @@ private struct ChatPlanRow: View {
     @Environment(\.themeColors) private var themeColors
     let plan: ChatPlan
     let blocks: [ChatMarkdownBlock]
+    var selection: ChatTextSelection? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1281,7 +1297,12 @@ private struct ChatPlanRow: View {
                 ChatToolStatusBadge(status: plan.status, exitCode: nil, cardAnswer: plan.cardAnswer)
             }
             .foregroundStyle(.secondary)
-            ChatMarkdownView(blocks: blocks)
+            if let selection {
+                ChatSelectableText(source: .markdown(blocks, isMuted: false), selection: selection)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ChatMarkdownView(blocks: blocks)
+            }
             if let note = plan.note, !note.isEmpty {
                 Label {
                     Text(verbatim: note)

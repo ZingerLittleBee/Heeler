@@ -399,6 +399,20 @@ struct ChatRow: Identifiable, Sendable {
         guard let text, !text.isEmpty else { return nil }
         return text
     }
+
+    var selectsTextInPlace: Bool {
+        guard copyText != nil else { return false }
+        switch content {
+        case .user(let message): return message.queuedShellCommand == nil
+        case .assistant, .plan: return true
+        case .pending(let echo): return !ChatRow.isShellCommand(echo.text)
+        default: return false
+        }
+    }
+
+    static func isShellCommand(_ text: String) -> Bool {
+        text.hasPrefix("!") && text.count > 1
+    }
 }
 
 struct ChatRowPlacement: Hashable, Sendable {

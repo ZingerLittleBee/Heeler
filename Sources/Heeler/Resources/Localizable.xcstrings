@@ -19731,7 +19731,28 @@
         }
       }
     },
-    "Copy Message" : {},
+    "Copy Message" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージをコピー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製訊息"
+          }
+        }
+      }
+    },
     "Copy Node ID" : {
       "localizations" : {
         "ja" : {
