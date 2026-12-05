@@ -3028,7 +3028,7 @@ struct AgentChatSurfaceView: View {
             keyboardPresentation: composerKeyboardPresentation,
             inheritsKeyboard: keyboardHandoff.mode(for: agent.id) != nil
                 || (isOpening && keyboardHandoff.opensFocused),
-            hasInputReplacement: showsBlockedCard,
+            hasInputReplacement: showsBlockedCard || composer.voice.showsRecorder,
             keyboardIsLeaving: keyboardIsLeaving)
     }
 

@@ -468,7 +468,16 @@ package final class VoiceInputSession {
                     currentInput.fail(.microphoneDenied)
                     return
                 }
-                let didPreDuck = recorder.prepareDucking()
+                let didPreDuck = await recorder.prepareDucking()
+                guard let currentInput = input else {
+                    if didPreDuck { resolvedRecorder?.cancel() }
+                    abortIfOwned(by: ownerID)
+                    return
+                }
+                guard currentInput.generation == generation, activeInput === currentInput else {
+                    if didPreDuck { resolvedRecorder?.cancel() }
+                    return
+                }
                 isPreDucked = didPreDuck
                 preDuckStart = didPreDuck ? ContinuousClock.now : nil
             }
@@ -492,7 +501,7 @@ package final class VoiceInputSession {
                 return
             }
             guard input.generation == generation, activeInput === input else { return }
-            beginRecording(input, generation: generation, onAudio: onAudio)
+            await beginRecording(input, generation: generation, onAudio: onAudio)
         }
         return .handled
     }
@@ -671,23 +680,35 @@ package final class VoiceInputSession {
 
     private func beginRecording(
         _ input: ComposerVoiceInput, generation: Int, onAudio: VoiceAudioSink?
-    ) {
-        input.task = nil
+    ) async {
         guard input.generation == generation, activeInput === input else {
+            input.task = nil
             input.transcriber?.cancel()
             return
         }
         do {
-            try recorder.start(
+            try await recorder.start(
                 maxDuration: Self.maximumDuration,
                 builtInMicrophone: settings.alwaysUsesBuiltInMicrophone,
                 onAudio: onAudio)
         } catch {
+            input.task = nil
+            guard input.generation == generation, activeInput === input else {
+                input.transcriber?.cancel()
+                return
+            }
             clearActive(ifOwnedBy: input)
             input.transcriber?.cancel()
             input.fail(
                 VoiceInputFailure(
                     message: (error as? VoiceRecorderError ?? .microphoneUnavailable).message))
+            return
+        }
+        input.task = nil
+        guard input.generation == generation, activeInput === input else {
+            isPreDucked = false
+            recorder.cancel()
+            input.transcriber?.cancel()
             return
         }
         isPreDucked = false

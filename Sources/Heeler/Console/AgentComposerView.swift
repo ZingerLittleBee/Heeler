@@ -211,9 +211,21 @@ struct AgentComposerView: View {
                         statusChrome
                             .padding(.top, isKeyboardPresented ? 16 : 10)
                     }
-                    inputArea
-                        .modifier(ComposerInputReplacement(replacement: inputReplacement ?? liveVoiceRecorder))
-                        .padding(inputAreaInsets)
+                    ComposerOverlayReplacementLayout {
+                        inputArea
+                        if let liveVoiceRecorder {
+                            liveVoiceRecorder
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .background(Color.black.opacity(0.001))
+                                .contentShape(Rectangle())
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(
+                        reduceMotion ? nil : .spring(response: 0.266, dampingFraction: 1),
+                        value: showsLiveVoiceRecorder)
+                    .modifier(ComposerInputReplacement(replacement: inputReplacement))
+                    .padding(inputAreaInsets)
 
                     ComposerSwitcherSlot(
                         fallback: switcher,
@@ -237,6 +249,7 @@ struct AgentComposerView: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
                         .stroke(composerCardStroke, lineWidth: composerCardStrokeWidth)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: store.voice.isInRecordingMode)
                 }
                 .overlay(alignment: .top) { keyboardGrabber }
                 .composerDropDestination(
@@ -294,11 +307,6 @@ struct AgentComposerView: View {
         .onChange(of: focusRequest) { _, _ in
             // A card still in the input's place keeps the keyboard down.
             if inputReplacement == nil, liveVoiceRecorder == nil { isInputFocused = true }
-        }
-        // The recorder takes the input's place, so the keyboard has nothing
-        // to type into.
-        .onChange(of: store.voice.showsRecorder) { _, shows in
-            if shows { hideKeyboard() }
         }
         .onChange(of: store.voiceFocusRequests) { _, _ in
             guard inputReplacement == nil else { return }
@@ -399,6 +407,7 @@ struct AgentComposerView: View {
     private var inputArea: some View {
         VStack(alignment: .leading, spacing: 8) {
             suggestions
+                .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             if !store.imageAttachments.isEmpty {
                 ComposerImageStrip(
                     attachments: store.imageAttachments,
@@ -406,15 +415,18 @@ struct AgentComposerView: View {
                     onPreview: { previewedImage = $0 },
                     onRetry: { store.retryImageAttachment(id: $0) },
                     onRemove: { store.removeImageAttachment(id: $0) })
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
             editorRow
             if let failure = latestFailure {
                 failureRow(failure)
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
             if let unanswered = latestOutcomeUnknown {
                 outcomeUnknownRow(unanswered)
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
-            if let voiceInput, let failure = store.voice.failure {
+            if let voiceInput, !showsLiveVoiceRecorder, let failure = store.voice.failure {
                 ComposerVoiceFailureRow(
                     failure: failure,
                     retry: { voiceInput.retry(store.voice) },
@@ -423,16 +435,20 @@ struct AgentComposerView: View {
             }
             if let notice = store.notice, notice.route == sendPolicy.route {
                 noticeRow(notice)
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
             if status == .working, let stopNotice = store.stop.notice {
                 noticeLabel(stopNotice)
                     .accessibilityIdentifier("composer.stop-notice")
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
             if let leftRunning = store.stop.leftRunning {
                 leftRunningRow(leftRunning)
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
             if !isCollapsed {
                 actionRow
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
         }
     }
@@ -473,11 +489,12 @@ struct AgentComposerView: View {
         HStack(spacing: 8) {
             if isCollapsed, offersAddMenu {
                 addMenu
-                    .modifier(ComposerVoiceCover(isCovered: coversEditorRow))
+                    .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
             }
             HStack(alignment: .top, spacing: 6) {
                 if store.isCommandMode {
                     commandPrefixChip
+                        .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
                 }
                 ZStack(alignment: .topLeading) {
                     AgentComposerTextEditor(
@@ -488,6 +505,7 @@ struct AgentComposerView: View {
                         keyboardPresentation: keyboardPresentation,
                         lineLimit: isCollapsed ? 1 : 5,
                         isMonospaced: store.isCommandMode,
+                        isVisuallyHidden: showsLiveVoiceRecorder,
                         keyboardHandoffID: keyboardHandoffID,
                         isKeyboardHandoffCurrent: isKeyboardHandoffCurrent,
                         onFirstResponderRequest: onFirstResponderRequest,
@@ -526,6 +544,7 @@ struct AgentComposerView: View {
                                 traits: .current)
                         )
                         .allowsHitTesting(false)
+                        .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
                     }
                 }
             }
@@ -534,8 +553,9 @@ struct AgentComposerView: View {
             .modifier(ComposerVoiceCover(isCovered: coversEditorRow))
             if isCollapsed {
                 voiceButton
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
                 primaryButton
-                    .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
+                    .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown || showsLiveVoiceRecorder))
             }
         }
         .overlay(alignment: .leading) {
@@ -735,7 +755,7 @@ struct AgentComposerView: View {
     /// the controls before the mic, and Send or Stop hides in its place so
     /// a tap meant for the mic cannot send or interrupt.
     private var isVoiceBarShown: Bool {
-        voiceInput != nil && inputMode == .composer && store.voice.isBusy
+        voiceInput != nil && inputMode == .composer && store.voice.isBusy && !store.voice.showsRecorder
     }
 
     private var voiceBar: some View {
@@ -880,6 +900,10 @@ struct AgentComposerView: View {
             inheritsKeyboard: inheritsPendingKeyboard,
             hasInputReplacement: inputReplacement != nil || liveVoiceRecorder != nil,
             keyboardIsLeaving: keyboardIsLeaving)
+    }
+
+    private var showsLiveVoiceRecorder: Bool {
+        liveVoiceRecorder != nil
     }
 
     /// Streaming Voice Input in the input's place, from the first tap until
@@ -1433,6 +1457,25 @@ private struct AgentComposerStopButtonStyle: ButtonStyle {
     }
 }
 
+private struct ComposerOverlayReplacementLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        if subviews.count > 1 {
+            return subviews[1].sizeThatFits(proposal)
+        }
+        if let first = subviews.first {
+            return first.sizeThatFits(proposal)
+        }
+        return .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let childProposal = ProposedViewSize(bounds.size)
+        for subview in subviews {
+            subview.place(at: bounds.origin, anchor: .topLeading, proposal: childProposal)
+        }
+    }
+}
+
 /// Puts another view in the input's place. The draft lives in the store,
 /// so it comes back with the input.
 private struct ComposerInputReplacement: ViewModifier {
@@ -1453,6 +1496,7 @@ private struct AgentComposerTextEditor: UIViewRepresentable {
     /// first line.
     let lineLimit: Int
     var isMonospaced = false
+    var isVisuallyHidden = false
     let keyboardHandoffID: UUID?
     let isKeyboardHandoffCurrent: (UUID) -> Bool
     let onFirstResponderRequest: (UUID, Bool) -> Void
@@ -1480,6 +1524,7 @@ private struct AgentComposerTextEditor: UIViewRepresentable {
         textView.adjustsFontForContentSizeCategory = true
         textView.textContainer.lineFragmentPadding = 0
         textView.updateMonospaced(isMonospaced)
+        textView.updateVisuallyHidden(isVisuallyHidden)
         textView.onKeyboardHandoffSettled = onKeyboardHandoffSettled
         textView.onHardwareReturn = onHardwareReturn
         textView.onHardwareEscape = onHardwareEscape
@@ -1491,6 +1536,7 @@ private struct AgentComposerTextEditor: UIViewRepresentable {
         context.coordinator.onEdit = onEdit
         context.coordinator.onComposingChange = onComposingChange
         textView.updateMonospaced(isMonospaced)
+        textView.updateVisuallyHidden(isVisuallyHidden)
         if textView.text != text {
             textView.text = text
         }
@@ -1688,6 +1734,7 @@ final class AgentComposerUITextView: UITextView {
     var onPasteImage: (() -> Void)?
     private var isMonospaced = false
     private var hasAppliedTypography = false
+    private var isVisuallyHidden = false
 
     private var pastesAttachment: Bool {
         let board = UIPasteboard.general
@@ -1915,6 +1962,31 @@ final class AgentComposerUITextView: UITextView {
         applyTypography()
     }
 
+    func updateVisuallyHidden(_ hidden: Bool) {
+        guard isVisuallyHidden != hidden else { return }
+        isVisuallyHidden = hidden
+        applyVisualVisibility()
+    }
+
+    private func applyVisualVisibility() {
+        let textColor: UIColor = isVisuallyHidden ? .clear : .label
+        if self.textColor != textColor {
+            self.textColor = textColor
+        }
+        var attrs = typingAttributes
+        if (attrs[.foregroundColor] as? UIColor) != textColor {
+            attrs[.foregroundColor] = textColor
+            typingAttributes = attrs
+        }
+        let targetTint: UIColor? = isVisuallyHidden ? .clear : nil
+        if tintColor != targetTint {
+            tintColor = targetTint
+        }
+        showsVerticalScrollIndicator = !isVisuallyHidden
+        showsHorizontalScrollIndicator = !isVisuallyHidden
+        accessibilityElementsHidden = isVisuallyHidden
+    }
+
     private func applyTypography() {
         hasAppliedTypography = true
         let metrics = typographyMetrics()
@@ -1942,6 +2014,7 @@ final class AgentComposerUITextView: UITextView {
             textContainerInset = targetInset
             changed = true
         }
+        applyVisualVisibility()
         if changed {
             invalidateIntrinsicContentSize()
         }
