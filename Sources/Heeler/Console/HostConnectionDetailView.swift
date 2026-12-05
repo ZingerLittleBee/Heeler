@@ -72,7 +72,7 @@ struct HostConnectionDetailContent: View {
     var body: some View {
         let certProfile = actionableCertificateProfile
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 16) {
                 if certProfile != nil {
                     let isExpired: Bool = {
                         if case .deviceCertificateExpired = presentation.failure { return true }
