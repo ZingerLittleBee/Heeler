@@ -120,7 +120,7 @@ struct AgentUsageBreakdownTable: View, Equatable {
             if showsHost {
                 host.lineLimit(1).frame(width: 120, alignment: .leading)
             }
-            cost.lineLimit(1).frame(width: 96, alignment: .trailing)
+            cost.lineLimit(1).fixedSize().frame(minWidth: 96, alignment: .trailing)
             tokens.lineLimit(1).frame(width: 56, alignment: .trailing)
             if showsDisclosure {
                 Image(systemName: "chevron.right")
