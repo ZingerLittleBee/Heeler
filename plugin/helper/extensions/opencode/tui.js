@@ -6,16 +6,18 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Where Chat looks for the session (ADR 0034). The value is a JSON object. */
 const SESSION_LABEL = "heeler.session";
 const TMUX_SESSION_OPTION = "@heeler-session";
 const REX_SESSION_FOLDER = "heeler-session";
 const REX_SWEEP_LIMIT = 256;
-const SOCKET_TIMEOUT_MS = 500;
-const PS_TIMEOUT_MS = 1000;
-const TMUX_TIMEOUT_MS = 2000;
-/** OpenCode says nothing when its route changes (herdr compatibility). */
-const ROUTE_POLL_MS = 250;
+const SOCKET_TIMEOUT_MS = 1500;
+const PS_TIMEOUT_MS = 5000;
+const TMUX_TIMEOUT_MS = 8000;
+const ROUTE_POLL_INITIAL_MS = 250;
+const ROUTE_POLL_MID_MS = 500;
+const ROUTE_POLL_IDLE_MS = 1000;
+const SOCKET_RETRY_DELAYS_MS = [2000, 4000, 8000];
+const FAILURE_BACKOFF_CAP_MS = 10_000;
 
 /** The start time in a Linux `/proc/<pid>/stat`, in clock ticks since boot. */
 function startTimeFromStat(stat) {
@@ -51,31 +53,32 @@ async function processStart(pid) {
 
 let ownStart = null;
 
-/** Sends one line and gives up at the timeout. Never rejects, and never holds the process open. */
 function sendLine(path, line) {
   return new Promise((done) => {
+    let settled = false;
     const socket = connect(path);
-    const finish = () => {
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       socket.destroy();
-      done();
+      done(ok);
     };
-    const timer = setTimeout(finish, SOCKET_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(false), SOCKET_TIMEOUT_MS);
     timer.unref();
     socket.unref();
     socket.on("connect", () => socket.write(line));
     socket.on("data", (chunk) => {
-      if (chunk.includes(0x0a)) finish();
+      if (chunk.includes(0x0a)) finish(true);
     });
-    socket.on("error", finish);
-    socket.on("close", finish);
+    socket.on("error", () => finish(false));
+    socket.on("close", () => finish(false));
   });
 }
 
-// One after another, so a slow answer cannot let an older session land last.
 let labels = Promise.resolve();
 
-function sendSessionLabel(socket, terminal, session) {
+function sendSessionLabel(socket, terminal, session, notWritten, onWritten) {
   labels = labels.then(async () => {
     ownStart ??= await processStart(process.pid);
     const value = { session, pid: process.pid, ...(ownStart ? { start: ownStart } : {}) };
@@ -85,8 +88,12 @@ function sendSessionLabel(socket, terminal, session) {
       method: "terminal.label",
       params: { terminal, labels: { [SESSION_LABEL]: JSON.stringify(value) } },
     };
-    await sendLine(socket, `${JSON.stringify(request)}\n`);
-  }).catch(() => {});
+    const ok = await sendLine(socket, `${JSON.stringify(request)}\n`);
+    if (ok) onWritten?.();
+    else notWritten?.();
+  }).catch(() => {
+    notWritten?.();
+  });
 }
 
 function tmuxPane(env) {
@@ -137,12 +144,7 @@ async function ownTerminal() {
     return { group: fields[2], foreground: fields[5], device: Number(fields[4]) };
   }
   const output = await outputOf((finish) =>
-    execFile(
-      "/bin/ps",
-      ["-o", "pgid=,tpgid=,tty=", "-p", String(process.pid)],
-      { timeout: PS_TIMEOUT_MS, env: { LC_ALL: "C" } },
-      finish,
-    ),
+    execFile("/bin/ps", ["-o", "pgid=,tpgid=,tty=", "-p", String(process.pid)], { timeout: PS_TIMEOUT_MS, env: { LC_ALL: "C" } }, finish),
   );
   const [group, foreground, tty] = output.trim().split(/\s+/);
   return tty && tty !== "??" ? { group, foreground, tty: `/dev/${tty}` } : null;
@@ -161,7 +163,7 @@ export function tmuxWritesSettled() {
   return tmuxWrites;
 }
 
-function sendTmuxSession(target, session, notWritten) {
+function sendTmuxSession(target, session, notWritten, onWritten) {
   tmuxWrites = tmuxWrites.then(async () => {
     try {
       const read = await runTmux(target, ["display-message", "-p", "-t", target.pane, "#{pid}\t#{pane_tty}"]);
@@ -171,6 +173,7 @@ function sendTmuxSession(target, session, notWritten) {
       if (!ownStart) return notWritten();
       const value = { session, pid: process.pid, start: ownStart };
       await runTmux(target, ["set-option", "-p", "-t", target.pane, TMUX_SESSION_OPTION, JSON.stringify(value)]);
+      onWritten?.();
     } catch {
       notWritten();
     }
@@ -245,22 +248,20 @@ function rootOf(session, lookup) {
   return undefined;
 }
 
-/**
- * Reports each new session on the screen. A screen with none, as after `/new`,
- * says nothing: the conversation stays until a prompt makes the next one.
- */
 function followScreen(currentSession) {
   const terminal = process.env.HC_TERMINAL_ID;
   let report;
   let onStop;
+  let usesSocketRetry = false;
   if (terminal) {
     const socket = process.env.HC_TERMINAL_SOCKET;
     if (!socket) return undefined;
-    report = (session) => sendSessionLabel(socket, terminal, session);
+    usesSocketRetry = true;
+    report = (session, notWritten, onWritten) => sendSessionLabel(socket, terminal, session, notWritten, onWritten);
   } else {
     const pane = tmuxPane(process.env);
     if (pane) {
-      report = (session, notWritten) => sendTmuxSession(pane, session, notWritten);
+      report = (session, notWritten, onWritten) => sendTmuxSession(pane, session, notWritten, onWritten);
     } else {
       const path = rexSessionFile(process.env);
       if (!path) return undefined;
@@ -268,7 +269,7 @@ function followScreen(currentSession) {
       let swept = false;
       let stopped = false;
       removeAtExit(path);
-      report = (session, notWritten) => {
+      report = (session, notWritten, onWritten) => {
         rexWrites = rexWrites
           .then(async () => {
             if (stopped) return;
@@ -283,6 +284,7 @@ function followScreen(currentSession) {
             await writeFile(`${path}.tmp`, JSON.stringify(value), { mode: 0o600 });
             if (stopped) return rm(`${path}.tmp`, { force: true });
             await rename(`${path}.tmp`, path);
+            onWritten?.();
           })
           .catch(notWritten);
       };
@@ -294,23 +296,111 @@ function followScreen(currentSession) {
   }
 
   let reported;
+  let disposed = false;
+  let pollTimer = null;
+  let retryTimer = null;
+  let retryAttempts = 0;
+  let stableTicks = 0;
+  let failCount = 0;
+  let failedSession;
+  let retryAfter = 0;
+
+  const clearRetry = () => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const dispatch = (session) => {
+    if (usesSocketRetry) {
+      report(
+        session,
+        () => {
+          if (disposed || reported !== session || retryAttempts >= SOCKET_RETRY_DELAYS_MS.length) return;
+          const delayMs = SOCKET_RETRY_DELAYS_MS[retryAttempts++];
+          clearRetry();
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            if (!disposed && reported === session) dispatch(session);
+          }, delayMs);
+          retryTimer.unref?.();
+        },
+        () => {
+          if (reported === session) retryAttempts = 0;
+        },
+      );
+      return;
+    }
+    report(
+      session,
+      () => {
+        if (disposed) return;
+        failCount += 1;
+        failedSession = session;
+        retryAfter = Date.now() + Math.min(FAILURE_BACKOFF_CAP_MS, 1000 * 2 ** Math.min(failCount - 1, 3));
+        if (reported === session) reported = undefined;
+      },
+      () => {
+        if (failedSession === session) {
+          failCount = 0;
+          failedSession = undefined;
+          retryAfter = 0;
+        }
+      },
+    );
+  };
+
+  const nextDelay = () => {
+    if (stableTicks < 4) return ROUTE_POLL_INITIAL_MS;
+    if (stableTicks < 8) return ROUTE_POLL_MID_MS;
+    return ROUTE_POLL_IDLE_MS;
+  };
+
+  const schedule = () => {
+    if (disposed) return;
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      look();
+      schedule();
+    }, nextDelay());
+    pollTimer.unref?.();
+  };
+
   const look = () => {
     try {
       const session = currentSession();
-      if (session === undefined || session === reported) return;
+      if (session === undefined) return;
+      if (session === reported) {
+        stableTicks += 1;
+        return;
+      }
+      if (!usesSocketRetry && session === failedSession && Date.now() < retryAfter) {
+        return;
+      }
+      clearRetry();
+      retryAttempts = 0;
+      stableTicks = 0;
+      if (session !== failedSession) {
+        failCount = 0;
+        failedSession = undefined;
+        retryAfter = 0;
+      }
       reported = session;
-      report(session, () => {
-        if (reported === session) reported = undefined;
-      });
+      dispatch(session);
     } catch {
-      // Nothing here is worth disturbing the program for.
     }
   };
-  const poll = setInterval(look, ROUTE_POLL_MS);
-  poll.unref?.();
+
   look();
+  schedule();
   return () => {
-    clearInterval(poll);
+    disposed = true;
+    clearRetry();
+    if (pollTimer !== null) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
     onStop?.();
   };
 }

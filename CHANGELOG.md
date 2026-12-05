@@ -18,6 +18,7 @@ Entries reference the pull request that made the change.
 ### Changed
 
 - Lower other apps' audio volume while **Voice Input** is recording and restore it when recording ends.
+- Speed up sending messages from **Chat** across Herdr TUI, herdr-core, tmux, and Rex Hosts by prioritizing interactive SSH traffic, reducing background host polling and process inspection churn, parallelizing preflight checks with short-lived process identity caching, reusing warm tmux and herdr-core send handles, and avoiding false undelivered locks.
 - Touch and hold a message in **Chat** to select its text right where it is, instead of a menu over a shrunken preview of the whole message. The word under your finger is selected with handles you can drag across paragraphs, and the menu above the selection offers **Copy**, **Copy Message** for the whole message, and previews of its images and videos. (PR #1034)
 - Separate **Model** and **Effort** into sibling menus under the **Chat** header title pill, allow selecting model and effort anytime (queuing changes while an Agent is working or switching settings and applying them automatically once idle), and keep the open header menu from refreshing, jumping back to the top, or closing on background Agent updates. (PR #1015)
 - Widen the keyboard-dismissal grabber along the top edge of the **Composer** card so it is easier to see and pull down. (PR #1014)
@@ -33,6 +34,12 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show the Antigravity CLI folder trust prompt immediately in **Chat** when starting a new Agent on a Rex Host, instead of falling back to the unavailable terminal prompt or an unreadable waiting card while waiting for initial status. (PR #1049)
+- Show errors recorded on Antigravity CLI `PLANNER_RESPONSE` steps (such as provider stop or stream EOF failures) and invalid tool call results in **Chat**, keep failed turns and subagents from being marked completed or interrupted, and allow screen checks to retire finished background tasks when an Agent reports an error. (PR #1047)
+- Move unsent text typed into a **Chat** question or prompt card into the Composer draft (preserving any existing draft) if the card disappears without being answered through the card. (PR #1044)
+- Keep an Agent's explanation written before a question visible above the question in **Chat** instead of folding it below, and keep a turn with an unanswered question from folding while the Host reports it idle. (PR #1043)
+- Stop herdr requests over SSH from waiting an extra round trip for their forwarded channel to close before returning the reply, cutting one RTT per request while still closing channels cleanly in the background. (PR #1045)
+- Hide the **Back** button at the top of an Agent, its **Chat** or a terminal along with the header when you choose **Collapse** from its **More** menu, and bring it back with **Expand**. It stayed on screen, so on a terminal **Collapse** seemed to do nothing. Swiping from the edge still goes back, and so does a terminal's **More** menu beside the input row. (PR #1041)
 - Close a Rex Workspace along with its last Agent or terminal, instead of leaving an empty session behind in Rex. (PR #1033)
 - Keep the open **Chat** header **Model** and **Effort** menu from refreshing or jumping back to the top when the title pill or a Rex terminal title updates in the background. (PR #1024)
 - Stop pulling down Notification Center or the Lock Screen and swiping it back up from leaving **Chat**'s Composer raised above the bottom of the screen with an empty gap underneath: `TerminalKeyboardInset` now rejects positive keyboard frames when no keyboard responder is active in the window, reconciles stale keyboard layout-guide geometry across scene activation and hide transitions, and restores mismatched heights when returning with an active keyboard. (PR #1020)

@@ -64,15 +64,21 @@ final class RexChatTyping: CheckedChatTyping {
         case sameConversation
     }
 
+    private struct CachedKittyKeyboardFlags {
+        let holder: RexAgentHolder
+        let screen: String?
+        let flags: UInt8
+        let recordedAt: ContinuousClock.Instant
+    }
+
+    private static let kittyFlagsTTL: Duration = .seconds(2)
+
     private let address: RexPaneAddress
     private weak var projection: RexConsoleProjection?
-    /// The server this terminal belongs to.
     private let corePin: TerminalCorePin
-    /// What held the foreground as the last screen read began.
     private var screenHolder: RexAgentHolder?
-    /// That read saw another process than the read before it, so a dialog it
-    /// found may not be the one the user is answering. The next read settles it.
     private var holderChangedAtLastRead = false
+    private var cachedKittyFlags: CachedKittyKeyboardFlags?
 
     init(address: RexPaneAddress, projection: RexConsoleProjection) {
         self.address = address
@@ -139,20 +145,52 @@ final class RexChatTyping: CheckedChatTyping {
     /// A screen Rex's answer does not show with certainty throws
     /// `TransportError.rexScreenUnreadable`, which names Rex and no version
     /// to check.
+    var hasFreshCachedKittyFlags: Bool {
+        guard let cached = cachedKittyFlags else { return false }
+        return ContinuousClock.now - cached.recordedAt < Self.kittyFlagsTTL
+    }
+
+    func recentKittyKeyboardFlags(for holder: RexAgentHolder, screen: String) -> UInt8? {
+        guard let cached = cachedKittyFlags,
+              cached.holder == holder,
+              ContinuousClock.now - cached.recordedAt < Self.kittyFlagsTTL
+        else { return nil }
+        if let cachedScreen = cached.screen, cachedScreen != screen {
+            return nil
+        }
+        return cached.flags
+    }
+
+    func noteKittyKeyboardFlags(_ flags: UInt8, for holder: RexAgentHolder, screen: String) {
+        cachedKittyFlags = CachedKittyKeyboardFlags(
+            holder: holder,
+            screen: screen,
+            flags: flags,
+            recordedAt: .now)
+    }
+
     func readScreen() async throws -> ANSIScreen {
         guard let projection else { throw TransportError.cancelled }
         do {
             let requests = try await projection.blockRequests(at: address, keepingTo: corePin)
+            async let holderRead = RexAgentHolder.read(on: requests)
+            async let screenRead = RexChatScreen.read(on: requests)
+            let (rawHolder, reading) = try await (holderRead, screenRead)
             let holder: RexAgentHolder?
-            if case .holds(let current) = try await RexAgentHolder.read(on: requests) {
+            if case .holds(let current) = rawHolder {
                 holder = current
+                cachedKittyFlags = CachedKittyKeyboardFlags(
+                    holder: current,
+                    screen: nil,
+                    flags: reading.kittyKeyboardFlags,
+                    recordedAt: .now)
             } else {
                 holder = nil
+                cachedKittyFlags = nil
             }
-            let screen = try await RexChatScreen.read(on: requests).screen
             holderChangedAtLastRead = screenHolder != nil && holder != screenHolder
             screenHolder = holder
-            return screen
+            return reading.screen
         } catch is RexScreenProblem {
             throw TransportError.rexScreenUnreadable
         } catch let error as RexControlError {
@@ -160,21 +198,57 @@ final class RexChatTyping: CheckedChatTyping {
         }
     }
 
-    // MARK: Typing
-
-    /// Keys named as for `agent.send_keys`, in one write: OpenCode's two Escs
-    /// have to arrive together. They are encoded for the program's modes and
-    /// kitty keyboard flags as Rex reports them.
     func press(
         _ keys: [String], heldSinceScreenRead: Bool = false, pickCheck: PickCheck = .sameConversation,
         confirming check: InputCheck? = nil,
         whileShowing stillShows: (@Sendable (ANSIScreen) async -> Bool)? = nil
     ) async throws {
-        let (requests, holder) = try await checkedRequests(heldSinceScreenRead: heldSinceScreenRead)
+        guard let projection else { throw TransportError.cancelled }
+        let requests: RexBlockRequests
+        do {
+            requests = try await projection.blockRequests(at: address, keepingTo: corePin)
+        } catch {
+            throw Refusal(message: Self.saying(error))
+        }
+        let useCachedFlags = hasFreshCachedKittyFlags
+        async let holderResult: Result<RexAgentHolder, any Error> = {
+            do { return .success(try await self.checkHolder(on: requests, heldSinceScreenRead: heldSinceScreenRead)) }
+            catch { return .failure(error) }
+        }()
+        async let modesRawResult: Result<JSONValue, any Error> = {
+            do { return .success(try await requests.read(.modes)) }
+            catch { return .failure(error) }
+        }()
+        async let flagsResult: Result<UInt8?, any Error> = {
+            guard !useCachedFlags else { return .success(nil) }
+            do { return .success(try await RexChatScreen.kittyKeyboardFlags(on: requests)) }
+            catch { return .failure(error) }
+        }()
+
+        let holder: RexAgentHolder
+        do {
+            holder = try await holderResult.get()
+        } catch {
+            _ = await (modesRawResult, flagsResult)
+            throw error
+        }
+
         let modes: TerminalModeTracker
         do {
-            let flags = try await RexChatScreen.kittyKeyboardFlags(on: requests)
-            modes = try RexChatScreen.modes(from: await requests.read(.modes), kittyKeyboardFlags: flags)
+            let rawModes = try await modesRawResult.get()
+            let screen = rawModes["screen"]?.stringValue
+            let flags: UInt8
+            if let prefetched = try await flagsResult.get() {
+                flags = prefetched
+            } else if let screen, let cached = recentKittyKeyboardFlags(for: holder, screen: screen) {
+                flags = cached
+            } else {
+                flags = try await RexChatScreen.kittyKeyboardFlags(on: requests)
+            }
+            if let screen {
+                noteKittyKeyboardFlags(flags, for: holder, screen: screen)
+            }
+            modes = try RexChatScreen.modes(from: rawModes, kittyKeyboardFlags: flags)
         } catch {
             throw Refusal(message: Self.saying(error))
         }

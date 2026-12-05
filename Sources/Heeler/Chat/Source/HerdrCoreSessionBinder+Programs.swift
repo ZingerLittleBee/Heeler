@@ -33,13 +33,82 @@ extension HerdrCoreSessionBinder {
         if rollouts.count > Self.heldRolloutLimit || Self.holdsALockWithoutItsRollout(process, rollouts: rollouts) {
             return multipleSessions
         }
-        var roots: [CodexRolloutHead] = []
-        for rollout in rollouts {
-            guard let head = try await CodexRolloutHead.read(rollout, files: files) else { return cannotTell }
-            if head.isRoot { roots.append(head) }
-        }
+        guard let roots = try await readCodexRolloutRoots(rollouts) else { return cannotTell }
         if roots.count > 1 { return multipleSessions }
         guard let root = roots.first else { return cannotTell }
+        return .bound(sessionID: root.threadID, transcriptRoot: codexHome, directory: root.directory)
+    }
+
+    func readCodexRolloutRoots(_ rollouts: [CodexRolloutSegment]) async throws -> [CodexRolloutHead]? {
+        let cache = activeProcessIdentityCache
+        var roots: [CodexRolloutHead] = []
+        var uncached: [CodexRolloutSegment] = []
+        for rollout in rollouts {
+            if let cached = cache?.lookupCodexRolloutHead(forPath: rollout.path) {
+                if cached.isRoot { roots.append(cached) }
+            } else {
+                uncached.append(rollout)
+            }
+        }
+        if uncached.count == 1, let single = uncached.first {
+            guard let head = try await CodexRolloutHead.read(single, files: files) else { return nil }
+            cache?.storeCodexRolloutHead(head, forPath: single.path)
+            if head.isRoot { roots.append(head) }
+            return roots
+        }
+        if !uncached.isEmpty {
+            let files = files
+            let fetched = try await withThrowingTaskGroup(
+                of: (String, CodexRolloutHead?).self,
+                returning: [CodexRolloutHead]?.self
+            ) { group in
+                for rollout in uncached {
+                    group.addTask {
+                        (rollout.path, try await CodexRolloutHead.read(rollout, files: files))
+                    }
+                }
+                var collected: [CodexRolloutHead] = []
+                for try await (path, head) in group {
+                    guard let head else {
+                        group.cancelAll()
+                        return nil
+                    }
+                    cache?.storeCodexRolloutHead(head, forPath: path)
+                    if head.isRoot { collected.append(head) }
+                }
+                return collected
+            }
+            guard let fetched else { return nil }
+            roots.append(contentsOf: fetched)
+        }
+        return roots
+    }
+
+    func isCodexCacheable(tree: HerdrCoreTerminalProcesses, process: HostProcessReader.Facts) -> Bool {
+        process.name == "codex"
+            && codexHome(of: process) != nil
+            && !tree.descendants.contains(where: { Self.isManagedDaemon(tree.facts[$0]) })
+    }
+
+    func checkCachedCodex(
+        pid: String, start: String, facts: HostProcessReader.Facts
+    ) async throws -> ChatSessionEvidence? {
+        guard let codexHome = codexHome(of: facts) else { return nil }
+        let fastFacts = try await processes(
+            HostProcessReader.Request(pids: [pid], readsStart: true, readsOpenFiles: true))
+        guard let live = fastFacts[pid], live.start == .value(start), case .value = live.openFiles else {
+            return nil
+        }
+        var merged = facts
+        merged.openFiles = live.openFiles
+        let rollouts = Self.rollouts(heldBy: merged)
+        guard !rollouts.isEmpty else { return nil }
+        if rollouts.count > Self.heldRolloutLimit || Self.holdsALockWithoutItsRollout(merged, rollouts: rollouts) {
+            return multipleSessions
+        }
+        guard let roots = try await readCodexRolloutRoots(rollouts) else { return nil }
+        if roots.count > 1 { return multipleSessions }
+        guard let root = roots.first else { return nil }
         return .bound(sessionID: root.threadID, transcriptRoot: codexHome, directory: root.directory)
     }
 
@@ -186,9 +255,27 @@ extension HerdrCoreSessionBinder {
         guard let pid = agentProcess(in: tree), let process = tree.facts[pid],
             case .value(let start) = process.start, let grokHome = grokHome(of: process)
         else { return cannotTell }
+        return try await checkGrokBuild(pid: pid, start: start, grokHome: grokHome)
+    }
+
+    func checkCachedGrokBuild(
+        pid: String, start: String, facts: HostProcessReader.Facts
+    ) async throws -> ChatSessionEvidence? {
+        guard let grokHome = grokHome(of: facts) else { return nil }
+        let evidence = try await checkGrokBuild(pid: pid, start: start, grokHome: grokHome)
+        switch evidence {
+        case .bound:
+            return evidence
+        case .unavailable(let reason) where reason == hostSystem.multipleSessions(program):
+            return evidence
+        default:
+            return nil
+        }
+    }
+
+    private func checkGrokBuild(pid: String, start: String, grokHome: String) async throws -> ChatSessionEvidence {
         let path = RemoteFilePath.join(grokHome, "active_sessions.json")
         let slice = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: Self.activeSessionsLimit))
-        // Any row in another shape could be the one that matches.
         guard slice.length != nil, slice.data.count < Self.activeSessionsLimit,
             let rows = try? JSONDecoder().decode([ActiveSession].self, from: slice.data),
             rows.allSatisfy(hasGrokStart)
@@ -299,6 +386,38 @@ extension HerdrCoreSessionBinder {
             zip(argv, argv.dropFirst()).contains(where: { $0 == "-s" && $1 == label })
         else { return cannotTell }
         return .bound(sessionID: session.rawValue, transcriptRoot: nil, directory: nil)
+    }
+
+    func checkCachedOpenCode(
+        labels: [String: String], pid: String, start: String, facts: HostProcessReader.Facts
+    ) async throws -> ChatSessionEvidence? {
+        if let value = labels[HerdrCoreSessionHint.sessionLabel],
+            let hint = HerdrCoreSessionHint(label: value),
+            String(hint.pid) == pid,
+            hint.start == start,
+            let session = OpenCodeSessionID(hint.session)
+        {
+            return .bound(sessionID: session.rawValue, transcriptRoot: nil, directory: nil)
+        }
+        if case .rex = processScope,
+            let session = try await rexOpenCodeSession(of: facts, pid: pid, start: start)
+        {
+            return .bound(sessionID: session, transcriptRoot: nil, directory: nil)
+        }
+        return nil
+    }
+
+    func checkCachedAntigravity(pid: String, start: String) async throws -> ChatSessionEvidence? {
+        let fastFacts = try await processes(
+            HostProcessReader.Request(pids: [pid], readsStart: true, readsOpenFiles: true))
+        guard let live = fastFacts[pid], live.start == .value(start),
+            case .value(let openFiles) = live.openFiles
+        else { return nil }
+        let held = Set(openFiles.compactMap(Self.antigravityLock(held:)))
+        if held.count == 1, let lock = held.first {
+            return .bound(sessionID: lock.session, transcriptRoot: lock.root, directory: nil)
+        }
+        return nil
     }
 
     private static let rexOpenCodeSessionLimit = 16 * 1024

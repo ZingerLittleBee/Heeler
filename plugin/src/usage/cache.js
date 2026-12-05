@@ -47,7 +47,7 @@ export function processStart(pid) {
   if (process.platform === "linux") {
     try { return startTimeFromStat(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { return null; }
   }
-  const result = spawnSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", timeout: 1000 });
+  const result = spawnSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", timeout: 3000 });
   return result.status === 0 ? result.stdout.trim() || null : null;
 }
 

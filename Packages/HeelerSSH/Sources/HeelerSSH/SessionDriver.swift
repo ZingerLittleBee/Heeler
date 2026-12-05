@@ -149,6 +149,7 @@ actor SessionDriver {
     private var ptyChannels: [UInt64: PTYChannelState] = [:]
     private struct SFTPState {
         let handle: OpaquePointer
+        let priority: OperationPriority
         var files: [UInt64: OpaquePointer] = [:]
     }
     private enum SFTPCompensationPhase {
@@ -168,9 +169,8 @@ actor SessionDriver {
         let underlying: SSHError
     }
 
-    /// How long an open keeps waiting for the server's answer once its caller
-    /// has been cancelled: the budget every other reclamation here runs on.
-    private static let abandonedChannelOpenBudget: Duration = .seconds(2)
+    private static let abandonedChannelOpenBudget: Duration = .seconds(4)
+    private static let nonExecCleanupBudget: Duration = .seconds(4)
 
     private struct OneShotChannel {
         let channel: OpaquePointer
@@ -450,9 +450,15 @@ actor SessionDriver {
         }
     }
 
-    func execute(command: String, input: Data, timeout: Duration) async throws -> SSHExecResult {
+    func execute(
+        command: String,
+        input: Data,
+        timeout: Duration,
+        interactive: Bool = false
+    ) async throws -> SSHExecResult {
         try await withDiagnosticPhase("exec") {
-            await acquireOperation()
+            let priority: OperationPriority = interactive ? .interactive : .normal
+            await acquireOperation(priority: priority)
             defer { releaseOperation() }
 
             guard valid, !forwarding, authenticated, session != nil else {
@@ -463,7 +469,10 @@ actor SessionDriver {
             var oneShotID: UInt64?
 
             do {
-                let channel = try await openSessionChannel(deadline: deadline)
+                let channel = try await openSessionChannel(
+                    windowBytes: interactive ? Self.interactiveChannelWindowBytes : Self.bulkChannelWindowBytes,
+                    priority: priority,
+                    deadline: deadline)
                 let session = try requireSession()
                 let id = registerOneShot(channel: channel, session: session)
                 oneShotID = id
@@ -474,15 +483,18 @@ actor SessionDriver {
                 try await startExec(
                     identity: .oneShot(id),
                     command: command,
+                    priority: priority,
                     deadline: deadline)
 
                 let result = try await exchange(
                     identity: .oneShot(id),
                     input: input,
-                    deadline: deadline)
+                    deadline: deadline,
+                    priority: priority)
                 diagnosticStep = "channel free"
                 let freeResult = try await repeatUntilCompleteYielding(
                     deadline: deadline,
+                    priority: priority,
                     identity: .oneShot(id)
                 ) {
                     libssh2_channel_free($0)
@@ -501,17 +513,13 @@ actor SessionDriver {
                         try await cleanChannel(
                             identity: .oneShot(id),
                             deadline: cleanupDeadline,
-                            cancellable: false)
+                            cancellable: false,
+                            priority: .interactive)
                         removeOneShot(id)
                     } catch {
-                        // This is the last owner of the allocated exec channel.
-                        // If cleanup cannot finish, only session teardown can
-                        // reclaim its native channel and server session slot.
                         invalidateResources()
                     }
                 } else if !(error is SettledChannelOpenError) {
-                    // A channel-open outcome is uncertain, so the session must not
-                    // admit later work even if the underlying TCP socket survives.
                     invalidateResources()
                 }
                 throw normalized
@@ -523,10 +531,12 @@ actor SessionDriver {
         command: String,
         input: Data,
         maximumResponseBytes: Int,
-        timeout: Duration
+        timeout: Duration,
+        interactive: Bool = false
     ) async throws -> Data {
         try await withDiagnosticPhase("exec (response line)") {
-            await acquireOperation()
+            let priority: OperationPriority = interactive ? .interactive : .normal
+            await acquireOperation(priority: priority)
             defer { releaseOperation() }
 
             guard valid, !forwarding, authenticated, session != nil else {
@@ -545,7 +555,10 @@ actor SessionDriver {
             var oneShotID: UInt64?
 
             do {
-                let channel = try await openSessionChannel(deadline: deadline)
+                let channel = try await openSessionChannel(
+                    windowBytes: interactive ? Self.interactiveChannelWindowBytes : Self.bulkChannelWindowBytes,
+                    priority: priority,
+                    deadline: deadline)
                 let session = try requireSession()
                 let id = registerOneShot(channel: channel, session: session)
                 oneShotID = id
@@ -556,16 +569,19 @@ actor SessionDriver {
                 try await startExec(
                     identity: .oneShot(id),
                     command: command,
+                    priority: priority,
                     deadline: deadline)
                 let response = try await exchangeResponseLine(
                     identity: .oneShot(id),
                     request: input,
                     maximumResponseBytes: maximumResponseBytes,
-                    deadline: deadline)
+                    deadline: deadline,
+                    priority: priority)
                 try await cleanChannel(
                     identity: .oneShot(id),
                     deadline: deadline,
-                    cancellable: true)
+                    cancellable: true,
+                    priority: priority)
                 removeOneShot(id)
                 return response
             } catch {
@@ -579,12 +595,10 @@ actor SessionDriver {
                         try await cleanChannel(
                             identity: .oneShot(id),
                             deadline: cleanupDeadline,
-                            cancellable: false)
+                            cancellable: false,
+                            priority: .interactive)
                         removeOneShot(id)
                     } catch {
-                        // The response-line channel has no owner after this scope.
-                        // A failed cleanup therefore requires session teardown to
-                        // reclaim the native channel and its server session slot.
                         invalidateResources()
                     }
                 } else if !(error is SettledChannelOpenError) {
@@ -654,8 +668,9 @@ actor SessionDriver {
                     do {
                         try await cleanChannel(
                             identity: .pty(id),
-                            deadline: ContinuousClock.now.advanced(by: .seconds(2)),
-                            cancellable: false)
+                            deadline: ContinuousClock.now.advanced(by: Self.nonExecCleanupBudget),
+                            cancellable: false,
+                            priority: .interactive)
                         ptyChannels.removeValue(forKey: id)
                     } catch {
                         invalidateResources()
@@ -708,8 +723,9 @@ actor SessionDriver {
                     do {
                         try await cleanChannel(
                             identity: .pty(id),
-                            deadline: ContinuousClock.now.advanced(by: .seconds(2)),
-                            cancellable: false)
+                            deadline: ContinuousClock.now.advanced(by: Self.nonExecCleanupBudget),
+                            cancellable: false,
+                            priority: .interactive)
                         ptyChannels.removeValue(forKey: id)
                     } catch {
                         invalidateResources()
@@ -1306,11 +1322,14 @@ actor SessionDriver {
         request: Data,
         maximumResponseBytes: Int,
         timeout: Duration,
+        interactive: Bool = false,
         beforeRequestWrite: (@Sendable () async throws -> Void)? = nil,
-        onRequestWritten: (@Sendable () async -> Void)? = nil
+        onRequestWritten: (@Sendable () async -> Void)? = nil,
+        onChannelClosed: (@Sendable () async -> Void)? = nil
     ) async throws -> Data {
         try await withDiagnosticPhase("stream-local exchange on \(socketPath)") {
-            await acquireOperation()
+            let priority: OperationPriority = interactive ? .interactive : .normal
+            await acquireOperation(priority: priority)
             defer {
                 #if DEBUG
                 nextStreamLocalTimeoutHookForTesting = nil
@@ -1337,6 +1356,7 @@ actor SessionDriver {
             do {
                 let channel = try await openStreamLocalChannel(
                     socketPath: socketPath,
+                    priority: priority,
                     deadline: deadline)
                 let session = try requireSession()
                 let id = registerOneShot(
@@ -1351,13 +1371,19 @@ actor SessionDriver {
                     request: request,
                     maximumResponseBytes: maximumResponseBytes,
                     deadline: deadline,
+                    priority: priority,
                     beforeRequestWrite: beforeRequestWrite,
                     onRequestWritten: onRequestWritten)
-                try await cleanChannel(
-                    identity: .oneShot(id),
-                    deadline: deadline,
-                    cancellable: true)
-                removeOneShot(id)
+                let teardownDeadline = max(
+                    deadline,
+                    ContinuousClock.now.advanced(by: Self.nonExecCleanupBudget))
+                Task.detached { [self] in
+                    await self.teardownOneShotChannel(
+                        id: id,
+                        deadline: teardownDeadline,
+                        priority: priority,
+                        onClosed: onChannelClosed)
+                }
                 return response
             } catch {
                 let normalized: SSHError?
@@ -1373,8 +1399,9 @@ actor SessionDriver {
                     do {
                         try await cleanChannel(
                             identity: .oneShot(id),
-                            deadline: ContinuousClock.now.advanced(by: .seconds(2)),
-                            cancellable: false)
+                            deadline: ContinuousClock.now.advanced(by: Self.nonExecCleanupBudget),
+                            cancellable: false,
+                            priority: .interactive)
                         removeOneShot(id)
                     } catch {
                         invalidateResources()
@@ -1382,12 +1409,6 @@ actor SessionDriver {
                 } else if !(error is SettledChannelOpenError),
                     normalized != .streamLocalOpenFailed
                 {
-                    // `.streamLocalOpenFailed` now means only what it says: the
-                    // server refused this one channel and the session is intact.
-                    // Everything else — a timeout or cancellation with an uncertain
-                    // channel outcome, or the socket loss
-                    // `mappedStreamLocalOpenError` reports as `.connectionInvalidated`
-                    // — must not admit later work on this session.
                     invalidateResources()
                 }
                 if let normalized {
@@ -1396,6 +1417,40 @@ actor SessionDriver {
                 throw error
             }
         }
+    }
+
+    private func teardownOneShotChannel(
+        id: UInt64,
+        deadline: ContinuousClock.Instant,
+        priority: OperationPriority = .normal,
+        onClosed: (@Sendable () async -> Void)?
+    ) async {
+        await withDiagnosticPhase("stream-local channel close") {
+            await acquireOperation(priority: priority)
+            defer { releaseOperation() }
+            guard
+                valid,
+                !forwarding,
+                let session,
+                let entry = oneShotChannels[id],
+                entry.session == session
+            else {
+                return
+            }
+            do {
+                try await cleanChannel(
+                    identity: .oneShot(id),
+                    deadline: deadline,
+                    cancellable: false,
+                    priority: priority)
+                removeOneShot(id)
+            } catch {
+                if valid, self.session != nil {
+                    invalidateResources()
+                }
+            }
+        }
+        await onClosed?()
     }
 
     func openStreamLocal(
@@ -1434,9 +1489,10 @@ actor SessionDriver {
                         try await cleanChannel(
                             channel,
                             session: try requireSession(),
-                            deadline: ContinuousClock.now.advanced(by: .seconds(2)),
+                            deadline: ContinuousClock.now.advanced(by: Self.nonExecCleanupBudget),
                             cancellable: false,
-                            yieldingOperation: true)
+                            yieldingOperation: true,
+                            priority: .interactive)
                     } catch {
                         invalidateResources()
                     }
@@ -1459,12 +1515,14 @@ actor SessionDriver {
             guard !data.isEmpty else { return }
             let priority = streamLocalChannels[id]?.priority ?? .interactive
             let isInteractive = priority == .interactive
-            let deadline = ContinuousClock.now.advanced(by: timeout)
+            var deadline = ContinuousClock.now.advanced(by: timeout)
             var offset = 0
             let owner = allocateTransportSendOwner()
 
             while offset < data.count {
+                let queuedAt = ContinuousClock.now
                 await acquireOperation(priority: priority)
+                deadline = deadline.advanced(by: queuedAt.duration(to: ContinuousClock.now))
                 let progress: (written: Int, wait: SessionWaitPlan?, parkedOutbound: Bool)
                 do {
                     try await holdOwnedLoopTopForTestingIfNeeded(owner: owner)
@@ -1690,9 +1748,10 @@ actor SessionDriver {
         }
     }
 
-    func openSFTP(timeout: Duration) async throws -> SSHSFTPClient {
+    func openSFTP(timeout: Duration, interactive: Bool = false) async throws -> SSHSFTPClient {
         try await withDiagnosticPhase("SFTP open") {
-            await acquireOperation()
+            let priority: OperationPriority = interactive ? .interactive : .normal
+            await acquireOperation(priority: priority)
             defer { releaseOperation() }
 
             guard valid, !forwarding, authenticated, session != nil else {
@@ -1703,14 +1762,15 @@ actor SessionDriver {
             let owner = allocateTransportSendOwner()
 
             do {
-                try await claimChannelOpenSlot(deadline: deadline, cancellable: true)
+                try await claimChannelOpenSlot(deadline: deadline, cancellable: true, priority: priority)
                 defer { releaseChannelOpenSlot() }
                 while true {
                     try checkProgress(deadline: deadline)
                     try await waitForTransportSendAdmission(
                         owner: owner,
                         deadline: deadline,
-                        cancellable: true)
+                        cancellable: true,
+                        priority: priority)
                     #if DEBUG
                     if shouldFailNextSFTPInitBeforeEAGAINForTesting {
                         shouldFailNextSFTPInitBeforeEAGAINForTesting = false
@@ -1727,7 +1787,7 @@ actor SessionDriver {
                         applyTransportSendOwnerDisposition(disposition)
                         nextSFTPID &+= 1
                         let id = nextSFTPID
-                        sftpClients[id] = SFTPState(handle: sftp)
+                        sftpClients[id] = SFTPState(handle: sftp, priority: priority)
                         return SSHSFTPClient(id: id, driver: self)
                     }
                     let error = libssh2_session_last_errno(session)
@@ -1739,7 +1799,7 @@ actor SessionDriver {
                     applyTransportSendOwnerDisposition(disposition)
                     if error == LIBSSH2_ERROR_EAGAIN {
                         initWasPending = true
-                        try await waitForSessionYielding(session, deadline: deadline)
+                        try await waitForSessionYielding(session, deadline: deadline, priority: priority)
                     } else if Self.isConnectionLoss(error) {
                         throw SSHError.connectionInvalidated
                     } else {
@@ -1754,18 +1814,16 @@ actor SessionDriver {
                     }
                 }
                 let normalized = normalize(error)
-                // libssh2 1.11.1 keeps one in-progress SFTP-init state per session,
-                // including its channel and allocation. Any failure after EAGAIN
-                // may abandon that state, and a later init would resume it; only
-                // session teardown can safely discard it. Before the first init
-                // call (or after an ordinary non-EAGAIN failure), there is no
-                // native init state to reclaim and the session remains reusable.
                 if initWasPending || normalized == .connectionInvalidated {
                     invalidateResources()
                 }
                 throw normalized
             }
         }
+    }
+
+    private func sftpPriority(for id: UInt64) -> OperationPriority {
+        sftpClients[id]?.priority ?? .normal
     }
 
     func createSFTPDirectory(
@@ -1778,7 +1836,7 @@ actor SessionDriver {
             guard Self.isValidSFTPPath(path), Self.isValidPermissions(permissions) else {
                 throw SSHError.channelFailed
             }
-            await acquireOperation()
+            await acquireOperation(priority: sftpPriority(for: id))
             defer { releaseOperation() }
             let result = try await repeatUntilCompleteHoldingSFTP(
                 id: id,
@@ -1803,7 +1861,7 @@ actor SessionDriver {
     ) async throws -> SSHSFTPAttributes {
         try await withDiagnosticPhase("SFTP attributes") {
             guard Self.isValidSFTPPath(path) else { throw SSHError.channelFailed }
-            await acquireOperation()
+            await acquireOperation(priority: sftpPriority(for: id))
             defer { releaseOperation() }
             var attributes = LIBSSH2_SFTP_ATTRIBUTES()
             let result = try await repeatUntilCompleteHoldingSFTP(
@@ -1840,7 +1898,7 @@ actor SessionDriver {
             guard Self.isValidSFTPPath(path), Self.isValidPermissions(permissions) else {
                 throw SSHError.channelFailed
             }
-            await acquireOperation()
+            await acquireOperation(priority: sftpPriority(for: id))
             defer { releaseOperation() }
             var attributes = LIBSSH2_SFTP_ATTRIBUTES()
             attributes.flags = UInt(LIBSSH2_SFTP_ATTR_PERMISSIONS)
@@ -2087,7 +2145,8 @@ actor SessionDriver {
         fileID: UInt64,
         deadline: ContinuousClock.Instant
     ) async throws -> SSHSFTPFileStatus {
-        await acquireOperation()
+        let priority = sftpPriority(for: sftpID)
+        await acquireOperation(priority: priority)
         defer { releaseOperation() }
         var attributes = LIBSSH2_SFTP_ATTRIBUTES()
         let owner = allocateTransportSendOwner()
@@ -2125,7 +2184,8 @@ actor SessionDriver {
                 try await waitForTransportSendAdmission(
                     owner: owner,
                     deadline: abandonedUntil ?? deadline,
-                    cancellable: abandonedUntil == nil)
+                    cancellable: abandonedUntil == nil,
+                    priority: priority)
             } catch {
                 if isOnSFTP, abandonedUntil == nil, error as? SSHError == .cancelled {
                     abandon()
@@ -2169,7 +2229,8 @@ actor SessionDriver {
                 try await waitForSessionYielding(
                     session,
                     deadline: abandonedUntil ?? deadline,
-                    cancellable: abandonedUntil == nil)
+                    cancellable: abandonedUntil == nil,
+                    priority: priority)
             } catch {
                 if abandonedUntil == nil, error as? SSHError == .cancelled {
                     abandon()
@@ -2188,14 +2249,15 @@ actor SessionDriver {
     private func retireDesyncedSFTPClient(id: UInt64) async {
         guard let state = sftpClients.removeValue(forKey: id) else { return }
         guard valid, session != nil else { return }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        let deadline = ContinuousClock.now.advanced(by: Self.nonExecCleanupBudget)
         for file in state.files.values {
             guard valid, session != nil else { return }
             do {
                 let result = try await repeatUntilComplete(
                     deadline: deadline,
                     cancellable: false,
-                    yieldingOperation: true
+                    yieldingOperation: true,
+                    priority: .interactive
                 ) {
                     libssh2_sftp_close_handle(file)
                 }
@@ -2211,12 +2273,13 @@ actor SessionDriver {
             }
         }
         guard valid, session != nil else { return }
-        let shutdownDeadline = max(deadline, ContinuousClock.now.advanced(by: .seconds(2)))
+        let shutdownDeadline = max(deadline, ContinuousClock.now.advanced(by: Self.nonExecCleanupBudget))
         do {
             let result = try await repeatUntilComplete(
                 deadline: shutdownDeadline,
                 cancellable: false,
-                yieldingOperation: true
+                yieldingOperation: true,
+                priority: .interactive
             ) {
                 libssh2_sftp_shutdown(state.handle)
             }
@@ -2265,7 +2328,7 @@ actor SessionDriver {
         fileID: UInt64,
         offset: UInt64
     ) async throws {
-        await acquireOperation()
+        await acquireOperation(priority: sftpPriority(for: sftpID))
         defer { releaseOperation() }
         guard valid, let state = sftpClients[sftpID], let file = state.files[fileID] else {
             throw SSHError.connectionInvalidated
@@ -2284,7 +2347,8 @@ actor SessionDriver {
         kind: SFTPOpenKind,
         deadline: ContinuousClock.Instant
     ) async throws -> UInt64? {
-        await acquireOperation()
+        let priority = sftpPriority(for: sftpID)
+        await acquireOperation(priority: priority)
         defer { releaseOperation() }
         guard valid, session != nil, sftpClients[sftpID]?.handle != nil else {
             throw SSHError.connectionInvalidated
@@ -2337,7 +2401,8 @@ actor SessionDriver {
                     try await waitForTransportSendAdmission(
                         owner: owner,
                         deadline: abandonedUntil ?? deadline,
-                        cancellable: abandonedUntil == nil)
+                        cancellable: abandonedUntil == nil,
+                        priority: priority)
                 } catch {
                     if isOnSFTP, abandonedUntil == nil, error as? SSHError == .cancelled {
                         abandon()
@@ -2400,7 +2465,8 @@ actor SessionDriver {
                         try await waitForSessionYielding(
                             session,
                             deadline: abandonedUntil ?? deadline,
-                            cancellable: abandonedUntil == nil)
+                            cancellable: abandonedUntil == nil,
+                            priority: priority)
                     } catch {
                         if abandonedUntil == nil, error as? SSHError == .cancelled {
                             abandon()
@@ -2469,18 +2535,21 @@ actor SessionDriver {
         wanted: Int? = nil,
         deadline: ContinuousClock.Instant
     ) async throws -> Data? {
+        let priority = sftpPriority(for: sftpID)
+        let isInteractive = priority == .interactive
         let bufferBytes = Self.sftpReadBufferBytes(wanted: wanted)
         let owner = allocateTransportSendOwner()
 
         while true {
-            await acquireOperation()
+            await acquireOperation(priority: priority)
             let progress: (data: Data, reachedEOF: Bool, wait: SessionWaitPlan?)
             do {
                 try checkProgress(deadline: deadline)
                 try await waitForTransportSendAdmission(
                     owner: owner,
                     deadline: deadline,
-                    cancellable: true)
+                    cancellable: true,
+                    priority: priority)
                 guard
                     valid,
                     let session,
@@ -2523,11 +2592,11 @@ actor SessionDriver {
             if progress.reachedEOF { return nil }
             if let wait = progress.wait {
                 do {
-                    try await awaitSessionProgress(wait, until: deadline)
+                    try await awaitSessionProgress(wait, until: deadline, isInteractive: isInteractive)
                 } catch {
                     let normalized = normalize(error)
                     if normalized == .connectionInvalidated { invalidateResources() }
-                    await acquireOperation()
+                    await acquireOperation(priority: priority)
                     await finishOwnedSendIfNeeded(owner: owner) {
                         readSFTPOnce(sftpID: sftpID, fileID: fileID)
                     }
@@ -2600,7 +2669,7 @@ actor SessionDriver {
     ) async throws -> SSHSFTPFileStatus? {
         try await withDiagnosticPhase("SFTP file status") {
             guard Self.isValidSFTPPath(path) else { throw SSHError.channelFailed }
-            await acquireOperation()
+            await acquireOperation(priority: sftpPriority(for: id))
             defer { releaseOperation() }
             var attributes = LIBSSH2_SFTP_ATTRIBUTES()
             let statType = Int32(followSymlinks ? LIBSSH2_SFTP_STAT : LIBSSH2_SFTP_LSTAT)
@@ -2784,7 +2853,8 @@ actor SessionDriver {
         deadline: ContinuousClock.Instant,
         _ readdir: @escaping (OpaquePointer) -> Int32
     ) async throws -> SFTPDirectoryRead {
-        await acquireOperation()
+        let priority = sftpPriority(for: sftpID)
+        await acquireOperation(priority: priority)
         defer { releaseOperation() }
         let owner = allocateTransportSendOwner()
         var isOnSFTP = false
@@ -2814,7 +2884,8 @@ actor SessionDriver {
                     try await waitForTransportSendAdmission(
                         owner: owner,
                         deadline: abandonedUntil ?? deadline,
-                        cancellable: abandonedUntil == nil)
+                        cancellable: abandonedUntil == nil,
+                        priority: priority)
                 } catch {
                     if isOnSFTP, abandonedUntil == nil, error as? SSHError == .cancelled {
                         abandon()
@@ -2844,7 +2915,8 @@ actor SessionDriver {
                         try await waitForSessionYielding(
                             session,
                             deadline: abandonedUntil ?? deadline,
-                            cancellable: abandonedUntil == nil)
+                            cancellable: abandonedUntil == nil,
+                            priority: priority)
                     } catch {
                         if abandonedUntil == nil, error as? SSHError == .cancelled {
                             abandon()
@@ -2954,7 +3026,8 @@ actor SessionDriver {
             guard Self.isValidSFTPPath(path), Self.isValidPermissions(permissions) else {
                 throw SSHError.channelFailed
             }
-            await acquireOperation()
+            let priority = sftpPriority(for: sftpID)
+            await acquireOperation(priority: priority)
             defer { releaseOperation() }
             let deadline = ContinuousClock.now.advanced(by: timeout)
             guard valid, session != nil, sftpClients[sftpID]?.handle != nil else {
@@ -3011,7 +3084,8 @@ actor SessionDriver {
                         try await waitForTransportSendAdmission(
                             owner: owner,
                             deadline: abandonedUntil ?? deadline,
-                            cancellable: abandonedUntil == nil)
+                            cancellable: abandonedUntil == nil,
+                            priority: priority)
                     } catch {
                         if isOnSFTP, abandonedUntil == nil, error as? SSHError == .cancelled {
                             abandon()
@@ -3073,7 +3147,8 @@ actor SessionDriver {
                             try await waitForSessionYielding(
                                 session,
                                 deadline: abandonedUntil ?? deadline,
-                                cancellable: abandonedUntil == nil)
+                                cancellable: abandonedUntil == nil,
+                                priority: priority)
                         } catch {
                             if abandonedUntil == nil, error as? SSHError == .cancelled {
                                 abandon()
@@ -3136,19 +3211,22 @@ actor SessionDriver {
             #endif
             let deadline = ContinuousClock.now.advanced(by: timeout)
             try await withSFTPUse(id: sftpID, deadline: deadline) {
+                let priority = sftpPriority(for: sftpID)
+                let isInteractive = priority == .interactive
                 var offset = 0
                 var lastChunkLength = Self.maxSFTPWriteChunkBytes
                 let owner = allocateTransportSendOwner()
 
                 while offset < data.count {
-                    await acquireOperation()
+                    await acquireOperation(priority: priority)
                     let progress: (written: Int, wait: SessionWaitPlan?, parkedOutbound: Bool)
                     do {
                         try checkProgress(deadline: deadline)
                         try await waitForTransportSendAdmission(
                             owner: owner,
                             deadline: deadline,
-                            cancellable: true)
+                            cancellable: true,
+                            priority: priority)
                         guard
                             valid,
                             let session,
@@ -3222,11 +3300,11 @@ actor SessionDriver {
                         }
                         #endif
                         do {
-                            try await awaitSessionProgress(wait, until: deadline)
+                            try await awaitSessionProgress(wait, until: deadline, isInteractive: isInteractive)
                         } catch {
                             let normalized = normalize(error)
                             if normalized == .connectionInvalidated { invalidateResources() }
-                            await acquireOperation()
+                            await acquireOperation(priority: priority)
                             await finishOwnedSendIfNeeded(owner: owner) {
                                 writeSFTPOnce(
                                     sftpID: sftpID,
@@ -3355,7 +3433,7 @@ actor SessionDriver {
     ) async throws {
         try await withDiagnosticPhase("SFTP remove file") {
             guard Self.isValidSFTPPath(path) else { throw SSHError.channelFailed }
-            await acquireOperation()
+            await acquireOperation(priority: sftpPriority(for: id))
             defer { releaseOperation() }
             let result = try await repeatUntilCompleteHoldingSFTP(
                 id: id,
@@ -3531,7 +3609,7 @@ actor SessionDriver {
             else {
                 throw SSHError.channelFailed
             }
-            await acquireOperation()
+            await acquireOperation(priority: sftpPriority(for: id))
             defer { releaseOperation() }
             let result = try await repeatUntilCompleteHoldingSFTP(
                 id: id,
@@ -3561,7 +3639,7 @@ actor SessionDriver {
             guard Self.isValidSFTPPath(path), path.utf8.count <= Int(UInt32.max) else {
                 throw SSHError.channelFailed
             }
-            await acquireOperation()
+            await acquireOperation(priority: sftpPriority(for: id))
             defer { releaseOperation() }
             var target = [CChar](repeating: 0, count: 4_097)
             let targetCount = UInt32(target.count)
@@ -5647,9 +5725,10 @@ actor SessionDriver {
             try await cleanChannel(
                 opened.channel,
                 session: opened.session,
-                deadline: ContinuousClock.now.advanced(by: .seconds(2)),
+                deadline: ContinuousClock.now.advanced(by: Self.nonExecCleanupBudget),
                 cancellable: false,
-                yieldingOperation: true)
+                yieldingOperation: true,
+                priority: .interactive)
         } catch {
             invalidateResources()
         }
@@ -5850,9 +5929,11 @@ actor SessionDriver {
     private func exchange(
         identity: ChannelIdentity,
         input: Data,
-        deadline: ContinuousClock.Instant
+        deadline: ContinuousClock.Instant,
+        priority: OperationPriority = .normal
     ) async throws -> SSHExecResult {
         diagnosticStep = "exchange"
+        let isInteractive = priority == .interactive
         var inputOffset = 0
         var sentEOF = false
         var stdout = Data()
@@ -5910,7 +5991,8 @@ actor SessionDriver {
                     try await waitForTransportSendAdmission(
                         owner: writeOwner,
                         deadline: deadline,
-                        cancellable: true)
+                        cancellable: true,
+                        priority: priority)
                     let channel = try resolveChannel(identity)
                     let session = try requireSession()
                     let currentOffset = inputOffset
@@ -5933,7 +6015,8 @@ actor SessionDriver {
                     try await waitForTransportSendAdmission(
                         owner: eofOwner,
                         deadline: deadline,
-                        cancellable: true)
+                        cancellable: true,
+                        priority: priority)
                     let channel = try resolveChannel(identity)
                     let session = try requireSession()
                     let result = libssh2_channel_send_eof(channel)
@@ -5958,7 +6041,8 @@ actor SessionDriver {
                         try await waitForTransportSendAdmission(
                             owner: stdoutOwner,
                             deadline: deadline,
-                            cancellable: true)
+                            cancellable: true,
+                            priority: priority)
                         let stdoutChannel = try resolveChannel(identity)
                         let session = try requireSession()
                         let stdoutRead = try readAvailableNoting(
@@ -5976,7 +6060,8 @@ actor SessionDriver {
                         try await waitForTransportSendAdmission(
                             owner: stderrOwner,
                             deadline: deadline,
-                            cancellable: true)
+                            cancellable: true,
+                            priority: priority)
                         #if DEBUG
                         if exchangeStderrReadDrainForTesting == .armed, sentEOF, !madeProgress,
                            stdout.isEmpty, !stderr.isEmpty {
@@ -6023,7 +6108,8 @@ actor SessionDriver {
                 if !ownsSend, libssh2_channel_eof(eofChannel) == 1 {
                     let exitStatus = try await exitStatusAfterChannelClose(
                         identity: identity,
-                        deadline: deadline)
+                        deadline: deadline,
+                        priority: priority)
                     return SSHExecResult(
                         stdout: stdout,
                         stderr: stderr,
@@ -6035,18 +6121,18 @@ actor SessionDriver {
                 if madeProgress {
                     releaseOperation()
                     await Task.yield()
-                    await acquireOperation()
+                    await acquireOperation(priority: priority)
                 } else {
                     releaseOperation()
                     do {
-                        try await awaitSessionProgress(plan, until: deadline)
+                        try await awaitSessionProgress(plan, until: deadline, isInteractive: isInteractive)
                     } catch {
                         let drainInputOffset = inputOffset
-                        await acquireOperation()
+                        await acquireOperation(priority: priority)
                         await drainOwnedSends(inputOffset: drainInputOffset)
                         throw error
                     }
-                    await acquireOperation()
+                    await acquireOperation(priority: priority)
                 }
             } catch {
                 await drainOwnedSends(inputOffset: inputOffset)
@@ -6060,10 +6146,12 @@ actor SessionDriver {
         request: Data,
         maximumResponseBytes: Int,
         deadline: ContinuousClock.Instant,
+        priority: OperationPriority = .normal,
         beforeRequestWrite: (@Sendable () async throws -> Void)? = nil,
         onRequestWritten: (@Sendable () async -> Void)? = nil
     ) async throws -> Data {
         diagnosticStep = "response exchange"
+        let isInteractive = priority == .interactive
         var requestOffset = 0
         var response = Data()
         var buffer = [UInt8](repeating: 0, count: 16 * 1024)
@@ -6095,7 +6183,8 @@ actor SessionDriver {
                     try await waitForTransportSendAdmission(
                         owner: writeOwner,
                         deadline: deadline,
-                        cancellable: true)
+                        cancellable: true,
+                        priority: priority)
                     let channel = try resolveChannel(identity)
                     let session = try requireSession()
                     let currentOffset = requestOffset
@@ -6124,7 +6213,8 @@ actor SessionDriver {
                     try await waitForTransportSendAdmission(
                         owner: readOwner,
                         deadline: deadline,
-                        cancellable: true)
+                        cancellable: true,
+                        priority: priority)
                     let channel = try resolveChannel(identity)
                     let session = try requireSession()
                     let received = try readAvailableNoting(
@@ -6162,21 +6252,21 @@ actor SessionDriver {
                 if madeProgress {
                     releaseOperation()
                     await Task.yield()
-                    await acquireOperation()
+                    await acquireOperation(priority: priority)
                 } else {
                     releaseOperation()
                     do {
-                        try await awaitSessionProgress(plan, until: deadline)
+                        try await awaitSessionProgress(plan, until: deadline, isInteractive: isInteractive)
                     } catch {
                         let drainRequestOffset = requestOffset
-                        await acquireOperation()
+                        await acquireOperation(priority: priority)
                         #if DEBUG
                         try await runStreamLocalTimeoutHookForTestingIfNeeded(error)
                         #endif
                         await drainOwnedSends(requestOffset: drainRequestOffset)
                         throw error
                     }
-                    await acquireOperation()
+                    await acquireOperation(priority: priority)
                 }
             } catch {
                 #if DEBUG
@@ -6505,11 +6595,13 @@ actor SessionDriver {
     private func exitStatusAfterChannelClose(
         identity: ChannelIdentity,
         deadline: ContinuousClock.Instant,
-        allowClosing: Bool = false
+        allowClosing: Bool = false,
+        priority: OperationPriority = .normal
     ) async throws -> Int32 {
         diagnosticStep = "channel close"
         let closeResult = try await repeatUntilCompleteYielding(
             deadline: deadline,
+            priority: priority,
             identity: identity,
             allowClosing: allowClosing
         ) {
@@ -6524,6 +6616,7 @@ actor SessionDriver {
         diagnosticStep = "wait closed"
         let waitResult = try await repeatUntilCompleteYielding(
             deadline: deadline,
+            priority: priority,
             identity: identity,
             allowClosing: allowClosing
         ) {
@@ -6536,26 +6629,18 @@ actor SessionDriver {
             try resolveChannel(identity, allowClosing: allowClosing)))
     }
 
-    /// Closes and frees a channel, sending only what libssh2 has not sent for
-    /// it yet. libssh2's close sends EOF unless one went out before, then
-    /// CLOSE, and sends nothing once its CLOSE has gone out, so it is the only
-    /// call here that puts either message on the wire.
-    /// `libssh2_channel_send_eof` checks neither, and this teardown is also the
-    /// retry for one interrupted after its CLOSE went out: a cancellation or
-    /// deadline that reached `exitStatusAfterChannelClose`, or this function's
-    /// own close or free, on its owner's first pass. By then sshd has sent and
-    /// received CLOSE and freed the channel, and an EOF naming it makes sshd
-    /// drop the whole session ("ieof packet referred to nonexistent channel").
     private func cleanChannel(
         identity: ChannelIdentity,
         deadline: ContinuousClock.Instant,
         cancellable: Bool,
-        allowClosing: Bool = false
+        allowClosing: Bool = false,
+        priority: OperationPriority = .normal
     ) async throws {
         diagnosticStep = "channel close"
         let closeResult = try await repeatUntilCompleteYielding(
             deadline: deadline,
             cancellable: cancellable,
+            priority: priority,
             identity: identity,
             allowClosing: allowClosing
         ) {
@@ -6572,6 +6657,7 @@ actor SessionDriver {
         let freeResult = try await repeatUntilCompleteYielding(
             deadline: deadline,
             cancellable: cancellable,
+            priority: priority,
             identity: identity,
             allowClosing: allowClosing
         ) {
@@ -6580,21 +6666,20 @@ actor SessionDriver {
         guard freeResult == 0 else { throw SSHError.channelFailed }
     }
 
-    /// The unregistered-channel form of `cleanChannel(identity:)`, and for the
-    /// same reason it leaves EOF to libssh2's close: the direct-tcpip pump
-    /// retries this teardown when its first pass fails after the CLOSE.
     private func cleanChannel(
         _ channel: OpaquePointer,
         session: OpaquePointer,
         deadline: ContinuousClock.Instant,
         cancellable: Bool,
-        yieldingOperation: Bool
+        yieldingOperation: Bool,
+        priority: OperationPriority = .normal
     ) async throws {
         diagnosticStep = "channel close"
         let closeResult = try await repeatUntilComplete(
             deadline: deadline,
             cancellable: cancellable,
-            yieldingOperation: yieldingOperation
+            yieldingOperation: yieldingOperation,
+            priority: priority
         ) {
             libssh2_channel_close(channel)
         }
@@ -6606,7 +6691,8 @@ actor SessionDriver {
         let freeResult = try await repeatUntilComplete(
             deadline: deadline,
             cancellable: cancellable,
-            yieldingOperation: yieldingOperation
+            yieldingOperation: yieldingOperation,
+            priority: priority
         ) {
             libssh2_channel_free(channel)
         }
@@ -6640,6 +6726,7 @@ actor SessionDriver {
         deadline: ContinuousClock.Instant,
         cancellable: Bool
     ) async throws {
+        let priority = sftpPriority(for: id)
         while (sftpUses[id] ?? 0) > 0 {
             if cancellable {
                 try checkProgress(deadline: deadline)
@@ -6655,10 +6742,10 @@ actor SessionDriver {
                     cancellable: cancellable)
             } catch {
                 if error as? SSHError == .timedOut { noteTimedOutOnce() }
-                await acquireOperation()
+                await acquireOperation(priority: priority)
                 throw error
             }
-            await acquireOperation()
+            await acquireOperation(priority: priority)
             if cancellable {
                 try checkProgress(deadline: deadline)
             } else if ContinuousClock.now >= deadline {
@@ -6731,7 +6818,8 @@ actor SessionDriver {
         deadline: ContinuousClock.Instant,
         _ body: () async throws -> T
     ) async throws -> T {
-        await acquireOperation()
+        let priority = sftpPriority(for: id)
+        await acquireOperation(priority: priority)
         do {
             try await waitUntilSFTPIdle(
                 id: id,
@@ -6745,12 +6833,12 @@ actor SessionDriver {
         releaseOperation()
         do {
             let result = try await body()
-            await acquireOperation()
+            await acquireOperation(priority: priority)
             endSFTPUse(id)
             releaseOperation()
             return result
         } catch {
-            await acquireOperation()
+            await acquireOperation(priority: priority)
             endSFTPUse(id)
             releaseOperation()
             throw error
@@ -6834,6 +6922,7 @@ actor SessionDriver {
         cancellable: Bool = true,
         _ operation: @escaping (OpaquePointer) -> Int32
     ) async throws -> PacketOperationResult {
+        let priority = sftpPriority(for: id)
         try await waitUntilSFTPIdle(
             id: id,
             deadline: deadline,
@@ -6878,7 +6967,8 @@ actor SessionDriver {
                 try await waitForTransportSendAdmission(
                     owner: owner,
                     deadline: abandonedUntil ?? deadline,
-                    cancellable: cancellable && abandonedUntil == nil)
+                    cancellable: cancellable && abandonedUntil == nil,
+                    priority: priority)
             } catch {
                 if isOnSFTP, cancellable, abandonedUntil == nil, error as? SSHError == .cancelled {
                     abandon()
@@ -6923,7 +7013,8 @@ actor SessionDriver {
                 try await waitForSessionYielding(
                     session,
                     deadline: abandonedUntil ?? deadline,
-                    cancellable: cancellable && abandonedUntil == nil)
+                    cancellable: cancellable && abandonedUntil == nil,
+                    priority: priority)
             } catch {
                 if cancellable, abandonedUntil == nil, error as? SSHError == .cancelled {
                     abandon()
@@ -6944,6 +7035,7 @@ actor SessionDriver {
         deadline: ContinuousClock.Instant,
         cancellable: Bool = true,
         yieldingOperation: Bool = false,
+        priority: OperationPriority = .normal,
         _ operation: @escaping () -> Int32
     ) async throws -> Int32 {
         let owner = allocateTransportSendOwner()
@@ -6957,7 +7049,8 @@ actor SessionDriver {
                 try await waitForTransportSendAdmission(
                     owner: owner,
                     deadline: deadline,
-                    cancellable: cancellable)
+                    cancellable: cancellable,
+                    priority: priority)
             } catch {
                 await finishOwnedSendIfNeeded(owner: owner, drive: operation)
                 throw error
@@ -6978,7 +7071,8 @@ actor SessionDriver {
                     try await waitForSessionYielding(
                         session,
                         deadline: deadline,
-                        cancellable: cancellable)
+                        cancellable: cancellable,
+                        priority: priority)
                 } else {
                     try await waitForSession(
                         session,
