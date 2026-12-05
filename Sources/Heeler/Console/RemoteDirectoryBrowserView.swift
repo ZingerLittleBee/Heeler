@@ -58,161 +58,310 @@ struct RemoteDirectoryBrowserView: View {
 
     @Bindable var browser: RemoteDirectoryBrowser
     var purpose = Purpose.workspace
+    var directories: WorkspaceDirectories?
+    var home: String?
     /// The owner is still acting on the folder it was given.
     var isUsing = false
+    var isEmbedded = false
     var onUse: (String) -> Void
     @State private var isFiltering = false
+    @State private var startsOnPlaces: Bool
+    @State private var isBrowsingFolders = false
     @AppStorage(Self.hidesDotFoldersKey) private var prefersHidingDotFolders = true
+
+    init(
+        browser: RemoteDirectoryBrowser,
+        purpose: Purpose = .workspace,
+        directories: WorkspaceDirectories? = nil,
+        home: String? = nil,
+        isUsing: Bool = false,
+        isEmbedded: Bool = false,
+        onUse: @escaping (String) -> Void
+    ) {
+        _browser = Bindable(browser)
+        self.purpose = purpose
+        self.directories = directories
+        self.home = home
+        self.isUsing = isUsing
+        self.isEmbedded = isEmbedded
+        self.onUse = onUse
+        _startsOnPlaces = State(initialValue: directories.map { !$0.isEmpty } ?? false)
+    }
 
     private var hidesDotFolders: Bool {
         purpose.offersHidingDotFolders && prefersHidingDotFolders
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let currentPath = browser.currentPath {
-                    Section {
-                        locationRow(currentPath)
-                    } footer: {
-                        if let refusal = browser.refusal {
-                            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                                Text(refusal)
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("directory-browser-refusal")
-                        }
-                    }
-                }
+        Group {
+            if isEmbedded {
+                root
+            } else {
+                NavigationStack { root }
+                    .presentationDragIndicator(.visible)
+            }
+        }
+        .onAppear {
+            if !startsOnPlaces { browser.start() }
+        }
+    }
 
-                if let errorMessage = browser.errorMessage {
-                    Section {
-                        Label("Couldn't Load Folders", systemImage: "exclamationmark.triangle")
-                            .font(.headline)
-                        Text(errorMessage)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        Button("Try Again", action: browser.retry)
-                            .accessibilityIdentifier("directory-browser-retry")
-                    }
-                }
+    @ViewBuilder
+    private var root: some View {
+        if startsOnPlaces {
+            placesList
+                .navigationDestination(isPresented: $isBrowsingFolders) { folderList }
+        } else {
+            folderList
+        }
+    }
 
-                if browser.isLoading {
-                    HStack(spacing: 12) {
-                        ProgressView()
-                        Text("Loading folders…")
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                } else if browser.currentPath != nil {
-                    let visibleDirectories = browser.visibleDirectories(hidingDotFolders: hidesDotFolders)
-                    Section {
-                        if visibleDirectories.isEmpty {
-                            emptyState
-                        } else {
-                            let rows = visibleDirectories.map {
-                                Row(name: $0, isSymbolicLink: browser.isSymbolicLink($0))
-                            }
-                            ForEach(rows, id: \.self) { @Sendable row in
-                                let name = row.name
-                                Button {
-                                    browser.enter(name)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "folder")
-                                            .foregroundStyle(.secondary)
-                                            .accessibilityHidden(true)
-                                        Text(name)
-                                            .foregroundStyle(.primary)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        if row.isSymbolicLink {
-                                            Image(systemName: "link")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .accessibilityLabel("Symbolic link")
-                                        }
-                                        Spacer(minLength: 8)
-                                        Image(systemName: "chevron.forward")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                            .accessibilityHidden(true)
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                    .contentShape(Rectangle())
-                                }
-                                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                                .accessibilityHint("Open folder")
-                                .accessibilityIdentifier("directory-browser-folder-\(name)")
-                            }
-                            // Not on the rows: their content is Sendable, and `.plain`
-                            // is isolated to the main actor.
-                            .buttonStyle(.plain)
+    private var folderList: some View {
+        List {
+            if let currentPath = browser.currentPath {
+                Section {
+                    locationRow(currentPath)
+                } footer: {
+                    if let refusal = browser.refusal {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            Text(refusal)
                         }
-                    } header: {
-                        Text("Folders")
-                    } footer: {
-                        if browser.truncated {
-                            Text("Only part of this folder is available. Filtering searches the loaded folders only.")
-                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("directory-browser-refusal")
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .listSectionSpacing(.compact)
-            .contentMargins(.top, 8, for: .scrollContent)
-            .searchable(
-                text: $browser.filter,
-                isPresented: $isFiltering,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: String(localized: "Filter folders"))
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
-            .scrollDismissesKeyboard(.interactively)
-            .onChange(of: browser.currentPath) { _, _ in
-                isFiltering = false
-            }
-            .navigationTitle(purpose.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if purpose.offersHidingDotFolders {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        // Not a button-style Toggle: on iOS 26.5 its selected
-                        // fill was lost whenever the bar redrew, such as after
-                        // the filter closed, leaving a white symbol on white.
-                        Button("Hide Dot Folders",
-                            systemImage: prefersHidingDotFolders ? "eye.slash" : "eye"
-                        ) {
-                            prefersHidingDotFolders.toggle()
-                        }
-                        .accessibilityValue(prefersHidingDotFolders ? "On" : "Off")
-                        .accessibilityAddTraits(.isToggle)
-                        .accessibilityIdentifier("directory-browser-hide-dot-folders")
-                    }
-                    // A view option, so it does not share Select's glass.
-                    if #available(iOS 26.0, *) {
-                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                    }
+
+            if let errorMessage = browser.errorMessage {
+                Section {
+                    Label("Couldn't Load Folders", systemImage: "exclamationmark.triangle")
+                        .font(.headline)
+                    Text(errorMessage)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Button("Try Again", action: browser.retry)
+                        .accessibilityIdentifier("directory-browser-retry")
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    if isUsing {
-                        ProgressView()
+            }
+
+            if browser.isLoading {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Loading folders…")
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            } else if browser.currentPath != nil {
+                let visibleDirectories = browser.visibleDirectories(hidingDotFolders: hidesDotFolders)
+                Section {
+                    if visibleDirectories.isEmpty {
+                        emptyState
                     } else {
-                        Button(purpose.useTitle) {
-                            if let currentPath = browser.currentPath {
-                                onUse(currentPath)
-                            }
+                        let rows = visibleDirectories.map {
+                            Row(name: $0, isSymbolicLink: browser.isSymbolicLink($0))
                         }
-                        .accessibilityLabel(purpose.useLabel)
-                        .accessibilityIdentifier("directory-browser-select")
-                        .disabled(browser.currentPath == nil || browser.isLoading)
+                        ForEach(rows, id: \.self) { @Sendable row in
+                            let name = row.name
+                            Button {
+                                browser.enter(name)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "folder")
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityHidden(true)
+                                    Text(name)
+                                        .foregroundStyle(.primary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if row.isSymbolicLink {
+                                        Image(systemName: "link")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .accessibilityLabel("Symbolic link")
+                                    }
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "chevron.forward")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityHidden(true)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                            .accessibilityHint("Open folder")
+                            .accessibilityIdentifier("directory-browser-folder-\(name)")
+                        }
+                        // Not on the rows: their content is Sendable, and `.plain`
+                        // is isolated to the main actor.
+                        .buttonStyle(.plain)
+                    }
+                } header: {
+                    Text("Folders")
+                } footer: {
+                    if browser.truncated {
+                        Text("Only part of this folder is available. Filtering searches the loaded folders only.")
                     }
                 }
             }
         }
-        .presentationDragIndicator(.visible)
-        .onAppear { browser.start() }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .searchable(
+            text: $browser.filter,
+            isPresented: $isFiltering,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: String(localized: "Filter folders"))
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: browser.currentPath) { _, _ in
+            isFiltering = false
+        }
         .onDisappear { browser.cancel() }
+        .navigationTitle(purpose.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if purpose.offersHidingDotFolders {
+                ToolbarItem(placement: .topBarTrailing) {
+                    // Not a button-style Toggle: on iOS 26.5 its selected
+                    // fill was lost whenever the bar redrew, such as after
+                    // the filter closed, leaving a white symbol on white.
+                    Button("Hide Dot Folders",
+                        systemImage: prefersHidingDotFolders ? "eye.slash" : "eye"
+                    ) {
+                        prefersHidingDotFolders.toggle()
+                    }
+                    .accessibilityValue(prefersHidingDotFolders ? "On" : "Off")
+                    .accessibilityAddTraits(.isToggle)
+                    .accessibilityIdentifier("directory-browser-hide-dot-folders")
+                }
+                // A view option, so it does not share Select's glass.
+                if #available(iOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                if isUsing {
+                    ProgressView()
+                } else {
+                    Button(purpose.useTitle) {
+                        if let currentPath = browser.currentPath {
+                            onUse(currentPath)
+                        }
+                    }
+                    .accessibilityLabel(purpose.useLabel)
+                    .accessibilityIdentifier("directory-browser-select")
+                    .disabled(browser.currentPath == nil || browser.isLoading)
+                }
+            }
+        }
+    }
+
+    private var placesList: some View {
+        List {
+            if let directories {
+                if !directories.saved.isEmpty {
+                    Section {
+                        ForEach(directories.saved, id: \.self) { path in
+                            placeRow(path, systemImage: "star.fill", tint: .accentColor)
+                                .contextMenu {
+                                    Button("Browse Inside", systemImage: "folder") { browse(path) }
+                                    Button("Remove from Saved", systemImage: "star.slash", role: .destructive) {
+                                        directories.unsave(path)
+                                    }
+                                }
+                        }
+                    } header: {
+                        Text("Saved Directories")
+                    } footer: {
+                        if directories.recent.isEmpty { placesFooter }
+                    }
+                }
+                if !directories.recent.isEmpty {
+                    Section {
+                        ForEach(directories.recent, id: \.self) { path in
+                            placeRow(path, systemImage: "clock", tint: .secondary)
+                                .contextMenu {
+                                    Button("Browse Inside", systemImage: "folder") { browse(path) }
+                                    Button("Save Directory", systemImage: "star") { directories.save(path) }
+                                    Button("Remove from Recent", systemImage: "trash", role: .destructive) {
+                                        directories.forgetRecent(path)
+                                    }
+                                }
+                        }
+                    } header: {
+                        Text("Recent Directories")
+                    } footer: {
+                        placesFooter
+                    }
+                }
+            }
+            Section {
+                Button {
+                    browse(nil)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "house")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24)
+                            .accessibilityHidden(true)
+                        Text("Home")
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityHint("Open folder")
+                .accessibilityIdentifier("directory-browser-home")
+            }
+        }
+        .buttonStyle(.plain)
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .navigationTitle(purpose.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var placesFooter: some View {
+        Text("Tap a directory to use it. Touch and hold for more.")
+    }
+
+    private func placeRow(_ path: String, systemImage: String, tint: Color) -> some View {
+        Button {
+            onUse(path)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(tint)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: RemoteHostPath.lastComponent(of: path))
+                        .foregroundStyle(.primary)
+                    Text(verbatim: RemoteHostPath.abbreviatingHome(path, home: home))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("directory-place-\(RemoteHostPath.lastComponent(of: path))")
+    }
+
+    private func browse(_ path: String?) {
+        browser.open(path)
+        isBrowsingFolders = true
     }
 
     private func locationRow(_ path: String) -> some View {
@@ -229,6 +378,23 @@ struct RemoteDirectoryBrowserView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("directory-browser-location")
+
+            if let directories {
+                let isSaved = directories.isSaved(path)
+                Button {
+                    if isSaved { directories.unsave(path) } else { directories.save(path) }
+                } label: {
+                    Image(systemName: isSaved ? "star.fill" : "star")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityLabel("Save Directory")
+                .accessibilityValue(isSaved ? "On" : "Off")
+                .accessibilityAddTraits(.isToggle)
+                .accessibilityIdentifier("directory-browser-save")
+            }
 
             Button(action: browser.goBack) {
                 Image(systemName: "arrow.up")

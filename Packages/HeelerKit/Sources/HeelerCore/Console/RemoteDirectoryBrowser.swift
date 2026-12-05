@@ -75,6 +75,17 @@ package final class RemoteDirectoryBrowser: Identifiable {
         load(path: initialPath, fallbackToHome: initialPath != nil)
     }
 
+    package func open(_ path: String?) {
+        let target = path.flatMap { RemoteHostPath.isAbsolute($0) ? $0 : nil }
+        currentPath = nil
+        directories = []
+        symbolicLinks = []
+        truncated = false
+        filter = ""
+        refusal = nil
+        load(path: target, fallbackToHome: target != nil)
+    }
+
     /// Retries the failed destination instead of sending the user home.
     package func retry() {
         load(path: requestedPath, fallbackToHome: requestedFallbackToHome)

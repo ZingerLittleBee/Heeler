@@ -246,6 +246,7 @@ package final class StartAgentStore {
 
     package var selectedHostID: Host.ID? {
         didSet {
+            directories.connection = selectedHostConnection
             // A workspace belongs to one Host; switching Hosts drops a stale
             // pick so it can never target the wrong session.
             if selectedHostID != oldValue {
@@ -312,6 +313,7 @@ package final class StartAgentStore {
         if let selectedHostID, !next.contains(where: { $0.id == selectedHostID }) {
             self.selectedHostID = nil
         }
+        directories.connection = selectedHostConnection
     }
 
     package func selectHost(_ connection: HostMachine.Connection) {
@@ -464,22 +466,16 @@ package final class StartAgentStore {
     /// to the Host's home directory at submit. Trimmed before use.
     package var newWorkspaceDirectory: String = ""
     package var initialBrowseDirectory: String? {
-        if let current = Self.nonEmptyTrimmed(newWorkspaceDirectory), RemoteHostPath.isAbsolute(current) {
-            return current
-        }
-        guard let connection = selectedHostConnection else { return nil }
-        return recents.directory(for: connection)
+        Self.nonEmptyTrimmed(newWorkspaceDirectory).flatMap { RemoteHostPath.isAbsolute($0) ? $0 : nil }
     }
 
     /// Selecting a directory switches the draft destination without starting
     /// an Agent, and remembers the path for this Host. Dismissing the browser
     /// never changes the current selection.
-    package func applyBrowsedDirectory(_ path: String) {
+    package func selectDirectory(_ path: String) {
         guard offersNewWorkspace, RemoteHostPath.isAbsolute(path) else { return }
         newWorkspaceDirectory = path
-        if let connection = selectedHostConnection {
-            recents.rememberDirectory(path, for: connection)
-        }
+        directories.use(path)
         selectNewWorkspace()
     }
 
@@ -575,6 +571,7 @@ package final class StartAgentStore {
     private let isAgentListed: (ConsoleAgent.ID) -> Bool
     private let programExit: (ConsoleAgent.ID) -> ProgramExit?
     @ObservationIgnored private let recents: RecentLaunchStore
+    package let directories: WorkspaceDirectories
     /// The device's Launch Presets, read when the form shows them.
     private let presetsProvider: () -> [LaunchPreset]
     /// The variable a harness's Accounts set on a Host (its Accounts'
@@ -634,6 +631,7 @@ package final class StartAgentStore {
         self.isAgentListed = isAgentListed
         self.programExit = programExit
         self.recents = recents
+        self.directories = WorkspaceDirectories(recents: recents)
         // Origin wins; else the item's Server; else the Server last chosen
         // here; else the one Host's first Server when there is only one Host.
         self.selectedHostID =
@@ -642,6 +640,7 @@ package final class StartAgentStore {
             ?? recents.preferredHostID(in: hosts)
             ?? (hostChoices.count == 1 ? hostChoices.first?.servers.first?.id : nil)
         pickedWorkspaceID = gitHubLaunch?.workspaceID
+        directories.connection = selectedHostConnection
         restoreLaunchTarget()
         remembersHostPicks = true
     }

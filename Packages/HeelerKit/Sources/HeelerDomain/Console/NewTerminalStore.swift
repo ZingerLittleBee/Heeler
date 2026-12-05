@@ -32,6 +32,7 @@ package final class NewTerminalStore {
 
     package var selectedHostID: Host.ID? {
         didSet {
+            directories.connection = selectedHostConnection
             guard selectedHostID != oldValue else { return }
             pickedWorkspaceID = nil
             target = .existingWorkspace
@@ -99,7 +100,7 @@ package final class NewTerminalStore {
     /// Whether a Host's desktop app could apply a typed Workspace name now.
     private let offersTabNames: (Host.ID) -> Bool
     private let offersDesktopAppNames: (Host.ID) -> Bool
-    @ObservationIgnored private let recents: RecentLaunchStore
+    package let directories: WorkspaceDirectories
 
     package init(
         hosts: [Host],
@@ -117,7 +118,7 @@ package final class NewTerminalStore {
         let hostChoices = LaunchHostChoice.grouped(hosts)
         self.offersTabNames = offersTabNames ?? { id in hosts.first { $0.id == id }?.capabilities.tabNames == true }
         self.offersDesktopAppNames = offersDesktopAppNames
-        self.recents = recents
+        self.directories = WorkspaceDirectories(recents: recents)
         self.hosts = hosts
         self.hostChoices = hostChoices
         self.workspacesProvider = workspaces
@@ -129,6 +130,7 @@ package final class NewTerminalStore {
             initialHostID.flatMap { id in hosts.contains { $0.id == id } ? id : nil }
             ?? (hostChoices.count == 1 ? hostChoices.first?.servers.first?.id : nil)
         pickedWorkspaceID = initialWorkspaceID
+        directories.connection = selectedHostConnection
     }
 
     /// The selected Host's Workspaces in herdr's order.
@@ -167,19 +169,13 @@ package final class NewTerminalStore {
     }
 
     package var initialBrowseDirectory: String? {
-        if let current = Self.nonEmptyTrimmed(newWorkspaceDirectory), RemoteHostPath.isAbsolute(current) {
-            return current
-        }
-        guard let connection = selectedHostConnection else { return nil }
-        return recents.directory(for: connection)
+        Self.nonEmptyTrimmed(newWorkspaceDirectory).flatMap { RemoteHostPath.isAbsolute($0) ? $0 : nil }
     }
 
-    package func applyBrowsedDirectory(_ path: String) {
+    package func selectDirectory(_ path: String) {
         guard RemoteHostPath.isAbsolute(path) else { return }
         newWorkspaceDirectory = path
-        if let connection = selectedHostConnection {
-            recents.rememberDirectory(path, for: connection)
-        }
+        directories.use(path)
         target = .newWorkspace
     }
 

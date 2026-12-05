@@ -118,7 +118,7 @@ struct NewTerminalStoreTests {
         store.selectedHostID = core.id
         #expect(!store.offersWorkspaceAndTabNames)
         if newWorkspace {
-            store.applyBrowsedDirectory("/srv/new")
+            store.selectDirectory("/srv/new")
             store.newWorkspaceLabel = "hidden workspace"
         }
 
@@ -145,9 +145,9 @@ struct NewTerminalStoreTests {
     @Test func newWorkspaceUsesTheBrowsedDirectoryAndName() async {
         let recorder = Recorder()
         let store = makeStore(recorder: recorder)
-        store.applyBrowsedDirectory("relative/path")
+        store.selectDirectory("relative/path")
         #expect(store.target == .existingWorkspace)
-        store.applyBrowsedDirectory("/srv/new")
+        store.selectDirectory("/srv/new")
         store.newWorkspaceLabel = " scratch "
         store.tabLabel = "shell"
         await store.submit()
@@ -175,7 +175,7 @@ struct NewTerminalStoreTests {
         let store = makeStore(home: #"C:\Users\dev"#, recorder: recorder)
         store.selectNewWorkspace()
         await store.submit()
-        store.applyBrowsedDirectory("D:/Projects/new workspace")
+        store.selectDirectory("D:/Projects/new workspace")
         await store.submit()
         #expect(recorder.destinations == [
             .newWorkspace(NewWorkspaceSpec(directory: #"C:\Users\dev"#, label: nil), tabLabel: nil),
@@ -207,7 +207,7 @@ struct NewTerminalStoreTests {
         let store = makeStore(hosts: [host, other], recorder: Recorder())
         store.selectedHostID = host.id
         store.selectExistingWorkspace("w2")
-        store.applyBrowsedDirectory("/srv/new")
+        store.selectDirectory("/srv/new")
         store.newWorkspaceLabel = "scratch"
         store.selectedHostID = other.id
         #expect(store.target == .existingWorkspace)
@@ -216,25 +216,27 @@ struct NewTerminalStoreTests {
         #expect(store.selectedWorkspaceID == "w1")
     }
 
-    @Test func remembersTheLastBrowsedDirectoryPerHostAcrossReopenings() {
+    @Test func remembersBrowsedDirectoriesPerHostAcrossReopenings() {
         let rex = Host(name: "studio", address: "host.example", username: "dev", serverKind: .rex)
         let other = Host.fixture(name: "other", address: "other.example")
         let recents = makeRecents()
 
         let first = makeStore(hosts: [host, rex, other], recents: recents, recorder: Recorder())
         first.selectedHostID = host.id
-        first.applyBrowsedDirectory("/srv/studio-project")
+        first.selectDirectory("/srv/studio-project")
         #expect(first.initialBrowseDirectory == "/srv/studio-project")
+        #expect(first.directories.recent == ["/srv/studio-project"])
 
         first.selectedHostID = rex.id
-        #expect(first.initialBrowseDirectory == "/srv/studio-project")
+        #expect(first.directories.recent == ["/srv/studio-project"])
 
         first.selectedHostID = other.id
-        #expect(first.initialBrowseDirectory == nil)
+        #expect(first.directories.recent.isEmpty)
 
         let reopened = makeStore(hosts: [host, rex, other], recents: recents, recorder: Recorder())
         reopened.selectedHostID = rex.id
-        #expect(reopened.initialBrowseDirectory == "/srv/studio-project")
+        #expect(reopened.initialBrowseDirectory == nil)
+        #expect(reopened.directories.recent == ["/srv/studio-project"])
     }
 }
 
