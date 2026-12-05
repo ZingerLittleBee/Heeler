@@ -42,6 +42,7 @@ package typealias VoiceAudioSink = @Sendable (AVAudioPCMBuffer) -> Void
 package protocol VoiceRecorder: AnyObject {
     /// Asks the first time; afterwards reports the user's choice.
     func requestPermission() async -> Bool
+    func prepareDucking() -> Bool
     /// Ends on its own at `maxDuration`, calling `onEnded`. With
     /// `builtInMicrophone`, records from the device's own microphone whatever
     /// else is connected. `onAudio` hears the recording as it is made.
@@ -57,6 +58,10 @@ package protocol VoiceRecorder: AnyObject {
     /// a change of audio hardware. `stop()` still returns what was heard
     /// before it.
     var onEnded: (@MainActor () -> Void)? { get set }
+}
+
+extension VoiceRecorder {
+    package func prepareDucking() -> Bool { false }
 }
 
 /// The one format Voice Input records: 16 kHz mono 16-bit linear PCM.
@@ -164,6 +169,7 @@ package final class SystemVoiceRecorder: VoiceRecorder {
     private var engine: AVAudioEngine?
     private var tap: VoiceCaptureTap?
     private var observers: [NSObjectProtocol] = []
+    private var isSessionActive = false
 
     package init() {}
 
@@ -180,9 +186,31 @@ package final class SystemVoiceRecorder: VoiceRecorder {
         }
     }
 
+    package func prepareDucking() -> Bool {
+        #if os(iOS)
+        if engine != nil || isSessionActive { return isSessionActive }
+        let session = AVAudioSession.sharedInstance()
+        guard session.isOtherAudioPlaying else { return false }
+        do {
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
+            try session.setActive(true)
+            isSessionActive = true
+            return true
+        } catch {
+            deactivate()
+            return false
+        }
+        #else
+        return false
+        #endif
+    }
+
     package func start(maxDuration: TimeInterval, builtInMicrophone: Bool, onAudio: VoiceAudioSink?) throws {
-        cancel()
-        guard let format = VoicePCM.format else { throw VoiceRecorderError.microphoneUnavailable }
+        if engine != nil { end() }
+        guard let format = VoicePCM.format else {
+            if isSessionActive { deactivate() }
+            throw VoiceRecorderError.microphoneUnavailable
+        }
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         do {
@@ -190,13 +218,16 @@ package final class SystemVoiceRecorder: VoiceRecorder {
                 .playAndRecord, mode: .default,
                 options: Self.categoryOptions(builtInMicrophone: builtInMicrophone))
             // A preference outlives the session, so it is cleared when off.
-            try? session.setPreferredInput(
-                builtInMicrophone
-                    ? session.availableInputs?.first { $0.portType == .builtInMic } : nil)
+            if builtInMicrophone || session.preferredInput != nil {
+                try? session.setPreferredInput(
+                    builtInMicrophone
+                        ? session.availableInputs?.first { $0.portType == .builtInMic } : nil)
+            }
             // The tap that stops a recording lands while the session still
             // records, and iOS mutes haptics then unless this is on.
             try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
+            isSessionActive = true
         } catch {
             deactivate()
             throw VoiceRecorderError.microphoneUnavailable
@@ -243,7 +274,7 @@ package final class SystemVoiceRecorder: VoiceRecorder {
     }
 
     package func cancel() {
-        guard engine != nil else { return }
+        guard engine != nil || isSessionActive else { return }
         end()
     }
 
@@ -264,7 +295,9 @@ package final class SystemVoiceRecorder: VoiceRecorder {
     /// without the call profile's fallback never offers a Bluetooth
     /// microphone that cannot record in full bandwidth.
     package nonisolated static func categoryOptions(builtInMicrophone: Bool) -> AVAudioSession.CategoryOptions {
-        var options: AVAudioSession.CategoryOptions = [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker]
+        var options: AVAudioSession.CategoryOptions = [
+            .mixWithOthers, .duckOthers, .allowBluetoothA2DP, .defaultToSpeaker,
+        ]
         if !builtInMicrophone, #available(iOS 26.0, *) {
             options.insert(.bluetoothHighQualityRecording)
         }
@@ -327,11 +360,18 @@ package final class SystemVoiceRecorder: VoiceRecorder {
     }
 
     private func deactivate() {
+        isSessionActive = false
         let center = NotificationCenter.default
         for observer in observers { center.removeObserver(observer) }
         observers = []
         #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            Self.log.error("Failed to deactivate audio session: \(error.localizedDescription, privacy: .public)")
+        }
+        try? session.setCategory(.ambient, mode: .default, options: [])
         #endif
     }
 }
