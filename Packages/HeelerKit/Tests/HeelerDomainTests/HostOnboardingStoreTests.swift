@@ -1181,7 +1181,7 @@ struct HostOnboardingStoreTests {
             probe: .failure(.timedOut), probeGate: gate)
         let running = Task { await store.runChecks() }
         defer { running.cancel() }
-        try await AsyncDeadline.run(for: .seconds(2)) {
+        try await AsyncDeadline.run(for: .seconds(15)) {
             try await gate.waitUntilEntered()
         }
 

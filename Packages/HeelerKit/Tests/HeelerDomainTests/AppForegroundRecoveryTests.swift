@@ -472,7 +472,8 @@ struct AppForegroundRecoveryTests {
         // sequence itself is pinned by
         // `aStillBrokenHostNeverPublishesConnectedOnItsWayBackToFailed`.
         #expect(store.hostConnectionGenerations[host.id] == generation)
-        #expect(await stillStopped.capturedSubscriptions.isEmpty)
+        #expect(await stillStopped.snapshotFetchCount == 0)
+        #expect(await stillStopped.isClosed)
         // One attempt, not a loop: the initial dial plus this return's.
         #expect(await connector.connectCount == 2)
 
@@ -1088,7 +1089,8 @@ struct AppForegroundRecoveryTests {
         let session = EventsSession(
             subscriptions: HostConsoleProjection.subscriptions(paneIDs: []),
             connect: { try await connector.connect() },
-            reconnectPolicy: Self.parkedSecondAttemptPolicy,
+            reconnectPolicy: ReconnectPolicy(
+                initialDelay: .seconds(10), multiplier: 2, maxDelay: .seconds(10)),
             keepalive: nil)
         let recorder = PublishedStatusRecorder()
         let projection = HostConsoleProjection(
@@ -1240,10 +1242,10 @@ struct AppForegroundRecoveryTests {
         _ comment: Comment, timeout: Duration = .seconds(5),
         condition: () async -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { break }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
         #expect(await condition(), comment)
     }

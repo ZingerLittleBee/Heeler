@@ -160,13 +160,21 @@ struct OpenCodeProbeTests {
             let nonce = OpenCodeProbe.makeNonce()
             let script = String(decoding: OpenCodeProbe.script(query, nonce: nonce), as: UTF8.self)
             let parts = ScriptParts(OpenCodeProbe.script(query, nonce: nonce), nonce: nonce)
+            let shell = parts.shell.joined(separator: "\n")
             let cli = try #require(parts.shell.first { $0.hasPrefix("    \"$sq\" ") })
             #expect(cli.contains(" -readonly "))
             let python = parts.python.joined(separator: "\n")
             #expect(python.contains("\"?mode=ro\""))
+            #expect(python.contains("\"&immutable=1\" if sys.argv[2:] == [\"1\"] else \"\""))
             #expect(python.contains("PRAGMA query_only = 1"))
             #expect(parts.sql.contains("PRAGMA query_only = 1;"))
-            for forbidden in ["immutable", "mode=rw", "mode=rwc", "nolock"] {
+            if query.readsClosedStore {
+                #expect(shell.contains("src=\"file:$db?mode=ro&immutable=1\"; im=1"))
+            } else {
+                #expect(!shell.contains("immutable"))
+                #expect(!shell.contains("im=1"))
+            }
+            for forbidden in ["mode=rw", "mode=rwc", "nolock"] {
                 #expect(!script.contains(forbidden), "\(forbidden)")
             }
         }
@@ -294,8 +302,10 @@ struct OpenCodeProbeTests {
     @Test func aStoreWithoutASideFileReadsAsClosedBeforeAnyReaderStarts() throws {
         let nonce = OpenCodeProbe.makeNonce()
         let shell = ScriptParts(OpenCodeProbe.script(Self.tail, nonce: nonce), nonce: nonce).shell
+        #expect(shell.contains("im=0"))
+        #expect(!shell.contains("im=1"))
         let closed = try #require(
-            shell.firstIndex(of: "elif [ ! -e \"$db-wal\" ] || [ ! -e \"$db-shm\" ]; then"))
+            shell.firstIndex(of: "elif [ \"$im\" = 0 ] && { [ ! -e \"$db-wal\" ] || [ ! -e \"$db-shm\" ]; }; then"))
         let readers = try #require(shell.firstIndex(of: "elif [ -n \"$sq$py\" ]; then"))
         #expect(shell[closed + 1] == "  printf 'P closed\\n'")
         #expect(closed < readers)

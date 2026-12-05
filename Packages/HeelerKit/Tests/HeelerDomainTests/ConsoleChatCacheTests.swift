@@ -378,8 +378,11 @@ struct ConsoleChatCacheTests {
         let saved = Self.agent(host: host, session: Self.sessionA)
         await cache.saveAgentDirectory([ChatCachedAgent(saved)], for: host)
         let entry = try await Self.saveTranscript(for: saved, on: host, in: cache)
-        let console = ConsoleStore(chatCache: cache)
+        let console = ConsoleStore(
+            chatCache: cache,
+            makeProjection: { OfflinePOSIXProjection(host: $0) })
         console.setHosts([host])
+        await console.resolveHostPlatform(host.id)
         try await Self.waitUntil { await cache.isWaiting }
         let live = Self.agent(host: host, session: nil)
         console.cachedChats.observe([live], on: host)
@@ -431,8 +434,11 @@ struct ConsoleChatCacheTests {
             workspaceID: changed == "workspace" ? "w2" : "w1",
             tabID: changed == "tab" ? "tab2" : "tab1",
             kind: changed == "kind" ? "claude" : "codex", paneID: changed == "pane" ? "w1:p2" : "w1:p1")
-        let console = ConsoleStore(chatCache: cache)
+        let console = ConsoleStore(
+            chatCache: cache,
+            makeProjection: { OfflinePOSIXProjection(host: $0) })
         console.setHosts([activeHost])
+        await console.resolveHostPlatform(activeHost.id)
         let program = try #require(ChatProgram(rawValue: live.agent.kind))
         let chat = try #require(console.chatStore(for: live, program: program))
 
@@ -1035,5 +1041,109 @@ struct ConsoleChatCacheTests {
     private static func reference(_ agent: ConsoleAgent) -> ConversationReference? {
         guard case .bound(let reference) = ConversationReference.resolve(agent.agent.agentSession) else { return nil }
         return reference
+    }
+}
+
+@MainActor
+private final class OfflinePOSIXProjection: ConsoleHostProjection {
+    var host: Host
+    var status: EventsSessionStatus? = nil
+    var standingFailure: TransportError? = nil
+    var latency: Duration? = nil
+    var routeID: UUID? = nil
+    var syncError: String? = nil
+    var leakedEnvironmentNames: Set<String> = []
+    var transportGeneration: UInt64 = 0
+    var isAwaitingSnapshot = true
+    var workspaces: [ConsoleWorkspace] = []
+    var removedWorktreesByAgent: [ConsoleAgent.ID: WorktreeRemovalReceipt] = [:]
+    var terminalsByPane: [String: ConsoleTerminal] = [:]
+    var agentsByPane: [String: ConsoleAgent] = [:]
+    var lastKnownAgentsByPane: [String: ConsoleAgent] = [:]
+    var sidebarRevision: UInt64 = 0
+    var terminalLabelKeys: [String] = []
+    let keepsDetailsToInventory = false
+    let leftInventoryMessage = TerminalStatusPresentation.coreGoneMessage
+    let leftInventoryError = TransportError.herdrCoreTerminalGone
+
+    init(host: Host) {
+        self.host = host
+    }
+
+    func start(isActive _: Bool) {}
+    func resume() async {}
+    func revalidate() async {}
+    func suspend() async {}
+    func retry() async {}
+    func cancelConnecting() async {}
+    func end() {}
+    func refreshTerminalInventory() async {}
+    func refreshSidebarMetadata() async {}
+    func setShownAgents(_: Set<String>) {}
+    func promptAgent(_: AgentPromptParams) async throws -> Agent { throw TransportError.cancelled }
+    func availableAgentKinds() async throws -> [SupportedAgentKind] { throw TransportError.cancelled }
+    func startAgent(_: AgentLaunchRequest) async throws -> Agent { throw TransportError.cancelled }
+    func startAgentInNewWorktree(_: AgentLaunchRequest, worktree _: WorktreeSpec) async throws -> Agent {
+        throw TransportError.cancelled
+    }
+    func startAgentInNewWorkspace(_: AgentLaunchRequest, workspace _: NewWorkspaceSpec) async throws -> Agent {
+        throw TransportError.cancelled
+    }
+    func createShellTerminal(_: ShellTerminalCreationRequest) async throws -> ShellTerminalIdentity {
+        throw TransportError.cancelled
+    }
+    func createShellWorkspace(_: NewWorkspaceSpec, tabLabel _: String?) async throws -> ShellTerminalIdentity {
+        throw TransportError.cancelled
+    }
+    func paneExists(_: String) async throws -> Bool { throw TransportError.cancelled }
+    func closePane(_: String) async throws {}
+    func closeTab(_: String) async throws {}
+    func listWorktrees(forWorkspaceID _: String) async throws -> WorktreeListResponse {
+        throw TransportError.cancelled
+    }
+    func removeWorktree(_: WorktreeRemovalRequest) async throws -> WorktreeRemovalReceipt {
+        throw TransportError.cancelled
+    }
+    func worktreeRemovalRisk(_: WorktreeRemovalRequest) async throws -> WorktreeRemovalRisk? {
+        throw TransportError.cancelled
+    }
+    func focusAgent(_: String) async throws {}
+    func renameAgent(_: String, name _: String?) async throws {}
+    func renameWorkspace(_: String, label _: String) async throws {}
+    func agentInfo(paneID _: String) async throws -> Agent { throw TransportError.cancelled }
+    func processInfo(paneID _: String) async throws -> PaneProcessInfo { throw TransportError.cancelled }
+    func readAgentScreen(_: String) async throws -> ANSIScreen { throw TransportError.cancelled }
+    func readTerminalScreen(_: String) async throws -> ANSIScreen { throw TransportError.cancelled }
+    func sendAgentKeys(_: [String], to _: String) async throws {}
+    func pasteIntoAgent(_: String, paneID _: String) async throws {}
+    func terminalRunner() -> TerminalSessionRunner { { _, _ in } }
+    func imageStager(beside _: String, keepingTo _: TerminalCorePin) -> ImageStager {
+        { _, _ in throw TransportError.cancelled }
+    }
+    func fileStager(beside _: String, keepingTo _: TerminalCorePin) -> FileStager {
+        { _, _ in throw TransportError.cancelled }
+    }
+    func sessionFileReader() -> SessionFileReader { { _ in throw TransportError.cancelled } }
+    func modelContextWindowResolver() -> ModelContextWindowResolver { { _ in throw TransportError.cancelled } }
+    func chatHostFiles() -> ChatHostFiles {
+        ChatHostFiles(
+            status: { _ in throw TransportError.cancelled },
+            list: { _ in throw TransportError.cancelled },
+            read: { _ in throw TransportError.cancelled },
+            home: { throw TransportError.cancelled })
+    }
+    func remoteHomeDirectory() async throws -> String { throw TransportError.cancelled }
+    func listRemoteDirectories(at _: String) async throws -> RemoteDirectoryListing {
+        throw TransportError.cancelled
+    }
+    func withHostServices<Value: Sendable>(
+        _ operation: @escaping @Sendable (any HostServices) async throws -> Value
+    ) async throws -> Value {
+        try await operation(ScriptedCoreServices(home: "/home/dev"))
+    }
+    func withNotificationTransport<Value: Sendable>(
+        _: @escaping @Sendable (any Transport) async throws -> Value
+    ) async throws -> Value {
+        throw TransportError.cancelled
     }
 }

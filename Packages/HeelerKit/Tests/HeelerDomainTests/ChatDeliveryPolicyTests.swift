@@ -377,8 +377,12 @@ struct ChatDeliveryPolicyTests {
         }
 
         #expect(try ending(await blocked("hello")) == [.idle, .working, .done, .unknown])
-        let compactStates: [AgentStatus] = [.amp, .droid, .devin].contains(program) ? [] : [.idle, .done]
-        #expect(try ending(busy.validate("/compact")) == compactStates)
+        if [.droid, .devin].contains(program) {
+            #expect(busy.validate("/compact") == nil)
+        } else {
+            let compactStates: [AgentStatus] = program == .amp ? [] : [.idle, .done]
+            #expect(try ending(busy.validate("/compact")) == compactStates)
+        }
         #expect(try ending(await unreadable("hello")) == statuses)
         for state in [
             InputBoxState.text("draft"), .disabled("Working."), .overlay("/compact"), .dialog(title: nil),
@@ -390,9 +394,12 @@ struct ChatDeliveryPolicyTests {
                 : .inputNotReady(state.holdReason(for: program))
             #expect(try ending(refusal) == statuses)
         }
-        let refusedDrafts = program == .amp ? ["/nope"] : ["!ls", "/nope"]
+        let refusedDrafts = program == .amp ? ["!ls", "/nope"] : ["!ls"]
         for refusal in refusedDrafts.map(busy.validate) {
             #expect(try ending(refusal).isEmpty)
+        }
+        if program != .amp {
+            #expect(busy.validate("/nope") == nil)
         }
     }
 

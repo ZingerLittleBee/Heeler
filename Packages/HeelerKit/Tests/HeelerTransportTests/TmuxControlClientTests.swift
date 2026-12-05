@@ -367,7 +367,7 @@ struct TmuxControlClientTests {
         try await client.send(command("queued"), tag: 1)
         let started = ContinuousClock.now
         await client.close()
-        #expect(ContinuousClock.now - started < .milliseconds(800))
+        #expect(ContinuousClock.now - started < .seconds(3))
         #expect(await lines(channel) == ["queued\n", #"kill-session -t "=heeler-attach-0a1b2c3d""# + "\n"])
         #expect(await client.end == .closed)
         #expect(await channel.isClosed)

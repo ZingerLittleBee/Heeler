@@ -571,8 +571,8 @@ struct HerdrCoreDesktopAppNamingTests {
 
         // Later writes of the document, and a new link's snapshot, send nothing more.
         try await fixture.adopt(space)
-        await fixture.transport.endLink()
         let subscribes = await fixture.transport.subscribeCount
+        await fixture.transport.endLink()
         try await fixture.until("a new link") { await fixture.transport.subscribeCount > subscribes }
         try await fixture.until("the new link's document") { fixture.capabilities.desktopAppNaming != nil }
         #expect(await fixture.transport.desktopAppRenames.count == 1)

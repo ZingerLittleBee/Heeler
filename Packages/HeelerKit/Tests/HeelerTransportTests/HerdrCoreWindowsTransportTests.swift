@@ -39,6 +39,7 @@ struct HerdrCoreWindowsTransportTests {
             reconnectPolicy: ReconnectPolicy(
                 initialDelay: .seconds(1), multiplier: 2, maxDelay: .seconds(30), jitterFraction: 0),
             keepalive: nil,
+            initialLeakedEnvironmentDelay: nil,
             sleep: clock.parkedSleep(for:))
     }
 

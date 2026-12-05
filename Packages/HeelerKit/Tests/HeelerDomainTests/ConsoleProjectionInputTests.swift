@@ -147,6 +147,7 @@ struct ConsoleProjectionInputTests {
     @Test func anOfferedChatTypingReplacesThePaneScreen() async throws {
         let rig = makeRig(offersSend: false, kind: "claude", offersChatTyping: true)
         defer { rig.store.setHosts([]) }
+        await rig.store.resolveHostPlatform(rig.host.id)
         let chat = try #require(rig.store.chatStore(for: rig.agent, program: .claude))
 
         let screen = try await chat.screenIO.readScreen()
@@ -158,6 +159,7 @@ struct ConsoleProjectionInputTests {
     @Test func aProjectionWithoutChatTypingReadsThePane() async throws {
         let rig = makeRig(offersSend: false, kind: "claude")
         defer { rig.store.setHosts([]) }
+        await rig.store.resolveHostPlatform(rig.host.id)
         let chat = try #require(rig.store.chatStore(for: rig.agent, program: .claude))
 
         let screen = try await chat.screenIO.readScreen()
@@ -421,9 +423,9 @@ private final class ScriptedInputProjection: ConsoleHostProjection {
         throw TransportError.cancelled
     }
     func withHostServices<Value: Sendable>(
-        _: @escaping @Sendable (any HostServices) async throws -> Value
+        _ operation: @escaping @Sendable (any HostServices) async throws -> Value
     ) async throws -> Value {
-        throw TransportError.cancelled
+        try await operation(ScriptedCoreServices(home: "/home/dev"))
     }
     func withNotificationTransport<Value: Sendable>(
         _: @escaping @Sendable (any Transport) async throws -> Value

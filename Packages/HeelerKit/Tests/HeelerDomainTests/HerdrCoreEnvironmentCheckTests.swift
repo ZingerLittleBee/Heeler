@@ -56,6 +56,7 @@ struct HerdrCoreEnvironmentCheckTests {
                 return host.transport()
             },
             keepalive: nil,
+            initialLeakedEnvironmentDelay: nil,
             sleep: clock.parkedSleep(for:))
     }
 
@@ -364,7 +365,8 @@ struct HerdrCoreEnvironmentNoticeTests {
                         await core.setConnected(true)
                         return core.transport()
                     },
-                    keepalive: nil)
+                    keepalive: nil,
+                    initialLeakedEnvironmentDelay: nil)
             })
     }
 

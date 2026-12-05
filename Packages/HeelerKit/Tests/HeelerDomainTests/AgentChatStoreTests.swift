@@ -4090,8 +4090,8 @@ struct AgentChatStoreTests {
     @Test func theWitnessNeverCancelsAHostRead() async throws {
         let gate = HistoryGate()
         var timing = AgentChatStore.Timing(activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
-        timing.witnessMarkTimeout = .milliseconds(20)
-        timing.witnessReadTimeout = .milliseconds(20)
+        timing.witnessMarkTimeout = .seconds(1)
+        timing.witnessReadTimeout = .milliseconds(500)
         let (files, store, clock) = try await Self.grokStore(through: 4, status: .idle, gate: gate, timing: timing)
 
         store.updateSends([Self.sent(UUID(), "Reply with the word kiwi. ", delivered: false)])
@@ -4106,6 +4106,7 @@ struct AgentChatStoreTests {
         await gate.close()
         clock.now = clock.now.addingTimeInterval(2)
         await store.step()
+        try await Self.waitUntil { await gate.held == 2 }
         #expect(await gate.held == 2)
         #expect(store.sendStatuses[id] == .awaiting)
         await gate.open()

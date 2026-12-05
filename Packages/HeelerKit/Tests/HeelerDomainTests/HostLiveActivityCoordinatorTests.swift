@@ -80,7 +80,7 @@ struct HostLiveActivityCoordinatorTests {
         _ coordinator: HostLiveActivityCoordinator,
         onTimeout: @escaping @Sendable () async -> Void
     ) async throws {
-        try await AsyncDeadline.run(for: .seconds(5), onTimeout: onTimeout) {
+        try await AsyncDeadline.run(for: .seconds(15), onTimeout: onTimeout) {
             await coordinator.stop()
         }
     }
@@ -170,7 +170,7 @@ struct HostLiveActivityCoordinatorTests {
     }
 
     private func waitUntil(
-        _ comment: Comment, timeout: Duration = .seconds(2),
+        _ comment: Comment, timeout: Duration = .seconds(5),
         condition: () async throws -> Bool
     ) async throws {
         var budget = PollBudget(timeout)

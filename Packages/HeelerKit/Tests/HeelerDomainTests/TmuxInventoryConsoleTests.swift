@@ -47,7 +47,8 @@ struct TmuxInventoryConsoleTests {
                     },
                     reconnectPolicy: ReconnectPolicy(
                         initialDelay: .milliseconds(10), multiplier: 1, maxDelay: .milliseconds(10)),
-                    keepalive: keepalive, settledLoopLife: settledLoopLife)
+                    keepalive: keepalive, settledLoopLife: settledLoopLife,
+                    leftoverCleanupDelay: .milliseconds(20))
             },
             coreHostMemory: HerdrCoreHostMemory(defaults: defaults))
         store.setHosts([host])
@@ -326,12 +327,20 @@ struct TmuxInventoryConsoleTests {
         }
         try await Task.sleep(for: .milliseconds(30))
 
-        for nextPane in 10...14 {
+        for (offset, nextPane) in (10...14).enumerated() {
             await tmux.changePanes {
                 $0.append(.make(session: 1, sessionName: "main", window: nextPane, windowIndex: nextPane, pane: nextPane))
             }
             try await waitUntil("pane %\(nextPane)") { panes(store).contains("%\(nextPane)") }
-            try await Task.sleep(for: .milliseconds(140))
+            if offset < 2 {
+                let expected = offset + 2
+                try await waitUntil("attempt \(expected)") {
+                    await tmux.commands.filter { $0.contains("#{session_attached},0") }.count == expected
+                }
+                try await Task.sleep(for: .milliseconds(30))
+            } else {
+                try await Task.sleep(for: .milliseconds(80))
+            }
         }
 
         let attempts = await tmux.commands.filter { $0.contains("#{session_attached},0") }.count

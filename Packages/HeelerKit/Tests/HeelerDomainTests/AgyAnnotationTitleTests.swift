@@ -38,11 +38,11 @@ struct AgyAnnotationTitleTests {
 
     private func waitUntil(
         _ what: String,
-        _ condition: @MainActor () -> Bool,
+        _ condition: @MainActor () async -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
         for _ in 0..<500 {
-            if condition() { return }
+            if await condition() { return }
             try await Task.sleep(for: .milliseconds(10))
         }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
@@ -461,26 +461,23 @@ struct AgyAnnotationTitleTests {
         await store.resolveHostPlatform(host.id)
         try await waitUntil("platform resolved") { store.hostPlatforms[host.id] != nil }
         let transcript = Self.transcriptPath(id: Self.firstID)
-        for _ in 0..<200 {
+        try await waitUntil("initial pbtxt and transcript reads") {
             let paths = await files.reads.map(\.path)
-            if paths.contains(pbtxt), paths.contains(transcript) { break }
-            try await Task.sleep(for: .milliseconds(5))
+            return paths.contains(pbtxt) && paths.contains(transcript)
         }
-        try await Task.sleep(for: .milliseconds(30))
+        try await Task.sleep(for: .milliseconds(80))
         let initialChecks = await files.reads.filter { $0.path == pbtxt }.count
         #expect(initialChecks >= 1)
         try await Task.sleep(for: .milliseconds(120))
         #expect(await files.reads.filter { $0.path == pbtxt }.count == initialChecks)
 
-        // Turning working and bumping stateChangeSeq must not re-read missing .pbtxt.
         let snapshotsBeforeWorking = await transport.snapshotFetchCount
         let working = makeInfo(status: .working, seq: 2, revision: 2)
         await transport.setSnapshot(.fixture(agents: [working]))
         _ = await transport.emit(.agentStatusChanged(paneID: "w1:p1", status: .working))
-        for _ in 0..<200 {
+        try await waitUntil("working snapshot") {
             let snapshotsNow = await transport.snapshotFetchCount
-            if store.agents.first?.agent.status == .working, snapshotsNow > snapshotsBeforeWorking { break }
-            try await Task.sleep(for: .milliseconds(5))
+            return store.agents.first?.agent.status == .working && snapshotsNow > snapshotsBeforeWorking
         }
         try await Task.sleep(for: .milliseconds(80))
         #expect(await files.reads.filter { $0.path == pbtxt }.count == initialChecks)

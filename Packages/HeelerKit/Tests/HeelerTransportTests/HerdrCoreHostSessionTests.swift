@@ -57,6 +57,7 @@ struct HerdrCoreHostSessionTests {
             reconnectPolicy: ReconnectPolicy(
                 initialDelay: .seconds(1), multiplier: 2, maxDelay: .seconds(30), jitterFraction: 0),
             keepalive: keepalive,
+            initialLeakedEnvironmentDelay: nil,
             sleep: clock.parkedSleep(for:))
     }
 

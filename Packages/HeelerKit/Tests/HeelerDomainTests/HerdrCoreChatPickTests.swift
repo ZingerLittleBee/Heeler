@@ -1653,7 +1653,9 @@ struct HerdrCoreChatPickTests {
     /// through.
     @Test func aHerdrTUIChatOffersNoList() async throws {
         let tui = Host(address: "tui.example", username: "dev", serverKind: .herdrTUI)
-        let transport = ScriptedTransport(snapshot: .fixture(agents: [.fixture(paneID: "w1:p1")]))
+        let info = AgentInfo.fixture(paneID: "w1:p1")
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        await transport.scriptChat(files: VirtualHostFiles().hostFiles(), agent: Agent(info))
         let store = ConsoleStore(
             chatCache: VolatileChatTranscriptCache(),
             makeSession: { _, subscriptions in
@@ -1662,7 +1664,7 @@ struct HerdrCoreChatPickTests {
         defer { store.setHosts([]) }
         store.setHosts([tui])
         await store.resume()
-        for _ in 0..<500 where store.agents.isEmpty {
+        for _ in 0..<500 where store.agents.isEmpty || store.hostPlatforms[tui.id] == nil {
             try await Task.sleep(for: .milliseconds(10))
         }
         let agent = try #require(store.agents.first)

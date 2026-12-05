@@ -395,7 +395,9 @@ struct ConsoleStoreTests {
             first.id: ScriptedTransport(), second.id: ScriptedTransport(),
             elsewhere.id: ScriptedTransport(),
         ]
-        let store = makeStore(transports: transports)
+        let store = makeStore(
+            transports: transports,
+            reconnectPolicy: ReconnectPolicy(initialDelay: .seconds(10), multiplier: 2, maxDelay: .seconds(10)))
         store.setHosts([first, second, elsewhere])
         defer { store.setHosts([]) }
         await store.resume()
@@ -1711,6 +1713,8 @@ struct ConsoleStoreTests {
                 == true)
         await transport.setSnapshot(
             .fixture(agents: [.fixture(paneID: "w1:p1", status: .blocked)]))
+        let reconnectGate = ScriptedTransportCallGate()
+        await transport.gateNextSubscription(using: reconnectGate)
         await transport.failEventStream(.channelFailed(detail: "test ordering barrier"))
         try await waitUntil("the Host should disconnect before the stale snapshot returns") {
             guard case .reconnecting = store.hostStatuses[host.id] else { return false }
@@ -1718,6 +1722,7 @@ struct ConsoleStoreTests {
         }
         #expect(store.agents.isEmpty)
 
+        await reconnectGate.open()
         await snapshotGate.open()
         try await waitUntil("the reconnect should apply a fresh snapshot") {
             store.hostStatuses[host.id] == .connected
@@ -3363,7 +3368,9 @@ struct ConsoleStoreTests {
         await store.resume()
         try await waitUntil("the initial subscribe cycle should settle") {
             let subscriptions = await transport.capturedSubscriptions
+            let snapshots = await transport.snapshotFetchCount
             return subscriptions.count >= 2
+                && snapshots >= 2
                 && store.hostStatuses[host.id] == .connected
         }
         #expect(store.hostConnectionGenerations[host.id] == 0)

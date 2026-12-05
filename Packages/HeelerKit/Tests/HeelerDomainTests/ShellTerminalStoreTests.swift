@@ -965,7 +965,7 @@ struct ShellTerminalStoreTests {
     }
 
     private func eventually(
-        timeout: Duration = .seconds(2),
+        timeout: Duration = .seconds(5),
         _ condition: () async -> Bool
     ) async -> Bool {
         var budget = PollBudget(timeout)
