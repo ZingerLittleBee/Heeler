@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the desktop-app control's scripts through /bin/sh against the fixture's stub.
 
-Compiles Sources/Heeler/Transport/HerdrCore/HerdrAppControl.swift with a small
+Compiles Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrAppControl.swift with a small
 driver, runs the status and rename scripts as an exec does, and reads them back
 with the app's own parser. The stub is the one
 scripts/fixtures/herdr-core-ssh.py gives a fixture. Needs swiftc; uses only
@@ -19,10 +19,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrAppControl.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreLocator.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreSessionName.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrAppControl.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreLocator.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreSessionName.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
     ROOT / "scripts/fixtures/herdr-core-tool-stubs.swift",
     ROOT / "scripts/fixtures/string-localized-shim.swift",
 ]
@@ -31,10 +31,10 @@ NONCE = "0123456789abcdef"
 MAIN = """
 import Foundation
 
-struct GitExecResult {
-    let stdout: Data
-    let stderr: Data
-    let exitStatus: Int32
+package struct GitExecResult {
+    package let stdout: Data
+    package let stderr: Data
+    package let exitStatus: Int32
 }
 
 let arguments = CommandLine.arguments
@@ -86,7 +86,7 @@ class HerdrAppControlTests(unittest.TestCase):
         main.write_text(MAIN)
         cls.driver = Path(cls.build.name) / "driver"
         result = subprocess.run(
-            ["swiftc", "-o", str(cls.driver), str(main), *map(str, SOURCES)],
+            ["swiftc", "-package-name", "heelerkit", "-o", str(cls.driver), str(main), *map(str, SOURCES)],
             capture_output=True, text=True, timeout=300)
         if result.returncode != 0:
             raise AssertionError(result.stderr)

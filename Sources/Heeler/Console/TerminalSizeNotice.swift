@@ -1,45 +1,5 @@
 import SwiftUI
 
-/// What a terminal says while it shows at a size another device set, on a
-/// Server Kind whose terminals keep their own size (ADR 0053).
-struct TerminalSizeNotice: Equatable {
-    enum Phase: Equatable {
-        /// It offers to fit the terminal to this screen.
-        case offered
-        /// The request is out.
-        case taking
-        /// The request did not go through, in words for the user. Only
-        /// another tap tries again.
-        case failed(String)
-    }
-
-    /// The size the terminal has, as the other device set it.
-    var server: TerminalSizeReport.Grid
-    var phase: Phase
-
-    /// The end of the terminal the notice sits at, away from where the
-    /// output ends, which is where the prompt and cursor usually are: the
-    /// bottom while the last row with text is in the upper half of the
-    /// `viewport` (one line per row), the top otherwise.
-    static func edge(forViewport viewport: String) -> VerticalEdge {
-        var totalRows = 1
-        var lastTextRow = -1
-        var rowIndex = 0
-        var hasNonWhitespace = false
-        for character in viewport {
-            if character == "\n" {
-                if hasNonWhitespace { lastTextRow = rowIndex }
-                rowIndex += 1
-                totalRows += 1
-                hasNonWhitespace = false
-            } else if !hasNonWhitespace, !character.isWhitespace {
-                hasNonWhitespace = true
-            }
-        }
-        if hasNonWhitespace { lastTextRow = rowIndex }
-        return lastTextRow < totalRows / 2 ? .bottom : .top
-    }
-}
 
 /// A small control over a terminal that shows at a size another device set:
 /// it says so, offers to fit the terminal to this screen, and goes away when

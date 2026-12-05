@@ -110,10 +110,6 @@ private struct TerminalAppearanceSection: View {
     }
 }
 
-/// Where Fold Finished Turns is kept. On by default.
-enum ChatFoldSettings {
-    static let defaultsKey = "chat.fold-finished-turns"
-}
 
 /// The conversation's font and text size with a sample in them, and Fold
 /// Finished Turns, which is how a turn reads once it ends.

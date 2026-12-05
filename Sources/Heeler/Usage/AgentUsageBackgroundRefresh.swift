@@ -83,7 +83,7 @@ struct AgentUsageBackgroundRefresh {
         var answered: [Host.ID: Int] = [:]
         var landed: [Host.ID: [Int: Answer]] = [:]
         var readings: [Host.ID: AgentUsageWidgetReading] = [:]
-        await withTaskGroup(of: (Host.ID, Int, Answer?).self) { group in
+        await withTaskGroup(of: (UUID, Int, Answer?).self) { group in
             for host in stale {
                 let limits = AgentUsageSettings.choice(for: host.records.map(\.id), in: defaults).limits
                 let claudeLimits = limits.claude

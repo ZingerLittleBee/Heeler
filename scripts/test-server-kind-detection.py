@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run Server Kind detection's script against a fake home.
 
-Compiles Sources/Heeler/Hosts/ServerKindDetectionScript.swift and the locator it
+Compiles Packages/HeelerKit/Sources/HeelerCore/Hosts/ServerKindDetectionScript.swift and the locator it
 wraps with a small driver, then feeds the script it builds to each POSIX shell
 found here, on standard input as an exec does, and hands the output to the Swift
 parser. Fake `herdr`, `hc`, `herdr-core`, `tmux`, `rex` and `uname` programs
@@ -23,14 +23,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
-    ROOT / "Sources/Heeler/Hosts/ServerKindDetectionScript.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreLocator.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreSessionName.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
-    ROOT / "Sources/Heeler/Transport/Tmux/TmuxProbe.swift",
-    ROOT / "Sources/Heeler/Transport/Tmux/TmuxVersion.swift",
-    ROOT / "Sources/Heeler/Transport/Tmux/TmuxSocketName.swift",
-    ROOT / "Sources/Heeler/Transport/Rex/RexProbe.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Hosts/ServerKindDetectionScript.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreLocator.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreSessionName.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxProbe.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxVersion.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxSocketName.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Rex/RexProbe.swift",
     ROOT / "scripts/fixtures/herdr-core-tool-stubs.swift",
     ROOT / "scripts/fixtures/string-localized-shim.swift",
 ]
@@ -97,7 +97,7 @@ class DetectionTestCase(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "detection"
         subprocess.run(
-            ["swiftc", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
+            ["swiftc", "-package-name", "heelerkit", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )
 

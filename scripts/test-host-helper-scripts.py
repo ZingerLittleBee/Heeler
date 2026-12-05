@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the Host Helper's scripts against a fake Host.
 
-Compiles Sources/Heeler/Transport/HostHelperScript.swift with
+Compiles Packages/HeelerKit/Sources/HeelerCore/Transport/HostHelperScript.swift with
 NodeToolchainProbe.swift and a small driver, then feeds each script to every
 POSIX shell found here (/bin/sh, dash, bash, ksh, busybox), as the bounded exec
 does. The Host is a temporary HOME with a shell function for `uname` and PATH
@@ -27,8 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LAUNCHCTL_FIXTURES = ROOT / "plugin/test/fixtures/launchctl"
 SOURCES = [
-    ROOT / "Sources/Heeler/Transport/HostHelperScript.swift",
-    ROOT / "Sources/Heeler/Transport/NodeToolchainProbe.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HostHelperScript.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/NodeToolchainProbe.swift",
     ROOT / "scripts/fixtures/string-localized-shim.swift",
 ]
 
@@ -267,7 +267,7 @@ class HelperScriptCase(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "helper"
         subprocess.run(
-            ["swiftc", *map(str, SOURCES), str(cls.build / "stub.swift"),
+            ["swiftc", "-package-name", "heelerkit", *map(str, SOURCES), str(cls.build / "stub.swift"),
              str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )
