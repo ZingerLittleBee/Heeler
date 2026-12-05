@@ -120,7 +120,11 @@ enum PiInputBoxDetector {
         var lines: [String] = []
         for index in prompt..<rows.count {
             let row = rows[index]
-            let value = index == prompt ? String(ompPromptText(row).dropFirst(3)) : row.text
+            // A panel or list around the editor keeps faint text in the
+            // draft, so a hard hold never reads a dimmed composer as empty.
+            let value = index == prompt
+                ? String(ompPromptText(ignoringOverlay ? row : withoutGhost(row)).dropFirst(3))
+                : row.text
             let text = value.trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else { continue }
             if index > prompt, !row.text.hasPrefix("   ") {
@@ -156,6 +160,17 @@ enum PiInputBoxDetector {
         let scalars = Array(header.unicodeScalars.prefix(3))
         return scalars.count == 3 && scalars[0] == "\u{E0B6}" && scalars[1] == " "
             && (0x2800...0x28FF).contains(scalars[2].value)
+    }
+
+    /// The prompt row without the faint text OMP draws after the cursor: a
+    /// predicted next prompt or a completion, which Tab accepts and Enter
+    /// never sends. Faint text before typed text stays.
+    private static func withoutGhost(_ row: ScreenRow) -> ScreenRow {
+        var runs = row.runs
+        while let last = runs.last, last.style.isDim || last.text.allSatisfy(ScreenRow.isBlank) {
+            runs.removeLast()
+        }
+        return ScreenRow(index: row.index, runs: runs)
     }
 
     /// The prompt row without OMP's right-aligned italic hint: before the
