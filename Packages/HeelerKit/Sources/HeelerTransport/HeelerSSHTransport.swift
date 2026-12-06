@@ -463,6 +463,7 @@ package actor HeelerSSHTransport: Transport {
     private var hostHelperProbeCacheGeneration: UInt64 = 0
     private let wake = SharedAsyncOperation<Void>(cachesSuccess: false)
     private var connected = true
+    private var closed = false
 
     private enum EventsChannelState: Equatable {
         case idle
@@ -3461,7 +3462,8 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func close() async throws {
-        guard connected else { return }
+        guard !closed else { return }
+        closed = true
         connected = false
         await processReadCache.invalidateAll()
         invalidateHeelerPluginCache()
@@ -3510,7 +3512,8 @@ package actor HeelerSSHTransport: Transport {
     }
 
     package func abandon() async {
-        guard connected else { return }
+        guard !closed else { return }
+        closed = true
         connected = false
         await processReadCache.invalidateAll()
         invalidateHeelerPluginCache()
@@ -4304,14 +4307,14 @@ package actor HeelerSSHTransport: Transport {
     }
 
     private func mapOperationError(_ error: any Error) async -> TransportError {
-        noteOperationFailure(error)
+        await noteOperationFailure(error)
         return Self.map(error)
     }
 
     /// A post-connect failure's effect on the connection itself, apart from
     /// how the failure is classified.
-    private func noteOperationFailure(_ error: any Error) {
-        if Self.invalidatesConnection(error) {
+    private func noteOperationFailure(_ error: any Error) async {
+        if Self.invalidatesConnection(error), !(await connection.isConnected) {
             connected = false
         }
     }
@@ -4937,7 +4940,7 @@ package actor HeelerSSHTransport: Transport {
             if Task.isCancelled || sawCleanEnd {
                 failure = nil
             } else {
-                noteOperationFailure(error)
+                await noteOperationFailure(error)
                 failure = Self.attachFailure(
                     error, attachCommand: attachCommand, launcher: herdrLauncher)
             }
