@@ -881,6 +881,13 @@ struct ConsoleView: View {
             })
     }
 
+    func detailWillLeaveForList(in tab: ConsoleTab) {
+        if compactPop.leaving == nil, let shown = pickedDetail {
+            compactPop.leaving = CompactPop.Leaving(tab: tab, detail: shown)
+        }
+        tabBarRequest.detailWillLeave()
+    }
+
     func changesDidClose(in tab: ConsoleTab) {
         guard compactPop.leaving?.tab == tab else { return }
         compactPop.leaving = nil

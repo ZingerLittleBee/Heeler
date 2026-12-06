@@ -50,6 +50,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Bring the tab bar back with the list when you swipe back from an Agent on an iPhone. It fades in as the list slides in, instead of appearing about half a second after the list has settled. (PR #TBD)
 - Make the spinner on **Chat**'s **Retry Now** button visible while it tries again after a read timeout. In Dark Mode it was nearly invisible against the white button. The spinner on **Retry Now** and **Check Again** now takes the color of the button's label. (PR #1083)
 - Stop **Usage Limits** from switching Claude Code, Codex, or Antigravity CLI to **Unavailable** for about a minute on a Mac or Linux Host that Heeler reaches through more than one Server. A tmux server or Herdr Core started without those programs on its `PATH` answered that they were not installed, and that answer replaced the reading the Host's other Server had just made. The Host now reads each program's limits through the Server that can find it. Needs Host Helper 0.5.21 on the Host. (PR #1088)
 - Keep the last **Usage Limits** reading on screen when a refresh comes back without one. A failed request, a program the Host could not find, or a keychain the Host could not open replaced a reading whose windows had not reset yet with **Unavailable**. Heeler now keeps that reading until its windows reset or the account answers again, such as after signing out, and its details read **Waiting to retry** once the retry time has passed. (PR #1088)
