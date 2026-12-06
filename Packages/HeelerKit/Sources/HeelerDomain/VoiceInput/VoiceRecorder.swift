@@ -148,9 +148,8 @@ package final class VoicePCMConverter: @unchecked Sendable {
 /// arrives, so the same capture serves a speech service and the device's own
 /// recognition.
 ///
-/// The session mixes with other audio and keeps its output where it is: music
-/// on a Bluetooth speaker or headphones keeps playing there, and the device's
-/// speaker stays the output rather than the receiver. A Bluetooth microphone
+/// The session keeps its output where it is, and the device's speaker stays
+/// the output rather than the receiver. A Bluetooth microphone
 /// records only where it keeps full bandwidth: AirPods with high-quality
 /// recording on iOS 26 and later. Any other one would use the call profile,
 /// narrowband and heavily filtered, which also takes a speaker off music, so
@@ -253,13 +252,11 @@ package final class SystemVoiceRecorder: VoiceRecorder {
     }
 
     #if os(iOS)
-    /// Mixes with other audio, keeps Bluetooth and speaker output, and
-    /// without the call profile's fallback never offers a Bluetooth
-    /// microphone that cannot record in full bandwidth.
+    /// Keeps Bluetooth and speaker output, and without the call profile's
+    /// fallback never offers a Bluetooth microphone that cannot record in
+    /// full bandwidth.
     package nonisolated static func categoryOptions(builtInMicrophone: Bool) -> AVAudioSession.CategoryOptions {
-        var options: AVAudioSession.CategoryOptions = [
-            .mixWithOthers, .duckOthers, .allowBluetoothA2DP, .defaultToSpeaker,
-        ]
+        var options: AVAudioSession.CategoryOptions = [.allowBluetoothA2DP, .defaultToSpeaker]
         if !builtInMicrophone, #available(iOS 26.0, *) {
             options.insert(.bluetoothHighQualityRecording)
         }
