@@ -15,6 +15,7 @@ struct AgentComposerActions {
     let addImage: (() -> Void)?
     /// Stages the clipboard's image as Add Image would. Nil hides the entry.
     var pasteImage: (() -> Void)? = nil
+    var takePhoto: (() -> Void)? = nil
     let addFile: (() -> Void)?
     let showAttachLinks: () -> Void
     let openTerminal: (() -> Void)?
