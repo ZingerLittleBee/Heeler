@@ -301,6 +301,75 @@
         }
       }
     },
+    "%@ Needs an Update" : {
+      "comment" : "Title of New Agent's notice when the chosen Server can't be used. %@ is the Server's name, such as Herdr Core.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の更新が必要です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 需要更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 需要更新"
+          }
+        }
+      }
+    },
+    "%@ Not Installed" : {
+      "comment" : "Title of New Agent's notice when the chosen Server can't be used. %@ is the Server's name, such as Herdr Core.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ がインストールされていません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未安装"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未安裝"
+          }
+        }
+      }
+    },
+    "%@ Not Running" : {
+      "comment" : "Title of New Agent's notice when the chosen Server can't be used. %@ is the Server's name, such as Herdr Core.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ が動作していません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未运行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未執行"
+          }
+        }
+      }
+    },
     "%@ See this Host's page in Hosts." : {
       "localizations" : {
         "ja" : {
@@ -363,6 +432,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 個對話記錄或資料夾無法讀取，將在下次重新整理時重試。"
+          }
+        }
+      }
+    },
+    "%@ Unavailable" : {
+      "comment" : "Title of New Agent's notice when the chosen Server can't be used. %@ is the Server's name, such as Herdr Core.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を利用できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 不可用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 無法使用"
           }
         }
       }
@@ -14714,7 +14806,28 @@
         }
       }
     },
-    "Can't Connect to %@" : {},
+    "Can't Connect to %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に接続できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連線到 %@"
+          }
+        }
+      }
+    },
     "Can't List Conversations" : {},
     "Can't Open" : {
       "localizations" : {
@@ -60138,28 +60251,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重試"
-          }
-        }
-      }
-    },
-    "Retry %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ を再試行"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重试 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重試 %@"
           }
         }
       }

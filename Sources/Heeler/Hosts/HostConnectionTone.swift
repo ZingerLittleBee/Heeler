@@ -86,61 +86,6 @@ struct HostToneBadge: View {
     }
 }
 
-struct HostToneMenuLabel: View {
-    private let title: String
-    private let tone: HostConnectionTone
-    @Environment(\.colorScheme) private var colorScheme
-
-    nonisolated init(_ title: String, tone: HostConnectionTone) {
-        self.title = title
-        self.tone = tone
-    }
-
-    var body: some View {
-        Label {
-            Text(title)
-        } icon: {
-            Image(uiImage: HostToneMenuImage.image(for: tone, style: colorScheme == .dark ? .dark : .light))
-        }
-    }
-}
-
-@MainActor
-private enum HostToneMenuImage {
-    private struct Key: Hashable {
-        let tone: HostConnectionTone
-        let style: UIUserInterfaceStyle
-    }
-
-    private static var images: [Key: UIImage] = [:]
-
-    static func image(for tone: HostConnectionTone, style: UIUserInterfaceStyle) -> UIImage {
-        let key = Key(tone: tone, style: style)
-        if let cached = images[key] { return cached }
-        let traits = UITraitCollection(userInterfaceStyle: style)
-        let color = UIColor(tone.tint).resolvedColor(with: traits)
-        let format = UIGraphicsImageRendererFormat(for: traits)
-        format.scale = 3
-        format.opaque = false
-        let dot = CGRect(x: 6, y: 6, width: 8, height: 8)
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20), format: format).image { context in
-            switch tone {
-            case .pending, .reconnecting:
-                color.setStroke()
-                let ring = UIBezierPath(ovalIn: dot.insetBy(dx: 0.75, dy: 0.75))
-                ring.lineWidth = 1.5
-                ring.stroke()
-            case .connected, .paused, .warning, .unavailable:
-                color.setFill()
-                context.cgContext.fillEllipse(in: dot)
-            }
-        }
-        .withRenderingMode(.alwaysOriginal)
-        images[key] = image
-        return image
-    }
-}
-
 extension HostNameEmphasis {
     /// Absolute colors, not hierarchical styles: a section header resolves
     /// `.primary` against its own gray, which left a connected Host's name

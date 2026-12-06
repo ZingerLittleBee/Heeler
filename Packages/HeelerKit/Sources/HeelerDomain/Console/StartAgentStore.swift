@@ -310,23 +310,24 @@ package final class StartAgentStore {
         selectedHost.map(serverAvailability) ?? .ready
     }
 
-    package var serverNotices: [LaunchServerNotice] {
-        let selectedIsReady = selectedServerAvailability.isReady
-        let servers = origin == nil ? serversForSelectedHost : [selectedHost].compactMap { $0 }
-        return servers.compactMap { server in
-            let availability = serverAvailability(server)
-            guard !availability.isReady else { return nil }
-            let isSelected = server.id == selectedHostID
-            let redialedFrom = redialingServers[server.id]
-            if !isSelected, redialedFrom == nil {
-                guard let scope = availability.failureScope, scope == .server || selectedIsReady else { return nil }
-            }
-            let shown = availability.readiness == .connecting ? redialedFrom ?? availability : availability
-            return LaunchServerNotice(
-                id: server.id, label: LaunchHostChoice.serverLabel(for: server), isSelected: isSelected,
-                summary: isSelected ? shown.summary : nil, detail: isSelected ? shown.detail : nil,
-                isDialing: redialedFrom != nil || availability.readiness == .connecting,
-                offersRetry: availability.offersRetry && redialedFrom == nil)
+    package var selectedServerNotice: LaunchServerNotice? {
+        guard let server = selectedHost else { return nil }
+        let availability = serverAvailability(server)
+        guard !availability.isReady else { return nil }
+        let redialedFrom = redialingServers[server.id]
+        let shown = availability.readiness == .connecting ? redialedFrom ?? availability : availability
+        guard let title = shown.title else { return nil }
+        return LaunchServerNotice(
+            id: server.id, title: title, suggestion: shown.suggestion, detail: shown.detail,
+            isChecking: redialedFrom != nil || availability.readiness == .connecting,
+            offersRetry: availability.offersRetry && redialedFrom == nil)
+    }
+
+    package func recheckUnavailableServers() async {
+        let ids = serversForSelectedHost.filter { serverAvailability($0).offersRetry }.map(\.id)
+        let checks = ids.map { id in Task { await self.retryServer(id) } }
+        for check in checks {
+            await check.value
         }
     }
 
