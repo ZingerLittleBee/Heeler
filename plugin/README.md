@@ -1114,6 +1114,7 @@ the plugin config dir:
 | `debounce_ms`    | integer | Debounce sleep override for the alert notify hook. Default 5000. |
 | `activity_debounce_ms` | integer | Latest-wins debounce sleep for the Live Activity hook. Default 1500. |
 | `retry_delay_ms` | integer | Delay between retry attempts. Default 1000. |
+| `quiet_while_active_seconds` | integer | On macOS, skip a Blocked or Done push while the console is unlocked and the keyboard or mouse was used within this many seconds, because the user already sees the pane; the pane counts as notified, so the same status does not push later. Herdr TUI hosts only. Default 0 (off). |
 
 ### Hook event JSON (verified against herdr 0.7.5)
 

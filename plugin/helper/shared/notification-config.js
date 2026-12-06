@@ -41,5 +41,7 @@ export function readNotificationConfig(configDir) {
     debounceMs: positiveInt(parsed.debounce_ms, DEFAULT_DEBOUNCE_MS),
     activityDebounceMs: positiveInt(parsed.activity_debounce_ms, DEFAULT_ACTIVITY_DEBOUNCE_MS),
     retryDelayMs: positiveInt(parsed.retry_delay_ms, DEFAULT_RETRY_DELAY_MS),
+    // Off unless set: no push while the user touched this machine this recently.
+    quietWhileActiveSeconds: positiveInt(parsed.quiet_while_active_seconds, 0),
   };
 }
