@@ -264,9 +264,6 @@ struct StartAgentView: View {
                                 systemImage: "magnifyingglass",
                                 description: Text(
                                     "Install a supported Agent CLI on this Host, then try again."))
-                            Button("Detect Again", systemImage: "arrow.clockwise") {
-                                Task { await store.discoverAgents() }
-                            }
                         case .loaded:
                             agentPicker
                             if !store.selectedAgentPresets.isEmpty {
@@ -282,22 +279,24 @@ struct StartAgentView: View {
                                     LaunchPresetSummary(preset: preset)
                                 }
                             }
-                            Button("Detect Again", systemImage: "arrow.clockwise") {
-                                Task { await store.discoverAgents() }
-                            }
                         case .failed(let message):
                             Label(message, systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.errorInk)
                             if !store.availableTemplates.isEmpty {
                                 agentPicker
                             }
-                            Button("Retry", systemImage: "arrow.clockwise") {
-                                Task { await store.discoverAgents() }
-                            }
                         }
                     }
                 } header: {
-                    Text("Agent")
+                    HStack {
+                        Text("Agent")
+                        Spacer()
+                        if offersDetectAgain {
+                            Button("Detect Again") { Task { await store.discoverAgents() } }
+                                .textCase(nil)
+                                .disabled(isDetecting)
+                        }
+                    }
                 } footer: {
                     if let template = store.selectedTemplate {
                         VStack(alignment: .leading) {
@@ -428,6 +427,17 @@ struct StartAgentView: View {
         Label(message, systemImage: "exclamationmark.triangle")
             .foregroundStyle(.errorInk)
             .id(error)
+    }
+
+    private var offersDetectAgain: Bool {
+        guard store.launchUnavailableMessage == nil else { return false }
+        if case .idle = store.agentDiscoveryState { return false }
+        return true
+    }
+
+    private var isDetecting: Bool {
+        if case .loading = store.agentDiscoveryState { return true }
+        return store.isStartingTemplate
     }
 
     private var serverNotices: some View {
