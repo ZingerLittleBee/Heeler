@@ -37,6 +37,9 @@ LIGHT_RADII = (820, 640)
 SETTLE = (0.955, 1.8)
 ENTER_GAP = 0.34
 EXIT = 0.3
+LOUDNESS = -16.0
+PEAK = -1.5
+FADE_OUT = 2.0
 SPEC_HELP = """spec (paths relative to the file; times in clip seconds unless noted):
   clip        the full-screen promo clip to frame
   scale       the clip's pixels per point (default 3)
@@ -533,11 +536,50 @@ def sheet(args: argparse.Namespace) -> None:
     print(f"Wrote {args.out} {contact.size}", file=sys.stderr)
 
 
+def music(args: argparse.Namespace) -> None:
+    def seconds(path: str) -> float:
+        return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                                     "csv=p=0", path], capture_output=True, text=True, check=True).stdout)
+
+    length = seconds(args.video)
+    if seconds(args.track) < args.start + length:
+        sys.exit(f"{args.track} ends before the video does: start earlier or pick a longer track")
+    chain = (f"atrim=start={args.start}:duration={length:.3f},asetpts=PTS-STARTPTS,aresample=48000,"
+             f"aformat=channel_layouts=stereo,afade=t=in:st=0:d=0.02,"
+             f"afade=t=out:st={length - FADE_OUT:.3f}:d={FADE_OUT}")
+
+    def measure(gain: float) -> tuple[float, float]:
+        log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", args.track, "-af",
+                              f"{chain},volume={gain:.2f}dB,ebur128=peak=true", "-f", "null", "-"],
+                             capture_output=True, text=True, check=True).stderr
+        summary = log[log.rfind("Summary"):]
+        return (float(re.search(r"I:\s*(-?[\d.]+) LUFS", summary).group(1)),
+                float(re.search(r"Peak:\s*(-?[\d.]+) dBFS", summary).group(1)))
+
+    loud, peak = measure(0.0)
+    gain = min(LOUDNESS - loud, PEAK - peak)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", args.video, "-i", args.track, "-filter_complex",
+                    f"[1:a]{chain},volume={gain:.2f}dB[a]", "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+                    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{length:.3f}", args.out],
+                   check=True)
+    mixed, mixed_peak = measure(gain)
+    rate = 8000
+    samples = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", args.out, "-ac", "1", "-ar", str(rate),
+                                            "-f", "f32le", "-"], capture_output=True, check=True).stdout,
+                            np.float32)
+    levels = [20 * math.log10(max(float(np.sqrt(np.mean(samples[i:i + 2 * rate] ** 2))), 1e-6))
+              for i in range(0, len(samples) - rate, 2 * rate)]
+    print(f"{Path(args.out).name}: {length:.2f} s, track {args.start:.2f} to {args.start + length:.2f} s, "
+          f"{loud:.1f} LUFS peak {peak:.1f} dBFS, gain {gain:+.2f} dB, now {mixed:.1f} LUFS peak {mixed_peak:.1f}",
+          file=sys.stderr)
+    print("level every 2 s (dB): " + " ".join(f"{level:.0f}" for level in levels), file=sys.stderr)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Frame a full-screen promo clip for landscape posts: the clip plays inside a drawn device on "
                     "one side of a 1920x1080 field, with titles beside it that change card by card while the "
-                    "view moves over the device.",
+                    "view moves over the device. `music` puts a track under any finished clip.",
         epilog=SPEC_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     rendering = commands.add_parser("render", help="compose and encode the whole video (no audio)",
@@ -549,8 +591,15 @@ def main() -> None:
     sheeting.add_argument("times", nargs="+")
     sheeting.add_argument("--columns", type=int, default=3)
     sheeting.add_argument("--width", type=int, default=960)
+    mixing = commands.add_parser("music", help="copy a finished video and put a track under it, levelled to "
+                                 f"about {LOUDNESS:.0f} LUFS below a {PEAK} dBFS peak and faded out over the "
+                                 f"last {FADE_OUT:.0f} s; prints the level every 2 s")
+    mixing.add_argument("video")
+    mixing.add_argument("track")
+    mixing.add_argument("out")
+    mixing.add_argument("--start", type=float, default=0.0, help="seconds into the track where the excerpt begins")
     args = parser.parse_args()
-    {"render": render, "sheet": sheet}[args.command](args)
+    {"render": render, "sheet": sheet, "music": music}[args.command](args)
 
 
 if __name__ == "__main__":
