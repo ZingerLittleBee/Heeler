@@ -2203,7 +2203,7 @@ actor SessionDriver {
             }
             guard let state = sftpClients[sftpID], let file = state.files[fileID] else {
                 if transportSendOwner == owner { invalidateResources() }
-                throw SSHError.connectionInvalidated
+                throw missingSFTPResource
             }
             let session = try requireSession()
             let code = libssh2_sftp_fstat_ex(file, &attributes, 0)
@@ -2331,7 +2331,7 @@ actor SessionDriver {
         await acquireOperation(priority: sftpPriority(for: sftpID))
         defer { releaseOperation() }
         guard valid, let state = sftpClients[sftpID], let file = state.files[fileID] else {
-            throw SSHError.connectionInvalidated
+            throw missingSFTPResource
         }
         libssh2_sftp_seek64(file, offset)
     }
@@ -2351,7 +2351,7 @@ actor SessionDriver {
         await acquireOperation(priority: priority)
         defer { releaseOperation() }
         guard valid, session != nil, sftpClients[sftpID]?.handle != nil else {
-            throw SSHError.connectionInvalidated
+            throw missingSFTPResource
         }
         let (flags, openType): (UInt, Int32) =
             switch kind {
@@ -2415,7 +2415,7 @@ actor SessionDriver {
                 }
                 let session = try requireSession()
                 guard let sftp = sftpClients[sftpID]?.handle else {
-                    throw SSHError.connectionInvalidated
+                    throw missingSFTPResource
                 }
                 let drain: () -> Int32? = {
                     Self.rawSFTPOpenOnce(
@@ -2556,7 +2556,7 @@ actor SessionDriver {
                     let state = sftpClients[sftpID],
                     let file = state.files[fileID]
                 else {
-                    throw SSHError.connectionInvalidated
+                    throw missingSFTPResource
                 }
                 let (read, chunk) = rawSFTPReadCapturing(file: file, maximumBytes: bufferBytes)
                 let disposition = notePacketProducingWriteLazy(
@@ -2901,7 +2901,7 @@ actor SessionDriver {
                     let state = sftpClients[sftpID],
                     let dir = state.files[fileID]
                 else {
-                    throw SSHError.connectionInvalidated
+                    throw missingSFTPResource
                 }
                 let count = readdir(dir)
                 let disposition = notePacketProducingResult(
@@ -3031,7 +3031,7 @@ actor SessionDriver {
             defer { releaseOperation() }
             let deadline = ContinuousClock.now.advanced(by: timeout)
             guard valid, session != nil, sftpClients[sftpID]?.handle != nil else {
-                throw SSHError.connectionInvalidated
+                throw missingSFTPResource
             }
             try await waitUntilSFTPIdle(
                 id: sftpID,
@@ -3098,7 +3098,7 @@ actor SessionDriver {
                     }
                     let session = try requireSession()
                     guard let sftp = sftpClients[sftpID]?.handle else {
-                        throw SSHError.connectionInvalidated
+                        throw missingSFTPResource
                     }
                     let drain: () -> Int32? = {
                         Self.rawSFTPOpenOnce(
@@ -3233,7 +3233,7 @@ actor SessionDriver {
                             let state = sftpClients[sftpID],
                             let file = state.files[fileID]
                         else {
-                            throw SSHError.connectionInvalidated
+                            throw missingSFTPResource
                         }
                         let currentOffset = offset
                         let chunkCap = hasActiveInteractiveChannel
@@ -3532,7 +3532,7 @@ actor SessionDriver {
             deadline: deadline,
             cancellable: false)
         guard valid, let session, let sftp = sftpClients[id]?.handle else {
-            throw SSHError.connectionInvalidated
+            throw missingSFTPResource
         }
         let result = try await repeatCompensationOperation(
             phase: .unlink,
@@ -6699,9 +6699,13 @@ actor SessionDriver {
         guard freeResult == 0 else { throw SSHError.channelFailed }
     }
 
+    private var missingSFTPResource: SSHError {
+        valid && session != nil ? .channelFailed : .connectionInvalidated
+    }
+
     private func beginSFTPUse(_ id: UInt64) throws {
         guard valid, sftpClients[id] != nil else {
-            throw SSHError.connectionInvalidated
+            throw missingSFTPResource
         }
         sftpUses[id, default: 0] += 1
     }
@@ -6986,7 +6990,7 @@ actor SessionDriver {
             }
             guard let sftp = sftpClients[id]?.handle else {
                 if transportSendOwner == owner { invalidateResources() }
-                throw SSHError.connectionInvalidated
+                throw missingSFTPResource
             }
             let session = try requireSession()
             let result = operation(sftp)
@@ -7559,7 +7563,7 @@ actor SessionDriver {
 
     private func checkSFTPResult(_ result: Int32, sftpID: UInt64) throws {
         guard valid, let session, let sftp = sftpClients[sftpID]?.handle else {
-            throw SSHError.connectionInvalidated
+            throw missingSFTPResource
         }
         try checkSFTPResult(result, sftp: sftp, session: session)
     }
