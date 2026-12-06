@@ -219,6 +219,23 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
                 state != "disabled" && !(state == "unavailable" && reason == "notReadYet")
             }
 
+            package var couldNotReadAccount: Bool {
+                switch state {
+                case "error":
+                    return true
+                case "unavailable":
+                    switch reason {
+                    case "notReadYet", "programMissing", "programTooOld", "keychainUnavailable",
+                         Self.keychainNeedsUserLogin:
+                        return true
+                    default:
+                        return false
+                    }
+                default:
+                    return false
+                }
+            }
+
             package func hasLiveWindows(now: Date) -> Bool {
                 guard isReadableState else { return false }
                 return (windows ?? []).contains { window in
@@ -692,6 +709,18 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         preservingLimits(from: previous, previousIncluded: previousIncluded, currentIncluded: currentIncluded) {
             current, prev in
             !current.hasLiveWindows(now: now) && prev.hasLiveWindows(now: now)
+        }
+    }
+
+    package func preservingLiveLimitsNotReadAgain(
+        from previous: AgentUsageReport,
+        previousIncluded: AgentUsageLimitsChoice,
+        currentIncluded: AgentUsageLimitsChoice,
+        now: Date
+    ) -> Self {
+        preservingLimits(from: previous, previousIncluded: previousIncluded, currentIncluded: currentIncluded) {
+            current, prev in
+            current.couldNotReadAccount && prev.hasLiveWindows(now: now)
         }
     }
 

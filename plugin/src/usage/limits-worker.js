@@ -11,6 +11,7 @@ import { agyExecutable } from "./runtime-record.js";
 import {
   buildLimitsSnapshot,
   hasDueLimits,
+  limitsRuntimes,
   normalizeLimits,
   overlayUsageLimits,
   readCodexFallback,
@@ -81,6 +82,7 @@ export async function refreshLimits({
   const knownRuntimeDirs = Array.isArray(runtimeDirectories) && runtimeDirectories.length > 0
     ? [...new Set([...readRuntimeDirectories(directory), ...runtimeDirectories])]
     : registerRuntimeDirectory(directory, configDirectory);
+  const programRuntime = limitsRuntimes(runtime, directory, knownRuntimeDirs);
 
   const limits = normalizeLimits(readJSON(join(directory, "limits.json")) || {}, accountsByProgram);
   const limitNow = Date.now();
@@ -184,14 +186,14 @@ export async function refreshLimits({
 
   if (due.dueCodexDefault) {
     tasks.push((async () => {
-      const service = await readCodexLimits(runtime, directory);
+      const service = await readCodexLimits(programRuntime.codex, directory);
       applyCodexDefault(service);
     })());
   }
 
   for (const account of due.dueCodexAdded) {
     tasks.push((async () => {
-      const service = await readCodexLimits(codexAccountRuntime(runtime, account), directory);
+      const service = await readCodexLimits(codexAccountRuntime(programRuntime.codex, account), directory);
       applyCodexAdded(account.id, service);
     })());
   }
@@ -200,8 +202,8 @@ export async function refreshLimits({
   if (hasDesktopWork && readDesktopBatch) {
     tasks.push((async () => {
       const [claudeVer, agyVer] = await Promise.all([
-        due.dueClaudeAccounts.length > 0 ? claudeVersion(runtime, directory, limits.claudeVersion) : Promise.resolve(null),
-        due.dueAgy ? agyVersion(runtime, directory, limits.agyVersion) : Promise.resolve(null),
+        due.dueClaudeAccounts.length > 0 ? claudeVersion(programRuntime.claude, directory, limits.claudeVersion) : Promise.resolve(null),
+        due.dueAgy ? agyVersion(programRuntime.agy, directory, limits.agyVersion) : Promise.resolve(null),
       ]);
       if (due.dueClaudeAccounts.length > 0) limits.claudeVersion = claudeVer ?? undefined;
       if (due.dueAgy) limits.agyVersion = agyVer ?? undefined;
@@ -209,7 +211,7 @@ export async function refreshLimits({
       const handledClaude = new Set();
       let handledAgy = false;
 
-      const claudeHasBinary = typeof runtime.claude === "string" && runtime.claude.startsWith("/");
+      const claudeHasBinary = typeof programRuntime.claude.claude === "string" && programRuntime.claude.claude.startsWith("/");
       const claudeTooOld = Array.isArray(claudeVer?.version)
         && (claudeVer.version[0] < 2
           || (claudeVer.version[0] === 2 && (claudeVer.version[1] < 1 || (claudeVer.version[1] === 1 && claudeVer.version[2] <= 12))));
@@ -221,7 +223,7 @@ export async function refreshLimits({
         }
       }
 
-      const agyHasBinary = Boolean(agyExecutable(runtime));
+      const agyHasBinary = Boolean(agyExecutable(programRuntime.agy));
       const agyUsableVersion = Array.isArray(agyVer?.version) && !agyAtOrBefore(agyVer.version);
       if (due.dueAgy && (!agyHasBinary || !agyUsableVersion)) {
         handledAgy = true;
@@ -235,6 +237,7 @@ export async function refreshLimits({
       const batchOutcome = await readDesktopBatch(runtime, directory, {
         configDirectory,
         accountsDirectory: accountDir,
+        runtimes: programRuntime,
         claude: pendingClaude.length > 0 ? { version: claudeVer?.version ?? null, accounts: pendingClaude } : null,
         agy: pendingAgy ? { version: agyVer?.version ?? null } : null,
         onHeartbeat,
@@ -268,14 +271,14 @@ export async function refreshLimits({
       for (const account of pendingClaude) {
         if (handledClaude.has(account.id)) continue;
         fallbackTasks.push((async () => {
-          const reading = await readClaudeLimits(accountRuntime(runtime, account), directory, claudeVer?.version, { keychainOk });
+          const reading = await readClaudeLimits(accountRuntime(programRuntime.claude, account), directory, claudeVer?.version, { keychainOk });
           handledClaude.add(account.id);
           applyClaudeReading(account.id, reading);
         })());
       }
       if (pendingAgy && !handledAgy) {
         fallbackTasks.push((async () => {
-          const reading = await readAgyLimits(runtime, directory, agyVer?.version, { keychainOk });
+          const reading = await readAgyLimits(programRuntime.agy, directory, agyVer?.version, { keychainOk });
           handledAgy = true;
           applyAgyReading(reading);
         })());
@@ -285,7 +288,7 @@ export async function refreshLimits({
   } else {
     if (due.dueClaudeAccounts.length > 0) {
       tasks.push((async () => {
-        const version = await claudeVersion(runtime, directory, limits.claudeVersion);
+        const version = await claudeVersion(programRuntime.claude, directory, limits.claudeVersion);
         limits.claudeVersion = version ?? undefined;
         const uniqueFile = due.dueClaudeAccounts.length > 1;
         let cachedKeychainOk;
@@ -296,7 +299,7 @@ export async function refreshLimits({
           return cachedKeychainOk;
         };
         await Promise.all(due.dueClaudeAccounts.map(async account => {
-          const elsewhere = readClaudeLimitsElsewhere ? await readClaudeLimitsElsewhere(runtime, directory, version?.version, {
+          const elsewhere = readClaudeLimitsElsewhere ? await readClaudeLimitsElsewhere(programRuntime.claude, directory, version?.version, {
             account,
             configDirectory,
             accountsDirectory: accountDir,
@@ -304,7 +307,7 @@ export async function refreshLimits({
             onHeartbeat,
           }) : null;
           const reading = elsewhere ?? await readClaudeLimits(
-            accountRuntime(runtime, account),
+            accountRuntime(programRuntime.claude, account),
             directory,
             version?.version,
             { keychainOk: process.platform === "darwin" ? await getKeychainOk() : true },
@@ -316,13 +319,13 @@ export async function refreshLimits({
 
     if (due.dueAgy) {
       tasks.push((async () => {
-        const agyVer = await agyVersion(runtime, directory, limits.agyVersion);
+        const agyVer = await agyVersion(programRuntime.agy, directory, limits.agyVersion);
         limits.agyVersion = agyVer ?? undefined;
-        const elsewhere = readAgyLimitsElsewhere ? await readAgyLimitsElsewhere(runtime, directory, agyVer?.version, {
+        const elsewhere = readAgyLimitsElsewhere ? await readAgyLimitsElsewhere(programRuntime.agy, directory, agyVer?.version, {
           configDirectory,
           onHeartbeat,
         }) : null;
-        const reading = elsewhere ?? await readAgyLimits(runtime, directory, agyVer?.version);
+        const reading = elsewhere ?? await readAgyLimits(programRuntime.agy, directory, agyVer?.version);
         applyAgyReading(reading);
       })());
     }
