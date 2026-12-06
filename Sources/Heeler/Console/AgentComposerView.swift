@@ -15,6 +15,7 @@ struct AgentComposerActions {
     let addImage: (() -> Void)?
     /// Stages the clipboard's image as Add Image would. Nil hides the entry.
     var pasteImage: (() -> Void)? = nil
+    var takePhoto: (() -> Void)? = nil
     let addFile: (() -> Void)?
     let showAttachLinks: () -> Void
     let openTerminal: (() -> Void)?
@@ -69,6 +70,11 @@ extension View {
             self
         }
     }
+}
+
+private struct ComposerAddMenuKey: Equatable, Sendable {
+    let snapshot: AgentActionMenuSnapshot
+    let isCommandMode: Bool
 }
 
 struct AgentComposerLinkPresentation: Equatable {
@@ -186,6 +192,7 @@ struct AgentComposerView: View {
     /// removing the token arms them again.
     @State private var isSuggestionsDismissed = false
     @State private var isDropTargeted = false
+    @State private var addMenuDispatcher = AgentActionMenuDispatcher()
     @Environment(\.themeColors) private var themeColors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -772,24 +779,31 @@ struct AgentComposerView: View {
     }
 
     private var addMenu: some View {
-        Menu {
-            AgentActionMenuContent(
-                actions: actions,
-                sections: AgentActionMenuPolicy.composerAddSections)
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(secondaryActionTint)
-                .frame(width: 32, height: 32)
-                .background(secondaryActionTint.opacity(0.14), in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
-                .accessibilityLabel("Add")
+        let snapshot = AgentActionMenuSnapshot(
+            actions: actions, sections: AgentActionMenuPolicy.composerAddSections)
+        let isCommandMode = store.isCommandMode
+        let tint = secondaryActionTint
+        let dispatcher = addMenuDispatcher
+        dispatcher.update(actions: actions)
+        return KeyedContent(key: ComposerAddMenuKey(snapshot: snapshot, isCommandMode: isCommandMode)) {
+            Menu {
+                AgentActionMenuContent(snapshot: snapshot, dispatcher: dispatcher)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 32, height: 32)
+                    .background(tint.opacity(0.14), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+                    .accessibilityLabel("Add")
+            }
+            .buttonStyle(.plain)
+            .disabled(isCommandMode)
+            .opacity(isCommandMode ? 0.38 : 1)
+            .accessibilityHint("Adds an image, a file, a skill or a snippet to the draft")
         }
-        .buttonStyle(.plain)
-        .disabled(store.isCommandMode)
-        .opacity(store.isCommandMode ? 0.38 : 1)
-        .accessibilityHint("Adds an image, a file, a skill or a snippet to the draft")
+        .equatable()
     }
 
     private var isCommandModeDisabled: Bool {

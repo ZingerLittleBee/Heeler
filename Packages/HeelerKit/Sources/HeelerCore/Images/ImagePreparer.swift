@@ -61,6 +61,34 @@ package struct DataImageSelection: ImageSelection {
     }
 }
 
+package final class CapturedImageFile: Sendable {
+    package let url: URL
+
+    package init(url: URL) {
+        self.url = url
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
+package struct CapturedImageSelection: ImageSelection {
+    package let file: CapturedImageFile
+
+    package init(file: CapturedImageFile) {
+        self.file = file
+    }
+
+    package func loadData() async throws -> Data {
+        do {
+            return try Data(contentsOf: file.url)
+        } catch {
+            throw ImagePreparationError.selectionUnavailable
+        }
+    }
+}
+
 package protocol ImagePreparing: Sendable {
     func prepare(_ selection: any ImageSelection) async throws -> PreparedImage
 }
@@ -215,6 +243,22 @@ package actor ImagePreparer: ImagePreparing {
             in: rootDirectory,
             preserving: launchDirectoryName,
             fileManager: fileManager)
+    }
+
+    package static func storeCapture(
+        _ data: Data,
+        in directory: URL = defaultDirectory,
+        fileManager: FileManager = .default
+    ) throws -> CapturedImageFile {
+        guard !data.isEmpty else { throw ImagePreparationError.invalidImage }
+        let url = directory.appendingPathComponent("\(UUID().uuidString.lowercased()).capture")
+        do {
+            try ensureDirectory(directory, fileManager: fileManager)
+            try writeProtected(data, to: url, fileManager: fileManager)
+        } catch {
+            throw ImagePreparationError.localStorageFailed
+        }
+        return CapturedImageFile(url: url)
     }
 
     private static func ensureDirectory(_ directory: URL, fileManager: FileManager) throws {
