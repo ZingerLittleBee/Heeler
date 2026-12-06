@@ -91,8 +91,15 @@ private struct ClaudeOptionBlock {
     let accent: ScreenColor?
 
     init?(screen: ANSIScreen) {
-        let numbered = screen.rows.compactMap { DialogRowScanner.numberedOption(in: $0, pointer: "❯") }
+        var numbered = screen.rows.compactMap { DialogRowScanner.numberedOption(in: $0, pointer: "❯") }
             .filter { $0.numberStyle.foreground != nil }
+        var focusedChat: NumberedOptionRow?
+        if let chat = numbered.last, let pointer = chat.pointerColumn, chat.rowIndex > 0,
+            screen.rows[chat.rowIndex].run(at: pointer)?.style.foreground == chat.numberStyle.foreground,
+            DialogRowScanner.isRule(screen.rows[chat.rowIndex - 1], of: "─", minimumWidth: max(8, screen.columns - 4))
+        {
+            focusedChat = numbered.removeLast()
+        }
         guard let last = numbered.last, let color = last.numberStyle.foreground else { return nil }
         var block = [last]
         for candidate in numbered.dropLast().reversed() {
@@ -104,7 +111,7 @@ private struct ClaudeOptionBlock {
         }
         rows = block
         inactive = color
-        accent = block.lazy.compactMap { option -> ScreenColor? in
+        accent = (block + (focusedChat.map { [$0] } ?? [])).lazy.compactMap { option -> ScreenColor? in
             guard let column = option.pointerColumn else { return nil }
             return screen.rows[option.rowIndex].run(at: column)?.style.foreground
         }.first
@@ -1305,13 +1312,13 @@ private struct ClaudeDialogReader {
         let start = top ?? max(0, firstOption - 12)
         let lastOptionRow = block.rows.last?.rowIndex ?? firstOption
         let end = scan.map { max($0.lastRow, lastOptionRow) } ?? lastFooterRow(after: lastOptionRow)
-        let field = questionTextFieldRow
+        let tail = questionTail
         var numbered: [Int: String] = [:]
-        for index in start...end where offersDigits && field?.isPointed != true {
+        for index in start...end where offersDigits && tail?.field.isPointed != true && tail?.chat.isPointed != true {
             // Option numbers carry a color; numbers in a plan or command
             // do not.
             guard let option = DialogRowScanner.numberedOption(in: rows[index], pointer: "❯"),
-                option.numberStyle.foreground != nil, index != field?.rowIndex
+                option.numberStyle.foreground != nil, index != tail?.field.rowIndex
             else { continue }
             let label = readRuns(DialogRowScanner.runs(of: rows[index], from: option.labelColumn)).label
             numbered[option.number] = label
@@ -1323,14 +1330,14 @@ private struct ClaudeDialogReader {
                 isQuestion: isQuestion))
     }
 
-    private var questionTextFieldRow: NumberedOptionRow? {
+    private var questionTail: (field: NumberedOptionRow, chat: NumberedOptionRow)? {
         guard let first = block.rows.first else { return nil }
         for index in max(first.rowIndex - 1, 0)..<(rows.count - 1)
         where DialogRowScanner.isRule(rows[index], of: "─", minimumWidth: fullWidth) {
             guard let chat = DialogRowScanner.numberedOption(in: rows[index + 1], pointer: "❯") else { continue }
             let field = rows[..<index].reversed().prefix { !$0.isBlank }.lazy
                 .compactMap { DialogRowScanner.numberedOption(in: $0, pointer: "❯") }.first
-            if let field, field.number == chat.number - 1, field.numberStyle.foreground != nil { return field }
+            if let field, field.number == chat.number - 1, field.numberStyle.foreground != nil { return (field, chat) }
         }
         return nil
     }

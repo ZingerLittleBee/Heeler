@@ -1709,8 +1709,9 @@ package final class BlockedCardStore {
     private static func excerpt(of dialog: BlockedDialog, on screen: ANSIScreen, reason: String) -> GenericDialogExcerpt {
         let rows = dialog.rows.clamped(to: screen.rows.indices)
         var numbered: [Int: String] = [:]
-        let fieldHasFocus = dialog.focus.focusedOrdinal.flatMap(dialog.option)?.input != nil
-        for option in dialog.options where !fieldHasFocus && option.input == nil {
+        let focused = dialog.focus.focusedOrdinal.flatMap(dialog.option)
+        let focusTakesDigits = focused?.input == nil && focused?.role != .chat
+        for option in dialog.options where focusTakesDigits && option.input == nil {
             if let number = option.number { numbered[number] = option.label }
         }
         return GenericDialogExcerpt(
