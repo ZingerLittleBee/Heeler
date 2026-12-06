@@ -217,3 +217,56 @@ package enum HerdrCoreLocator {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
+
+package extension HerdrCoreLocator {
+    static func namedSessionsScript(nonce: String) -> String {
+        """
+        (
+        __nl='
+        '
+        printf '\\n%s\\n' \(quoted(namedSessionsBeginMarker(nonce)))
+        __root=${XDG_STATE_HOME:-${HOME:-}/.local/state}/herdr-core
+        if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+            __runtime=$XDG_RUNTIME_DIR/herdr-core
+        elif [ -d "/run/user/$(id -u)" ]; then
+            __runtime=/run/user/$(id -u)/herdr-core
+        else
+            __runtime=
+        fi
+        for __folder in "$__root"/*/ "$__root"/.[!.]*/; do
+            [ -d "$__folder" ] || continue
+            __folder=${__folder%/}
+            __name=${__folder##*/}
+            case "$__name" in *"$__nl"*) continue ;; esac
+            __socket=${__runtime:-$__folder}/$__name.sock
+            __lock=
+            [ -r "$__folder/core.lock" ] && IFS= read -r __lock <"$__folder/core.lock"
+            [ -z "$__lock" ] || __socket=$__lock
+            [ -S "$__socket" ] && printf 'session %s\\n' "$__name"
+        done
+        printf '\\n%s\\n' \(quoted(namedSessionsEndMarker(nonce)))
+        ) </dev/null 2>/dev/null
+
+        """
+    }
+
+    static func parseRunningNamedSessions(stdout: Data, nonce: String) -> [String] {
+        let lines = stdout.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+        guard let end = lines.lastIndex(where: { $0.elementsEqual(namedSessionsEndMarker(nonce).utf8) }),
+            let begin = lines[..<end].lastIndex(where: { $0.elementsEqual(namedSessionsBeginMarker(nonce).utf8) })
+        else { return [] }
+        let prefix = Data("session ".utf8)
+        var names: [String] = []
+        for line in lines[(begin + 1)..<end] where line.starts(with: prefix) {
+            guard let name = String(data: line.dropFirst(prefix.count), encoding: .utf8),
+                name != HerdrCoreSessionName.normalized(""), HerdrCoreSessionName.isValid(name),
+                HerdrCoreSessionName.normalized(name) == name, !names.contains(name)
+            else { continue }
+            names.append(name)
+        }
+        return names
+    }
+
+    private static func namedSessionsBeginMarker(_ nonce: String) -> String { "\(nonce) core-sessions begin" }
+    private static func namedSessionsEndMarker(_ nonce: String) -> String { "\(nonce) core-sessions end" }
+}

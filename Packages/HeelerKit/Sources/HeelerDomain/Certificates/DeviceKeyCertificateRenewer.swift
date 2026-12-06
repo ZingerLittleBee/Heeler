@@ -113,6 +113,7 @@ package final class DeviceKeyCertificateRenewer {
         let baseURL = try StepCAClient.validatedCAURL(profile.caURL)
         let pinnedRootDER = try Self.validatedPinnedRootDER(for: profile)
         let deviceKey = try credentials.deviceKey()
+        let wasStored = profileStore.profile(id: profile.id) != nil
 
         // OIDC discovery & token exchange trust system WebPKI CAs AND the profile's pinned root (for self-hosted IdPs).
         let oidcClient = StepCAOIDCClient(http: httpFactory(pinnedRootDER, true))
@@ -133,7 +134,8 @@ package final class DeviceKeyCertificateRenewer {
             principals: principals,
             keyID: keyID)
 
-        guard profileStore.profile(id: profile.id) != nil else {
+        try Task.checkCancellation()
+        guard !wasStored || profileStore.profile(id: profile.id) != nil else {
             throw DeviceKeyCertificateRenewalError.cancelled
         }
         try credentials.saveDeviceCertificate(cert, for: profile.id)

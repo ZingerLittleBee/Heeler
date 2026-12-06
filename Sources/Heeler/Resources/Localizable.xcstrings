@@ -81607,24 +81607,46 @@
         }
       }
     },
-    "This closes the pane on the Host and removes the agent everywhere. This can't be undone." : {
+    "This closes the pane on the Host and stops the turn in progress. Resume can't bring this conversation back." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ホスト上のこのペインを閉じ、エージェントをあらゆる場所から削除します。これは取り消せません。"
+            "value" : "ホスト上のこのペインを閉じ、進行中のターンを停止します。この会話は「Resume」では元に戻せません。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这将关闭主机上的窗格，并从所有位置移除该 Agent。此操作无法撤销。"
+            "value" : "这将关闭主机上的窗格，并停止当前轮次。“Resume”无法找回这段对话。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這會關閉主機上的窗格，並在所有地方移除這個 Agent。此操作無法復原。"
+            "value" : "這會關閉主機上的窗格，並停止進行中的這一輪。「Resume」無法找回這段對話。"
+          }
+        }
+      }
+    },
+    "This closes the pane on the Host and stops the turn in progress. You can bring the conversation back from Resume." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト上のこのペインを閉じ、進行中のターンを停止します。会話は「Resume」から再開できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这将关闭主机上的窗格，并停止当前轮次。对话可以从“Resume”中找回。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會關閉主機上的窗格，並停止進行中的這一輪。對話可以從「Resume」找回。"
           }
         }
       }
@@ -81647,6 +81669,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這會關閉主機上的窗格，並結束其中執行的所有內容。改按「返回」則會保留它，供桌面端接手。"
+          }
+        }
+      }
+    },
+    "This closes the pane on the Host. Resume can't bring this conversation back." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト上のこのペインを閉じます。この会話は「Resume」では元に戻せません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这将关闭主机上的窗格。“Resume”无法找回这段对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會關閉主機上的窗格。「Resume」無法找回這段對話。"
           }
         }
       }

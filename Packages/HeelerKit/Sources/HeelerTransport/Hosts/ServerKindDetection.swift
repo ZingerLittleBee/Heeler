@@ -68,6 +68,7 @@ package struct ServerKindDetection: Equatable, Sendable {
     package let herdrCore: CoreFinding
     package let tmux: TmuxFinding
     package let rex: RexFinding
+    package let runningNamedCoreSessions: [String]
     /// What the probe read, for the paths a confirmed tmux Host stores.
     private let tmuxReport: TmuxProbe.Report?
     /// The one fact a refused session name still leaves: which exec this Host took.
@@ -116,6 +117,7 @@ package struct ServerKindDetection: Equatable, Sendable {
         tmuxReport = output.tmux
         tmux = Self.tmux(output.tmux, isNativeWindows: isNativeWindows)
         rex = Self.rex(output.rex)
+        runningNamedCoreSessions = output.runningNamedCoreSessions
     }
 
     private struct SessionList: Decodable {
@@ -203,7 +205,8 @@ package struct ServerKindDetection: Equatable, Sendable {
         tmux: TmuxFinding,
         rex: RexFinding,
         tmuxReport: TmuxProbe.Report? = nil,
-        isNativeWindows: Bool
+        isNativeWindows: Bool,
+        runningNamedCoreSessions: [String] = []
     ) {
         self.herdrTUI = herdrTUI
         self.herdrCore = herdrCore
@@ -211,6 +214,7 @@ package struct ServerKindDetection: Equatable, Sendable {
         self.rex = rex
         self.tmuxReport = tmuxReport
         self.isNativeWindows = isNativeWindows
+        self.runningNamedCoreSessions = runningNamedCoreSessions
     }
 }
 

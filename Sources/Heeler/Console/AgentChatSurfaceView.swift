@@ -72,7 +72,7 @@ struct AgentChatSurfaceView: View {
     @State private var extensionFlow: HeelersExtensionFlow?
     @State private var showsDroidHook = false
     @State private var ampInstall: AmpPluginInstallSheet.Request?
-    @State private var closeRequest = AgentCloseRequest.closeAgent
+    @State private var closeRequest = AgentCloseRequest.closeAgent(losing: [])
     @State private var sharedModals = AgentSurfaceModalState()
     @State private var previewedFile: HostFilePreview?
     @State private var previewPace = HostFilePace()
@@ -3208,7 +3208,12 @@ struct AgentChatSurfaceView: View {
             renameWorkspace: offers.renameWorkspace ? { sharedModals.isRenamingWorkspace = true } : nil,
             closeAgent: offers.close
                 ? {
-                    closeRequest = console.closeRequest(for: agent.id)
+                    let request = console.closeRequest(for: agent)
+                    guard request.asksFirst else {
+                        Task { await performClose() }
+                        return
+                    }
+                    closeRequest = request
                     isConfirmingClose = true
                 } : nil,
             backToConsole: { backToConsole() },

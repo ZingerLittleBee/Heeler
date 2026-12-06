@@ -265,6 +265,17 @@ extension ActionableSSHCertificateIssue {
         }
     }
 
+    var shortStatus: String {
+        switch reason {
+        case .expired:
+            String(localized: "Certificate expired")
+        case .missing:
+            String(localized: "Certificate needed")
+        case .corrupt:
+            String(localized: "Certificate invalid")
+        }
+    }
+
     func reconnectExplanation(hostName: String? = nil) -> String {
         let name = profile.displayName
         let isManual = profile.kind == .manual
