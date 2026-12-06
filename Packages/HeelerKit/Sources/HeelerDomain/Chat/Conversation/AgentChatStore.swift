@@ -1661,10 +1661,12 @@ package final class AgentChatStore {
         sendStatuses[id] = nil
         if let entry = recordedEntryBySend.removeValue(forKey: id) {
             withdrawnEntries.insert(entry)
-            if hideWithdrawnEntries(in: &conversation.transcript) {
+            var next = conversation
+            if hideWithdrawnEntries(in: &next.transcript) {
                 withdrawnRevision &+= 1
-                conversation.revision &+= 1
-                conversation.entriesVersion &+= 1
+                next.revision &+= 1
+                next.entriesVersion &+= 1
+                conversation = next
             }
         } else if send.generation == conversationGeneration {
             withdrawnSends.append(send)
@@ -4685,15 +4687,23 @@ package final class AgentChatStore {
             }
         }
         if statuses != sendStatuses { sendStatuses = statuses }
-        if applyClaimedPrompts(to: &conversation.transcript, layoutGeneration: layout) {
-            claimedImageRevision &+= 1
-            conversation.revision &+= 1
-            conversation.entriesVersion &+= 1
-        }
-        if hideWithdrawnEntries(in: &conversation.transcript) {
-            withdrawnRevision &+= 1
-            conversation.revision &+= 1
-            conversation.entriesVersion &+= 1
+        var revised = conversation.transcript
+        let claimed = applyClaimedPrompts(to: &revised, layoutGeneration: layout)
+        let hidden = hideWithdrawnEntries(in: &revised)
+        if claimed || hidden {
+            var next = conversation
+            next.transcript = revised
+            if claimed {
+                claimedImageRevision &+= 1
+                next.revision &+= 1
+                next.entriesVersion &+= 1
+            }
+            if hidden {
+                withdrawnRevision &+= 1
+                next.revision &+= 1
+                next.entriesVersion &+= 1
+            }
+            conversation = next
         }
         // The send that raised the concern was recorded here after all.
         if let concern = sessionConcern, statuses[concern.raisedBy] == .recorded { sessionConcern = nil }
