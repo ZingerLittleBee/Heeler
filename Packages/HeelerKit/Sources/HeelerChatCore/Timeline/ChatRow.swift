@@ -144,7 +144,8 @@ package struct ChatRow: Identifiable, Sendable {
                 minimumLines: Self.minimumLines(in: blocks))
         case .user(let message):
             let chipChrome: CGFloat =
-                (message.imageCount > 0 || !message.attachmentLabels.isEmpty || message.delivery == .queued) ? 22 : 0
+                (message.sender != nil || message.imageCount > 0 || !message.attachmentLabels.isEmpty
+                    || message.delivery == .queued) ? 22 : 0
             if message.command == nil {
                 // The bubble's padding, and the room it leaves at the leading edge.
                 return ChatRowExtent(

@@ -247,21 +247,12 @@ package enum ChatSwarmWorkerItemID: Hashable, Sendable {
     case header
     case assignment
     case statusNotice
-    case earlier
     case entry(ChatEntryID)
-}
-
-package enum ChatSwarmEarlierSteps: Sendable, Equatable {
-    case available
-    case loading
-    case failed
-    case unavailable
 }
 
 package enum ChatSwarmWorkerRow: Sendable, Equatable {
     case header(AgySwarmSnapshot.Member)
     case assignment(post: AgySwarmSnapshot.BoardMessage, isExpanded: Bool, blocks: [ChatMarkdownBlock]?)
-    case earlier(ChatSwarmEarlierSteps)
     case loading
     case failure(String)
     case empty
@@ -373,8 +364,7 @@ package final class ChatSwarmWorkerModel {
         isLoading: Bool,
         failureMessage: String?,
         entries: [ChatEntry]?,
-        expandedEntries: Set<ChatEntryID>,
-        earlier: ChatSwarmEarlierSteps? = nil
+        expandedEntries: Set<ChatEntryID>
     ) -> ChatSwarmListState<ChatSwarmWorkerItemID, ChatSwarmWorkerRow> {
         let _ = blocksRevision
         if trackedMember != memberName {
@@ -451,9 +441,6 @@ package final class ChatSwarmWorkerModel {
                 extent: nil,
                 copyText: failureMessage)
         } else if let entries, !entries.isEmpty {
-            if let earlier {
-                append(id: .earlier, payload: .earlier(earlier), spacing: 14, seed: .system, extent: nil, copyText: nil)
-            }
             var followsTool = false
             for (idx, entry) in entries.enumerated() {
                 guard Self.rendersEntry(entry) else { continue }
@@ -476,13 +463,13 @@ package final class ChatSwarmWorkerModel {
                         extent = ChatRowExtent(
                             textBytes: min(msg.displayText.utf8.count, 160),
                             blocks: 1,
-                            chrome: 46 + (msg.sender == nil ? 0 : 20),
+                            chrome: 46,
                             inset: 64)
                     } else {
                         extent = ChatRowExtent(
                             textBytes: msg.displayText.utf8.count,
                             blocks: 1,
-                            chrome: (isCollapsible ? 42 : 20) + (msg.sender == nil ? 0 : 20),
+                            chrome: isCollapsible ? 42 : 20,
                             inset: 64)
                     }
                     copyText = msg.displayText
@@ -558,9 +545,6 @@ package final class ChatSwarmWorkerModel {
                 followsTool = isTool
             }
         } else {
-            if let earlier, entries != nil {
-                append(id: .earlier, payload: .earlier(earlier), spacing: 14, seed: .system, extent: nil, copyText: nil)
-            }
             append(id: .statusNotice, payload: .empty, spacing: 14, seed: .assistant, extent: nil, copyText: nil)
         }
 
@@ -594,7 +578,7 @@ package final class ChatSwarmWorkerModel {
         parser = ChatSwarmMarkdownParser()
     }
 
-    package static func rendersEntry(_ entry: ChatEntry) -> Bool {
+    private static func rendersEntry(_ entry: ChatEntry) -> Bool {
         switch entry.content {
         case .reasoning(let r):
             return !r.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

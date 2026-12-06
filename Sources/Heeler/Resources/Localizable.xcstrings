@@ -22337,28 +22337,6 @@
       }
     },
     "Couldn't fit to this screen" : {},
-    "Couldn't load earlier steps." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以前のステップを読み込めませんでした。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法加载更早的执行步骤。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法載入較早的執行步驟。"
-          }
-        }
-      }
-    },
     "Couldn't load output: %@" : {
       "localizations" : {
         "ja" : {
@@ -25500,28 +25478,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取較早的訊息"
-          }
-        }
-      }
-    },
-    "Earlier steps aren't shown here." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "これより前のステップはここには表示されません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更早的执行步骤不在此处显示。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更早的執行步驟不在此處顯示。"
           }
         }
       }
@@ -42126,28 +42082,6 @@
         }
       }
     },
-    "Load Earlier Steps" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以前のステップを読み込む"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加载更早的执行步骤"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "載入較早的執行步驟"
-          }
-        }
-      }
-    },
     "Load More" : {
       "localizations" : {
         "ja" : {
@@ -42413,28 +42347,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在載入較早的訊息"
-          }
-        }
-      }
-    },
-    "Loading earlier steps" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以前のステップを読み込み中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在加载更早的执行步骤"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在載入較早的執行步驟"
           }
         }
       }

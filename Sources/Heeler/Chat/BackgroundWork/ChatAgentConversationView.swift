@@ -21,32 +21,68 @@ struct ChatAgentConversationDestination: Hashable {
     }
 }
 
+@MainActor
+@Observable
+private final class ChatAgentConversationControls {
+    var isFollowing = true
+    var canJumpToPreviousMessage = false
+    var canCollapseTrajectory = false
+}
+
 struct ChatAgentConversationView: View {
-    private enum EarlierOutcome {
-        case failed
-        case unavailable
+    private struct Feed: Equatable {
+        var entriesRevision: Int
+        var older: ChatOlderHistory
+        var signals: ChatTurnSignals
+        var isReady: Bool
     }
 
-    private struct BlocksKey: Equatable {
-        var entryCount: Int
-        var latestEntryID: ChatEntryID?
-        var expandedEntries: Set<ChatEntryID>
+    private enum Placeholder: Equatable {
+        case loading
+        case failed(String)
+        case empty
     }
+
+    private struct BottomGeometry: Equatable {
+        var edge: CGFloat
+        var margin: CGFloat
+    }
+
+    private static let bareEdgeMargin: CGFloat = 12
+
+    private static let theme = ThemeColors(
+        colorScheme: nil,
+        background: Color(uiColor: .systemGroupedBackground),
+        raised: Color(uiColor: .secondarySystemGroupedBackground),
+        diffSurface: .system)
 
     let chat: AgentChatStore
     let destination: ChatAgentConversationDestination
     let isHostConnected: Bool
 
-    @State private var model = ChatSwarmWorkerModel()
+    @State private var timeline = ChatTimelineModel()
+    @State private var controls = ChatAgentConversationControls()
+    @State private var bottomEdge = ChatTimelineBottomEdge()
     @State private var transcript: ChatTranscript?
+    @State private var outputs = ChatToolOutputs()
+    @State private var entriesRevision = 0
     @State private var failureMessage: String?
-    @State private var isLoading = true
-    @State private var expandedEntries: Set<ChatEntryID> = []
-    @State private var disclosureItem: ChatSwarmWorkerItemID?
     @State private var pollSleeper: Task<Void, Never>?
     @State private var wakePollRequested = false
     @State private var wantsEarlier = false
-    @State private var earlierOutcome: EarlierOutcome?
+    @State private var earlierFailure: String?
+    @State private var jumpRequest = 0
+    @State private var previousMessageRequest = 0
+    @State private var nextMessageRequest = 0
+    @State private var topJumpRequest = 0
+    @State private var isHoldingTopJump = false
+    @State private var collapseRequest = 0
+    @State private var collapseControlHeight: CGFloat = 0
+    @State private var controlsMargin: CGFloat = 0
+    @AppStorage(ChatFoldSettings.defaultsKey) private var foldsFinishedTurns = true
+    @AppStorage(ChatTextSettings.sizeOffsetKey) private var textSizeOffset = ChatTextSettings.defaultSizeOffset
+    @AppStorage(ChatTextSettings.fontKey) private var chatFont = ChatFontOption.system
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
 
@@ -58,50 +94,36 @@ struct ChatAgentConversationView: View {
         work.map { $0.isRunning && !$0.isStale } ?? false
     }
 
-    private var earlier: ChatSwarmEarlierSteps? {
-        guard transcript?.needsOlderHistory == true else { return nil }
+    private var older: ChatOlderHistory {
+        guard transcript?.needsOlderHistory == true else { return .reachedStart }
         if wantsEarlier { return .loading }
-        switch earlierOutcome {
-        case .failed: return .failed
-        case .unavailable: return .unavailable
-        case nil: return .available
+        if let earlierFailure { return .failed(earlierFailure) }
+        return .available
+    }
+
+    private var feed: Feed {
+        Feed(
+            entriesRevision: entriesRevision,
+            older: older,
+            signals: ChatTurnSignals(
+                activity: isRunning ? .working : .idle,
+                foldsFinishedTurns: foldsFinishedTurns,
+                isLive: isHostConnected,
+                olderAwaitsUser: true),
+            isReady: transcript != nil)
+    }
+
+    private var placeholder: Placeholder? {
+        guard let transcript else {
+            return failureMessage.map(Placeholder.failed) ?? .loading
         }
+        return transcript.entries.isEmpty ? .empty : nil
     }
 
     var body: some View {
-        let entries = transcript?.entries
-        let listState = model.buildState(
-            memberName: destination.agentID,
-            member: nil,
-            assignment: nil,
-            isAssignmentExpanded: false,
-            isLoading: isLoading,
-            failureMessage: failureMessage,
-            entries: entries,
-            expandedEntries: expandedEntries,
-            earlier: earlier)
-        let blocksKey = BlocksKey(
-            entryCount: entries?.count ?? 0,
-            latestEntryID: entries?.last?.id,
-            expandedEntries: expandedEntries)
-
         VStack(spacing: 0) {
             status
-            ChatSwarmListView(
-                state: listState,
-                disclosureAnchor: disclosureItem,
-                initialMeasuredHeights: model.measuredHeights,
-                onMeasure: { id, height in
-                    model.recordMeasuredHeight(height, for: id)
-                },
-                onForgetMeasurements: { kept in
-                    model.forgetMeasuredHeights(keeping: kept)
-                },
-                accessibilityIdentifier: "chat.background-work.agent.\(destination.agentID)"
-            ) { item in
-                rowView(item.payload)
-            }
-            .ignoresSafeArea(.container, edges: .bottom)
+            conversation
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(Text(verbatim: destination.title))
@@ -110,13 +132,8 @@ struct ChatAgentConversationView: View {
         .task(id: isHostConnected) {
             await pollLoop()
         }
-        .task(id: blocksKey) {
-            model.ensureBlocks(
-                memberName: destination.agentID,
-                assignment: nil,
-                isAssignmentExpanded: false,
-                entries: entries ?? [],
-                expandedEntries: expandedEntries)
+        .onChange(of: feed, initial: true) { _, feed in
+            show(feed)
         }
         .onChange(of: work?.isRunning) { _, _ in
             wakePoll()
@@ -124,6 +141,101 @@ struct ChatAgentConversationView: View {
         .onChange(of: work?.lastActivity) { _, _ in
             wakePoll()
         }
+    }
+
+    private var conversation: some View {
+        let placeholder = self.placeholder
+        return ZStack {
+            ChatTimelineView(
+                state: timeline.state,
+                timelineModel: timeline,
+                jumpRequest: jumpRequest,
+                previousMessageRequest: previousMessageRequest,
+                nextMessageRequest: nextMessageRequest,
+                topJumpRequest: topJumpRequest,
+                isHoldingTopJump: isHoldingTopJump,
+                followRequest: 0,
+                collapseRequest: collapseRequest,
+                bottomEdge: bottomEdge,
+                collapseControlClearance: collapseControlHeight,
+                jumpControlClearance: AgentDetailHeader.controlSize,
+                textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
+                font: chatFont,
+                hidesFromAccessibility: placeholder != nil,
+                actions: timelineActions)
+            .ignoresSafeArea(.container, edges: .bottom)
+            .opacity(placeholder == nil ? 1 : 0)
+            if let placeholder {
+                placeholderView(placeholder)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: BottomGeometry.self) { proxy in
+            BottomGeometry(
+                edge: proxy.frame(in: .global).maxY,
+                margin: proxy.safeAreaInsets.bottom > 0 ? 0 : Self.bareEdgeMargin)
+        } action: { geometry in
+            controlsMargin = geometry.margin
+            bottomEdge.update(edge: geometry.edge - geometry.margin, keyboardLift: 0, keyboardIsFalling: false)
+        }
+        .overlay(alignment: .bottom) {
+            ChatAgentConversationFloatingControls(
+                controls: controls,
+                isReady: timeline.state.isReady && placeholder == nil,
+                isHoldingTopJump: isHoldingTopJump,
+                onCollapseHeightChange: { collapseControlHeight = $0 },
+                collapse: { collapseRequest += 1 },
+                jumpPrevious: { previousMessageRequest += 1 },
+                jumpTop: { topJumpRequest += 1 },
+                jumpTopHoldingChanged: { isHoldingTopJump = $0 },
+                jumpNext: { nextMessageRequest += 1 },
+                jumpLatest: { jumpRequest += 1 })
+                .padding(.bottom, controlsMargin)
+        }
+        .environment(\.themeColors, Self.theme)
+        .environment(\.diffSurface, Self.theme.diffSurface)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chat.background-work.agent.\(destination.agentID)")
+    }
+
+    @ViewBuilder
+    private func placeholderView(_ placeholder: Placeholder) -> some View {
+        switch placeholder {
+        case .loading:
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Loading conversation…")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        case .failed(let message):
+            ContentUnavailableView(
+                "Can't Show This Conversation",
+                systemImage: "exclamationmark.bubble",
+                description: Text(message))
+        case .empty:
+            ContentUnavailableView(
+                "No Steps Recorded Yet",
+                systemImage: "ellipsis.bubble",
+                description: Text("Nothing has been written to this transcript yet."))
+        }
+    }
+
+    private var timelineActions: ChatTimelineActions {
+        ChatTimelineActions(
+            loadOlder: { loadEarlier() },
+            canLoadOlder: { isHostConnected },
+            followingChanged: { controls.isFollowing = $0 },
+            loadOutput: { loadOutput($0) },
+            missingOutputText: isHostConnected
+                ? String(localized: "Loading output…") : String(localized: "Output is available when connected."),
+            loadImage: { [weak chat] path in
+                guard let chat else { throw ChatImagePreviewError.unavailable }
+                return try await chat.readImage(at: path)
+            },
+            thumbnails: chat.thumbnails,
+            collapseAvailabilityChanged: { controls.canCollapseTrajectory = $0 },
+            previousMessageAvailabilityChanged: { controls.canJumpToPreviousMessage = $0 })
     }
 
     @ViewBuilder
@@ -160,43 +272,15 @@ struct ChatAgentConversationView: View {
         ).rows.first
     }
 
-    @ViewBuilder
-    private func rowView(_ row: ChatSwarmWorkerRow) -> some View {
-        switch row {
-        case .header, .assignment:
-            EmptyView()
-        case .earlier(let earlier):
-            ChatSwarmEarlierStepsRow(earlier: earlier, load: { loadEarlier() })
-        case .loading:
-            HStack(spacing: 8) {
-                ProgressView()
-                Text("Loading conversation…")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.vertical, 28)
-        case .failure(let message):
-            ContentUnavailableView(
-                "Can't Show This Conversation",
-                systemImage: "exclamationmark.bubble",
-                description: Text(message))
-                .padding(.vertical, 20)
-        case .empty:
-            ContentUnavailableView(
-                "No Steps Recorded Yet",
-                systemImage: "ellipsis.bubble",
-                description: Text("Nothing has been written to this transcript yet."))
-                .padding(.vertical, 20)
-        case .entry(let entry, let isCollapsible, let lineCount, let isExpanded, let blocks):
-            ChatSwarmWorkerEntryView(
-                entry: entry,
-                isCollapsible: isCollapsible,
-                lineCount: lineCount,
-                isExpanded: isExpanded,
-                blocks: blocks,
-                toggle: { toggleEntry(entry.id) })
-        }
+    private func show(_ feed: Feed) {
+        timeline.updateIfNeeded(
+            conversation: 0,
+            input: ChatTimelineInput(
+                entries: outputs.marking(transcript?.entries ?? []),
+                older: feed.older,
+                entriesRevision: feed.entriesRevision),
+            signals: feed.signals,
+            isReady: feed.isReady)
     }
 
     private func wakePoll() {
@@ -205,13 +289,23 @@ struct ChatAgentConversationView: View {
     }
 
     private func loadEarlier() {
-        guard !wantsEarlier else { return }
-        if let first = transcript?.entries.first(where: { ChatSwarmWorkerModel.rendersEntry($0) }) {
-            disclosureItem = .entry(first.id)
-        }
-        earlierOutcome = nil
+        guard !wantsEarlier, transcript?.needsOlderHistory == true else { return }
+        earlierFailure = nil
         wantsEarlier = true
         wakePoll()
+    }
+
+    private func loadOutput(_ id: ChatEntryID) {
+        guard case .tool(let tool)? = transcript?.entries.last(where: { $0.id == id })?.content,
+            let reference = tool.output, outputs.needsRead(id, at: reference)
+        else { return }
+        outputs.begin(id, at: reference)
+        entriesRevision &+= 1
+        Task {
+            let result = await chat.loadAgentOutput(agentID: destination.agentID, tool: tool)
+            outputs.finish(id, at: reference, with: result)
+            entriesRevision &+= 1
+        }
     }
 
     private func pollLoop() async {
@@ -251,24 +345,50 @@ struct ChatAgentConversationView: View {
         case .success(let loaded):
             if transcript != loaded {
                 transcript = loaded
+                entriesRevision &+= 1
             }
             failureMessage = nil
         case .failure(let failure):
-            if loadsEarlier {
-                earlierOutcome = failure == .tooLong ? .unavailable : .failed
+            if loadsEarlier, case .unreadable(let reason) = failure {
+                earlierFailure = reason
             } else {
                 failureMessage = failure.message
             }
         }
-        isLoading = false
     }
+}
 
-    private func toggleEntry(_ id: ChatEntryID) {
-        disclosureItem = .entry(id)
-        if expandedEntries.contains(id) {
-            expandedEntries.remove(id)
-        } else {
-            expandedEntries.insert(id)
+private struct ChatAgentConversationFloatingControls: View {
+    let controls: ChatAgentConversationControls
+    let isReady: Bool
+    let isHoldingTopJump: Bool
+    let onCollapseHeightChange: (CGFloat) -> Void
+    let collapse: () -> Void
+    let jumpPrevious: () -> Void
+    let jumpTop: () -> Void
+    let jumpTopHoldingChanged: (Bool) -> Void
+    let jumpNext: () -> Void
+    let jumpLatest: () -> Void
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            Spacer(minLength: 0)
+            ChatCollapseTrajectoryButton(
+                isVisible: isReady && controls.canCollapseTrajectory,
+                action: collapse)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onCollapseHeightChange($0) }
+            ChatMessageJumpControl(
+                showsPrevious: isReady && (controls.canJumpToPreviousMessage || isHoldingTopJump),
+                showsLatest: isReady && !controls.isFollowing,
+                jumpPrevious: jumpPrevious,
+                jumpTop: jumpTop,
+                jumpTopHoldingChanged: jumpTopHoldingChanged,
+                jumpNext: jumpNext,
+                jumpLatest: jumpLatest)
         }
+        .padding(.leading, ChatTimelineMetrics.horizontalPadding)
+        .padding(.trailing, max(0, ChatTimelineMetrics.horizontalPadding - ChatMessageJumpControl.hitInset))
+        .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
+        .frame(maxWidth: .infinity)
     }
 }

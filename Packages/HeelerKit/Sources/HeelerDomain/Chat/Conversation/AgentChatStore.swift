@@ -1487,6 +1487,15 @@ package final class AgentChatStore {
         return await engine.claudeAgentTranscript(of: agentID, isWorking: isWorking, loadsEarlier: loadsEarlier)
     }
 
+    package func loadAgentOutput(
+        agentID: String, tool: ChatToolActivity
+    ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
+        guard program == .claude, case .following = conversation.phase, isHostConnected, let engine else {
+            return .failure(.notFollowing)
+        }
+        return await engine.claudeAgentOutput(of: agentID, tool: tool)
+    }
+
     /// The Console's Host status changed. Rows expanded while it was not
     /// connected are read once it is.
     package func hostConnectionChanged(_ isConnected: Bool) {

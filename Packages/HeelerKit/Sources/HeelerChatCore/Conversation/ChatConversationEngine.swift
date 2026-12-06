@@ -1776,6 +1776,19 @@ package actor ChatConversationEngine {
     package func claudeAgentTranscript(
         of agentID: String, isWorking: Bool, loadsEarlier: Bool = false
     ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
+        let agentPath: String
+        switch claudeAgentPath(agentID) {
+        case .success(let path): agentPath = path
+        case .failure(let failure): return .failure(failure)
+        }
+        let (peek, result) = await peekedTranscript(
+            claudeAgentPeek, path: agentPath, isWorking: isWorking, loadsEarlier: loadsEarlier,
+            makeReducer: { ClaudeTranscriptReducer(role: .subagent) })
+        claudeAgentPeek = peek
+        return result
+    }
+
+    private func claudeAgentPath(_ agentID: String) -> Result<String, ChatToolOutputFailure> {
         guard reference.program == .claude,
             case .following(let path) = snapshot.phase
         else {
@@ -1788,11 +1801,7 @@ package actor ChatConversationEngine {
         }
         let agentPath = RemoteFilePath.join(folder, "agent-\(agentID).jsonl")
         guard RemoteFilePath.isAcceptable(agentPath) else { return .failure(.gone) }
-        let (peek, result) = await peekedTranscript(
-            claudeAgentPeek, path: agentPath, isWorking: isWorking, loadsEarlier: loadsEarlier,
-            makeReducer: { ClaudeTranscriptReducer(role: .subagent) })
-        claudeAgentPeek = peek
-        return result
+        return .success(agentPath)
     }
 
     private func peekedTranscript(
@@ -1803,15 +1812,14 @@ package actor ChatConversationEngine {
             var peek: PeekedConversation
             if let current, current.path == path {
                 peek = current
-                if loadsEarlier {
-                    guard !peek.earlierUnreadable else { return (peek, .failure(.tooLong)) }
+                if loadsEarlier, !peek.earlierUnreadable {
                     switch try await peek.follower.loadOlder(files, length: peek.follower.limits.tailWindow) {
                     case .lines(let lines):
                         peek.reducer.prepend(lines)
                         peek.cachedTranscript = nil
                     case .unreadable:
                         peek.earlierUnreadable = true
-                        return (peek, .failure(.tooLong))
+                        peek.cachedTranscript = nil
                     case .missing:
                         return (nil, .failure(.gone))
                     case .headReached, .rewritten, .beyondLimit:
@@ -1840,7 +1848,15 @@ package actor ChatConversationEngine {
             }
             var projectionContext = ChatProjectionContext(activity: isWorking ? .working : .idle)
             projectionContext.windowStart = peek.follower.windowStart ?? 0
-            let built = peek.reducer.transcript(projectionContext)
+            var built = peek.reducer.transcript(projectionContext)
+            if peek.earlierUnreadable {
+                built.entries.insert(
+                    ChatEntry(
+                        id: ChatEntryID("history-unavailable"), sourceOffset: projectionContext.windowStart,
+                        content: .divider(ChatDivider(kind: .historyUnavailable))),
+                    at: 0)
+                built.needsOlderHistory = false
+            }
             peek.cachedTranscript = built
             peek.cachedIsWorking = isWorking
             return (peek, .success(built))
@@ -1896,25 +1912,51 @@ package actor ChatConversationEngine {
                 }
             }
             guard let line = try await currentSource.line(at: reference, files: files) else { return .failure(.gone) }
-            let output = ChatToolPreview.$limits.withValue(ChatToolPreview.expandedLimits) {
-                ChatFileChanges.$limits.withValue(ChatFileChanges.expandedLimits) {
-                    activeReducer.output(of: line, for: tool)
-                }
-            }
-            switch output {
-            case .preview(let preview, let fileChanges)?:
-                return .success(ChatExpandedOutput(preview: preview, fileChanges: fileChanges))
-            case .file(let file, let fallback, let fileChanges)?:
-                return .success(
-                    ChatExpandedOutput(preview: try await spilledOutput(file) ?? fallback, fileChanges: fileChanges))
-            case nil:
-                return .failure(.gone)
-            }
+            return try await expandedOutput(of: tool, in: line, reducer: activeReducer)
         } catch let failure as ChatToolOutputFailure {
             return .failure(failure)
         } catch {
             return .failure(
                 .unreadable((error as? TransportError)?.presentation.summary ?? String(localized: "The Host could not be read.")))
+        }
+    }
+
+    package func claudeAgentOutput(
+        of agentID: String, tool: ChatToolActivity
+    ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
+        guard let reference = tool.output, let peek = claudeAgentPeek,
+            case .success(let agentPath) = claudeAgentPath(agentID), peek.path == agentPath
+        else {
+            return .failure(.notFollowing)
+        }
+        guard reference.length <= ChatToolPreview.maximumFetchBytes else { return .failure(.tooLong) }
+        do {
+            guard let line = try await peek.follower.line(at: reference, files: files) else { return .failure(.gone) }
+            return try await expandedOutput(of: tool, in: line, reducer: peek.reducer)
+        } catch let failure as ChatToolOutputFailure {
+            return .failure(failure)
+        } catch {
+            return .failure(
+                .unreadable((error as? TransportError)?.presentation.summary ?? String(localized: "The Host could not be read.")))
+        }
+    }
+
+    private func expandedOutput(
+        of tool: ChatToolActivity, in line: ChatLine, reducer: any ChatTranscriptReducer
+    ) async throws -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
+        let output = ChatToolPreview.$limits.withValue(ChatToolPreview.expandedLimits) {
+            ChatFileChanges.$limits.withValue(ChatFileChanges.expandedLimits) {
+                reducer.output(of: line, for: tool)
+            }
+        }
+        switch output {
+        case .preview(let preview, let fileChanges)?:
+            return .success(ChatExpandedOutput(preview: preview, fileChanges: fileChanges))
+        case .file(let file, let fallback, let fileChanges)?:
+            return .success(
+                ChatExpandedOutput(preview: try await spilledOutput(file) ?? fallback, fileChanges: fileChanges))
+        case nil:
+            return .failure(.gone)
         }
     }
 

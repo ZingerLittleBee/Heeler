@@ -1674,8 +1674,6 @@ struct ChatSwarmWorkerDetailView: View {
             workerHeader(member: member)
         case .assignment(let post, let isExpanded, let blocks):
             assignmentRow(post: post, isExpanded: isExpanded, blocks: blocks)
-        case .earlier(let earlier):
-            ChatSwarmEarlierStepsRow(earlier: earlier, load: {})
         case .loading:
             HStack(spacing: 8) {
                 ProgressView()
@@ -1842,44 +1840,10 @@ struct ChatSwarmWorkerDetailView: View {
     }
 }
 
-struct ChatSwarmEarlierStepsRow: View {
-    let earlier: ChatSwarmEarlierSteps
-    let load: @MainActor () -> Void
-
-    var body: some View {
-        Group {
-            switch earlier {
-            case .available:
-                Button("Load Earlier Steps", action: load)
-                    .font(.footnote)
-            case .loading:
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Loading earlier steps")
-            case .failed:
-                VStack(spacing: 6) {
-                    Text("Couldn't load earlier steps.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Button("Retry", action: load)
-                        .font(.footnote)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                }
-            case .unavailable:
-                Text("Earlier steps aren't shown here.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 44)
-    }
-}
-
 /// One step of a worker's sub-conversation. Short prose sits directly on the
 /// page; long replies fold behind a compact line-count card and expand in
 /// place; a tool call sits on a ground of its own.
-struct ChatSwarmWorkerEntryView: View {
+private struct ChatSwarmWorkerEntryView: View {
     let entry: ChatEntry
     let isCollapsible: Bool
     let lineCount: Int
@@ -1892,16 +1856,7 @@ struct ChatSwarmWorkerEntryView: View {
     var body: some View {
         switch entry.content {
         case .user(let message):
-            if let sender = message.sender {
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(verbatim: "@\(sender)")
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                    userBubble(message.displayText)
-                }
-            } else {
-                userBubble(message.displayText)
-            }
+            userBubble(message.displayText)
 
         case .reasoning(let reasoning):
             if !reasoning.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
