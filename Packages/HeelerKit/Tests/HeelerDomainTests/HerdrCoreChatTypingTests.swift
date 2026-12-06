@@ -330,7 +330,7 @@ struct HerdrCoreChatTypingTests {
         #expect(
             refused
                 == .refused(
-                    .inputNotReady(
+                    .unconfirmedInputBox(
                         "Heeler couldn't check the Agent's input box. This Terminal belongs to a core that is gone: Nothing was sent."
                     )))
         #expect(fixture.composer.draft == "hello")
@@ -536,7 +536,7 @@ struct HerdrCoreChatTypingTests {
         await fixture.clock.untilParked(for: HerdrCoreComposerSend.stepTimeout)
         fixture.clock.advance(HerdrCoreComposerSend.stepTimeout)
 
-        guard case .refused(.inputNotReady(let reason)) = await sending.value else {
+        guard case .refused(.unconfirmedInputBox(let reason)) = await sending.value else {
             Issue.record("Expected a refusal")
             return
         }

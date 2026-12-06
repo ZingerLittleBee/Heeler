@@ -48,7 +48,7 @@ Codex 在 [openai/codex#48500](https://github.com/openai/codex/issues/48500) 中
 
 ## Chat 提示终端显示的是另一个对话
 
-只有当 Agent 的终端显示的是同一个对话时，Chat 才会发送消息。在 Grok Build 中执行 `/resume` 或 `/fork` 之后，或在 OpenCode 中切换到另一个会话之后，就会出现这种情况。请在终端中回到原来的对话，然后重新发送。
+Agent 的终端显示的是另一个对话时，Chat 会暂缓发送消息。在 Grok Build 中执行 `/resume` 或 `/fork` 之后，或在 OpenCode 中切换到另一个会话之后，就会出现这种情况。请在终端中回到原来的对话，然后重新发送。如果想发给终端现在显示的对话，轻点 **Send Anyway**。
 
 ## Chat 显示的是之前的 Codex 对话
 
@@ -59,6 +59,10 @@ Codex 只有在你给对话发送提示时，才会把这个对话告诉 Herdr�
 Chat 只会在 Agent 的输入框为空时输入消息。轻点 **Open in Terminal**，在那里发送或删除这些文字，然后再轻点 **Send**。你的消息会保留。
 
 如果想现在就发，轻点 **Send Anyway**。你的消息会加到输入框里已有的文字中，两者合成一条消息发出。
+
+## Chat 因为其他原因暂缓发送
+
+输入之前，Chat 会确认 Agent 的输入框在屏幕上、是空的、不在 shell 模式，并且没有被对话框或菜单挡住。它也会暂缓那些会起别的作用的文字，例如以 `!` 开头的消息，或会让 Agent 退出的词。按提示在终端里处理好，再轻点 **Send**；或者轻点 **Send Anyway**，像在终端里那样把消息发出去。消息会原样输入：在 shell 模式下它会作为 shell 命令运行，有对话框时它的 Enter 会回答这个对话框。
 
 ## Not delivered. The text is still in the Agent's input box
 

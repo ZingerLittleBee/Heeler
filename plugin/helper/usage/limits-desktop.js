@@ -118,15 +118,18 @@ export async function readLimitsBatchInDesktop(runtime, directory, {
   accountsDirectory,
   claude,
   agy,
+  runtimes = {},
   onResult = () => {},
   onHeartbeat = () => {},
 }) {
   const uid = process.getuid?.();
   if (!Number.isInteger(uid) || !absolute(configDirectory) || !absolute(runtime.node)) return null;
+  const claudeRuntime = runtimes.claude ?? runtime;
+  const agyRuntime = runtimes.agy ?? runtime;
   const usable = await keychainUsable(runtime, directory);
   if (usable) return { keychainOk: true };
 
-  const claudePayload = claude && absolute(accountsDirectory) && absolute(runtime.claude) && Array.isArray(claude.accounts) && claude.accounts.length > 0
+  const claudePayload = claude && absolute(accountsDirectory) && absolute(claudeRuntime.claude) && Array.isArray(claude.accounts) && claude.accounts.length > 0
     ? {
       version: Array.isArray(claude.version) ? claude.version : null,
       accounts: claude.accounts.map(account => ({
@@ -135,7 +138,7 @@ export async function readLimitsBatchInDesktop(runtime, directory, {
       })),
     }
     : null;
-  const agyPayload = agy && agyExecutable(runtime) && Array.isArray(agy.version) && !agyAtOrBefore(agy.version)
+  const agyPayload = agy && agyExecutable(agyRuntime) && Array.isArray(agy.version) && !agyAtOrBefore(agy.version)
     ? { version: agy.version }
     : null;
 

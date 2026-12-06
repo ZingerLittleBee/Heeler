@@ -15,6 +15,7 @@ struct AgentComposerActions {
     let addImage: (() -> Void)?
     /// Stages the clipboard's image as Add Image would. Nil hides the entry.
     var pasteImage: (() -> Void)? = nil
+    var takePhoto: (() -> Void)? = nil
     let addFile: (() -> Void)?
     let showAttachLinks: () -> Void
     let openTerminal: (() -> Void)?
@@ -69,6 +70,11 @@ extension View {
             self
         }
     }
+}
+
+private struct ComposerAddMenuKey: Equatable, Sendable {
+    let snapshot: AgentActionMenuSnapshot
+    let isCommandMode: Bool
 }
 
 struct AgentComposerLinkPresentation: Equatable {
@@ -186,6 +192,7 @@ struct AgentComposerView: View {
     /// removing the token arms them again.
     @State private var isSuggestionsDismissed = false
     @State private var isDropTargeted = false
+    @State private var addMenuDispatcher = AgentActionMenuDispatcher()
     @Environment(\.themeColors) private var themeColors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -656,7 +663,7 @@ struct AgentComposerView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .accessibilityHint(
-                String(localized: "Sends the message even though the Agent's input box may not be empty")
+                String(localized: "Sends the message as the terminal would, without Chat's checks")
             )
             .accessibilityIdentifier("composer.sendAnyway")
         }
@@ -772,24 +779,31 @@ struct AgentComposerView: View {
     }
 
     private var addMenu: some View {
-        Menu {
-            AgentActionMenuContent(
-                actions: actions,
-                sections: AgentActionMenuPolicy.composerAddSections)
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(secondaryActionTint)
-                .frame(width: 32, height: 32)
-                .background(secondaryActionTint.opacity(0.14), in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
-                .accessibilityLabel("Add")
+        let snapshot = AgentActionMenuSnapshot(
+            actions: actions, sections: AgentActionMenuPolicy.composerAddSections)
+        let isCommandMode = store.isCommandMode
+        let tint = secondaryActionTint
+        let dispatcher = addMenuDispatcher
+        dispatcher.update(actions: actions)
+        return KeyedContent(key: ComposerAddMenuKey(snapshot: snapshot, isCommandMode: isCommandMode)) {
+            Menu {
+                AgentActionMenuContent(snapshot: snapshot, dispatcher: dispatcher)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 32, height: 32)
+                    .background(tint.opacity(0.14), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+                    .accessibilityLabel("Add")
+            }
+            .buttonStyle(.plain)
+            .disabled(isCommandMode)
+            .opacity(isCommandMode ? 0.38 : 1)
+            .accessibilityHint("Adds an image, a file, a skill or a snippet to the draft")
         }
-        .buttonStyle(.plain)
-        .disabled(store.isCommandMode)
-        .opacity(store.isCommandMode ? 0.38 : 1)
-        .accessibilityHint("Adds an image, a file, a skill or a snippet to the draft")
+        .equatable()
     }
 
     private var isCommandModeDisabled: Bool {
@@ -844,6 +858,7 @@ struct AgentComposerView: View {
             case .send:
                 AgentComposerSendButton(
                     isEnabled: store.canSend,
+                    isLoading: store.isConnectionRecovering,
                     isCommandMode: store.isCommandMode,
                     accessibilityHint: store.sendAccessibilityHint
                 ) {
@@ -1298,18 +1313,27 @@ private struct AgentComposerSkillSuggestions: View {
 
 struct AgentComposerSendButton: View {
     let isEnabled: Bool
+    var isLoading = false
     var isCommandMode = false
     var accessibilityHint: String = String(localized: "Delivers the complete draft to the Agent")
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.up")
-                .font(.system(size: 15, weight: .bold))
-                .frame(width: 18, height: 18)
+            ZStack {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Color(uiColor: .secondaryLabel))
+                } else {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 15, weight: .bold))
+                }
+            }
+            .frame(width: 18, height: 18)
         }
         .buttonStyle(AgentComposerSendButtonStyle(isCommandMode: isCommandMode))
-        .disabled(!isEnabled)
+        .disabled(!isEnabled || isLoading)
         .accessibilityLabel(isCommandMode ? String(localized: "Run Command") : String(localized: "Send"))
         .accessibilityHint(accessibilityHint)
     }

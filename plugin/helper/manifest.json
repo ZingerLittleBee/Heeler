@@ -1,5 +1,5 @@
 {
-  "version": "0.5.20",
+  "version": "0.5.21",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -199,11 +199,11 @@
     },
     {
       "path": "shared/usage/limits-snapshot.js",
-      "sha256": "b98dfcf1ffc84d740a776f32624207e3b32ff3c9071c6d48830218fb1435a875"
+      "sha256": "51a03549d7c8a376bd1f9674f0889318b2aab1c90330dcdcde9f9cf4c5a5be53"
     },
     {
       "path": "shared/usage/limits-worker.js",
-      "sha256": "cce30e0c38d785f4ddae1993811330b28033fe59dc0730d16dfa873fd2d02828"
+      "sha256": "a3fc662ad861974278481977ed4d1624e4e59631c8e4154d8e8f6cc47c1e1079"
     },
     {
       "path": "shared/usage/pricing.LICENSE",
@@ -291,7 +291,7 @@
     },
     {
       "path": "usage-limits-reader.js",
-      "sha256": "f254cab84d7024f3722d6f4b44e7a96964ce133fc6b84146da2df4250d1d4b20"
+      "sha256": "f2e29ae6b5044e7d9c929d3469fb65d581e25964fa84fafc750f83567338cd04"
     },
     {
       "path": "usage-limits-worker.js",
@@ -315,7 +315,7 @@
     },
     {
       "path": "usage/limits-desktop.js",
-      "sha256": "611817e7f015b38abe3d8b56e4dc272b78cbc6671fbced771dd34b21ec889d71"
+      "sha256": "4ee6e92a3ab43de523ed0fa1d609f6b52b5bfdcb2bdddb12e7305264e842f64f"
     },
     {
       "path": "usage/recorder.js",
@@ -327,7 +327,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "aa9677532d97256b5f97e1886ebee18adbc35ecc884223f7ce71717d3487729c"
+      "sha256": "303c776ecfed64e3851a28cf2bf69503d94f2e7f502c6040cc88de38beddddea"
     }
   ]
 }

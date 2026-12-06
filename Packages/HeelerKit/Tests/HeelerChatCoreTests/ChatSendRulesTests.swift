@@ -138,7 +138,7 @@ struct ChatSendRulesTests {
     }
 
     @Test func controlBytesAreNeverSent() {
-        guard case .unsafeText = Self.rules(.claude).validate("a\u{1B}[201~b") else {
+        guard case .invalidText = Self.rules(.claude).validate("a\u{1B}[201~b") else {
             Issue.record("an escape sequence was not refused")
             return
         }
@@ -162,7 +162,7 @@ struct ChatSendRulesTests {
         ),
         (.omp, "/compact keep the API notes", .commandUnavailable("Add compaction focus in the Agent terminal.")),
         (.codex, "!ls", .unsafeText("A message starting with ! runs a shell command. Open the terminal to run one.")),
-        (.pi, "a\u{1B}[201~b", .unsafeText("The message contains terminal control characters.")),
+        (.pi, "a\u{1B}[201~b", .invalidText("The message contains terminal control characters.")),
     ]
 
     @Test(arguments: wordedRefusals)
@@ -235,16 +235,13 @@ struct ChatSendRulesTests {
                 == "\(skill.command) the diff ")
     }
 
-    @Test func compactIsOfferedOnlyWhileIdleAndBeatsASkillOfTheSameName() {
+    @Test func compactIsOfferedWhileIdleOrWorkingAndBeatsASkillOfTheSameName() {
         let idle = Self.rules(.codex)
         let busy = Self.rules(.codex, idle: false)
 
         #expect(idle.commands.filter { $0.name == "compact" }.map(\.kind) == [.compact])
         #expect(idle.outgoingText("/compact") == "/compact ")
-        guard case .commandAwaitsIdle = busy.validate("/compact") else {
-            Issue.record("/compact was sent while the Agent worked")
-            return
-        }
+        #expect(busy.validate("/compact") == nil)
     }
 
     @Test func ompCompactIsSentWithoutATrailingSpace() {
@@ -507,7 +504,7 @@ struct ChatSendRulesTests {
 
     /// Grok Build 1.0.62 answers `/compact` with text after it with the
     /// toast "/compact takes no arguments." and sends nothing, so a focus is
-    /// refused before the idle rule, without pointing at the terminal.
+    /// refused, idle or working, without pointing at the terminal.
     @Test func grokRefusesCompactWithAFocus() {
         let focus = ComposerRefusal.commandUnavailable(
             "Grok Build's /compact takes no focus. Send /compact on its own.")
@@ -517,7 +514,7 @@ struct ChatSendRulesTests {
         #expect(idle.validate("/compact keep the API notes") == focus)
         #expect(busy.validate("/compact keep the API notes") == focus)
         #expect(idle.validate("  /compact \n") == nil)
-        #expect(busy.validate("/compact") == .commandAwaitsIdle("compact"))
+        #expect(busy.validate("/compact") == nil)
     }
 
     /// Grok Build trims the space before it parses a command.
@@ -601,9 +598,9 @@ struct ChatSendRulesTests {
 
     /// agy trims the trailing space before it reads `/compact`, which it
     /// then runs (live).
-    @Test func agySendsCompactWithATrailingSpaceOnlyWhileIdle() {
+    @Test func agySendsCompactWithATrailingSpaceIdleOrWorking() {
         #expect(Self.rules(.agy).outgoingText("  /compact \n") == "/compact ")
-        #expect(Self.rules(.agy, idle: false).validate("/compact") == .commandAwaitsIdle("compact"))
+        #expect(Self.rules(.agy, idle: false).validate("/compact") == nil)
     }
 
     // MARK: OpenCode

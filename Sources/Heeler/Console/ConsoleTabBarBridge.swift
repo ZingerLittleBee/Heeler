@@ -41,10 +41,19 @@ struct ConsoleTabBarBridge: UIViewRepresentable {
     final class Request {
         fileprivate var chromeScheme: ColorScheme?
         fileprivate var hidesBar = false
+        fileprivate let bridges = NSHashTable<BridgeView>.weakObjects()
+
+        func detailWillLeave() {
+            Task { @MainActor [bridges] in
+                for bridge in bridges.allObjects { bridge.showBarForReturnToList() }
+            }
+        }
     }
 
     func makeUIView(context: Context) -> BridgeView {
-        BridgeView(request: request)
+        let view = BridgeView(request: request)
+        request.bridges.add(view)
+        return view
     }
 
     func updateUIView(_ view: BridgeView, context: Context) {
@@ -60,8 +69,15 @@ struct ConsoleTabBarBridge: UIViewRepresentable {
         private static let owners =
             NSMapTable<UITabBarController, BridgeView>.weakToWeakObjects()
 
+        private enum ListReturn {
+            case none
+            case animating
+            case done
+        }
+
         private let request: Request
         private var hasSettledSafeArea = false
+        private var listReturn = ListReturn.none
         private weak var styledController: UITabBarController?
 
         init(request: Request) {
@@ -100,13 +116,51 @@ struct ConsoleTabBarBridge: UIViewRepresentable {
             applyChromeScheme()
         }
 
-        /// Without animation either way: hidden at once for the reasons
-        /// above, and shown as SwiftUI shows it.
         private func applyVisibility() {
-            guard window != nil, let controller = tabBarController,
-                controller.isTabBarHidden != request.hidesBar
+            guard window != nil, let controller = tabBarController, listReturn != .animating
             else { return }
-            controller.setTabBarHidden(request.hidesBar, animated: false)
+            if listReturn == .done, !request.hidesBar { listReturn = .none }
+            let hidesBar = request.hidesBar && listReturn == .none
+            guard controller.isTabBarHidden != hidesBar else { return }
+            controller.setTabBarHidden(hidesBar, animated: false)
+        }
+
+        fileprivate func showBarForReturnToList() {
+            guard window != nil, listReturn == .none, let controller = tabBarController,
+                controller.isTabBarHidden, let pop = returnToList(in: controller)
+            else { return }
+            let tracksPop = pop.animate(alongsideTransition: nil) { [weak self] context in
+                guard let self else { return }
+                listReturn = context.isCancelled ? .none : .done
+                applyVisibility()
+            }
+            guard tracksPop else { return }
+            listReturn = .animating
+            controller.setTabBarHidden(false, animated: true)
+        }
+
+        private func returnToList(
+            in controller: UITabBarController
+        ) -> (any UIViewControllerTransitionCoordinator)? {
+            guard let navigation = Self.outermostNavigation(in: controller.selectedViewController),
+                let pop = navigation.transitionCoordinator, !pop.isCancelled,
+                let list = navigation.viewControllers.first,
+                pop.viewController(forKey: .to) === list,
+                pop.viewController(forKey: .from) !== list
+            else { return nil }
+            return pop
+        }
+
+        private static func outermostNavigation(
+            in root: UIViewController?
+        ) -> UINavigationController? {
+            var queue = root.map { [$0] } ?? []
+            while !queue.isEmpty {
+                let controller = queue.removeFirst()
+                if let navigation = controller as? UINavigationController { return navigation }
+                queue.append(contentsOf: controller.children)
+            }
+            return nil
         }
 
         /// The bar's views can be rebuilt by a rotation or size change.
@@ -164,6 +218,51 @@ struct ConsoleTabBarBridge: UIViewRepresentable {
             }
             Self.owners.removeObject(forKey: controller)
             styledController = nil
+        }
+    }
+}
+
+struct ConsoleDetailDepartureProbe: UIViewControllerRepresentable {
+    let onLeaveForList: () -> Void
+
+    func makeUIViewController(context: Context) -> ProbeController {
+        ProbeController(onLeaveForList: onLeaveForList)
+    }
+
+    func updateUIViewController(_ controller: ProbeController, context: Context) {
+        controller.onLeaveForList = onLeaveForList
+    }
+
+    final class ProbeController: UIViewController {
+        fileprivate var onLeaveForList: () -> Void
+
+        init(onLeaveForList: @escaping () -> Void) {
+            self.onLeaveForList = onLeaveForList
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) is unavailable")
+        }
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+            view.isAccessibilityElement = false
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            guard let departure = transitionCoordinator,
+                let list = navigationController?.viewControllers.first,
+                departure.viewController(forKey: .to) === list
+            else { return }
+            guard departure.isInteractive else { return onLeaveForList() }
+            departure.notifyWhenInteractionChanges { [weak self] context in
+                guard !context.isCancelled else { return }
+                self?.onLeaveForList()
+            }
         }
     }
 }

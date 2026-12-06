@@ -15,6 +15,7 @@
 		04A1AB55679831E97F6944DC /* WorkspaceTerminalDrawer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41234EB3A4D26FF87A07F9D3 /* WorkspaceTerminalDrawer.swift */; };
 		0684953E6989C23C50043552 /* RexProjectLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D27FF34C2BE302EC636CFED6 /* RexProjectLiveTests.swift */; };
 		070C3935BD5C41C1EAEA2B0C /* DroidChatLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BBCAD0556F138AE6CC7236D /* DroidChatLiveTests.swift */; };
+		07BE476C3284A0E68AA580EA /* ComposerCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF19658BD6AD7DE95DFF9FC /* ComposerCamera.swift */; };
 		07CBD5263A4A6B8912B86673 /* ConsoleEmptyDetailPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0014CA92DE868782F085801C /* ConsoleEmptyDetailPresentation.swift */; };
 		082BB67A5E0B4FD1AD0D82C6 /* HostFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3722F5D2A02B590C753623 /* HostFilesView.swift */; };
 		0879C19E77DA94486EF5F1CB /* AgentUsageFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C211C70B1345D0E2BFAF89DF /* AgentUsageFixture.swift */; };
@@ -114,6 +115,7 @@
 		3ABBA2BF9C6B51EF1E0C7314 /* TerminalKeysKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC019B4A164A7B01F1D46344 /* TerminalKeysKeyboard.swift */; };
 		3BB63A16095664E8C760286C /* AgentComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52407E936051CF1EF746647 /* AgentComposerView.swift */; };
 		3BCCCDA491F3DB50F7C4C584 /* HostAuthenticationSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84BC7901176C05D7FB374FA4 /* HostAuthenticationSection.swift */; };
+		3C43426B90D7385A312EDC4D /* ChatAgentConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E5559DCA117C88E5BF319E3 /* ChatAgentConversationView.swift */; };
 		3D8B17A6220222B4608EB17E /* FakeCoreSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCAC3A34FAACEA391A27213B /* FakeCoreSocket.swift */; };
 		3DA27AFFE1EB1028E81A71F5 /* TmuxPanePaintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 387791BB605309B5D1C138B9 /* TmuxPanePaintTests.swift */; };
 		3E261657BF96E5BB1B75D823 /* OverlayPeerPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABBA9EB245DAAC0DC46698D3 /* OverlayPeerPickerView.swift */; };
@@ -264,6 +266,7 @@
 		9393659C506CE9BCD3F2A960 /* ChatSwarmSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0722630AACC18EB7ED1D96FE /* ChatSwarmSheet.swift */; };
 		94545D0497AD7AC234C37D67 /* AppModelActivityDriverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9F961651EBA7FE1BEE00647 /* AppModelActivityDriverTests.swift */; };
 		94887D41280601B241A0F6A9 /* HerdrCoreTerminalStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F3C7112845B5852D3860C7 /* HerdrCoreTerminalStoreTests.swift */; };
+		969B76AC090D1C90D25F2F1B /* ComposerCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C314AD440C3926E0E596FEEF /* ComposerCameraView.swift */; };
 		97238B97FBF22592274A990F /* HerdrCoreVectorFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 555487848EA898AC7DAC5B4A /* HerdrCoreVectorFile.swift */; };
 		9AA26D72B34CCF2E34C8C675 /* WorktreeDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 669A53C020B39F9DFAFE005E /* WorktreeDetailView.swift */; };
 		9C2DDF0F05F30E8E9FA39607 /* LocalizationBundleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 086AC9EF34094AD6B995CC24 /* LocalizationBundleTests.swift */; };
@@ -655,7 +658,9 @@
 		5C93958D2CCE93A5EF6DF639 /* LiveActivityVectorFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityVectorFile.swift; sourceTree = "<group>"; };
 		5CB08528C0328AA9AFE358CE /* TerminalFontSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalFontSettings.swift; sourceTree = "<group>"; };
 		5D6754A072F62FD9FFF3046F /* herdr-core-frames-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "herdr-core-frames-v1.json"; sourceTree = "<group>"; };
+		5DF19658BD6AD7DE95DFF9FC /* ComposerCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerCamera.swift; sourceTree = "<group>"; };
 		5E388D66D22190486393DE9D /* WhatsNewChatResumeTip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewChatResumeTip.swift; sourceTree = "<group>"; };
+		5E5559DCA117C88E5BF319E3 /* ChatAgentConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAgentConversationView.swift; sourceTree = "<group>"; };
 		5E8A1BCBBB2322E297472810 /* ConsoleCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleCommands.swift; sourceTree = "<group>"; };
 		5F120FA9DB52451D6F0FDB9A /* TerminalScreenThumbnail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalScreenThumbnail.swift; sourceTree = "<group>"; };
 		5FDB2A2CBC3C123BBBDF1C3C /* GitHubItemScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubItemScreen.swift; sourceTree = "<group>"; };
@@ -823,6 +828,7 @@
 		C23C88AFF1D51D19671636D2 /* FileDiffView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDiffView.swift; sourceTree = "<group>"; };
 		C283B58175B5CB435729E6D5 /* HostMachineRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostMachineRow.swift; sourceTree = "<group>"; };
 		C2EF92E96C6A4905CD809C5C /* SkillsKeyboardPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsKeyboardPane.swift; sourceTree = "<group>"; };
+		C314AD440C3926E0E596FEEF /* ComposerCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerCameraView.swift; sourceTree = "<group>"; };
 		C34D3B8FB6A7196FC48562D4 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		C4821A355C3DFA728323566D /* PortPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortPreviewView.swift; sourceTree = "<group>"; };
 		C4889F56EFEFCC5004A55B4C /* ImagePreparerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePreparerTests.swift; sourceTree = "<group>"; };
@@ -1269,6 +1275,7 @@
 		3DE682AF6FC99033D8618835 /* BackgroundWork */ = {
 			isa = PBXGroup;
 			children = (
+				5E5559DCA117C88E5BF319E3 /* ChatAgentConversationView.swift */,
 				D1CFC5340F002BEC8FA2D363 /* ChatBackgroundWorkSheet.swift */,
 				026E21425C5C32E24C53FCFE /* ChatBackgroundWorkStrip.swift */,
 				7A4CB1E4F45E4974900F84B1 /* ChatSheetSection.swift */,
@@ -1547,6 +1554,8 @@
 		767FC01958BC8BD821273A6E /* Images */ = {
 			isa = PBXGroup;
 			children = (
+				5DF19658BD6AD7DE95DFF9FC /* ComposerCamera.swift */,
+				C314AD440C3926E0E596FEEF /* ComposerCameraView.swift */,
 				1A3BD235B5209892137FCAF9 /* PhotosPickerImageSelection.swift */,
 			);
 			path = Images;
@@ -2272,6 +2281,7 @@
 				CAF54F897E0FB91C460995EE /* ChangesStateViews.swift in Sources */,
 				441575A5947642BEBBAF1586 /* ChangesUntrackedDirectoryRows.swift in Sources */,
 				F3E9E4B1663C7477CA87E175 /* ChangesView.swift in Sources */,
+				3C43426B90D7385A312EDC4D /* ChatAgentConversationView.swift in Sources */,
 				AF9F81E5ED4922B88D971418 /* ChatArtifactsView.swift in Sources */,
 				C87A7CFEA0CF7A6632F6018A /* ChatBackgroundWorkSheet.swift in Sources */,
 				324171566A8731278E37F3B9 /* ChatBackgroundWorkStrip.swift in Sources */,
@@ -2302,6 +2312,8 @@
 				A25D752D1FF77B0A6F4DAA15 /* CommandBlock.swift in Sources */,
 				E26DD27021D2C4C27C09A7D0 /* CommitDetailView.swift in Sources */,
 				D8615DA8216877418164FF71 /* CommitHistoryViews.swift in Sources */,
+				07BE476C3284A0E68AA580EA /* ComposerCamera.swift in Sources */,
+				969B76AC090D1C90D25F2F1B /* ComposerCameraView.swift in Sources */,
 				49924070055C376D1C0E2A8E /* ComposerDrop.swift in Sources */,
 				245CDD82322E60ABF7851F5E /* ComposerImageStrip.swift in Sources */,
 				C6091E60672FFF85AB99EEDE /* ComposerLiveVoiceRecorder.swift in Sources */,
@@ -2718,7 +2730,7 @@
 				INFOPLIST_FILE = Sources/Heeler/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Heeler;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Heeler uses the camera to scan the Pairing Code shown on your computer, so you can add that machine without typing anything.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Heeler uses the camera to scan the Pairing Code shown on your computer, and to take photos you attach to messages in the Composer.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Heeler uses your local network to connect directly to Hosts on your Tailscale, ZeroTier, or EasyTier network when they are nearby, and to find machines that offer SSH.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Heeler records your voice when you tap the microphone in the Composer, and turns it into text on this device or with the speech service you chose in Settings.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
@@ -2911,7 +2923,7 @@
 				INFOPLIST_FILE = Sources/Heeler/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Heeler;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Heeler uses the camera to scan the Pairing Code shown on your computer, so you can add that machine without typing anything.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Heeler uses the camera to scan the Pairing Code shown on your computer, and to take photos you attach to messages in the Composer.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Heeler uses your local network to connect directly to Hosts on your Tailscale, ZeroTier, or EasyTier network when they are nearby, and to find machines that offer SSH.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Heeler records your voice when you tap the microphone in the Composer, and turns it into text on this device or with the speech service you chose in Settings.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;

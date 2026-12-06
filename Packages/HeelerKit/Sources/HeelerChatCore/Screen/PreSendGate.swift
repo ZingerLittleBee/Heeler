@@ -88,6 +88,22 @@ package enum DeliveryCheck {
     }
 }
 
+package enum CodexTaskQueue {
+    package static let key = "tab"
+
+    package static func offers(_ sent: String, on screen: ANSIScreen) -> Bool {
+        let command = sent.filter { !$0.isWhitespace }
+        guard command.hasPrefix("/"),
+            case .text(let left) = InputBoxStateDetector.detect(screen, program: .codex),
+            left.filter({ !$0.isWhitespace }) == command
+        else { return false }
+        let name = sent.trimmingCharacters(in: .whitespacesAndNewlines).prefix { !$0.isWhitespace }
+        let rows = screen.rows.map(\.trimmedText)
+        return rows.contains { $0.contains("'\(name)' is disabled while a task is in progress") }
+            && rows.contains { $0.contains("tab to queue message") }
+    }
+}
+
 package extension ChatProgram {
     /// Whether the program can put other text in its input box right after
     /// taking a message. Grok Build restores a draft stashed with Ctrl+S

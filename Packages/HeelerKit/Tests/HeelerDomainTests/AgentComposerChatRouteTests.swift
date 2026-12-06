@@ -168,7 +168,7 @@ struct AgentComposerChatRouteTests {
         let result = await send.value
         await look.value
 
-        #expect(result == .refused(.inputNotReady(refusal)))
+        #expect(result == .refused(.unconfirmedInputBox(refusal)))
         #expect(seen.echoes == [[]])
         #expect(seen.steps.isEmpty)
         #expect(store.draft == "hello")
@@ -215,11 +215,11 @@ struct AgentComposerChatRouteTests {
         #expect(store.notice?.refusal == unsafe)
     }
 
-    @Test(arguments: [ComposerRefusal.agentBlocked, .commandAwaitsIdle("compact")])
+    @Test(arguments: [ComposerRefusal.agentBlocked, .commandAwaitsIdle("resume")])
     func everyHoldOnTheAgentEndsWithItsStatus(_ hold: ComposerRefusal) async {
         let transport = ScriptedTransport()
         let store = Self.store(transport, status: .blocked)
-        store.replaceDraft(with: "/compact")
+        store.replaceDraft(with: "/resume")
 
         _ = await store.send(policy: Self.chatPolicy(validate: { _ in hold }))
 
@@ -228,13 +228,13 @@ struct AgentComposerChatRouteTests {
         #expect(store.notice == nil)
     }
 
-    /// `/compact` waits for Idle: a Working Agent turning Blocked is still
+    /// `/resume` waits for Idle: a Working Agent turning Blocked is still
     /// not idle, so the same Send would be refused again.
     @Test func aCommandAwaitingIdleHoldsUntilTheAgentIsIdle() async {
         let transport = ScriptedTransport()
         let store = Self.store(transport, status: .working)
-        store.replaceDraft(with: "/compact")
-        let hold = ComposerRefusal.commandAwaitsIdle("compact")
+        store.replaceDraft(with: "/resume")
+        let hold = ComposerRefusal.commandAwaitsIdle("resume")
 
         _ = await store.send(policy: Self.chatPolicy(validate: { _ in hold }))
         store.agentStatusDidChange(.blocked)
@@ -425,20 +425,31 @@ struct AgentComposerChatRouteTests {
         #expect(store.notice == nil)
     }
 
-    @Test func sendAnywayDoesNothingForOtherRefusals() async {
+    @Test func sendAnywaySendsRefusedTextAsTypedButNotControlCharacters() async {
         let transport = ScriptedTransport()
         let store = Self.store(transport)
-        store.replaceDraft(with: "!ls")
+        let controlBytes = "a\u{1B}[201~b"
+        store.replaceDraft(with: controlBytes)
         let policy = Self.claudeRulesPolicy()
 
-        guard case .refused(.unsafeText) = await store.send(policy: policy) else {
-            Issue.record("!ls was not refused as unsafe")
+        guard case .refused(.invalidText) = await store.send(policy: policy) else {
+            Issue.record("control characters were not refused as invalid")
             return
         }
         #expect(!store.canSendAnyway)
         #expect(await store.sendAnyway(policy: policy) == .ignored)
-        #expect(store.draft == "!ls")
+        #expect(store.draft == controlBytes)
         #expect(await transport.agentPromptParams.isEmpty)
+
+        store.replaceDraft(with: "!ls")
+        guard case .refused(.unsafeText) = await store.send(policy: policy) else {
+            Issue.record("!ls was not refused as unsafe")
+            return
+        }
+        #expect(store.canSendAnyway)
+        #expect(await store.sendAnyway(policy: policy) == .deliveredViaPrompt)
+        #expect(await transport.agentPromptParams.map(\.text) == ["!ls "])
+        #expect(store.draft.isEmpty)
     }
 
     @Test func sendAnywayRetriesTheRefusedMessageNotTheDraft() async throws {

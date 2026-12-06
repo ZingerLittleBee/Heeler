@@ -484,9 +484,11 @@ struct UsageLimitsWidgetView: View {
                 ForEach(limits.windows.prefix(4)) { window in
                     VStack(alignment: .leading, spacing: 0) {
                         UsageWindowRow(window: window, program: limits.program, now: now, showsCountdown: false, size: 13)
-                        Text(UsageWidgetText.resetLine(window, now: now))
-                            .font(.caption2).foregroundStyle(.secondary)
-                            .padding(.top, 3)
+                        if !window.isExpired(at: now) {
+                            Text(UsageWidgetText.resetLine(window, now: now))
+                                .font(.caption2).foregroundStyle(.secondary)
+                                .padding(.top, 3)
+                        }
                     }
                     .padding(.top, 6)
                 }
@@ -1526,8 +1528,7 @@ enum UsageWidgetText {
 
     /// "resets in 1h 48m · 7:26 PM", the day added when it is not today.
     static func resetLine(_ window: UsageWidgetSnapshot.Window, now: Date) -> String {
-        guard let reset = window.resetsAt else { return window.isExpired(at: now) ? windowReset : "" }
-        if window.isExpired(at: now) { return windowReset }
+        guard let reset = window.resetsAt else { return "" }
         return String(localized: "resets in \(countdown(to: reset, now: now)) · \(clock(reset, now: now))")
     }
 

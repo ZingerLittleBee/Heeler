@@ -77,7 +77,7 @@ struct AmpChatTests {
         #expect(tool.preview?.text == "ok")
     }
 
-    @Test func sendAnywayOverridesAnUnconfirmedAmpBoxOrDraftAndHoldsOnMenus() async throws {
+    @Test func sendAnywayOverridesAnUnconfirmedAmpBoxDraftOrMenu() async throws {
         let ready = try ScreenFixture.text("amp-01-idle")
         let streaming = ready.replacingOccurrences(of: "╰─", with: "╰ ∼ Streaming 32─")
         let rules = ChatSendRules(program: .amp, commands: [])
@@ -91,7 +91,7 @@ struct AmpChatTests {
             Issue.record("An unconfirmed Amp input box must offer Send Anyway")
             return
         }
-        #expect(await unknownDelivery.admittingUnconfirmedInputBox().preflight?("hello") == nil)
+        #expect(await unknownDelivery.sendingAnyway().preflight?("hello") == nil)
         for value in [
             ready.replacingOccurrences(of: "│        ", with: "│ draft  "),
             streaming.replacingOccurrences(of: "│        ", with: "│ draft  "),
@@ -100,15 +100,14 @@ struct AmpChatTests {
             #expect(
                 await delivery.preflight?("hello")
                     == .unconfirmedInputBox(InputBoxState.text("draft").holdReason(for: .amp)))
-            #expect(await delivery.admittingUnconfirmedInputBox().preflight?("hello") == nil)
+            #expect(await delivery.sendingAnyway().preflight?("hello") == nil)
         }
         let palette = policy(try ScreenFixture.text("amp-02-command-palette"))
-        let refusal = await palette.preflight?("hello")
-        guard case .inputNotReady = refusal else {
+        guard case .unconfirmedInputBox = await palette.preflight?("hello") else {
             Issue.record("A menu must hold Amp Send")
             return
         }
-        #expect(await palette.admittingUnconfirmedInputBox().preflight?("hello") == refusal)
+        #expect(await palette.sendingAnyway().preflight?("hello") == nil)
     }
 
     @Test func expandingAnAmpToolReadsItsOwnResultPastThePreview() throws {
@@ -154,7 +153,7 @@ struct AmpChatTests {
         }
         let overlay = [" earlier ╭─ Command Palette ─╮ still visible", " result  │ >                 │",
                        " text    ╰───────────────────╯ behind it"]
-        guard case .inputNotReady = await preflight(overlay) else {
+        guard case .unconfirmedInputBox = await preflight(overlay) else {
             Issue.record("A palette floating entirely above the composer must hold Send"); return
         }
     }
@@ -165,7 +164,7 @@ struct AmpChatTests {
         let draft = path + " 👩🏽‍💻 ❤️\r\ncheck the total"
         #expect(rules.validate(draft) == nil)
         #expect(rules.outgoingText(draft) == path + " 👩🏽‍💻 ❤️\ncheck the total")
-        guard case .unsafeText = rules.validate("/help") else {
+        guard case .invalidText = rules.validate("/help") else {
             Issue.record("Amp commands belong in Terminal"); return
         }
     }

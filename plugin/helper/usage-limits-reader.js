@@ -8,6 +8,7 @@ import { readClaudeAccounts } from "./shared/usage/accounts.js";
 import { answerAgyLimitsRequest, keychainUsable, readAgyLimits } from "./shared/usage/agy-limits.js";
 import { cacheDirectory, readJSON } from "./shared/usage/cache.js";
 import { accountRuntime, answerClaudeLimitsRequest, failed, readClaudeLimits } from "./shared/usage/claude-limits.js";
+import { limitsRuntimes } from "./shared/usage/limits-snapshot.js";
 import { readUsageRuntime } from "./shared/usage/runtime-record.js";
 import { BATCH_REQUEST, batchReadingFile } from "./usage/limits-desktop.js";
 
@@ -23,12 +24,13 @@ async function runBatch(runtime, directory, accountsDir, token) {
   try {
     if (request?.token !== token) return;
     const keychainOk = process.platform === "darwin" ? await keychainUsable(runtime, directory) : true;
+    const programRuntime = limitsRuntimes(runtime, directory);
     const tasks = [];
 
     if (request.agy) {
       tasks.push((async () => {
         try {
-          const reading = await readAgyLimits(runtime, directory, request.agy.version, { keychainOk });
+          const reading = await readAgyLimits(programRuntime.agy, directory, request.agy.version, { keychainOk });
           appendLine(readingPath, { token, kind: "agy", reading });
         } catch {
           appendLine(readingPath, { token, kind: "agy", reading: failed("requestFailed") });
@@ -44,7 +46,7 @@ async function runBatch(runtime, directory, accountsDir, token) {
             const account = allowedAccounts.find(candidate => candidate.state === "ok"
               && (entry.directory === null ? candidate.isDefault : !candidate.isDefault && candidate.directory === entry.directory));
             const reading = account
-              ? await readClaudeLimits(accountRuntime(runtime, account), directory, request.claude.version, { keychainOk })
+              ? await readClaudeLimits(accountRuntime(programRuntime.claude, account), directory, request.claude.version, { keychainOk })
               : failed("requestFailed");
             appendLine(readingPath, { token, kind: "claude", id: entry.id, reading });
           } catch {

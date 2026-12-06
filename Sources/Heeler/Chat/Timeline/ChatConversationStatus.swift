@@ -243,6 +243,41 @@ struct ChatReadTimeoutView: View {
     }
 }
 
+struct ChatReadFailedView: View {
+    let explanation: String
+    var isChecking = false
+    let retry: () -> Void
+    let showAgentTerminal: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Couldn't Read the Conversation", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(explanation)
+        } actions: {
+            VStack(spacing: 10) {
+                Button(action: retry) {
+                    Text("Retry")
+                        .opacity(isChecking ? 0 : 1)
+                        .overlay {
+                            if isChecking { ProgressView() }
+                        }
+                }
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+                .allowsHitTesting(!isChecking)
+                .accessibilityLabel(isChecking ? Text("Trying Again") : Text("Retry"))
+                .accessibilityIdentifier("chat.readFailed.retry")
+                .id(isChecking)
+                Button(action: showAgentTerminal) { Text(AgentDetailSurface.terminal.showTitle) }
+                    .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
+                    .accessibilityIdentifier("chat.readFailed.showAgentTerminal")
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .accessibilityIdentifier("chat.readFailed")
+    }
+}
+
 struct ChatRetryCountdown: View {
     let nextAttempt: Date?
 
@@ -285,11 +320,15 @@ struct UnavailableCapsuleStyle: ButtonStyle {
         @Environment(\.isEnabled) private var isEnabled
         @ScaledMetric(relativeTo: .callout) private var minimumButtonWidth: CGFloat = 196
 
+        private var labelColor: Color {
+            prominence == .primary ? themeColors.background : Color.primary.opacity(0.92)
+        }
+
         var body: some View {
             configuration.label
                 .font(prominence == .primary ? .callout.weight(.semibold) : .callout.weight(.medium))
-                .foregroundStyle(
-                    prominence == .primary ? themeColors.background : Color.primary.opacity(0.92))
+                .foregroundStyle(labelColor)
+                .tint(labelColor)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
                 .frame(
@@ -345,8 +384,7 @@ struct ChatEmptyConversationView: View {
     }
 }
 
-/// One line over the conversation: the Host is unreachable, a read failed,
-/// or the transcript went away.
+/// One line over the conversation.
 struct ChatBanner: View {
     let systemImage: String
     let text: String
@@ -358,7 +396,6 @@ struct ChatBanner: View {
     var secondaryAction: (() -> Void)?
     /// Hides the banner when the user acknowledges an informational warning.
     var dismiss: (() -> Void)?
-    var retryCountdown: ChatRetryCountdown?
 
     private var hasSecondaryAction: Bool { secondaryActionTitle != nil && secondaryAction != nil }
     private var hasDismiss: Bool { dismiss != nil }
@@ -374,16 +411,10 @@ struct ChatBanner: View {
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(text)
-                        .font(.footnote)
-                    if let retryCountdown {
-                        retryCountdown
-                            .font(.caption)
-                    }
-                }
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if !hasSecondaryAction {
                     primaryAction
                 }
