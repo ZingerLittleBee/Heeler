@@ -560,9 +560,11 @@ struct ComposerCameraPreview: UIViewRepresentable {
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
         view.backgroundColor = .black
-        view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspect
-        onLayer(view.previewLayer)
+        if let layer = view.previewLayer {
+            layer.session = session
+            layer.videoGravity = .resizeAspect
+            onLayer(layer)
+        }
         return view
     }
 
@@ -571,8 +573,8 @@ struct ComposerCameraPreview: UIViewRepresentable {
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
 
-        var previewLayer: AVCaptureVideoPreviewLayer {
-            layer as! AVCaptureVideoPreviewLayer
+        var previewLayer: AVCaptureVideoPreviewLayer? {
+            layer as? AVCaptureVideoPreviewLayer
         }
     }
 }
