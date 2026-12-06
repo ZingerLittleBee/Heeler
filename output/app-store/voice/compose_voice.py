@@ -172,7 +172,7 @@ def ipad() -> Image.Image:
     # below; its idle start fades out.
     canvas = card(canvas, piece(recording, (1240, 1775, 2631, 1928), 1.8), (39, bar_y), 112, fade_left=620)
     connector(canvas, size[0] // 2, bar_y + 436, 32, 54)
-    canvas = card(canvas, piece(draft, (763, 735, 2631, 996), 1.25), (208, bar_y + 656), 78)
+    canvas = card(canvas, piece(draft, (763, 711, 2631, 972), 1.25), (208, bar_y + 656), 78)
     footnote(canvas, size[0] // 2, 1930, 38)
     return canvas
 

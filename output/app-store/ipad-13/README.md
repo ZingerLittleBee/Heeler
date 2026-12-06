@@ -38,6 +38,8 @@ exports and is excluded from Git.
   the glass Composer, on the same simulator model (UDID
   `9CAC7E2E-7D4D-4D58-85ED-C30FAA399BD8`) against the `scripts/store-shots.py`
   rig, from an app built at `a91b5045`.
+- `06-changes.png` was retaken on 2026-12-07 for the Changes and History
+  switch, on the same simulator and rig, from an app built at `e216e482f`.
 - The captures are copied to `docs/images/*-ipad.png` for the README and to
   `landing/src/assets/screens/*-ipad.png` for the landing page.
 - Source captures are copied unchanged. The renderer scales each 4:3 capture

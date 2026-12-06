@@ -30,6 +30,14 @@ the commit of 0.1.26 (72), on the same simulators and rig, because the
 Composer no longer has its ⋯ button. For those, the 2026-11-22 transcript was
 typed into the Composer; the recording captures are unchanged.
 
+They were retaken again on 2026-12-07 from `e216e482f`, the main branch
+before 0.1.27's App Store build, because the Composer gained its `!` button and
+a wider keyboard grabber. The rig's Docs Agent had left no change that time,
+so `guides/setup.md` in its repository was edited by hand to the +15 −5 the
+recording capture shows, and restored afterwards. With the iPad window
+maximized the Composer sat where it did on 2026-11-22 again, so the iPad draft
+box went back to that position.
+
 The transcript is real: an OpenAI transcription of the spoken prompt, through
 the maintainer's own key. The waveform is not live microphone input, because
 the simulator records near silence. A temporary recorder replayed a speech
