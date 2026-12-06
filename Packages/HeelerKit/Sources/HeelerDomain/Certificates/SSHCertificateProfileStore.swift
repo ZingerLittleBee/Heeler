@@ -400,14 +400,13 @@ package final class SSHCertificateProfileStore {
         machine.members.lazy.compactMap { self.actionableIssue(for: $0, at: now) }.first
     }
 
-    /// Re-reads cached certificate statuses and bumps `revision` on foreground return so views
-    /// immediately re-evaluate certificate expiration against the current clock.
+    /// Bumps `revision` on foreground return so views immediately re-evaluate certificate
+    /// expiration against the current clock.
     package func refreshForForeground() {
         if reloadIfAwaitingProtectedData() {
             return
         }
-        guard !isAwaitingProtectedData else { return }
-        refreshCertificates()
+        guard !isAwaitingProtectedData, !profiles.isEmpty else { return }
         revision &+= 1
     }
 
