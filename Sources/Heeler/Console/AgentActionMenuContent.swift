@@ -248,41 +248,82 @@ enum AgentActionMenuPolicy {
     }
 }
 
-/// One menu body for Composer Add and Direct Input More.
+struct AgentActionMenuSnapshot: Equatable, Sendable {
+    struct Entry: Equatable, Sendable {
+        let item: AgentActionMenuItem
+        let title: String
+        let isEnabled: Bool
+    }
+
+    struct Group: Equatable, Sendable {
+        let section: AgentActionMenuSection
+        let entries: [Entry]
+    }
+
+    let groups: [Group]
+
+    @MainActor
+    init(
+        actions: AgentComposerActions,
+        sections: [AgentActionMenuSection],
+        hiddenItems: Set<AgentActionMenuItem> = []
+    ) {
+        groups = sections.compactMap { section in
+            let entries = section.items
+                .filter { !hiddenItems.contains($0) && AgentActionMenuPolicy.isVisible($0, actions: actions) }
+                .map { item in
+                    Entry(
+                        item: item,
+                        title: AgentActionMenuPolicy.title(of: item, actions: actions),
+                        isEnabled: AgentActionMenuPolicy.isEnabled(item, actions: actions))
+                }
+            return entries.isEmpty ? nil : Group(section: section, entries: entries)
+        }
+    }
+}
+
+@MainActor
+final class AgentActionMenuDispatcher {
+    private var actions: AgentComposerActions?
+    private var restoreComposerThen: ((@escaping () -> Void) -> Void)?
+
+    func update(
+        actions: AgentComposerActions?,
+        restoreComposerThen: ((@escaping () -> Void) -> Void)? = nil
+    ) {
+        self.actions = actions
+        self.restoreComposerThen = restoreComposerThen
+    }
+
+    func perform(_ item: AgentActionMenuItem) {
+        guard let actions else { return }
+        AgentActionMenuPolicy.dispatch(item, actions: actions, restoreComposerThen: restoreComposerThen)
+    }
+}
+
 struct AgentActionMenuContent: View {
-    let actions: AgentComposerActions
-    let sections: [AgentActionMenuSection]
-    var hiddenItems: Set<AgentActionMenuItem> = []
-    /// When set, draft-owned items restore Composer before running (Direct Input).
-    var restoreComposerThen: ((@escaping () -> Void) -> Void)? = nil
+    let snapshot: AgentActionMenuSnapshot
+    let dispatcher: AgentActionMenuDispatcher
 
     var body: some View {
-        ForEach(sections, id: \.self) { @Sendable section in
+        ForEach(snapshot.groups, id: \.section) { @Sendable group in
             MainActorContent {
-                let visible = section.items.filter {
-                    !hiddenItems.contains($0) && AgentActionMenuPolicy.isVisible($0, actions: actions)
-                }
-                if !visible.isEmpty {
-                    Section {
-                        ForEach(visible, id: \.self) { @Sendable item in
-                            MainActorContent { button(for: item) }
-                        }
+                Section {
+                    ForEach(group.entries, id: \.item) { @Sendable entry in
+                        MainActorContent { button(for: entry) }
                     }
                 }
             }
         }
     }
 
-    private func button(for item: AgentActionMenuItem) -> some View {
-        Button(role: item.role) {
-            AgentActionMenuPolicy.dispatch(
-                item,
-                actions: actions,
-                restoreComposerThen: restoreComposerThen)
+    private func button(for entry: AgentActionMenuSnapshot.Entry) -> some View {
+        Button(role: entry.item.role) {
+            dispatcher.perform(entry.item)
         } label: {
-            Label(AgentActionMenuPolicy.title(of: item, actions: actions), glyph: item.glyph, role: item.role)
+            Label(entry.title, glyph: entry.item.glyph, role: entry.item.role)
         }
-        .disabled(!AgentActionMenuPolicy.isEnabled(item, actions: actions))
+        .disabled(!entry.isEnabled)
     }
 }
 

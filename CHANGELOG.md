@@ -47,6 +47,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep an open menu steady while the Agent is Working. The Composer's **+** menu, Direct Input's **More** menu, and the **More** menu at the top of an Agent redrew about once a second, so their items dimmed and came back for as long as the menu stayed open. (PR #TBD)
 - Show a Claude Code question in **Chat** while **Chat about this** has the focus. Chat fell back to the **Waiting for Input** card with "The options do not start at 1, so the list may be scrolled." although the whole question was on screen, and Claude ignores the answers' digits from that row, so the card's buttons did nothing. Chat now shows the question and reaches your answer from there with the arrow keys. (PR #1081)
 - Stop the **Waiting for Input** card in **Chat** from typing an option's digit into a Claude Code question's **Type something.** field. The card offered that row as a button, which only moved the focus into the field, and every tap after it added the digit to your answer. The card now has buttons for the answers only, and keys while the field has the focus. (PR #1077)
 - Stop the **Agents** and **Terminals** lists on iPhone from briefly flashing their search bar and collapsing it when navigating back from a restored detail view or after reconnecting.
