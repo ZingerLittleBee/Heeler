@@ -334,6 +334,26 @@ struct ChatDeliveryPolicyTests {
         #expect(await unreadable("hello ") == true)
     }
 
+    @Test func aCommandCodexRefusesMidTaskIsQueuedWithTab() async throws {
+        let reads = Reads()
+        let calls = Calls()
+        let refused = ScreenFixture.synthetic(
+            ["■ '/compact' is disabled while a task is in progress.", "",
+             SGR.bold + "›" + SGR.reset + " /compact", "", "  tab to queue message"])
+        let ready = try ScreenFixture.screen("codex-00-ready")
+        let verify = try #require(
+            ComposerDeliveryPolicy.chat(
+                rules: Self.rules, activity: { .working },
+                readScreen: { calls.names.isEmpty ? refused : ready },
+                pause: { duration in await MainActor.run { reads.pauses.append(duration) } },
+                pressKeys: { keys, _ in calls.names.append(contentsOf: keys) }
+            ).verify)
+
+        #expect(await verify("/compact ") == true)
+        #expect(calls.names == ["tab"])
+        #expect(reads.pauses == [DeliveryCheck.delay, DeliveryCheck.delay])
+    }
+
     /// What the Agent's state held ends with that state, for every program;
     /// what the rules refuse in the text waits for the text to change.
     @Test(arguments: ChatProgram.allCases)
@@ -357,8 +377,6 @@ struct ChatDeliveryPolicyTests {
         #expect(try ending(await blocked("hello")) == [.idle, .working, .done, .unknown])
         if program == .amp {
             #expect(try ending(busy.validate("/compact")).isEmpty)
-        } else if program == .codex {
-            #expect(try ending(busy.validate("/compact")) == [.idle, .done])
         } else {
             #expect(busy.validate("/compact") == nil)
         }

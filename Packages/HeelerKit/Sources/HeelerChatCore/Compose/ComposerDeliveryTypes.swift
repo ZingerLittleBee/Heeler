@@ -11,7 +11,6 @@ package enum ComposerRefusal: Equatable, Sendable {
     case invalidText(String)
     case unsafeText(String)
     case commandAwaitsIdle(String)
-    case commandRefusedWhileWorking(String)
     case commandUnavailable(String)
     case inputNotReady(String)
     case unconfirmedInputBox(String)
@@ -26,7 +25,7 @@ package enum ComposerRefusal: Equatable, Sendable {
             reason
         case .commandAwaitsIdle(let name):
             String(localized: "/\(name) is available once the Agent is idle.")
-        case .commandRefusedWhileWorking(let reason), .commandUnavailable(let reason):
+        case .commandUnavailable(let reason):
             reason
         case .inputNotReady(let reason), .unconfirmedInputBox(let reason):
             reason
@@ -39,16 +38,14 @@ package enum ComposerRefusal: Equatable, Sendable {
 
     package var suggestsTerminal: Bool {
         switch self {
-        case .agentBlocked, .commandAwaitsIdle, .commandRefusedWhileWorking, .commandUnavailable,
-            .programNotAcceptingPaste, .notSubmitted:
-            false
+        case .agentBlocked, .commandAwaitsIdle, .commandUnavailable, .programNotAcceptingPaste, .notSubmitted: false
         case .invalidText, .unsafeText, .inputNotReady, .unconfirmedInputBox: true
         }
     }
 
     package var allowsSendAnyway: Bool {
         switch self {
-        case .unsafeText, .commandRefusedWhileWorking, .commandUnavailable, .unconfirmedInputBox: true
+        case .unsafeText, .commandUnavailable, .unconfirmedInputBox: true
         case .agentBlocked, .invalidText, .commandAwaitsIdle, .inputNotReady, .programNotAcceptingPaste,
             .notSubmitted:
             false
@@ -58,8 +55,8 @@ package enum ComposerRefusal: Equatable, Sendable {
     package var clearsOnConversationChange: Bool {
         switch self {
         case .inputNotReady, .unconfirmedInputBox: true
-        case .agentBlocked, .invalidText, .unsafeText, .commandAwaitsIdle, .commandRefusedWhileWorking,
-            .commandUnavailable, .programNotAcceptingPaste, .notSubmitted:
+        case .agentBlocked, .invalidText, .unsafeText, .commandAwaitsIdle, .commandUnavailable,
+            .programNotAcceptingPaste, .notSubmitted:
             false
         }
     }
@@ -67,7 +64,7 @@ package enum ComposerRefusal: Equatable, Sendable {
     package func endsWhenStatusBecomes(_ status: AgentStatus) -> Bool {
         switch self {
         case .agentBlocked: ChatAgentActivity(status) != .blocked
-        case .commandAwaitsIdle, .commandRefusedWhileWorking: ChatAgentActivity(status) == .idle
+        case .commandAwaitsIdle: ChatAgentActivity(status) == .idle
         case .inputNotReady, .unconfirmedInputBox, .programNotAcceptingPaste: true
         case .invalidText, .unsafeText, .commandUnavailable, .notSubmitted: false
         }

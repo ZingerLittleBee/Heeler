@@ -36,7 +36,8 @@ extension ComposerDeliveryPolicy {
         parallelPreflight: Bool = false,
         onScreenConfirmed: (@MainActor (ANSIScreen) -> Void)? = nil,
         isAlreadyConfirmed: (@MainActor () -> Bool)? = nil,
-        confirmNotDeliveredDelay: Duration? = nil
+        confirmNotDeliveredDelay: Duration? = nil,
+        pressKeys: (@MainActor ([String], @escaping @Sendable (ANSIScreen) async -> Bool) async throws -> Void)? = nil
     ) -> ComposerDeliveryPolicy {
         let program = rules.program
         let runPreflight: @MainActor (String, Bool) async -> ComposerRefusal? = { text, sendsAnyway in
@@ -113,7 +114,17 @@ extension ComposerDeliveryPolicy {
             verify: { sent in
                 await pause(DeliveryCheck.delay)
                 if isAlreadyConfirmed?() == true || activity() == .blocked { return true }
-                guard let screen = try? await readScreen() else { return true }
+                guard var screen = try? await readScreen() else { return true }
+                if program == .codex, let pressKeys, CodexTaskQueue.offers(sent, on: screen) {
+                    let pressed: Void? = try? await pressKeys([CodexTaskQueue.key]) { shown in
+                        CodexTaskQueue.offers(sent, on: shown)
+                    }
+                    guard pressed != nil else { return false }
+                    await pause(DeliveryCheck.delay)
+                    if isAlreadyConfirmed?() == true || activity() == .blocked { return true }
+                    guard let queued = try? await readScreen() else { return true }
+                    screen = queued
+                }
                 if case .notDelivered = DeliveryCheck.verdict(
                     screen, program: program, activity: activity(), sent: sent)
                 {

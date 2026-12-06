@@ -237,21 +237,11 @@ struct ChatSendRulesTests {
 
     @Test func compactIsOfferedWhileIdleOrWorkingAndBeatsASkillOfTheSameName() {
         let idle = Self.rules(.codex)
-        let busy = Self.rules(.claude, idle: false)
+        let busy = Self.rules(.codex, idle: false)
 
         #expect(idle.commands.filter { $0.name == "compact" }.map(\.kind) == [.compact])
         #expect(idle.outgoingText("/compact") == "/compact ")
         #expect(busy.validate("/compact") == nil)
-    }
-
-    @Test func codexHoldsCompactWhileItWorksAndAllowsSendAnyway() {
-        let refusal = Self.rules(.codex, idle: false).validate("/compact")
-
-        #expect(
-            refusal
-                == .commandRefusedWhileWorking(
-                    "Codex doesn't run /compact while it works. Sending anyway leaves the command in its input box."))
-        #expect(refusal?.allowsSendAnyway == true)
     }
 
     @Test func ompCompactIsSentWithoutATrailingSpace() {
