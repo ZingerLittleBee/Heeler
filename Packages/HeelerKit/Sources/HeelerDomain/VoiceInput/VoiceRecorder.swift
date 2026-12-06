@@ -36,6 +36,32 @@ package enum VoiceRecorderError: Error, Equatable, Sendable {
 /// audio engine's tap thread.
 package typealias VoiceAudioSink = @Sendable (AVAudioPCMBuffer) -> Void
 
+final class VoiceAudioRelay: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: [AVAudioPCMBuffer] = []
+    private var sink: VoiceAudioSink?
+
+    func receive(_ buffer: AVAudioPCMBuffer) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let sink {
+            sink(buffer)
+        } else {
+            pending.append(buffer)
+        }
+    }
+
+    func attach(_ sink: @escaping VoiceAudioSink) {
+        lock.lock()
+        defer { lock.unlock() }
+        for buffer in pending {
+            sink(buffer)
+        }
+        pending = []
+        self.sink = sink
+    }
+}
+
 /// The microphone, so `VoiceInputSession` is tested without one. The audio
 /// session belongs to the process, so there is one recorder for the app.
 @MainActor

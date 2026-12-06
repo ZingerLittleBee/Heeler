@@ -464,12 +464,18 @@ package final class VoiceInputSession {
                 input.fail(.microphoneDenied)
                 return
             }
-            var onAudio: VoiceAudioSink?
-            if streams {
-                guard let sink = await startStream(for: input, generation: generation) else { return }
-                onAudio = sink
+            guard streams else {
+                guard await startRecorder(input, generation: generation, onAudio: nil) else { return }
+                enterRecording(input)
+                return
             }
-            await beginRecording(input, generation: generation, onAudio: onAudio)
+            guard let transcriber = makeTranscriber(for: input) else { return }
+            let relay = VoiceAudioRelay()
+            async let listening = listen(to: transcriber, for: input, generation: generation)
+            guard await startRecorder(input, generation: generation, onAudio: { relay.receive($0) }) else { return }
+            guard let sink = await listening, input.generation == generation, activeInput === input else { return }
+            relay.attach(sink)
+            enterRecording(input)
         }
         return .handled
     }
@@ -596,6 +602,10 @@ package final class VoiceInputSession {
         activeInput = nil
         activeInputID = nil
         activeTranscriber = nil
+        if isRecorderRunning {
+            isRecorderRunning = false
+            resolvedRecorder?.cancel()
+        }
     }
 
     fileprivate func composerDidLeaveScreen(_ input: ComposerVoiceInput) {
@@ -606,9 +616,7 @@ package final class VoiceInputSession {
         }
     }
 
-    private func startStream(
-        for input: ComposerVoiceInput, generation: Int
-    ) async -> VoiceAudioSink? {
+    private func makeTranscriber(for input: ComposerVoiceInput) -> (any VoiceStreamRecognizer)? {
         let transcriber: any VoiceStreamRecognizer
         do {
             transcriber = try recognizers.stream(for: settings)
@@ -620,6 +628,12 @@ package final class VoiceInputSession {
         input.transcriber = transcriber
         if activeInput === input { activeTranscriber = transcriber }
         input.fallback = recognizers.batch(for: settings)
+        return transcriber
+    }
+
+    private func listen(
+        to transcriber: any VoiceStreamRecognizer, for input: ComposerVoiceInput, generation: Int
+    ) async -> VoiceAudioSink? {
         let sink: VoiceAudioSink
         do {
             sink = try await transcriber.start { [weak input, weak transcriber] heard in
@@ -628,7 +642,7 @@ package final class VoiceInputSession {
             }
         } catch {
             transcriber.cancel()
-            guard input.generation == generation else { return nil }
+            guard input.generation == generation, activeInput === input else { return nil }
             clearActive(ifOwnedBy: input)
             input.fail(VoiceInputFailure(startError: error))
             return nil
@@ -640,41 +654,33 @@ package final class VoiceInputSession {
         return sink
     }
 
-    private func beginRecording(
+    private func startRecorder(
         _ input: ComposerVoiceInput, generation: Int, onAudio: VoiceAudioSink?
-    ) async {
-        guard input.generation == generation, activeInput === input else {
-            input.task = nil
-            input.transcriber?.cancel()
-            return
-        }
+    ) async -> Bool {
+        guard input.generation == generation, activeInput === input else { return false }
         do {
             try await recorder.start(
                 maxDuration: Self.maximumDuration,
                 builtInMicrophone: settings.alwaysUsesBuiltInMicrophone,
                 onAudio: onAudio)
         } catch {
-            input.task = nil
-            guard input.generation == generation, activeInput === input else {
-                input.transcriber?.cancel()
-                return
-            }
+            guard input.generation == generation, activeInput === input else { return false }
             clearActive(ifOwnedBy: input)
-            input.transcriber?.cancel()
             input.fail(
                 VoiceInputFailure(
                     message: (error as? VoiceRecorderError ?? .microphoneUnavailable).message))
-            return
+            return false
         }
-        input.task = nil
         guard input.generation == generation, activeInput === input else {
             recorder.cancel()
-            input.transcriber?.cancel()
-            return
+            return false
         }
         isRecorderRunning = true
-        activeInput = input
-        activeInputID = input.instanceID
+        return true
+    }
+
+    private func enterRecording(_ input: ComposerVoiceInput) {
+        input.task = nil
         activeTranscriber = input.transcriber
         input.phase = .recording(since: now())
         sampleLevels(of: input)
