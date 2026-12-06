@@ -617,19 +617,25 @@ struct StartHostPickers: View {
     var isCheckingServers = false
     var onCheckAgain: (() -> Void)? = nil
 
-    private enum ServerChoice: Hashable {
-        case server(Host.ID)
-        case checkAgain
+    private var selectedServerLabel: String {
+        servers.first { $0.id == selectedServerID }.map(LaunchHostChoice.serverLabel(for:)) ?? ""
     }
 
-    private var serverChoice: Binding<ServerChoice?> {
-        Binding {
-            selectedServerID.map(ServerChoice.server)
-        } set: { choice in
-            switch choice {
-            case .server(let id): selectedServerID = id
-            case .checkAgain: onCheckAgain?()
-            case nil: selectedServerID = nil
+    private var serverOptions: some View {
+        ForEach(servers) { @Sendable [serverAvailabilities] server in
+            let label = LaunchHostChoice.serverLabel(for: server)
+            if let availability = serverAvailabilities[server.id], !availability.isReady {
+                Button {} label: {
+                    Text(label)
+                    if let state = availability.state {
+                        Text(state)
+                    }
+                }
+                .tag(server.id as Host.ID?)
+                .selectionDisabled(true)
+            } else {
+                Text(label)
+                    .tag(server.id as Host.ID?)
             }
         }
     }
@@ -644,31 +650,35 @@ struct StartHostPickers: View {
             }
         }
         if offersServerChoice {
-            Picker(selection: serverChoice) {
-                ForEach(servers) { @Sendable [serverAvailabilities] server in
-                    let label = LaunchHostChoice.serverLabel(for: server)
-                    if let availability = serverAvailabilities[server.id], !availability.isReady {
-                        Button {} label: {
-                            Text(label)
-                            if let state = availability.state {
-                                Text(state)
-                            }
-                        }
-                        .tag(ServerChoice?.some(.server(server.id)))
-                        .selectionDisabled(true)
-                    } else {
-                        Text(label)
-                            .tag(ServerChoice?.some(.server(server.id)))
+            LabeledContent {
+                Menu {
+                    Picker(selection: $selectedServerID) {
+                        serverOptions
+                    } label: {
+                        EmptyView()
                     }
+                    .pickerStyle(.inline)
+                    if let onCheckAgain {
+                        Button {
+                            onCheckAgain()
+                        } label: {
+                            Label(
+                                isCheckingServers ? "Checking…" : "Check Again",
+                                systemImage: "arrow.clockwise")
+                        }
+                        .disabled(isCheckingServers)
+                        .menuActionDismissBehavior(.disabled)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(selectedServerLabel)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.footnote.weight(.medium))
+                    }
+                    .foregroundStyle(Color(uiColor: .secondaryLabel))
                 }
-                if onCheckAgain != nil {
-                    Divider()
-                    Label(
-                        isCheckingServers ? "Checking…" : "Check Again",
-                        systemImage: "arrow.clockwise")
-                        .tag(ServerChoice?.some(.checkAgain))
-                        .selectionDisabled(isCheckingServers)
-                }
+                .accessibilityLabel("Server")
+                .accessibilityValue(selectedServerLabel)
             } label: {
                 HStack {
                     Text("Server")
