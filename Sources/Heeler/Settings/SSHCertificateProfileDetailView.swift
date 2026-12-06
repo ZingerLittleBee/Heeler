@@ -66,6 +66,15 @@ struct SSHCertificateProfileDetailView: View {
         Section {
             if let cert = certificate {
                 SSHIdentityCertificateCard(certificate: cert)
+                let missing = (profileStore.profile(id: profile.id) ?? profile).principalsMissing(from: cert)
+                if !missing.isEmpty {
+                    Text(
+                        "This certificate is not valid for “\(missing.joined(separator: ", "))”. If renewing does not add it, the Certificate Authority does not allow it for your account."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(DeviceKeyCertificateStatusStyle.warningInk)
+                    .accessibilityIdentifier("sshIdentity.detail.principalsMissing")
+                }
             } else if certificateStatus == .corrupt {
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill")

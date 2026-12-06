@@ -214,6 +214,11 @@ package struct SSHCertificateProfile: Codable, Equatable, Identifiable, Sendable
             .components(separatedBy: CharacterSet(charactersIn: ",").union(.whitespacesAndNewlines))
             .filter { !$0.isEmpty }
     }
+
+    package func principalsMissing(from certificate: DeviceKeyCertificate) -> [String] {
+        guard kind == .stepCA, !certificate.validPrincipals.isEmpty else { return [] }
+        return parsedPrincipals.filter { !certificate.validPrincipals.contains($0) }
+    }
 }
 
 /// An SSH certificate profile whose stored certificate is missing, expired, or corrupt
