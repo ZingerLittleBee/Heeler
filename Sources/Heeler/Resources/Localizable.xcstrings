@@ -53514,13 +53514,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "粘贴“%1$@”的续签证书以重新连接到 %2$@。"
+            "value" : "粘贴“%1$@”续期后的证书以重新连接到 %2$@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "貼上「%1$@」的續簽憑證以重新連線至 %2$@。"
+            "value" : "貼上「%1$@」更新後的憑證以重新連線至 %2$@。"
           }
         }
       }
@@ -53536,13 +53536,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "粘贴“%@”的续签证书以重新连接。"
+            "value" : "粘贴“%@”续期后的证书以重新连接。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "貼上「%@」的續簽憑證以重新連線。"
+            "value" : "貼上「%@」更新後的憑證以重新連線。"
           }
         }
       }
@@ -58929,28 +58929,6 @@
         }
       }
     },
-    "Renew %@ certificate" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ の証明書を更新"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "续期 %@ 证书"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新 %@ 憑證"
-          }
-        }
-      }
-    },
     "Renew Certificate" : {
       "localizations" : {
         "ja" : {
@@ -59006,13 +58984,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "续签或替换“%1$@”以重新连接到 %2$@。"
+            "value" : "续期或更换“%1$@”以重新连接到 %2$@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "續簽或取代「%1$@」以重新連線至 %2$@。"
+            "value" : "更新或更換「%1$@」以重新連線至 %2$@。"
           }
         }
       }
@@ -59028,13 +59006,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "续签或替换“%@”以重新连接。"
+            "value" : "续期或更换“%@”以重新连接。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "續簽或取代「%@」以重新連線。"
+            "value" : "更新或更換「%@」以重新連線。"
           }
         }
       }
@@ -59072,13 +59050,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "续签“%1$@”以重新连接到 %2$@。"
+            "value" : "续期“%1$@”以重新连接到 %2$@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "續簽「%1$@」以重新連線至 %2$@。"
+            "value" : "更新「%1$@」以重新連線至 %2$@。"
           }
         }
       }
@@ -59094,13 +59072,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "续签“%@”以重新连接。"
+            "value" : "续期“%@”以重新连接。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "續簽「%@」以重新連線。"
+            "value" : "更新「%@」以重新連線。"
           }
         }
       }
