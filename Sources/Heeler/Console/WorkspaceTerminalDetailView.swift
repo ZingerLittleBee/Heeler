@@ -192,8 +192,9 @@ struct WorkspaceTerminalDetailView: View {
                 }
             } else if let failure {
                 terminalSurface {
-                    if let certIssue = certProfileStore.actionableIssue(
-                        forProfileID: console.certificateProfileID(for: terminal.hostID))
+                    if console.hostStatuses[terminal.hostID] != .connected,
+                        let certIssue = certProfileStore.actionableIssue(
+                            forProfileID: console.certificateProfileID(for: terminal.hostID))
                     {
                         SSHCertificateTerminalStatusDialog(
                             issue: certIssue,
@@ -203,13 +204,7 @@ struct WorkspaceTerminalDetailView: View {
                             dimsBackground: false,
                             sourceID: "workspaceTerminal.\(terminal.hostID.uuidString)",
                             accessibilityID: "workspaceTerminal.renewCertificate",
-                            onRenewed: { _, _ in
-                                if console.hostStatuses[terminal.hostID] == .connected {
-                                    retryID += 1
-                                } else {
-                                    pendingCertRetry = true
-                                }
-                            }
+                            onRenewed: { _, _ in pendingCertRetry = true }
                         ) {
                             Button(backTitle) { onBack() }
                                 .buttonStyle(.terminalStatusSecondary)
@@ -313,8 +308,7 @@ struct WorkspaceTerminalDetailView: View {
         .sshCertificateRenewalSheets(controller: certRenewal)
         .retryAfterCertificateReconnect(
             pending: $pendingCertRetry,
-            isHostConnected: console.hostStatuses[terminal.hostID] == .connected,
-            isHostConnecting: console.isHostConnecting(terminal.hostID)
+            isHostConnected: console.hostStatuses[terminal.hostID] == .connected
         ) {
             retryID += 1
         }

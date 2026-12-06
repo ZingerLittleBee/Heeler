@@ -830,40 +830,35 @@ struct AgentChatSurfaceView: View {
     }
 
     private var actionableCertificateIssueForAgent: ActionableSSHCertificateIssue? {
-        certProfileStore.actionableIssue(forProfileID: console.certificateProfileID(for: agent.hostID))
+        guard !isHostConnected else { return nil }
+        return certProfileStore.actionableIssue(forProfileID: console.certificateProfileID(for: agent.hostID))
     }
 
     private var showsFullScreenCertificateUnavailable: Bool {
         guard actionableCertificateIssueForAgent != nil else { return false }
         switch presentation {
-        case .awaitingHost, .disconnected, .readTimedOut:
+        case .awaitingHost, .disconnected, .empty:
             return true
-        case .empty:
-            return !isHostConnected
         case .unavailable(let reason) where reason.isAwaitingFirstMessage:
-            return !isHostConnected
+            return true
         default:
             return false
         }
     }
 
-    private func chatCertificateUnavailableView(
-        _ certIssue: ActionableSSHCertificateIssue,
-        retryChatOnRenewal: Bool = false
-    ) -> some View {
+    private func chatCertificateUnavailableView(_ certIssue: ActionableSSHCertificateIssue) -> some View {
         SSHCertificateUnavailableView(
             issue: certIssue,
             controller: certRenewal,
             hostName: agent.hostName,
             sourceID: "chat.placeholder.\(agent.hostID.uuidString)",
             accessibilityID: "chat.renewCertificate",
-            onRenewed: retryChatOnRenewal ? { _, _ in chat?.retry() } : nil
-        ) {
-            Button(action: { showAgentTerminal() }) {
-                Text(AgentDetailSurface.terminal.showTitle)
-            }
-            .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
-        }
+            secondaryActions: {
+                Button(action: { showAgentTerminal() }) {
+                    Text(AgentDetailSurface.terminal.showTitle)
+                }
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
+            })
     }
 
     @ViewBuilder
@@ -886,15 +881,10 @@ struct AgentChatSurfaceView: View {
         case .locating:
             ChatLocatingView()
         case .readTimedOut:
-            if let certIssue = actionableCertificateIssueForAgent {
-                chatCertificateUnavailableView(certIssue, retryChatOnRenewal: true)
-                    .accessibilityIdentifier("chat.readTimedOut")
-            } else {
-                ChatReadTimeoutView(
-                    timeoutRetry: chat?.timeoutRetry, isChecking: checkAgain != nil,
-                    retryNow: { startCheckAgain() },
-                    showAgentTerminal: { showAgentTerminal() })
-            }
+            ChatReadTimeoutView(
+                timeoutRetry: chat?.timeoutRetry, isChecking: checkAgain != nil,
+                retryNow: { startCheckAgain() },
+                showAgentTerminal: { showAgentTerminal() })
         case .awaitingHost:
             if let certIssue = actionableCertificateIssueForAgent {
                 chatCertificateUnavailableView(certIssue)
@@ -913,14 +903,14 @@ struct AgentChatSurfaceView: View {
                 .accessibilityIdentifier("chat.awaitingHost")
             }
         case .empty:
-            if !isHostConnected, let certIssue = actionableCertificateIssueForAgent {
+            if let certIssue = actionableCertificateIssueForAgent {
                 chatCertificateUnavailableView(certIssue)
                     .accessibilityIdentifier("chat.empty")
             } else {
                 ChatEmptyConversationView()
             }
         case .unavailable(let reason) where reason.isAwaitingFirstMessage:
-            if !isHostConnected, let certIssue = actionableCertificateIssueForAgent {
+            if let certIssue = actionableCertificateIssueForAgent {
                 chatCertificateUnavailableView(certIssue)
             } else {
                 // A new conversation: the Composer starts it.
@@ -1060,11 +1050,7 @@ struct AgentChatSurfaceView: View {
         var retryCountdown: ChatRetryCountdown?
     }
 
-    private func certificateRenewalBanner(
-        for issue: ActionableSSHCertificateIssue,
-        id: String,
-        retryChatOnRenewal: Bool = false
-    ) -> Banner {
+    private func certificateRenewalBanner(for issue: ActionableSSHCertificateIssue, id: String) -> Banner {
         let sourceID = "chat.banner.\(agent.hostID.uuidString)"
         let isBusy = certRenewal.isRenewing && certRenewal.renewingSourceID == sourceID
         return Banner(
@@ -1073,12 +1059,7 @@ struct AgentChatSurfaceView: View {
             text: certRenewal.errorMessage ?? issue.headline,
             showsProgress: isBusy,
             actionTitle: issue.buttonTitle(isBusy: isBusy),
-            action: {
-                certRenewal.startRenewal(
-                    for: issue.profile,
-                    sourceID: sourceID,
-                    onRenewed: retryChatOnRenewal ? { _, _ in chat?.retry() } : nil)
-            })
+            action: { certRenewal.startRenewal(for: issue.profile, sourceID: sourceID) })
     }
 
     private var bannerContent: [Banner] {
@@ -1102,18 +1083,9 @@ struct AgentChatSurfaceView: View {
                     return certificateRenewalBanner(for: certIssue, id: line.id)
                 }
             case .readFailure:
-                if let certIssue {
-                    emittedCertificateBanner = true
-                    return certificateRenewalBanner(for: certIssue, id: line.id, retryChatOnRenewal: true)
-                }
                 banner.actionTitle = String(localized: "Retry")
                 banner.action = { chat?.retry() }
             case .readTimedOut:
-                if let certIssue {
-                    if suppressesNotConnectedBanner { return nil }
-                    emittedCertificateBanner = true
-                    return certificateRenewalBanner(for: certIssue, id: line.id, retryChatOnRenewal: true)
-                }
                 banner.actionTitle = String(localized: "Retry Now")
                 banner.action = { chat?.retry() }
                 banner.retryCountdown = ChatRetryCountdown(nextAttempt: chat?.timeoutRetry?.nextAttempt)
@@ -1149,9 +1121,7 @@ struct AgentChatSurfaceView: View {
         }
         // Saved Chats stay on `.timeline` even while the Host is `.connecting` or `.reconnecting`,
         // where `ChatBannerLine.lines` emits no `.notConnected` line.
-        if let certIssue, !emittedCertificateBanner, !suppressesNotConnectedBanner,
-           presentation == .timeline, !isHostConnected
-        {
+        if let certIssue, !emittedCertificateBanner, !suppressesNotConnectedBanner, presentation == .timeline {
             banners.insert(certificateRenewalBanner(for: certIssue, id: "cert-offline"), at: 0)
         }
         if chat?.ampConnection?.isReadOnly == true, chat?.displayedAmpBinding != nil {

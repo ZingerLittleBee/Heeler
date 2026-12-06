@@ -91,6 +91,7 @@ struct ShellTerminalView: View {
     @State private var passwordReturnsKeyboard = false
     @State private var certProfileStore = SSHCertificateProfileStore.shared
     @State private var certRenewal = SSHCertificateRenewalController()
+    @State private var pendingCertRetry = false
     @Environment(\.portPreviewOpener) private var portPreview
     @Environment(\.themeAppearance) private var themeAppearance
     /// The scene root's window, known before this screen first renders.
@@ -485,6 +486,9 @@ struct ShellTerminalView: View {
                     || store.pasteErrorMessage != nil || passwordRequest != nil
                     || isShowingTerminalOverview || certRenewal.pendingManualPaste != nil))
             .sshCertificateRenewalSheets(controller: certRenewal)
+            .retryAfterCertificateReconnect(pending: $pendingCertRetry, isHostConnected: isHostConnected) {
+                store.retryTerminal()
+            }
             .workspaceTerminalOverview(
                 isPresented: $isShowingTerminalOverview,
                 drawer: workspaceDrawer,
@@ -817,7 +821,9 @@ struct ShellTerminalView: View {
                     appearance: themeAppearance,
                     backdrop: true)
             case .ended:
-                if let certIssue = certProfileStore.actionableIssue(forProfileID: certificateProfileID) {
+                if !isHostConnected,
+                    let certIssue = certProfileStore.actionableIssue(forProfileID: certificateProfileID)
+                {
                     SSHCertificateTerminalStatusDialog(
                         issue: certIssue,
                         controller: certRenewal,
@@ -826,11 +832,7 @@ struct ShellTerminalView: View {
                         dimsBackground: presentation.dimsBackground,
                         sourceID: "shellTerminal.\(agentID.hostID.uuidString)",
                         accessibilityID: "shellTerminal.renewCertificate",
-                        onRenewed: { _, _ in
-                            if isHostConnected {
-                                store.retryTerminal()
-                            }
-                        }
+                        onRenewed: { _, _ in pendingCertRetry = true }
                     ) {
                         if !managesLifecycle, offersTakeOver {
                             Button("Take Over") { store.takeOverTerminal() }

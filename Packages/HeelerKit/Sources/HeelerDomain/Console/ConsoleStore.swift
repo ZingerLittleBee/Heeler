@@ -4868,14 +4868,6 @@ package final class ConsoleStore {
         return host.certificateProfileID
     }
 
-    /// True while the Host's events session is actively connecting or reconnecting.
-    package func isHostConnecting(_ hostID: Host.ID) -> Bool {
-        switch hostStatuses[hostID] {
-        case .connecting, .reconnecting: true
-        default: false
-        }
-    }
-
     package func isRestoringSavedChats(on hostID: Host.ID) -> Bool {
         cachedChats.restoringHosts.contains(hostID)
     }

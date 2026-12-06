@@ -471,29 +471,16 @@ struct SSHCertificateTerminalStatusDialog<SecondaryActions: View>: View {
 }
 
 /// Defers a terminal/surface retry after certificate renewal until the Host's SSH session finishes
-/// reconnecting asynchronously (with a 2-second safety valve if the Host was not connecting).
+/// reconnecting asynchronously.
 private struct RetryAfterCertificateReconnectModifier: ViewModifier {
     @Binding var pending: Bool
     let isHostConnected: Bool
-    let isHostConnecting: Bool
     let onRetry: () -> Void
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: isHostConnected) { _, connected in
-                guard pending, connected else { return }
-                pending = false
-                onRetry()
-            }
-            .task(id: pending) {
-                guard pending else { return }
-                if isHostConnected {
-                    pending = false
-                    onRetry()
-                    return
-                }
-                try? await Task.sleep(for: .seconds(2))
-                guard !Task.isCancelled, pending, !isHostConnecting else { return }
+            .onChange(of: pending && isHostConnected) { _, isReady in
+                guard isReady else { return }
                 pending = false
                 onRetry()
             }
@@ -504,13 +491,11 @@ extension View {
     func retryAfterCertificateReconnect(
         pending: Binding<Bool>,
         isHostConnected: Bool,
-        isHostConnecting: Bool,
         onRetry: @escaping () -> Void
     ) -> some View {
         modifier(RetryAfterCertificateReconnectModifier(
             pending: pending,
             isHostConnected: isHostConnected,
-            isHostConnecting: isHostConnecting,
             onRetry: onRetry))
     }
 }

@@ -281,6 +281,7 @@ struct AgentTerminalView: View {
     @State private var attachLinksOrigin: AttachLinksOrigin?
     @State private var certProfileStore = SSHCertificateProfileStore.shared
     @State private var certRenewal = SSHCertificateRenewalController()
+    @State private var pendingCertRetry = false
     @Environment(\.themeAppearance) private var themeAppearance
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -709,6 +710,12 @@ struct AgentTerminalView: View {
             pasteReviewSheet
         }
         .sshCertificateRenewalSheets(controller: certRenewal)
+        .retryAfterCertificateReconnect(
+            pending: $pendingCertRetry,
+            isHostConnected: console.hostStatuses[agent.hostID] == .connected
+        ) {
+            attach.retryTerminal()
+        }
     }
 
     private var alertSurface: some View {
@@ -2113,8 +2120,9 @@ struct AgentTerminalView: View {
                     appearance: themeAppearance,
                     backdrop: true)
             case .ended:
-                if let certIssue = certProfileStore.actionableIssue(
-                    forProfileID: console.certificateProfileID(for: agent.hostID))
+                if console.hostStatuses[agent.hostID] != .connected,
+                    let certIssue = certProfileStore.actionableIssue(
+                        forProfileID: console.certificateProfileID(for: agent.hostID))
                 {
                     SSHCertificateTerminalStatusDialog(
                         issue: certIssue,
@@ -2124,11 +2132,7 @@ struct AgentTerminalView: View {
                         dimsBackground: presentation.dimsBackground,
                         sourceID: "agentTerminal.\(agent.hostID.uuidString)",
                         accessibilityID: "agentTerminal.renewCertificate",
-                        onRenewed: { _, _ in
-                            if console.hostStatuses[agent.hostID] == .connected {
-                                attach.retryTerminal()
-                            }
-                        })
+                        onRenewed: { _, _ in pendingCertRetry = true })
                 } else {
                     TerminalStatusDialog(
                         systemImage: "cable.connector.slash",
