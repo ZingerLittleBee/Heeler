@@ -42464,6 +42464,28 @@
         }
       }
     },
+    "Loading conversation…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話を読み込み中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载对话…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入對話…"
+          }
+        }
+      }
+    },
     "Loading directories failed: %@" : {
       "localizations" : {
         "ja" : {
@@ -48596,6 +48618,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未儲存任何內容"
+          }
+        }
+      }
+    },
+    "Nothing has been written to this transcript yet." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このトランスクリプトにはまだ何も記録されていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这份记录里还没有写入任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這份記錄裡還沒有寫入任何內容。"
           }
         }
       }
