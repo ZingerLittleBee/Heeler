@@ -172,7 +172,7 @@ def clip(args: argparse.Namespace) -> None:
     marks = tap_marks(edit, to_out, factor)
 
     decode = subprocess.Popen(
-        ["ffmpeg", "-v", "error", "-i", edit["raw"], "-vf",
+        ["ffmpeg", "-v", "error", "-fflags", "+igndts", "-i", edit["raw"], "-vf",
          f"setpts=PTS-STARTPTS,fps={FPS},scale={sw}:{sh}:flags=lanczos:in_color_matrix=bt709:in_range=tv:"
          "out_range=pc,format=rgb24", "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
     encode = subprocess.Popen(
@@ -244,7 +244,7 @@ def promo(args: argparse.Namespace) -> None:
 
     marks = tap_marks(edit, to_out, factor)
     decode = subprocess.Popen(
-        ["ffmpeg", "-v", "error", "-i", edit["raw"], "-vf",
+        ["ffmpeg", "-v", "error", "-fflags", "+igndts", "-i", edit["raw"], "-vf",
          f"setpts=PTS-STARTPTS,fps={PROMO_FPS},scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24",
          "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
     encode = subprocess.Popen(

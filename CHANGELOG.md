@@ -43,6 +43,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop the **Agents** and **Terminals** lists on iPhone from briefly flashing their search bar and collapsing it when navigating back from a restored detail view or after reconnecting.
 - Recognize Antigravity CLI's input box, status trays, and dialogs in **Chat** when a theme (such as a seasonal theme) draws gradient horizontal rules or multi-color dialog titles.
 - Deliver an image sent on its own from **Chat** or the Composer to Claude Code on a Rex or tmux Host, and a message with a line that ends in an image file name such as `logo.png`. Claude Code reads such a paste for images before showing it in its input box and dropped the Enter that arrived meanwhile, so the image stayed there unsent and **Chat** said **Not delivered**. Heeler now waits for the paste to show before pressing Enter. (PR #1065)
 - Install and update the **Host Helper** on a Host whose login shell is fish, which failed with `Unexpected ')' for unopened parenthesis`. (PR #1062)

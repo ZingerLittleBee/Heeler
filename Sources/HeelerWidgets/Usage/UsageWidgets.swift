@@ -284,7 +284,7 @@ enum AgentUsageMetric: String, AppEnum {
         .tokens: "Token Usage",
     ]
 
-    var coreValue: HeelerCore.AgentUsageMetric {
+    var coreValue: HeelerExtensionCore.AgentUsageMetric {
         switch self {
         case .cost: .cost
         case .tokens: .tokens
@@ -304,7 +304,7 @@ enum AgentUsageRange: String, AppEnum {
         .last30Days: "30 Days",
     ]
 
-    var coreValue: HeelerCore.AgentUsageRange {
+    var coreValue: HeelerExtensionCore.AgentUsageRange {
         switch self {
         case .today: .today
         case .last7Days: .last7Days
