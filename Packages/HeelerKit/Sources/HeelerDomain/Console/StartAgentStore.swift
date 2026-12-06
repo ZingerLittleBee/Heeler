@@ -313,22 +313,24 @@ package final class StartAgentStore {
         let servers = origin == nil ? serversForSelectedHost : [selectedHost].compactMap { $0 }
         return servers.compactMap { server in
             let availability = serverAvailability(server)
-            guard !availability.isReady, let state = availability.state else { return nil }
+            guard !availability.isReady else { return nil }
             let isSelected = server.id == selectedHostID
             let isRedialing = redialingServers[server.id] != nil
             if !isSelected, !isRedialing {
                 guard let scope = availability.failureScope else { return nil }
                 if scope == .host, !selected.isReady { return nil }
             }
+            let stopped = availability.readiness == .unavailable ? availability.state : nil
             return LaunchServerNotice(
-                id: server.id, label: LaunchHostChoice.serverLabel(for: server), state: state,
+                id: server.id, label: LaunchHostChoice.serverLabel(for: server),
+                message: isSelected ? serverExplanation ?? stopped : nil,
                 blocksStart: isSelected,
                 isDialing: isRedialing || availability.readiness == .connecting,
                 offersRetry: availability.offersRetry && !isRedialing)
         }
     }
 
-    package var serverExplanation: String? {
+    private var serverExplanation: String? {
         let availability = selectedServerAvailability
         guard !availability.isReady else { return nil }
         return availability.explanation ?? selectedHostID.flatMap { redialingServers[$0] ?? nil }

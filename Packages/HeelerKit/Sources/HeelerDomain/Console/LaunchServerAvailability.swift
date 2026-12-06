@@ -13,21 +13,23 @@ package struct LaunchServerAvailability: Equatable, Sendable {
     }
 
     package let readiness: Readiness
+    package let tone: HostConnectionTone
     package let state: String?
     package let explanation: String?
     package let failureScope: FailureScope?
     package let offersRetry: Bool
 
     package static let ready = Self(
-        readiness: .ready, state: nil, explanation: nil, failureScope: nil, offersRetry: false)
+        readiness: .ready, tone: .connected, state: nil, explanation: nil, failureScope: nil, offersRetry: false)
 
     package var isReady: Bool { readiness == .ready }
 
     package init(
-        readiness: Readiness, state: String?, explanation: String?, failureScope: FailureScope?,
-        offersRetry: Bool
+        readiness: Readiness, tone: HostConnectionTone, state: String?, explanation: String?,
+        failureScope: FailureScope?, offersRetry: Bool
     ) {
         self.readiness = readiness
+        self.tone = tone
         self.state = state
         self.explanation = explanation
         self.failureScope = failureScope
@@ -42,7 +44,7 @@ package struct LaunchServerAvailability: Equatable, Sendable {
             self = .ready
         case .connecting, nil:
             self.init(
-                readiness: .connecting, state: String(localized: "Connecting…"), explanation: nil,
+                readiness: .connecting, tone: .pending, state: String(localized: "Connecting…"), explanation: nil,
                 failureScope: standingFailure.map(Self.scope), offersRetry: false)
         case .reconnecting(_, _, let failure), .failed(let failure):
             if Self.launchStartsServer(server, after: failure, kernel: kernel) {
@@ -50,7 +52,7 @@ package struct LaunchServerAvailability: Equatable, Sendable {
                 return
             }
             self.init(
-                readiness: .unavailable, state: Self.state(for: failure),
+                readiness: .unavailable, tone: .unavailable, state: Self.state(for: failure),
                 explanation: failure.presentation(
                     usesHerdrEndpoint: server.herdrEndpoint != nil,
                     usesCertificate: server.authMethod == .deviceKey && server.certificateProfileID != nil
@@ -58,11 +60,11 @@ package struct LaunchServerAvailability: Equatable, Sendable {
                 failureScope: Self.scope(of: failure), offersRetry: true)
         case .suspended:
             self.init(
-                readiness: .unavailable, state: String(localized: "Paused"), explanation: nil,
+                readiness: .unavailable, tone: .paused, state: String(localized: "Paused"), explanation: nil,
                 failureScope: .host, offersRetry: true)
         case .ended:
             self.init(
-                readiness: .unavailable, state: String(localized: "Unavailable"), explanation: nil,
+                readiness: .unavailable, tone: .paused, state: String(localized: "Unavailable"), explanation: nil,
                 failureScope: nil, offersRetry: false)
         }
     }
@@ -96,17 +98,17 @@ package struct LaunchServerAvailability: Equatable, Sendable {
 package struct LaunchServerNotice: Identifiable, Equatable, Sendable {
     package let id: Host.ID
     package let label: String
-    package let state: String
+    package let message: String?
     package let blocksStart: Bool
     package let isDialing: Bool
     package let offersRetry: Bool
 
     package init(
-        id: Host.ID, label: String, state: String, blocksStart: Bool, isDialing: Bool, offersRetry: Bool
+        id: Host.ID, label: String, message: String?, blocksStart: Bool, isDialing: Bool, offersRetry: Bool
     ) {
         self.id = id
         self.label = label
-        self.state = state
+        self.message = message
         self.blocksStart = blocksStart
         self.isDialing = isDialing
         self.offersRetry = offersRetry

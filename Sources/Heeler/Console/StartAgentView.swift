@@ -91,16 +91,12 @@ struct StartAgentView: View {
                     } header: {
                         Text("Directory")
                     } footer: {
-                        if let explanation = store.serverExplanation {
-                            Text(explanation)
-                        } else {
-                            Text(store.offersWorkspaceAndTabNames
-                                ? String(localized: "The Agent starts in a new tab here, next to the one you opened this from.")
-                                : String(localized: "The Agent starts in this directory."))
-                        }
+                        Text(store.offersWorkspaceAndTabNames
+                            ? String(localized: "The Agent starts in a new tab here, next to the one you opened this from.")
+                            : String(localized: "The Agent starts in this directory."))
                     }
                 } else {
-                    Section {
+                    Section("Host") {
                         StartHostPickers(
                             hosts: store.hostChoices,
                             selectedHost: $store.selectedHostConnection,
@@ -113,12 +109,6 @@ struct StartAgentView: View {
                             LabeledContent("Server", value: LaunchHostChoice.serverLabel(for: server))
                         }
                         serverNotices
-                    } header: {
-                        Text("Host")
-                    } footer: {
-                        if let explanation = store.serverExplanation {
-                            Text(explanation)
-                        }
                     }
 
                     Section {
@@ -574,21 +564,19 @@ struct StartHostPickers: View {
     let servers: [Host]
     let offersServerChoice: Bool
     @Binding var selectedServerID: Host.ID?
-    var availability: (Host) -> LaunchServerAvailability = { _ in .ready }
+    var availability: ((Host) -> LaunchServerAvailability)?
 
     private struct ServerOption: Identifiable, Sendable {
         let id: Host.ID
         let label: String
-        let state: String?
-        let isReady: Bool
+        let availability: LaunchServerAvailability?
     }
 
     private var serverOptions: [ServerOption] {
         servers.map { server in
-            let availability = availability(server)
-            return ServerOption(
+            ServerOption(
                 id: server.id, label: LaunchHostChoice.serverLabel(for: server),
-                state: availability.state, isReady: availability.isReady)
+                availability: availability?(server))
         }
     }
 
@@ -604,14 +592,19 @@ struct StartHostPickers: View {
         if offersServerChoice {
             Picker("Server", selection: $selectedServerID) {
                 ForEach(serverOptions) { @Sendable option in
-                    Button {} label: {
-                        Text(option.label)
-                        if let state = option.state {
-                            Text(state)
+                    if let availability = option.availability {
+                        Button {} label: {
+                            HostToneMenuLabel(option.label, tone: availability.tone)
+                            if let state = availability.state {
+                                Text(state)
+                            }
                         }
+                        .tag(Optional<Host.ID>.some(option.id))
+                        .selectionDisabled(!availability.isReady)
+                    } else {
+                        Text(option.label)
+                            .tag(Optional<Host.ID>.some(option.id))
                     }
-                    .tag(Optional<Host.ID>.some(option.id))
-                    .selectionDisabled(!option.isReady)
                 }
             }
         }
@@ -625,40 +618,35 @@ struct StartServerNotices: View {
     var body: some View {
         ForEach(notices) { @Sendable [onRetry] notice in
             MainActorContent {
-                StartServerNoticeRow(notice: notice) { onRetry(notice.id) }
+                StartServerNoticeRows(notice: notice) { onRetry(notice.id) }
             }
         }
     }
 }
 
-private struct StartServerNoticeRow: View {
+private struct StartServerNoticeRows: View {
     let notice: LaunchServerNotice
     let onRetry: () -> Void
 
-    private var ink: Color {
-        notice.blocksStart && !notice.isDialing ? .errorInk : .secondary
-    }
-
     var body: some View {
-        HStack(spacing: 12) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(notice.label)
-                    Text(notice.state)
-                        .font(.subheadline)
-                        .foregroundStyle(ink)
-                }
-            } icon: {
-                Image(systemName: notice.isDialing ? "dot.radiowaves.left.and.right" : "exclamationmark.triangle")
-                    .foregroundStyle(ink)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
-            if notice.isDialing {
+        if let message = notice.message {
+            Label(message, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.errorInk)
+        }
+        if notice.isDialing {
+            HStack {
                 ProgressView()
-            } else if notice.offersRetry {
-                Button("Retry", action: onRetry)
-                    .buttonStyle(.borderless)
+                if notice.blocksStart {
+                    Text("Connecting…")
+                } else {
+                    Text("Connecting to \(notice.label)…")
+                }
+            }
+        } else if notice.offersRetry {
+            if notice.blocksStart {
+                Button("Retry", systemImage: "arrow.clockwise", action: onRetry)
+            } else {
+                Button("Retry \(notice.label)", systemImage: "arrow.clockwise", action: onRetry)
             }
         }
     }

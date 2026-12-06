@@ -60142,6 +60142,28 @@
         }
       }
     },
+    "Retry %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を再試行"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重試 %@"
+          }
+        }
+      }
+    },
     "Retry Now" : {
       "localizations" : {
         "ja" : {
