@@ -212,13 +212,17 @@ final class DeviceComposerCamera: ComposerCameraSource {
         Self.rotate(previewLayer, to: coordinator.videoRotationAngleForHorizonLevelPreview)
         rotationObservation = coordinator.observe(
             \.videoRotationAngleForHorizonLevelPreview, options: .new
-        ) { [weak previewLayer] coordinator, _ in
+        ) { [weak self] coordinator, _ in
             let angle = coordinator.videoRotationAngleForHorizonLevelPreview
             MainActor.assumeIsolated {
-                guard let previewLayer else { return }
-                Self.rotate(previewLayer, to: angle)
+                self?.rotatePreview(to: angle)
             }
         }
+    }
+
+    private func rotatePreview(to angle: CGFloat) {
+        guard let previewLayer else { return }
+        Self.rotate(previewLayer, to: angle)
     }
 
     private static func rotate(_ layer: AVCaptureVideoPreviewLayer, to angle: CGFloat) {
@@ -420,8 +424,8 @@ final class ComposerCaptureSession: @unchecked Sendable {
                 settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
                 settings.photoQualityPrioritization = .balanced
                 let id = settings.uniqueID
-                let capture = ComposerPhotoCapture { [weak self] result in
-                    self?.queue.async { self?.captures[id] = nil }
+                let capture = ComposerPhotoCapture { result in
+                    self.queue.async { self.captures[id] = nil }
                     continuation.resume(with: result)
                 }
                 self.captures[id] = capture

@@ -268,7 +268,7 @@ struct ComposerCameraView: View {
     }
 
     private static func zoomLabel(_ value: CGFloat) -> String {
-        let rounded = (value * 10).rounded() / 10
+        let rounded = (Double(value) * 10).rounded() / 10
         return rounded.formatted(.number.precision(.fractionLength(0...1))) + "×"
     }
 
