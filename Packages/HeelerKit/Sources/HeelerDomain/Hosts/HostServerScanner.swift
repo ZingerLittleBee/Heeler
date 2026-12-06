@@ -182,8 +182,6 @@ package final class HostServerScanner {
         }
         let outcome: Result<HostServerScan, Failure>
         do {
-            // The default session is the one a look can name: a core session the
-            // user named is turned on by that name.
             outcome = .success(HostServerScan(try await ServerKindDetection.run(over: connection, session: "")))
         } catch {
             outcome = .failure(Failure(error, host: host))

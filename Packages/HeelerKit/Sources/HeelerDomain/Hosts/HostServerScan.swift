@@ -82,13 +82,20 @@ package struct HostServerScan: Equatable, Sendable {
             missing.append(Missing(kind: .herdrTUI, note: nil))
         }
 
+        let namedCores = { (version: String) in
+            detection.runningNamedCoreSessions.map {
+                FoundServer(key: HostServerKey(kind: .herdrCore, name: $0), isRunning: true, version: version)
+            }
+        }
         switch detection.herdrCore {
         case .notRunning(let version, _):
             servers.append(
                 FoundServer(key: HostServerKey(kind: .herdrCore, name: ""), isRunning: false, version: version))
+            servers += namedCores(version)
         case .socketFilePresent(let version, _):
             servers.append(
                 FoundServer(key: HostServerKey(kind: .herdrCore, name: ""), isRunning: true, version: version))
+            servers += namedCores(version)
         case .socketPathTooLong, .sessionRefused:
             missing.append(Missing(kind: .herdrCore, note: detection.herdrCore.summary))
         case .notInstalled:

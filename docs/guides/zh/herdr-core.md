@@ -36,9 +36,9 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 | Herdr Core | 保持勾选，然后轻点 **Add Host with 1 Server**。 |
 | Herdr Core 与 Herdr TUI 或 Tmux 并存 | 勾选你想在 Heeler 中使用的每一个。它们都是这同一个 Host 的 Server。 |
 | 未检测到 Herdr Core | 仍然添加该 Host。启动 core，打开该 Host，轻点 **Scan Again**，然后开启 **Herdr Core**。 |
-| 以 `HC_SESSION=<name>` 启动的 core | 添加该 Host 并打开它，轻点 **Add by Name…**，选择 **Herdr Core**，输入该名称并轻点 **Turn On**。 |
+| 以 `HC_SESSION=<name>` 启动的 core | 在 macOS 或 Linux 上运行时，它会列为 **Herdr Core · name**：勾选你想用的每一个。已停止的 core，或在 Windows 上，请添加该 Host 并打开它，轻点 **Add by Name…**，选择 **Herdr Core**，输入该名称并轻点 **Turn On**。 |
 
-每个 Server 在 Host 页面上都有一个开关。轻点已开启的 Server 可打开它自己的页面，其中有它的检查项和 Host Helper。连接属于 Host，显示在 **Routes** 下。
+每个 Server 在 Host 页面上都有一个开关。轻点已开启的 Server 可打开它自己的页面，其中有它的检查项和 Host Helper。连接属于 Host，显示在 **Routes** 下。之后才启动的具名 core，轻点 **Scan Again** 后会出现在这里，默认关闭。
 
 | 该 Host 的页面 | Add by Name |
 | --- | --- |
@@ -54,7 +54,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 
 | Host 显示 | 操作方法 |
 | --- | --- |
-| **Herdr Core is not running** | 启动 Herdr 桌面端或 Herdr Core。以其他名称启动的 core 是一个独立的 Server：请通过 **Add by Name…** 开启它。如果崩溃留下了套接字文件，请启动 core 或允许 stream-local 转发。 |
+| **Herdr Core is not running** | 启动 Herdr 桌面端或 Herdr Core。以其他名称启动的 core 是一个独立的 Server：在 Host 页面上轻点 **Scan Again** 后开启它，在 Windows 上则使用 **Add by Name…**。如果崩溃留下了套接字文件，请启动 core 或允许 stream-local 转发。 |
 | **Herdr Core is not installed** | 将 Herdr Core 安装到 SSH `PATH`、`~/.local/bin/herdr-core`，或使用其 Windows 安装程序安装，然后轻点 **Run Checks Again**。 |
 | **Herdr Core needs an update** | 运行该 Server 的页面上显示的更新命令，然后轻点 **Run Checks Again**。 |
 | **The SSH server refuses socket forwarding** | 在 `sshd_config` 中设置 `AllowStreamLocalForwarding yes`，重载 `sshd`，然后轻点 **Run Checks Again**。 |
