@@ -252,7 +252,255 @@ enum SSHCertificateActionCopy {
     }
 }
 
-/// Compact circular `↻` renew button matching `HostRetryButton` on Host rows.
+extension ActionableSSHCertificateIssue {
+    var headline: String {
+        let name = profile.displayName
+        switch reason {
+        case .expired:
+            return String(localized: "\(name) certificate expired")
+        case .missing:
+            return String(localized: "\(name) certificate needed")
+        case .corrupt:
+            return String(localized: "\(name) certificate is invalid")
+        }
+    }
+
+    func reconnectExplanation(hostName: String? = nil) -> String {
+        let name = profile.displayName
+        let isManual = profile.kind == .manual
+        if let hostName, !hostName.isEmpty {
+            switch reason {
+            case .expired:
+                return isManual
+                    ? String(localized: "Paste a renewed certificate for “\(name)” to reconnect to \(hostName).")
+                    : String(localized: "Renew “\(name)” to reconnect to \(hostName).")
+            case .missing:
+                return isManual
+                    ? String(localized: "Paste a certificate for “\(name)” to reconnect to \(hostName).")
+                    : String(localized: "Get a certificate for “\(name)” to reconnect to \(hostName).")
+            case .corrupt:
+                return isManual
+                    ? String(localized: "Paste a valid certificate for “\(name)” to reconnect to \(hostName).")
+                    : String(localized: "Renew or replace “\(name)” to reconnect to \(hostName).")
+            }
+        }
+        switch reason {
+        case .expired:
+            return isManual
+                ? String(localized: "Paste a renewed certificate for “\(name)” to reconnect.")
+                : String(localized: "Renew “\(name)” to reconnect.")
+        case .missing:
+            return isManual
+                ? String(localized: "Paste a certificate for “\(name)” to reconnect.")
+                : String(localized: "Get a certificate for “\(name)” to reconnect.")
+        case .corrupt:
+            return isManual
+                ? String(localized: "Paste a valid certificate for “\(name)” to reconnect.")
+                : String(localized: "Renew or replace “\(name)” to reconnect.")
+        }
+    }
+
+    func buttonTitle(isBusy: Bool) -> String {
+        SSHCertificateActionCopy.buttonTitle(
+            profile: profile,
+            hasCertificate: hasCertificate,
+            isBusy: isBusy)
+    }
+}
+
+/// Shared full-screen unavailable view for certificate-blocked surfaces (Chat, Offline Hosts, Missing Agent).
+struct SSHCertificateUnavailableView<SecondaryActions: View>: View {
+    enum PrimaryButtonStyle {
+        case capsule
+        case borderedProminent
+    }
+
+    let issue: ActionableSSHCertificateIssue
+    let controller: SSHCertificateRenewalController
+    var hostName: String? = nil
+    var style: PrimaryButtonStyle = .capsule
+    var sourceID: String? = nil
+    var accessibilityID: String = "sshCertificate.renew"
+    var onRenewed: ((SSHCertificateProfile, DeviceKeyCertificate) -> Void)? = nil
+    @ViewBuilder let secondaryActions: () -> SecondaryActions
+
+    @Environment(\.themeColors) private var themeColors
+
+    init(
+        issue: ActionableSSHCertificateIssue,
+        controller: SSHCertificateRenewalController,
+        hostName: String? = nil,
+        style: PrimaryButtonStyle = .capsule,
+        sourceID: String? = nil,
+        accessibilityID: String = "sshCertificate.renew",
+        onRenewed: ((SSHCertificateProfile, DeviceKeyCertificate) -> Void)? = nil,
+        @ViewBuilder secondaryActions: @escaping () -> SecondaryActions = { EmptyView() }
+    ) {
+        self.issue = issue
+        self.controller = controller
+        self.hostName = hostName
+        self.style = style
+        self.sourceID = sourceID
+        self.accessibilityID = accessibilityID
+        self.onRenewed = onRenewed
+        self.secondaryActions = secondaryActions
+    }
+
+    private var isBusy: Bool {
+        controller.isRenewing && (sourceID == nil || controller.renewingSourceID == sourceID)
+    }
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(issue.headline, systemImage: "key.fill")
+        } description: {
+            VStack(spacing: 6) {
+                Text(issue.reconnectExplanation(hostName: hostName))
+                if let error = controller.errorMessage {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.errorInk)
+                }
+            }
+        } actions: {
+            primaryRenewButton
+            secondaryActions()
+        }
+    }
+
+    @ViewBuilder
+    private var primaryRenewButton: some View {
+        let label = HStack(spacing: 8) {
+            if isBusy {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(style == .capsule ? themeColors.background : .white)
+            }
+            Text(issue.buttonTitle(isBusy: isBusy))
+        }
+        let button = Button {
+            controller.startRenewal(for: issue.profile, sourceID: sourceID, onRenewed: onRenewed)
+        } label: {
+            label
+        }
+        .allowsHitTesting(!controller.isRenewing)
+        .hoverEffect(.highlight)
+        .accessibilityAddTraits(isBusy ? .updatesFrequently : [])
+        .accessibilityIdentifier(accessibilityID)
+
+        switch style {
+        case .capsule:
+            button
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+                .fixedSize(horizontal: true, vertical: false)
+        case .borderedProminent:
+            button
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .frame(minHeight: 44)
+        }
+    }
+}
+
+/// Shared terminal-themed status dialog replacing "Reattach" / "Try Again" when blocked by a certificate issue.
+struct SSHCertificateTerminalStatusDialog<SecondaryActions: View>: View {
+    let issue: ActionableSSHCertificateIssue
+    let controller: SSHCertificateRenewalController
+    var hostName: String? = nil
+    var palette: TerminalThemePalette = .system
+    var dimsBackground: Bool = true
+    var sourceID: String? = nil
+    var accessibilityID: String = "terminal.renewCertificate"
+    var onRenewed: ((SSHCertificateProfile, DeviceKeyCertificate) -> Void)? = nil
+    @ViewBuilder let secondaryActions: () -> SecondaryActions
+
+    init(
+        issue: ActionableSSHCertificateIssue,
+        controller: SSHCertificateRenewalController,
+        hostName: String? = nil,
+        palette: TerminalThemePalette = .system,
+        dimsBackground: Bool = true,
+        sourceID: String? = nil,
+        accessibilityID: String = "terminal.renewCertificate",
+        onRenewed: ((SSHCertificateProfile, DeviceKeyCertificate) -> Void)? = nil,
+        @ViewBuilder secondaryActions: @escaping () -> SecondaryActions = { EmptyView() }
+    ) {
+        self.issue = issue
+        self.controller = controller
+        self.hostName = hostName
+        self.palette = palette
+        self.dimsBackground = dimsBackground
+        self.sourceID = sourceID
+        self.accessibilityID = accessibilityID
+        self.onRenewed = onRenewed
+        self.secondaryActions = secondaryActions
+    }
+
+    private var isBusy: Bool {
+        controller.isRenewing && (sourceID == nil || controller.renewingSourceID == sourceID)
+    }
+
+    var body: some View {
+        TerminalStatusDialog(
+            systemImage: "key.fill",
+            title: issue.headline,
+            message: controller.errorMessage ?? issue.reconnectExplanation(hostName: hostName),
+            palette: palette,
+            dimsBackground: dimsBackground
+        ) {
+            Button {
+                controller.startRenewal(for: issue.profile, sourceID: sourceID, onRenewed: onRenewed)
+            } label: {
+                HStack(spacing: 8) {
+                    if isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(palette.background)
+                    }
+                    Text(issue.buttonTitle(isBusy: isBusy))
+                }
+            }
+            .buttonStyle(.terminalStatusPrimary)
+            .allowsHitTesting(!controller.isRenewing)
+            .accessibilityAddTraits(isBusy ? .updatesFrequently : [])
+            .accessibilityIdentifier(accessibilityID)
+
+            secondaryActions()
+        }
+    }
+}
+
+/// Defers a terminal/surface retry after certificate renewal until the Host's SSH session finishes
+/// reconnecting asynchronously.
+private struct RetryAfterCertificateReconnectModifier: ViewModifier {
+    @Binding var pending: Bool
+    let isHostConnected: Bool
+    let onRetry: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: pending && isHostConnected) { _, isReady in
+                guard isReady else { return }
+                pending = false
+                onRetry()
+            }
+    }
+}
+
+extension View {
+    func retryAfterCertificateReconnect(
+        pending: Binding<Bool>,
+        isHostConnected: Bool,
+        onRetry: @escaping () -> Void
+    ) -> some View {
+        modifier(RetryAfterCertificateReconnectModifier(
+            pending: pending,
+            isHostConnected: isHostConnected,
+            onRetry: onRetry))
+    }
+}
+
+/// Compact circular key renew button on Host rows and Host Issues rows, visually distinct from `↻` Retry.
 struct SSHCertificateRenewDiscButton: View {
     let isBusy: Bool
     let accessibilityLabelText: String
@@ -262,15 +510,15 @@ struct SSHCertificateRenewDiscButton: View {
 
     var body: some View {
         Button { if !isBusy { action() } } label: {
-            Image(systemName: "arrow.clockwise")
+            Image(systemName: "key.fill")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Self.glyph)
+                .foregroundStyle(Color.accentColor)
                 .opacity(isBusy ? 0 : 1)
                 .overlay {
                     if isBusy { ProgressView().controlSize(.small) }
                 }
                 .frame(width: discSize, height: discSize)
-                .background(Self.disc, in: Circle())
+                .background(Color.accentColor.opacity(0.14), in: Circle())
                 .frame(width: max(44, discSize), height: max(44, discSize))
                 .contentShape(Rectangle())
         }
@@ -278,13 +526,6 @@ struct SSHCertificateRenewDiscButton: View {
         .accessibilityLabel(accessibilityLabelText)
         .accessibilityHidden(isBusy)
     }
-
-    private static let glyph = Color(uiColor: UIColor {
-        $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor.label.withAlphaComponent(0.6)
-    })
-    private static let disc = Color(uiColor: UIColor {
-        $0.userInterfaceStyle == .dark ? .tertiarySystemFill : .quaternarySystemFill
-    })
 }
 
 /// First-class paste sheet for `.manual` profiles (Vault, Teleport, `ssh-keygen -s`)

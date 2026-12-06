@@ -216,6 +216,32 @@ package struct SSHCertificateProfile: Codable, Equatable, Identifiable, Sendable
     }
 }
 
+/// An SSH certificate profile whose stored certificate is missing, expired, or corrupt
+/// and can be resolved directly by renewing or pasting a certificate.
+package struct ActionableSSHCertificateIssue: Equatable, Sendable {
+    package enum Reason: Equatable, Sendable {
+        case expired(Date)
+        case missing
+        case corrupt
+    }
+
+    package let profile: SSHCertificateProfile
+    package let reason: Reason
+
+    package init(profile: SSHCertificateProfile, reason: Reason) {
+        self.profile = profile
+        self.reason = reason
+    }
+
+    package var isExpired: Bool {
+        if case .expired = reason { return true }
+        return false
+    }
+
+    /// True when a certificate already exists on disk (expired), distinguishing "Renew" from "Get".
+    package var hasCertificate: Bool { isExpired }
+}
+
 /// Observable store for SSH Certificate Profiles with resilient per-element persistence
 /// and an in-memory certificate cache so SwiftUI views avoid synchronous Keychain IPC in `body`.
 ///
@@ -334,6 +360,54 @@ package final class SSHCertificateProfileStore {
             }
         }
         return nil
+    }
+
+    /// Returns the actionable certificate issue for `profileID` when its stored certificate
+    /// is expired, missing, or corrupt (returns `nil` when valid or not yet valid).
+    package func actionableIssue(
+        forProfileID profileID: String?,
+        at now: Date = Date()
+    ) -> ActionableSSHCertificateIssue? {
+        let _ = revision
+        guard let profileID, let profile = profile(id: profileID) else { return nil }
+        switch cachedCertificateStatus(for: profile.id) {
+        case .valid(let cert):
+            if case .expired(let expiredAt) = cert.validity(at: now) {
+                return ActionableSSHCertificateIssue(profile: profile, reason: .expired(expiredAt))
+            }
+            return nil
+        case .missing:
+            return ActionableSSHCertificateIssue(profile: profile, reason: .missing)
+        case .corrupt:
+            return ActionableSSHCertificateIssue(profile: profile, reason: .corrupt)
+        }
+    }
+
+    /// Returns the actionable certificate issue for a `Host`, or `nil` when standard Device Key / valid.
+    package func actionableIssue(
+        for host: Host,
+        at now: Date = Date()
+    ) -> ActionableSSHCertificateIssue? {
+        guard host.authMethod == .deviceKey else { return nil }
+        return actionableIssue(forProfileID: host.certificateProfileID, at: now)
+    }
+
+    /// Returns the first actionable certificate issue across a `HostMachine`'s members.
+    package func actionableIssue(
+        for machine: HostMachine,
+        at now: Date = Date()
+    ) -> ActionableSSHCertificateIssue? {
+        machine.members.lazy.compactMap { self.actionableIssue(for: $0, at: now) }.first
+    }
+
+    /// Bumps `revision` on foreground return so views immediately re-evaluate certificate
+    /// expiration against the current clock.
+    package func refreshForForeground() {
+        if reloadIfAwaitingProtectedData() {
+            return
+        }
+        guard !isAwaitingProtectedData, !profiles.isEmpty else { return }
+        revision &+= 1
     }
 
     package func upsert(_ profile: SSHCertificateProfile) {

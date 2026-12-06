@@ -32,6 +32,9 @@ struct WorkspaceTerminalDetailView: View {
     @State private var isCreatingTerminal = false
     @State private var createFailure: String?
     @State private var retryID = 0
+    @State private var certProfileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
+    @State private var pendingCertRetry = false
     /// A departure the terminal's screen made for an Agent that opens on
     /// Chat, while the keyboard goes down there. Held here, since that screen
     /// can go first: the pane a shell starts its Agent in stops being a
@@ -124,6 +127,8 @@ struct WorkspaceTerminalDetailView: View {
                     let finishedMessage = console.terminalEndedMessage(keepingTo: corePin, on: terminal.hostID)
                     let hostName = console.hostName(for: terminal.hostID)
                     let copyablePaneID = capabilities.copyablePaneID(terminal.paneID)
+                    let certificateProfileID = console.certificateProfileID(for: terminal.hostID)
+                    let isHostConnected = console.hostStatuses[terminal.hostID] == .connected
                     KeyedContent(
                         key: WorkspaceShellSurfaceKey(
                             entryID: ObjectIdentifier(entry),
@@ -135,6 +140,8 @@ struct WorkspaceTerminalDetailView: View {
                             finishedMessage: finishedMessage,
                             hostName: hostName,
                             copyablePaneID: copyablePaneID,
+                            certificateProfileID: certificateProfileID,
+                            isHostConnected: isHostConnected,
                             drawerTerminals: drawer?.terminals,
                             drawerSelectedPaneID: drawer?.selectedPaneID,
                             drawerOffersNewTerminal: drawer?.onNewTerminal != nil,
@@ -177,23 +184,44 @@ struct WorkspaceTerminalDetailView: View {
                             hostLatency: { [console, hostID = terminal.hostID] in
                                 console.hostLatencies[hostID]
                             },
+                            certificateProfileID: certificateProfileID,
+                            isHostConnected: isHostConnected,
                             onBack: { onBack() })
                     }
                     .equatable()
                 }
             } else if let failure {
                 terminalSurface {
-                    TerminalStatusDialog(
-                        systemImage: "exclamationmark.triangle",
-                        title: String(localized: "Couldn't Open Terminal"),
-                        message: failure,
-                        palette: themePalette,
-                        dimsBackground: false
-                    ) {
-                        Button("Try Again") { retryID += 1 }
-                            .buttonStyle(.terminalStatusPrimary)
-                        Button(backTitle) { onBack() }
-                            .buttonStyle(.terminalStatusSecondary)
+                    if console.hostStatuses[terminal.hostID] != .connected,
+                        let certIssue = certProfileStore.actionableIssue(
+                            forProfileID: console.certificateProfileID(for: terminal.hostID))
+                    {
+                        SSHCertificateTerminalStatusDialog(
+                            issue: certIssue,
+                            controller: certRenewal,
+                            hostName: console.hostName(for: terminal.hostID),
+                            palette: themePalette,
+                            dimsBackground: false,
+                            sourceID: "workspaceTerminal.\(terminal.hostID.uuidString)",
+                            accessibilityID: "workspaceTerminal.renewCertificate",
+                            onRenewed: { _, _ in pendingCertRetry = true }
+                        ) {
+                            Button(backTitle) { onBack() }
+                                .buttonStyle(.terminalStatusSecondary)
+                        }
+                    } else {
+                        TerminalStatusDialog(
+                            systemImage: "exclamationmark.triangle",
+                            title: String(localized: "Couldn't Open Terminal"),
+                            message: failure,
+                            palette: themePalette,
+                            dimsBackground: false
+                        ) {
+                            Button("Try Again") { retryID += 1 }
+                                .buttonStyle(.terminalStatusPrimary)
+                            Button(backTitle) { onBack() }
+                                .buttonStyle(.terminalStatusSecondary)
+                        }
                     }
                 }
             } else {
@@ -277,6 +305,13 @@ struct WorkspaceTerminalDetailView: View {
             Text(createFailure ?? "")
         }
         .portPreview(console: console, hostID: terminal.hostID, directory: terminal.pane.cwd)
+        .sshCertificateRenewalSheets(controller: certRenewal)
+        .retryAfterCertificateReconnect(
+            pending: $pendingCertRetry,
+            isHostConnected: console.hostStatuses[terminal.hostID] == .connected
+        ) {
+            retryID += 1
+        }
     }
 
     /// Routes as this screen now stands, which may have changed while the
@@ -442,6 +477,8 @@ private struct WorkspaceShellSurfaceKey: Equatable, Sendable {
     let finishedMessage: String?
     let hostName: String?
     let copyablePaneID: String?
+    let certificateProfileID: String?
+    let isHostConnected: Bool
     let drawerTerminals: [ConsoleTerminal]?
     let drawerSelectedPaneID: String?
     let drawerOffersNewTerminal: Bool

@@ -15187,6 +15187,94 @@
         }
       }
     },
+    "Certificate expired" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書の有効期限切れ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书已过期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證已過期"
+          }
+        }
+      }
+    },
+    "Certificate invalid" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書が無効"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书无效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證無效"
+          }
+        }
+      }
+    },
+    "Certificate needed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書が必要"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要憑證"
+          }
+        }
+      }
+    },
+    "Certificate not valid yet" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書はまだ有効ではありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书尚未生效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證尚未生效"
+          }
+        }
+      }
+    },
     "Certificate request cancelled." : {
       "localizations" : {
         "ja" : {
@@ -17356,6 +17444,28 @@
         }
       }
     },
+    "Clear Certificate" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "証明書を消去"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除证书"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除憑證"
+          }
+        }
+      }
+    },
     "Clear Chat Cache" : {
       "localizations" : {
         "ja" : {
@@ -17462,6 +17572,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除篩選條件"
+          }
+        }
+      }
+    },
+    "Clear Stored Certificate?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みの証明書を消去しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除已保存的证书？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除已儲存的憑證？"
           }
         }
       }
@@ -29564,6 +29696,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取得憑證"
+          }
+        }
+      }
+    },
+    "Get a certificate for “%@” to reconnect to %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ に再接続するには「%1$@」の証明書を取得してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取“%1$@”的证书以重新连接到 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取得「%1$@」的憑證以重新連線至 %2$@。"
+          }
+        }
+      }
+    },
+    "Get a certificate for “%@” to reconnect." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再接続するには「%@」の証明書を取得してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取“%@”的证书以重新连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取得「%@」的憑證以重新連線。"
           }
         }
       }
@@ -53261,6 +53437,50 @@
         }
       }
     },
+    "Paste a certificate for “%@” to reconnect to %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ に再接続するには「%1$@」の証明書をペーストしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴“%1$@”的证书以重新连接到 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上「%1$@」的憑證以重新連線至 %2$@。"
+          }
+        }
+      }
+    },
+    "Paste a certificate for “%@” to reconnect." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再接続するには「%@」の証明書をペーストしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴“%@”的证书以重新连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上「%@」的憑證以重新連線。"
+          }
+        }
+      }
+    },
     "Paste a new address when the server's key changes. Hosts on this tunnel keep their routes." : {
       "localizations" : {
         "ja" : {
@@ -53279,6 +53499,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "伺服器的金鑰變更後，請貼上新位址。使用此通道的主機會保留其路由。"
+          }
+        }
+      }
+    },
+    "Paste a renewed certificate for “%@” to reconnect to %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ に再接続するには「%1$@」の更新済み証明書をペーストしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴“%1$@”续期后的证书以重新连接到 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上「%1$@」更新後的憑證以重新連線至 %2$@。"
+          }
+        }
+      }
+    },
+    "Paste a renewed certificate for “%@” to reconnect." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再接続するには「%@」の更新済み証明書をペーストしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴“%@”续期后的证书以重新连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上「%@」更新後的憑證以重新連線。"
+          }
+        }
+      }
+    },
+    "Paste a valid certificate for “%@” to reconnect to %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ に再接続するには「%1$@」の有効な証明書をペーストしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴“%1$@”的有效证书以重新连接到 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上「%1$@」的有效憑證以重新連線至 %2$@。"
+          }
+        }
+      }
+    },
+    "Paste a valid certificate for “%@” to reconnect." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再接続するには「%@」の有効な証明書をペーストしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴“%@”的有效证书以重新连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上「%@」的有效憑證以重新連線。"
           }
         }
       }
@@ -58621,28 +58929,6 @@
         }
       }
     },
-    "Renew %@ certificate" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ の証明書を更新"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "续期 %@ 证书"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新 %@ 憑證"
-          }
-        }
-      }
-    },
     "Renew Certificate" : {
       "localizations" : {
         "ja" : {
@@ -58687,6 +58973,50 @@
         }
       }
     },
+    "Renew or replace “%@” to reconnect to %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ に再接続するには「%1$@」を更新または置き換えてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "续期或更换“%1$@”以重新连接到 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新或更換「%1$@」以重新連線至 %2$@。"
+          }
+        }
+      }
+    },
+    "Renew or replace “%@” to reconnect." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再接続するには「%@」を更新または置き換えてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "续期或更换“%@”以重新连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新或更換「%@」以重新連線。"
+          }
+        }
+      }
+    },
     "Renew the certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {
       "localizations" : {
         "ja" : {
@@ -58705,6 +59035,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請到「設定」›「SSH 身分」更新憑證，或將此主機改回使用裝置金鑰。"
+          }
+        }
+      }
+    },
+    "Renew “%@” to reconnect to %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ に再接続するには「%1$@」を更新してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "续期“%1$@”以重新连接到 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新「%1$@」以重新連線至 %2$@。"
+          }
+        }
+      }
+    },
+    "Renew “%@” to reconnect." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再接続するには「%@」を更新してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "续期“%@”以重新连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新「%@」以重新連線。"
           }
         }
       }
@@ -64245,6 +64619,28 @@
       }
     },
     "Show History" : {},
+    "Show Host Details" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストの詳細を表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示主机详情"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示主機詳情"
+          }
+        }
+      }
+    },
     "Show Host Issues" : {},
     "Show More" : {
       "localizations" : {
@@ -82812,6 +83208,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 Pull Request 又變回草稿，因此 Heeler 沒有執行任何動作。"
+          }
+        }
+      }
+    },
+    "This removes the stored SSH certificate from this device while keeping the profile settings. Hosts using this profile will need a new certificate to connect." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイル設定を残したまま、このデバイスに保存されている SSH 証明書を削除します。このプロファイルを使用するホストは接続時に新しい証明書が必要になります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这将从此设备移除已保存的 SSH 证书，同时保留配置文件设置。使用此配置文件的主机在连接时需要新证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這將從此裝置移除已儲存的 SSH 憑證，同時保留設定檔設定。使用此設定檔的主機在連線時需要新憑證。"
           }
         }
       }

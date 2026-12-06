@@ -259,8 +259,110 @@ struct SSHCertificateProfileStoreTests {
         #expect(!TransportError.authenticationFailed.isActionableCertificateFailure)
     }
 
-    @Test func settingsSSHIdentityRouteIdentityMatchesConcreteView() {
-        #expect(SettingsView.sshIdentityDestination.rawValue == "settings.sshIdentity")
-        #expect(SettingsView.sshIdentityDestination.destinationTypeName == String(reflecting: SSHIdentitySettingsView.self))
+    @MainActor
+    private func makeStoreFixture() -> (
+        defaults: UserDefaults,
+        secrets: InMemorySecretStore,
+        provider: HostCredentialsProvider,
+        store: SSHCertificateProfileStore
+    ) {
+        let (defaults, _) = makeIsolatedDefaults()
+        let secrets = InMemorySecretStore()
+        let provider = HostCredentialsProvider(
+            deviceKeys: DeviceKeyStore(secrets: secrets),
+            deviceCertificates: DeviceKeyCertificateStore(secrets: secrets),
+            secrets: secrets)
+        let store = SSHCertificateProfileStore(defaults: defaults, credentials: provider)
+        return (defaults, secrets, provider, store)
+    }
+
+    @Test @MainActor func actionableIssueClassifiesMissingCorruptValidExpiredAndNotYetValid() throws {
+        let (_, secrets, provider, store) = makeStoreFixture()
+        let ca = SSHCertificateProfile(name: "Lab CA", kind: .stepCA, caURL: "https://ca.home.arpa")
+        store.upsert(ca)
+
+        let plainHost = makeHost(address: "10.0.0.1")
+        let host = makeHost(address: "10.0.0.2", certificateProfileID: ca.id)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        #expect(store.actionableIssue(for: plainHost, at: now) == nil)
+
+        let missing = try #require(store.actionableIssue(for: host, at: now))
+        #expect(missing.reason == .missing)
+        #expect(!missing.hasCertificate)
+
+        try secrets.write(Data("corrupt".utf8), account: "device-ed25519-certificate.\(ca.id)")
+        store.refreshCertificates(profileID: ca.id)
+        #expect(store.actionableIssue(for: host, at: now)?.reason == .corrupt)
+
+        let key = try provider.deviceKey()
+        let validBefore: UInt64 = 1_800_003_600
+        let certLine = makeCertificateLine(
+            publicKeyRaw: key.privateKey.publicKey.rawRepresentation,
+            validAfter: 1_799_999_000,
+            validBefore: validBefore)
+        _ = try provider.saveDeviceCertificate(openSSHLine: certLine, for: ca.id)
+        store.refreshCertificates(profileID: ca.id)
+
+        #expect(store.actionableIssue(for: host, at: now) == nil)
+        #expect(store.actionableIssue(for: host, at: Date(timeIntervalSince1970: 1_799_998_000)) == nil)
+
+        let expired = try #require(
+            store.actionableIssue(for: host, at: Date(timeIntervalSince1970: Double(validBefore) + 10)))
+        #expect(expired.reason == .expired(Date(timeIntervalSince1970: Double(validBefore))))
+        #expect(expired.hasCertificate)
+        #expect(expired.isExpired)
+    }
+
+    @Test @MainActor func clearingDeviceCertificateResetsStatusWhilePreservingProfile() throws {
+        let (_, _, provider, store) = makeStoreFixture()
+        let ca = SSHCertificateProfile(name: "Lab CA", kind: .stepCA, caURL: "https://ca.home.arpa")
+        store.upsert(ca)
+
+        let key = try provider.deviceKey()
+        let certLine = makeCertificateLine(
+            publicKeyRaw: key.privateKey.publicKey.rawRepresentation,
+            validAfter: 1_799_999_000,
+            validBefore: 1_800_003_600)
+        _ = try provider.saveDeviceCertificate(openSSHLine: certLine, for: ca.id)
+        store.refreshCertificates(profileID: ca.id)
+
+        let host = makeHost(certificateProfileID: ca.id)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(store.actionableIssue(for: host, at: now) == nil)
+
+        try provider.clearDeviceCertificate(for: ca.id)
+        store.notifyCertificateChanged(profileID: ca.id)
+
+        #expect(store.profile(id: ca.id)?.caURL == "https://ca.home.arpa")
+        #expect(store.actionableIssue(for: host, at: now)?.reason == .missing)
+    }
+
+    @Test @MainActor func refreshForForegroundBumpsRevisionAndRespectsProtectedData() {
+        let (defaults, _, provider, store) = makeStoreFixture()
+        store.upsert(SSHCertificateProfile(name: "Lab CA", kind: .stepCA, caURL: "https://ca.home.arpa"))
+
+        let revBefore = store.revision
+        store.refreshForForeground()
+        #expect(store.revision == revBefore &+ 1)
+
+        @MainActor final class LockState { var unlocked = false }
+        let lockState = LockState()
+        let lockedStore = SSHCertificateProfileStore(
+            defaults: defaults,
+            credentials: provider,
+            isProtectedDataAvailable: { lockState.unlocked })
+        #expect(lockedStore.isAwaitingProtectedData)
+        #expect(lockedStore.profiles.isEmpty)
+
+        let lockedRev = lockedStore.revision
+        lockedStore.refreshForForeground()
+        #expect(lockedStore.isAwaitingProtectedData)
+        #expect(lockedStore.revision == lockedRev)
+
+        lockState.unlocked = true
+        lockedStore.refreshForForeground()
+        #expect(!lockedStore.isAwaitingProtectedData)
+        #expect(lockedStore.profiles.count == 1)
     }
 }

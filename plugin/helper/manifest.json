@@ -1,5 +1,5 @@
 {
-  "version": "0.5.19",
+  "version": "0.5.20",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -127,7 +127,7 @@
     },
     {
       "path": "shared/notification-config.js",
-      "sha256": "40fc8dfc11a344159c4146c48a33625da88b586e738b9010361e9ab7c68b3e93"
+      "sha256": "6e09b48a5f74a550529231b5ceacc88056e54a175701790ce2c1389de13a4c4e"
     },
     {
       "path": "shared/notification-envelope.js",
@@ -327,7 +327,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "d95c156327d7619524f2cade43771ecd7bec9e40a81b45d567889452d495862f"
+      "sha256": "aa9677532d97256b5f97e1886ebee18adbc35ecc884223f7ce71717d3487729c"
     }
   ]
 }

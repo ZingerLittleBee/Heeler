@@ -218,4 +218,9 @@ struct KeychainSecretStoreTests {
 
         #expect(first.openSSHPublicKey == second.openSSHPublicKey)
     }
+
+    @Test @MainActor func settingsSSHIdentityRouteIdentityMatchesConcreteView() {
+        #expect(SettingsView.sshIdentityDestination.rawValue == "settings.sshIdentity")
+        #expect(SettingsView.sshIdentityDestination.destinationTypeName == String(reflecting: SSHIdentitySettingsView.self))
+    }
 }

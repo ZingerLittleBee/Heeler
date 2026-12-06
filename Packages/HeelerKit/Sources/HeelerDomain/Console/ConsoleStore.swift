@@ -926,8 +926,8 @@ package final class ConsoleStore {
     }
 
     /// Retries every Host whose connection failed due to a missing, expired, or corrupt
-    /// SSH certificate, or whose server rejected the certificate of the changed profile,
-    /// once its assigned Certificate Profile holds a valid certificate.
+    /// SSH certificate, or that stopped or had its certificate rejected while using the
+    /// changed profile, once its assigned Certificate Profile holds a valid certificate.
     package func retryHostsWithRenewedCertificates(
         profileID changedProfileID: String? = nil,
         profileStore: SSHCertificateProfileStore = .shared
@@ -938,11 +938,12 @@ package final class ConsoleStore {
             case .reconnecting(_, _, let error): error
             default: nil
             }
+            let isStopped = if case .failed = status { true } else { false }
             guard let failure, let host = projections[hostID]?.host else { continue }
-            let rejectedChangedCertificate = changedProfileID != nil
+            let waitsOnChangedProfile = changedProfileID != nil
                 && host.certificateProfileID == changedProfileID
-                && Self.isAuthenticationRejection(failure)
-            guard failure.isDeviceCertificateFailure || rejectedChangedCertificate else { continue }
+                && (isStopped || Self.isAuthenticationRejection(failure))
+            guard failure.isDeviceCertificateFailure || waitsOnChangedProfile else { continue }
             let canRetryNow: Bool
             if let profileID = host.certificateProfileID, !profileID.isEmpty {
                 canRetryNow = profileStore.cachedCertificate(for: profileID)?.isValid() == true
@@ -4860,6 +4861,12 @@ package final class ConsoleStore {
 
     package func hostName(for hostID: Host.ID) -> String? {
         catalogHost(hostID)?.displayName
+    }
+
+    /// Returns the Host's assigned SSH Certificate Profile ID, or `nil` for standard Device Key / other auth.
+    package func certificateProfileID(for hostID: Host.ID) -> String? {
+        guard let host = catalogHost(hostID), host.authMethod == .deviceKey else { return nil }
+        return host.certificateProfileID
     }
 
     package func isRestoringSavedChats(on hostID: Host.ID) -> Bool {
