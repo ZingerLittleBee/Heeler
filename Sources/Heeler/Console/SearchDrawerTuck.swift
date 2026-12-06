@@ -2,19 +2,6 @@ import SwiftUI
 import UIKit
 
 extension View {
-    /// Starts a list with its navigation-bar search field tucked under the
-    /// title, revealed by pulling the list down. SwiftUI's drawer shows the
-    /// field whenever the list rests at its top and offers no way to start
-    /// hidden, so this scrolls the list by the field's height once, the
-    /// state a short upward scroll leaves it in.
-    ///
-    /// Only an iPhone's list starts tucked, and not beside a detail. The
-    /// tuck assumes the iPhone's collapsing drawer: an iPad's field stays
-    /// put at every width, where the tuck would only scroll the first row
-    /// under the field, and a sidebar keeps its field in view or, on an
-    /// iPad, tucks it with `sidebarSearchDrawer(following:)`. A narrow iPad
-    /// window's list starts on its large title instead, which UIKit lays out
-    /// collapsed when a tab switch first shows the list.
     func searchDrawerStartsTucked() -> some View {
         modifier(SearchDrawerTuck())
     }
@@ -22,76 +9,155 @@ extension View {
 
 private struct SearchDrawerTuck: ViewModifier {
     @Environment(\.isSidebarColumn) private var isSidebarColumn
+    @Environment(\.markListSearchReady) private var markListSearchReady
 
     func body(content: Content) -> some View {
         content.background {
             if !isSidebarColumn {
-                SearchDrawerTucker(tucksField: UIDevice.current.userInterfaceIdiom == .phone)
+                if UIDevice.current.userInterfaceIdiom == .phone {
+                    SearchDrawerReadyProbe(onReady: markListSearchReady)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                } else {
+                    LargeTitleRestorer()
+                }
             }
         }
     }
 }
 
-private struct SearchDrawerTucker: UIViewRepresentable {
-    /// Tucks the field; otherwise only puts back a collapsed large title.
-    let tucksField: Bool
+private struct SearchDrawerReadyProbe: UIViewControllerRepresentable {
+    let onReady: (@MainActor @Sendable () -> Void)?
 
-    func makeUIView(context: Context) -> TuckerView { TuckerView(tucksField: tucksField) }
-    func updateUIView(_ view: TuckerView, context: Context) {
-        view.scheduleTuckIfNeeded()
+    func makeUIViewController(context: Context) -> ProbeController {
+        ProbeController(onReady: onReady)
     }
 
-    final class TuckerView: UIView {
-        private let tucksField: Bool
+    func updateUIViewController(_ controller: ProbeController, context: Context) {
+        controller.onReady = onReady
+        if onReady != nil, controller.hasAppeared {
+            controller.scheduleNotify()
+        }
+    }
 
-        init(tucksField: Bool) {
-            self.tucksField = tucksField
-            super.init(frame: .zero)
+    final class ProbeController: UIViewController {
+        var onReady: (@MainActor @Sendable () -> Void)?
+        private(set) var hasAppeared = false
+        private var awaitsTransition = false
+        private var hasScheduledNotify = false
+
+        init(onReady: (@MainActor @Sendable () -> Void)?) {
+            self.onReady = onReady
+            super.init(nibName: nil, bundle: nil)
         }
 
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
-        /// Search fields already tucked. Once per field, not per list: a
-        /// list rebuilt later (a search ending, a presentation switch) must
-        /// not hide a field the user pulled down, nor scroll against the
-        /// bar's own animation.
-        private static let tuckedFields = NSHashTable<UISearchController>.weakObjects()
-        private var hasTucked = false
-        /// Whether a tuck waits for the navigation transition under way.
+        override func loadView() {
+            let view = UIView(frame: .zero)
+            view.backgroundColor = .clear
+            view.isUserInteractionEnabled = false
+            view.isAccessibilityElement = false
+            self.view = view
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            hasAppeared = true
+            scheduleNotify()
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            hasAppeared = false
+        }
+
+        func scheduleNotify() {
+            guard onReady != nil, !hasScheduledNotify else { return }
+            hasScheduledNotify = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.hasScheduledNotify = false
+                self.notifyIfSettled()
+            }
+        }
+
+        private func notifyIfSettled() {
+            guard hasAppeared, let onReady, view.window != nil,
+                let owner = owningNavigationItemController()
+            else { return }
+            if let navigation = owner.navigationController,
+                navigation.topViewController !== owner
+            {
+                return
+            }
+            if let coordinator = transitionCoordinator
+                ?? owner.transitionCoordinator
+                ?? owner.navigationController?.transitionCoordinator
+            {
+                guard !awaitsTransition else { return }
+                awaitsTransition = coordinator.animate(alongsideTransition: nil) { [weak self] context in
+                    self?.awaitsTransition = false
+                    guard !context.isCancelled else { return }
+                    self?.scheduleNotify()
+                }
+                return
+            }
+            onReady()
+        }
+
+        private func owningNavigationItemController() -> UIViewController? {
+            var current: UIViewController? = parent
+            while let candidate = current {
+                if let navigation = candidate.navigationController,
+                    navigation.viewControllers.contains(candidate)
+                {
+                    return candidate
+                }
+                current = candidate.parent
+            }
+            return parent
+        }
+    }
+}
+
+private struct LargeTitleRestorer: UIViewRepresentable {
+    func makeUIView(context: Context) -> RestorerView { RestorerView() }
+
+    func updateUIView(_ view: RestorerView, context: Context) {
+        view.scheduleRestoreIfNeeded()
+    }
+
+    final class RestorerView: UIView {
+        private static let restoredFields = NSHashTable<UISearchController>.weakObjects()
+        private var hasRestored = false
         private var awaitsTransition = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            scheduleTuckIfNeeded()
+            scheduleRestoreIfNeeded()
         }
 
         override func safeAreaInsetsDidChange() {
             super.safeAreaInsetsDidChange()
-            scheduleTuckIfNeeded()
+            scheduleRestoreIfNeeded()
         }
 
-        func scheduleTuckIfNeeded() {
-            if window != nil, !hasTucked { setNeedsLayout() }
+        func scheduleRestoreIfNeeded() {
+            if window != nil, !hasRestored { setNeedsLayout() }
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            if window != nil, !hasTucked { tuck() }
+            if window != nil, !hasRestored { restore() }
         }
 
-        private func tuck() {
+        private func restore() {
             guard let controller = searchingController(),
                 let searchController = controller.navigationItem.searchController,
                 let scrollView = Self.firstScrollView(in: controller.view)
             else { return }
-            // Never inside a navigation transition. A relaunch that restores
-            // an Agent detail first lays the list out inside that push; a
-            // scroll then leaves an offset the bar cannot settle on, and
-            // Back hangs the app: through the pop the bar collapses and
-            // restores its large title on every layout pass. The tuck waits
-            // for the transition to end, and for the list's next showing
-            // when that transition took it off screen.
             if let coordinator = controller.transitionCoordinator {
                 guard !awaitsTransition else { return }
                 awaitsTransition = coordinator.animate(alongsideTransition: nil) {
@@ -101,32 +167,16 @@ private struct SearchDrawerTucker: UIViewRepresentable {
                 }
                 return
             }
-            hasTucked = true
-            guard !Self.tuckedFields.contains(searchController) else { return }
-            Self.tuckedFields.add(searchController)
-            // A list first shown mid-search keeps its field in view.
+            hasRestored = true
+            guard !Self.restoredFields.contains(searchController) else { return }
+            Self.restoredFields.add(searchController)
             guard !searchController.isActive else { return }
             let top = -scrollView.adjustedContentInset.top
-            // Only from the top: a list already scrolled has hidden it.
             guard scrollView.contentOffset.y <= top + 1 else { return }
-            guard tucksField else {
-                // Resting at its top, the list shows its large title, which
-                // is the bar's fitting size; a tab switch that first shows it
-                // leaves the bar inline until the list is pulled down.
-                controller.navigationController?.navigationBar.sizeToFit()
-                controller.navigationController?.view.setNeedsLayout()
-                return
-            }
-            // Animated, so the bar follows the scroll: a jump past the field
-            // reads as a scroll past the title and collapses both.
-            scrollView.setContentOffset(
-                CGPoint(
-                    x: scrollView.contentOffset.x,
-                    y: top + searchController.searchBar.frame.height),
-                animated: true)
+            controller.navigationController?.navigationBar.sizeToFit()
+            controller.navigationController?.view.setNeedsLayout()
         }
 
-        /// The view controller whose navigation item carries the search.
         private func searchingController() -> UIViewController? {
             var responder: UIResponder? = self
             while let next = responder?.next {
