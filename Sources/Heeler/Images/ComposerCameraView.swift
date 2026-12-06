@@ -144,17 +144,23 @@ struct ComposerCameraView: View {
     }
 
     private var topBar: some View {
-        stack(vertical: isLandscape, spacing: 12) {
-            closeButton
-            Spacer(minLength: 0)
-            if let camera, camera.hasFlash {
-                flashMenu
+        ZStack {
+            countLabel(ComposerCameraRoll.limit, isFull: true)
+                .hidden()
+            stack(vertical: isLandscape, spacing: 12) {
+                closeButton
+                Spacer(minLength: 0)
+                if let camera, camera.hasFlash {
+                    flashMenu
+                }
+                if let camera, camera.canSwitchCamera {
+                    switchCameraButton(camera)
+                }
             }
-            if let camera, camera.canSwitchCamera {
-                switchCameraButton(camera)
+            if roll.count > 0 {
+                countLabel(roll.count, isFull: roll.isFull)
             }
         }
-        .overlay { countLabel }
         .padding(.horizontal, isLandscape ? 4 : 12)
         .padding(.vertical, isLandscape ? 12 : 4)
     }
@@ -345,20 +351,17 @@ struct ComposerCameraView: View {
         .accessibilityLabel("Switch Camera")
     }
 
-    @ViewBuilder
-    private var countLabel: some View {
-        if roll.count > 0 {
-            Text(String(
-                localized: "Camera photo count",
-                defaultValue: "\(roll.count) of \(ComposerCameraRoll.limit)",
-                comment: "Camera: photos taken so far, then the most one batch holds"))
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(roll.isFull ? Color.black : Color.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(roll.isFull ? Color.yellow : Color.white.opacity(0.16), in: Capsule())
-                .fixedSize()
-        }
+    private func countLabel(_ count: Int, isFull: Bool) -> some View {
+        Text(String(
+            localized: "Camera photo count",
+            defaultValue: "\(count) of \(ComposerCameraRoll.limit)",
+            comment: "Camera: photos taken so far, then the most one batch holds"))
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .foregroundStyle(isFull ? Color.black : Color.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(isFull ? Color.yellow : Color.white.opacity(0.16), in: Capsule())
+            .fixedSize()
     }
 
     private var thumbnail: some View {
