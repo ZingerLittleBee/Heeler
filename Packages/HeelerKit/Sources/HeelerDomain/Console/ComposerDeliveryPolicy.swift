@@ -8,7 +8,7 @@ package struct ComposerWriteVerification: Sendable {
     @MainActor package func refusal(staged text: String? = nil) async -> ComposerRefusal? {
         if let refusal = await droid?.refusal(staged: text) { return refusal }
         if let session, !(await session(droid?.target)) {
-            return text == nil ? .inputNotReady(AgentChatStore.rexUnconfirmedConversation)
+            return text == nil ? .unconfirmedInputBox(AgentChatStore.rexUnconfirmedConversation)
                 : .notSubmitted(AgentChatStore.rexUnconfirmedAfterPaste)
         }
         return nil
@@ -74,11 +74,11 @@ package struct ComposerDeliveryPolicy: Sendable {
     /// Runs once the echo shows and before anything is sent; a refusal
     /// returns the text to the draft.
     package var preflight: (@MainActor (String) async -> ComposerRefusal?)?
-    /// Alternate preflight used when the user chooses Send Anyway after an
-    /// `.unconfirmedInputBox` refusal: still runs Blocked, session, dialog,
-    /// shell-mode, draft, and send-concern checks, bypassing only overlay /
-    /// unrecognized-box screen holds.
-    package var unconfirmedInputBoxPreflight: (@MainActor (String) async -> ComposerRefusal?)? = nil
+    /// Alternate preflight used when the user chooses Send Anyway after a
+    /// refusal that allows it: only the checks the terminal's Send shares,
+    /// such as Blocked, still run.
+    package var sendAnywayPreflight: (@MainActor (String) async -> ComposerRefusal?)? = nil
+    package var sendsAnyway = false
     /// Runs after `agent.prompt` succeeds with the text it sent; false means
     /// the text never left the Agent's input box. Nothing is resent.
     package var verify: (@MainActor (String) async -> Bool)?
@@ -107,7 +107,7 @@ package struct ComposerDeliveryPolicy: Sendable {
         outgoingText: @escaping @MainActor (String) -> String,
         validate: @escaping @MainActor (String) -> ComposerRefusal?,
         preflight: (@MainActor (String) async -> ComposerRefusal?)? = nil,
-        unconfirmedInputBoxPreflight: (@MainActor (String) async -> ComposerRefusal?)? = nil,
+        sendAnywayPreflight: (@MainActor (String) async -> ComposerRefusal?)? = nil,
         verify: (@MainActor (String) async -> Bool)? = nil,
         submitChat: (@MainActor (UUID, String) async -> CheckedSendOutcome)? = nil,
         coreAttach: AgentAttachStore? = nil,
@@ -127,7 +127,7 @@ package struct ComposerDeliveryPolicy: Sendable {
         self.outgoingText = outgoingText
         self.validate = validate
         self.preflight = preflight
-        self.unconfirmedInputBoxPreflight = unconfirmedInputBoxPreflight
+        self.sendAnywayPreflight = sendAnywayPreflight
         self.verify = verify
         self.submitChat = submitChat
         self.coreAttach = coreAttach
@@ -142,12 +142,12 @@ package struct ComposerDeliveryPolicy: Sendable {
 
     @MainActor package mutating func prepare(_ text: String, for session: String?) async -> ComposerRefusal? {
         var fetchedTarget: DroidDialogTarget?
-        if requiresSinglePrompt {
+        if requiresSinglePrompt, !sendsAnyway {
             let shown = displayedDroidTarget?()
             guard let session, let droidTarget, let droidScreen,
                   let target = try? await droidTarget(), target.draftID(for: checkedProgram) == session,
                   displayedDroidTarget == nil || shown == target else {
-                return .inputNotReady(checkedProgram.draftOwnerGuidance)
+                return .unconfirmedInputBox(checkedProgram.draftOwnerGuidance)
             }
             fetchedTarget = target
             droidWrite = DroidSendVerification(
@@ -166,7 +166,7 @@ package struct ComposerDeliveryPolicy: Sendable {
     }
 
     /// Prepends a guard that runs before both the regular preflight and the
-    /// Send Anyway unconfirmed-input-box preflight.
+    /// Send Anyway preflight.
     package mutating func prependingPreflight(
         _ before: @escaping @MainActor (String) async -> ComposerRefusal?
     ) {
@@ -175,29 +175,37 @@ package struct ComposerDeliveryPolicy: Sendable {
             if let refusal = await before(text) { return refusal }
             return await regular?(text)
         }
-        if let override = unconfirmedInputBoxPreflight {
-            unconfirmedInputBoxPreflight = { text in
+        if let override = sendAnywayPreflight {
+            sendAnywayPreflight = { text in
                 if let refusal = await before(text) { return refusal }
                 return await override(text)
             }
         }
     }
 
-    /// This policy with an `.unconfirmedInputBox` screen-recognition hold
-    /// overridden, for a Send Anyway the user chose after that refusal.
-    /// Validation, Blocked, session, dialog, shell-mode, draft, and
-    /// send-concern checks still apply.
-    package func admittingUnconfirmedInputBox() -> ComposerDeliveryPolicy {
+    /// This policy for a Send Anyway the user chose after a refusal that
+    /// allows it: the message goes as the terminal's Send would send it.
+    /// Refusals that allow Send Anyway no longer apply, nor do the checks
+    /// of the draft's owner and of the session before a write; the rest
+    /// still do.
+    package func sendingAnyway() -> ComposerDeliveryPolicy {
         var policy = self
-        if let override = unconfirmedInputBoxPreflight {
+        let regularValidate = validate
+        policy.validate = { text in
+            guard let refusal = regularValidate(text), !refusal.allowsSendAnyway else { return nil }
+            return refusal
+        }
+        if let override = sendAnywayPreflight {
             policy.preflight = override
         } else if let regular = preflight {
             policy.preflight = { text in
-                let refusal = await regular(text)
-                if case .unconfirmedInputBox = refusal { return nil }
+                guard let refusal = await regular(text), !refusal.allowsSendAnyway else { return nil }
                 return refusal
             }
         }
+        policy.droidWrite = nil
+        policy.sessionWrite = nil
+        policy.sendsAnyway = true
         return policy
     }
 }

@@ -47,7 +47,7 @@ On [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat
 
 ## Chat says the terminal shows another conversation
 
-Chat sends only while the Agent's terminal shows the same conversation. This happens after `/resume` or `/fork` in Grok Build, or after switching to another session in OpenCode. Go back to the conversation in the terminal, then send again.
+Chat holds a message while the Agent's terminal shows a different conversation. This happens after `/resume` or `/fork` in Grok Build, or after switching to another session in OpenCode. Go back to the conversation in the terminal, then send again. To send to the conversation the terminal shows now, tap **Send Anyway**.
 
 ## Chat shows an earlier Codex conversation
 
@@ -58,6 +58,10 @@ Codex tells Herdr about a conversation only when you send it a prompt. After `/n
 Chat only types into an empty input box. Tap **Open in Terminal**, send or delete the text there, then tap **Send** again. Your message is kept.
 
 To send now instead, tap **Send Anyway**. Your message is added to the text in the box, and both go as one message.
+
+## Chat holds a message for another reason
+
+Before typing, Chat checks that the Agent's input box is on screen, empty and not in shell mode, and that no dialog or menu covers it. It also holds text that would do something else, such as a message starting with `!` or a word that exits the Agent. Fix what the note names in the terminal and tap **Send** again, or tap **Send Anyway** to send the message as the terminal would. It then goes in as typed: in shell mode it runs as a shell command, and with a dialog open its Enter answers the dialog.
 
 ## Not delivered. The text is still in the Agent's input box
 
