@@ -49,11 +49,23 @@ package final class RexComposerSend: CheckedComposerSend {
     }
 
     package func send(_ text: String, route: ComposerRoute = .terminal, attach: AgentAttachStore?, verifying: ComposerWriteVerification? = nil) async -> Outcome {
+        await enqueue(text, route: route, attach: attach, verifying: verifying, checksConversation: route == .chat)
+    }
+
+    package func sendAnyway(_ text: String, attach: AgentAttachStore?) async -> Outcome {
+        await enqueue(text, route: .chat, attach: attach, verifying: nil, checksConversation: false)
+    }
+
+    private func enqueue(
+        _ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?,
+        checksConversation: Bool
+    ) async -> Outcome {
         let previous = lastSend
         let send = Task {
             _ = await previous?.value
             let outcome = await SSHOperationContext.withInteractive {
-                await self.deliver(text, route: route, attach: attach, verifying: verifying)
+                await self.deliver(
+                    text, route: route, attach: attach, verifying: verifying, checksConversation: checksConversation)
             }
             if outcome == .outcomeUnknown { lastSendHasNoAnswer = true }
             return outcome
@@ -64,7 +76,10 @@ package final class RexComposerSend: CheckedComposerSend {
 
     // MARK: Checked steps
 
-    private func deliver(_ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?) async -> Outcome {
+    private func deliver(
+        _ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?,
+        checksConversation: Bool
+    ) async -> Outcome {
         guard let projection = projection() else { return .failed(Self.notConnected) }
         guard projection.admits(corePin) else { return .refused(.inputNotReady(Self.serverGone)) }
         let requests: RexBlockRequests
@@ -98,10 +113,10 @@ package final class RexComposerSend: CheckedComposerSend {
             return halt.outcome
         }
 
-        if route == .chat, held.kind == ChatProgram.agy.rawValue {
+        if checksConversation, held.kind == ChatProgram.agy.rawValue {
             guard verifying?.session != nil else {
                 _ = await (flagsResult, modesRawResult)
-                return .refused(.inputNotReady(AgentChatStore.rexReadOnlyConversation))
+                return .refused(.unconfirmedInputBox(AgentChatStore.rexReadOnlyConversation))
             }
         }
         let modes: TerminalModeTracker
@@ -147,7 +162,7 @@ package final class RexComposerSend: CheckedComposerSend {
                     _ = await verifyRefusal
                     throw error
                 }
-                if route == .chat {
+                if checksConversation {
                     let picked = await RexFreshForegroundContext.withProcess(
                         address: paneAddress, serverCoreID: serverCoreID, process: currentHolder.process
                     ) {
@@ -155,7 +170,7 @@ package final class RexComposerSend: CheckedComposerSend {
                     }
                     if !picked {
                         _ = await verifyRefusal
-                        throw Halt(outcome: .refused(.inputNotReady(AgentChatStore.rexUnconfirmedConversation)))
+                        throw Halt(outcome: .refused(.unconfirmedInputBox(AgentChatStore.rexUnconfirmedConversation)))
                     }
                 }
                 if let refusal = await verifyRefusal {
@@ -164,14 +179,14 @@ package final class RexComposerSend: CheckedComposerSend {
                 pasteStart = self.clock.now()
             } else {
                 let currentHolder = try await self.stillHeld(held, on: requests, in: projection)
-                if route == .chat {
+                if checksConversation {
                     let picked = await RexFreshForegroundContext.withProcess(
                         address: paneAddress, serverCoreID: serverCoreID, process: currentHolder.process
                     ) {
                         await self.admitsPick(currentHolder, in: projection, verifying: nil)
                     }
                     if !picked {
-                        throw Halt(outcome: .refused(.inputNotReady(AgentChatStore.rexUnconfirmedConversation)))
+                        throw Halt(outcome: .refused(.unconfirmedInputBox(AgentChatStore.rexUnconfirmedConversation)))
                     }
                 }
             }
@@ -207,7 +222,7 @@ package final class RexComposerSend: CheckedComposerSend {
                     _ = await verifyRefusal
                     throw error
                 }
-                if route == .chat {
+                if checksConversation {
                     let picked = await RexFreshForegroundContext.withProcess(
                         address: paneAddress, serverCoreID: serverCoreID, process: currentHolder.process
                     ) {
@@ -227,7 +242,7 @@ package final class RexComposerSend: CheckedComposerSend {
             } else {
                 let currentHolder = try await self.stillHoldsAfterPaste(
                     held, on: requests, in: projection, pasteStart: pasteStart)
-                if route == .chat {
+                if checksConversation {
                     let picked = await RexFreshForegroundContext.withProcess(
                         address: paneAddress, serverCoreID: serverCoreID, process: currentHolder.process
                     ) {

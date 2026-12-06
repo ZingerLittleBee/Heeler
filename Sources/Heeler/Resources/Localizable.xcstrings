@@ -11358,6 +11358,28 @@
         }
       }
     },
+    "Another app is using the camera." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかの App がカメラを使用しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个 App 正在使用相机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一個 App 正在使用相機。"
+          }
+        }
+      }
+    },
     "Another change to this item is still running." : {
       "localizations" : {
         "ja" : {
@@ -13109,6 +13131,28 @@
         }
       }
     },
+    "Auto" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        }
+      }
+    },
     "Automatic" : {
       "localizations" : {
         "ja" : {
@@ -14688,6 +14732,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要相機存取權限"
+          }
+        }
+      }
+    },
+    "Camera photo count" : {
+      "comment" : "Camera: photos taken so far, then the most one batch holds",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld / %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld / %2$lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld / %2$lld"
           }
         }
       }
@@ -18609,24 +18682,24 @@
         }
       }
     },
-    "Codex is asking whether to implement the plan. Answer it in the terminal first." : {
+    "Codex is asking whether to implement the plan. Answer it in the terminal first. Sending anyway presses Enter on its question." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Codex は計画を実装するかを尋ねています。まずターミナルで回答してください。"
+            "value" : "Codex は計画を実装するかを尋ねています。まずターミナルで回答してください。それでも送信すると、この質問で Enter が押されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Codex 正在询问是否执行计划。请先在终端中回答。"
+            "value" : "Codex 正在询问是否执行计划。请先在终端中回答。仍要发送的话，会在这个询问上按下回车。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Codex 正在詢問是否要實作此計畫。請先在終端機中回答。"
+            "value" : "Codex 正在詢問是否要實作此計畫。請先在終端機中回答。若仍要送出，會在這個詢問上按下 Enter。"
           }
         }
       }
@@ -22569,6 +22642,28 @@
         }
       }
     },
+    "Couldn't take the photo. Try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真を撮影できませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法拍摄照片，请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法拍攝照片，請再試一次。"
+          }
+        }
+      }
+    },
     "Couldn’t Change Accounts" : {
       "localizations" : {
         "ja" : {
@@ -24758,6 +24853,69 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目錄：主機的家目錄"
+          }
+        }
+      }
+    },
+    "Discard" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "破棄"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丢弃"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捨棄"
+          }
+        }
+      }
+    },
+    "Discard %lld Photos?" : {
+      "comment" : "Camera: title of the confirmation before closing it discards the photos taken",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Discard %lld Photo?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Discard %lld Photos?"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 枚の写真を破棄しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要丢弃 %lld 张照片吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要捨棄 %lld 張照片嗎？"
           }
         }
       }
@@ -29014,6 +29172,28 @@
         }
       }
     },
+    "Flash" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フラッシュ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "闪光灯"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "閃光燈"
+          }
+        }
+      }
+    },
     "Fold Finished Turns" : {
       "localizations" : {
         "ja" : {
@@ -31272,28 +31452,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grok Build 正在等待第二次按鍵，因此「停止」沒有送出任何按鍵。"
-          }
-        }
-      }
-    },
-    "Grok Build is waiting on a subagent or a background task, and a message now would cancel that turn." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grok Build はサブエージェントまたはバックグラウンドタスクを待っており、今メッセージを送るとそのターンをキャンセルします。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grok Build 正在等待子 Agent 或后台任务，现在发送消息会取消本轮。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grok Build 正在等待子 Agent 或背景工作，現在傳送訊息會取消這一輪。"
           }
         }
       }
@@ -42284,6 +42442,28 @@
         }
       }
     },
+    "Loading conversation…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話を読み込み中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载对话…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入對話…"
+          }
+        }
+      }
+    },
     "Loading directories failed: %@" : {
       "localizations" : {
         "ja" : {
@@ -48420,6 +48600,28 @@
         }
       }
     },
+    "Nothing has been written to this transcript yet." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このトランスクリプトにはまだ何も記録されていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这份记录里还没有写入任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這份記錄裡還沒有寫入任何內容。"
+          }
+        }
+      }
+    },
     "Nothing is listening at %@" : {
       "localizations" : {
         "ja" : {
@@ -53988,6 +54190,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "人員"
+          }
+        }
+      }
+    },
+    "Photos taken here are not saved to your photo library." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここで撮影した写真は写真ライブラリに保存されません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这里拍摄的照片不会存入照片图库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在這裡拍攝的照片不會存入照片圖庫。"
           }
         }
       }
@@ -63423,7 +63647,28 @@
       }
     },
     "Sends the command as typed, though Chat's menu doesn't offer it" : {},
-    "Sends the message even though the Agent's input box may not be empty" : {},
+    "Sends the message as the terminal would, without Chat's checks" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat のチェックを通さず、ターミナルと同じようにメッセージを送信します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳过 Chat 的检查，像终端那样发送消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "略過 Chat 的檢查，像終端機那樣送出訊息"
+          }
+        }
+      }
+    },
     "Sends this key directly to the Agent" : {
       "localizations" : {
         "ja" : {
@@ -68738,6 +68983,28 @@
         }
       }
     },
+    "Switch Camera" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カメラを切り替える"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换相机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換相機"
+          }
+        }
+      }
+    },
     "Switch Conversation" : {},
     "Switch Conversations in Chat" : {
       "comment" : "What's New highlight title",
@@ -69495,6 +69762,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此接管"
+          }
+        }
+      }
+    },
+    "Take Photo" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真を撮る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拍照"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拍照"
+          }
+        }
+      }
+    },
+    "Taking photos for the Composer uses the camera. Allow camera access in Settings." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンポーザー用の写真撮影にはカメラを使います。「設定」でカメラへのアクセスを許可してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为输入框拍照需要使用相机。请在“设置”中允许访问相机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為輸入框拍照需要使用相機。請在「設定」中允許存取相機。"
           }
         }
       }
@@ -70843,24 +71154,24 @@
         }
       }
     },
-    "The Agent is showing a dialog. Answer it in the terminal first." : {
+    "The Agent is showing a dialog. Answer it in the terminal first. Sending anyway presses Enter in the dialog." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントはダイアログを表示しています。まずターミナルで回答してください。"
+            "value" : "エージェントはダイアログを表示しています。まずターミナルで回答してください。それでも送信すると、ダイアログで Enter が押されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 正在显示对话框。请先在终端中回答。"
+            "value" : "Agent 正在显示对话框。请先在终端中回答。仍要发送的话，会在对话框里按下回车。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 正在顯示對話框。請先在終端機中回答。"
+            "value" : "Agent 正在顯示對話框。請先在終端機中回答。若仍要送出，會在對話框裡按下 Enter。"
           }
         }
       }
@@ -71377,24 +71688,24 @@
         }
       }
     },
-    "The Agent's input box is in shell mode. Leave it in the terminal first." : {
+    "The Agent's input box is in shell mode. Leave it in the terminal first. Sending anyway runs your message as a shell command." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントの入力欄はシェルモードです。まずターミナルで抜けてください。"
+            "value" : "エージェントの入力欄はシェルモードです。まずターミナルで抜けてください。それでも送信すると、メッセージはシェルコマンドとして実行されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的输入框处于 Shell 模式。请先在终端中退出该模式。"
+            "value" : "Agent 的输入框处于 Shell 模式。请先在终端中退出该模式。仍要发送的话，你的消息会作为 Shell 命令执行。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的輸入框處於 Shell 模式。請先在終端機中離開。"
+            "value" : "Agent 的輸入框處於 Shell 模式。請先在終端機中離開。若仍要送出，你的訊息會作為 Shell 指令執行。"
           }
         }
       }
@@ -75505,6 +75816,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分支 %@ 已刪除。"
+          }
+        }
+      }
+    },
+    "The camera couldn't start." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カメラを起動できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法启动相机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法啟動相機。"
+          }
+        }
+      }
+    },
+    "The camera is unavailable right now." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在カメラを使用できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相机目前不可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相機目前無法使用。"
+          }
+        }
+      }
+    },
+    "The camera isn't available while Heeler shares the screen with other apps. Use Heeler in full screen to take photos." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler がほかの App と画面を共有している間はカメラを使えません。写真を撮るには Heeler をフルスクリーンで使ってください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 与其他 App 共享屏幕时无法使用相机。请全屏使用 Heeler 来拍照。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 與其他 App 共用螢幕時無法使用相機。請以全螢幕使用 Heeler 來拍照。"
+          }
+        }
+      }
+    },
+    "The camera paused while the device is under heavy load. It resumes once the device recovers." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイスの負荷が高いため、カメラを一時停止しました。デバイスが回復すると再開します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备负载过高，相机已暂停。设备恢复后会自动继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "裝置負載過高，相機已暫停。裝置恢復後會自動繼續。"
           }
         }
       }
@@ -90811,6 +91210,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ZeroTier 預設值"
+          }
+        }
+      }
+    },
+    "Zoom %@" : {
+      "comment" : "Camera zoom button, e.g. Zoom 2×",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ズーム %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "变焦 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "變焦 %@"
           }
         }
       }

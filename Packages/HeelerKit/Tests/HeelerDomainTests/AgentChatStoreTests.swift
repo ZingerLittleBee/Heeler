@@ -184,7 +184,7 @@ struct AgentChatStoreTests {
             },
             confirmSession: { await fixture.store.confirmSessionBeforeSend() })
         composer.replaceDraft(with: "Continue the first conversation")
-        guard case .refused(.inputNotReady) = await composer.send(policy: policy) else {
+        guard case .refused(.unconfirmedInputBox) = await composer.send(policy: policy) else {
             Issue.record("A changed or missing session should refuse the send")
             return
         }
@@ -4459,10 +4459,10 @@ struct AgentChatStoreTests {
         #expect(try await preflight(Self.grokAgentView(["❯ Reply with exactly the word pong.", "", "pong"])) == nil)
         #expect(
             try await preflight(try ScreenFixture.screen("grok-40-agent-view-other-62"))
-                == .inputNotReady(GrokSessionCheck.agentViewReason))
+                == .unconfirmedInputBox(GrokSessionCheck.agentViewReason))
         #expect(
             try await preflight(Self.grokAgentView(["❯ Reply with exactly the word pong.", "", "❯ /compact"]))
-                == .inputNotReady(GrokSessionCheck.agentViewReason))
+                == .unconfirmedInputBox(GrokSessionCheck.agentViewReason))
     }
 
     /// While herdr reports no session, Chat can't tell whose agent the

@@ -7,10 +7,10 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 
 /// OpenCode 2.0.32's input box as captured live at 180 and 62 columns.
-/// Only an empty box in a conversation with no turn running takes a
-/// message; the home screen, drafts, popups, pickers, shell mode, the
-/// subagent panel and a running turn hold it with what the terminal can
-/// resolve.
+/// Only an empty box in a conversation takes a message, also while a turn
+/// runs; the home screen, drafts, popups, pickers, shell mode, the
+/// subagent panel and an armed interrupt hold it with what the terminal
+/// can resolve.
 @Suite("OpenCode input box")
 struct OpenCodeInputBoxDetectorTests {
     private func detect(_ screen: ANSIScreen) -> InputBoxState {

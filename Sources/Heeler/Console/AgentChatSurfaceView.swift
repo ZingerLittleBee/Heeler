@@ -1411,7 +1411,11 @@ struct AgentChatSurfaceView: View {
                 guard let id = ComposerDeliveryVerificationContext.messageID else { return false }
                 return composerStore.isMessageConfirmed(id) || chatStore?.isSendRecorded(id) == true
             },
-            confirmNotDeliveredDelay: DeliveryCheck.confirmNotDeliveredDelay)
+            confirmNotDeliveredDelay: DeliveryCheck.confirmNotDeliveredDelay,
+            pressKeys: { [chatStore] keys, stillShows in
+                guard let chatStore else { throw TransportError.cancelled }
+                try await chatStore.screenIO.type(.keys(keys), whileShowing: stillShows)
+            })
         policy.sessionWrite = chatStore?.composerWriteCheck(for: composer)
         if let chatStore, chatStore.tracksConversationDraft, !program.pinsComposerToSession {
             policy.shownDraftOwner = { chatStore.composerSessionID }
@@ -3195,6 +3199,8 @@ struct AgentChatSurfaceView: View {
             addImage: offers.attachments && program != .amp ? { sharedModals.isSelectingPhoto = true } : nil,
             pasteImage: offers.attachments && program != .amp
                 ? { session.pasteClipboard() } : nil,
+            takePhoto: offers.attachments && program != .amp && ComposerCamera.isAvailable
+                ? { sharedModals.isTakingPhoto = true } : nil,
             addFile: offers.attachments && program != .amp ? { sharedModals.isSelectingFile = true } : nil,
             showAttachLinks: {},
             openTerminal: nil,

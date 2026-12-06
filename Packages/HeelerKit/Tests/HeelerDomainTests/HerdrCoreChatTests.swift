@@ -438,7 +438,7 @@ struct HerdrCoreChatTests {
         await rig.files.write(Self.registryEntry(session: Self.second), at: "\(Self.home)/.claude/sessions/\(Self.pid).json")
 
         composer.replaceDraft(with: "hello")
-        guard case .refused(.inputNotReady(let reason)) = await composer.send(policy: policy) else {
+        guard case .refused(.unconfirmedInputBox(let reason)) = await composer.send(policy: policy) else {
             Issue.record("Expected a refusal")
             return
         }
@@ -474,7 +474,7 @@ struct HerdrCoreChatTests {
         chat.draftDidChange(to: "")
         chat.draftDidChange(to: "second held send")
 
-        guard case .refused(.inputNotReady(let reason)) = await composer.send(policy: policy) else {
+        guard case .refused(.unconfirmedInputBox(let reason)) = await composer.send(policy: policy) else {
             Issue.record("Expected a refusal")
             return
         }
@@ -506,7 +506,7 @@ struct HerdrCoreChatTests {
         await rig.files.remove("\(Self.home)/.claude/sessions/\(Self.pid).json")
 
         composer.replaceDraft(with: "hello")
-        guard case .refused(.inputNotReady(let reason)) = await composer.send(policy: policy) else {
+        guard case .refused(.unconfirmedInputBox(let reason)) = await composer.send(policy: policy) else {
             Issue.record("Expected a refusal")
             return
         }
