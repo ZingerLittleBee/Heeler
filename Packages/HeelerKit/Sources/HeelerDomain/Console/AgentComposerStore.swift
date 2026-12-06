@@ -226,13 +226,16 @@ package final class AgentComposerStore: ComposerDraftOperations {
         return false
     }
 
-    private func draftRefusal(owner: String?, route: ComposerRoute) -> SendResult? {
-        guard tracksDraftSession, route == .chat, owner == nil || owner != draftForeground else { return nil }
-        return .refused(.inputNotReady(draftProgram.draftOwnerGuidance))
+    private func draftRefusal(owner: String?, policy: ComposerDeliveryPolicy) -> SendResult? {
+        guard tracksDraftSession, policy.route == .chat, !policy.sendsAnyway,
+            owner == nil || owner != draftForeground
+        else { return nil }
+        return .refused(.unconfirmedInputBox(draftProgram.draftOwnerGuidance))
     }
 
     /// Recovery keeps the draft editable, but never queues it for delivery.
     package var isConnectionAvailable = true
+    package var isConnectionRecovering = false
     /// tmux offers Stop while the Agent is Blocked as well as Working.
     package var offersStopWhileBlocked = false
     /// Why the last Send or Retry was refused. Changing the draft ends it,
@@ -787,7 +790,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     }
 
     package var canSendAnyway: Bool {
-        guard let notice, case .unconfirmedInputBox = notice.refusal else { return false }
+        guard let notice, notice.refusal.allowsSendAnyway else { return false }
         if let id = notice.retried {
             guard isConnectionAvailable,
                 let message = messages.first(where: { $0.id == id }),
@@ -801,7 +804,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     @discardableResult
     package func sendAnyway(policy: ComposerDeliveryPolicy) async -> SendResult {
         guard canSendAnyway, let notice, notice.route == policy.route else { return .ignored }
-        let admitting = policy.admittingUnconfirmedInputBox()
+        let admitting = policy.sendingAnyway()
         if let id = notice.retried {
             return await retry(id, policy: admitting)
         }
@@ -810,7 +813,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     private func sendDraft(policy: ComposerDeliveryPolicy) async -> SendResult {
         guard canSend else { return .ignored }
-        if let refused = draftRefusal(owner: draftOwner, route: policy.route) { return refused }
+        if let refused = draftRefusal(owner: draftOwner, policy: policy) { return refused }
         let commandMode = isCommandMode
         if !commandMode, let opensPicker = policy.opensPicker, opensPicker(draft) {
             draft = ""
@@ -869,7 +872,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private func retryMessage(_ id: Message.ID, policy: ComposerDeliveryPolicy) async -> SendResult {
         guard isConnectionAvailable else { return .ignored }
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return .ignored }
-        if let refused = draftRefusal(owner: messages[index].droidSessionID, route: policy.route) { return refused }
+        if let refused = draftRefusal(owner: messages[index].droidSessionID, policy: policy) { return refused }
         guard case .failed(let reason) = messages[index].state, messages[index].route == policy.route else {
             return .ignored
         }
@@ -1082,7 +1085,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     private func deliver(_ id: Message.ID, policy: ComposerDeliveryPolicy) async -> SendResult {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return .ignored }
-        if let refusal = draftRefusal(owner: messages[index].droidSessionID, route: policy.route) {
+        if let refusal = draftRefusal(owner: messages[index].droidSessionID, policy: policy) {
             returnToDraft(id)
             return refusal
         }
@@ -1157,7 +1160,10 @@ package final class AgentComposerStore: ComposerDraftOperations {
         guard TerminalTextSafety.containsOnlySafeScalars(outgoing) else {
             return fail(id, message: Self.unsafeTextMessage)
         }
-        let outcome = await checkedSend.send(outgoing, route: policy.route, attach: policy.coreAttach, verifying: policy.writeVerification)
+        let outcome = policy.sendsAnyway
+            ? await checkedSend.sendAnyway(outgoing, attach: policy.coreAttach)
+            : await checkedSend.send(
+                outgoing, route: policy.route, attach: policy.coreAttach, verifying: policy.writeVerification)
         return finishChecked(id, outgoing: outgoing, policy: policy, outcome: outcome, success: .submittedViaAttach)
     }
 

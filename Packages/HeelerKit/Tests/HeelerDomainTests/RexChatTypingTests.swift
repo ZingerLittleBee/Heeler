@@ -201,7 +201,7 @@ struct RexChatTypingTests {
             return
         }
         let second = await sender.send("second", route: .chat, attach: nil, verifying: verification)
-        guard case .refused(.inputNotReady) = second else {
+        guard case .refused(.unconfirmedInputBox) = second else {
             Issue.record("A changed conversation received a new paste")
             return
         }
@@ -338,7 +338,7 @@ struct RexChatTypingTests {
 
         #expect(
             refused
-                == .inputNotReady(
+                == .unconfirmedInputBox(
                     "Heeler couldn't check the Agent's input box. The terminal's screen couldn't be read through Rex: Nothing was typed."
                 ))
         #expect(!refused.message.localizedCaseInsensitiveContains("herdr"))

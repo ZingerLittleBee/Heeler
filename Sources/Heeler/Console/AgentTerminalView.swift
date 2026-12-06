@@ -968,6 +968,8 @@ struct AgentTerminalView: View {
             addImage: offers.attachments ? { sharedModals.isSelectingPhoto = true } : nil,
             pasteImage: offers.attachments
                 ? { session.pasteClipboard() } : nil,
+            takePhoto: offers.attachments && ComposerCamera.isAvailable
+                ? { sharedModals.isTakingPhoto = true } : nil,
             addFile: offers.attachments ? { sharedModals.isSelectingFile = true } : nil,
             showAttachLinks: { attachLinksOrigin = .composerChip },
             openTerminal: canOpenTerminal
@@ -1191,7 +1193,7 @@ struct AgentTerminalView: View {
                         agentActions: headerAgentActions,
                         surfaceSwitch: chatSurfaceSwitch,
                         title: AgentDetailHeaderTitle(agent),
-                        statusTitle: connectionRecoveryTitle,
+                        status: connectionRecoveryTitle.map { AgentDetailHeaderStatus(title: $0) },
                         controlPlacement: headerControlPlacement)
                     .environment(
                         \.colorScheme,

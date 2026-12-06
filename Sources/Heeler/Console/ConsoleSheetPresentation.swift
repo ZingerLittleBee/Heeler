@@ -89,6 +89,7 @@ struct ConsoleFittedFormModifier: ViewModifier {
 /// away. There it cannot be resized, so it shows no grabber.
 struct ConsoleStatusSheetPresentationModifier: ViewModifier {
     let presentation: ConsoleSheetPresentation
+    var detent: Binding<PresentationDetent>? = nil
 
     /// Every page of the form, the list and any Host pushed from it, on the
     /// ground the list's rows sit on, so a push never changes the material.
@@ -102,9 +103,15 @@ struct ConsoleStatusSheetPresentationModifier: ViewModifier {
                 .modifier(ConsoleFittedFormModifier(presentation: presentation))
                 .presentationBackground(Self.formBackground)
         case .inheritedSheet:
-            content
-                .presentationDetents([.fraction(0.6), .large])
-                .presentationDragIndicator(.visible)
+            if let detent {
+                content
+                    .presentationDetents([.fraction(0.6), .large], selection: detent)
+                    .presentationDragIndicator(.visible)
+            } else {
+                content
+                    .presentationDetents([.fraction(0.6), .large])
+                    .presentationDragIndicator(.visible)
+            }
         }
     }
 }
@@ -117,6 +124,8 @@ struct ConsoleStatusSheetPresentationModifier: ViewModifier {
 @MainActor
 @Observable
 final class ConsoleSheetFit {
+    static let fullHeight: CGFloat = 4_096
+
     /// The height the form proposes; nil until a page has reported.
     private(set) var height: CGFloat?
     /// The tallest any page has needed since the sheet placed it.
@@ -157,6 +166,20 @@ extension View {
     /// insets included, to the fitted form around it, if any.
     func consoleSheetPage() -> some View {
         modifier(ConsoleSheetPage())
+    }
+}
+
+extension View {
+    func consoleSheetFullHeightPage() -> some View {
+        modifier(ConsoleSheetFullHeightPage())
+    }
+}
+
+private struct ConsoleSheetFullHeightPage: ViewModifier {
+    @Environment(ConsoleSheetFit.self) private var fit: ConsoleSheetFit?
+
+    func body(content: Content) -> some View {
+        content.onAppear { fit?.report(ConsoleSheetFit.fullHeight, isPlaced: true) }
     }
 }
 

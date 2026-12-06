@@ -197,8 +197,10 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
             package let retryAt: String?
             package let plan: String?
             package let windows: [Window]?
+            package let unavailableSince: String?
 
             package static let keychainNeedsUserLogin = "keychainNeedsUserLogin"
+            package static let lastReadingGrace: TimeInterval = 30 * 60
 
             package var isReadableState: Bool {
                 state == "ok" || state == "throttled"
@@ -219,6 +221,23 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
                 state != "disabled" && !(state == "unavailable" && reason == "notReadYet")
             }
 
+            package var couldNotReadAccount: Bool {
+                switch state {
+                case "error":
+                    return true
+                case "unavailable":
+                    switch reason {
+                    case "notReadYet", "programMissing", "programTooOld", "keychainUnavailable",
+                         Self.keychainNeedsUserLogin:
+                        return true
+                    default:
+                        return false
+                    }
+                default:
+                    return false
+                }
+            }
+
             package func hasLiveWindows(now: Date) -> Bool {
                 guard isReadableState else { return false }
                 return (windows ?? []).contains { window in
@@ -227,7 +246,26 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
                 }
             }
 
-            package init(state: String, reason: String?, source: String?, observedAt: String?, retryAt: String?, plan: String?, windows: [Window]?) {
+            package func keepsLastReading(unavailableSince: Date, now: Date) -> Bool {
+                guard couldNotReadAccount else { return false }
+                return !isKnownUnavailable || now.timeIntervalSince(unavailableSince) < Self.lastReadingGrace
+            }
+
+            package func keepingLastReading(_ previous: UsageLimits, now: Date) -> UsageLimits? {
+                let since = AgentUsageISO8601.date(previous.unavailableSince) ?? now
+                guard previous.hasLiveWindows(now: now), keepsLastReading(unavailableSince: since, now: now) else {
+                    return nil
+                }
+                return UsageLimits(
+                    state: "throttled", reason: reason, source: previous.source, observedAt: previous.observedAt,
+                    retryAt: retryAt, plan: previous.plan, windows: previous.windows,
+                    unavailableSince: isKnownUnavailable ? since.formatted(.iso8601) : nil)
+            }
+
+            package init(
+                state: String, reason: String?, source: String?, observedAt: String?, retryAt: String?, plan: String?,
+                windows: [Window]?, unavailableSince: String? = nil
+            ) {
                 self.state = state
                 self.reason = reason
                 self.source = source
@@ -235,6 +273,7 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
                 self.retryAt = retryAt
                 self.plan = plan
                 self.windows = windows
+                self.unavailableSince = unavailableSince
             }
         }
         package let program: String
@@ -691,7 +730,19 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
     ) -> Self {
         preservingLimits(from: previous, previousIncluded: previousIncluded, currentIncluded: currentIncluded) {
             current, prev in
-            !current.hasLiveWindows(now: now) && prev.hasLiveWindows(now: now)
+            !current.hasLiveWindows(now: now) && prev.hasLiveWindows(now: now) ? prev : nil
+        }
+    }
+
+    package func preservingLiveLimitsNotReadAgain(
+        from previous: AgentUsageReport,
+        previousIncluded: AgentUsageLimitsChoice,
+        currentIncluded: AgentUsageLimitsChoice,
+        now: Date
+    ) -> Self {
+        preservingLimits(from: previous, previousIncluded: previousIncluded, currentIncluded: currentIncluded) {
+            current, prev in
+            current.keepingLastReading(prev, now: now)
         }
     }
 
@@ -702,7 +753,7 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
     ) -> Self {
         preservingLimits(from: previous, previousIncluded: previousIncluded, currentIncluded: currentIncluded) {
             current, prev in
-            !current.isReadableState && prev.isReadableState
+            !current.isReadableState && prev.isReadableState ? prev : nil
         }
     }
 
@@ -710,7 +761,7 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         from previous: AgentUsageReport,
         previousIncluded: AgentUsageLimitsChoice,
         currentIncluded: AgentUsageLimitsChoice,
-        shouldKeep: (Program.UsageLimits, Program.UsageLimits) -> Bool
+        kept: (Program.UsageLimits, Program.UsageLimits) -> Program.UsageLimits?
     ) -> Self {
         guard let previousPrograms = previous.programs, var updatedPrograms = programs else { return self }
         var changed = false
@@ -721,8 +772,8 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
                 let previousProgram = previousPrograms.first(where: { $0.program == program.program })
             else { continue }
             var programChanged = false
-            if shouldKeep(program.usageLimits, previousProgram.usageLimits) {
-                program.usageLimits = previousProgram.usageLimits
+            if let keptLimits = kept(program.usageLimits, previousProgram.usageLimits) {
+                program.usageLimits = keptLimits
                 programChanged = true
             }
             if var accounts = program.accounts, let previousAccounts = previousProgram.accounts {
@@ -736,8 +787,8 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
                         let prevLimits = previousAccount.usageLimits
                     else { continue }
                     let currentLimits = account.usageLimits ?? fallbackUnread
-                    if shouldKeep(currentLimits, prevLimits) {
-                        accounts[accountIndex].usageLimits = prevLimits
+                    if let keptLimits = kept(currentLimits, prevLimits) {
+                        accounts[accountIndex].usageLimits = keptLimits
                         accountsChanged = true
                     }
                 }

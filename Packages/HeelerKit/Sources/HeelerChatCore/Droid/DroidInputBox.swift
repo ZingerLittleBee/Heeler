@@ -184,7 +184,7 @@ package struct DroidSendVerification: Sendable {
             ? String(localized: "Devin’s session or input changed. Check the terminal before sending again.")
             : String(localized: "The Droid session or its input changed. Check the text in the terminal before sending again.")
         guard !Task.isCancelled else {
-            return text == nil ? .inputNotReady(held) : .notSubmitted(afterPaste)
+            return text == nil ? .unconfirmedInputBox(held) : .notSubmitted(afterPaste)
         }
         let readTarget = readTarget
         let readScreen = readScreen
@@ -194,14 +194,14 @@ package struct DroidSendVerification: Sendable {
               !Task.isCancelled,
               let screen = try? await screenResult, !Task.isCancelled,
               !requiresSpec || (program == .devin ? DevinInputBox.isPlan(screen) : DroidInputBox.isSpec(screen))
-        else { return text == nil ? .inputNotReady(held) : .notSubmitted(afterPaste) }
+        else { return text == nil ? .unconfirmedInputBox(held) : .notSubmitted(afterPaste) }
         if let text {
             let matches = program == .devin ? DevinInputBox.showsPaste(text, on: screen) : DroidInputBox.showsPaste(text, on: screen)
             return matches ? nil : .notSubmitted(afterPaste)
         }
         let box = program == .devin ? DevinInputBox.read(screen) : DroidInputBox.read(screen)
         if case .empty = box { return nil }
-        return .inputNotReady(box.holdReason(for: program))
+        return .unconfirmedInputBox(box.holdReason(for: program))
     }
 
     package init(

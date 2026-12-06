@@ -13,8 +13,6 @@ import HeelerChatCoreTestSupport
 struct GrokInputBoxDetectorTests {
     private static let unfocused =
         "Grok Build's input box doesn't have focus. Go back to it in the terminal, then send again."
-    private static let waiting =
-        "Grok Build is waiting on a subagent or a background task, and a message now would cancel that turn."
 
     /// A capture by stem, or a synthetic screen by its label.
     private static func screen(_ name: String) throws -> ANSIScreen {
@@ -291,9 +289,9 @@ struct GrokInputBoxDetectorTests {
                 ))
     }
 
-    /// A message would end these waits and cancel the rest of the turn.
-    /// At 40 columns the subagent label is cut to `Waiting for…`, which a
-    /// model wait also reads; the dock's Subagents section tells them apart.
+    /// A message would end these waits and cancel the rest of the turn,
+    /// and the send goes all the same. At 40 columns the subagent label is
+    /// cut to `Waiting for…`, which a model wait also reads.
     @Test(arguments: [
         "grok-26-waiting-subagent", "subagent wait at 120 columns (synthetic)",
         "subagent wait at 62 columns (synthetic)", "subagent wait at 40 columns (synthetic)",
@@ -302,8 +300,8 @@ struct GrokInputBoxDetectorTests {
         "Sleeping… (synthetic)", "a task's subject with Enter to send now (synthetic)", "a parked wait (synthetic)",
         "a parked wait with background work at 40 columns (synthetic)", "a parked wait with a queue (synthetic)",
     ])
-    func holdsDuringEverySendableWait(label: String) throws {
-        #expect(GrokInputBoxDetector.detect(try Self.screen(label)) == .disabled(Self.waiting))
+    func waitsAMessageWouldEndDoNotHold(label: String) throws {
+        #expect(GrokInputBoxDetector.detect(try Self.screen(label)) == .empty(placeholder: nil))
     }
 
     /// A message queues behind these, so the send goes.

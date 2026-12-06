@@ -1478,6 +1478,24 @@ package final class AgentChatStore {
         return await engine.agySwarmTranscript(of: conversationID, isWorking: isWorking)
     }
 
+    package func loadAgentTranscript(
+        agentID: String, isWorking: Bool, loadsEarlier: Bool = false
+    ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
+        guard program == .claude, case .following = conversation.phase, isHostConnected, let engine else {
+            return .failure(.notFollowing)
+        }
+        return await engine.claudeAgentTranscript(of: agentID, isWorking: isWorking, loadsEarlier: loadsEarlier)
+    }
+
+    package func loadAgentOutput(
+        agentID: String, tool: ChatToolActivity
+    ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
+        guard program == .claude, case .following = conversation.phase, isHostConnected, let engine else {
+            return .failure(.notFollowing)
+        }
+        return await engine.claudeAgentOutput(of: agentID, tool: tool)
+    }
+
     /// The Console's Host status changed. Rows expanded while it was not
     /// connected are read once it is.
     package func hostConnectionChanged(_ isConnected: Bool) {
@@ -1661,10 +1679,12 @@ package final class AgentChatStore {
         sendStatuses[id] = nil
         if let entry = recordedEntryBySend.removeValue(forKey: id) {
             withdrawnEntries.insert(entry)
-            if hideWithdrawnEntries(in: &conversation.transcript) {
+            var next = conversation
+            if hideWithdrawnEntries(in: &next.transcript) {
                 withdrawnRevision &+= 1
-                conversation.revision &+= 1
-                conversation.entriesVersion &+= 1
+                next.revision &+= 1
+                next.entriesVersion &+= 1
+                conversation = next
             }
         } else if send.generation == conversationGeneration {
             withdrawnSends.append(send)
@@ -2358,7 +2378,7 @@ package final class AgentChatStore {
                 }
             if source.sessionEvidence == nil {
                 consecutiveAgentRefreshLinkFailures =
-                    Self.isLinkFailure(failure) ? consecutiveAgentRefreshLinkFailures + 1 : 0
+                    failure.isLinkFailure ? consecutiveAgentRefreshLinkFailures + 1 : 0
                 guard consecutiveAgentRefreshLinkFailures != 1 else { return }
             }
             agentRefreshFailure = failure
@@ -2613,22 +2633,12 @@ package final class AgentChatStore {
             // come to say so: it says so now.
             if source.sessionEvidence == nil {
                 consecutiveAgentRefreshLinkFailures =
-                    Self.isLinkFailure(failure) ? consecutiveAgentRefreshLinkFailures + 1 : 0
+                    failure.isLinkFailure ? consecutiveAgentRefreshLinkFailures + 1 : 0
                 guard consecutiveAgentRefreshLinkFailures != 1 else { return nil }
             }
             agentRefreshFailure = failure
             updateReadFailure()
             return nil
-        }
-    }
-
-    private static func isLinkFailure(_ failure: TransportError) -> Bool {
-        switch failure {
-        case .sshUnreachable, .timedOut, .channelFailed, .noRouteReached, .jumpHostFailed,
-            .overlayFailed:
-            true
-        default:
-            false
         }
     }
 
@@ -2995,7 +3005,7 @@ package final class AgentChatStore {
                 !(error is CancellationError)
             else { return }
             let failure = error as? TransportError
-            if let failure, failure == .cancelled || Self.isLinkFailure(failure) {
+            if let failure, failure == .cancelled || failure.isLinkFailure {
                 codexHoldCheckFailedAt = now()
                 return
             }
@@ -4685,15 +4695,23 @@ package final class AgentChatStore {
             }
         }
         if statuses != sendStatuses { sendStatuses = statuses }
-        if applyClaimedPrompts(to: &conversation.transcript, layoutGeneration: layout) {
-            claimedImageRevision &+= 1
-            conversation.revision &+= 1
-            conversation.entriesVersion &+= 1
-        }
-        if hideWithdrawnEntries(in: &conversation.transcript) {
-            withdrawnRevision &+= 1
-            conversation.revision &+= 1
-            conversation.entriesVersion &+= 1
+        var revised = conversation.transcript
+        let claimed = applyClaimedPrompts(to: &revised, layoutGeneration: layout)
+        let hidden = hideWithdrawnEntries(in: &revised)
+        if claimed || hidden {
+            var next = conversation
+            next.transcript = revised
+            if claimed {
+                claimedImageRevision &+= 1
+                next.revision &+= 1
+                next.entriesVersion &+= 1
+            }
+            if hidden {
+                withdrawnRevision &+= 1
+                next.revision &+= 1
+                next.entriesVersion &+= 1
+            }
+            conversation = next
         }
         // The send that raised the concern was recorded here after all.
         if let concern = sessionConcern, statuses[concern.raisedBy] == .recorded { sessionConcern = nil }
@@ -4784,7 +4802,8 @@ package final class AgentChatStore {
     private func echoClock(for send: TrackedSend, at date: Date) -> TimeInterval {
         guard let deliveredAt = send.deliveredAt else { return 0 }
         let waited = date.timeIntervalSince(deliveredAt)
-        guard source.adapter.echoClockStopsWhileWorking else { return waited }
+        let queuesWhileWorking = program == .codex && send.key == "/compact"
+        guard source.adapter.echoClockStopsWhileWorking || queuesWhileWorking else { return waited }
         let spells = busySpells + (busySince.map { [(start: $0, end: date)] } ?? [])
         return spells.reduce(waited) { clock, spell in
             clock - max(0, min(spell.end, date).timeIntervalSince(max(spell.start, deliveredAt)))

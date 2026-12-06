@@ -199,30 +199,6 @@ package struct GrokScreen: Sendable {
         sessionLine = Self.sessionLine(rows, boxed: boxed)
     }
 
-    /// The turn waits on something a message would end: a subagent, a
-    /// background task's output, every task, or a sleep (`turn_status.rs`
-    /// `is_sendable_wait`). Enter then aborts the wait and runs the message
-    /// next, cancelling the rest of that turn.
-    package var sendableWait: Bool {
-        if isParked { return true }
-        guard let statusRow else { return false }
-        let subagentsDocked = dockSections.contains { $0.hasPrefix("Subagents") }
-        return statusRow.trailer.contains("Enter to send now")
-            || Self.isSendableWait(statusRow.label, subagentsDocked: subagentsDocked)
-    }
-
-    /// The cue says a turn is parked in such a wait: `waiting · …`, or a
-    /// watcher count followed by `send a message to interrupt` or `N
-    /// queued`, either cut at the right edge.
-    package var isParked: Bool {
-        guard let cue else { return false }
-        if cue.hasPrefix("waiting") { return true }
-        return cue.components(separatedBy: " · ").dropFirst().contains { part in
-            guard !part.isEmpty else { return false }
-            return Self.interruptHint.hasPrefix(part) || part.range(of: #"^\d+ q"#, options: .regularExpression) != nil
-        }
-    }
-
     package var isCancelling: Bool { statusRow?.label.hasPrefix("Cancelling") == true }
 
     // MARK: Composer
@@ -344,7 +320,6 @@ package struct GrokScreen: Sendable {
     /// A dock item's marker: the dot spinner's frames, or `◆` once it stops
     /// (`views/dock`).
     private static let dockMarkers: Set<Unicode.Scalar> = ["⋅", ":", "⸬", "⁙", "◆"]
-    private static let interruptHint = "send a message to interrupt"
 
     /// A queued message (`#1 …`) or a dock item (`⋅ Subagent …`).
     private static func isDockItem(_ text: String) -> Bool {
@@ -365,28 +340,6 @@ package struct GrokScreen: Sendable {
         return StatusRow(
             row: index, label: String(rest[..<end]).trimmingCharacters(in: .whitespaces),
             trailer: String(rest[end...]).trimmingCharacters(in: .whitespaces))
-    }
-
-    /// How the labels of waits a message ends begin (`acp/tracker.rs`
-    /// `WaitingReason::label`), digits read as `#`.
-    private static let sendableWaitStems = [
-        "Waiting for subagent", "Waiting for # subagents", "Waiting on task output", "Waiting on tasks", "Sleeping",
-    ]
-    /// Labels of other waits that begin the same way.
-    private static let otherWaitLabels = [
-        "Waiting…", "Waiting for response…", "Waiting for the agent to accept the prompt…",
-    ]
-
-    /// A label a message would end. A label cut to fit counts when it can
-    /// only be such a wait; one both kinds begin with, such as `Waiting
-    /// for…` at 40 columns, counts while the dock lists subagents.
-    private static func isSendableWait(_ label: String, subagentsDocked: Bool) -> Bool {
-        let label = label.replacingOccurrences(of: #"\d+"#, with: "#", options: .regularExpression)
-        if sendableWaitStems.contains(where: { label.hasPrefix($0) }) { return true }
-        guard label.hasSuffix("…"), !otherWaitLabels.contains(label) else { return false }
-        let stem = String(label.dropLast())
-        guard !stem.isEmpty, sendableWaitStems.contains(where: { $0.hasPrefix(stem) }) else { return false }
-        return subagentsDocked || !otherWaitLabels.contains { $0.hasPrefix(stem) }
     }
 
     // MARK: Overlays and views

@@ -639,6 +639,11 @@ extension ConsoleView {
                             .background {
                                 if horizontalSizeClass == .regular {
                                     NavigationBarTopReader { detailBar = $0 }
+                                } else {
+                                    ConsoleDetailDepartureProbe { detailWillLeaveForList(in: tab) }
+                                        .frame(width: 0, height: 0)
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
                                 }
                             }
                             .modifier(SplitColumnTheme(

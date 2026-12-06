@@ -170,6 +170,7 @@ package struct UsageWidgetSnapshot: Codable, Equatable, Sendable {
         package let source: Source?
         package let observedAt: Date?
         package let windows: [Window]
+        package let unavailableSince: Date?
         /// Why the program is left out of the widget by default.
         package var leftOut: LeftOut?
 
@@ -193,6 +194,7 @@ package struct UsageWidgetSnapshot: Codable, Equatable, Sendable {
             source: Source?,
             observedAt: Date?,
             windows: [Window],
+            unavailableSince: Date? = nil,
             leftOut: LeftOut? = nil
         ) {
             self.program = program
@@ -204,7 +206,12 @@ package struct UsageWidgetSnapshot: Codable, Equatable, Sendable {
             self.source = source
             self.observedAt = observedAt
             self.windows = windows
+            self.unavailableSince = unavailableSince
             self.leftOut = leftOut
+        }
+
+        package func hasLiveWindows(now: Date) -> Bool {
+            windows.contains { !$0.isExpired(at: now) && $0.usedPercent != nil }
         }
     }
 

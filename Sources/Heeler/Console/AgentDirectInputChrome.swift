@@ -43,6 +43,7 @@ struct AgentDirectInputChromeContext {
 struct AgentDirectInputChrome: View {
     let context: AgentDirectInputChromeContext
     @Environment(\.colorScheme) private var colorScheme
+    @State private var moreMenuDispatcher = AgentActionMenuDispatcher()
 
     private let strip = InputShortcutStripPresentation()
 
@@ -127,21 +128,26 @@ struct AgentDirectInputChrome: View {
     }
 
     private var moreMenu: some View {
-        Menu {
-            AgentActionMenuContent(
-                actions: interactions.actions,
-                sections: AgentActionMenuPolicy.directInputMoreSections,
-                restoreComposerThen: interactions.restoreComposerThen)
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 12, weight: .semibold))
-                .inputShortcutKeyCap()
+        let snapshot = AgentActionMenuSnapshot(
+            actions: interactions.actions, sections: AgentActionMenuPolicy.directInputMoreSections)
+        let dispatcher = moreMenuDispatcher
+        dispatcher.update(
+            actions: interactions.actions, restoreComposerThen: interactions.restoreComposerThen)
+        return KeyedContent(key: snapshot) {
+            Menu {
+                AgentActionMenuContent(snapshot: snapshot, dispatcher: dispatcher)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .semibold))
+                    .inputShortcutKeyCap()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(.rect)
+            .buttonStyle(TerminalKeyboardButtonStyle())
+            .accessibilityLabel("More")
+            .accessibilityHint("Opens Agent actions")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(.rect)
-        .buttonStyle(TerminalKeyboardButtonStyle())
-        .accessibilityLabel("More")
-        .accessibilityHint("Opens Agent actions")
+        .equatable()
         .agentCloseConfirmation(interactions.actions.closeConfirmation)
     }
 }

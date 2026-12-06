@@ -653,6 +653,12 @@ package final class AgentUsageStore {
                     previousIncluded: previousIncluded,
                     currentIncluded: currentIncluded,
                     now: now)
+            } else {
+                merged = merged.preservingLiveLimitsNotReadAgain(
+                    from: previousReport,
+                    previousIncluded: previousIncluded,
+                    currentIncluded: currentIncluded,
+                    now: now)
             }
         } else {
             merged = AgentUsageReport.fromLimitsSnapshot(snapshot, timeZone: timeZone)
@@ -1078,12 +1084,19 @@ package final class AgentUsageStore {
                 codex: codexLimits,
                 agy: agyLimits)
             let resolvedNext: State
-            if case .available(let report) = next, report.refreshing == true, let previousReport {
-                resolvedNext = .available(report.preservingLiveLimits(
-                    from: previousReport,
-                    previousIncluded: previousIncluded,
-                    currentIncluded: currentIncluded,
-                    now: now))
+            if case .available(let report) = next, let previousReport {
+                resolvedNext = .available(
+                    report.refreshing == true
+                        ? report.preservingLiveLimits(
+                            from: previousReport,
+                            previousIncluded: previousIncluded,
+                            currentIncluded: currentIncluded,
+                            now: now)
+                        : report.preservingLiveLimitsNotReadAgain(
+                            from: previousReport,
+                            previousIncluded: previousIncluded,
+                            currentIncluded: currentIncluded,
+                            now: now))
             } else {
                 resolvedNext = next
             }

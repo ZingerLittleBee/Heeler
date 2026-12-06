@@ -255,7 +255,7 @@ struct VoiceInputSessionTests {
 
         fixture.session.toggle(store.voice)
         try await waitUntil("failed") { store.voice.failure != nil }
-        #expect(fixture.recorder.starts == 0)
+        #expect(fixture.recorder.cancels == 1, "the microphone opened alongside the connection is closed")
         #expect(store.voice.failure?.canRetry == false, "nothing was recorded")
         #expect(store.voice.failure?.restarts == true)
     }
@@ -291,7 +291,7 @@ struct VoiceInputSessionTests {
         #expect(store.voice.failure?.downloadsModel == true)
         #expect(store.voice.showsRecorder, "the failure shows in the recorder")
         #expect(!store.voice.isInRecordingMode)
-        #expect(fixture.recorder.starts == 0)
+        #expect(fixture.recorder.cancels == 1, "the microphone opened alongside the recognizer is closed")
 
         fixture.live.startError = nil
         fixture.session.downloadModel(store.voice)
