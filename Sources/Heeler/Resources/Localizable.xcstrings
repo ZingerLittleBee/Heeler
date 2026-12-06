@@ -71616,6 +71616,34 @@
         }
       }
     },
+    "The Certificate Authority's certificate does not include “%@”. It is valid for: %@. Change SSH Principal(s) or ask the CA's administrator." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The Certificate Authority's certificate does not include “%1$@”. It is valid for: %2$@. Change SSH Principal(s) or ask the CA's administrator."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認証局が発行した証明書に「%1$@」が含まれていません。有効なプリンシパル: %2$@。「SSH プリンシパル」を変更するか、CA の管理者に問い合わせてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书颁发机构签发的证书不包含“%1$@”，它适用于：%2$@。请修改“SSH Principal”，或联系 CA 管理员。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "憑證授權單位簽發的憑證不包含「%1$@」，它適用於：%2$@。請修改「SSH Principal」，或聯絡 CA 管理員。"
+          }
+        }
+      }
+    },
     "The Checkout's path contains a line break, which Changes can't read." : {
       "localizations" : {
         "ja" : {
@@ -80629,6 +80657,28 @@
         }
       }
     },
+    "This Certificate Authority needs a principal for your account. Enter one in SSH Principal(s) and try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この認証局では、このアカウントにプリンシパルの指定が必要です。「SSH プリンシパル」に入力して、もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此证书颁发机构要求为你的账户指定 Principal。请在“SSH Principal”中填写后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此憑證授權單位要求為你的帳號指定 Principal。請在「SSH Principal」中填寫後重試。"
+          }
+        }
+      }
+    },
     "This Claude Code was started with %@, so it has kept no session record and saves no transcript for Chat to read. %@" : {
       "comment" : "Chat explanation: an environment variable's name, then a sentence saying how to fix it",
       "localizations" : {
@@ -81559,6 +81609,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此操作無法復原。"
+          }
+        }
+      }
+    },
+    "This certificate is not valid for “%@”. If renewing does not add it, the Certificate Authority does not allow it for your account." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この証明書は「%@」には有効ではありません。更新しても追加されない場合は、認証局がこのアカウントに許可していません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此证书不适用于“%@”。如果续期后仍未包含，说明证书颁发机构不允许你的账户使用它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此憑證不適用於「%@」。如果更新後仍未包含，表示憑證授權單位不允許你的帳號使用它。"
           }
         }
       }
