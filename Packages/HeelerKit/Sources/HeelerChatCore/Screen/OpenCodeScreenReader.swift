@@ -25,25 +25,19 @@ package struct OpenCodeScreen: Equatable, Sendable {
     /// The title of a picker or menu over the screen, or the first row of a
     /// `/` or `@` popup over the input box.
     package var overlayTitle: String?
-    /// A hard hold on the underlying box or screen (shell mode, non-empty
-    /// draft, home screen, or running turn) that `Send Anyway` must never
-    /// override even when `overlayTitle` is also present.
-    package var hardHold: InputBoxState? = nil
 
     package init(
         route: Route,
         state: InputBoxState,
         isRunning: Bool,
         isArmed: Bool,
-        overlayTitle: String? = nil,
-        hardHold: InputBoxState? = nil
+        overlayTitle: String? = nil
     ) {
         self.route = route
         self.state = state
         self.isRunning = isRunning
         self.isArmed = isArmed
         self.overlayTitle = overlayTitle
-        self.hardHold = hardHold
     }
 }
 
@@ -85,8 +79,7 @@ package enum OpenCodeScreenReader {
         let overlayTitle = modalTitle(above: edge, in: rows) ?? popupRow(above: top, column: column, in: rows)
         var screenRead = OpenCodeScreen(
             route: hasLogo ? .home : .unknown, state: .unknown(String(localized: "OpenCode's input box is not recognized.")),
-            isRunning: isRunning, isArmed: isArmed, overlayTitle: overlayTitle,
-            hardHold: hasLogo ? .noComposer(homeReason) : nil)
+            isRunning: isRunning, isArmed: isArmed, overlayTitle: overlayTitle)
         if let overlayTitle { screenRead.state = .overlay(overlayTitle) }
 
         // A padding row, the input rows, a padding row, the agent row.
@@ -115,11 +108,6 @@ package enum OpenCodeScreenReader {
             boxState = .overlay("esc again to interrupt")
         } else {
             boxState = .empty(placeholder: nil)
-        }
-        if case .text = boxState, screenRead.route == .home {
-            screenRead.hardHold = .noComposer(homeReason)
-        } else {
-            screenRead.hardHold = boxState.isHardHold ? boxState : nil
         }
         if overlayTitle == nil {
             screenRead.state = boxState

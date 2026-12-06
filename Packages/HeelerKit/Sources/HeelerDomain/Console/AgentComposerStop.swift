@@ -5,8 +5,7 @@ import Observation
 /// is blank it is Stop, which presses Esc in the Agent's program; with text
 /// it stays Send, so a prompt can still reach the running turn. A Host that
 /// offers Stop while Blocked does so on a blank draft there too. Claude Code
-/// and Codex queue it behind the turn; Pi steers the turn with it, and Chat
-/// holds it for Oh My Pi, whose steer can background a running command.
+/// and Codex queue it behind the turn; Pi and Oh My Pi steer the turn with it.
 /// Esc in Pi or Oh My Pi puts a steer the turn has not taken yet, Chat's or
 /// one typed in the terminal, back into the input box, where Chat's next
 /// send waits on it.

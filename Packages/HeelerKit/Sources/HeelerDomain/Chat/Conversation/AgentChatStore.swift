@@ -4812,7 +4812,8 @@ package final class AgentChatStore {
     private func echoClock(for send: TrackedSend, at date: Date) -> TimeInterval {
         guard let deliveredAt = send.deliveredAt else { return 0 }
         let waited = date.timeIntervalSince(deliveredAt)
-        guard source.adapter.echoClockStopsWhileWorking else { return waited }
+        let queuesWhileWorking = program == .codex && send.key == "/compact"
+        guard source.adapter.echoClockStopsWhileWorking || queuesWhileWorking else { return waited }
         let spells = busySpells + (busySince.map { [(start: $0, end: date)] } ?? [])
         return spells.reduce(waited) { clock, spell in
             clock - max(0, min(spell.end, date).timeIntervalSince(max(spell.start, deliveredAt)))

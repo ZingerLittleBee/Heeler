@@ -34,25 +34,6 @@ package enum InputBoxState: Equatable, Sendable {
     package var isSendable: Bool {
         if case .empty = self { true } else { false }
     }
-
-    /// Whether Send Anyway may override a hold on this screen state:
-    /// overlay or unrecognized-box readings, where a CLI layout or custom
-    /// statusline change can false-positive, and a draft, which the message
-    /// then joins. Dialogs, shell mode, disabled states, and
-    /// exited/dashboard screens never override.
-    package var allowsSendAnyway: Bool {
-        switch self {
-        case .overlay, .unknown, .text: true
-        case .empty, .shellMode, .disabled, .dialog, .noComposer: false
-        }
-    }
-
-    package var isHardHold: Bool {
-        switch self {
-        case .empty, .overlay, .unknown: false
-        case .text, .shellMode, .disabled, .dialog, .noComposer: true
-        }
-    }
 }
 
 package enum InputBoxStateDetector {
@@ -76,19 +57,6 @@ package enum InputBoxStateDetector {
         case .droid: return DroidInputBox.read(screen)
         case .amp: return AmpInputBox.read(screen)
         case .agy: return AgyInputBoxDetector.detect(screen)
-        }
-    }
-
-    /// Returns a hard hold (such as a non-empty draft, shell mode, dialog, or
-    /// full-screen non-composer panel) that coexists with an `.overlay` reading
-    /// and must never be bypassed by `Send Anyway`.
-    package static func hardHold(in screen: ANSIScreen, program: ChatProgram) -> InputBoxState? {
-        switch program {
-        case .claude, .codex, .droid, .devin, .amp: nil
-        case .pi, .omp: PiInputBoxDetector.hardHold(in: screen, program: program)
-        case .grok: GrokInputBoxDetector.hardHold(in: screen)
-        case .opencode: OpenCodeScreenReader.read(screen).hardHold
-        case .agy: AgyInputBoxDetector.hardHold(in: screen)
         }
     }
 
@@ -303,16 +271,16 @@ package extension InputBoxState {
                 String(localized: "Antigravity CLI's input box already has text, such as a draft or a queued message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             }
         case .shellMode:
-            String(localized: "The Agent's input box is in shell mode. Leave it in the terminal first.")
+            String(localized: "The Agent's input box is in shell mode. Leave it in the terminal first. Sending anyway runs your message as a shell command.")
         case .disabled(let explanation):
             String(localized: "The Agent isn't taking messages: \(explanation)")
         case .overlay:
             String(localized: "A menu is open over the Agent's input box. Close it in the terminal first.")
         case .dialog(let title):
             if program == .codex, title == CodexPlanPrompt.title {
-                String(localized: "Codex is asking whether to implement the plan. Answer it in the terminal first.")
+                String(localized: "Codex is asking whether to implement the plan. Answer it in the terminal first. Sending anyway presses Enter on its question.")
             } else {
-                String(localized: "The Agent is showing a dialog. Answer it in the terminal first.")
+                String(localized: "The Agent is showing a dialog. Answer it in the terminal first. Sending anyway presses Enter in the dialog.")
             }
         case .noComposer(let reason):
             reason

@@ -10,14 +10,14 @@ package enum ChatShellCommandSender {
     package static func validate(_ draft: String) -> ComposerRefusal? {
         let clean = ChatSendRules.removingInvisibles(draft)
         if clean.contains("\n") || clean.contains("\r") {
-            return .unsafeText(String(localized: "Shell commands must be a single line."))
+            return .invalidText(String(localized: "Shell commands must be a single line."))
         }
         guard TerminalTextSafety.containsOnlySafeScalars(clean) else {
-            return .unsafeText(String(localized: "The message contains terminal control characters."))
+            return .invalidText(String(localized: "The message contains terminal control characters."))
         }
         let trimmed = clean.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return .unsafeText(String(localized: "Enter a shell command to run."))
+            return .invalidText(String(localized: "Enter a shell command to run."))
         }
         return nil
     }

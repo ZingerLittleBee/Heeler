@@ -663,7 +663,7 @@ struct AgentComposerView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .accessibilityHint(
-                String(localized: "Sends the message even though the Agent's input box may not be empty")
+                String(localized: "Sends the message as the terminal would, without Chat's checks")
             )
             .accessibilityIdentifier("composer.sendAnyway")
         }
