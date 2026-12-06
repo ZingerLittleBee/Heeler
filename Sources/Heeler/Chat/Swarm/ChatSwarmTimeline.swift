@@ -224,7 +224,10 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
             return
         }
 
-        let anchor = captureAnchor()
+        let anchor = captureAnchor().map { held -> (id: ItemID, distance: CGFloat) in
+            let spacingChange = (newMap[held.id]?.topSpacing ?? 0) - (oldItems[held.id]?.topSpacing ?? 0)
+            return (id: held.id, distance: held.distance - spacingChange)
+        }
         let changed = newOrdered.filter { id in
             guard let old = oldItems[id], let next = newMap[id] else { return false }
             return old.revision != next.revision || old.topSpacing != next.topSpacing

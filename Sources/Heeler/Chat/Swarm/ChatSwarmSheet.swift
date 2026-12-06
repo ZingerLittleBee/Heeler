@@ -1674,8 +1674,8 @@ struct ChatSwarmWorkerDetailView: View {
             workerHeader(member: member)
         case .assignment(let post, let isExpanded, let blocks):
             assignmentRow(post: post, isExpanded: isExpanded, blocks: blocks)
-        case .earlier:
-            ChatSwarmEarlierStepsNote()
+        case .earlier(let earlier):
+            ChatSwarmEarlierStepsRow(earlier: earlier, load: {})
         case .loading:
             HStack(spacing: 8) {
                 ProgressView()
@@ -1842,13 +1842,37 @@ struct ChatSwarmWorkerDetailView: View {
     }
 }
 
-struct ChatSwarmEarlierStepsNote: View {
+struct ChatSwarmEarlierStepsRow: View {
+    let earlier: ChatSwarmEarlierSteps
+    let load: @MainActor () -> Void
+
     var body: some View {
-        Text("Earlier steps aren't shown here.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.vertical, 4)
+        Group {
+            switch earlier {
+            case .available:
+                Button("Load Earlier Steps", action: load)
+                    .font(.footnote)
+            case .loading:
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Loading earlier steps")
+            case .failed:
+                VStack(spacing: 6) {
+                    Text("Couldn't load earlier steps.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("Retry", action: load)
+                        .font(.footnote)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            case .unavailable:
+                Text("Earlier steps aren't shown here.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
     }
 }
 

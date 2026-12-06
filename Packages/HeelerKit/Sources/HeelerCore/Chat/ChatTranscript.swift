@@ -1387,7 +1387,8 @@ package struct ChatBackgroundWorkItem: Identifiable, Equatable, Codable, Sendabl
     package var droidScriptCallID: String?
     /// Claude Code's id for a background command's task, which a stop or a
     /// Monitor's closing event names in place of the launching call; for a
-    /// teammate, its agent id, which names its files under `subagents/`.
+    /// teammate or a Subagent, its agent id, which names its files under
+    /// `subagents/`.
     package var taskID: String?
     package var launchOffset: UInt64
     /// Where the record that says it ended starts.

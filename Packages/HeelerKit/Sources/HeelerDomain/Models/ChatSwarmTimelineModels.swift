@@ -251,10 +251,17 @@ package enum ChatSwarmWorkerItemID: Hashable, Sendable {
     case entry(ChatEntryID)
 }
 
+package enum ChatSwarmEarlierSteps: Sendable, Equatable {
+    case available
+    case loading
+    case failed
+    case unavailable
+}
+
 package enum ChatSwarmWorkerRow: Sendable, Equatable {
     case header(AgySwarmSnapshot.Member)
     case assignment(post: AgySwarmSnapshot.BoardMessage, isExpanded: Bool, blocks: [ChatMarkdownBlock]?)
-    case earlier
+    case earlier(ChatSwarmEarlierSteps)
     case loading
     case failure(String)
     case empty
@@ -367,7 +374,7 @@ package final class ChatSwarmWorkerModel {
         failureMessage: String?,
         entries: [ChatEntry]?,
         expandedEntries: Set<ChatEntryID>,
-        hasEarlier: Bool = false
+        earlier: ChatSwarmEarlierSteps? = nil
     ) -> ChatSwarmListState<ChatSwarmWorkerItemID, ChatSwarmWorkerRow> {
         let _ = blocksRevision
         if trackedMember != memberName {
@@ -444,8 +451,8 @@ package final class ChatSwarmWorkerModel {
                 extent: nil,
                 copyText: failureMessage)
         } else if let entries, !entries.isEmpty {
-            if hasEarlier {
-                append(id: .earlier, payload: .earlier, spacing: 14, seed: .system, extent: nil, copyText: nil)
+            if let earlier {
+                append(id: .earlier, payload: .earlier(earlier), spacing: 14, seed: .system, extent: nil, copyText: nil)
             }
             var followsTool = false
             for (idx, entry) in entries.enumerated() {
@@ -551,6 +558,9 @@ package final class ChatSwarmWorkerModel {
                 followsTool = isTool
             }
         } else {
+            if let earlier, entries != nil {
+                append(id: .earlier, payload: .earlier(earlier), spacing: 14, seed: .system, extent: nil, copyText: nil)
+            }
             append(id: .statusNotice, payload: .empty, spacing: 14, seed: .assistant, extent: nil, copyText: nil)
         }
 
@@ -584,7 +594,7 @@ package final class ChatSwarmWorkerModel {
         parser = ChatSwarmMarkdownParser()
     }
 
-    private static func rendersEntry(_ entry: ChatEntry) -> Bool {
+    package static func rendersEntry(_ entry: ChatEntry) -> Bool {
         switch entry.content {
         case .reasoning(let r):
             return !r.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

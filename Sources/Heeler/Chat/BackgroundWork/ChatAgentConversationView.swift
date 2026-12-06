@@ -1,12 +1,32 @@
 import SwiftUI
 
-struct ChatTeammateDestination: Hashable {
+struct ChatAgentConversationDestination: Hashable {
     let workID: String
     let agentID: String
-    let name: String
+    let title: String
+
+    init?(_ item: ChatBackgroundWorkItem, program: ChatProgram) {
+        guard program == .claude, let agentID = item.taskID else { return nil }
+        switch item.kind {
+        case .teammate:
+            guard let name = item.subtitle else { return nil }
+            title = "@\(name)"
+        case .subagent:
+            title = String(localized: "Subagent")
+        case .workflow, .command, .timer:
+            return nil
+        }
+        workID = item.id
+        self.agentID = agentID
+    }
 }
 
-struct ChatTeammateConversationView: View {
+struct ChatAgentConversationView: View {
+    private enum EarlierOutcome {
+        case failed
+        case unavailable
+    }
+
     private struct BlocksKey: Equatable {
         var entryCount: Int
         var latestEntryID: ChatEntryID?
@@ -14,7 +34,7 @@ struct ChatTeammateConversationView: View {
     }
 
     let chat: AgentChatStore
-    let destination: ChatTeammateDestination
+    let destination: ChatAgentConversationDestination
     let isHostConnected: Bool
 
     @State private var model = ChatSwarmWorkerModel()
@@ -22,10 +42,11 @@ struct ChatTeammateConversationView: View {
     @State private var failureMessage: String?
     @State private var isLoading = true
     @State private var expandedEntries: Set<ChatEntryID> = []
-    @State private var expandedCards: Set<String> = []
     @State private var disclosureItem: ChatSwarmWorkerItemID?
     @State private var pollSleeper: Task<Void, Never>?
     @State private var wakePollRequested = false
+    @State private var wantsEarlier = false
+    @State private var earlierOutcome: EarlierOutcome?
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
 
@@ -35,6 +56,16 @@ struct ChatTeammateConversationView: View {
 
     private var isRunning: Bool {
         work.map { $0.isRunning && !$0.isStale } ?? false
+    }
+
+    private var earlier: ChatSwarmEarlierSteps? {
+        guard transcript?.needsOlderHistory == true else { return nil }
+        if wantsEarlier { return .loading }
+        switch earlierOutcome {
+        case .failed: return .failed
+        case .unavailable: return .unavailable
+        case nil: return .available
+        }
     }
 
     var body: some View {
@@ -48,7 +79,7 @@ struct ChatTeammateConversationView: View {
             failureMessage: failureMessage,
             entries: entries,
             expandedEntries: expandedEntries,
-            hasEarlier: transcript?.needsOlderHistory ?? false)
+            earlier: earlier)
         let blocksKey = BlocksKey(
             entryCount: entries?.count ?? 0,
             latestEntryID: entries?.last?.id,
@@ -66,14 +97,14 @@ struct ChatTeammateConversationView: View {
                 onForgetMeasurements: { kept in
                     model.forgetMeasuredHeights(keeping: kept)
                 },
-                accessibilityIdentifier: "chat.background-work.teammate.\(destination.name)"
+                accessibilityIdentifier: "chat.background-work.agent.\(destination.agentID)"
             ) { item in
                 rowView(item.payload)
             }
             .ignoresSafeArea(.container, edges: .bottom)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(Text(verbatim: "@\(destination.name)"))
+        .navigationTitle(Text(verbatim: destination.title))
         .navigationBarTitleDisplayMode(.inline)
         .consoleSheetFullHeightPage()
         .task(id: isHostConnected) {
@@ -114,7 +145,7 @@ struct ChatTeammateConversationView: View {
     @ViewBuilder
     private func card(for work: ChatBackgroundWork.Row, at now: Date) -> some View {
         if let row = presentationRow(for: work, at: now) {
-            ChatBackgroundWorkActivityCard(row: row, expandedCards: $expandedCards)
+            ChatBackgroundWorkActivityCard(row: row, expandedCards: .constant([]), expands: false)
         }
     }
 
@@ -134,12 +165,12 @@ struct ChatTeammateConversationView: View {
         switch row {
         case .header, .assignment:
             EmptyView()
-        case .earlier:
-            ChatSwarmEarlierStepsNote()
+        case .earlier(let earlier):
+            ChatSwarmEarlierStepsRow(earlier: earlier, load: { loadEarlier() })
         case .loading:
             HStack(spacing: 8) {
                 ProgressView()
-                Text("Loading teammate conversation…")
+                Text("Loading conversation…")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -147,7 +178,7 @@ struct ChatTeammateConversationView: View {
             .padding(.vertical, 28)
         case .failure(let message):
             ContentUnavailableView(
-                "Can't Show Teammate Conversation",
+                "Can't Show This Conversation",
                 systemImage: "exclamationmark.bubble",
                 description: Text(message))
                 .padding(.vertical, 20)
@@ -155,7 +186,7 @@ struct ChatTeammateConversationView: View {
             ContentUnavailableView(
                 "No Steps Recorded Yet",
                 systemImage: "ellipsis.bubble",
-                description: Text("This teammate hasn't written any steps to its transcript yet."))
+                description: Text("Nothing has been written to this transcript yet."))
                 .padding(.vertical, 20)
         case .entry(let entry, let isCollapsible, let lineCount, let isExpanded, let blocks):
             ChatSwarmWorkerEntryView(
@@ -171,6 +202,16 @@ struct ChatTeammateConversationView: View {
     private func wakePoll() {
         wakePollRequested = true
         pollSleeper?.cancel()
+    }
+
+    private func loadEarlier() {
+        guard !wantsEarlier else { return }
+        if let first = transcript?.entries.first(where: { ChatSwarmWorkerModel.rendersEntry($0) }) {
+            disclosureItem = .entry(first.id)
+        }
+        earlierOutcome = nil
+        wantsEarlier = true
+        wakePoll()
     }
 
     private func pollLoop() async {
@@ -202,14 +243,22 @@ struct ChatTeammateConversationView: View {
     }
 
     private func refresh() async {
-        switch await chat.loadTeammateTranscript(agentID: destination.agentID, isWorking: isRunning) {
+        let loadsEarlier = wantsEarlier
+        let result = await chat.loadAgentTranscript(
+            agentID: destination.agentID, isWorking: isRunning, loadsEarlier: loadsEarlier)
+        if loadsEarlier { wantsEarlier = false }
+        switch result {
         case .success(let loaded):
             if transcript != loaded {
                 transcript = loaded
             }
             failureMessage = nil
         case .failure(let failure):
-            failureMessage = failure.message
+            if loadsEarlier {
+                earlierOutcome = failure == .tooLong ? .unavailable : .failed
+            } else {
+                failureMessage = failure.message
+            }
         }
         isLoading = false
     }

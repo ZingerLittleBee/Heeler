@@ -1478,13 +1478,13 @@ package final class AgentChatStore {
         return await engine.agySwarmTranscript(of: conversationID, isWorking: isWorking)
     }
 
-    package func loadTeammateTranscript(
-        agentID: String, isWorking: Bool
+    package func loadAgentTranscript(
+        agentID: String, isWorking: Bool, loadsEarlier: Bool = false
     ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
         guard program == .claude, case .following = conversation.phase, isHostConnected, let engine else {
             return .failure(.notFollowing)
         }
-        return await engine.claudeTeammateTranscript(of: agentID, isWorking: isWorking)
+        return await engine.claudeAgentTranscript(of: agentID, isWorking: isWorking, loadsEarlier: loadsEarlier)
     }
 
     /// The Console's Host status changed. Rows expanded while it was not

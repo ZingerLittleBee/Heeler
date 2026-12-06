@@ -16,8 +16,8 @@ struct ChatBackgroundWorkSheet: View {
     /// Rows opened by the user, plus an initial Workflow `focus` when that
     /// Workflow already has agent rows to show.
     @State private var expandedCards: Set<String>
-    @State private var path: [ChatTeammateDestination] = []
-    @State private var detent: PresentationDetent = .fraction(0.6)
+    @State private var path: [ChatAgentConversationDestination]
+    @State private var detent: PresentationDetent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -35,6 +35,14 @@ struct ChatBackgroundWorkSheet: View {
             _expandedCards = State(initialValue: [focus])
         } else {
             _expandedCards = State(initialValue: [])
+        }
+        let focused = focus.flatMap { id in chat.backgroundWork.rows.first { $0.item.id == id }?.item }
+        if let destination = focused.flatMap({ ChatAgentConversationDestination($0, program: chat.program) }) {
+            _path = State(initialValue: [destination])
+            _detent = State(initialValue: .large)
+        } else {
+            _path = State(initialValue: [])
+            _detent = State(initialValue: .fraction(0.6))
         }
     }
 
@@ -56,8 +64,8 @@ struct ChatBackgroundWorkSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .navigationDestination(for: ChatTeammateDestination.self) { destination in
-                ChatTeammateConversationView(
+            .navigationDestination(for: ChatAgentConversationDestination.self) { destination in
+                ChatAgentConversationView(
                     chat: chat, destination: destination, isHostConnected: isHostConnected)
             }
         }
@@ -118,10 +126,7 @@ struct ChatBackgroundWorkSheet: View {
         let item = chat.backgroundWork.rows.first { $0.id == row.id }?.item
         let session = chat.droidSessionID
         var open: (@MainActor () -> Void)?
-        if chat.program == .claude, let item, item.kind == .teammate, let agentID = item.taskID,
-            let name = item.subtitle
-        {
-            let destination = ChatTeammateDestination(workID: item.id, agentID: agentID, name: name)
+        if let destination = item.flatMap({ ChatAgentConversationDestination($0, program: chat.program) }) {
             open = { path.append(destination) }
         }
         return ChatBackgroundWorkActivityCard(row: row, expandedCards: $expandedCards, isDivided: isDivided,
@@ -145,6 +150,7 @@ struct ChatBackgroundWorkActivityCard: View {
     var isDivided = false
     var inspectDroid: (@MainActor (Bool) async -> String)? = nil
     var open: (@MainActor () -> Void)? = nil
+    var expands = true
     @State private var taskOutput: String?
     @State private var actingOnTask = false
 
@@ -154,7 +160,7 @@ struct ChatBackgroundWorkActivityCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isExpandable: Bool {
-        guard open == nil else { return false }
+        guard expands, open == nil else { return false }
         return inspectDroid != nil || row.reportedOutput != nil || row.hasIntrinsicExpandableContent || headlineIsTruncated || terminalIsTruncated
     }
 

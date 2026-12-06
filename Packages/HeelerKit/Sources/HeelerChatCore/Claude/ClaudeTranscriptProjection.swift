@@ -1308,6 +1308,7 @@ private struct Builder {
             item = ChatBackgroundWorkItem(
                 id: use.id, kind: .subagent, title: use.input.description.flatMap(\.nonEmpty) ?? String(localized: "Subagent"),
                 subtitle: use.input.subagentType.flatMap(\.nonEmpty), launchOffset: record.byteOffset)
+            item.taskID = result.agentID?.nonEmpty
         } else {
             return nil
         }

@@ -612,12 +612,13 @@ package actor ChatConversationEngine {
         var reducer: any ChatTranscriptReducer
         var cachedTranscript: ChatTranscript?
         var cachedIsWorking: Bool?
+        var earlierUnreadable = false
     }
 
     private let agySwarmLimits: AgySwarmFollower.Limits
     private var agySwarm = AgySwarmFollower()
     private var agyWorkerPeek: PeekedConversation?
-    private var claudeTeammatePeek: PeekedConversation?
+    private var claudeAgentPeek: PeekedConversation?
     /// Where the Agent's own program keeps Transcripts, from a check of its process
     /// (ADR 0034): Claude Code's config dir, or Pi's or Oh My Pi's sessions folder.
     /// Nil looks in the Host's default place.
@@ -1772,8 +1773,8 @@ package actor ChatConversationEngine {
         return result
     }
 
-    package func claudeTeammateTranscript(
-        of agentID: String, isWorking: Bool
+    package func claudeAgentTranscript(
+        of agentID: String, isWorking: Bool, loadsEarlier: Bool = false
     ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
         guard reference.program == .claude,
             case .following(let path) = snapshot.phase
@@ -1785,23 +1786,38 @@ package actor ChatConversationEngine {
         else {
             return .failure(.gone)
         }
-        let teammatePath = RemoteFilePath.join(folder, "agent-\(agentID).jsonl")
-        guard RemoteFilePath.isAcceptable(teammatePath) else { return .failure(.gone) }
+        let agentPath = RemoteFilePath.join(folder, "agent-\(agentID).jsonl")
+        guard RemoteFilePath.isAcceptable(agentPath) else { return .failure(.gone) }
         let (peek, result) = await peekedTranscript(
-            claudeTeammatePeek, path: teammatePath, isWorking: isWorking,
+            claudeAgentPeek, path: agentPath, isWorking: isWorking, loadsEarlier: loadsEarlier,
             makeReducer: { ClaudeTranscriptReducer(role: .subagent) })
-        claudeTeammatePeek = peek
+        claudeAgentPeek = peek
         return result
     }
 
     private func peekedTranscript(
-        _ current: PeekedConversation?, path: String, isWorking: Bool,
+        _ current: PeekedConversation?, path: String, isWorking: Bool, loadsEarlier: Bool = false,
         makeReducer: () -> any ChatTranscriptReducer
     ) async -> (PeekedConversation?, Result<ChatTranscript, ChatToolOutputFailure>) {
         do {
             var peek: PeekedConversation
             if let current, current.path == path {
                 peek = current
+                if loadsEarlier {
+                    guard !peek.earlierUnreadable else { return (peek, .failure(.tooLong)) }
+                    switch try await peek.follower.loadOlder(files, length: peek.follower.limits.tailWindow) {
+                    case .lines(let lines):
+                        peek.reducer.prepend(lines)
+                        peek.cachedTranscript = nil
+                    case .unreadable:
+                        peek.earlierUnreadable = true
+                        return (peek, .failure(.tooLong))
+                    case .missing:
+                        return (nil, .failure(.gone))
+                    case .headReached, .rewritten, .beyondLimit:
+                        break
+                    }
+                }
                 switch try await peek.follower.poll(files) {
                 case .unchanged:
                     if let cached = peek.cachedTranscript, peek.cachedIsWorking == isWorking {
@@ -1812,6 +1828,7 @@ package actor ChatConversationEngine {
                 case .reset(let lines, _), .skippedAhead(let lines):
                     peek.reducer = makeReducer()
                     peek.reducer.append(lines)
+                    peek.earlierUnreadable = false
                 case .missing:
                     return (nil, .failure(.gone))
                 }
