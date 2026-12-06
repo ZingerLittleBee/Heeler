@@ -247,12 +247,14 @@ package enum ChatSwarmWorkerItemID: Hashable, Sendable {
     case header
     case assignment
     case statusNotice
+    case earlier
     case entry(ChatEntryID)
 }
 
 package enum ChatSwarmWorkerRow: Sendable, Equatable {
     case header(AgySwarmSnapshot.Member)
     case assignment(post: AgySwarmSnapshot.BoardMessage, isExpanded: Bool, blocks: [ChatMarkdownBlock]?)
+    case earlier
     case loading
     case failure(String)
     case empty
@@ -364,7 +366,8 @@ package final class ChatSwarmWorkerModel {
         isLoading: Bool,
         failureMessage: String?,
         entries: [ChatEntry]?,
-        expandedEntries: Set<ChatEntryID>
+        expandedEntries: Set<ChatEntryID>,
+        hasEarlier: Bool = false
     ) -> ChatSwarmListState<ChatSwarmWorkerItemID, ChatSwarmWorkerRow> {
         let _ = blocksRevision
         if trackedMember != memberName {
@@ -441,6 +444,9 @@ package final class ChatSwarmWorkerModel {
                 extent: nil,
                 copyText: failureMessage)
         } else if let entries, !entries.isEmpty {
+            if hasEarlier {
+                append(id: .earlier, payload: .earlier, spacing: 14, seed: .system, extent: nil, copyText: nil)
+            }
             var followsTool = false
             for (idx, entry) in entries.enumerated() {
                 guard Self.rendersEntry(entry) else { continue }
@@ -463,13 +469,13 @@ package final class ChatSwarmWorkerModel {
                         extent = ChatRowExtent(
                             textBytes: min(msg.displayText.utf8.count, 160),
                             blocks: 1,
-                            chrome: 46,
+                            chrome: 46 + (msg.sender == nil ? 0 : 20),
                             inset: 64)
                     } else {
                         extent = ChatRowExtent(
                             textBytes: msg.displayText.utf8.count,
                             blocks: 1,
-                            chrome: isCollapsible ? 42 : 20,
+                            chrome: (isCollapsible ? 42 : 20) + (msg.sender == nil ? 0 : 20),
                             inset: 64)
                     }
                     copyText = msg.displayText

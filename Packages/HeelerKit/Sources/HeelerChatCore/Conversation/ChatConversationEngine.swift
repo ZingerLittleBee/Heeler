@@ -606,18 +606,18 @@ package actor ChatConversationEngine {
     private var foundCommands: [String: ChatBackgroundWorkItem] = [:]
     private let agyBackgroundWorkLimits: AgyBackgroundWorkFollower.Limits
     private var agyBackgroundWork = AgyBackgroundWorkFollower()
-    private struct FollowedSwarmWorker {
-        let workerID: String
+    private struct PeekedConversation {
         let path: String
         var follower: TranscriptFollower
-        var reducer: AgyTranscriptReducer
+        var reducer: any ChatTranscriptReducer
         var cachedTranscript: ChatTranscript?
         var cachedIsWorking: Bool?
     }
 
     private let agySwarmLimits: AgySwarmFollower.Limits
     private var agySwarm = AgySwarmFollower()
-    private var agyWorkerPeek: FollowedSwarmWorker?
+    private var agyWorkerPeek: PeekedConversation?
+    private var claudeTeammatePeek: PeekedConversation?
     /// Where the Agent's own program keeps Transcripts, from a check of its process
     /// (ADR 0034): Claude Code's config dir, or Pi's or Oh My Pi's sessions folder.
     /// Nil looks in the Host's default place.
@@ -1766,58 +1766,74 @@ package actor ChatConversationEngine {
         let workerPath = AgyTranscriptLocator.transcriptPath(
             inFolder: AgyTranscriptLocator.folder(in: root, id: workerID))
         guard RemoteFilePath.isAcceptable(workerPath) else { return .failure(.gone) }
+        let (peek, result) = await peekedTranscript(
+            agyWorkerPeek, path: workerPath, isWorking: isWorking, makeReducer: { AgyTranscriptReducer() })
+        agyWorkerPeek = peek
+        return result
+    }
+
+    package func claudeTeammateTranscript(
+        of agentID: String, isWorking: Bool
+    ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
+        guard reference.program == .claude,
+            case .following(let path) = snapshot.phase
+        else {
+            return .failure(.notFollowing)
+        }
+        guard ClaudeTranscriptLocation.isSafeComponent(agentID),
+            let folder = ClaudeTranscriptLocation.subagentsDirectory(transcriptPath: path)
+        else {
+            return .failure(.gone)
+        }
+        let teammatePath = RemoteFilePath.join(folder, "agent-\(agentID).jsonl")
+        guard RemoteFilePath.isAcceptable(teammatePath) else { return .failure(.gone) }
+        let (peek, result) = await peekedTranscript(
+            claudeTeammatePeek, path: teammatePath, isWorking: isWorking,
+            makeReducer: { ClaudeTranscriptReducer(role: .subagent) })
+        claudeTeammatePeek = peek
+        return result
+    }
+
+    private func peekedTranscript(
+        _ current: PeekedConversation?, path: String, isWorking: Bool,
+        makeReducer: () -> any ChatTranscriptReducer
+    ) async -> (PeekedConversation?, Result<ChatTranscript, ChatToolOutputFailure>) {
         do {
-            if var peek = agyWorkerPeek, peek.workerID == workerID, peek.path == workerPath {
+            var peek: PeekedConversation
+            if let current, current.path == path {
+                peek = current
                 switch try await peek.follower.poll(files) {
                 case .unchanged:
                     if let cached = peek.cachedTranscript, peek.cachedIsWorking == isWorking {
-                        agyWorkerPeek = peek
-                        return .success(cached)
+                        return (peek, .success(cached))
                     }
                 case .appended(let lines):
                     peek.reducer.append(lines)
-                    peek.cachedTranscript = nil
                 case .reset(let lines, _), .skippedAhead(let lines):
-                    peek.reducer = AgyTranscriptReducer()
+                    peek.reducer = makeReducer()
                     peek.reducer.append(lines)
-                    peek.cachedTranscript = nil
                 case .missing:
-                    agyWorkerPeek = nil
-                    return .failure(.gone)
+                    return (nil, .failure(.gone))
                 }
-                var projectionContext = ChatProjectionContext(activity: isWorking ? .working : .idle)
-                projectionContext.windowStart = peek.follower.windowStart ?? 0
-                let built = peek.reducer.transcript(projectionContext)
-                peek.cachedTranscript = built
-                peek.cachedIsWorking = isWorking
-                agyWorkerPeek = peek
-                return .success(built)
+            } else {
+                var follower = TranscriptFollower(path: path, limits: adapter.limits, identity: adapter.identity)
+                guard let lines = try await follower.open(files) else { return (nil, .failure(.gone)) }
+                peek = PeekedConversation(path: path, follower: follower, reducer: makeReducer())
+                peek.reducer.append(lines)
             }
-
-            var follower = TranscriptFollower(
-                path: workerPath, limits: adapter.limits, identity: adapter.identity)
-            guard let lines = try await follower.open(files) else {
-                agyWorkerPeek = nil
-                return .failure(.gone)
-            }
-            var workerReducer = AgyTranscriptReducer()
-            workerReducer.append(lines)
             var projectionContext = ChatProjectionContext(activity: isWorking ? .working : .idle)
-            projectionContext.windowStart = follower.windowStart ?? 0
-            let built = workerReducer.transcript(projectionContext)
-            agyWorkerPeek = FollowedSwarmWorker(
-                workerID: workerID,
-                path: workerPath,
-                follower: follower,
-                reducer: workerReducer,
-                cachedTranscript: built,
-                cachedIsWorking: isWorking)
-            return .success(built)
+            projectionContext.windowStart = peek.follower.windowStart ?? 0
+            let built = peek.reducer.transcript(projectionContext)
+            peek.cachedTranscript = built
+            peek.cachedIsWorking = isWorking
+            return (peek, .success(built))
         } catch {
-            return .failure(
-                .unreadable(
-                    (error as? TransportError)?.presentation.summary
-                        ?? String(localized: "The Host could not be read.")))
+            return (
+                current,
+                .failure(
+                    .unreadable(
+                        (error as? TransportError)?.presentation.summary
+                            ?? String(localized: "The Host could not be read."))))
         }
     }
 

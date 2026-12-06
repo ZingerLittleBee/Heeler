@@ -1674,6 +1674,8 @@ struct ChatSwarmWorkerDetailView: View {
             workerHeader(member: member)
         case .assignment(let post, let isExpanded, let blocks):
             assignmentRow(post: post, isExpanded: isExpanded, blocks: blocks)
+        case .earlier:
+            ChatSwarmEarlierStepsNote()
         case .loading:
             HStack(spacing: 8) {
                 ProgressView()
@@ -1840,10 +1842,20 @@ struct ChatSwarmWorkerDetailView: View {
     }
 }
 
+struct ChatSwarmEarlierStepsNote: View {
+    var body: some View {
+        Text("Earlier steps aren't shown here.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.vertical, 4)
+    }
+}
+
 /// One step of a worker's sub-conversation. Short prose sits directly on the
 /// page; long replies fold behind a compact line-count card and expand in
 /// place; a tool call sits on a ground of its own.
-private struct ChatSwarmWorkerEntryView: View {
+struct ChatSwarmWorkerEntryView: View {
     let entry: ChatEntry
     let isCollapsible: Bool
     let lineCount: Int
@@ -1856,7 +1868,16 @@ private struct ChatSwarmWorkerEntryView: View {
     var body: some View {
         switch entry.content {
         case .user(let message):
-            userBubble(message.displayText)
+            if let sender = message.sender {
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(verbatim: "@\(sender)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    userBubble(message.displayText)
+                }
+            } else {
+                userBubble(message.displayText)
+            }
 
         case .reasoning(let reasoning):
             if !reasoning.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

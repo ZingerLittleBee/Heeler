@@ -16,6 +16,9 @@ struct ChatBackgroundWorkSheet: View {
     /// Rows opened by the user, plus an initial Workflow `focus` when that
     /// Workflow already has agent rows to show.
     @State private var expandedCards: Set<String>
+    @State private var path: [ChatTeammateDestination] = []
+    @State private var detent: PresentationDetent = .fraction(0.6)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
@@ -36,7 +39,7 @@ struct ChatBackgroundWorkSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if presentation(at: .now).ticks {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -53,12 +56,23 @@ struct ChatBackgroundWorkSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .navigationDestination(for: ChatTeammateDestination.self) { destination in
+                ChatTeammateConversationView(
+                    chat: chat, destination: destination, isHostConnected: isHostConnected)
+            }
         }
-        .modifier(ConsoleStatusSheetPresentationModifier(presentation: sheetPresentation))
+        .modifier(ConsoleStatusSheetPresentationModifier(presentation: sheetPresentation, detent: $detent))
         .accessibilityIdentifier("chat.background-work.sheet")
         // A new message, or another conversation, leaves nothing to show.
         .onChange(of: chat.backgroundWork.rows.isEmpty) { _, isEmpty in
             if isEmpty { dismiss() }
+        }
+        .onChange(of: path.isEmpty) { _, isEmpty in
+            if !isEmpty, detent != .large {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+                    detent = .large
+                }
+            }
         }
     }
 
@@ -103,11 +117,19 @@ struct ChatBackgroundWorkSheet: View {
     private func card(for row: ChatBackgroundWorkPresentation.Row, isDivided: Bool) -> some View {
         let item = chat.backgroundWork.rows.first { $0.id == row.id }?.item
         let session = chat.droidSessionID
+        var open: (@MainActor () -> Void)?
+        if chat.program == .claude, let item, item.kind == .teammate, let agentID = item.taskID,
+            let name = item.subtitle
+        {
+            let destination = ChatTeammateDestination(workID: item.id, agentID: agentID, name: name)
+            open = { path.append(destination) }
+        }
         return ChatBackgroundWorkActivityCard(row: row, expandedCards: $expandedCards, isDivided: isDivided,
             inspectDroid: item.flatMap { task in
                 guard chat.program == .droid, isHostConnected, let session, task.allowsDroidTaskPanel, task.state == .running else { return nil }
                 return { stop in await chat.inspectDroidTask(task, session: session, stop: stop) }
-            })
+            },
+            open: open)
     }
 }
 
@@ -122,6 +144,7 @@ struct ChatBackgroundWorkActivityCard: View {
     /// Whether another row of its group stands over it.
     var isDivided = false
     var inspectDroid: (@MainActor (Bool) async -> String)? = nil
+    var open: (@MainActor () -> Void)? = nil
     @State private var taskOutput: String?
     @State private var actingOnTask = false
 
@@ -131,7 +154,8 @@ struct ChatBackgroundWorkActivityCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isExpandable: Bool {
-        inspectDroid != nil || row.reportedOutput != nil || row.hasIntrinsicExpandableContent || headlineIsTruncated || terminalIsTruncated
+        guard open == nil else { return false }
+        return inspectDroid != nil || row.reportedOutput != nil || row.hasIntrinsicExpandableContent || headlineIsTruncated || terminalIsTruncated
     }
 
     private var isExpanded: Bool {
@@ -159,6 +183,27 @@ struct ChatBackgroundWorkActivityCard: View {
     }
 
     var body: some View {
+        Group {
+            if let open {
+                Button(action: open) {
+                    card
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            } else {
+                card
+            }
+        }
+        .chatRowDivider(isDivided, inset: ChatSheetStyle.rowInset + glyphColumn + ChatSheetStyle.glyphSpacing)
+        .onChange(of: row.terminalPreview == nil) { _, isNil in
+            if isNil { terminalIsTruncated = false }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel([row.accessibilityLabel, row.detail, row.usage].compactMap(\.self).joined(separator: ", "))
+        .accessibilityIdentifier("chat.background-work.sheet.\(row.id)")
+    }
+
+    private var card: some View {
         HStack(alignment: .firstTextBaseline, spacing: ChatSheetStyle.glyphSpacing) {
             ChatBackgroundWorkGlyph(status: row.status, size: .large)
                 .frame(width: glyphColumn)
@@ -211,13 +256,6 @@ struct ChatBackgroundWorkActivityCard: View {
         .padding(.horizontal, ChatSheetStyle.rowInset)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .chatRowDivider(isDivided, inset: ChatSheetStyle.rowInset + glyphColumn + ChatSheetStyle.glyphSpacing)
-        .onChange(of: row.terminalPreview == nil) { _, isNil in
-            if isNil { terminalIsTruncated = false }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel([row.accessibilityLabel, row.detail, row.usage].compactMap(\.self).joined(separator: ", "))
-        .accessibilityIdentifier("chat.background-work.sheet.\(row.id)")
     }
 
     /// A Command with no summary of its own is named by its kind, so its
@@ -243,7 +281,9 @@ struct ChatBackgroundWorkActivityCard: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if isExpandable {
+            if open != nil {
+                ChatStripChevron()
+            } else if isExpandable {
                 ChatSheetDisclosureChevron(isExpanded: isExpanded)
             }
         }

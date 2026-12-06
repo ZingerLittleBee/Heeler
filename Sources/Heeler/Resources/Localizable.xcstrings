@@ -14827,6 +14827,28 @@
       }
     },
     "Can't Resume on This Host" : {},
+    "Can't Show Teammate Conversation" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チームメイトの会話を表示できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法显示协作者对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法顯示隊友對話"
+          }
+        }
+      }
+    },
     "Can't Show This Conversation" : {
       "localizations" : {
         "ja" : {
@@ -25478,6 +25500,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取較早的訊息"
+          }
+        }
+      }
+    },
+    "Earlier steps aren't shown here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これより前のステップはここには表示されません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更早的执行步骤不在此处显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更早的執行步驟不在此處顯示。"
           }
         }
       }
@@ -42413,6 +42457,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "載入技能失敗：%@"
+          }
+        }
+      }
+    },
+    "Loading teammate conversation…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チームメイトの会話を読み込み中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载协作者对话…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入隊友對話…"
           }
         }
       }
@@ -83567,6 +83633,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這會停止其服務，並刪除它的檔案、Pi 與 Oh My Pi 擴充功能、此主機的通知註冊，且還原此裝置對 OpenCode 所做的修改。Grok Build 設定維持原樣。"
+          }
+        }
+      }
+    },
+    "This teammate hasn't written any steps to its transcript yet." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチームメイトはまだトランスクリプトにステップを記録していません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该协作者尚未写入任何执行步骤记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該隊友尚未寫入任何執行步驟記錄。"
           }
         }
       }
