@@ -14,6 +14,8 @@ package enum DeviceKeyCertificateRenewalError: LocalizedError, Equatable, Sendab
     case oidcFailed(String)
     case webAuthLaunchFailed
     case certificateValidationFailed
+    case principalRequired
+    case principalsNotIssued(missing: [String], issued: [String])
     case cancelled
 
     package var errorDescription: String? {
@@ -50,6 +52,12 @@ package enum DeviceKeyCertificateRenewalError: LocalizedError, Equatable, Sendab
             return String(localized: "Could not open the sign-in browser window. Try again.")
         case .certificateValidationFailed:
             return String(localized: "The certificate returned by the CA did not match this Device Key.")
+        case .principalRequired:
+            return String(localized: "This Certificate Authority needs a principal for your account. Enter one in SSH Principal(s) and try again.")
+        case .principalsNotIssued(let missing, let issued):
+            let missingText = missing.joined(separator: ", ")
+            let issuedText = issued.joined(separator: ", ")
+            return String(localized: "The Certificate Authority's certificate does not include “\(missingText)”. It is valid for: \(issuedText). Change SSH Principal(s) or ask the CA's administrator.")
         case .cancelled:
             return String(localized: "Certificate request cancelled.")
         }
@@ -127,14 +135,26 @@ package final class DeviceKeyCertificateRenewer {
         let keyID = tokenResult.identityHint ?? principals.first ?? "heeler"
 
         let caClient = StepCAClient(http: httpFactory(pinnedRootDER, false))
-        let cert = try await caClient.submitSSHSign(
-            baseURL: baseURL,
-            deviceKey: deviceKey,
-            ott: tokenResult.idToken,
-            principals: principals,
-            keyID: keyID)
+        let cert: DeviceKeyCertificate
+        do {
+            cert = try await caClient.submitSSHSign(
+                baseURL: baseURL,
+                deviceKey: deviceKey,
+                ott: tokenResult.idToken,
+                principals: principals,
+                keyID: keyID)
+        } catch DeviceKeyCertificateRenewalError.caRejected(statusCode: 400, let detail)
+            where principals.isEmpty && detail?.localizedCaseInsensitiveContains("principals cannot be empty") == true
+        {
+            throw DeviceKeyCertificateRenewalError.principalRequired
+        }
 
         try Task.checkCancellation()
+        let missing = profile.principalsMissing(from: cert)
+        guard wasStored || missing.isEmpty else {
+            throw DeviceKeyCertificateRenewalError.principalsNotIssued(
+                missing: missing, issued: cert.validPrincipals)
+        }
         guard !wasStored || profileStore.profile(id: profile.id) != nil else {
             throw DeviceKeyCertificateRenewalError.cancelled
         }
