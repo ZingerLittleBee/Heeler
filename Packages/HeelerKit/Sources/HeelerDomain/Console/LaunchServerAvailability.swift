@@ -1,0 +1,114 @@
+import Foundation
+
+package struct LaunchServerAvailability: Equatable, Sendable {
+    package enum Readiness: Equatable, Sendable {
+        case ready
+        case connecting
+        case unavailable
+    }
+
+    package enum FailureScope: Equatable, Sendable {
+        case host
+        case server
+    }
+
+    package let readiness: Readiness
+    package let state: String?
+    package let explanation: String?
+    package let failureScope: FailureScope?
+    package let offersRetry: Bool
+
+    package static let ready = Self(
+        readiness: .ready, state: nil, explanation: nil, failureScope: nil, offersRetry: false)
+
+    package var isReady: Bool { readiness == .ready }
+
+    package init(
+        readiness: Readiness, state: String?, explanation: String?, failureScope: FailureScope?,
+        offersRetry: Bool
+    ) {
+        self.readiness = readiness
+        self.state = state
+        self.explanation = explanation
+        self.failureScope = failureScope
+        self.offersRetry = offersRetry
+    }
+
+    package init(
+        server: Host, status: EventsSessionStatus?, standingFailure: TransportError? = nil, kernel: String? = nil
+    ) {
+        switch status {
+        case .connected:
+            self = .ready
+        case .connecting, nil:
+            self.init(
+                readiness: .connecting, state: String(localized: "Connecting…"), explanation: nil,
+                failureScope: standingFailure.map(Self.scope), offersRetry: false)
+        case .reconnecting(_, _, let failure), .failed(let failure):
+            if Self.launchStartsServer(server, after: failure, kernel: kernel) {
+                self = .ready
+                return
+            }
+            self.init(
+                readiness: .unavailable, state: Self.state(for: failure),
+                explanation: failure.presentation(
+                    usesHerdrEndpoint: server.herdrEndpoint != nil,
+                    usesCertificate: server.authMethod == .deviceKey && server.certificateProfileID != nil
+                ).message,
+                failureScope: Self.scope(of: failure), offersRetry: true)
+        case .suspended:
+            self.init(
+                readiness: .unavailable, state: String(localized: "Paused"), explanation: nil,
+                failureScope: .host, offersRetry: true)
+        case .ended:
+            self.init(
+                readiness: .unavailable, state: String(localized: "Unavailable"), explanation: nil,
+                failureScope: nil, offersRetry: false)
+        }
+    }
+
+    private static func scope(of failure: TransportError) -> FailureScope {
+        failure.isServerFailure ? .server : .host
+    }
+
+    private static func launchStartsServer(
+        _ server: Host, after failure: TransportError, kernel: String?
+    ) -> Bool {
+        guard server.serverKind == .tmux, case .tmuxServerNotRunning = failure else { return false }
+        return kernel != HerdrCoreLocator.macOSKernel
+    }
+
+    private static func state(for failure: TransportError) -> String {
+        switch failure {
+        case .herdrCoreNotRunning, .tmuxServerNotRunning, .tmuxStartOnMac, .rexServerNotRunning,
+            .socketNotFound, .streamLocalOpenFailed:
+            String(localized: "Not running")
+        case .herdrCoreNotInstalled, .tmuxNotInstalled, .rexNotInstalled, .herdrBinaryNotFound:
+            String(localized: "Not installed")
+        case .herdrCoreUpdateRequired, .tmuxUpdateRequired, .protocolVersionMismatch:
+            String(localized: "Update required")
+        default:
+            failure.isServerFailure ? String(localized: "Unavailable") : String(localized: "Can't connect")
+        }
+    }
+}
+
+package struct LaunchServerNotice: Identifiable, Equatable, Sendable {
+    package let id: Host.ID
+    package let label: String
+    package let state: String
+    package let blocksStart: Bool
+    package let isDialing: Bool
+    package let offersRetry: Bool
+
+    package init(
+        id: Host.ID, label: String, state: String, blocksStart: Bool, isDialing: Bool, offersRetry: Bool
+    ) {
+        self.id = id
+        self.label = label
+        self.state = state
+        self.blocksStart = blocksStart
+        self.isDialing = isDialing
+        self.offersRetry = offersRetry
+    }
+}

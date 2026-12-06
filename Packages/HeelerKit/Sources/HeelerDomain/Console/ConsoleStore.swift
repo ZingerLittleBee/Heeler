@@ -925,6 +925,22 @@ package final class ConsoleStore {
         await projections[id]?.retry()
     }
 
+    package func redialForLaunch(_ id: Host.ID, timeout: Duration = .seconds(30)) async {
+        await retryHost(id)
+        flushScheduledRebuild()
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while hostStatuses[id] == .connecting {
+            guard clock.now < deadline, await waitForNextRebuild(until: deadline) else { return }
+        }
+    }
+
+    package func launchAvailability(of server: Host) -> LaunchServerAvailability {
+        LaunchServerAvailability(
+            server: server, status: hostStatuses[server.id],
+            standingFailure: hostStandingFailures[server.id], kernel: hostCoreKernels[server.id])
+    }
+
     /// Retries every Host whose connection failed due to a missing, expired, or corrupt
     /// SSH certificate, or that stopped or had its certificate rejected while using the
     /// changed profile, once its assigned Certificate Profile holds a valid certificate.

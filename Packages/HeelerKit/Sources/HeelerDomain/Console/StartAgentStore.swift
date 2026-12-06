@@ -302,6 +302,66 @@ package final class StartAgentStore {
 
     package var launchUnavailableMessage: String? { selectedHost.flatMap { capabilities($0).rexAgentLaunchUnavailable } }
 
+    package func availability(of server: Host) -> LaunchServerAvailability { serverAvailability(server) }
+
+    package var selectedServerAvailability: LaunchServerAvailability {
+        selectedHost.map(serverAvailability) ?? .ready
+    }
+
+    package var serverNotices: [LaunchServerNotice] {
+        let selected = selectedServerAvailability
+        let servers = origin == nil ? serversForSelectedHost : [selectedHost].compactMap { $0 }
+        return servers.compactMap { server in
+            let availability = serverAvailability(server)
+            guard !availability.isReady, let state = availability.state else { return nil }
+            let isSelected = server.id == selectedHostID
+            let isRedialing = redialingServers[server.id] != nil
+            if !isSelected, !isRedialing {
+                guard let scope = availability.failureScope else { return nil }
+                if scope == .host, !selected.isReady { return nil }
+            }
+            return LaunchServerNotice(
+                id: server.id, label: LaunchHostChoice.serverLabel(for: server), state: state,
+                blocksStart: isSelected,
+                isDialing: isRedialing || availability.readiness == .connecting,
+                offersRetry: availability.offersRetry && !isRedialing)
+        }
+    }
+
+    package var serverExplanation: String? {
+        let availability = selectedServerAvailability
+        guard !availability.isReady else { return nil }
+        return availability.explanation ?? selectedHostID.flatMap { redialingServers[$0] ?? nil }
+    }
+
+    package func retryServer(_ id: Host.ID) async {
+        guard let server = hosts.first(where: { $0.id == id }) else { return }
+        var targets = [server]
+        if serverAvailability(server).failureScope == .host {
+            targets += serversForSelectedHost.filter { sibling in
+                let availability = serverAvailability(sibling)
+                return sibling.id != id && availability.offersRetry && availability.failureScope == .host
+            }
+        }
+        targets.removeAll { redialingServers[$0.id] != nil }
+        guard !targets.isEmpty else { return }
+        for target in targets {
+            redialingServers[target.id] = .some(serverAvailability(target).explanation)
+        }
+        let dials = targets.map(\.id).map { id in Task { await self.redialServer(id) } }
+        for dial in dials {
+            await dial.value
+        }
+        for target in targets {
+            redialingServers[target.id] = nil
+        }
+    }
+
+    package func rediscoverAgentsAfterReconnect() async {
+        guard selectedServerAvailability.isReady, case .failed = agentDiscoveryState else { return }
+        await discoverAgents()
+    }
+
     package var discoveryHostID: Host.ID? {
         guard let selectedHost, capabilities(selectedHost).rexAgentLaunchUnavailable == nil else { return nil }
         return selectedHost.id
@@ -559,6 +619,9 @@ package final class StartAgentStore {
     /// platform decides.
     private let offersConnectedWorktrees: (Host.ID) -> Bool
     private let capabilities: (Host) -> HostCapabilities
+    private let serverAvailability: (Host) -> LaunchServerAvailability
+    private let redialServer: (Host.ID) async -> Void
+    private var redialingServers: [Host.ID: String?] = [:]
     /// Dispatches the assembled request through the matching Transport
     /// launch variant.
     private let start: (AgentLaunchRequest, LaunchDestination, Host.ID) async throws -> Agent
@@ -604,6 +667,8 @@ package final class StartAgentStore {
         offersDesktopAppNames: @escaping (Host.ID) -> Bool = { _ in false },
         offersConnectedWorktrees: @escaping (Host.ID) -> Bool = { _ in false },
         capabilities: @escaping (Host) -> HostCapabilities = \.capabilities,
+        serverAvailability: @escaping (Host) -> LaunchServerAvailability = { _ in .ready },
+        redialServer: @escaping (Host.ID) async -> Void = { _ in },
         presets: @escaping () -> [LaunchPreset] = { [] },
         accountVariable: @escaping (Host.ID, SupportedAgentKind) async throws -> String? = { _, kind in
             kind.configDirectoryVariable
@@ -618,6 +683,8 @@ package final class StartAgentStore {
         let hostChoices = LaunchHostChoice.grouped(hosts)
         self.hosts = hosts
         self.capabilities = capabilities
+        self.serverAvailability = serverAvailability
+        self.redialServer = redialServer
         self.origin = origin
         self.gitHubLaunch = gitHubLaunch
         self.workspacesProvider = workspaces
@@ -899,6 +966,7 @@ package final class StartAgentStore {
     /// Whether the form is complete enough to dispatch.
     package var canSubmit: Bool {
         discoveryHostID != nil && hasLaunchTarget
+            && selectedServerAvailability.isReady
             && nameErrorMessage == nil
             && hasCompleteAgentChoice
             && worktreeBranchErrorMessage == nil
@@ -991,6 +1059,7 @@ package final class StartAgentStore {
         guard
             !isStarting,
             let hostID = discoveryHostID,
+            selectedServerAvailability.isReady,
             let launch = pendingLaunch,
             worktreeBranchErrorMessage == nil,
             nameErrorMessage == nil
