@@ -24,6 +24,7 @@ SRGB = Path("/System/Library/ColorSync/Profiles/sRGB Profile.icc")
 INK = (250, 250, 253)
 SOFT = (198, 202, 214)
 MUTED = (122, 127, 142)
+GLASS = (3, 3, 4)
 LEFT = 128
 COLUMN = 880
 CENTER_Y = 548
@@ -267,7 +268,7 @@ class Device:
         alpha_draw.rounded_rectangle(box(0), radius=(radius + edge) * k, fill=255)
         draw.rounded_rectangle(box(frame * 0.42), radius=(radius + edge - frame * 0.42) * k,
                                outline=(30, 31, 35), width=round(frame * 0.2 * k))
-        draw.rounded_rectangle(box(frame), radius=(radius + bezel) * k, fill=(3, 3, 4))
+        draw.rounded_rectangle(box(frame), radius=(radius + bezel) * k, fill=GLASS)
         self.rgb = rgb.resize(size, Image.LANCZOS)
         self.alpha = alpha.resize(size, Image.LANCZOS)
         screen_mask = Image.new("L", (sw * k, sh * k), 0)
@@ -283,6 +284,7 @@ class Device:
     def draw(self, canvas: Image.Image, frame: Image.Image, zoom: float, top: float) -> None:
         height = DEVICE_FIT * zoom
         s = height / self.body[1]
+        self.rgb.paste(GLASS, (*self.origin, self.origin[0] + frame.width, self.origin[1] + frame.height))
         self.rgb.paste(frame, self.origin, self.screen_mask)
         shadow_size = (round(self.shadow.width * self.shade * s), round(self.shadow.height * self.shade * s))
         canvas.paste((0, 0, 0), (round(DEVICE_X - shadow_size[0] / 2),
