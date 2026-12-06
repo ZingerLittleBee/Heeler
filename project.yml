@@ -221,7 +221,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
     dependencies:
       - package: HeelerKit
-        product: HeelerCore
+        product: HeelerExtensionCore
 
   # Lock-screen / Dynamic Island Live Activity (docs/agents/live-activity-contract.md).
   # Thin WidgetKit shell: attributes, envelope open, and Notification Key
@@ -263,7 +263,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
     dependencies:
       - package: HeelerKit
-        product: HeelerCore
+        product: HeelerExtensionCore
 
   HeelerTests:
     type: bundle.unit-test

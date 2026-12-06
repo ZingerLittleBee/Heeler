@@ -120,7 +120,7 @@
 		3F3B3F1AFEF711A96196049A /* GitHubMediaLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 648AB1591DDB08B3CD85DE8C /* GitHubMediaLoader.swift */; };
 		3FF9CAFABBAF0AC741941C26 /* AgentListFieldsAddFieldSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24C0B60FDE0AD3D3ABD13E4 /* AgentListFieldsAddFieldSheet.swift */; };
 		40136945AD183F69D57B8D25 /* herdr-core-seen-mark-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = B15A2FF4D71931D46CB1568E /* herdr-core-seen-mark-v1.json */; };
-		40C9F2DA61A4283A74017669 /* HeelerCore in Frameworks */ = {isa = PBXBuildFile; productRef = 41080F20889D36AF807CB581 /* HeelerCore */; };
+		40C9F2DA61A4283A74017669 /* HeelerExtensionCore in Frameworks */ = {isa = PBXBuildFile; productRef = E06837E7FF032F68963C72C0 /* HeelerExtensionCore */; };
 		418F5008370E903A74222B60 /* ShellTerminalPasswordFill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BB54B93940C297518A3440B /* ShellTerminalPasswordFill.swift */; };
 		41EB69D152CB77A2057C5CF3 /* HostUpdatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75B6170FBBB63ADF702BFF29 /* HostUpdatesView.swift */; };
 		4207F101D4E271C33E3DD340 /* amp in Resources */ = {isa = PBXBuildFile; fileRef = 28784BD392C70E331E4B390A /* amp */; };
@@ -401,7 +401,7 @@
 		EB4EBD7D693D0D752ABC57CE /* GrokCardBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6159610737F7F6791E6898A /* GrokCardBuilder.swift */; };
 		EB8E71C1FD3300149ECA8187 /* GitHubFilterBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4D1E8C0D56D86113DA3ED4B /* GitHubFilterBar.swift */; };
 		EC3D3382551005F654C11C40 /* MainActorContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEA3183D520456C5A554DC8B /* MainActorContent.swift */; };
-		ECF456AA5D45435800D39F76 /* HeelerCore in Frameworks */ = {isa = PBXBuildFile; productRef = FF8BD0A53A96FC051860A822 /* HeelerCore */; };
+		ECF456AA5D45435800D39F76 /* HeelerExtensionCore in Frameworks */ = {isa = PBXBuildFile; productRef = BD6E2B0972DF06364463D0E8 /* HeelerExtensionCore */; };
 		ED08FA4AA9FAF7A9414A9F4A /* FakeQuestionTUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAFC12DA150C4982D23EB94 /* FakeQuestionTUI.swift */; };
 		ED57E9F12593EED3D77348D5 /* HerdrCoreWindowsExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB2268FB48A0927294C6D9F /* HerdrCoreWindowsExtensions.swift */; };
 		EDFA543566EA84FC797434E4 /* HeelerSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 13CFA5F5C15E83F411CC03BA /* HeelerSSH */; };
@@ -972,7 +972,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				40C9F2DA61A4283A74017669 /* HeelerCore in Frameworks */,
+				40C9F2DA61A4283A74017669 /* HeelerExtensionCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -980,7 +980,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				ECF456AA5D45435800D39F76 /* HeelerCore in Frameworks */,
+				ECF456AA5D45435800D39F76 /* HeelerExtensionCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1930,7 +1930,7 @@
 			);
 			name = HeelerWidgets;
 			packageProductDependencies = (
-				FF8BD0A53A96FC051860A822 /* HeelerCore */,
+				BD6E2B0972DF06364463D0E8 /* HeelerExtensionCore */,
 			);
 			productName = HeelerWidgets;
 			productReference = AD69BB4579A415BE96578319 /* HeelerWidgets.appex */;
@@ -2002,7 +2002,7 @@
 			);
 			name = HeelerNotificationService;
 			packageProductDependencies = (
-				41080F20889D36AF807CB581 /* HeelerCore */,
+				E06837E7FF032F68963C72C0 /* HeelerExtensionCore */,
 			);
 			productName = HeelerNotificationService;
 			productReference = 59A749D2AF2390BCACBADED3 /* HeelerNotificationService.appex */;
@@ -3056,10 +3056,6 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = HeelerDomain;
 		};
-		41080F20889D36AF807CB581 /* HeelerCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = HeelerCore;
-		};
 		5312761D67FD89104820FBCD /* HeelerChatCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = HeelerChatCore;
@@ -3096,6 +3092,10 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = HeelerTransport;
 		};
+		BD6E2B0972DF06364463D0E8 /* HeelerExtensionCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HeelerExtensionCore;
+		};
 		BE53F92F352D5CEE9A715FA9 /* GhosttyTerminal */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = C24992F3A9C17BAA1883EEBB /* XCRemoteSwiftPackageReference "libghostty-spm" */;
@@ -3118,13 +3118,13 @@
 			package = C24992F3A9C17BAA1883EEBB /* XCRemoteSwiftPackageReference "libghostty-spm" */;
 			productName = GhosttyTerminal;
 		};
+		E06837E7FF032F68963C72C0 /* HeelerExtensionCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HeelerExtensionCore;
+		};
 		FD6DBA7F76C78950E8E4C4A9 /* HeelerDomain */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = HeelerDomain;
-		};
-		FF8BD0A53A96FC051860A822 /* HeelerCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = HeelerCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
