@@ -233,6 +233,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     /// Recovery keeps the draft editable, but never queues it for delivery.
     package var isConnectionAvailable = true
+    package var isConnectionRecovering = false
     /// tmux offers Stop while the Agent is Blocked as well as Working.
     package var offersStopWhileBlocked = false
     /// Why the last Send or Retry was refused. Changing the draft ends it,

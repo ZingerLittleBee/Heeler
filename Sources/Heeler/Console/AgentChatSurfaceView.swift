@@ -530,8 +530,26 @@ struct AgentChatSurfaceView: View {
         program == .agy && console.capabilities(for: agent.hostID).checksAntigravityChat
     }
 
-    private var headerStatusTitle: String? {
-        console.connectionRecoveryTitle(for: agent.hostID)
+    private var headerStatus: AgentDetailHeaderStatus? {
+        if let title = console.connectionRecoveryTitle(for: agent.hostID) {
+            return AgentDetailHeaderStatus(title: title)
+        }
+        for line in statusLines {
+            guard let status = line.titleStatus else { continue }
+            var header = AgentDetailHeaderStatus(
+                title: status.title, systemImage: status.systemImage, detail: status.detail.map { .text($0) })
+            switch line {
+            case .readFailure:
+                header.recovery = .init(explanation: line.text, actionTitle: String(localized: "Retry"))
+            case .readTimedOut:
+                header.detail = .retryCountdown(nextAttempt: chat?.timeoutRetry?.nextAttempt)
+                header.recovery = .init(explanation: line.text, actionTitle: String(localized: "Retry Now"))
+            case .notConnected, .unavailable, .launch, .departure:
+                break
+            }
+            return header
+        }
+        return nil
     }
 
     private var showsChatInput: Bool {
@@ -643,7 +661,8 @@ struct AgentChatSurfaceView: View {
                     agentActions: composerActions,
                     surfaceSwitch: terminalSurfaceSwitch,
                     title: AgentDetailHeaderTitle(agent, sessionID: chatSessionID),
-                    statusTitle: headerStatusTitle,
+                    status: headerStatus,
+                    recoverStatus: { chat?.retry() },
                     sessionSettings: sessionSettings,
                     sessionControls: sessionControls,
                     controlPlacement: headerControlPlacement)
@@ -763,7 +782,7 @@ struct AgentChatSurfaceView: View {
             // Check Again's answer may fill the timeline under the held
             // placeholder; it shows when the hold eases to the answer.
             .modifier(HiddenConversation(isHidden: hidesConversation || checkAgain != nil))
-            if presentation != .timeline, presentation != .readFailed {
+            if presentation != .timeline {
                 GeometryReader { proxy in
                     ScrollView {
                         placeholder
@@ -864,8 +883,17 @@ struct AgentChatSurfaceView: View {
     @ViewBuilder
     private var presentationPlaceholder: some View {
         switch presentation {
-        case .timeline, .readFailed:
+        case .timeline:
             EmptyView()
+        case .readFailed:
+            if let failure = chat?.conversation.readFailure, !failure.isLinkFailure {
+                ChatReadFailedView(
+                    explanation: failure.presentation.message, isChecking: checkAgain != nil,
+                    retry: { startCheckAgain() },
+                    showAgentTerminal: { showAgentTerminal() })
+            } else {
+                ChatLocatingView()
+            }
         case .departed(let departure):
             ContentUnavailableView {
                 Label(departure.title, systemImage: departure.systemImage)
@@ -1024,8 +1052,7 @@ struct AgentChatSurfaceView: View {
                         systemImage: banner.systemImage, text: banner.text,
                         showsProgress: banner.showsProgress, actionTitle: banner.actionTitle,
                         action: banner.action, secondaryActionTitle: banner.secondaryActionTitle,
-                        secondaryAction: banner.secondaryAction, dismiss: banner.dismiss,
-                        retryCountdown: banner.retryCountdown)
+                        secondaryAction: banner.secondaryAction, dismiss: banner.dismiss)
                 }
             }
         }
@@ -1047,7 +1074,6 @@ struct AgentChatSurfaceView: View {
         var secondaryActionTitle: String?
         var secondaryAction: (() -> Void)?
         var dismiss: (() -> Void)?
-        var retryCountdown: ChatRetryCountdown?
     }
 
     private func certificateRenewalBanner(for issue: ActionableSSHCertificateIssue, id: String) -> Banner {
@@ -1062,33 +1088,29 @@ struct AgentChatSurfaceView: View {
             action: { certRenewal.startRenewal(for: issue.profile, sourceID: sourceID) })
     }
 
-    private var bannerContent: [Banner] {
-        let certIssue = actionableCertificateIssueForAgent
-        let suppressesNotConnectedBanner = showsFullScreenCertificateUnavailable
-        let lines = ChatBannerLine.lines(
+    private var statusLines: [ChatBannerLine] {
+        ChatBannerLine.lines(
             hostStatus: console.hostStatuses[agent.hostID], conversation: chat?.conversation,
             hasPendingEchoes: !pendingEchoes.isEmpty || !(chat?.shellCommands.isEmpty ?? true),
             launchNotice: chat?.visibleLaunchNotice,
             departure: chatDeparture
         )
+    }
+
+    private var bannerContent: [Banner] {
+        let certIssue = actionableCertificateIssueForAgent
+        let suppressesNotConnectedBanner = showsFullScreenCertificateUnavailable
         var emittedCertificateBanner = false
-        var banners: [Banner] = lines.compactMap { line in
+        var banners: [Banner] = statusLines.compactMap { line in
             var banner = Banner(
                 id: line.id, systemImage: line.systemImage, text: line.text, showsProgress: line.showsProgress)
             switch line {
             case .notConnected:
-                if let certIssue {
-                    if suppressesNotConnectedBanner { return nil }
-                    emittedCertificateBanner = true
-                    return certificateRenewalBanner(for: certIssue, id: line.id)
-                }
-            case .readFailure:
-                banner.actionTitle = String(localized: "Retry")
-                banner.action = { chat?.retry() }
-            case .readTimedOut:
-                banner.actionTitle = String(localized: "Retry Now")
-                banner.action = { chat?.retry() }
-                banner.retryCountdown = ChatRetryCountdown(nextAttempt: chat?.timeoutRetry?.nextAttempt)
+                guard let certIssue, !suppressesNotConnectedBanner else { return nil }
+                emittedCertificateBanner = true
+                return certificateRenewalBanner(for: certIssue, id: line.id)
+            case .readFailure, .readTimedOut:
+                return nil
             case .unavailable(let reason, _):
                 if offersCandidates {
                     banner.actionTitle = ChatCandidatePickerView.title
@@ -1717,7 +1739,7 @@ struct AgentChatSurfaceView: View {
             usesVerticalToolbar: usesVerticalToolbar,
             headerSharesBar: headerSharesBar,
             backHeaderTop: backHeaderTop,
-            statusTitle: headerStatusTitle,
+            status: headerStatus,
             headerModel: settings?.model,
             headerEffort: settings?.effort,
             hasQueuedModelOrEffort: controls?.hasQueuedModelOrEffort ?? false,
@@ -3529,7 +3551,7 @@ private struct HeaderChromeKey: Equatable, Sendable {
     var usesVerticalToolbar: Bool
     var headerSharesBar: Bool
     var backHeaderTop: CGFloat
-    var statusTitle: String?
+    var status: AgentDetailHeaderStatus?
     var headerModel: String?
     var headerEffort: String?
     var hasQueuedModelOrEffort: Bool

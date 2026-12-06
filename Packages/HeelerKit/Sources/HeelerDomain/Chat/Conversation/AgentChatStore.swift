@@ -2358,7 +2358,7 @@ package final class AgentChatStore {
                 }
             if source.sessionEvidence == nil {
                 consecutiveAgentRefreshLinkFailures =
-                    Self.isLinkFailure(failure) ? consecutiveAgentRefreshLinkFailures + 1 : 0
+                    failure.isLinkFailure ? consecutiveAgentRefreshLinkFailures + 1 : 0
                 guard consecutiveAgentRefreshLinkFailures != 1 else { return }
             }
             agentRefreshFailure = failure
@@ -2613,22 +2613,12 @@ package final class AgentChatStore {
             // come to say so: it says so now.
             if source.sessionEvidence == nil {
                 consecutiveAgentRefreshLinkFailures =
-                    Self.isLinkFailure(failure) ? consecutiveAgentRefreshLinkFailures + 1 : 0
+                    failure.isLinkFailure ? consecutiveAgentRefreshLinkFailures + 1 : 0
                 guard consecutiveAgentRefreshLinkFailures != 1 else { return nil }
             }
             agentRefreshFailure = failure
             updateReadFailure()
             return nil
-        }
-    }
-
-    private static func isLinkFailure(_ failure: TransportError) -> Bool {
-        switch failure {
-        case .sshUnreachable, .timedOut, .channelFailed, .noRouteReached, .jumpHostFailed,
-            .overlayFailed:
-            true
-        default:
-            false
         }
     }
 
@@ -2995,7 +2985,7 @@ package final class AgentChatStore {
                 !(error is CancellationError)
             else { return }
             let failure = error as? TransportError
-            if let failure, failure == .cancelled || Self.isLinkFailure(failure) {
+            if let failure, failure == .cancelled || failure.isLinkFailure {
                 codexHoldCheckFailedAt = now()
                 return
             }
