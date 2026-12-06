@@ -1,6 +1,6 @@
 ---
 name: promo-video
-description: Record promo video scenes of a Heeler feature for social posts. Stages each scene on the store-shots rig with real Agents, records and drives the Simulator, cuts full-screen clips with sped-up waits and tap markers, reviews every frame and drafts the post. Use when asked for a promo, demo or social video of a feature, or 宣传视频.
+description: Record promo video scenes of a Heeler feature for social posts. Stages each scene on the store-shots rig with real Agents, records and drives the Simulator, cuts full-screen clips with sped-up waits and tap markers, reviews every frame, frames a clip with titles for landscape feeds on request, and drafts the post. Use when asked for a promo, demo or social video of a feature, 宣传视频, or a landscape (横版) cut of one.
 ---
 
 # Promo videos
@@ -109,7 +109,15 @@ Cut what fails, or reset and retake.
 Done when every frame passes, apart from blemishes only a retake could fix,
 which go in the report for the maintainer to judge.
 
-## 7. Write the post
+## 7. Frame for landscape
+
+When the maintainer asks for a landscape or framed video, follow
+[references/landscape.md](references/landscape.md) on the reviewed clip.
+
+Done when the landscape video passed that file's review, or none was asked
+for.
+
+## 8. Write the post
 
 Draft it for the platform the maintainer names, in English unless asked: what
 the feature lets someone do, how to reach it, and which clip goes where. Facts
@@ -118,12 +126,13 @@ once a released version has the feature (`gh release list`), else the
 TestFlight one beside it. On X, keep each post within 280 characters and a
 thread to three posts.
 
-## 8. Hand off
+## 9. Hand off
 
 Write `build/promo-media/<feature>/README.md`: what each clip shows, its
 speed-ups and cuts in clip and raw times, where the content came from, and the
-recut commands. Report the clips, their lengths, the posters, any blemish and
-the post.
+recut commands. For a landscape video, add its timeline in output seconds and
+every choice the maintainer did not make. Report the clips, their lengths, the
+posters, any blemish and the post.
 
 Keep the rig, simulator and driver until the maintainer says no retake is
 needed; then stop the driver, run `store-shots.py down`, delete the simulator
