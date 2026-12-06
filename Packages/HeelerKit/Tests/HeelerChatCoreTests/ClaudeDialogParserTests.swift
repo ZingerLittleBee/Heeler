@@ -179,7 +179,7 @@ struct ClaudeDialogParserTests {
         #expect(dialog.focus == DialogFocusState(focusedOrdinal: 1))
     }
 
-    @Test("A question whose top is off screen offers its digits unless its field has the focus")
+    @Test("A question whose top is off screen offers its answers' digits unless its field has the focus")
     func questionWithItsTopOffScreen() throws {
         let onField = try #require(
             ClaudeDialogParser.parse(try ScreenFixture.screen("claude-48-c14-keyboard-question-clipped-field")).excerpt)
@@ -188,7 +188,7 @@ struct ClaudeDialogParserTests {
         let onOption = try #require(
             ClaudeDialogParser.parse(try ScreenFixture.screen("claude-49-c14-keyboard-question-clipped")).excerpt)
         #expect(onOption.isQuestion)
-        #expect(onOption.numbered == [1: "Small", 2: "Medium", 3: "Large", 4: "Type something."])
+        #expect(onOption.numbered == [1: "Small", 2: "Medium", 3: "Large"])
     }
 
     @Test("Any other colored row over the footer is not a live question")
