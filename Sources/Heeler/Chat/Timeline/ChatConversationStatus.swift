@@ -320,11 +320,15 @@ struct UnavailableCapsuleStyle: ButtonStyle {
         @Environment(\.isEnabled) private var isEnabled
         @ScaledMetric(relativeTo: .callout) private var minimumButtonWidth: CGFloat = 196
 
+        private var labelColor: Color {
+            prominence == .primary ? themeColors.background : Color.primary.opacity(0.92)
+        }
+
         var body: some View {
             configuration.label
                 .font(prominence == .primary ? .callout.weight(.semibold) : .callout.weight(.medium))
-                .foregroundStyle(
-                    prominence == .primary ? themeColors.background : Color.primary.opacity(0.92))
+                .foregroundStyle(labelColor)
+                .tint(labelColor)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
                 .frame(

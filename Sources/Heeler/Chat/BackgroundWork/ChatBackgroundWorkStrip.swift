@@ -441,6 +441,7 @@ struct ChatBackgroundWorkSpinningArc: View, Equatable {
                     value: isSpinning)
         }
         .frame(width: size, height: size)
+        .geometryGroup()
         .accessibilityHidden(true)
         .onAppear {
             if shouldSpin, !isSpinning {

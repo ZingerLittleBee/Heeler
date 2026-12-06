@@ -610,6 +610,8 @@ struct AgentDetailHeaderTrailingControls: View {
     var agentActions: AgentComposerActions?
     let surfaceSwitch: AgentDetailSurfaceSwitch?
 
+    @State private var menuPerformers = AgentDetailHeaderMenuPerformers()
+
     /// A bar button's glyph size and weight, as Show Sidebar beside these
     /// draws it, so the symbols keep the balance SF Symbols gives them.
     static let glyphFont = Font.system(size: 17)
@@ -638,22 +640,100 @@ struct AgentDetailHeaderTrailingControls: View {
     /// Stays at the far end in both states: the screen's actions, then the
     /// item that folds or unfolds the header.
     private func moreMenu(width: CGFloat) -> some View {
-        Menu {
-            AgentDetailHeaderMenuItems(
-                actions: actions, agentActions: agentActions, isExpanded: $isExpanded)
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(Self.glyphFont)
-                .foregroundStyle(palette.foreground)
-                .frame(width: width, height: AgentDetailHeader.controlSize)
-                .contentShape(.rect)
+        let key = AgentDetailHeaderMoreMenuKey(
+            snapshot: AgentDetailHeaderMenuSnapshot(
+                actions: actions, agentActions: agentActions, isExpanded: isExpanded),
+            foreground: palette.foreground,
+            width: width)
+        let performers = menuPerformers
+        performers.update(actions: actions, agentActions: agentActions)
+        let expansion = $isExpanded
+        return KeyedContent(key: key) {
+            Menu {
+                AgentDetailHeaderMenuItems(
+                    snapshot: key.snapshot, performers: performers, isExpanded: expansion)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(Self.glyphFont)
+                    .foregroundStyle(key.foreground)
+                    .frame(width: key.width, height: AgentDetailHeader.controlSize)
+                    .contentShape(.rect)
+            }
+            // Plain, or a bar pads the menu as one of its own buttons.
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityLabel("More")
         }
-        // Plain, or a bar pads the menu as one of its own buttons.
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .accessibilityLabel("More")
+        .equatable()
         .agentCloseConfirmation(agentActions?.closeConfirmation)
+    }
+}
+
+private struct AgentDetailHeaderMenuSnapshot: Equatable, Sendable {
+    struct Action: Equatable, Sendable {
+        let index: Int
+        let id: String
+        let systemImage: String
+        let subtitle: String?
+        let showsInRow: Bool
+    }
+
+    let actions: [Action]
+    let agent: AgentActionMenuSnapshot?
+    let isExpanded: Bool
+
+    @MainActor
+    init(
+        actions: [AgentDetailHeaderAction],
+        agentActions: AgentComposerActions?,
+        isExpanded: Bool
+    ) {
+        self.actions = actions.enumerated().map { item in
+            Action(
+                index: item.offset,
+                id: item.element.id,
+                systemImage: item.element.systemImage,
+                subtitle: item.element.subtitle,
+                showsInRow: item.element.showsInRow)
+        }
+        agent = agentActions.map {
+            AgentActionMenuSnapshot(
+                actions: $0,
+                sections: AgentActionMenuPolicy.headerAgentSections,
+                hiddenItems: AgentActionMenuPolicy.headerAgentHiddenItems)
+        }
+        self.isExpanded = isExpanded
+    }
+}
+
+private struct AgentDetailHeaderMoreMenuKey: Equatable, Sendable {
+    let snapshot: AgentDetailHeaderMenuSnapshot
+    let foreground: Color
+    let width: CGFloat
+}
+
+@MainActor
+private final class AgentDetailHeaderMenuPerformers {
+    let agent = AgentActionMenuDispatcher()
+    private var actions: [AgentDetailHeaderAction] = []
+
+    func update(actions: [AgentDetailHeaderAction], agentActions: AgentComposerActions?) {
+        self.actions = actions
+        agent.update(actions: agentActions)
+    }
+
+    func title(of entry: AgentDetailHeaderMenuSnapshot.Action) -> LocalizedStringKey? {
+        action(for: entry)?.title
+    }
+
+    func perform(_ entry: AgentDetailHeaderMenuSnapshot.Action) {
+        action(for: entry)?.perform()
+    }
+
+    private func action(for entry: AgentDetailHeaderMenuSnapshot.Action) -> AgentDetailHeaderAction? {
+        guard actions.indices.contains(entry.index), actions[entry.index].id == entry.id else { return nil }
+        return actions[entry.index]
     }
 }
 
@@ -701,56 +781,58 @@ private struct AgentDetailSurfaceGlyph: View {
 /// The More menu's items: the screen's actions, then the item that folds
 /// or unfolds the header.
 private struct AgentDetailHeaderMenuItems: View {
-    let actions: [AgentDetailHeaderAction]
-    let agentActions: AgentComposerActions?
+    let snapshot: AgentDetailHeaderMenuSnapshot
+    let performers: AgentDetailHeaderMenuPerformers
     @Binding var isExpanded: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let rowActions = actions.filter(\.showsInRow)
+        let rowActions = snapshot.actions.filter(\.showsInRow)
         if !rowActions.isEmpty {
             ControlGroup {
-                ForEach(Array(rowActions.enumerated()), id: \.offset) { @Sendable item in
-                    MainActorContent { AgentDetailHeaderMenuButton(action: item.element) }
+                ForEach(rowActions, id: \.index) { @Sendable entry in
+                    MainActorContent { AgentDetailHeaderMenuButton(entry: entry, performers: performers) }
                 }
             }
         }
-        ForEach(Array(actions.filter { !$0.showsInRow }.enumerated()), id: \.offset) { @Sendable item in
-            MainActorContent { AgentDetailHeaderMenuButton(action: item.element) }
+        ForEach(snapshot.actions.filter { !$0.showsInRow }, id: \.index) { @Sendable entry in
+            MainActorContent { AgentDetailHeaderMenuButton(entry: entry, performers: performers) }
         }
-        if let agentActions {
+        if let agent = snapshot.agent {
             Menu {
-                AgentActionMenuContent(
-                    actions: agentActions,
-                    sections: AgentActionMenuPolicy.headerAgentSections,
-                    hiddenItems: AgentActionMenuPolicy.headerAgentHiddenItems)
+                AgentActionMenuContent(snapshot: agent, dispatcher: performers.agent)
             } label: {
                 Label("Agent", systemImage: "ellipsis.circle")
             }
         }
         Button(
-            isExpanded ? "Collapse" : "Expand",
+            snapshot.isExpanded ? "Collapse" : "Expand",
             // A window's top bar, which is what this shows and hides: put
             // away while it is out, filled in while it is folded.
-            systemImage: isExpanded
+            systemImage: snapshot.isExpanded
                 ? "menubar.arrow.up.rectangle" : "inset.filled.topthird.rectangle"
         ) {
             withAnimation(reduceMotion ? nil : .snappy) {
-                isExpanded.toggle()
+                isExpanded = !snapshot.isExpanded
             }
         }
     }
 }
 
 private struct AgentDetailHeaderMenuButton: View {
-    let action: AgentDetailHeaderAction
+    let entry: AgentDetailHeaderMenuSnapshot.Action
+    let performers: AgentDetailHeaderMenuPerformers
 
     var body: some View {
-        Button(action: action.perform) {
-            Label(action.title, systemImage: action.systemImage)
-            if let subtitle = action.subtitle {
-                Text(verbatim: subtitle)
+        if let title = performers.title(of: entry) {
+            Button {
+                performers.perform(entry)
+            } label: {
+                Label(title, systemImage: entry.systemImage)
+                if let subtitle = entry.subtitle {
+                    Text(verbatim: subtitle)
+                }
             }
         }
     }
@@ -782,9 +864,26 @@ private struct AgentDetailHeaderVerticalBarControls: ToolbarContent {
             .visibilityPriority(.high)
         }
         ToolbarOverflowMenu {
-            AgentDetailHeaderMenuItems(
+            AgentDetailHeaderOverflowItems(
                 actions: actions, agentActions: agentActions, isExpanded: $isExpanded)
         }
+    }
+}
+
+private struct AgentDetailHeaderOverflowItems: View {
+    let actions: [AgentDetailHeaderAction]
+    let agentActions: AgentComposerActions?
+    @Binding var isExpanded: Bool
+
+    @State private var performers = AgentDetailHeaderMenuPerformers()
+
+    var body: some View {
+        let _ = performers.update(actions: actions, agentActions: agentActions)
+        AgentDetailHeaderMenuItems(
+            snapshot: AgentDetailHeaderMenuSnapshot(
+                actions: actions, agentActions: agentActions, isExpanded: isExpanded),
+            performers: performers,
+            isExpanded: $isExpanded)
     }
 }
 #endif
