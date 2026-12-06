@@ -14,8 +14,8 @@ package struct ChatCommand: Identifiable, Equatable, Sendable {
     package let name: String
     package let summary: String?
     package let kind: Kind
-    /// False when the command needs another state: `/compact` while the
-    /// Agent works.
+    /// False when the command needs another state: `/resume` while the
+    /// Agent works, and `/compact` while Codex does.
     package var isEnabled: Bool
 
     package var id: String { name }
@@ -90,7 +90,7 @@ package enum ChatCommandMenu {
         var commands = [
             ChatCommand(
                 name: "compact", summary: String(localized: "Summarize the conversation to free up context"),
-                kind: .compact, isEnabled: true)
+                kind: .compact, isEnabled: agentIsIdle || program != .codex)
         ]
         var names: Set<String> = ["compact"]
         if switchesConversations {
@@ -341,7 +341,13 @@ package struct ChatSendRules: Sendable {
             return .text
         }
         guard command.isEnabled else {
-            return .refused(.commandAwaitsIdle(name))
+            guard command.kind == .compact else { return .refused(.commandAwaitsIdle(name)) }
+            return .refused(
+                .commandRefusedWhileWorking(
+                    String(
+                        localized:
+                            "\(program.chatName) doesn't run /compact while it works. Sending anyway leaves the command in its input box."
+                    )))
         }
         let arguments = afterSlash.dropFirst(name.count).trimmingCharacters(in: .whitespacesAndNewlines)
         if case .bare(let argumentsRefusal) = profile.submission(command), !arguments.isEmpty {

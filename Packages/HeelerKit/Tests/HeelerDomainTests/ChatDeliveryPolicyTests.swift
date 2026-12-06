@@ -357,6 +357,8 @@ struct ChatDeliveryPolicyTests {
         #expect(try ending(await blocked("hello")) == [.idle, .working, .done, .unknown])
         if program == .amp {
             #expect(try ending(busy.validate("/compact")).isEmpty)
+        } else if program == .codex {
+            #expect(try ending(busy.validate("/compact")) == [.idle, .done])
         } else {
             #expect(busy.validate("/compact") == nil)
         }

@@ -977,6 +977,29 @@
         }
       }
     },
+    "%@ doesn't run /compact while it works. Sending anyway leaves the command in its input box." : {
+      "comment" : "Composer refusal; %@ is a program name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は作業中に /compact を実行しません。それでも送信すると、コマンドは入力欄に残ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 工作时不会执行 /compact。仍要发送的话，这条命令会留在它的输入框里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 工作時不會執行 /compact。若仍要送出，這個指令會留在它的輸入框裡。"
+          }
+        }
+      }
+    },
     "%@ ended right after it started, so no Agent is running." : {
       "localizations" : {
         "ja" : {
