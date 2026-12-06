@@ -2789,6 +2789,17 @@ package final class ConsoleStore {
         return .closeAgent(losing: loss)
     }
 
+    /// Whether closing the Agent from the Agents list asks for confirmation
+    /// first. In addition to `closeRequest(for:)` (saved Chats, running turns,
+    /// and conversations Resume can't list), closing from the list takes the
+    /// whole tab when the Agent is its last pane and therefore still asks
+    /// when that would also close the Workspace.
+    package func listCloseAsksFirst(for agent: ConsoleAgent) -> Bool {
+        if closeRequest(for: agent).asksFirst { return true }
+        let live = agents.first { $0.id == agent.id } ?? agent
+        return closesWorkspaceWithTab(of: live)
+    }
+
     private func listsConversationsInResume(of agent: ConsoleAgent) -> Bool {
         guard let program = ChatProgram(rawValue: agent.agent.kind) else { return false }
         return capabilities(for: agent.hostID).startsAgents && readsConversations(of: program, on: agent.hostID)
