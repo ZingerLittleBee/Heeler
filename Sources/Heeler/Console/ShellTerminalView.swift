@@ -405,7 +405,7 @@ struct ShellTerminalView: View {
                             Task { await goBack() }
                         } : nil,
                     actions: backHeaderActions,
-                    statusTitle: connectionRecoveryTitle,
+                    status: connectionRecoveryTitle.map { AgentDetailHeaderStatus(title: $0) },
                     controlPlacement: headerControlPlacement)
                 .environment(
                     \.colorScheme,

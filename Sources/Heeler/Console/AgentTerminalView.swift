@@ -1193,7 +1193,7 @@ struct AgentTerminalView: View {
                         agentActions: headerAgentActions,
                         surfaceSwitch: chatSurfaceSwitch,
                         title: AgentDetailHeaderTitle(agent),
-                        statusTitle: connectionRecoveryTitle,
+                        status: connectionRecoveryTitle.map { AgentDetailHeaderStatus(title: $0) },
                         controlPlacement: headerControlPlacement)
                     .environment(
                         \.colorScheme,
