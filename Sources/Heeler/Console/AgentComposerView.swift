@@ -858,6 +858,7 @@ struct AgentComposerView: View {
             case .send:
                 AgentComposerSendButton(
                     isEnabled: store.canSend,
+                    isLoading: store.isConnectionRecovering,
                     isCommandMode: store.isCommandMode,
                     accessibilityHint: store.sendAccessibilityHint
                 ) {
@@ -1312,18 +1313,27 @@ private struct AgentComposerSkillSuggestions: View {
 
 struct AgentComposerSendButton: View {
     let isEnabled: Bool
+    var isLoading = false
     var isCommandMode = false
     var accessibilityHint: String = String(localized: "Delivers the complete draft to the Agent")
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.up")
-                .font(.system(size: 15, weight: .bold))
-                .frame(width: 18, height: 18)
+            ZStack {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Color(uiColor: .secondaryLabel))
+                } else {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 15, weight: .bold))
+                }
+            }
+            .frame(width: 18, height: 18)
         }
         .buttonStyle(AgentComposerSendButtonStyle(isCommandMode: isCommandMode))
-        .disabled(!isEnabled)
+        .disabled(!isEnabled || isLoading)
         .accessibilityLabel(isCommandMode ? String(localized: "Run Command") : String(localized: "Send"))
         .accessibilityHint(accessibilityHint)
     }

@@ -22387,6 +22387,28 @@
         }
       }
     },
+    "Couldn't Read the Conversation" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話を読み取れませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取對話"
+          }
+        }
+      }
+    },
     "Couldn't Remove Worktree" : {
       "localizations" : {
         "ja" : {
@@ -37688,6 +37710,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機指令在 EOF 之前已關閉"
+          }
+        }
+      }
+    },
+    "Host is slow…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストの応答が遅い…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机响应缓慢…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機回應緩慢…"
           }
         }
       }
@@ -56905,6 +56949,28 @@
         }
       }
     },
+    "Read Failed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み取り失敗"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取失敗"
+          }
+        }
+      }
+    },
     "Read More" : {
       "localizations" : {
         "ja" : {
@@ -65264,6 +65330,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示 %2$lld 個中的 %1$lld 個"
+          }
+        }
+      }
+    },
+    "Showing saved messages" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みのメッセージを表示中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前显示已保存的消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示已儲存的訊息"
           }
         }
       }
