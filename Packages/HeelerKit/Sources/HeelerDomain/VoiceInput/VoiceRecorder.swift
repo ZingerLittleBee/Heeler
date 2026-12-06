@@ -299,7 +299,7 @@ package final class SystemVoiceRecorder: VoiceRecorder {
         }
         let output = session.currentRoute.outputs.first?.portType.rawValue ?? "none"
         log.info(
-            "Recording from \(input.portType.rawValue, privacy: .public) at \(session.sampleRate, privacy: .public) Hz, high quality \(highQuality, privacy: .public), output \(output, privacy: .public)"
+            "Recording from \(input.portType.rawValue, privacy: .public) at \(session.sampleRate, privacy: .public) Hz, high quality \(highQuality, privacy: .public), output \(output, privacy: .public), mode \(session.mode.rawValue, privacy: .public)"
         )
     }
     #endif
@@ -352,6 +352,16 @@ private final class VoiceAudioController: @unchecked Sendable {
     private var activeEngine: AVAudioEngine?
     private var configurationObserver: NSObjectProtocol?
 
+    #if os(iOS)
+    private static func recordingMode(for session: AVAudioSession) -> AVAudioSession.Mode {
+        guard session.isOtherAudioPlaying else { return .default }
+        let outputs = session.currentRoute.outputs
+        let onDevice = !outputs.isEmpty
+            && outputs.allSatisfy { $0.portType == .builtInSpeaker || $0.portType == .builtInReceiver }
+        return onDevice ? .voiceChat : .default
+    }
+    #endif
+
     func start(
         tap: VoiceCaptureTap,
         builtInMicrophone: Bool,
@@ -371,7 +381,7 @@ private final class VoiceAudioController: @unchecked Sendable {
                 let session = AVAudioSession.sharedInstance()
                 do {
                     try session.setCategory(
-                        .playAndRecord, mode: .default,
+                        .playAndRecord, mode: Self.recordingMode(for: session),
                         options: SystemVoiceRecorder.categoryOptions(builtInMicrophone: builtInMicrophone))
                     if builtInMicrophone || session.preferredInput != nil {
                         try? session.setPreferredInput(
