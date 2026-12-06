@@ -302,51 +302,47 @@ package final class StartAgentStore {
 
     package var launchUnavailableMessage: String? { selectedHost.flatMap { capabilities($0).rexAgentLaunchUnavailable } }
 
-    package func availability(of server: Host) -> LaunchServerAvailability { serverAvailability(server) }
+    package var serverAvailabilities: [Host.ID: LaunchServerAvailability] {
+        serversForSelectedHost.reduce(into: [:]) { $0[$1.id] = serverAvailability($1) }
+    }
 
     package var selectedServerAvailability: LaunchServerAvailability {
         selectedHost.map(serverAvailability) ?? .ready
     }
 
     package var serverNotices: [LaunchServerNotice] {
-        let selected = selectedServerAvailability
+        let selectedIsReady = selectedServerAvailability.isReady
         let servers = origin == nil ? serversForSelectedHost : [selectedHost].compactMap { $0 }
         return servers.compactMap { server in
             let availability = serverAvailability(server)
             guard !availability.isReady else { return nil }
             let isSelected = server.id == selectedHostID
-            let isRedialing = redialingServers[server.id] != nil
-            if !isSelected, !isRedialing {
-                guard let scope = availability.failureScope else { return nil }
-                if scope == .host, !selected.isReady { return nil }
+            let redialedFrom = redialingServers[server.id]
+            if !isSelected, redialedFrom == nil {
+                guard let scope = availability.failureScope, scope == .server || selectedIsReady else { return nil }
             }
-            let reported = availability.explanation == nil ? redialingServers[server.id] ?? availability : availability
-            let stopped = reported.readiness == .unavailable ? reported.state : nil
+            let shown = availability.readiness == .connecting ? redialedFrom ?? availability : availability
             return LaunchServerNotice(
-                id: server.id, label: LaunchHostChoice.serverLabel(for: server),
-                summary: isSelected ? reported.summary ?? stopped : nil,
-                detail: isSelected ? reported.explanation : nil,
-                blocksStart: isSelected,
-                isDialing: isRedialing || availability.readiness == .connecting,
-                offersRetry: availability.offersRetry && !isRedialing)
+                id: server.id, label: LaunchHostChoice.serverLabel(for: server), isSelected: isSelected,
+                summary: isSelected ? shown.summary : nil, detail: isSelected ? shown.detail : nil,
+                isDialing: redialedFrom != nil || availability.readiness == .connecting,
+                offersRetry: availability.offersRetry && redialedFrom == nil)
         }
     }
 
     package func retryServer(_ id: Host.ID) async {
         guard let server = hosts.first(where: { $0.id == id }) else { return }
-        var targets = [server]
-        if serverAvailability(server).failureScope == .host {
-            targets += serversForSelectedHost.filter { sibling in
+        let siblings = serverAvailability(server).failureScope == .host
+            ? serversForSelectedHost.filter { sibling in
                 let availability = serverAvailability(sibling)
                 return sibling.id != id && availability.offersRetry && availability.failureScope == .host
             }
-        }
-        targets.removeAll { redialingServers[$0.id] != nil }
-        guard !targets.isEmpty else { return }
+            : []
+        let targets = ([server] + siblings).filter { redialingServers[$0.id] == nil }
         for target in targets {
             redialingServers[target.id] = serverAvailability(target)
         }
-        let dials = targets.map(\.id).map { id in Task { await self.redialServer(id) } }
+        let dials = targets.map { target in Task { await self.redialServer(target.id) } }
         for dial in dials {
             await dial.value
         }
