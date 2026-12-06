@@ -215,6 +215,7 @@ def build(url: str, udid: str, dry_run: bool) -> None:
                      "-derivedDataPath", str(ROOT / "build/DerivedData-adhoc"),
                      "-archivePath", str(archive), "-allowProvisioningUpdates",
                      "SWIFT_OPTIMIZATION_LEVEL=-Osize",
+                     "SWIFT_COMPILATION_MODE=wholemodule", "LLVM_LTO=YES_THIN", "SWIFT_LTO=YES_THIN",
                      f"HEELER_SOURCE_REVISION={revision}", "archive"]),
         ("export", ["xcodebuild", "-exportArchive", "-archivePath", str(archive),
                     "-exportPath", str(directory / "export"), "-exportOptionsPlist", str(options),

@@ -282,8 +282,6 @@ package struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
 }
 
 package extension AgentStatus {
-    static let error = AgentStatus(rawValue: "error")
-
     /// The status as the UI spells it, or nil when there is nothing to say:
     /// herdr reports `unknown` for an Agent whose state it cannot read, and
     /// the word on its own tells the user nothing, so it is left out rather
