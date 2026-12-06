@@ -73,9 +73,33 @@ package enum SavedChatRemovalCopy {
     }
 }
 
+package struct AgentCloseLoss: OptionSet, Sendable {
+    package let rawValue: Int
+
+    package init(rawValue: Int) {
+        self.rawValue = rawValue
+    }
+
+    package static let turn = AgentCloseLoss(rawValue: 1 << 0)
+    package static let conversation = AgentCloseLoss(rawValue: 1 << 1)
+
+    package var message: String {
+        if contains(.turn) {
+            return contains(.conversation)
+                ? String(localized: "This closes the pane on the Host and stops the turn in progress. Resume can't bring this conversation back.")
+                : String(localized: "This closes the pane on the Host and stops the turn in progress. You can bring the conversation back from Resume.")
+        }
+        return String(localized: "This closes the pane on the Host. Resume can't bring this conversation back.")
+    }
+}
+
 package enum AgentCloseRequest: Equatable, Sendable {
-    case closeAgent
+    case closeAgent(losing: AgentCloseLoss)
     case removeSavedChat
+
+    package var asksFirst: Bool {
+        self != .closeAgent(losing: [])
+    }
 }
 
 package struct AgentCloseConfirmation {
@@ -115,8 +139,8 @@ package struct AgentCloseConfirmation {
 
     package var message: String {
         switch request {
-        case .closeAgent:
-            String(localized: "This closes the pane on the Host and removes the agent everywhere. This can't be undone.")
+        case .closeAgent(let loss):
+            loss.message
         case .removeSavedChat:
             SavedChatRemovalCopy.message(naming: title)
         }

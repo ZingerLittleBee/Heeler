@@ -2739,7 +2739,7 @@ struct ConsoleStoreTests {
         var closed = false
         let confirmation = AgentCloseConfirmation(
             title: "claude", isPresented: .constant(true),
-            request: store.closeRequest(for: saved.id),
+            request: store.closeRequest(for: saved),
             removeSavedChat: { removed = store.removeSavedChat(saved) },
             closeAgent: { closed = true })
         #expect(confirmation.question == SavedChatRemovalCopy.question)
@@ -2749,7 +2749,7 @@ struct ConsoleStoreTests {
         try await waitUntil("the Host should list the live Agent") {
             store.agents.map(\.id) == [saved.id] && !store.isSavedChat(saved.id)
         }
-        #expect(store.closeRequest(for: saved.id) == .closeAgent)
+        #expect(store.closeRequest(for: saved) != .removeSavedChat)
 
         confirmation.confirm()
 
@@ -2764,7 +2764,7 @@ struct ConsoleStoreTests {
         var removed = false
         var closed = false
         let confirmation = AgentCloseConfirmation(
-            title: "claude", isPresented: .constant(true), request: .closeAgent,
+            title: "claude", isPresented: .constant(true), request: .closeAgent(losing: .conversation),
             removeSavedChat: { removed = true },
             closeAgent: { closed = true })
 

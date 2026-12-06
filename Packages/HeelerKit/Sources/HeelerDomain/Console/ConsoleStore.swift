@@ -2751,8 +2751,22 @@ package final class ConsoleStore {
     }
 
     /// What a Close Agent dialog opened now asks for.
-    package func closeRequest(for id: ConsoleAgent.ID) -> AgentCloseRequest {
-        isSavedChat(id) ? .removeSavedChat : .closeAgent
+    package func closeRequest(for agent: ConsoleAgent) -> AgentCloseRequest {
+        if isSavedChat(agent.id) { return .removeSavedChat }
+        let live = agents.first { $0.id == agent.id } ?? agent
+        var loss: AgentCloseLoss = []
+        if live.agent.status == .working || live.agent.status == .blocked {
+            loss.insert(.turn)
+        }
+        if !listsConversationsInResume(of: live) {
+            loss.insert(.conversation)
+        }
+        return .closeAgent(losing: loss)
+    }
+
+    private func listsConversationsInResume(of agent: ConsoleAgent) -> Bool {
+        guard let program = ChatProgram(rawValue: agent.agent.kind) else { return false }
+        return capabilities(for: agent.hostID).startsAgents && readsConversations(of: program, on: agent.hostID)
     }
 
     /// Removes a saved Chat entry from this device, which needs no Host and
