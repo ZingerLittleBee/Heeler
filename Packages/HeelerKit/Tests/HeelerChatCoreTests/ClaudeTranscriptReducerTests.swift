@@ -267,9 +267,10 @@ struct ClaudeTranscriptReducerTests {
         let launched = ChatToolActivity(
             kind: .agent, name: "Agent", title: "Run touch sub.txt", subtitle: "general-purpose", status: .running,
             callID: callID, output: ChatOutputReference(offset: 76158, length: 2374))
-        let work = ChatBackgroundWorkItem(
+        var work = ChatBackgroundWorkItem(
             id: callID, kind: .subagent, title: "Run touch sub.txt", subtitle: "general-purpose",
             launchOffset: 74431, launchedAt: Self.date("2026-10-06T05:52:39.055Z"))
+        work.taskID = "a9985bf0a8b4ebbe3"
 
         let before = try Self.transcript(activity: .idle) { $0.offset < 80860 }
         #expect(Self.tool("tool:\(callID)", in: before) == launched)

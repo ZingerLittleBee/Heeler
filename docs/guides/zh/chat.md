@@ -72,7 +72,7 @@ Heeler 会记住你的选择，之后打开的 Agent 都会先显示 Chat，直�
 - **Agent 工作时**，只要 Agent 终端里的输入框为空，Chat 就会立即发送你的消息，交由 Agent 排队或引导当前这一轮。输入框为空时按钮显示为 **Stop**，开始打字后会自动切回 **Send**。
 - **停止。** Agent 工作时，如果输入框是空的，**Send** 会变成 **Stop**。轻点它可以中断这一轮。
 - **命令。** 输入 `/` 可以选择 `/compact` 或 Agent 的技能。其他命令（例如 `/model`）请在终端中运行。
-- **图片和文件。** 在 Herdr TUI、Herdr Core、Tmux 和 Rex Host 上，轻点 **+**，再选择 **Add Image**、**Paste Image** 或 **Add File**。Paste Image 使用剪贴板里的图片，直接把图片粘贴到消息里也一样。Heeler 会把它上传到 Host，并把路径加到你的消息里。
+- **图片和文件。** 在 Herdr TUI、Herdr Core、Tmux 和 Rex Host 上，轻点 **+**，再选择 **Add Image**、**Take Photo**、**Paste Image** 或 **Add File**。Take Photo 会打开相机：最多连拍 10 张，然后轻点 **Done**。拍下的照片不会存入相册。Paste Image 使用剪贴板里的图片，直接把图片粘贴到消息里也一样。Heeler 会把它上传到 Host，并把路径加到你的消息里。
 
 ### Devin CLI
 

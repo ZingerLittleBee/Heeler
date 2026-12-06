@@ -1478,6 +1478,24 @@ package final class AgentChatStore {
         return await engine.agySwarmTranscript(of: conversationID, isWorking: isWorking)
     }
 
+    package func loadAgentTranscript(
+        agentID: String, isWorking: Bool, loadsEarlier: Bool = false
+    ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
+        guard program == .claude, case .following = conversation.phase, isHostConnected, let engine else {
+            return .failure(.notFollowing)
+        }
+        return await engine.claudeAgentTranscript(of: agentID, isWorking: isWorking, loadsEarlier: loadsEarlier)
+    }
+
+    package func loadAgentOutput(
+        agentID: String, tool: ChatToolActivity
+    ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
+        guard program == .claude, case .following = conversation.phase, isHostConnected, let engine else {
+            return .failure(.notFollowing)
+        }
+        return await engine.claudeAgentOutput(of: agentID, tool: tool)
+    }
+
     /// The Console's Host status changed. Rows expanded while it was not
     /// connected are read once it is.
     package func hostConnectionChanged(_ isConnected: Bool) {
@@ -1661,10 +1679,12 @@ package final class AgentChatStore {
         sendStatuses[id] = nil
         if let entry = recordedEntryBySend.removeValue(forKey: id) {
             withdrawnEntries.insert(entry)
-            if hideWithdrawnEntries(in: &conversation.transcript) {
+            var next = conversation
+            if hideWithdrawnEntries(in: &next.transcript) {
                 withdrawnRevision &+= 1
-                conversation.revision &+= 1
-                conversation.entriesVersion &+= 1
+                next.revision &+= 1
+                next.entriesVersion &+= 1
+                conversation = next
             }
         } else if send.generation == conversationGeneration {
             withdrawnSends.append(send)
@@ -4685,15 +4705,23 @@ package final class AgentChatStore {
             }
         }
         if statuses != sendStatuses { sendStatuses = statuses }
-        if applyClaimedPrompts(to: &conversation.transcript, layoutGeneration: layout) {
-            claimedImageRevision &+= 1
-            conversation.revision &+= 1
-            conversation.entriesVersion &+= 1
-        }
-        if hideWithdrawnEntries(in: &conversation.transcript) {
-            withdrawnRevision &+= 1
-            conversation.revision &+= 1
-            conversation.entriesVersion &+= 1
+        var revised = conversation.transcript
+        let claimed = applyClaimedPrompts(to: &revised, layoutGeneration: layout)
+        let hidden = hideWithdrawnEntries(in: &revised)
+        if claimed || hidden {
+            var next = conversation
+            next.transcript = revised
+            if claimed {
+                claimedImageRevision &+= 1
+                next.revision &+= 1
+                next.entriesVersion &+= 1
+            }
+            if hidden {
+                withdrawnRevision &+= 1
+                next.revision &+= 1
+                next.entriesVersion &+= 1
+            }
+            conversation = next
         }
         // The send that raised the concern was recorded here after all.
         if let concern = sessionConcern, statuses[concern.raisedBy] == .recorded { sessionConcern = nil }

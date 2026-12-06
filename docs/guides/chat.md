@@ -71,7 +71,7 @@ Type in **Message Agent** and tap **Send**. Chat types the message into the Agen
 - **While the Agent works**, Chat sends your message right away so the Agent can queue or steer it, as long as its terminal input box is empty. When your draft is empty, the button shows **Stop**; typing switches it back to **Send**.
 - **Stop.** While the Agent works and your message is empty, **Send** becomes **Stop**. Tap it to interrupt the turn.
 - **Commands.** Type `/` to pick `/compact` or one of the Agent's skills. Other commands, such as `/model`, go in the terminal.
-- **Images and files.** On Herdr TUI, Herdr Core, Tmux and Rex Hosts, tap **+**, then **Add Image**, **Paste Image** or **Add File**. Paste Image takes the image on your clipboard, as does pasting one into the message. Heeler uploads it to the Host and adds its path to your message.
+- **Images and files.** On Herdr TUI, Herdr Core, Tmux and Rex Hosts, tap **+**, then **Add Image**, **Take Photo**, **Paste Image** or **Add File**. Take Photo opens the camera: take up to 10 photos and tap **Done**. They are not saved to your photo library. Paste Image takes the image on your clipboard, as does pasting one into the message. Heeler uploads it to the Host and adds its path to your message.
 
 ### Devin CLI
 
