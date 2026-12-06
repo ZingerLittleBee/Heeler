@@ -64,4 +64,86 @@ struct AgentUsageLimitsTests {
         #expect(limits.windows?.last?.expired == true)
         #expect(limits.windows?.last?.usedPercent == nil)
     }
+
+    @Test func aFailedReadKeepsTheLastReadingUntilItsWindowsReset() throws {
+        let read = try AgentUsageLimitFixture.report()
+        let failed = try AgentUsageLimitFixture.report(state: "error", reason: "requestFailed")
+        let all = AgentUsageLimitsChoice(claude: true, codex: true, agy: true)
+        let now = Date()
+
+        let kept = failed.preservingLiveLimitsNotReadAgain(
+            from: read, previousIncluded: all, currentIncluded: all, now: now)
+        let limits = try #require(kept.programs?.last?.usageLimits)
+        #expect(limits.state == "throttled")
+        #expect(limits.reason == "requestFailed")
+        #expect(limits.windows?.first?.usedPercent == 18)
+
+        let beforeReset = failed.preservingLiveLimitsNotReadAgain(
+            from: kept, previousIncluded: all, currentIncluded: all, now: now.addingTimeInterval(2 * 86_400))
+        #expect(beforeReset.programs?.last?.usageLimits.state == "throttled")
+
+        let afterReset = failed.preservingLiveLimitsNotReadAgain(
+            from: kept, previousIncluded: all, currentIncluded: all, now: now.addingTimeInterval(4 * 86_400))
+        #expect(afterReset.programs?.last?.usageLimits.state == "error")
+    }
+
+    @Test func anAnswerThatNeedsTheUserKeepsTheLastReadingForHalfAnHour() throws {
+        let read = try AgentUsageLimitFixture.report()
+        let missing = try AgentUsageLimitFixture.report(state: "unavailable", reason: "programMissing")
+        let all = AgentUsageLimitsChoice(claude: true, codex: true, agy: true)
+        let now = Date()
+
+        let kept = missing.preservingLiveLimitsNotReadAgain(
+            from: read, previousIncluded: all, currentIncluded: all, now: now)
+        #expect(kept.programs?.last?.usageLimits.state == "throttled")
+        #expect(kept.programs?.last?.usageLimits.windows?.first?.usedPercent == 18)
+
+        let withinGrace = missing.preservingLiveLimitsNotReadAgain(
+            from: kept, previousIncluded: all, currentIncluded: all, now: now.addingTimeInterval(29 * 60))
+        #expect(withinGrace.programs?.last?.usageLimits.state == "throttled")
+
+        let pastGrace = missing.preservingLiveLimitsNotReadAgain(
+            from: withinGrace, previousIncluded: all, currentIncluded: all, now: now.addingTimeInterval(31 * 60))
+        #expect(pastGrace.programs?.last?.usageLimits.state == "unavailable")
+        #expect(pastGrace.programs?.last?.usageLimits.reason == "programMissing")
+    }
+
+    @Test func aBackgroundReadingKeepsTheWidgetsLastWindowsByTheSameRule() throws {
+        let hostID = UUID()
+        let now = Date()
+        let read = AgentUsageStore.State.available(try AgentUsageLimitFixture.report())
+        let missing = AgentUsageStore.State.available(
+            try AgentUsageLimitFixture.report(state: "unavailable", reason: "programMissing"))
+        let shown = UsageWidgetSnapshot(
+            readings: [AgentUsageWidgetReading(id: hostID, name: "Studio Mac", state: read, readAt: now, isConnected: true)],
+            previous: nil, now: now)
+        func backgroundReading(after previous: UsageWidgetSnapshot, at date: Date) -> UsageWidgetSnapshot.Limits? {
+            UsageWidgetSnapshot(
+                readings: [
+                    AgentUsageWidgetReading(
+                        id: hostID, name: "Studio Mac", state: missing, readAt: date, isConnected: true,
+                        keepsLastReadings: true)
+                ],
+                previous: previous, now: date
+            ).host(hostID)?.limits.first { $0.program == "codex" }
+        }
+
+        let firstRead = now.addingTimeInterval(60)
+        let kept = try #require(backgroundReading(after: shown, at: firstRead))
+        #expect(kept.isLastReading)
+        #expect(kept.windows.first?.usedPercent == 18)
+        #expect(kept.leftOut == nil)
+
+        let keptSnapshot = UsageWidgetSnapshot(
+            readings: [
+                AgentUsageWidgetReading(
+                    id: hostID, name: "Studio Mac", state: missing, readAt: firstRead, isConnected: true,
+                    keepsLastReadings: true)
+            ],
+            previous: shown, now: firstRead)
+        let pastGrace = try #require(backgroundReading(after: keptSnapshot, at: firstRead.addingTimeInterval(31 * 60)))
+        #expect(!pastGrace.isLastReading)
+        #expect(pastGrace.windows.isEmpty)
+        #expect(pastGrace.leftOut == .programMissing)
+    }
 }
