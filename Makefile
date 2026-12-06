@@ -220,6 +220,7 @@ archive: generate ## Archive locally for inspection (no distribution upload)
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release \
 		-destination 'generic/platform=iOS' -archivePath $(ARCHIVE) \
 		-allowProvisioningUpdates SWIFT_OPTIMIZATION_LEVEL=-Osize \
+		SWIFT_COMPILATION_MODE=wholemodule LLVM_LTO=YES_THIN SWIFT_LTO=YES_THIN \
 		HEELER_SOURCE_REVISION=$$(scripts/source-revision.sh) archive
 
 # Options are make variables, not flags: make eats `--dry-run` as its own -n and
