@@ -21,13 +21,15 @@ package enum ServerKindDetectionScript {
         /// Nil when the Rex part did not read. On native Windows it is the
         /// pipe probe's report.
         package var rex: RexProbe.Report?
+        package var runningNamedCoreSessions: [String]
 
-        package init(herdrStatus: Int32, herdrOutput: Data, location: HerdrCoreLocator.Location?, tmux: TmuxProbe.Report? = nil, rex: RexProbe.Report? = nil) {
+        package init(herdrStatus: Int32, herdrOutput: Data, location: HerdrCoreLocator.Location?, tmux: TmuxProbe.Report? = nil, rex: RexProbe.Report? = nil, runningNamedCoreSessions: [String] = []) {
             self.herdrStatus = herdrStatus
             self.herdrOutput = herdrOutput
             self.location = location
             self.tmux = tmux
             self.rex = rex
+            self.runningNamedCoreSessions = runningNamedCoreSessions
         }
     }
 
@@ -46,6 +48,7 @@ package enum ServerKindDetectionScript {
             """.utf8)
         script.append(Data(RexProbe.script(nonce: nonce).utf8))
         if let locator = try? HerdrCoreLocator.script(session: session, nonce: nonce) {
+            script.append(Data(HerdrCoreLocator.namedSessionsScript(nonce: nonce).utf8))
             script.append(locator)
         } else {
             script.append(Data("exit 0\n".utf8))
@@ -97,6 +100,8 @@ package enum ServerKindDetectionScript {
             herdrOutput: Data(lines[(begin + 1)..<statusLine].joined(separator: [UInt8(ascii: "\n")])),
             location: location,
             tmux: platform == .nativeWindows ? nil : try? TmuxProbe.parse(stdout: stdout, nonce: nonce),
-            rex: try? RexProbe.parse(stdout: stdout, nonce: nonce))
+            rex: try? RexProbe.parse(stdout: stdout, nonce: nonce),
+            runningNamedCoreSessions: ranLocator && platform != .nativeWindows
+                ? HerdrCoreLocator.parseRunningNamedSessions(stdout: stdout, nonce: nonce) : [])
     }
 }
