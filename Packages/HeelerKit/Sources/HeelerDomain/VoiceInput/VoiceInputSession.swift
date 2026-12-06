@@ -342,7 +342,6 @@ package final class VoiceInputSession {
     package static let minimumDuration: TimeInterval = 0.5
     /// How often the bar's waveform takes the microphone's level.
     package static let levelInterval: Duration = .milliseconds(70)
-    private static let preDuckDelay: Duration = .milliseconds(250)
 
     package let settings: VoiceInputSettings
     @ObservationIgnored private var resolvedRecorder: (any VoiceRecorder)?
@@ -355,7 +354,6 @@ package final class VoiceInputSession {
     @ObservationIgnored private var activeInputID: UUID?
     @ObservationIgnored private var activeTranscriber: (any VoiceStreamRecognizer)?
     @ObservationIgnored private var isRecorderRunning = false
-    @ObservationIgnored private var isPreDucked = false
 
     private var recorder: any VoiceRecorder {
         if let resolvedRecorder { return resolvedRecorder }
@@ -439,7 +437,7 @@ package final class VoiceInputSession {
             stop(other)
         } else if activeInput === input {
             cancel(input)
-        } else if activeInputID != nil || isRecorderRunning || isPreDucked || activeTranscriber != nil {
+        } else if activeInputID != nil || isRecorderRunning || activeTranscriber != nil {
             abortOrphanedCapture()
         }
         input.session = self
@@ -456,51 +454,21 @@ package final class VoiceInputSession {
         input.task = Task { [weak self, weak input] in
             guard let self else { return }
             let granted = await recorder.requestPermission()
-            let preDuckStart: ContinuousClock.Instant?
-            do {
-                guard let currentInput = input else {
-                    abortIfOwned(by: ownerID)
-                    return
-                }
-                guard currentInput.generation == generation, activeInput === currentInput else { return }
-                guard granted else {
-                    clearActive(ifOwnedBy: currentInput)
-                    currentInput.fail(.microphoneDenied)
-                    return
-                }
-                let didPreDuck = await recorder.prepareDucking()
-                guard let currentInput = input else {
-                    if didPreDuck { resolvedRecorder?.cancel() }
-                    abortIfOwned(by: ownerID)
-                    return
-                }
-                guard currentInput.generation == generation, activeInput === currentInput else {
-                    if didPreDuck { resolvedRecorder?.cancel() }
-                    return
-                }
-                isPreDucked = didPreDuck
-                preDuckStart = didPreDuck ? ContinuousClock.now : nil
-            }
-            var onAudio: VoiceAudioSink?
-            if streams {
-                guard let currentInput = input else {
-                    abortIfOwned(by: ownerID)
-                    return
-                }
-                guard let sink = await startStream(for: currentInput, generation: generation) else { return }
-                onAudio = sink
-            }
-            if let preDuckStart {
-                let elapsed = ContinuousClock.now - preDuckStart
-                if elapsed < Self.preDuckDelay {
-                    try? await Task.sleep(for: Self.preDuckDelay - elapsed)
-                }
-            }
             guard let input else {
                 abortIfOwned(by: ownerID)
                 return
             }
             guard input.generation == generation, activeInput === input else { return }
+            guard granted else {
+                clearActive(ifOwnedBy: input)
+                input.fail(.microphoneDenied)
+                return
+            }
+            var onAudio: VoiceAudioSink?
+            if streams {
+                guard let sink = await startStream(for: input, generation: generation) else { return }
+                onAudio = sink
+            }
             await beginRecording(input, generation: generation, onAudio: onAudio)
         }
         return .handled
@@ -577,9 +545,8 @@ package final class VoiceInputSession {
             activeInputID = nil
             let tracked = activeTranscriber
             activeTranscriber = nil
-            if isRecorderRunning || isPreDucked {
+            if isRecorderRunning {
                 isRecorderRunning = false
-                isPreDucked = false
                 resolvedRecorder?.cancel()
             }
             if let tracked, tracked !== input.transcriber {
@@ -620,7 +587,6 @@ package final class VoiceInputSession {
         let transcriber = activeTranscriber
         activeTranscriber = nil
         isRecorderRunning = false
-        isPreDucked = false
         resolvedRecorder?.cancel()
         transcriber?.cancel()
     }
@@ -630,10 +596,6 @@ package final class VoiceInputSession {
         activeInput = nil
         activeInputID = nil
         activeTranscriber = nil
-        if isPreDucked {
-            isPreDucked = false
-            resolvedRecorder?.cancel()
-        }
     }
 
     fileprivate func composerDidLeaveScreen(_ input: ComposerVoiceInput) {
@@ -706,12 +668,10 @@ package final class VoiceInputSession {
         }
         input.task = nil
         guard input.generation == generation, activeInput === input else {
-            isPreDucked = false
             recorder.cancel()
             input.transcriber?.cancel()
             return
         }
-        isPreDucked = false
         isRecorderRunning = true
         activeInput = input
         activeInputID = input.instanceID
