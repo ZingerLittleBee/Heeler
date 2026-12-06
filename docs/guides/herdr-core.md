@@ -35,9 +35,9 @@ Heeler looks once without starting anything and lists what the machine runs:
 | Herdr Core | Leave it checked and tap **Add Host with 1 Server**. |
 | Herdr Core beside Herdr TUI or Tmux | Check each one you want in Heeler. They are all Servers of this one Host. |
 | No Herdr Core | Add the Host anyway. Start the core, open the Host, tap **Scan Again**, and turn on **Herdr Core**. |
-| A core started with `HC_SESSION=<name>` | Add the Host, open it, tap **Add by Name…**, choose **Herdr Core**, type the name, and tap **Turn On**. |
+| A core started with `HC_SESSION=<name>` | While it runs on macOS or Linux, it is listed as **Herdr Core · name**: check each one you want. For one that is stopped, or on Windows, add the Host, open it, tap **Add by Name…**, choose **Herdr Core**, type the name, and tap **Turn On**. |
 
-Each Server has a switch on the Host's page. Tap a Server that is on to open its own page, with its checks and Host Helper. The connection is the Host's, under **Routes**.
+Each Server has a switch on the Host's page. Tap a Server that is on to open its own page, with its checks and Host Helper. The connection is the Host's, under **Routes**. A named core you start later appears there after **Scan Again**, switched off.
 
 | The Host's page | Add by Name |
 | --- | --- |
@@ -53,7 +53,7 @@ While the core is stopped, Heeler rechecks on its own, or you can tap **Run Chec
 
 | Host reads | What to do |
 | --- | --- |
-| **Herdr Core is not running** | Start the Herdr desktop app or Herdr Core. A core started under another name is a Server of its own: turn it on with **Add by Name…**. If a crash left a socket file, start the core or allow stream-local forwarding. |
+| **Herdr Core is not running** | Start the Herdr desktop app or Herdr Core. A core started under another name is a Server of its own: tap **Scan Again** on the Host's page and turn it on, or use **Add by Name…** on Windows. If a crash left a socket file, start the core or allow stream-local forwarding. |
 | **Herdr Core is not installed** | Install Herdr Core on the SSH `PATH`, at `~/.local/bin/herdr-core`, or with its Windows installer, then tap **Run Checks Again**. |
 | **Herdr Core needs an update** | Run the update command on the Server's page, then tap **Run Checks Again**. |
 | **The SSH server refuses socket forwarding** | Set `AllowStreamLocalForwarding yes` in `sshd_config`, reload `sshd`, and tap **Run Checks Again**. |

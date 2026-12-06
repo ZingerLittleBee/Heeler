@@ -423,6 +423,7 @@ struct ConsoleHostIssueCornerBadge: View {
     @State private var isExpanded: Bool
     @State private var seenAttentionKeys: Set<ConsoleHostIssueCornerPresentation.AttentionKey> = []
     @State private var collapseGeneration = 0
+    @State private var profileStore = SSHCertificateProfileStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let cornerRadius: CGFloat = 12
@@ -450,6 +451,11 @@ struct ConsoleHostIssueCornerBadge: View {
 
     private var presentation: ConsoleHostIssueCornerPresentation? {
         ConsoleHostIssueCornerPresentation(issues: issues)
+    }
+
+    private var soleCertificateIssue: ActionableSSHCertificateIssue? {
+        guard issues.count == 1, let issue = issues.first, !issue.isConnected else { return nil }
+        return profileStore.actionableIssue(forProfileID: issue.certificateProfileID)
     }
 
     var body: some View {
@@ -539,7 +545,10 @@ struct ConsoleHostIssueCornerBadge: View {
         .buttonStyle(ConsoleHostIssueCornerButtonStyle())
         .hoverEffect(.highlight)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(current.accessibilityLabel)
+        .accessibilityLabel(
+            soleCertificateIssue.map { "\(current.expandedTitle): \($0.headline)" }
+                ?? current.accessibilityLabel
+        )
         .accessibilityHint(current.accessibilityHint ?? "")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(accessibilityID)
@@ -551,7 +560,7 @@ struct ConsoleHostIssueCornerBadge: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
-            if let status = current.expandedStatus {
+            if let status = soleCertificateIssue?.shortStatus ?? current.expandedStatus {
                 Text(verbatim: "· \(status)")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
