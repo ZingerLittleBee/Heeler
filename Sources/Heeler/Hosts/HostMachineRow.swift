@@ -111,6 +111,7 @@ struct HostMachineRowContent: View {
     /// After the name: Plugin or Helper updates wait on this Host.
     var updateTag: HostUpdatesSnapshot.Tag?
     var showsTrailing = true
+    var subtitleOverride: String?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -122,7 +123,7 @@ struct HostMachineRowContent: View {
                         titleText
                         if let updateTag { HostUpdateTag(tag: updateTag) }
                     }
-                    if let subtitle = presentation.subtitle {
+                    if let subtitle = subtitleOverride ?? presentation.subtitle {
                         subtitleText(subtitle)
                     }
                 }

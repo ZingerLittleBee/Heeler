@@ -490,6 +490,7 @@ struct HostListView: View {
         let machine = entry.machine
         let records = machine.members.map(\.id)
         let stopped = entry.presentation.servers.filter(\.offersRetry)
+        let certIssue = stopped.isEmpty ? nil : actionableCertificateIssue(for: machine)
         let rowSourceID = "hosts.row.\(machine.representative.id.uuidString)"
         let isRetrying =
             certRenewal.renewingSourceID == rowSourceID
@@ -508,14 +509,15 @@ struct HostListView: View {
                     .fixedSize()
                 HostMachineRowContent(
                     presentation: entry.presentation, unseen: entry.unseen,
-                    updateTag: entry.updateTag, showsTrailing: !isRemoving && stopped.isEmpty)
+                    updateTag: entry.updateTag, showsTrailing: !isRemoving && stopped.isEmpty,
+                    subtitleOverride: certIssue?.headline)
                 if isRemoving {
                     ProgressView()
                         .controlSize(.small)
                         .fixedSize()
                         .accessibilityHidden(true)
                 } else if !stopped.isEmpty {
-                    if let certIssue = actionableCertificateIssue(for: machine) {
+                    if let certIssue {
                         SSHCertificateRenewDiscButton(
                             isBusy: isRetrying,
                             accessibilityLabelText: certIssue.buttonTitle(isBusy: false)
