@@ -160,7 +160,7 @@ struct AgentUsageBackgroundRefresh {
         if case .available = chosen.state {} else if !everyServerAnswered { return nil }
         return AgentUsageWidgetReading(
             id: host.id, name: host.name, state: chosen.state, readAt: chosen.readAt,
-            isConnected: chosen.isConnected)
+            isConnected: chosen.isConnected, keepsLastReadings: true)
     }
 }
 

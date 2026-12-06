@@ -13,6 +13,7 @@ package struct AgentUsageWidgetReading: Equatable {
     /// A core Host's read dials its own connection, so a launch that has not read
     /// it yet has nothing new to say, and what it last answered still stands.
     package var keepsLastAnswerUntilRead = false
+    package var keepsLastReadings = false
 
     package init(
         id: Host.ID,
@@ -20,7 +21,8 @@ package struct AgentUsageWidgetReading: Equatable {
         state: AgentUsageStore.State,
         readAt: Date?,
         isConnected: Bool,
-        keepsLastAnswerUntilRead: Bool = false
+        keepsLastAnswerUntilRead: Bool = false,
+        keepsLastReadings: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -28,6 +30,7 @@ package struct AgentUsageWidgetReading: Equatable {
         self.readAt = readAt
         self.isConnected = isConnected
         self.keepsLastAnswerUntilRead = keepsLastAnswerUntilRead
+        self.keepsLastReadings = keepsLastReadings
     }
 }
 
@@ -323,7 +326,8 @@ extension UsageWidgetSnapshot.Host {
                 self = kept
             } else {
                 self.init(
-                    id: reading.id, name: reading.name, report: report, readAt: report.figuresDate(readAt: readAt))
+                    id: reading.id, name: reading.name, report: report, readAt: report.figuresDate(readAt: readAt),
+                    lastRead: reading.keepsLastReadings ? kept : nil, now: now)
             }
         case .requirement, .unsupportedPlatform, .hostHelper, .runtimeMissing, .updateRequired:
             self.init(id: reading.id, name: reading.name, excludedReason: AgentUsageScope.exclusion(for: reading.state))
@@ -356,9 +360,14 @@ extension UsageWidgetSnapshot.Host {
             programs: [], limits: [])
     }
 
-    package init(id: UUID, name: String, report: AgentUsageReport, readAt: Date) {
+    package init(
+        id: UUID, name: String, report: AgentUsageReport, readAt: Date,
+        lastRead: UsageWidgetSnapshot.Host? = nil, now: Date = .now
+    ) {
         let programs = report.programs ?? []
-        let entries = AgentUsageLimitsCard.readings(for: report).map(UsageWidgetSnapshot.Limits.init)
+        let entries = AgentUsageLimitsCard.readings(for: report).map { card in
+            UsageWidgetSnapshot.Limits(card, lastRead: lastRead, now: now)
+        }
         // A program's own reading is its Default Account's, while Codex falls
         // back to each Account's own sessions: an added Account can still
         // show windows when the program reads as missing, and keeps it shown.
@@ -411,6 +420,27 @@ extension UsageWidgetSnapshot.Limits {
         }
     }
 
+    package init(_ card: AgentUsageLimitsCard, lastRead: UsageWidgetSnapshot.Host?, now: Date) {
+        let answered = Self(card)
+        guard case .limits(_, _, _, let limits) = card,
+            let last = lastRead?.limits.first(where: { $0.id == answered.id }),
+            last.hasLiveWindows(now: now)
+        else {
+            self = answered
+            return
+        }
+        let since = last.unavailableSince ?? now
+        guard limits.keepsLastReading(unavailableSince: since, now: now) else {
+            self = answered
+            return
+        }
+        self.init(
+            program: answered.program, name: answered.name, account: answered.account,
+            accountID: answered.accountID, message: nil, isLastReading: true, source: last.source,
+            observedAt: last.observedAt, windows: last.windows,
+            unavailableSince: limits.isKnownUnavailable ? since : nil)
+    }
+
     private init(
         program: String, name: String, account: String?, accountID: String?,
         limits: AgentUsageReport.Program.UsageLimits
@@ -434,6 +464,7 @@ extension UsageWidgetSnapshot.Limits {
                     id: window.id, name: AgentUsageLimitsCopy.windowName(window, program: program),
                     usedPercent: window.usedPercent, resetsAt: AgentUsageISO8601.date(window.resetsAt),
                     expired: window.expired)
-            })
+            },
+            unavailableSince: AgentUsageISO8601.date(limits.unavailableSince))
     }
 }
