@@ -48,9 +48,9 @@ SPEC_HELP = """spec (paths relative to the file; times in clip seconds unless no
   length      output seconds in all; the clip's last frame holds to the end
   drops       [[start, end], ...] clip stretches left out; keep them inside still screens
   crf         x264 quality (default 16)
-  scenes      in order, each:
-    in        when its text enters; the previous scene's text leaves just before
-    kicker    small label; scenes with one are the steps of the progress bars
+  cards      in order, each:
+    in        when its text enters; the previous card's text leaves just before
+    kicker    small label; cards with one are the steps of the progress bars
     title     lines; {braces} dim a part
     title_size
     body      one paragraph, wrapped; a newline forces a break; [[x]] draws x as a key
@@ -300,22 +300,22 @@ class Device:
 
 
 class Block:
-    def __init__(self, scene: dict, icon: Image.Image, start: float, end: float | None) -> None:
+    def __init__(self, card: dict, icon: Image.Image, start: float, end: float | None) -> None:
         self.start, self.end = start, end
         self.items = []
-        accent = tuple(scene["accent"])
-        size = scene.get("title_size", 104)
+        accent = tuple(card["accent"])
+        size = card.get("title_size", 104)
         title_font, body_font = sans(size, 700), sans(BODY, 400)
-        by_words = len(scene.get("title", [])) > 1
+        by_words = len(card.get("title", [])) > 1
         if by_words:
-            titles = [body_lines(text, title_font, INK, accent, 10 * W)[0] for text in scene["title"]]
+            titles = [body_lines(text, title_font, INK, accent, 10 * W)[0] for text in card["title"]]
         else:
-            titles = [title_line(text, title_font, INK, MUTED) for text in scene.get("title", [])]
-        body = [line for part in scene.get("body", "").split("\n") if part
+            titles = [title_line(text, title_font, INK, MUTED) for text in card.get("title", [])]
+        body = [line for part in card.get("body", "").split("\n") if part
                 for line in body_lines(part, body_font, SOFT, accent, COLUMN)]
-        kicker = title_line(scene["kicker"], mono(26, "Medium"), accent, accent, 3.0, False) if "kicker" in scene \
+        kicker = title_line(card["kicker"], mono(26, "Medium"), accent, accent, 3.0, False) if "kicker" in card \
             else None
-        icon_size = 116 if scene.get("end") else 0
+        icon_size = 116 if card.get("end") else 0
         pitch, body_pitch = size * 1.1, round(BODY * 1.38)
         total = ((icon_size + 40 if icon_size else 0) + (58 if kicker else 0) + pitch * len(titles)
                  + (26 + body_pitch * len(body) if body else 0))
@@ -379,15 +379,15 @@ class Composition:
         self.frames = round(spec["length"] * FPS)
         self.device = Device(self.size, spec.get("scale", 3))
         icon = Image.open(spec.get("icon", ROOT / "landing" / "public" / "icon-512.png"))
-        scenes = spec["scenes"]
-        starts = [self.out(scene["in"]) for scene in scenes]
-        self.blocks = [Block(scene, icon, start, starts[i + 1] - ENTER_GAP if i + 1 < len(scenes) else None)
-                       for i, (scene, start) in enumerate(zip(scenes, starts))]
-        self.fields = [(start, backdrop((W, H), light=(tuple(scene["accent"]), LIGHT_CENTER, LIGHT_RADII))
-                        .convert("RGB")) for scene, start in zip(scenes, starts)]
+        cards = spec["cards"]
+        starts = [self.out(card["in"]) for card in cards]
+        self.blocks = [Block(card, icon, start, starts[i + 1] - ENTER_GAP if i + 1 < len(cards) else None)
+                       for i, (card, start) in enumerate(zip(cards, starts))]
+        self.fields = [(start, backdrop((W, H), light=(tuple(card["accent"]), LIGHT_CENTER, LIGHT_RADII))
+                        .convert("RGB")) for card, start in zip(cards, starts)]
         self.moves = []
-        for scene in scenes:
-            view = scene.get("camera")
+        for card in cards:
+            view = card.get("camera")
             if view is None:
                 continue
             top = {"top": DEVICE_EDGE, "bottom": H - DEVICE_EDGE - DEVICE_FIT * view["zoom"],
@@ -397,11 +397,11 @@ class Composition:
                 self.initial = (first, top + DEVICE_FIT * (view["zoom"] - first) / 2)
                 self.moves.append((0.0, SETTLE[1], view["zoom"], top, ease_out))
             else:
-                self.moves.append((self.out(view.get("at", scene["in"])), view.get("dur", 0.9), view["zoom"], top,
+                self.moves.append((self.out(view.get("at", card["in"])), view.get("dur", 0.9), view["zoom"], top,
                                    ease_in_out))
-        self.steps = [(start, block.end, tuple(scene["accent"]))
-                      for scene, start, block in zip(scenes, starts, self.blocks) if "kicker" in scene]
-        self.closing = next((start for scene, start in zip(scenes, starts) if scene.get("end")), None)
+        self.steps = [(start, block.end, tuple(card["accent"]))
+                      for card, start, block in zip(cards, starts, self.blocks) if "kicker" in card]
+        self.closing = next((start for card, start in zip(cards, starts) if card.get("end")), None)
         name, version = spec.get("brand", ["Heeler", ""])
         name_line = title_line(name, sans(32, 600), INK, MUTED, by_chars=False)
         version_line = title_line(version, mono(23, "Regular"), MUTED, MUTED, by_chars=False)
@@ -536,7 +536,7 @@ def sheet(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Frame a full-screen promo clip for landscape posts: the clip plays inside a drawn device on "
-                    "one side of a 1920x1080 field, with titles beside it that change scene by scene while the "
+                    "one side of a 1920x1080 field, with titles beside it that change card by card while the "
                     "view moves over the device.",
         epilog=SPEC_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
