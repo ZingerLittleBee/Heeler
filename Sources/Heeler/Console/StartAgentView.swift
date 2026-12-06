@@ -663,7 +663,9 @@ struct StartHostPickers: View {
                 }
                 if onCheckAgain != nil {
                     Divider()
-                    (isCheckingServers ? Text("Checking…") : Text("Check Again"))
+                    Label(
+                        isCheckingServers ? "Checking…" : "Check Again",
+                        systemImage: "arrow.clockwise")
                         .tag(ServerChoice?.some(.checkAgain))
                         .selectionDisabled(isCheckingServers)
                 }
