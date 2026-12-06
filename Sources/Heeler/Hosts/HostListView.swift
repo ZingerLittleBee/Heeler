@@ -416,24 +416,12 @@ struct HostListView: View {
         }
     }
 
-    /// Returns the Host's assigned Certificate Profile when its stored certificate
+    /// Returns the Host's actionable certificate issue when its stored certificate
     /// is expired, missing, or corrupt and can be renewed directly from the row.
-    private func actionableCertificateProfile(
+    private func actionableCertificateIssue(
         for machine: HostMachine
-    ) -> (profile: SSHCertificateProfile, hasCertificate: Bool)? {
-        let _ = certProfileStore.revision
-        guard let profile = certProfileStore.assignedProfile(for: machine) else { return nil }
-        switch certProfileStore.cachedCertificateStatus(for: profile.id) {
-        case .valid(let cert):
-            switch cert.validity() {
-            case .valid, .notYetValid:
-                return nil
-            case .expired:
-                return (profile, true)
-            }
-        case .missing, .corrupt:
-            return (profile, false)
-        }
+    ) -> ActionableSSHCertificateIssue? {
+        certProfileStore.actionableIssue(for: machine)
     }
 
     /// Over the groups: the updates the Hosts wait on, and one button for all
@@ -527,15 +515,20 @@ struct HostListView: View {
                         .fixedSize()
                         .accessibilityHidden(true)
                 } else if !stopped.isEmpty {
-                    let actionableCert = actionableCertificateProfile(for: machine)
-                    let retryLabel = actionableCert.map {
-                        SSHCertificateActionCopy.buttonTitle(
-                            profile: $0.profile, hasCertificate: $0.hasCertificate, isBusy: false)
-                    } ?? String(localized: "Retry")
-                    HostRetryButton(isBusy: isRetrying, accessibilityLabelText: retryLabel) {
-                        retry(stopped.map(\.id), machine: machine, sourceID: rowSourceID)
+                    if let certIssue = actionableCertificateIssue(for: machine) {
+                        SSHCertificateRenewDiscButton(
+                            isBusy: isRetrying,
+                            accessibilityLabelText: certIssue.buttonTitle(isBusy: false)
+                        ) {
+                            retry(stopped.map(\.id), machine: machine, sourceID: rowSourceID)
+                        }
+                        .fixedSize()
+                    } else {
+                        HostRetryButton(isBusy: isRetrying, accessibilityLabelText: String(localized: "Retry")) {
+                            retry(stopped.map(\.id), machine: machine, sourceID: rowSourceID)
+                        }
+                        .fixedSize()
                     }
-                    .fixedSize()
                 }
             }
         }
@@ -571,8 +564,8 @@ struct HostListView: View {
     /// Dials every Server of a Host that stopped — or renews its SSH certificate
     /// directly when the assigned Certificate Profile's certificate is expired or missing.
     private func retry(_ records: [Host.ID], machine: HostMachine, sourceID: String? = nil) {
-        if let actionable = actionableCertificateProfile(for: machine) {
-            certRenewal.startRenewal(for: actionable.profile, sourceID: sourceID)
+        if let certIssue = actionableCertificateIssue(for: machine) {
+            certRenewal.startRenewal(for: certIssue.profile, sourceID: sourceID)
             return
         }
         guard let retryConnection else { return }

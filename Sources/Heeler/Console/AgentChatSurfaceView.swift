@@ -111,6 +111,8 @@ struct AgentChatSurfaceView: View {
     @State private var windowControlsHeight: CGFloat = 0
     @State private var checkAgain: ChatCheckAgainHold?
     @State private var checkAgainTask: Task<Void, Never>?
+    @State private var certProfileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
     /// Shared with the terminal: one reading preference across surfaces.
     @AppStorage("agent.back-header-expanded") private var isBackHeaderExpanded = false
     @AppStorage(ChatFoldSettings.defaultsKey) private var foldsFinishedTurns = true
@@ -245,7 +247,8 @@ struct AgentChatSurfaceView: View {
                 || conversationSwitch != nil
                 || previewedFile != nil
                 || isShowingTerminalOverview
-                || permissionErrorMessage != nil,
+                || permissionErrorMessage != nil
+                || certRenewal.pendingManualPaste != nil,
             isOnStage: { @MainActor in isOnStage() },
             toggleInputMode: nil,
             inputMode: .composer))
@@ -353,6 +356,7 @@ struct AgentChatSurfaceView: View {
         } message: {
             Text(permissionErrorMessage ?? "")
         }
+        .sshCertificateRenewalSheets(controller: certRenewal)
     }
 
     private func filePreview(_ preview: HostFilePreview) -> some View {
@@ -825,6 +829,38 @@ struct AgentChatSurfaceView: View {
         }
     }
 
+    private var actionableCertificateIssueForAgent: ActionableSSHCertificateIssue? {
+        guard !isHostConnected else { return nil }
+        return certProfileStore.actionableIssue(forProfileID: console.certificateProfileID(for: agent.hostID))
+    }
+
+    private var showsFullScreenCertificateUnavailable: Bool {
+        guard actionableCertificateIssueForAgent != nil else { return false }
+        switch presentation {
+        case .awaitingHost, .disconnected, .empty:
+            return true
+        case .unavailable(let reason) where reason.isAwaitingFirstMessage:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func chatCertificateUnavailableView(_ certIssue: ActionableSSHCertificateIssue) -> some View {
+        SSHCertificateUnavailableView(
+            issue: certIssue,
+            controller: certRenewal,
+            hostName: agent.hostName,
+            sourceID: "chat.placeholder.\(agent.hostID.uuidString)",
+            accessibilityID: "chat.renewCertificate",
+            secondaryActions: {
+                Button(action: { showAgentTerminal() }) {
+                    Text(AgentDetailSurface.terminal.showTitle)
+                }
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
+            })
+    }
+
     @ViewBuilder
     private var presentationPlaceholder: some View {
         switch presentation {
@@ -850,22 +886,36 @@ struct AgentChatSurfaceView: View {
                 retryNow: { startCheckAgain() },
                 showAgentTerminal: { showAgentTerminal() })
         case .awaitingHost:
-            ContentUnavailableView {
-                Label("Nothing Saved Yet", systemImage: "tray")
-            } description: {
-                Text("Chat shows this conversation once its Host connects. This device hasn't saved any of it.")
-            } actions: {
-                Button(action: { showAgentTerminal() }) {
-                    Text(AgentDetailSurface.terminal.showTitle)
+            if let certIssue = actionableCertificateIssueForAgent {
+                chatCertificateUnavailableView(certIssue)
+                    .accessibilityIdentifier("chat.awaitingHost")
+            } else {
+                ContentUnavailableView {
+                    Label("Nothing Saved Yet", systemImage: "tray")
+                } description: {
+                    Text("Chat shows this conversation once its Host connects. This device hasn't saved any of it.")
+                } actions: {
+                    Button(action: { showAgentTerminal() }) {
+                        Text(AgentDetailSurface.terminal.showTitle)
+                    }
+                    .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
                 }
-                .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
+                .accessibilityIdentifier("chat.awaitingHost")
             }
-            .accessibilityIdentifier("chat.awaitingHost")
         case .empty:
-            ChatEmptyConversationView()
+            if let certIssue = actionableCertificateIssueForAgent {
+                chatCertificateUnavailableView(certIssue)
+                    .accessibilityIdentifier("chat.empty")
+            } else {
+                ChatEmptyConversationView()
+            }
         case .unavailable(let reason) where reason.isAwaitingFirstMessage:
-            // A new conversation: the Composer starts it.
-            ChatEmptyConversationView(description: reason.explanation)
+            if let certIssue = actionableCertificateIssueForAgent {
+                chatCertificateUnavailableView(certIssue)
+            } else {
+                // A new conversation: the Composer starts it.
+                ChatEmptyConversationView(description: reason.explanation)
+            }
         case .unavailable(let reason):
             ChatUnavailableView(
                 reason: reason, launchNotice: chat?.launchNotice, isChecking: checkAgain != nil,
@@ -897,17 +947,22 @@ struct AgentChatSurfaceView: View {
                 }
             }
         case .disconnected:
-            ContentUnavailableView {
-                Label("Not Connected", systemImage: "wifi.slash")
-            } description: {
-                Text("Chat shows the conversation once this Agent's Host connects.")
-            } actions: {
-                Button(action: { showAgentTerminal() }) {
-                    Text(AgentDetailSurface.terminal.showTitle)
+            if let certIssue = actionableCertificateIssueForAgent {
+                chatCertificateUnavailableView(certIssue)
+                    .accessibilityIdentifier("chat.disconnected")
+            } else {
+                ContentUnavailableView {
+                    Label("Not Connected", systemImage: "wifi.slash")
+                } description: {
+                    Text("Chat shows the conversation once this Agent's Host connects.")
+                } actions: {
+                    Button(action: { showAgentTerminal() }) {
+                        Text(AgentDetailSurface.terminal.showTitle)
+                    }
+                    .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
                 }
-                .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
+                .accessibilityIdentifier("chat.disconnected")
             }
-            .accessibilityIdentifier("chat.disconnected")
         }
     }
 
@@ -995,19 +1050,38 @@ struct AgentChatSurfaceView: View {
         var retryCountdown: ChatRetryCountdown?
     }
 
+    private func certificateRenewalBanner(for issue: ActionableSSHCertificateIssue, id: String) -> Banner {
+        let sourceID = "chat.banner.\(agent.hostID.uuidString)"
+        let isBusy = certRenewal.isRenewing && certRenewal.renewingSourceID == sourceID
+        return Banner(
+            id: id,
+            systemImage: "key.fill",
+            text: certRenewal.errorMessage ?? issue.headline,
+            showsProgress: isBusy,
+            actionTitle: issue.buttonTitle(isBusy: isBusy),
+            action: { certRenewal.startRenewal(for: issue.profile, sourceID: sourceID) })
+    }
+
     private var bannerContent: [Banner] {
+        let certIssue = actionableCertificateIssueForAgent
+        let suppressesNotConnectedBanner = showsFullScreenCertificateUnavailable
         let lines = ChatBannerLine.lines(
             hostStatus: console.hostStatuses[agent.hostID], conversation: chat?.conversation,
             hasPendingEchoes: !pendingEchoes.isEmpty || !(chat?.shellCommands.isEmpty ?? true),
             launchNotice: chat?.visibleLaunchNotice,
             departure: chatDeparture
         )
-        var banners = lines.map { line in
+        var emittedCertificateBanner = false
+        var banners: [Banner] = lines.compactMap { line in
             var banner = Banner(
                 id: line.id, systemImage: line.systemImage, text: line.text, showsProgress: line.showsProgress)
             switch line {
             case .notConnected:
-                break
+                if let certIssue {
+                    if suppressesNotConnectedBanner { return nil }
+                    emittedCertificateBanner = true
+                    return certificateRenewalBanner(for: certIssue, id: line.id)
+                }
             case .readFailure:
                 banner.actionTitle = String(localized: "Retry")
                 banner.action = { chat?.retry() }
@@ -1044,6 +1118,11 @@ struct AgentChatSurfaceView: View {
                 }
             }
             return banner
+        }
+        // Saved Chats stay on `.timeline` even while the Host is `.connecting` or `.reconnecting`,
+        // where `ChatBannerLine.lines` emits no `.notConnected` line.
+        if let certIssue, !emittedCertificateBanner, !suppressesNotConnectedBanner, presentation == .timeline {
+            banners.insert(certificateRenewalBanner(for: certIssue, id: "cert-offline"), at: 0)
         }
         if chat?.ampConnection?.isReadOnly == true, chat?.displayedAmpBinding != nil {
             banners.append(Banner(id: "rex-amp-read-only", systemImage: "eye", text: AmpChatProblem.readOnly.explanation,

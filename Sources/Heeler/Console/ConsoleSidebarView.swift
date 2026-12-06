@@ -1060,7 +1060,13 @@ extension ConsoleView {
     func missingAgentSurface(
         _ presentation: MissingAgentPresentation, isRestoring: Bool
     ) -> some View {
-        if isRestoring || presentation.renderingMode == .progress {
+        let isCertBlocked = !isRestoring
+            && (presentation.cause == .hostFailed || presentation.cause == .hostReconnecting)
+            && SSHCertificateProfileStore.shared.actionableIssue(
+                forProfileID: presentation.certificateProfileID) != nil
+        if isCertBlocked {
+            MissingAgentUnavailableView(presentation: presentation) { clearSelection() }
+        } else if isRestoring || presentation.renderingMode == .progress {
             MissingAgentProgressView(
                 presentation: presentation,
                 theme: terminal.themes.selection(for: themeAppearance),
@@ -1078,70 +1084,40 @@ private struct MissingAgentUnavailableView: View {
 
     @State private var profileStore = SSHCertificateProfileStore.shared
     @State private var renewal = SSHCertificateRenewalController()
-    @Environment(\.themeColors) private var themeColors
+
+    private var actionableCertIssue: ActionableSSHCertificateIssue? {
+        guard presentation.cause == .hostFailed || presentation.cause == .hostReconnecting else {
+            return nil
+        }
+        return profileStore.actionableIssue(forProfileID: presentation.certificateProfileID)
+    }
 
     var body: some View {
-        let profile = renewableProfile
-        ContentUnavailableView {
-            Label(presentation.title, systemImage: presentation.systemImage)
-        } description: {
-            VStack(spacing: 6) {
-                Text(presentation.message)
-                if profile != nil, let error = renewal.errorMessage {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.errorInk)
+        Group {
+            if let certIssue = actionableCertIssue {
+                SSHCertificateUnavailableView(
+                    issue: certIssue,
+                    controller: renewal,
+                    hostName: presentation.hostName,
+                    sourceID: "missingAgent.\(certIssue.profile.id)",
+                    accessibilityID: "console.agentUnavailable.renewCertificate")
+            } else {
+                ContentUnavailableView {
+                    Label(presentation.title, systemImage: presentation.systemImage)
+                } description: {
+                    Text(presentation.message)
+                } actions: {
+                    if presentation.cause == .paneGone {
+                        Button("Back to Agents", action: onBack)
+                            .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+                            .fixedSize(horizontal: true, vertical: false)
+                            .hoverEffect(.highlight)
+                            .accessibilityIdentifier("console.agentGone.backToAgents")
+                    }
                 }
-            }
-        } actions: {
-            if let profile {
-                renewButton(profile)
-            } else if presentation.cause == .paneGone {
-                Button("Back to Agents", action: onBack)
-                    .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .hoverEffect(.highlight)
-                    .accessibilityIdentifier("console.agentGone.backToAgents")
             }
         }
         .sshCertificateRenewalSheets(controller: renewal)
-    }
-
-    private var renewableProfile: SSHCertificateProfile? {
-        let _ = profileStore.revision
-        guard presentation.cause == .hostFailed,
-              presentation.failure?.isActionableCertificateFailure == true,
-              let profileID = presentation.certificateProfileID,
-              let profile = profileStore.profile(id: profileID),
-              profileStore.cachedCertificate(for: profileID)?.isValid() != true
-        else {
-            return nil
-        }
-        return profile
-    }
-
-    private func renewButton(_ profile: SSHCertificateProfile) -> some View {
-        let isBusy = renewal.isRenewing
-        return Button {
-            renewal.startRenewal(for: profile)
-        } label: {
-            HStack(spacing: 8) {
-                if isBusy {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(themeColors.background)
-                }
-                Text(SSHCertificateActionCopy.buttonTitle(
-                    profile: profile,
-                    hasCertificate: profileStore.cachedCertificate(for: profile.id) != nil,
-                    isBusy: isBusy))
-            }
-        }
-        .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
-        .fixedSize(horizontal: true, vertical: false)
-        .allowsHitTesting(!isBusy)
-        .hoverEffect(.highlight)
-        .accessibilityIdentifier("console.agentUnavailable.renewCertificate")
     }
 }
 
