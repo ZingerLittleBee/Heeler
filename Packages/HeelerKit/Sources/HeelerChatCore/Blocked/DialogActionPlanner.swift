@@ -200,6 +200,10 @@ private struct ClaudeDialogPlanner {
         dialog.kind == .claudeQuestion && dialog.subject.showsPreviews
     }
 
+    private var chatHasFocus: Bool {
+        dialog.focus.focusedOrdinal.flatMap(dialog.option)?.role == .chat
+    }
+
     func plan(_ action: DialogAction) throws(DialogPlanError) -> DialogActionPlan {
         switch action {
         case .dismiss where showsPreviews && dialog.focus.notesText != nil:
@@ -248,7 +252,7 @@ private struct ClaudeDialogPlanner {
     /// from `Chat about this`, which ignores digits and `n`: only arrow
     /// keys leave it.
     private func focusAnswer(_ option: DialogOption, with builder: inout StepBuilder) throws(DialogPlanError) {
-        if dialog.focus.focusedOrdinal.flatMap(dialog.option)?.role == .chat {
+        if chatHasFocus {
             try builder.move(to: option.ordinal)
         } else {
             try builder.focusField(option)
@@ -265,7 +269,7 @@ private struct ClaudeDialogPlanner {
             throw .needsText
         case .answer where isMultiSelect:
             throw .unsupported(String(localized: "A multi-select question takes its answers as a set."))
-        case .next:
+        case .next, .answer where chatHasFocus:
             try builder.move(to: ordinal)
             builder.keys("enter")
             builder.append(pageTurn())
@@ -366,7 +370,7 @@ private struct ClaudeDialogPlanner {
         let text = try DialogActionPlanner.fieldText(text)
         guard !dialog.hasTypedText else { throw .textFieldNotEmpty }
         var builder = StepBuilder(dialog: dialog)
-        try builder.focusField(option)
+        try focusAnswer(option, with: &builder)
         builder.paste(text)
         builder.expect(.inputText(text))
         builder.keys(submitKey)
@@ -405,7 +409,11 @@ private struct ClaudeDialogPlanner {
             throw .unsupported(String(localized: "The typed answer is checked; finish it in the terminal."))
         }
         var builder = StepBuilder(dialog: dialog)
-        try builder.leaveField()
+        if chatHasFocus, let answer = dialog.options.last(where: { $0.role == .answer }) {
+            try builder.move(to: answer.ordinal)
+        } else {
+            try builder.leaveField()
+        }
         var checked = dialog.focus.checked
         for option in dialog.options
         where option.role == .answer && ordinals.contains(option.ordinal) != checked.contains(option.ordinal) {
