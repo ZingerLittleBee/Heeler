@@ -3,7 +3,8 @@ import Foundation
 extension ComposerDeliveryPolicy {
     /// Chat's delivery (ADR 0024). Text the rules refuse stays a draft.
     /// Otherwise the Agent's screen is read first, and the message goes only
-    /// into an input box read as empty; a second read `DeliveryCheck.delay`
+    /// into an input box read as empty, unless Send Anyway sets Chat's own
+    /// checks aside; a second read `DeliveryCheck.delay`
     /// after `agent.prompt` tells whether Enter took it. Both reads go
     /// through `agent.read`, on herdr-core an observing attach's paint, and a
     /// Blocked Agent refuses: nothing here touches the Attach PTY. `sendConcern` gets the text as sent and the
@@ -35,13 +36,22 @@ extension ComposerDeliveryPolicy {
         parallelPreflight: Bool = false,
         onScreenConfirmed: (@MainActor (ANSIScreen) -> Void)? = nil,
         isAlreadyConfirmed: (@MainActor () -> Bool)? = nil,
-        confirmNotDeliveredDelay: Duration? = nil
+        confirmNotDeliveredDelay: Duration? = nil,
+        pressKeys: (@MainActor ([String], @escaping @Sendable (ANSIScreen) async -> Bool) async throws -> Void)? = nil
     ) -> ComposerDeliveryPolicy {
         let program = rules.program
-        let runPreflight: @MainActor (String, Bool) async -> ComposerRefusal? = { text, allowUnconfirmed in
-            let reported = activity()
-            if reported == .blocked { return .agentBlocked }
-            if let reason = heldSession?() { return .inputNotReady(reason) }
+        let runPreflight: @MainActor (String, Bool) async -> ComposerRefusal? = { text, sendsAnyway in
+            if activity() == .blocked { return .agentBlocked }
+            if sendsAnyway {
+                willReadScreen()
+                let read = await SSHOperationContext.withInteractive { await Self.readScreenResult(readScreen) }
+                guard case .success(let screen) = read else { return nil }
+                if activity() == .blocked { return .agentBlocked }
+                onScreenConfirmed?(screen)
+                _ = sendConcern(rules.outgoingText(text), screen)
+                return nil
+            }
+            if let reason = heldSession?() { return .unconfirmedInputBox(reason) }
             let screen: ANSIScreen
             if parallelPreflight {
                 willReadScreen()
@@ -55,10 +65,10 @@ extension ComposerDeliveryPolicy {
                         }
                         return (nil, await screenTask)
                     }
-                    if let reason = sessionReason { return .inputNotReady(reason) }
+                    if let reason = sessionReason { return .unconfirmedInputBox(reason) }
                     switch screenResult {
                     case .success(let value): screen = value
-                    case .failure(let error): return .inputNotReady(Self.unreadableScreenReason(error))
+                    case .failure(let error): return .unconfirmedInputBox(Self.unreadableScreenReason(error))
                     }
                 } else {
                     let screenResult = await SSHOperationContext.withInteractive {
@@ -66,16 +76,16 @@ extension ComposerDeliveryPolicy {
                     }
                     switch screenResult {
                     case .success(let value): screen = value
-                    case .failure(let error): return .inputNotReady(Self.unreadableScreenReason(error))
+                    case .failure(let error): return .unconfirmedInputBox(Self.unreadableScreenReason(error))
                     }
                 }
             } else {
-                if let confirmSession, let reason = await confirmSession() { return .inputNotReady(reason) }
+                if let confirmSession, let reason = await confirmSession() { return .unconfirmedInputBox(reason) }
                 willReadScreen()
                 do {
                     screen = try await readScreen()
                 } catch {
-                    return .inputNotReady(Self.unreadableScreenReason(error))
+                    return .unconfirmedInputBox(Self.unreadableScreenReason(error))
                 }
             }
             onScreenConfirmed?(screen)
@@ -87,30 +97,11 @@ extension ComposerDeliveryPolicy {
             }
             switch PreSendGate.check(screen, program: program, activity: activity()) {
             case .send:
-                return sendConcern(rules.outgoingText(text), screen).map { .inputNotReady($0) }
+                return sendConcern(rules.outgoingText(text), screen).map { .unconfirmedInputBox($0) }
             case .holdBlocked:
                 return .agentBlocked
             case .hold(let state):
-                if state.allowsSendAnyway {
-                    if let hardHold = InputBoxStateDetector.hardHold(in: screen, program: program) {
-                        switch (state, hardHold) {
-                        case (.text, .text):
-                            break
-                        case (.text, _):
-                            return .inputNotReady(hardHold.holdReason(for: program))
-                        default:
-                            return .inputNotReady(
-                                allowUnconfirmed
-                                    ? hardHold.holdReason(for: program)
-                                    : state.holdReason(for: program))
-                        }
-                    }
-                    if allowUnconfirmed {
-                        return sendConcern(rules.outgoingText(text), screen).map { .inputNotReady($0) }
-                    }
-                    return .unconfirmedInputBox(state.holdReason(for: program))
-                }
-                return .inputNotReady(state.holdReason(for: program))
+                return .unconfirmedInputBox(state.holdReason(for: program))
             }
         }
         var policy = ComposerDeliveryPolicy(
@@ -119,11 +110,21 @@ extension ComposerDeliveryPolicy {
             outgoingText: { rules.outgoingText($0) },
             validate: { rules.validate($0) },
             preflight: { text in await runPreflight(text, false) },
-            unconfirmedInputBoxPreflight: { text in await runPreflight(text, true) },
+            sendAnywayPreflight: { text in await runPreflight(text, true) },
             verify: { sent in
                 await pause(DeliveryCheck.delay)
                 if isAlreadyConfirmed?() == true || activity() == .blocked { return true }
-                guard let screen = try? await readScreen() else { return true }
+                guard var screen = try? await readScreen() else { return true }
+                if program == .codex, let pressKeys, CodexTaskQueue.offers(sent, on: screen) {
+                    let pressed: Void? = try? await pressKeys([CodexTaskQueue.key]) { shown in
+                        CodexTaskQueue.offers(sent, on: shown)
+                    }
+                    guard pressed != nil else { return false }
+                    await pause(DeliveryCheck.delay)
+                    if isAlreadyConfirmed?() == true || activity() == .blocked { return true }
+                    guard let queued = try? await readScreen() else { return true }
+                    screen = queued
+                }
                 if case .notDelivered = DeliveryCheck.verdict(
                     screen, program: program, activity: activity(), sent: sent)
                 {

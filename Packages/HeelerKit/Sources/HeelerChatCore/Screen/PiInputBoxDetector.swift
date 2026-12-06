@@ -6,18 +6,7 @@ import Foundation
 /// guessing Enter's role.
 package enum PiInputBoxDetector {
     package static func detect(_ screen: ANSIScreen, program: ChatProgram) -> InputBoxState {
-        detect(screen, program: program, ignoringOverlay: false)
-    }
-
-    package static func hardHold(in screen: ANSIScreen, program: ChatProgram) -> InputBoxState? {
-        let state = detect(screen, program: program, ignoringOverlay: true)
-        return state.isHardHold ? state : nil
-    }
-
-    private static func detect(
-        _ screen: ANSIScreen, program: ChatProgram, ignoringOverlay: Bool
-    ) -> InputBoxState {
-        if program == .omp, let band = ompBand(screen, ignoringOverlay: ignoringOverlay) { return band }
+        if program == .omp, let band = ompBand(screen) { return band }
         let rows = screen.rows
         // Prefer the last editor on screen; rules in a tool's output above
         // it must never be mistaken for the input box.
@@ -44,26 +33,24 @@ package enum PiInputBoxDetector {
                     || (program == .omp && row.text.contains("▏"))
             }
             guard hasCursor else { continue }
-            if !ignoringOverlay {
-                if program == .pi {
-                    // Stock Pi's footer is a pwd row then a stats row, right
-                    // under the editor; extension statuses may follow. A
-                    // completion list draws between the editor and the footer.
-                    guard let stats = rows.indices.dropFirst(bottom + 2).first(where: { piStats(rows[$0].trimmedText) })
-                    else {
-                        return .unknown(String(localized: "Pi's footer is not recognized. Continue in the Agent terminal."))
-                    }
-                    if stats != bottom + 2 { return .overlay(rows[bottom + 1].trimmedText) }
-                } else {
-                    // Every nonblank row below OMP's editors is footer chrome.
-                    // Suggestions or an extension popup suspend sending.
-                    for row in rows.dropFirst(bottom + 1) where !row.isBlank {
-                        let text = row.trimmedText
-                        if text.hasPrefix("❯") || text.hasPrefix(">") || text.hasPrefix("/")
-                            || text.lowercased().contains("esc to") || text.lowercased().contains("escape to")
-                        {
-                            return .overlay(text)
-                        }
+            if program == .pi {
+                // Stock Pi's footer is a pwd row then a stats row, right
+                // under the editor; extension statuses may follow. A
+                // completion list draws between the editor and the footer.
+                guard let stats = rows.indices.dropFirst(bottom + 2).first(where: { piStats(rows[$0].trimmedText) })
+                else {
+                    return .unknown(String(localized: "Pi's footer is not recognized. Continue in the Agent terminal."))
+                }
+                if stats != bottom + 2 { return .overlay(rows[bottom + 1].trimmedText) }
+            } else {
+                // Every nonblank row below OMP's editors is footer chrome.
+                // Suggestions or an extension popup suspend sending.
+                for row in rows.dropFirst(bottom + 1) where !row.isBlank {
+                    let text = row.trimmedText
+                    if text.hasPrefix("❯") || text.hasPrefix(">") || text.hasPrefix("/")
+                        || text.lowercased().contains("esc to") || text.lowercased().contains("escape to")
+                    {
+                        return .overlay(text)
                     }
                 }
             }
@@ -107,14 +94,14 @@ package enum PiInputBoxDetector {
     /// and ask panels sit directly on the band without replacing the
     /// prompt. Every row after the prompt is consumed so a multiline draft
     /// cannot look empty.
-    private static func ompBand(_ screen: ANSIScreen, ignoringOverlay: Bool) -> InputBoxState? {
+    private static func ompBand(_ screen: ANSIScreen) -> InputBoxState? {
         let rows = screen.rows
         guard let prompt = rows.indices.last(where: { isOMPPrompt(rows[$0]) }), prompt > 0 else { return nil }
         let band = rows[prompt - 1]
         guard isOMPStatusBand(band) else { return nil }
         let header = band.trimmedText
         guard ompIdleBand(header) || ompSpinnerBand(header) else { return nil }
-        if !ignoringOverlay, prompt > 1, rows[prompt - 2].trimmedText.hasSuffix("╯") {
+        if prompt > 1, rows[prompt - 2].trimmedText.hasSuffix("╯") {
             return .overlay(rows[prompt - 2].trimmedText)
         }
         var lines: [String] = []
@@ -124,7 +111,6 @@ package enum PiInputBoxDetector {
             let text = value.trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else { continue }
             if index > prompt, !row.text.hasPrefix("   ") {
-                if ignoringOverlay { break }
                 return .overlay(text)
             }
             if text == "▏" { continue }

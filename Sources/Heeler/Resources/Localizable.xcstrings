@@ -18682,24 +18682,24 @@
         }
       }
     },
-    "Codex is asking whether to implement the plan. Answer it in the terminal first." : {
+    "Codex is asking whether to implement the plan. Answer it in the terminal first. Sending anyway presses Enter on its question." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Codex は計画を実装するかを尋ねています。まずターミナルで回答してください。"
+            "value" : "Codex は計画を実装するかを尋ねています。まずターミナルで回答してください。それでも送信すると、この質問で Enter が押されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Codex 正在询问是否执行计划。请先在终端中回答。"
+            "value" : "Codex 正在询问是否执行计划。请先在终端中回答。仍要发送的话，会在这个询问上按下回车。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Codex 正在詢問是否要實作此計畫。請先在終端機中回答。"
+            "value" : "Codex 正在詢問是否要實作此計畫。請先在終端機中回答。若仍要送出，會在這個詢問上按下 Enter。"
           }
         }
       }
@@ -31474,28 +31474,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grok Build 正在等待第二次按鍵，因此「停止」沒有送出任何按鍵。"
-          }
-        }
-      }
-    },
-    "Grok Build is waiting on a subagent or a background task, and a message now would cancel that turn." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grok Build はサブエージェントまたはバックグラウンドタスクを待っており、今メッセージを送るとそのターンをキャンセルします。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grok Build 正在等待子 Agent 或后台任务，现在发送消息会取消本轮。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grok Build 正在等待子 Agent 或背景工作，現在傳送訊息會取消這一輪。"
           }
         }
       }
@@ -63735,7 +63713,28 @@
       }
     },
     "Sends the command as typed, though Chat's menu doesn't offer it" : {},
-    "Sends the message even though the Agent's input box may not be empty" : {},
+    "Sends the message as the terminal would, without Chat's checks" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat のチェックを通さず、ターミナルと同じようにメッセージを送信します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳过 Chat 的检查，像终端那样发送消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "略過 Chat 的檢查，像終端機那樣送出訊息"
+          }
+        }
+      }
+    },
     "Sends this key directly to the Agent" : {
       "localizations" : {
         "ja" : {
@@ -71243,24 +71242,24 @@
         }
       }
     },
-    "The Agent is showing a dialog. Answer it in the terminal first." : {
+    "The Agent is showing a dialog. Answer it in the terminal first. Sending anyway presses Enter in the dialog." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントはダイアログを表示しています。まずターミナルで回答してください。"
+            "value" : "エージェントはダイアログを表示しています。まずターミナルで回答してください。それでも送信すると、ダイアログで Enter が押されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 正在显示对话框。请先在终端中回答。"
+            "value" : "Agent 正在显示对话框。请先在终端中回答。仍要发送的话，会在对话框里按下回车。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 正在顯示對話框。請先在終端機中回答。"
+            "value" : "Agent 正在顯示對話框。請先在終端機中回答。若仍要送出，會在對話框裡按下 Enter。"
           }
         }
       }
@@ -71777,24 +71776,24 @@
         }
       }
     },
-    "The Agent's input box is in shell mode. Leave it in the terminal first." : {
+    "The Agent's input box is in shell mode. Leave it in the terminal first. Sending anyway runs your message as a shell command." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エージェントの入力欄はシェルモードです。まずターミナルで抜けてください。"
+            "value" : "エージェントの入力欄はシェルモードです。まずターミナルで抜けてください。それでも送信すると、メッセージはシェルコマンドとして実行されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的输入框处于 Shell 模式。请先在终端中退出该模式。"
+            "value" : "Agent 的输入框处于 Shell 模式。请先在终端中退出该模式。仍要发送的话，你的消息会作为 Shell 命令执行。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的輸入框處於 Shell 模式。請先在終端機中離開。"
+            "value" : "Agent 的輸入框處於 Shell 模式。請先在終端機中離開。若仍要送出，你的訊息會作為 Shell 指令執行。"
           }
         }
       }

@@ -132,7 +132,7 @@ struct ChatDeliveryPolicyTests {
 
         #expect(await blocked("hello") == .agentBlocked)
         #expect(calls.names.isEmpty)
-        #expect(await refused("hello") == .inputNotReady(reason))
+        #expect(await refused("hello") == .unconfirmedInputBox(reason))
         #expect(calls.names == ["check"])
         #expect(await confirmed("hello") == nil)
         #expect(calls.names == ["check", "check", "read"])
@@ -177,7 +177,7 @@ struct ChatDeliveryPolicyTests {
 
         #expect(
             await preflight("hello") == .unconfirmedInputBox(InputBoxState.text("half typed").holdReason(for: .codex)))
-        #expect(await policy.admittingUnconfirmedInputBox().preflight?("hello") == nil)
+        #expect(await policy.sendingAnyway().preflight?("hello") == nil)
     }
 
     /// Esc in Pi and Oh My Pi puts a steer the turn had not taken back into
@@ -199,8 +199,10 @@ struct ChatDeliveryPolicyTests {
         let plan = InputBoxState.dialog(title: "Implement this plan?")
         #expect(
             plan.holdReason(for: .codex)
-                == "Codex is asking whether to implement the plan. Answer it in the terminal first.")
-        let general = "The Agent is showing a dialog. Answer it in the terminal first."
+                == "Codex is asking whether to implement the plan. Answer it in the terminal first. Sending anyway presses Enter on its question."
+        )
+        let general =
+            "The Agent is showing a dialog. Answer it in the terminal first. Sending anyway presses Enter in the dialog."
         #expect(InputBoxState.dialog(title: nil).holdReason(for: .codex) == general)
         #expect(plan.holdReason(for: .claude) == general)
     }
@@ -250,7 +252,7 @@ struct ChatDeliveryPolicyTests {
 
         #expect(
             await preflight("hello")
-                == .inputNotReady(
+                == .unconfirmedInputBox(
                     "OpenCode is on its home screen, where a message starts a new conversation. Open this conversation in the terminal first."
                 ))
     }
@@ -297,7 +299,9 @@ struct ChatDeliveryPolicyTests {
                 ))
         #expect(
             await (try preflight(dialog))("hello")
-                == .inputNotReady("The Agent is showing a dialog. Answer it in the terminal first."))
+                == .unconfirmedInputBox(
+                    "The Agent is showing a dialog. Answer it in the terminal first. Sending anyway presses Enter in the dialog."
+                ))
     }
 
     @Test func anUnreadableScreenHoldsTheMessage() async throws {
@@ -305,8 +309,8 @@ struct ChatDeliveryPolicyTests {
 
         let refusal = await preflight("hello")
 
-        guard case .inputNotReady(let reason) = refusal else {
-            Issue.record("Expected inputNotReady, got \(String(describing: refusal))")
+        guard case .unconfirmedInputBox(let reason) = refusal else {
+            Issue.record("Expected unconfirmedInputBox, got \(String(describing: refusal))")
             return
         }
         #expect(reason.hasPrefix("Heeler couldn't check the Agent's input box."))
@@ -330,6 +334,26 @@ struct ChatDeliveryPolicyTests {
         #expect(await unreadable("hello ") == true)
     }
 
+    @Test func aCommandCodexRefusesMidTaskIsQueuedWithTab() async throws {
+        let reads = Reads()
+        let calls = Calls()
+        let refused = ScreenFixture.synthetic(
+            ["■ '/compact' is disabled while a task is in progress.", "",
+             SGR.bold + "›" + SGR.reset + " /compact", "", "  tab to queue message"])
+        let ready = try ScreenFixture.screen("codex-00-ready")
+        let verify = try #require(
+            ComposerDeliveryPolicy.chat(
+                rules: Self.rules, activity: { .working },
+                readScreen: { calls.names.isEmpty ? refused : ready },
+                pause: { duration in await MainActor.run { reads.pauses.append(duration) } },
+                pressKeys: { keys, _ in calls.names.append(contentsOf: keys) }
+            ).verify)
+
+        #expect(await verify("/compact ") == true)
+        #expect(calls.names == ["tab"])
+        #expect(reads.pauses == [DeliveryCheck.delay, DeliveryCheck.delay])
+    }
+
     /// What the Agent's state held ends with that state, for every program;
     /// what the rules refuse in the text waits for the text to change.
     @Test(arguments: ChatProgram.allCases)
@@ -351,21 +375,17 @@ struct ChatDeliveryPolicyTests {
         }
 
         #expect(try ending(await blocked("hello")) == [.idle, .working, .done, .unknown])
-        if [.droid, .devin].contains(program) {
-            #expect(busy.validate("/compact") == nil)
+        if program == .amp {
+            #expect(try ending(busy.validate("/compact")).isEmpty)
         } else {
-            let compactStates: [AgentStatus] = program == .amp ? [] : [.idle, .done]
-            #expect(try ending(busy.validate("/compact")) == compactStates)
+            #expect(busy.validate("/compact") == nil)
         }
         #expect(try ending(await unreadable("hello")) == statuses)
         for state in [
             InputBoxState.text("draft"), .disabled("Working."), .overlay("/compact"), .dialog(title: nil),
             .noComposer(""), .unknown(""),
         ] {
-            let refusal: ComposerRefusal =
-                state.allowsSendAnyway
-                ? .unconfirmedInputBox(state.holdReason(for: program))
-                : .inputNotReady(state.holdReason(for: program))
+            let refusal = ComposerRefusal.unconfirmedInputBox(state.holdReason(for: program))
             #expect(try ending(refusal) == statuses)
         }
         let refusedDrafts = program == .amp ? ["!ls", "/nope"] : ["!ls"]
@@ -389,7 +409,8 @@ struct ChatDeliveryPolicyTests {
         }
     }
 
-    /// Grok Build's holds name what to resolve in the terminal.
+    /// Grok Build's holds name what to resolve in the terminal. A wait on
+    /// a subagent holds nothing.
     @Test(arguments: [
         "grok-02-idle-draft", "grok-07-slash-popup", "grok-11-dashboard", "grok-21-resume-picker",
         "grok-26-waiting-subagent",
@@ -399,31 +420,27 @@ struct ChatDeliveryPolicyTests {
             "grok-02-idle-draft": .unconfirmedInputBox(
                 "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it."
             ),
-            // `/` is typed in the box beside the slash popup, so Send Anyway must not override it.
-            "grok-07-slash-popup": .inputNotReady(
+            "grok-07-slash-popup": .unconfirmedInputBox(
                 "A menu is open over the Agent's input box. Close it in the terminal first."
             ),
-            "grok-11-dashboard": .inputNotReady(
+            "grok-11-dashboard": .unconfirmedInputBox(
                 "Grok Build is showing its dashboard, where a message starts a new agent. Go back to the conversation in the terminal first."
             ),
-            "grok-21-resume-picker": .inputNotReady(
+            "grok-21-resume-picker": .unconfirmedInputBox(
                 "A menu is open over the Agent's input box. Close it in the terminal first."
             ),
-            "grok-26-waiting-subagent": .inputNotReady(
-                "The Agent isn't taking messages: Grok Build is waiting on a subagent or a background task, and a message now would cancel that turn."
-            ),
         ]
-        let refusal = try #require(expected[stem])
         let screen = try ScreenFixture.screen(stem)
         let policy = ComposerDeliveryPolicy.chat(rules: Self.grokRules, activity: { .working }, readScreen: { screen })
         let preflight = try #require(policy.preflight)
 
-        #expect(await preflight("hello") == refusal)
+        #expect(await preflight("hello") == expected[stem])
     }
 
-    /// Send Anyway overrides overlay, unrecognized-box and draft holds while
-    /// still keeping dialog, shell-mode, Blocked, and send-concern checks.
-    @Test func sendAnywayOverridesOverlayUnknownAndDraftWhileKeepingSafetyChecks() async throws {
+    /// Send Anyway overrides every hold of Chat's own, such as an overlay,
+    /// an unrecognized box, a draft, a dialog, shell mode and a send
+    /// concern, and still refuses a Blocked Agent.
+    @Test func sendAnywayOverridesChatsOwnHoldsAndStillRefusesABlockedAgent() async throws {
         let overlay = try ScreenFixture.screen("agy-85-model-picker-120x40")
         let unknown = ScreenFixture.synthetic(["unrecognized screen"])
         let dialog = try ScreenFixture.screen("agy-47-perm-file-edit-default-120x40")
@@ -446,54 +463,57 @@ struct ChatDeliveryPolicyTests {
         #expect(
             await overlayPolicy.preflight?("hello")
                 == .unconfirmedInputBox("A menu is open over the Agent's input box. Close it in the terminal first."))
-        #expect(await overlayPolicy.admittingUnconfirmedInputBox().preflight?("hello") == nil)
+        #expect(await overlayPolicy.sendingAnyway().preflight?("hello") == nil)
 
         let unknownPolicy = policy(screen: unknown)
         #expect(
             await unknownPolicy.preflight?("hello")
                 == .unconfirmedInputBox("Heeler can't find Antigravity CLI's input box on screen."))
-        #expect(await unknownPolicy.admittingUnconfirmedInputBox().preflight?("hello") == nil)
+        #expect(await unknownPolicy.sendingAnyway().preflight?("hello") == nil)
 
         let draftPolicy = policy(screen: draft)
         #expect(
             await draftPolicy.preflight?("hello")
                 == .unconfirmedInputBox(InputBoxState.text("x").holdReason(for: .agy)))
-        #expect(await draftPolicy.admittingUnconfirmedInputBox().preflight?("hello") == nil)
+        #expect(await draftPolicy.sendingAnyway().preflight?("hello") == nil)
 
-        // Safety checks still hold under Send Anyway.
+        // A dialog, shell mode and a send concern hold the same way and pass with Send Anyway; Blocked still refuses.
+        let dialogPolicy = policy(screen: dialog)
         #expect(
-            await policy(screen: dialog).admittingUnconfirmedInputBox().preflight?("hello")
-                == .inputNotReady("The Agent is showing a dialog. Answer it in the terminal first."))
+            await dialogPolicy.preflight?("hello")
+                == .unconfirmedInputBox(InputBoxState.dialog(title: nil).holdReason(for: .agy)))
+        #expect(await dialogPolicy.sendingAnyway().preflight?("hello") == nil)
+
+        let shellPolicy = policy(screen: shell)
         #expect(
-            await policy(screen: shell).admittingUnconfirmedInputBox().preflight?("hello")
-                == .inputNotReady(InputBoxState.shellMode("").holdReason(for: .agy)))
+            await shellPolicy.preflight?("hello")
+                == .unconfirmedInputBox(InputBoxState.shellMode("").holdReason(for: .agy)))
+        #expect(await shellPolicy.sendingAnyway().preflight?("hello") == nil)
+
+        let ready = try ScreenFixture.screen("agy-02-idle-empty-120x40")
+        let concernPolicy = policy(screen: ready, sendConcern: { _, _ in "Wrong conversation." })
+        #expect(await concernPolicy.preflight?("hello") == .unconfirmedInputBox("Wrong conversation."))
+        #expect(await concernPolicy.sendingAnyway().preflight?("hello") == nil)
+
         #expect(
-            await policy(screen: overlay, activity: .blocked).admittingUnconfirmedInputBox().preflight?("hello")
+            await policy(screen: overlay, activity: .blocked).sendingAnyway().preflight?("hello")
                 == .agentBlocked)
-        #expect(
-            await policy(screen: overlay, sendConcern: { _, _ in "Wrong conversation." })
-                .admittingUnconfirmedInputBox().preflight?("hello")
-                == .inputNotReady("Wrong conversation."))
 
         // An overlay coexisting with a non-empty draft (`agy-26-slash-popup-filtered-co`,
-        // `grok-07-slash-popup`) or full-screen `/swarm board` must never offer or pass Send Anyway.
+        // `grok-07-slash-popup`) or full-screen `/swarm board` holds as a menu, and passes with Send Anyway.
         let agySlashDraft = try ScreenFixture.screen("agy-26-slash-popup-filtered-co-120x40")
         #expect(
             await policy(screen: agySlashDraft).preflight?("hello")
-                == .inputNotReady("A menu is open over the Agent's input box. Close it in the terminal first."))
-        #expect(
-            await policy(screen: agySlashDraft).admittingUnconfirmedInputBox().preflight?("hello")
-                == .inputNotReady(InputBoxState.text("/co").holdReason(for: .agy)))
+                == .unconfirmedInputBox("A menu is open over the Agent's input box. Close it in the terminal first."))
+        #expect(await policy(screen: agySlashDraft).sendingAnyway().preflight?("hello") == nil)
 
         let grokSlashDraft = try ScreenFixture.screen("grok-07-slash-popup")
         let grokPolicy = ComposerDeliveryPolicy.chat(
             rules: Self.grokRules, activity: { .idle }, readScreen: { grokSlashDraft })
         #expect(
             await grokPolicy.preflight?("hello")
-                == .inputNotReady("A menu is open over the Agent's input box. Close it in the terminal first."))
-        #expect(
-            await grokPolicy.admittingUnconfirmedInputBox().preflight?("hello")
-                == .inputNotReady(InputBoxState.text("/").holdReason(for: .grok)))
+                == .unconfirmedInputBox("A menu is open over the Agent's input box. Close it in the terminal first."))
+        #expect(await grokPolicy.sendingAnyway().preflight?("hello") == nil)
 
         let swarmBoard = ScreenFixture.synthetic([
             "  Swarm board \"Auth Audit\" — 2 working · 1 waiting · #4",
@@ -503,10 +523,8 @@ struct ChatDeliveryPolicyTests {
         ])
         #expect(
             await policy(screen: swarmBoard).preflight?("hello")
-                == .inputNotReady("A menu is open over the Agent's input box. Close it in the terminal first."))
-        #expect(
-            await policy(screen: swarmBoard).admittingUnconfirmedInputBox().preflight?("hello")
-                == .inputNotReady("Antigravity CLI's swarm board is open in the terminal. Press Esc there first."))
+                == .unconfirmedInputBox("A menu is open over the Agent's input box. Close it in the terminal first."))
+        #expect(await policy(screen: swarmBoard).sendingAnyway().preflight?("hello") == nil)
     }
 
     /// The re-read compares what the box holds with the text sent: Grok
@@ -548,7 +566,7 @@ struct ChatDeliveryPolicyTests {
                 rules: Self.grokRules, activity: { .idle }, readScreen: { draft }, sendConcern: concern
             ).preflight)
 
-        #expect(await preflight("hello") == .inputNotReady("Held for what Chat knows."))
+        #expect(await preflight("hello") == .unconfirmedInputBox("Held for what Chat knows."))
         #expect(asked.entries == ["hello "])
         // A box the gate holds never gets that far.
         #expect(

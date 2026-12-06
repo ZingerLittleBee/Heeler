@@ -1137,7 +1137,7 @@ struct HerdrCoreProgramChatTests {
 
         #expect(
             await preflight("hello")
-                == .inputNotReady(
+                == .unconfirmedInputBox(
                     "OpenCode is on its home screen, where a message starts a new conversation. Open this conversation in the terminal first."
                 ))
         chat.end()
