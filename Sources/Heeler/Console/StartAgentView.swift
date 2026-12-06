@@ -628,10 +628,31 @@ private struct StartServerNoticeRows: View {
     let notice: LaunchServerNotice
     let onRetry: () -> Void
 
+    @State private var isExpanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        if let message = notice.message {
-            Label(message, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.errorInk)
+        if let summary = notice.summary {
+            if let detail = notice.detail, detail != summary {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { isExpanded.toggle() }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Label(isExpanded ? detail : summary, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.errorInk)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ChatSheetDisclosureChevron(isExpanded: isExpanded)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+                .accessibilityHint(
+                    isExpanded ? String(localized: "Hides the details") : String(localized: "Shows the details"))
+            } else {
+                Label(summary, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.errorInk)
+            }
         }
         if notice.isDialing {
             HStack {

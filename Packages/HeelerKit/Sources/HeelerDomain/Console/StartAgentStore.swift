@@ -320,20 +320,16 @@ package final class StartAgentStore {
                 guard let scope = availability.failureScope else { return nil }
                 if scope == .host, !selected.isReady { return nil }
             }
-            let stopped = availability.readiness == .unavailable ? availability.state : nil
+            let reported = availability.explanation == nil ? redialingServers[server.id] ?? availability : availability
+            let stopped = reported.readiness == .unavailable ? reported.state : nil
             return LaunchServerNotice(
                 id: server.id, label: LaunchHostChoice.serverLabel(for: server),
-                message: isSelected ? serverExplanation ?? stopped : nil,
+                summary: isSelected ? reported.summary ?? stopped : nil,
+                detail: isSelected ? reported.explanation : nil,
                 blocksStart: isSelected,
                 isDialing: isRedialing || availability.readiness == .connecting,
                 offersRetry: availability.offersRetry && !isRedialing)
         }
-    }
-
-    private var serverExplanation: String? {
-        let availability = selectedServerAvailability
-        guard !availability.isReady else { return nil }
-        return availability.explanation ?? selectedHostID.flatMap { redialingServers[$0] ?? nil }
     }
 
     package func retryServer(_ id: Host.ID) async {
@@ -348,7 +344,7 @@ package final class StartAgentStore {
         targets.removeAll { redialingServers[$0.id] != nil }
         guard !targets.isEmpty else { return }
         for target in targets {
-            redialingServers[target.id] = .some(serverAvailability(target).explanation)
+            redialingServers[target.id] = serverAvailability(target)
         }
         let dials = targets.map(\.id).map { id in Task { await self.redialServer(id) } }
         for dial in dials {
@@ -623,7 +619,7 @@ package final class StartAgentStore {
     private let capabilities: (Host) -> HostCapabilities
     private let serverAvailability: (Host) -> LaunchServerAvailability
     private let redialServer: (Host.ID) async -> Void
-    private var redialingServers: [Host.ID: String?] = [:]
+    private var redialingServers: [Host.ID: LaunchServerAvailability] = [:]
     /// Dispatches the assembled request through the matching Transport
     /// launch variant.
     private let start: (AgentLaunchRequest, LaunchDestination, Host.ID) async throws -> Agent
