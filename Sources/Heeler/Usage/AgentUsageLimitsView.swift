@@ -51,7 +51,7 @@ struct AgentUsageLimitsView: View {
                 .font(.subheadline).foregroundStyle(.secondary)
             } else if limits.state == "ok" || limits.state == "throttled" {
                 if limits.state == "throttled" {
-                    Text("Last reading · \(retrySummary)")
+                    Text("Last reading · \(retrySummary(now: now))")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -230,8 +230,8 @@ struct AgentUsageLimitsView: View {
         AgentUsageLimitsCopy.windowName(window, program: program)
     }
 
-    private var retrySummary: String {
-        guard let retry = date(limits.retryAt) else { return String(localized: "Waiting to retry") }
+    private func retrySummary(now: Date) -> String {
+        guard let retry = date(limits.retryAt), retry > now else { return String(localized: "Waiting to retry") }
         return String(localized: "Retry after \(timestamp(retry))")
     }
 
