@@ -9,6 +9,7 @@ let package = Package(
         .macOS(.v15),
     ],
     products: [
+        .library(name: "HeelerExtensionCore", targets: ["HeelerExtensionCore"]),
         .library(name: "HeelerCore", targets: ["HeelerCore"]),
         .library(name: "HeelerChatCore", targets: ["HeelerChatCore"]),
         .library(name: "HeelerTransport", targets: ["HeelerTransport"]),
@@ -19,7 +20,14 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "HeelerExtensionCore",
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
             name: "HeelerCore",
+            dependencies: ["HeelerExtensionCore"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]

@@ -1,5 +1,4 @@
 import SwiftUI
-import HeelerCore
 
 extension AgentUsageStyle {
     private static let claudeColor = Color(
