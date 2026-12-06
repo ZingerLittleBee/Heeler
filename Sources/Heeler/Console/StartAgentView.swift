@@ -103,7 +103,10 @@ struct StartAgentView: View {
                             servers: store.serversForSelectedHost,
                             offersServerChoice: store.offersServerChoice,
                             selectedServerID: $store.selectedHostID,
-                            serverAvailabilities: store.serverAvailabilities)
+                            serverAvailabilities: store.serverAvailabilities,
+                            isCheckingServers: store.isCheckingServers,
+                            onCheckAgain: store.offersServerRecheck
+                                ? { Task { await store.recheckUnavailableServers() } } : nil)
                         if store.serversForSelectedHost.count == 1, let server = store.serversForSelectedHost.first,
                            server.serverKind == .rex {
                             LabeledContent("Server", value: LaunchHostChoice.serverLabel(for: server))
@@ -457,14 +460,20 @@ struct StartAgentView: View {
                     Text(suggestion)
                 }
             } actions: {
-                if notice.isChecking {
-                    HStack {
-                        ProgressView()
-                        Text("Checking…")
+                if notice.isChecking || notice.offersRetry {
+                    Button {
+                        Task { await store.retryServer(notice.id) }
+                    } label: {
+                        Text("Check Again")
+                            .opacity(notice.isChecking ? 0 : 1)
+                            .overlay {
+                                if notice.isChecking {
+                                    ProgressView()
+                                }
+                            }
                     }
-                    .foregroundStyle(.secondary)
-                } else if notice.offersRetry {
-                    Button("Check Again") { Task { await store.retryServer(notice.id) } }
+                    .disabled(notice.isChecking)
+                    .accessibilityLabel(notice.isChecking ? Text("Checking…") : Text("Check Again"))
                 }
             }
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
@@ -605,6 +614,25 @@ struct StartHostPickers: View {
     let offersServerChoice: Bool
     @Binding var selectedServerID: Host.ID?
     var serverAvailabilities: [Host.ID: LaunchServerAvailability] = [:]
+    var isCheckingServers = false
+    var onCheckAgain: (() -> Void)? = nil
+
+    private enum ServerChoice: Hashable {
+        case server(Host.ID)
+        case checkAgain
+    }
+
+    private var serverChoice: Binding<ServerChoice?> {
+        Binding {
+            selectedServerID.map(ServerChoice.server)
+        } set: { choice in
+            switch choice {
+            case .server(let id): selectedServerID = id
+            case .checkAgain: onCheckAgain?()
+            case nil: selectedServerID = nil
+            }
+        }
+    }
 
     var body: some View {
         Picker("Host", selection: $selectedHost) {
@@ -616,7 +644,7 @@ struct StartHostPickers: View {
             }
         }
         if offersServerChoice {
-            Picker("Server", selection: $selectedServerID) {
+            Picker(selection: serverChoice) {
                 ForEach(servers) { @Sendable [serverAvailabilities] server in
                     let label = LaunchHostChoice.serverLabel(for: server)
                     if let availability = serverAvailabilities[server.id], !availability.isReady {
@@ -626,12 +654,27 @@ struct StartHostPickers: View {
                                 Text(state)
                             }
                         }
-                        .tag(Optional<Host.ID>.some(server.id))
+                        .tag(ServerChoice?.some(.server(server.id)))
                         .selectionDisabled(true)
                     } else {
                         Text(label)
-                            .tag(Optional<Host.ID>.some(server.id))
+                            .tag(ServerChoice?.some(.server(server.id)))
                     }
+                }
+                if onCheckAgain != nil {
+                    Divider()
+                    Label(
+                        isCheckingServers ? "Checking…" : "Check Again",
+                        systemImage: "arrow.clockwise")
+                        .tag(ServerChoice?.some(.checkAgain))
+                        .selectionDisabled(isCheckingServers)
+                }
+            } label: {
+                HStack {
+                    Text("Server")
+                    ProgressView()
+                        .opacity(isCheckingServers ? 1 : 0)
+                        .accessibilityHidden(!isCheckingServers)
                 }
             }
         }

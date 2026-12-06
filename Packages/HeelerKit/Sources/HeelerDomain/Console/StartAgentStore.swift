@@ -323,6 +323,14 @@ package final class StartAgentStore {
             offersRetry: availability.offersRetry && redialedFrom == nil)
     }
 
+    package var offersServerRecheck: Bool {
+        isCheckingServers || serversForSelectedHost.contains { serverAvailability($0).offersRetry }
+    }
+
+    package var isCheckingServers: Bool {
+        serversForSelectedHost.contains { redialingServers[$0.id] != nil }
+    }
+
     package func recheckUnavailableServers() async {
         let ids = serversForSelectedHost.filter { serverAvailability($0).offersRetry }.map(\.id)
         let checks = ids.map { id in Task { await self.retryServer(id) } }
