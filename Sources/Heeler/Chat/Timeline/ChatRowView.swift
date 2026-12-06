@@ -296,7 +296,9 @@ private struct ChatUserBubble: View {
                         .font(.body)
                         .chatMessageLinks(opener: imageOpener)
                 }
-                if message.imageCount > 0 || !message.attachmentLabels.isEmpty || message.delivery == .queued {
+                if message.sender != nil || message.imageCount > 0 || !message.attachmentLabels.isEmpty
+                    || message.delivery == .queued
+                {
                     ChatAttachmentChips(message: message)
                 }
             }
@@ -325,7 +327,7 @@ private struct ChatUserBubble: View {
         } else {
             displayText = String(marked.characters)
         }
-        var parts = [String(localized: "You: \(displayText)")]
+        var parts = [message.sender.map { "@\($0): \(displayText)" } ?? String(localized: "You: \(displayText)")]
         if message.imageCount > 0 {
             parts.append(message.imageCount == 1 ? String(localized: "1 image") : String(localized: "\(message.imageCount) images"))
         }
@@ -405,6 +407,14 @@ private struct ChatAttachmentChips: View {
 
     var body: some View {
         ChatAttachmentFlowLayout(horizontalSpacing: 6, verticalSpacing: 4) {
+            if let sender = message.sender {
+                Label {
+                    Text(verbatim: "@\(sender)")
+                } icon: {
+                    Image(systemName: "person")
+                }
+                .lineLimit(1)
+            }
             if message.imageCount > 0 {
                 Label(
                     message.imageCount == 1 ? "1 image" : "\(message.imageCount) images",

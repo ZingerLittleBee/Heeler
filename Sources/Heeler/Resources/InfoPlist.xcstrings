@@ -43,25 +43,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Heeler uses the camera to scan the Pairing Code shown on your computer, so you can add that machine without typing anything."
+            "value" : "Heeler uses the camera to scan the Pairing Code shown on your computer, and to take photos you attach to messages in the Composer."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler は、何も入力せずにそのマシンを追加できるよう、コンピューターに表示されたペアリングコードの読み取りにカメラを使用します。"
+            "value" : "Heeler は、コンピューターに表示されたペアリングコードの読み取りと、コンポーザーでメッセージに添付する写真の撮影にカメラを使用します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler 使用相机扫描电脑上显示的配对码，这样无需输入任何内容即可添加那台电脑。"
+            "value" : "Heeler 使用相机扫描电脑上显示的配对码，以及拍摄要在输入框中附加到消息的照片。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler 會使用相機掃描電腦上顯示的配對碼，讓你不必輸入任何內容就能新增該機器。"
+            "value" : "Heeler 會使用相機掃描電腦上顯示的配對碼，以及拍攝要在輸入框中附加到訊息的照片。"
           }
         }
       }

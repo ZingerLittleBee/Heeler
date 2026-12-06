@@ -14,7 +14,7 @@ package struct ChatCommand: Identifiable, Equatable, Sendable {
     package let name: String
     package let summary: String?
     package let kind: Kind
-    /// False when the command needs another state: `/compact` while the
+    /// False when the command needs another state: `/resume` while the
     /// Agent works.
     package var isEnabled: Bool
 
@@ -90,7 +90,7 @@ package enum ChatCommandMenu {
         var commands = [
             ChatCommand(
                 name: "compact", summary: String(localized: "Summarize the conversation to free up context"),
-                kind: .compact, isEnabled: agentIsIdle)
+                kind: .compact, isEnabled: true)
         ]
         var names: Set<String> = ["compact"]
         if switchesConversations {
@@ -258,7 +258,8 @@ package struct ChatSendProfile: Sendable {
 /// commands the menu does not offer, and what the program's
 /// `ChatSendProfile` adds, such as Claude Code's, Oh My Pi's and OpenCode's
 /// bare exit words, Oh My Pi's other input shorthands and OpenCode's drafts
-/// of paths alone.
+/// of paths alone. Send Anyway sends what these refuse as typed, except
+/// control bytes.
 package struct ChatSendRules: Sendable {
     package let program: ChatProgram
     package let commands: [ChatCommand]
@@ -319,7 +320,7 @@ package struct ChatSendRules: Sendable {
         let clean = Self.removingInvisibles(draft)
         let trimmed = clean.trimmingCharacters(in: .whitespacesAndNewlines)
         guard TerminalTextSafety.containsOnlySafeScalars(clean) else {
-            return .refused(.unsafeText(String(localized: "The message contains terminal control characters.")))
+            return .refused(.invalidText(String(localized: "The message contains terminal control characters.")))
         }
         if trimmed.hasPrefix("!") {
             return .refused(
@@ -335,7 +336,7 @@ package struct ChatSendRules: Sendable {
         let name = String(afterSlash.prefix { !$0.isWhitespace })
         // `/usr/bin/env` is a path in prose, not a command.
         if name.contains("/") { return .text }
-        if program == .amp { return .refused(.unsafeText(String(localized: "Run Amp commands in the terminal."))) }
+        if program == .amp { return .refused(.invalidText(String(localized: "Run Amp commands in the terminal."))) }
         guard let command = ChatCommandMenu.command(named: name, in: commands) else {
             return .text
         }

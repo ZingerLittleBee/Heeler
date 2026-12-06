@@ -1515,6 +1515,7 @@ package final class ConsoleStore {
         }
         composer.offersStopWhileBlocked = catalog.first(where: { $0.id == hostID })?.serverKind == .tmux
         composer.isConnectionAvailable = isHostReadyForInput(hostID)
+        composer.isConnectionRecovering = connectionRecoveryTitle(for: hostID) != nil
         let paneID = agent.agent.paneID
         let session = AgentComposerSession(
             composer: composer,
@@ -3674,6 +3675,10 @@ package final class ConsoleStore {
             let ready = isHostReadyForInput(id.hostID)
             if session.composer.isConnectionAvailable != ready {
                 session.composer.isConnectionAvailable = ready
+            }
+            let recovering = connectionRecoveryTitle(for: id.hostID) != nil
+            if session.composer.isConnectionRecovering != recovering {
+                session.composer.isConnectionRecovering = recovering
             }
         }
         for entry in agentTerminals.entries.values where scopedHostIDs == nil || scopedHostIDs?.contains(entry.agentID.hostID) == true {

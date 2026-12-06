@@ -540,6 +540,48 @@ package enum ChatBannerLine: Equatable, Identifiable {
         case .notConnected, .readFailure, .readTimedOut, .launch: false
         }
     }
+
+    package var titleStatus: ChatTitleStatus? {
+        switch self {
+        case .notConnected(let showingSavedMessages):
+            ChatTitleStatus(
+                title: String(localized: "Not Connected"), systemImage: systemImage,
+                detail: showingSavedMessages ? String(localized: "Showing saved messages") : nil)
+        case .readFailure(let failure) where failure.isLinkFailure:
+            ChatTitleStatus(title: String(localized: "Updating session…"))
+        case .readFailure(let failure):
+            ChatTitleStatus(
+                title: String(localized: "Read Failed"), systemImage: systemImage,
+                detail: failure.presentation.summary)
+        case .readTimedOut:
+            ChatTitleStatus(title: String(localized: "Host is slow…"))
+        case .unavailable, .launch, .departure:
+            nil
+        }
+    }
+}
+
+package struct ChatTitleStatus: Equatable, Sendable {
+    package var title: String
+    package var systemImage: String?
+    package var detail: String?
+
+    package init(title: String, systemImage: String? = nil, detail: String? = nil) {
+        self.title = title
+        self.systemImage = systemImage
+        self.detail = detail
+    }
+}
+
+extension TransportError {
+    package var isLinkFailure: Bool {
+        switch self {
+        case .sshUnreachable, .timedOut, .channelFailed, .noRouteReached, .jumpHostFailed, .overlayFailed:
+            true
+        default:
+            false
+        }
+    }
 }
 
 extension ChatConversationSnapshot {

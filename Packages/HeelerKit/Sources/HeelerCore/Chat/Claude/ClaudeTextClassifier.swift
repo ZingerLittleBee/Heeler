@@ -244,6 +244,7 @@ package struct ClaudeTeammateMessage: Sendable, Equatable {
     /// The body's own `timestamp`: when the teammate went idle, which the
     /// record carrying it can follow by minutes.
     package var timestamp: String?
+    package var text: String?
 
     /// The blocks in a user record's text, after a peer message header or
     /// on their own; none for any other text.
@@ -267,14 +268,17 @@ package struct ClaudeTeammateMessage: Sendable, Equatable {
                 case "shutdown_approved", "teammate_terminated": .ended
                 default: .message
                 }
-            return ClaudeTeammateMessage(sender: sender, kind: kind, timestamp: object?["timestamp"] as? String)
+            return ClaudeTeammateMessage(
+                sender: sender, kind: kind, timestamp: object?["timestamp"] as? String,
+                text: object == nil && !content.isEmpty ? content : nil)
         }
     }
 
-    package init(sender: String, kind: Kind, timestamp: String? = nil) {
+    package init(sender: String, kind: Kind, timestamp: String? = nil, text: String? = nil) {
         self.sender = sender
         self.kind = kind
         self.timestamp = timestamp
+        self.text = text
     }
 }
 

@@ -400,7 +400,7 @@ struct TmuxChatTypingTests {
         do {
             let draft = try await Fixture(command: "grok", app: "grok-build", height: 47, screen: "grok-02-idle-draft")
             let result = await draft.sendChat("behind draft", program: .grok)
-            guard case .refused(.inputNotReady(let reason)) = result else {
+            guard case .refused(.unconfirmedInputBox(let reason)) = result else {
                 Issue.record("Expected refusal over input box draft, got \(result)")
                 draft.finish()
                 return

@@ -466,12 +466,11 @@ struct ClaudeSyntheticTranscriptTests {
     @Test("A background Subagent lists under its description, and ends with its notification")
     func backgroundSubagent() {
         let (running, lines) = Self.read(Self.backgroundAgent)
-        #expect(
-            running.backgroundWork == [
-                ChatBackgroundWorkItem(
-                    id: "toolu_agent", kind: .subagent, title: "Find the bug", subtitle: "general-purpose",
-                    launchOffset: lines[1].offset)
-            ])
+        var launched = ChatBackgroundWorkItem(
+            id: "toolu_agent", kind: .subagent, title: "Find the bug", subtitle: "general-purpose",
+            launchOffset: lines[1].offset)
+        launched.taskID = "ag1"
+        #expect(running.backgroundWork == [launched])
         let queued = #"{"type":"attachment","uuid":"q1","parentUuid":"t1","attachment":{"type":"queued_command","prompt":"\#(Self.failedNotification)","commandMode":"task-notification","origin":{"kind":"task-notification"}}}"#
         let (failed, failedLines) = Self.read([Self.backgroundAgent, queued].joined(separator: "\n"))
         #expect(failed.backgroundWork.map(\.state) == [.failed])

@@ -390,7 +390,7 @@ struct DroidChatTests {
             #expect(DroidInputBox.read(screen("", footer: status)) == .empty(placeholder: nil))
         }
         #expect(DroidInputBox.read(screen("draft")) == .text("draft"))
-        #expect(!DroidInputBox.read(screen("", footer: "> 1. Trust this folder\nEnter to confirm")).allowsSendAnyway)
+        #expect(!DroidInputBox.read(screen("", footer: "> 1. Trust this folder\nEnter to confirm")).isSendable)
         #expect(!DroidInputBox.read(ANSIScreenDecoder.decode("Trust this folder?\n> 1. Trust this folder")).isSendable)
         let busy = screen("Enter to steer · Ctrl+Enter to queue", above: "⠇ Thinking...  (Press ESC to stop)")
         #expect(DroidInputBox.read(busy) == .empty(placeholder: "Enter to steer · Ctrl+Enter to queue"))
@@ -427,7 +427,7 @@ struct DroidChatTests {
     @Test func terminalPagesKeepSendAndStopAwayFromSelections() throws {
         for page in ["bash-mode", "model-selector", "skills", "mission-control", "btw", "slash-menu", "linux-login", "mcp-approval"] {
             let screen = try ScreenFixture.screen("droid-" + page)
-            #expect(!DroidInputBox.read(screen).isSendable && !DroidInputBox.read(screen).allowsSendAnyway, "Page: \(page)")
+            #expect(!DroidInputBox.read(screen).isSendable, "Page: \(page)")
             #expect(DroidInputBox.stop(.init(screen: screen, activity: .working)) != .press, "Page: \(page)")
         }
         let single = try #require(DroidDialog.parse(ScreenFixture.screen("droid-single-ask")).dialog)

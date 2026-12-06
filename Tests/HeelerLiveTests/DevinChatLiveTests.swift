@@ -46,7 +46,7 @@ struct DevinChatLiveTests {
                 wrongWriter.start = other.start
                 let check = DroidSendVerification(target: wrongWriter, readTarget: read, readScreen: live.io.readScreen,
                                                   requiresSpec: false, program: .devin)
-                guard case .inputNotReady = await check.refusal() else {
+                guard case .unconfirmedInputBox = await check.refusal() else {
                     Issue.record("The other foreground's ACP writer passed the displayed conversation's input check")
                     return
                 }

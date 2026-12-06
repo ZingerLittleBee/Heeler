@@ -8,6 +8,7 @@ package enum ComposerRoute: Sendable, Equatable {
 
 package enum ComposerRefusal: Equatable, Sendable {
     case agentBlocked
+    case invalidText(String)
     case unsafeText(String)
     case commandAwaitsIdle(String)
     case commandUnavailable(String)
@@ -20,7 +21,7 @@ package enum ComposerRefusal: Equatable, Sendable {
         switch self {
         case .agentBlocked:
             String(localized: "The Agent is waiting for an answer. Answer it first.")
-        case .unsafeText(let reason):
+        case .invalidText(let reason), .unsafeText(let reason):
             reason
         case .commandAwaitsIdle(let name):
             String(localized: "/\(name) is available once the Agent is idle.")
@@ -38,14 +39,23 @@ package enum ComposerRefusal: Equatable, Sendable {
     package var suggestsTerminal: Bool {
         switch self {
         case .agentBlocked, .commandAwaitsIdle, .commandUnavailable, .programNotAcceptingPaste, .notSubmitted: false
-        case .unsafeText, .inputNotReady, .unconfirmedInputBox: true
+        case .invalidText, .unsafeText, .inputNotReady, .unconfirmedInputBox: true
+        }
+    }
+
+    package var allowsSendAnyway: Bool {
+        switch self {
+        case .unsafeText, .commandUnavailable, .unconfirmedInputBox: true
+        case .agentBlocked, .invalidText, .commandAwaitsIdle, .inputNotReady, .programNotAcceptingPaste,
+            .notSubmitted:
+            false
         }
     }
 
     package var clearsOnConversationChange: Bool {
         switch self {
         case .inputNotReady, .unconfirmedInputBox: true
-        case .agentBlocked, .unsafeText, .commandAwaitsIdle, .commandUnavailable,
+        case .agentBlocked, .invalidText, .unsafeText, .commandAwaitsIdle, .commandUnavailable,
             .programNotAcceptingPaste, .notSubmitted:
             false
         }
@@ -56,7 +66,7 @@ package enum ComposerRefusal: Equatable, Sendable {
         case .agentBlocked: ChatAgentActivity(status) != .blocked
         case .commandAwaitsIdle: ChatAgentActivity(status) == .idle
         case .inputNotReady, .unconfirmedInputBox, .programNotAcceptingPaste: true
-        case .unsafeText, .commandUnavailable, .notSubmitted: false
+        case .invalidText, .unsafeText, .commandUnavailable, .notSubmitted: false
         }
     }
 }

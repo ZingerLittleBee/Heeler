@@ -1308,6 +1308,7 @@ private struct Builder {
             item = ChatBackgroundWorkItem(
                 id: use.id, kind: .subagent, title: use.input.description.flatMap(\.nonEmpty) ?? String(localized: "Subagent"),
                 subtitle: use.input.subagentType.flatMap(\.nonEmpty), launchOffset: record.byteOffset)
+            item.taskID = result.agentID?.nonEmpty
         } else {
             return nil
         }
@@ -1486,6 +1487,7 @@ private struct Builder {
         case .taskNotification(let notification):
             add("notice:\(record.uuid)", at: record, .notice(Self.notice(for: notification)))
         case .external(let messages):
+            if role == .subagent, addMailboxPrompts(text, at: record) { break }
             addSystemNotices(messages, at: record)
         case .skillLoaded, .hidden:
             // A model-loaded skill already shows as its Skill call's row.
@@ -1710,6 +1712,17 @@ private struct Builder {
         add(
             "notice:\(record.uuid)\(suffix)", at: record,
             .notice(ChatNotice(kind: .system, title: parts.title, detail: parts.detail)))
+    }
+
+    private mutating func addMailboxPrompts(_ text: String, at record: ClaudeRecord) -> Bool {
+        let messages = ClaudeTeammateMessage.messages(in: text)
+        guard !messages.isEmpty, messages.allSatisfy({ $0.text != nil }) else { return false }
+        for (position, message) in messages.enumerated() {
+            add(
+                "user:\(record.uuid)\(position == 0 ? "" : "#\(position)")", at: record,
+                .user(ChatUserMessage(text: message.text ?? "", sender: message.sender)))
+        }
+        return true
     }
 
     /// One notice per message a record from outside holds.
