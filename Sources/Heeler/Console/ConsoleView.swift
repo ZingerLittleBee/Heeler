@@ -117,6 +117,7 @@ struct ConsoleView: View {
     let bannerStore: AgentNotificationBannerStore
 
     @State var ui = ConsoleViewState()
+    @State private var whatsNewResume = WhatsNewResumeAction()
     @SceneStorage("console.list-tab") var sceneListTab = ""
     @AppStorage("console.last-list-tab") var lastListTab: ConsoleTab = .agents
     @FocusState var focusedSearch: ConsoleTab?
@@ -457,6 +458,7 @@ struct ConsoleView: View {
 
     var body: some View {
         let _ = PerfTrace.count("ConsoleView.body")
+        let _ = whatsNewResume.perform = { resumeFromWhatsNew() }
         tabViewContent
             .modifier(ConsoleStatusBarHost(scheme: { terminalStatusBarColorScheme }))
             .overlay(alignment: .top) {
@@ -513,7 +515,7 @@ struct ConsoleView: View {
                 openUsage(link)
             }
             .environment(\.consoleCommandRegistry, commandRegistry)
-            .environment(\.whatsNewResume, WhatsNewResumeAction { resumeFromWhatsNew() })
+            .environment(\.whatsNewResume, whatsNewResume)
             .modifier(ConsoleCommandTargetHost(makeTarget: { commandTarget }))
     }
 
