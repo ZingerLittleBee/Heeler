@@ -50,6 +50,7 @@ package struct TranscriptFollower: Sendable {
         package var headLength = 4 << 10
         package var lineCap = 8 << 20
         package var prefixCap = 16 << 10
+        package var skim: HostTranscriptSkim.Profile?
 
         package init(
             tailWindow: Int = 1 << 20,
@@ -65,7 +66,8 @@ package struct TranscriptFollower: Sendable {
             anchorLength: Int = 64,
             headLength: Int = 4 << 10,
             lineCap: Int = 8 << 20,
-            prefixCap: Int = 16 << 10
+            prefixCap: Int = 16 << 10,
+            skim: HostTranscriptSkim.Profile? = nil
         ) {
             self.tailWindow = tailWindow
             self.readChunk = readChunk
@@ -81,6 +83,7 @@ package struct TranscriptFollower: Sendable {
             self.headLength = headLength
             self.lineCap = lineCap
             self.prefixCap = prefixCap
+            self.skim = skim
         }
     }
 
@@ -137,6 +140,8 @@ package struct TranscriptFollower: Sendable {
     /// Where the window started when the last request for older history
     /// began.
     package private(set) var olderSearchEnd: UInt64?
+    package private(set) var skims: Bool?
+    package private(set) var skimmedFirstLine: Data?
 
     package init(path: String, limits: Limits = Limits(), identity: Identity? = nil) {
         self.path = path
@@ -164,6 +169,7 @@ package struct TranscriptFollower: Sendable {
         // Any failure below leaves the follower closed, so the next poll
         // reopens instead of continuing from a half-reset position.
         isOpen = false
+        skimmedFirstLine = nil
         let resolvedStatus: RemoteFileStatus?
         if let preloadedStatus {
             resolvedStatus = preloadedStatus
@@ -171,6 +177,11 @@ package struct TranscriptFollower: Sendable {
             resolvedStatus = try await files.status(path)
         }
         guard let status = resolvedStatus else { return nil }
+        switch try await openSkimmed(files, status: status, preloadedHead: preloadedHead) {
+        case .opened(let lines): return lines
+        case .missing: return nil
+        case .unavailable: break
+        }
         let size = status.size ?? 0
         let start = size > UInt64(limits.tailWindow) ? size - UInt64(limits.tailWindow) : 0
         framer = JSONLLineFramer(
@@ -201,6 +212,55 @@ package struct TranscriptFollower: Sendable {
         self.head = head
         isOpen = true
         return lines
+    }
+
+    private enum SkimmedOpen {
+        case opened([ChatLine])
+        case missing
+        case unavailable
+    }
+
+    private mutating func openSkimmed(
+        _ files: ChatHostFiles, status: RemoteFileStatus, preloadedHead: Data?
+    ) async throws -> SkimmedOpen {
+        guard skims != false, var profile = limits.skim, let skim = files.skimTranscript, let size = status.size,
+            size > 0
+        else { return .unavailable }
+        profile.outputLimit = min(profile.outputLimit, profile.tailOutputLimit)
+        let region = min(UInt64(limits.tailWindow) * UInt64(max(profile.pageScale, 1)), UInt64(profile.maximumPage))
+        let request = HostTranscriptSkim.Request(
+            path: path, start: size > region ? size - region : 0, end: size, profile: profile, isTail: true,
+            anchorLength: limits.anchorLength, headLength: preloadedHead == nil ? limits.headLength : 0)
+        let page: HostTranscriptSkim.Page
+        do {
+            page = try await skim(request)
+        } catch TransportError.hostFeatureUnavailable {
+            skims = false
+            return .unavailable
+        } catch HostTranscriptSkim.Failure.unusable {
+            return .unavailable
+        }
+        switch page {
+        case .missing:
+            return .missing
+        case .rewritten, .noLineStart:
+            return .unavailable
+        case .lines(let window):
+            guard let head = preloadedHead ?? window.head else { return .unavailable }
+            skims = true
+            framer = JSONLLineFramer(
+                startOffset: window.end, dropsLeadingFragment: false,
+                lineCap: limits.lineCap, prefixCap: limits.prefixCap)
+            readOffset = window.end
+            windowStart = window.first
+            tailAnchor = window.anchor ?? Data()
+            skimmedFirstLine = window.firstLine
+            modificationTime = status.modificationTime
+            knownSize = size
+            self.head = head
+            isOpen = true
+            return .opened(window.lines)
+        }
     }
 
     /// Resumes following at `readOffset` after confirming `head`, `tailAnchor`,
@@ -321,6 +381,15 @@ package struct TranscriptFollower: Sendable {
     package mutating func loadOlder(_ files: ChatHostFiles, length: Int? = nil, limit: Int? = nil) async throws -> OlderPage {
         guard let end = windowStart, end > 0 else { return .headReached }
         guard limit.map({ $0 > 0 }) ?? true else { return .beyondLimit }
+        if skims != false, let profile = limits.skim, let skim = files.skimTranscript {
+            do {
+                let page = try await loadSkimmed(skim, profile: profile, before: end, length: length, limit: limit)
+                skims = true
+                return page
+            } catch TransportError.hostFeatureUnavailable {
+                skims = false
+            } catch HostTranscriptSkim.Failure.unusable {}
+        }
         let largest = UInt64(min(limits.maximumOlderPage, limit ?? .max))
         var pageLength = min(UInt64(max(limits.olderPage, length ?? 0)), largest)
         var page = Data()
@@ -355,6 +424,34 @@ package struct TranscriptFollower: Sendable {
                 return try await loadLineLongerThanPage(files, before: end, searchedFrom: start)
             }
             pageLength = min(pageLength * 2, largest)
+        }
+    }
+
+    private mutating func loadSkimmed(
+        _ skim: @Sendable (HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page,
+        profile: HostTranscriptSkim.Profile, before end: UInt64, length: Int?, limit: Int?
+    ) async throws -> OlderPage {
+        let scale = UInt64(max(profile.pageScale, 1))
+        let ceiling = limit.map { UInt64($0) * scale } ?? .max
+        let requested = UInt64(max(length ?? limits.olderPage, limits.olderPage)) * scale
+        var pageLength = min(requested, UInt64(profile.maximumPage), ceiling)
+        while true {
+            try Task.checkCancellation()
+            let start = end > pageLength ? end - pageLength : 0
+            switch try await skim(HostTranscriptSkim.Request(path: path, start: start, end: end, profile: profile)) {
+            case .lines(let window):
+                windowStart = window.first
+                return .lines(window.lines)
+            case .noLineStart:
+                guard start > 0 else { return .unreadable }
+                let search = min(UInt64(limits.lineStartSearch), ceiling)
+                guard pageLength < search else { return pageLength >= ceiling ? .beyondLimit : .unreadable }
+                pageLength = min(pageLength * 2, search)
+            case .rewritten:
+                return .rewritten
+            case .missing:
+                return .missing
+            }
         }
     }
 
@@ -494,7 +591,8 @@ extension TranscriptFollower: ChatTranscriptSource {
     /// request began.
     package var olderSearchExhausted: Bool {
         guard let end = olderSearchEnd else { return false }
-        return end - min(end, windowStart ?? 0) >= UInt64(limits.olderSearch)
+        let search = skims == true ? limits.skim?.search ?? limits.olderSearch : limits.olderSearch
+        return end - min(end, windowStart ?? 0) >= UInt64(search)
     }
 
     /// The line at the reference's offset, in the file it names or this

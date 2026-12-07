@@ -145,11 +145,16 @@ package protocol RexHostReads: HostFileHeadAndTailReading, OpenCodeReading, Droi
     /// One bounded exec of `HostProcessReader`'s script.
     func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts]
     func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing
+    func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page
 }
 
 extension RexHostReads {
     package func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume Conversation"))
+    }
+
+    package func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 }
 
@@ -584,6 +589,10 @@ private struct RexReadsOnly: RexHostReads {
 
     package func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing {
         try await connection.scanConversations(request)
+    }
+
+    package func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
+        try await connection.skimTranscript(request)
     }
 }
 
