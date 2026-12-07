@@ -19,6 +19,7 @@ SUPERSAMPLE = 4
 MOCKUPS = (
     ("01-console-and-chat", "frame-template.png", True),
     ("03-chat", "03-chat-template.png", False),
+    ("05-changes", "05-changes-template.png", False),
 )
 
 
