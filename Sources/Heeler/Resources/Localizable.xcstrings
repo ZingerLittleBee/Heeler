@@ -14561,6 +14561,29 @@
         }
       }
     },
+    "Browsing folders needs SFTP on the Host" : {
+      "comment" : "Name of a feature that is unavailable, shown under \"This feature is unavailable on the Host\".",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダの参照にはホスト上の SFTP が必要です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浏览文件夹需要主机开启 SFTP"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "瀏覽資料夾需要主機上有 SFTP"
+          }
+        }
+      }
+    },
     "By Host" : {
       "localizations" : {
         "ja" : {
@@ -75598,6 +75621,29 @@
       }
     },
     "The Rex socket found has a path Heeler cannot use." : {},
+    "The SFTP channel closed" : {
+      "comment" : "Detail of a connection error.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP チャネルが閉じました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP 通道已关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP 通道已關閉"
+          }
+        }
+      }
+    },
     "The SSH connection is closed." : {
       "comment" : "Detail of a connection error.",
       "localizations" : {

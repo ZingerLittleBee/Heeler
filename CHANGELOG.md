@@ -52,6 +52,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Say why **New Workspace** can't list a Host's folders instead of showing an internal code such as `sftpUnavailable` or `channelFailed`. A Host without SFTP says that browsing folders needs SFTP on the Host. (PR #TBD)
 - Show the folders when you open **New Workspace** again in **New Agent** or **New Terminal**. After you went back from browsing folders and opened **New Workspace** a second time, the browser stayed empty, with no folders, spinner or error. (PR #TBD)
 - Keep an **Oh My Pi** question card in **Chat** going when an answer wraps onto more than one row. A long **Other** answer, one-line text answer or note stopped the card with "The dialog didn't respond the way Heeler expected", and a form that opens with intro text showed "Heeler doesn't know this question's layout" on its **Submit** page instead of **Review answers**. (#1097; PR #1100)
 - Answer Claude Code's side notes and Antigravity CLI's feedback survey. Sending a note's choice number, such as **1** for **Learn more** or **0** for **Dismiss**, from the Agent's Composer now picks it instead of queuing the number as a message, and **Chat** shows the note in the strip over the Composer, where tapping it lists its choices. Antigravity CLI's **How's the CLI experience so far?** survey shows there too, and while it takes the place of the input box a message waits with a reason instead of being lost. (#1091; PR #1103)
