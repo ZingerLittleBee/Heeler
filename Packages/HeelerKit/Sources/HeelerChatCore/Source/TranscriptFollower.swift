@@ -50,6 +50,7 @@ package struct TranscriptFollower: Sendable {
         package var headLength = 4 << 10
         package var lineCap = 8 << 20
         package var prefixCap = 16 << 10
+        package var skim: HostTranscriptSkim.Profile?
 
         package init(
             tailWindow: Int = 1 << 20,
@@ -65,7 +66,8 @@ package struct TranscriptFollower: Sendable {
             anchorLength: Int = 64,
             headLength: Int = 4 << 10,
             lineCap: Int = 8 << 20,
-            prefixCap: Int = 16 << 10
+            prefixCap: Int = 16 << 10,
+            skim: HostTranscriptSkim.Profile? = nil
         ) {
             self.tailWindow = tailWindow
             self.readChunk = readChunk
@@ -81,6 +83,7 @@ package struct TranscriptFollower: Sendable {
             self.headLength = headLength
             self.lineCap = lineCap
             self.prefixCap = prefixCap
+            self.skim = skim
         }
     }
 
@@ -137,6 +140,7 @@ package struct TranscriptFollower: Sendable {
     /// Where the window started when the last request for older history
     /// began.
     package private(set) var olderSearchEnd: UInt64?
+    package private(set) var skimsOlder: Bool?
 
     package init(path: String, limits: Limits = Limits(), identity: Identity? = nil) {
         self.path = path
@@ -321,6 +325,17 @@ package struct TranscriptFollower: Sendable {
     package mutating func loadOlder(_ files: ChatHostFiles, length: Int? = nil, limit: Int? = nil) async throws -> OlderPage {
         guard let end = windowStart, end > 0 else { return .headReached }
         guard limit.map({ $0 > 0 }) ?? true else { return .beyondLimit }
+        if limit == nil, skimsOlder != false, let profile = limits.skim, let skim = files.skimTranscript {
+            do {
+                let page = try await loadSkimmed(skim, profile: profile, before: end, length: length)
+                skimsOlder = true
+                return page
+            } catch HostTranscriptSkim.Failure.unavailable {
+                skimsOlder = false
+            } catch TransportError.hostFeatureUnavailable {
+                skimsOlder = false
+            }
+        }
         let largest = UInt64(min(limits.maximumOlderPage, limit ?? .max))
         var pageLength = min(UInt64(max(limits.olderPage, length ?? 0)), largest)
         var page = Data()
@@ -355,6 +370,30 @@ package struct TranscriptFollower: Sendable {
                 return try await loadLineLongerThanPage(files, before: end, searchedFrom: start)
             }
             pageLength = min(pageLength * 2, largest)
+        }
+    }
+
+    private mutating func loadSkimmed(
+        _ skim: @Sendable (HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page,
+        profile: HostTranscriptSkim.Profile, before end: UInt64, length: Int?
+    ) async throws -> OlderPage {
+        let requested = max(length ?? limits.olderPage, limits.olderPage).multipliedReportingOverflow(by: profile.pageScale)
+        var pageLength = UInt64(min(requested.overflow ? profile.maximumPage : requested.partialValue, profile.maximumPage))
+        while true {
+            try Task.checkCancellation()
+            let start = end > pageLength ? end - pageLength : 0
+            switch try await skim(HostTranscriptSkim.Request(path: path, start: start, end: end, profile: profile)) {
+            case .lines(let first, let lines):
+                windowStart = first
+                return .lines(lines)
+            case .noLineStart:
+                guard start > 0, pageLength < UInt64(limits.lineStartSearch) else { return .unreadable }
+                pageLength = min(pageLength * 2, UInt64(limits.lineStartSearch))
+            case .rewritten:
+                return .rewritten
+            case .missing:
+                return .missing
+            }
         }
     }
 
@@ -494,7 +533,8 @@ extension TranscriptFollower: ChatTranscriptSource {
     /// request began.
     package var olderSearchExhausted: Bool {
         guard let end = olderSearchEnd else { return false }
-        return end - min(end, windowStart ?? 0) >= UInt64(limits.olderSearch)
+        let search = skimsOlder == true ? limits.skim?.search ?? limits.olderSearch : limits.olderSearch
+        return end - min(end, windowStart ?? 0) >= UInt64(search)
     }
 
     /// The line at the reference's offset, in the file it names or this

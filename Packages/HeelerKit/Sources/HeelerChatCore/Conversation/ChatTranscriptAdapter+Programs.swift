@@ -10,6 +10,7 @@ package extension ChatTranscriptAdapter {
             // the subagents that wrote them.
             ChatTranscriptAdapter(
                 revision: ClaudeTranscriptReducer.revision,
+                limits: TranscriptFollower.Limits(skim: .claude),
                 makeReducer: { ClaudeTranscriptReducer(role: .main, transcriptPath: $0.path) },
                 echoKey: { ClaudeTranscriptReducer.echoKey($0) },
                 pastedImageEcho: { ClaudeImagePaste.recordedText($0) },

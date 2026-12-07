@@ -5485,6 +5485,16 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         return try HostConversationScan.parse(stdout: result.stdout, request: request)
     }
 
+    package func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
+        guard try await hostPlatform() == .posix else { throw HostTranscriptSkim.Failure.unavailable }
+        let result = try await runBoundedScript(
+            HostTranscriptSkim.script(request), feature: String(localized: "Chat"),
+            deadline: HostTranscriptSkim.deadline, remoteSeconds: HostTranscriptSkim.remoteSeconds,
+            timeoutMarkerPrefix: "__HEELER_CHAT_SKIM_TIMEOUT_", timedOut: .hostFileTimedOut)
+        guard result.exitStatus == 0 else { throw HostTranscriptSkim.Failure.unavailable }
+        return try HostTranscriptSkim.parse(stdout: result.stdout, request: request)
+    }
+
     private func runWindowsProcessRead(_ command: String) async throws -> GitExecResult {
         let bound = WindowsHostExec.processRead.bound
         let result = try await withRequestDeadline(timeout: bound) {

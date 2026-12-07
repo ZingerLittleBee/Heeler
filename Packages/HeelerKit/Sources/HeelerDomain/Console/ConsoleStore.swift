@@ -2216,6 +2216,13 @@ package final class ConsoleStore {
             }
             return try await scan(request)
         }
+        files.skimTranscript = { [weak self] request in
+            try Task.checkCancellation()
+            guard let self, let skim = try await liveChatHostFiles(for: hostID).skimTranscript else {
+                throw HostTranscriptSkim.Failure.unavailable
+            }
+            return try await skim(request)
+        }
         files.readHeadAndTail = { [weak self] path, headBytes, tailBytes, expectedSize in
             try Task.checkCancellation()
             guard let self else { throw TransportError.cancelled }

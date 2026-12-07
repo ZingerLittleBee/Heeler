@@ -2220,6 +2220,10 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         files.scanConversations = { request in
             try await Self.reads(session).scanConversations(request)
         }
+        files.skimTranscript = { request in
+            guard request.path.hasPrefix("/") else { throw HostTranscriptSkim.Failure.unavailable }
+            return try await Self.reads(session).skimTranscript(request)
+        }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await Self.reads(session).readHostFileHeadAndTailResult(
                 path: RemoteFilePath.windowsForSFTP(path),
