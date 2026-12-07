@@ -11,11 +11,13 @@ package struct AgyToolCall: Sendable {
         package let wasCanceled: Bool
         package let result: String
         package let line: ChatOutputReference
+        package let isShortened: Bool
 
-        package init(wasCanceled: Bool, result: String, line: ChatOutputReference) {
+        package init(wasCanceled: Bool, result: String, line: ChatOutputReference, isShortened: Bool = false) {
             self.wasCanceled = wasCanceled
             self.result = result
             self.line = line
+            self.isShortened = isShortened
         }
     }
 
@@ -31,11 +33,13 @@ package struct AgyToolCall: Sendable {
         package let outcome: Outcome
         package let text: String?
         package let line: ChatOutputReference?
+        package let isShortened: Bool
 
-        package init(outcome: Outcome, text: String?, line: ChatOutputReference?) {
+        package init(outcome: Outcome, text: String?, line: ChatOutputReference?, isShortened: Bool = false) {
             self.outcome = outcome
             self.text = text
             self.line = line
+            self.isShortened = isShortened
         }
     }
 
@@ -261,15 +265,17 @@ package struct AgyToolCall: Sendable {
         // a subagent's reads its reply or error, and a wait's reads none.
         if let taskEnd {
             tool.output = taskEnd.line
+            if taskEnd.isShortened { tool.preview?.isTruncated = true }
         } else if let subagentEnd {
             tool.output = subagentEnd.line
+            if subagentEnd.isShortened { tool.preview?.isTruncated = true }
         } else if let result, !isInTheBackground, subagentID == nil, !killedByManageTask,
             !(name == "update_steps" && result.status != .error && !checklistSteps.isEmpty)
         {
             tool.output = ChatOutputReference(offset: result.offset, length: result.length)
-            if result.isTruncated {
-                tool.preview?.isTruncated = true
-                if tool.note == nil { tool.note = String(localized: "Output exceeds the preview limit.") }
+            if result.isTruncated || result.isShortened { tool.preview?.isTruncated = true }
+            if result.isTruncated, tool.note == nil {
+                tool.note = String(localized: "Output exceeds the preview limit.")
             }
         }
         if kind == .fileRead, status == .succeeded { tool.imagePath = imagePath }
