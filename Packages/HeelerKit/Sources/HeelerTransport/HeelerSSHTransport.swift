@@ -2376,7 +2376,7 @@ package actor HeelerSSHTransport: Transport {
         }
         do {
             return try await channelAdmission.withChannel(.ordinarySession) {
-                let sftp = try await self.openSFTP()
+                let sftp = try await self.openSFTP(askingAgain: true)
                 do {
                     let listing = try await sftp.listDirectories(
                         at: path,
@@ -2403,7 +2403,7 @@ package actor HeelerSSHTransport: Transport {
     private static func directoryListingFailure(for error: any Error, path: String) -> TransportError? {
         switch error {
         case SSHError.sftpUnavailable:
-            .hostFeatureUnavailable(feature: String(localized: "Browsing folders needs SFTP on the Host"))
+            .hostFeatureUnavailable(feature: "SFTP")
         case SSHError.sftpFailure(_):
             .invalidDirectoryPath(path: path)
         case SSHError.channelFailed:
