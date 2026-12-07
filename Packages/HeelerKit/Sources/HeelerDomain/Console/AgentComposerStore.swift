@@ -115,6 +115,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         case ignored
         case deliveredViaPrompt
         case deliveredViaAttach
+        case pressedKey
         /// A checked Send pasted and pressed the submit key after its checks.
         case submittedViaAttach
         case failed
@@ -216,7 +217,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             return nil
         }
         switch await sender.send(policy: delivery) {
-        case .deliveredViaPrompt, .deliveredViaAttach, .submittedViaAttach: return true
+        case .deliveredViaPrompt, .deliveredViaAttach, .submittedViaAttach, .pressedKey: return true
         case .outcomeUnknown, .failed:
             revision.outcomeUnknown = true
             revision.notice = String(localized: "Check the terminal to see whether your feedback arrived.")
@@ -936,6 +937,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// change or edit to say so: its notice gives way to `replacement`, for
     /// the same surface and conversation, which ends as any notice does.
     /// Any other notice stays.
+    package func endNotice(_ refusal: ComposerRefusal) {
+        guard notice?.refusal == refusal else { return }
+        notice = nil
+    }
+
     package func replaceNotice(_ refusal: ComposerRefusal, with replacement: ComposerRefusal) {
         guard let notice, notice.refusal == refusal else { return }
         self.notice = ComposerNotice(
@@ -1090,6 +1096,10 @@ package final class AgentComposerStore: ComposerDraftOperations {
             return refusal
         }
         let text = messages[index].text
+        if let typesAsKey = policy.typesAsKey, await typesAsKey(text) {
+            let result = deliverThroughAttach(id, text: text)
+            return result == .deliveredViaAttach ? .pressedKey : result
+        }
         if let submit = policy.submitChat {
             guard agentStatus != .blocked else { return deliverWhileBlocked(id, text: text, policy: policy) }
             let outgoing = policy.outgoingText(text)

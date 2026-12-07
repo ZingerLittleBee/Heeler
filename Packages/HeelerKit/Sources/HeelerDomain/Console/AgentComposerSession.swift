@@ -61,12 +61,22 @@ package final class AgentComposerSession {
     /// The terminal page's Send. `attach` is that window's Attach, which a
     /// herdr-core Send types into, since another window can show the same
     /// Agent's Composer.
-    package func terminalSendPolicy(attach: AgentAttachStore?, kind: String? = nil) -> ComposerDeliveryPolicy {
+    package func terminalSendPolicy(
+        attach: AgentAttachStore?, kind: String? = nil,
+        readScreen: (@MainActor () async throws -> ANSIScreen)? = nil
+    ) -> ComposerDeliveryPolicy {
         var policy = ComposerDeliveryPolicy.terminal
         policy.coreAttach = attach
         let settings = settingOverrides
         let isClaude = kind == nil || kind == "claude"
-        policy.preflight = { [weak self] _ in
+        let program = isClaude ? ChatProgram.claude : kind.flatMap(ChatProgram.init(rawValue:))
+        if let program, SideNote.isDrawn(by: program), let readScreen {
+            policy.typesAsKey = { text in
+                guard text.count == 1, let screen = try? await readScreen() else { return false }
+                return SideNote.read(screen, program: program)?.choice(typed: text) != nil
+            }
+        }
+        policy.preflight = { [weak self] text in
             if settings.switchingSetting != nil {
                 return .inputNotReady(
                     isClaude
@@ -75,7 +85,11 @@ package final class AgentComposerSession {
                             localized: "The Agent is reading or changing a setting. Try again in a moment.",
                             comment: "Terminal input refusal while an Agent reads or changes a setting."))
             }
-            return self?.heldSend()
+            if let held = self?.heldSend() { return held }
+            guard program == .agy, let readScreen, let screen = try? await readScreen(),
+                let survey = AgyScreen(screen).feedbackSurvey, survey.choice(typed: text) == nil
+            else { return nil }
+            return .inputNotReady(AgyInputBoxDetector.surveyHold)
         }
         return policy
     }
