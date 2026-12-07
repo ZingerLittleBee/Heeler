@@ -1,12 +1,10 @@
-<!-- Translated from docs/guides/overlay-networks.md at f5dee266 -->
-
 # 通过 Overlay Network 连接 Heeler
 
-当无法直接连接到运行 Herdr 的 Mac 时（例如在蜂窝网络下），可以使用 Tailscale、ZeroTier、EasyTier 或 tailcat 建立连接。本系列指南适用于运行 Herdr 的 Mac 以及运行在 iPhone 或 iPad 上的 Heeler。
+当无法直接连接到 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器，例如在蜂窝网络下）时，可以使用 Tailscale、ZeroTier、EasyTier 或 tailcat 建立连接。
 
-你需要使用包含 **Settings > Overlay Networks** 的 Heeler 版本。
+你需要使用包含 **设置 > 叠加网络（Settings > Overlay Networks）** 的 Heeler 版本。
 
-Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale、ZeroTier、EasyTier 或 tailcat 应用，也无需配置系统 VPN。Mac 上需要安装对应服务商的客户端、开启“远程登录”（SSH）并运行 Herdr。连接后仍按常规方式通过 SSH 登录 Mac。
+Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale、ZeroTier、EasyTier 或 tailcat 应用，也无需配置系统 VPN。Host 上需要安装对应服务商的客户端、开启 SSH 服务，并运行你选择的后端（Herdr TUI、Herdr Core、Tmux 或 Rex）。连接后仍按常规方式通过 SSH 登录 Host。
 
 ## 选择方案
 
@@ -14,15 +12,15 @@ Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale�
 
 | 指南 | 前置条件 | 局域网外连接 |
 | --- | --- | --- |
-| [Tailscale](tailscale.md) | Tailscale 账号，以及 Mac 上的 Tailscale 应用 | 支持 |
+| [Tailscale](tailscale.md) | Tailscale 账号，以及 Host 上的 Tailscale 客户端 | 支持 |
 | [不在 Mac 上配置 VPN 运行 Tailscale（进阶）](tailscale.md#不在-mac-上配置-vpn-运行-tailscale进阶) | Tailscale 账号与 Homebrew | 支持 |
-| [ZeroTier](zerotier.md) | ZeroTier Central 账号，以及 Mac 上的 ZeroTier One | 支持 |
-| [EasyTier](easytier.md) | 无需账号；在 Mac 终端中运行 EasyTier | 需要自建中继（如小型 VPS）或具备公网入口的 Mac（[配置方法](easytier.md#在局域网外连接-mac)） |
-| [tailcat](tailcat.md) | 无需账号；在 Mac 终端中运行 `tailcat serve`。只能连接这一台 Mac | 支持 |
+| [ZeroTier](zerotier.md) | ZeroTier Central 账号，以及 Host 上的 ZeroTier One | 支持 |
+| [EasyTier](easytier.md) | 无需账号；在 Host 上运行 EasyTier | 需要自建中继（如小型 VPS）或具备公网入口的 Host（[配置方法](easytier.md#在局域网外连接-mac)） |
+| [tailcat](tailcat.md) | 无需账号；在 Host 终端中运行 `tailcat serve`。只能连接这一台机器 | 支持 |
 
-如果你是初次配置，建议从 Tailscale 开始。对于 Linux 或 Windows 主机，请先参考对应服务商的官方文档安装客户端，再按相同的 Heeler 步骤操作。Windows 主机还需完成 [Windows SSH 与 Herdr 配置](windows-setup.md)。
+如果你是初次配置，建议从 Tailscale 开始。各服务商分步指南以 macOS 命令为主；Linux 或 Windows 主机请先按对应服务商官方文档安装客户端，再按相同的 Heeler 步骤操作。Windows 主机还需完成 [Windows 配置](windows-setup.md)。
 
-以上方式都是让 Heeler 自己加入网络。如果你更愿意在手机上运行一个 VPN 应用、并且不在任何地方开放端口，可以改用 [Cloudflare Tunnel](cloudflare-tunnel.md)：连接由 Cloudflare 的官方客户端 App 承载。它需要一个 Cloudflare 账号，也不是 **Settings** 里的 Overlay Network。
+以上方式都是让 Heeler 自己加入网络。如果不想使用 Overlay Network，也可以选择 [Cloudflare Tunnel](cloudflare-tunnel.md)（无需开放端口，通过 Cloudflare 客户端或 VPS 中转）或 [Jump Host 跳板机](vps-jump-host-setup.md)（通过自己控制的 Debian/Ubuntu VPS 建立反向 SSH 隧道，无需第三方账号）。
 
 ## Heeler 配置界面截图
 
@@ -47,27 +45,34 @@ Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale�
 
 ## 准备 Host
 
-请在运行 Herdr 的 Mac 上，使用 Heeler 将要登录的 macOS 账户执行以下步骤。
+请在 Heeler 将要连接的机器上，使用 Heeler 登录所用的系统账户执行以下步骤。（Windows 主机请改用 [Windows 配置](windows-setup.md#1-启用-ssh)。）
 
-1. 安装并启动 [Herdr](https://herdr.dev/docs/install/)，打开你要使用的会话。
-2. 开启 **System Settings > General > Sharing > Remote Login**（系统设置 > 通用 > 共享 > 远程登录），并允许你的账户访问（参见 [Apple 官方指南](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac)）。请保持 Mac 处于唤醒状态。
-3. 在终端中查看你的用户名、确认 Herdr 版本，并读取 Mac 的 SSH 指纹，以便稍后在 Heeler 中核对：
+1. **安装并启动你的后端：**
+   - **Herdr TUI：** 从 [herdr.dev/tui](https://herdr.dev/tui/) 安装并启动 `herdr`。
+   - **Herdr Core / Herdr 桌面端：** 按[安装并启动 Herdr Core](herdr-core.md#安装并启动-herdr-core)操作。
+   - **Tmux（3.3+）：** 按[安装或升级 Tmux](tmux.md#安装或升级-tmux)操作并启动 `tmux`。
+   - **Rex：** 按[安装并启动 Rex](rex.md#安装并启动-rex)操作。
+2. **开启 SSH：**
+   - **macOS：** 开启 **系统设置 > 通用 > 共享 > 远程登录**，并允许你的账户访问（参见 [Apple 官方指南](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac)）。请保持 Mac 处于唤醒状态。
+   - **Linux（Debian/Ubuntu）：** 安装并启动 OpenSSH（`sudo apt install openssh-server && sudo systemctl enable --now ssh`），并在防火墙放行 TCP 22 端口。
+3. **记下用户名与 SSH 主机密钥指纹**，以便稍后在 Heeler 中核对：
 
    ```sh
    id -un
-   herdr --version
    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
    ```
 
    如果 Heeler 显示的是其他密钥类型，请改为查看 `/etc/ssh/` 下对应类型的 `.pub` 文件。
-4. 选择 Heeler 的登录方式。推荐使用 **Device Key**（设备密钥）：前往 Heeler > **Hosts** 并轻点 **+**，保持选中 **Device Key**，轻点 **Copy authorized_keys Line**，然后轻点 **Cancel**。将该行内容传到 Mac 上（例如通过通用剪贴板），并运行：
+4. **选择 Heeler 的登录方式。** 推荐使用 **设备密钥（Device Key）**：前往 Heeler > **主机（Hosts）**，轻点 **+**（列表为空时轻点 **手动添加**），保持选中 **设备密钥**，轻点 **拷贝 authorized_keys 行**，然后轻点 **取消**。将该行内容传到 Host 上并运行：
 
    ```sh
    mkdir -p ~/.ssh
+   chmod 700 ~/.ssh
    echo 'PASTE_THE_LINE_HERE' >> ~/.ssh/authorized_keys
+   chmod 600 ~/.ssh/authorized_keys
    ```
 
-   如果使用 **RSA Key**，请用 **Copy RSA Public Key** 执行相同操作。如果使用 **Password**，则使用你的 Mac 登录密码。通过[扫码配对](pairing.md)添加的密钥同样可用。
+   设置 `700`/`600` 权限可以避免在共享用户组的 Linux 账户下被 OpenSSH `StrictModes` 拒绝。若使用 **RSA 密钥（RSA Key）**，请用 **拷贝 RSA 公钥** 执行相同操作；若使用 **密码（Password）**，则输入系统账户密码；若使用 **SSH 证书**，可在 **设置 > SSH Identity** 添加证书配置并在 **设备密钥** 下选择。通过[扫码配对](pairing.md)添加的密钥同样可用。
 
 ## 从 Heeler 连接
 
@@ -118,9 +123,7 @@ Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale�
 | **Waiting for a network**（EasyTier Config Server） | 在 EasyTier 控制台中为 Heeler 的 Machine ID 分配网络。 |
 | 网络已连接，但 SSH 超时 | 检查路由的 Network、地址和端口；确认 Mac 未休眠且已开启“远程登录”。 |
 | SSH 登录失败 | 检查用户名、“远程登录”访问权限，以及所用的密钥或密码。 |
-| SSH 正常，但 Herdr 检查失败 | 查看未通过的具体检查项；通常是该账户下未安装 Herdr，或已开启的 Server 不是 Herdr 正在运行的会话。 |
+| SSH 正常，但后端检查失败 | 打开该 Server 页面查看未通过的具体检查项；通常是该账户下未安装或未启动对应后端，或开启了错误的会话/socket。 |
 | 手动关闭网络开关后又自动开启 | 有 Host 路由正在使用该网络。如需保持关闭，请修改对应路由的 **Network** 或移除该 Host。 |
 
-最后核对于 2026-10-09（macOS）。
-
-维护者：参见[指南维护记录](../../agents/overlay-network-guides.md)。
+最后核对于 2026-12-07（macOS 与 Linux）。

@@ -88,6 +88,19 @@ async function holdFatal(message) {
   process.exit(1);
 }
 
+function copyKeyHint(platform = process.platform) {
+  return platform === "darwin" ? "c: copy pairing code" : "c: print pairing code";
+}
+
+function isPrivateIpv4(address) {
+  const parts = address.split(".");
+  if (parts.length !== 4) return false;
+  const octets = parts.map(Number);
+  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = octets;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 function renderChecklist(state, config, warning) {
   const lines = [
     `${BOLD}Pair a Heeler device${RESET}`,
@@ -102,7 +115,16 @@ function renderChecklist(state, config, warning) {
     lines.push(` ${cursor} ${box} ${label}${RESET}`);
   });
   lines.push("");
-  lines.push(`SSH port ${BOLD}${config.sshPort}${RESET} ${DIM}(${config.portSource})${RESET}`);
+  const portHint = config.addressSource
+    ? `${config.portSource}; add external hosts with ${config.addressSource} <host>`
+    : config.portSource;
+  lines.push(`SSH port ${BOLD}${config.sshPort}${RESET} ${DIM}(${portHint})${RESET}`);
+  if (state.items.length > 0 && state.items.every((item) => isPrivateIpv4(item.address))) {
+    const natAdvice = config.addressSource
+      ? `Only private LAN/VPC IPs were found. Behind NAT or on a cloud VM, re-run with ${config.addressSource} <host>.`
+      : "Only private LAN/VPC IPs were found. Behind NAT or on a cloud VM, add a reachable address in pair.json.";
+    lines.push(`${DIM}${natAdvice}${RESET}`);
+  }
   // A rejected override stays on screen next to the port it failed to change:
   // the transient warning below is spent on checklist mistakes instead.
   if (config.warning) {
@@ -157,34 +179,45 @@ const visibleWidth = (line) => line.replace(/\u001b\[[0-9;]*m/g, "").length;
  * @param {{rows?: number, columns?: number}} size the terminal's size
  * @returns {string[] | null}
  */
-export function tooSmallLines(qrLines, { rows, columns }) {
+export function tooSmallLines(
+  qrLines,
+  { rows, columns },
+  { code = null, copyLabel = copyKeyHint() } = {},
+) {
   const neededRows = qrLines.length + 1;
   const neededColumns = Math.max(...qrLines.map(visibleWidth));
   const short = Number.isInteger(rows) && rows > 0 && rows < neededRows;
   const narrow = Number.isInteger(columns) && columns > 0 && columns < neededColumns;
   if (!short && !narrow) return null;
-  return [
-    `${BOLD}This terminal is too small for the Pairing Code${RESET}`,
+  const lines = [
+    `${BOLD}This terminal is too small for the QR code${RESET}`,
     "",
-    `It needs ${neededRows} rows and ${neededColumns} columns; this one has ${rows} by ${columns}.`,
-    "Enlarge the window, or zoom this pane, and the code appears.",
-    "",
-    `${DIM}c: copy pairing code, any other key close${RESET}`,
+    `The QR code needs ${neededRows} rows and ${neededColumns} columns; this terminal has ${rows} by ${columns}.`,
   ];
+  if (code !== null) {
+    lines.push("Enlarge the window (or zoom this pane) for the QR code, or paste this Pairing Code in Heeler:");
+    lines.push("");
+    lines.push(code);
+  } else {
+    lines.push("Enlarge the window (or zoom this pane) for the QR code, or press c for the pasteable Pairing Code.");
+  }
+  lines.push("");
+  lines.push(`${DIM}${copyLabel}, any other key close${RESET}`);
+  return lines;
 }
 
 async function renderPairingCode(payload, { copied = false, printedCode = null } = {}) {
+  const copyLabel = copyKeyHint();
   const code = encodePairingCode(payload);
   const qr = await QRCode.toString(code, { type: "terminal", small: true });
-  const tooSmall = tooSmallLines(qr.trimEnd().split("\n"), process.stdout);
+  const tooSmall = tooSmallLines(qr.trimEnd().split("\n"), process.stdout, { code, copyLabel });
   if (tooSmall !== null) {
     if (copied) {
       tooSmall[tooSmall.length - 1] = `${BOLD}copied${RESET} ${DIM}-- any other key close${RESET}`;
+    } else if (printedCode !== null) {
+      tooSmall[tooSmall.length - 1] = `${DIM}Select and copy the Pairing Code above -- any other key close${RESET}`;
     }
     process.stdout.write(CLEAR + tooSmall.join("\n"));
-    if (printedCode !== null) {
-      process.stdout.write(`\n${printedCode}`);
-    }
     return code;
   }
   const expires = new Date(payload.expiresAt * 1000).toLocaleTimeString();
@@ -194,7 +227,7 @@ async function renderPairingCode(payload, { copied = false, printedCode = null }
   // viewport instead, so any overflow costs trailing text, never the QR.
   const hint = copied
     ? `${BOLD}copied${RESET} ${DIM}-- any other key close${RESET}`
-    : `${BOLD}Scan with Heeler${RESET} ${DIM}-- c: copy pairing code, any other key close${RESET}`;
+    : `${BOLD}Scan with Heeler${RESET} ${DIM}-- ${copyLabel}, any other key close${RESET}`;
   const lines = [
     ...qr.trimEnd().split("\n"),
     hint,
@@ -328,6 +361,7 @@ export async function runPairing({
   let checklistConfig = {
     ...readConfig(),
     portSource,
+    addressSource,
     portAdvice,
     tailscale: { enabled: false, addresses: [] },
     endpoint: NO_ENDPOINT,

@@ -319,7 +319,7 @@ package extension TransportError {
                 summary: String(localized: "Rex is not running"),
                 detail: socketPath.map { String(localized: "Nothing is listening at \($0)") }
                     ?? String(localized: "No Rex server socket was found"),
-                recoverySuggestion: String(localized: "Start Rex on the Host, then check again. Heeler does not start it."))
+                recoverySuggestion: String(localized: "Start a personal Rex server on the Host (for example, open Rex or run rex server install or rex server start as this account), then check again. Heeler does not start it."))
         case .rexForwardingRefused(let socketPath):
             TransportErrorPresentation(
                 summary: String(localized: "The SSH server refuses socket forwarding"),
@@ -339,7 +339,7 @@ package extension TransportError {
             TransportErrorPresentation(
                 summary: String(localized: "Rex did not let this account in"),
                 detail: socketPath.map { String(localized: "This account may not use the socket at \($0)") },
-                recoverySuggestion: String(localized: "Connect as the account that runs Rex."))
+                recoverySuggestion: String(localized: "Connect as the account that runs Rex, or start a personal Rex server for this account with rex server install or rex server start."))
         case .rexUnsupportedRevision(let offered):
             Self.rexRevisionPresentation(offered: offered)
         case .rexRejected(let code, let message):

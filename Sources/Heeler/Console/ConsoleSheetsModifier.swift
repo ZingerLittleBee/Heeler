@@ -11,6 +11,7 @@ struct ConsoleHostsTabRequest {
     let id = UUID()
     var hostID: Host.ID?
     var showsSetupGuide = false
+    var initialAction: HostSetupGuideAction? = nil
     var opensHostHelper = false
     var showsSettings = false
     let origin: ConsoleTab?
@@ -1038,6 +1039,11 @@ extension ConsoleView {
                 opensHostHelper: opensHostHelper,
                 origin: usesSidebarNavigation || currentTab == .hosts ? nil : currentTab)
         }
+        showHosts()
+    }
+
+    func presentHosts(action: HostSetupGuideAction) {
+        hostsTabRequest = ConsoleHostsTabRequest(initialAction: action, origin: nil)
         showHosts()
     }
 

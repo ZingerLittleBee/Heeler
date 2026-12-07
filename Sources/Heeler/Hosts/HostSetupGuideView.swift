@@ -1,55 +1,100 @@
 import SwiftUI
 
-
-/// How the guide hands the user back to the Host list once the machine is
-/// ready to add.
 enum HostSetupGuideAction: Equatable {
     case scanToPair
     case addManually
 }
 
+enum HostSetupBackend: String, CaseIterable, Identifiable {
+    case herdrTUI
+    case herdrCore
+    case tmux
+    case rex
+
+    var id: Self { self }
+
+    init?(serverKind: ServerKind) {
+        switch serverKind {
+        case .herdrTUI: self = .herdrTUI
+        case .herdrCore: self = .herdrCore
+        case .tmux: self = .tmux
+        case .rex: self = .rex
+        case .unconfirmed: return nil
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .herdrTUI: String(localized: "Herdr TUI")
+        case .herdrCore: "Herdr Core"
+        case .tmux: "Tmux"
+        case .rex: "Rex"
+        }
+    }
+}
+
 enum HostSetupPlatform: String, CaseIterable, Identifiable {
-    case unix
+    case macOS
+    case linux
     case windows
 
     var id: Self { self }
 
     var title: LocalizedStringKey {
         switch self {
-        case .unix: "macOS / Linux"
+        case .macOS: "macOS"
+        case .linux: "Linux"
         case .windows: "Windows"
         }
     }
 }
 
-/// Step-by-step instructions for preparing a machine and adding it as a
-/// Host. With `onAction`, the last step starts Pairing or the manual form;
-/// without it, as under Settings, the guide is reference only.
 struct HostSetupGuideView: View {
     var onAction: (@MainActor (HostSetupGuideAction) -> Void)? = nil
-    /// Closes the guide where it is presented as a sheet.
     var onClose: (@MainActor () -> Void)? = nil
-    @State private var platform: HostSetupPlatform = .unix
+    let alreadyConnected: Bool
+    @State private var backend: HostSetupBackend
+    @State private var platform: HostSetupPlatform
+
+    private static let herdrTUIURL = URL(string: "https://herdr.dev/tui/")
+    private static let herdrDownloadURL = URL(string: "https://herdr.dev/download/")
+    private static let rexURL = URL(string: "https://superlogical.com/rex")
+    private static let herdrCoreInstallCommand = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh"
+    private static let herdrCoreStartCommand = "herdr-core server start"
+    private static let tmuxBrewCommand = "brew install tmux"
+    private static let tmuxStartCommand = "tmux new -s main"
+    private static let rexInstallCommand = "rex server install"
+    private static let rexStartCommand = "rex server start"
+    private static let linuxSSHCommand = "sudo systemctl enable --now ssh"
+
+    init(
+        initialBackend: HostSetupBackend = .herdrTUI,
+        initialPlatform: HostSetupPlatform = .macOS,
+        alreadyConnected: Bool = false,
+        onAction: (@MainActor (HostSetupGuideAction) -> Void)? = nil,
+        onClose: (@MainActor () -> Void)? = nil
+    ) {
+        self.alreadyConnected = alreadyConnected
+        self.onAction = onAction
+        self.onClose = onClose
+        _backend = State(initialValue: initialBackend)
+        _platform = State(initialValue: initialPlatform)
+    }
+
+    private var isUnsupportedCombo: Bool {
+        backend == .tmux && platform == .windows
+    }
 
     var body: some View {
         Form {
-            Section {
-                Picker("Platform", selection: $platform) {
-                    ForEach(HostSetupPlatform.allCases) { @Sendable platform in
-                        Text(platform.title).tag(platform)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-            } footer: {
-                Text("Heeler connects over SSH to a machine that runs Herdr, Tmux or Rex.")
-            }
+            pickerSection
 
-            switch platform {
-            case .unix: unixSteps
-            case .windows: windowsSteps
+            if isUnsupportedCombo {
+                unsupportedComboSection
+            } else if alreadyConnected {
+                connectedInstallSection
+            } else {
+                fullStepsSection
             }
 
             if let url = HostSetupGuide.url {
@@ -58,11 +103,14 @@ struct HostSetupGuideView: View {
                 }
             }
         }
-        // The picker is the page's first row; a grouped Form would otherwise
-        // open with a header-sized gap above it.
         .contentMargins(.top, 12, for: .scrollContent)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !alreadyConnected, !isUnsupportedCombo, let onAction {
+                actionFooter(onAction)
+            }
+        }
         .readableColumnPage()
-        .navigationTitle("Setup Guide")
+        .navigationTitle(alreadyConnected ? String(localized: "Set Up \(backend.title)") : String(localized: "Setup Guide"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let onClose {
@@ -73,59 +121,99 @@ struct HostSetupGuideView: View {
         }
     }
 
-    @ViewBuilder
-    private var unixSteps: some View {
+    private var pickerSection: some View {
         Section {
-            SetupStep(
-                number: 1, title: "Install Herdr",
-                detail: "Version 0.7.5 or newer, with Node 20 or newer."
-            ) {
-                if let url = HostSetupGuide.herdrInstallURL {
-                    Link("Herdr Install Guide", destination: url)
-                        .font(.subheadline)
+            VStack(spacing: 10) {
+                Picker("Backend", selection: $backend) {
+                    ForEach(HostSetupBackend.allCases) { @Sendable kind in
+                        Text(kind.title).tag(kind)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityIdentifier("setupGuide.backendPicker")
+
+                Picker("Platform", selection: $platform) {
+                    ForEach(HostSetupPlatform.allCases) { @Sendable item in
+                        Text(item.title).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityIdentifier("setupGuide.platformPicker")
             }
-            SetupStep(
-                number: 2, title: "Turn on SSH",
-                detail: "On a Mac, turn on Remote Login in System Settings › General › Sharing. On Linux, run the OpenSSH server.")
-            SetupStep(
-                number: 3, title: "Show a Pairing Code",
-                detail: "Run these on the machine. The second command shows a QR code."
-            ) {
-                CommandBlock(command: HostSetupGuide.pluginInstallCommand)
-                CommandBlock(command: HostSetupGuide.pairCommand)
-                Text("On a machine that runs Herdr Core or Tmux without Herdr, run this one instead.")
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        } footer: {
+            Text("Heeler connects over SSH to a machine running Herdr TUI, Herdr Core, Tmux, or Rex.")
+        }
+    }
+
+    private var unsupportedComboSection: some View {
+        Section {
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Tmux is not supported on native Windows")
+                        .font(.headline)
+                    Text("Use Tmux on macOS, Linux, or inside WSL over SSH. On native Windows, pick Herdr TUI, Herdr Core, or Rex instead.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } icon: {
+                Image(systemName: "info.circle")
+                    .foregroundStyle(.tint)
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var connectedInstallSection: some View {
+        Section {
+            Label {
+                Text("SSH is already connected.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                CommandBlock(command: HostSetupGuide.machinePairCommand)
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
             }
+            installBackendStep(number: 1)
             SetupStep(
-                number: 4, title: "Scan It",
-                detail: onAction == nil
-                    ? "In Hosts, tap Scan to Pair and point the camera at the code, then choose the machine's servers."
-                    : "Point the camera at the code, then choose the machine's servers. The machine is added as a Host."
-            ) {
-                if let onAction {
-                    Button {
-                        onAction(.scanToPair)
-                    } label: {
-                        // A Form row tints Label icons, which would vanish
-                        // into the prominent button's fill.
-                        Label("Scan to Pair", systemImage: "qrcode.viewfinder")
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-            }
+                number: 2,
+                title: "Scan Again",
+                detail: "Return to Heeler and tap Scan Again to detect this server."
+            )
+        }
+    }
+
+    private var fullStepsSection: some View {
+        Section {
+            installBackendStep(number: 1)
+            sshStep(number: 2)
+            connectStep(number: 3)
         }
     }
 
     @ViewBuilder
-    private var windowsSteps: some View {
-        Section {
+    private func installBackendStep(number: Int) -> some View {
+        switch (backend, platform) {
+        case (.herdrTUI, .macOS), (.herdrTUI, .linux):
             SetupStep(
-                number: 1, title: "Set Up Herdr on Windows",
+                number: number,
+                title: "Install and Start Herdr TUI",
+                detail: "Needs Herdr 0.7.5 or newer with Node 20 or newer. Open Herdr on the machine before pairing."
+            ) {
+                if let url = Self.herdrTUIURL {
+                    Link("Herdr TUI Install Guide", destination: url)
+                        .font(.subheadline)
+                }
+                CommandBlock(command: "herdr")
+            }
+        case (.herdrTUI, .windows):
+            SetupStep(
+                number: number,
+                title: "Set Up Herdr on Windows",
                 detail: "Native Windows needs Herdr 0.9.3 or newer and OpenSSH Server."
             ) {
                 if let url = HostSetupGuide.windowsGuideURL {
@@ -133,28 +221,209 @@ struct HostSetupGuideView: View {
                         .font(.subheadline)
                 }
             }
+        case (.herdrCore, .macOS), (.herdrCore, .linux):
             SetupStep(
-                number: 2, title: "Add the Host",
-                detail: onAction == nil
-                    ? "Windows Hosts are added by hand: in Hosts, tap Add Host and enter the address and login."
-                    : "Windows Hosts are added by hand with their address and login."
+                number: number,
+                title: "Install and Start Herdr Core",
+                detail: "Install Herdr Desktop, or install headless Herdr Core with curl and start the server."
             ) {
-                if let onAction {
-                    Button {
-                        onAction(.addManually)
-                    } label: {
-                        Label("Add Manually", systemImage: "plus")
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.borderedProminent)
+                if let url = Self.herdrDownloadURL {
+                    Link("Download Herdr Desktop", destination: url)
+                        .font(.subheadline)
+                }
+                CommandBlock(command: Self.herdrCoreInstallCommand)
+                CommandBlock(command: Self.herdrCoreStartCommand)
+            }
+        case (.herdrCore, .windows):
+            SetupStep(
+                number: number,
+                title: "Install and Start Herdr Desktop",
+                detail: "Download Herdr Desktop and open it in your Windows desktop session."
+            ) {
+                if let url = Self.herdrDownloadURL {
+                    Link("Download Herdr Desktop", destination: url)
+                        .font(.subheadline)
+                }
+                if let url = HostSetupGuide.windowsGuideURL {
+                    Link("Windows Setup Guide", destination: url)
+                        .font(.subheadline)
+                }
+            }
+        case (.tmux, .macOS):
+            SetupStep(
+                number: number,
+                title: "Install and Start Tmux",
+                detail: "Heeler needs Tmux 3.3 or newer. Start a Tmux session in a terminal on your Mac."
+            ) {
+                CommandBlock(command: Self.tmuxBrewCommand)
+                CommandBlock(command: Self.tmuxStartCommand)
+            }
+        case (.tmux, .linux):
+            SetupStep(
+                number: number,
+                title: "Install and Start Tmux",
+                detail: "Heeler needs Tmux 3.3 or newer on your login shell PATH. Start a session or let Heeler start one on Linux."
+            ) {
+                CommandBlock(command: Self.tmuxStartCommand)
+            }
+        case (.tmux, .windows):
+            EmptyView()
+        case (.rex, .macOS), (.rex, .linux):
+            SetupStep(
+                number: number,
+                title: "Install and Start Rex",
+                detail: "Install Rex on the machine and start its server so Heeler can detect it."
+            ) {
+                if let url = Self.rexURL {
+                    Link("Get Rex", destination: url)
+                        .font(.subheadline)
+                }
+                CommandBlock(command: Self.rexInstallCommand)
+                CommandBlock(command: Self.rexStartCommand)
+            }
+        case (.rex, .windows):
+            SetupStep(
+                number: number,
+                title: "Install and Start Rex",
+                detail: "Install Rex on Windows and start its server in your desktop session."
+            ) {
+                if let url = Self.rexURL {
+                    Link("Get Rex", destination: url)
+                        .font(.subheadline)
+                }
+                CommandBlock(command: Self.rexStartCommand)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sshStep(number: Int) -> some View {
+        switch platform {
+        case .macOS:
+            SetupStep(
+                number: number,
+                title: "Turn on SSH",
+                detail: "Turn on Remote Login in System Settings › General › Sharing."
+            )
+        case .linux:
+            SetupStep(
+                number: number,
+                title: "Turn on SSH",
+                detail: "Make sure OpenSSH Server is installed and running."
+            ) {
+                CommandBlock(command: Self.linuxSSHCommand)
+            }
+        case .windows:
+            SetupStep(
+                number: number,
+                title: "Turn on OpenSSH Server",
+                detail: "Enable OpenSSH Server on Windows. For an Administrator account, put your Device Key in C:\\ProgramData\\ssh\\administrators_authorized_keys instead of ~/.ssh/authorized_keys."
+            ) {
+                if let url = HostSetupGuide.windowsGuideURL {
+                    Link("Windows Setup Guide", destination: url)
+                        .font(.subheadline)
                 }
             }
         }
     }
+
+    @ViewBuilder
+    private func connectStep(number: Int) -> some View {
+        if platform == .windows {
+            SetupStep(
+                number: number,
+                title: "Add the Host",
+                detail: onAction == nil
+                    ? "Windows Hosts are added manually: in Hosts, tap Add Host and enter the address and login."
+                    : "Windows Hosts are added manually with their address and login."
+            )
+        } else {
+            SetupStep(
+                number: number,
+                title: "Pair or Add Manually",
+                detail: backend == .herdrTUI
+                    ? "Install the Heeler plugin and show a QR code while Herdr is open, or add the Host manually over SSH."
+                    : "Show a QR code with Node 20 or newer, or add the Host manually with its SSH address and login."
+            ) {
+                if backend == .herdrTUI {
+                    CommandBlock(command: HostSetupGuide.pluginInstallCommand)
+                    CommandBlock(command: HostSetupGuide.pairCommand)
+                } else {
+                    CommandBlock(command: HostSetupGuide.machinePairCommand)
+                }
+            }
+        }
+    }
+
+    private func actionFooter(_ onAction: @escaping @MainActor (HostSetupGuideAction) -> Void) -> some View {
+        VStack(spacing: 0) {
+            Divider()
+            Group {
+                if platform == .windows {
+                    Button {
+                        onAction(.addManually)
+                    } label: {
+                        Label("Add Manually", systemImage: "plus")
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .modifier(GlassButtonStyleModifier(prominence: .primary))
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            addManuallyButton(onAction)
+                            scanToPairButton(onAction)
+                        }
+                        VStack(spacing: 8) {
+                            scanToPairButton(onAction, fullWidth: true)
+                            addManuallyButton(onAction, fullWidth: true)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .background(.regularMaterial)
+    }
+
+    private func scanToPairButton(
+        _ onAction: @escaping @MainActor (HostSetupGuideAction) -> Void,
+        fullWidth: Bool = false
+    ) -> some View {
+        Button {
+            onAction(.scanToPair)
+        } label: {
+            Label("Scan to Pair", systemImage: "qrcode.viewfinder")
+                .lineLimit(1)
+                .fixedSize(horizontal: !fullWidth, vertical: false)
+                .frame(maxWidth: fullWidth ? .infinity : nil)
+        }
+        .modifier(GlassButtonStyleModifier(prominence: .primary))
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+    }
+
+    private func addManuallyButton(
+        _ onAction: @escaping @MainActor (HostSetupGuideAction) -> Void,
+        fullWidth: Bool = false
+    ) -> some View {
+        Button {
+            onAction(.addManually)
+        } label: {
+            Label("Add Manually", systemImage: "plus")
+                .lineLimit(1)
+                .fixedSize(horizontal: !fullWidth, vertical: false)
+                .frame(maxWidth: fullWidth ? .infinity : nil)
+        }
+        .modifier(GlassButtonStyleModifier(prominence: .secondary))
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+    }
 }
 
-/// One numbered step: a badge, a title, a sentence, and optional content
-/// such as commands or the action that finishes the guide.
 private struct SetupStep<Content: View>: View {
     let number: Int
     let title: LocalizedStringKey
@@ -177,8 +446,6 @@ private struct SetupStep<Content: View>: View {
             Text(number, format: .number)
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.tint)
-                // The frame keeps the number's baseline, so the badge sits on
-                // the title's line at every text size.
                 .frame(width: badgeSize, height: badgeSize)
                 .background(.tint.opacity(0.15), in: .circle)
                 .accessibilityHidden(true)

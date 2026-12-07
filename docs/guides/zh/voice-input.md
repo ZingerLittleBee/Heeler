@@ -1,20 +1,21 @@
-<!-- Translated from docs/guides/voice-input.md at e56116aa -->
 # 使用 Voice Input
 
 轻点 Composer 中 **Send** 旁的麦克风即可开口说话，再点一下结束。Voice Input 会把转写出的文字插在草稿的光标处，在 Agent 终端和 [Chat](chat.md) 的 Composer 中都能使用，发送前可以先修改。
 
-你需要自己准备 OpenAI、DeepInfra、ElevenLabs、SiliconFlow (China)、Volcengine (China) 或兼容语音服务的 API key。Heeler 不保留你的录音。
+在 **iOS 26 及以上系统**，可以直接选择 **本机识别（On Device）**，无需 API key（语音不会离开你的 iPhone 或 iPad）。在所有受支持的 iOS 版本上，也可以使用你自己的 OpenAI、DeepInfra、ElevenLabs、SiliconFlow (China)、Volcengine (China) 或兼容语音服务的 API key。Heeler 不保留你的录音。
 
 ## 配置 Voice Input
 
-1. 打开 **Settings > Voice Input**，或者在尚未配置 Voice Input 时直接轻点 Composer 里的麦克风。
-2. 在 **Service** 中选择 **OpenAI**（`gpt-transcribe`）、**DeepInfra** 或 **SiliconFlow (China)**（`Qwen/Qwen3-ASR-1.7B`）、**ElevenLabs**（`scribe_v3`）、**Volcengine (China)**（豆包流式语音识别模型 2.0）或 **Custom**。
+1. 打开 **设置 > 语音输入（Settings > Voice Input）**，或者在尚未配置语音输入时直接轻点 Composer 里的麦克风。
+2. 在 **Service** 中选择：
+   - **本机识别（On Device）**（iOS 26 及以上，无需 API key）：选择 **语言（Language）**，按需轻点 **下载语音模型（Download Speech Model）**，可选填 **Keywords**，然后轻点 **保存（Save）**。说话时文字即时出现，内容不离开本机。
+   - 或使用自带 API key 的云端服务：**OpenAI**（`gpt-transcribe`）、**DeepInfra** 或 **SiliconFlow (China)**（`Qwen/Qwen3-ASR-1.7B`）、**ElevenLabs**（`scribe_v3`）、**Volcengine (China)**（豆包流式语音识别模型 2.0）或 **Custom**。
 3. 如果选了 **Custom**，填写以下各项：
    - **Base URL**：兼容 OpenAI `audio/transcriptions` 接口的 `https://` 地址。
    - **Model**：服务要求的模型名称。
    - 可选的 **Advanced Request Fields**：语言提示，以及服务文档列出的其他表单字段。
-4. 填写 **API Key**，然后轻点 **Save**。
-5. 第一次保存某个服务时，Heeler 会弹出 **Send Recordings to …?** 确认。轻点 **Send Recordings** 确认。
+4. 使用云端服务时，填写 **API Key**，然后轻点 **保存（Save）**。
+5. 第一次保存某个云端服务时，Heeler 会弹出 **Send Recordings to …?** 确认。轻点 **Send Recordings** 确认。
 
 第一次录音时，iOS 会请求麦克风权限。
 
@@ -91,6 +92,6 @@ Custom 中的 `prompt` 字段会取代共用的 Prompt，`response_format` 会�
 
 ## 隐私
 
-录音会按所选服务的条款上传，费用记在你的 key 上，Heeler 的开发者收不到录音、文字或 key。详见[隐私政策的 Voice Input 一节](../../../PRIVACY.md#voice-input)。
+使用 **本机识别（On Device）**（iOS 26+）时，语音由 Apple 本机听写模型就地转写，不会上传到任何服务器。使用云端服务时，录音会按所选服务的条款上传，费用记在你的 key 上，Heeler 的开发者收不到录音、文字或 key。详见[隐私政策的 Voice Input 一节](../../../PRIVACY.md#voice-input)。
 
-最后核对于 2026-11-06。
+最后核对于 2026-12-07。

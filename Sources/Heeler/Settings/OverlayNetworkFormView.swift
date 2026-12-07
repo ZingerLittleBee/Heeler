@@ -359,7 +359,7 @@ struct OverlayNetworkFormView: View {
                     .foregroundStyle(.errorInk)
             } else {
                 Text(
-                    String(localized: "The same name and secret as on your Mac. Peers are how the two find each other, such as tcp://public.easytier.top:11010, one per line."))
+                    String(localized: "The same name and secret as on your Host. Peers are how the two find each other, such as tcp://public.easytier.top:11010, one per line."))
             }
         }
         Section {

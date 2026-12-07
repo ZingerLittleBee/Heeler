@@ -2,18 +2,20 @@
 
 Tap the microphone beside **Send** in the Composer to speak, and tap again to stop. The transcribed text lands at the cursor in your Agent terminal or [Chat](chat.md) draft.
 
-You need your own API key for OpenAI, DeepInfra, ElevenLabs, SiliconFlow (China), Volcengine (China), or a compatible speech service. Heeler keeps no copy of your recordings.
+On **iOS 26 and later**, you can use **On Device** dictation with no API key (speech stays on your iPhone or iPad). On any supported iOS version, you can also bring your own API key for OpenAI, DeepInfra, ElevenLabs, SiliconFlow (China), Volcengine (China), or a compatible speech service. Heeler keeps no copy of your recordings.
 
 ## Set up Voice Input
 
 1. Open **Settings > Voice Input**, or tap the microphone in the Composer before Voice Input is set up.
-2. In **Service**, choose **OpenAI** (`gpt-transcribe`), **DeepInfra** or **SiliconFlow (China)** (`Qwen/Qwen3-ASR-1.7B`), **ElevenLabs** (`scribe_v3`), **Volcengine (China)** (Doubao speech recognition 2.0), or **Custom**.
+2. In **Service**, choose:
+   - **On Device** (iOS 26 or later, no API key): pick a **Language**, tap **Download Speech Model** if needed, optionally add **Keywords**, and tap **Save**. Text appears as you speak and nothing leaves your device.
+   - Or a cloud service with your own API key: **OpenAI** (`gpt-transcribe`), **DeepInfra** or **SiliconFlow (China)** (`Qwen/Qwen3-ASR-1.7B`), **ElevenLabs** (`scribe_v3`), **Volcengine (China)** (Doubao speech recognition 2.0), or **Custom**.
 3. For **Custom**, fill in:
    - **Base URL**: an `https://` URL compatible with OpenAI's `audio/transcriptions` endpoint.
    - **Model**: the model name the service expects.
    - Optional **Advanced Request Fields**: language hints and other form fields your service documents.
-4. Enter your **API Key** and tap **Save**.
-5. On the first save for a service, Heeler asks **Send Recordings to …?**. Tap **Send Recordings** to confirm.
+4. For cloud services, enter your **API Key** and tap **Save**.
+5. On the first save for a cloud service, Heeler asks **Send Recordings to …?**. Tap **Send Recordings** to confirm.
 
 The first time you record, iOS asks for microphone permission.
 
@@ -105,6 +107,6 @@ When a recording produces no text, the Composer shows the reason with **Retry** 
 
 ## Privacy
 
-Recordings are uploaded to your chosen service under its terms and billed to your key. Heeler's developer receives none of them. See the [Voice Input section of the Privacy Policy](../../PRIVACY.md#voice-input).
+With **On Device** (iOS 26+), speech is transcribed locally by Apple's dictation model and nothing leaves your device. With cloud services, recordings are uploaded to your chosen service under its terms and billed to your key. Heeler's developer receives none of them. See the [Voice Input section of the Privacy Policy](../../PRIVACY.md#voice-input).
 
-Last checked on 2026-11-06.
+Last checked on 2026-12-07.

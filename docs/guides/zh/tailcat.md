@@ -1,16 +1,14 @@
-<!-- Translated from docs/guides/tailcat.md at f5dee266 -->
-
 # 通过 tailcat 连接 Heeler
 
-本指南介绍如何通过 [tailcat](https://github.com/tailscale/tailcat) 连接运行 Herdr 的 Mac：它是一条只通向一台机器的隧道，不需要账号，也没有网络要管理。Mac 上运行 `tailcat serve` 并打印一个地址；Heeler 用这个地址连接，因此手机上无需安装其他应用或配置系统 VPN。
+本指南介绍如何通过 [tailcat](https://github.com/tailscale/tailcat) 连接你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）：它是一条只通向一台机器的隧道，不需要账号，也没有网络要管理。Host 上运行 `tailcat serve` 并打印一个地址；Heeler 用这个地址连接，因此手机上无需安装其他应用或配置系统 VPN。
 
-你需要使用在 **Settings > Overlay Networks > Add Network** 中提供 **tailcat** 的 Heeler 版本。
+你需要使用在 **设置 > 叠加网络 > 添加网络（Settings > Overlay Networks > Add Network）** 中提供 **tailcat** 的 Heeler 版本。
 
 ## 开始之前
 
-- 在 Mac 上完成[准备 Host](overlay-networks.md#准备-host)：开启“远程登录”、启动 Herdr、配置登录方式，并记下 Mac 的 SSH 指纹。
-- Mac 上需要有 [Homebrew](https://brew.sh/)，或者用其他方式[安装 tailcat](https://github.com/tailscale/tailcat/blob/main/INSTALL.md)。
-- 配置期间请保持 Mac 处于唤醒状态。
+- 完成[准备 Host](overlay-networks.md#准备-host)：开启 SSH、启动所选后端、配置登录方式，并记下 SSH 指纹。
+- 在 macOS 上通过 [Homebrew](https://brew.sh/) 安装 tailcat，或在 Linux / Windows 上参阅 [tailcat 安装指南](https://github.com/tailscale/tailcat/blob/main/INSTALL.md)。
+- 配置期间请保持 Host 处于唤醒状态。
 
 请把 tailcat 地址当作密码对待。拿到它的人都能连到你开放的端口，不过 SSH 仍会要求密钥或密码。请用私密的方式把它传到手机上，例如通用剪贴板或隔空投送，不要公开张贴。
 
@@ -92,5 +90,3 @@ tailcat genkey --key=default --fixed-region
 ```
 
 命令已对照 tailcat v0.7.0 核对（2026-11-15）。
-
-维护者：参见[指南维护记录](../../agents/overlay-network-guides.md)。

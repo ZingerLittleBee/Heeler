@@ -49,8 +49,10 @@ struct PairingScanView: View {
 
     private enum CameraAccess {
         case undetermined
+        case needsPermission
         case authorized
         case denied
+        case unavailable
     }
 
     var body: some View {
@@ -111,8 +113,23 @@ struct PairingScanView: View {
     private var scanner: some View {
         switch cameraAccess {
         case .undetermined:
-            // The system permission prompt is up (or about to be).
             ProgressView()
+        case .needsPermission:
+            ContentUnavailableView {
+                Label("Scan a Pairing Code", systemImage: "qrcode.viewfinder")
+            } description: {
+                Text(
+                    emptyPasteFeedback
+                        ?? store.scanFailureMessage
+                        ?? String(localized: "Allow camera access to scan a QR code, paste a Pairing Code from your clipboard, or add the Host manually."))
+            } actions: {
+                Button("Enable Camera to Scan", systemImage: "camera") {
+                    Task { await requestCameraAccess() }
+                }
+                .buttonStyle(.borderedProminent)
+                pastePairingCodeButton
+                Button("Add Manually") { addManually() }
+            }
         case .denied:
             ContentUnavailableView {
                 Label("Camera Access Needed", systemImage: "camera")
@@ -121,6 +138,18 @@ struct PairingScanView: View {
             } actions: {
                 pastePairingCodeButton
                 Button("Open Settings") { openSettings() }
+                Button("Add Manually") { addManually() }
+            }
+        case .unavailable:
+            ContentUnavailableView {
+                Label("Scanning Unavailable", systemImage: "camera")
+            } description: {
+                Text(
+                    emptyPasteFeedback
+                        ?? store.scanFailureMessage
+                        ?? String(localized: "This device cannot scan QR codes. Paste a Pairing Code, or add the Host manually instead."))
+            } actions: {
+                pastePairingCodeButton
                 Button("Add Manually") { addManually() }
             }
         case .authorized:
@@ -180,8 +209,11 @@ struct PairingScanView: View {
     }
 
     private var pastePairingCodeButton: some View {
-        Button("Paste Pairing Code") { pastePairingCode() }
-            .buttonStyle(.borderedProminent)
+        PasteButton(payloadType: String.self) { strings in
+            handlePastedStrings(strings)
+        }
+        .labelStyle(.titleAndIcon)
+        .buttonBorderShape(.capsule)
     }
 
     private var addManuallyOverlayButton: some View {
@@ -195,8 +227,8 @@ struct PairingScanView: View {
         String(localized: "Scanning a Pairing Code uses the camera. Allow camera access in Settings, paste a Pairing Code, or add the Host manually instead.")
     }
 
-    private func pastePairingCode() {
-        let pasted = UIPasteboard.general.string?
+    private func handlePastedStrings(_ strings: [String]) {
+        let pasted = strings.first?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !pasted.isEmpty else {
             let message = String(localized: "No text on the clipboard to paste.")
@@ -216,15 +248,23 @@ struct PairingScanView: View {
     }
 
     private func resolveCameraAccess() async {
+        guard DataScannerViewController.isSupported else {
+            cameraAccess = .unavailable
+            return
+        }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             cameraAccess = .authorized
         case .notDetermined:
-            let granted = await AVCaptureDevice.requestAccess(for: .video)
-            cameraAccess = granted ? .authorized : .denied
+            cameraAccess = .needsPermission
         default:
             cameraAccess = .denied
         }
+    }
+
+    private func requestCameraAccess() async {
+        let granted = await AVCaptureDevice.requestAccess(for: .video)
+        cameraAccess = granted ? .authorized : .denied
     }
 
     private func openSettings() {

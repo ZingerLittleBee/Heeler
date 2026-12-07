@@ -97,10 +97,10 @@ package struct PreflightReport: Equatable, Sendable {
             switch authMethod {
             case .deviceKey where usesCertificate:
                 hint =
-                    String(localized: "The Host rejected the SSH certificate. Check that its sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include this Host's username, then run the checks again.")
+                    String(localized: "The Host rejected the SSH certificate. Check that its sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include this Host's username, then try again.")
             case .deviceKey:
                 hint =
-                    String(localized: "The Host rejected the device key. Copy this Host's key line into ~/.ssh/authorized_keys on the Host, or for an administrator account on Windows into C:\\ProgramData\\ssh\\administrators_authorized_keys, which only Administrators and SYSTEM may access, then run the checks again.")
+                    String(localized: "The Host rejected the device key. Copy this Host's key line into ~/.ssh/authorized_keys on the Host, or for an administrator account on Windows into C:\\ProgramData\\ssh\\administrators_authorized_keys, which only Administrators and SYSTEM may access, then try again.")
             case .rsaKey:
                 hint =
                     String(localized: "The Host rejected the RSA Key. Copy its public key from Edit Host and register it wherever that Host accepts SSH identities.")
@@ -143,7 +143,7 @@ package struct PreflightReport: Equatable, Sendable {
                 String(localized: "The Host does not offer RSA-SHA2-512 signatures, which RSA Key requires. Registering the key again will not help; enable rsa-sha2-512 on the Host or choose another authentication method.")
         case .hostKeyRejected:
             check = .connection
-            hint = String(localized: "The host key was not confirmed. Run the checks again and confirm the fingerprint.")
+            hint = String(localized: "The host key was not confirmed. Try again and confirm the fingerprint.")
         case .hostKeyMismatch(let known, let presented):
             check = .connection
             hint =
@@ -314,16 +314,16 @@ package struct PreflightReport: Equatable, Sendable {
         case .authenticationFailed:
             switch authMethod {
             case .deviceKey where usesCertificate:
-                String(localized: "The Jump Host rejected the SSH certificate. Check that it trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username, then run the checks again.")
+                String(localized: "The Jump Host rejected the SSH certificate. Check that it trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username, then try again.")
             case .deviceKey:
-                String(localized: "The Jump Host rejected the Device Key. Add this Host's key line to ~/.ssh/authorized_keys there, then run the checks again.")
+                String(localized: "The Jump Host rejected the Device Key. Add this Host's key line to ~/.ssh/authorized_keys there, then try again.")
             case .rsaKey:
-                String(localized: "The Jump Host rejected the RSA Key. Register its public key on the Jump Host, then run the checks again.")
+                String(localized: "The Jump Host rejected the RSA Key. Register its public key on the Jump Host, then try again.")
             case .password:
                 String(localized: "The Jump Host rejected the login. It must accept the same password configured for this Host; separate passwords are not supported.")
             }
         case .hostKeyRejected:
-            String(localized: "The Jump Host's key was not confirmed. Run the checks again and confirm the fingerprint.")
+            String(localized: "The Jump Host's key was not confirmed. Try again and confirm the fingerprint.")
         case .hostKeyMismatch(let known, let presented):
             String(localized: "Jump Host key changed: trusted \(known.displayString), it presented \(presented.displayString). This can be a reinstalled server or an attack — verify with its owner before trusting it.")
         case .deviceKeyCorrupt:

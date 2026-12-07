@@ -9,7 +9,7 @@
 
 **ご自身のマシンで動くコーディングエージェントのための、iPhone と iPad のコンソールです。**
 
-[Herdr TUI](https://herdr.dev)、Herdr デスクトップアプリ（Herdr Core）、Tmux、Rex に対応しています。
+[Herdr TUI](https://herdr.dev/tui/)、[Herdr デスクトップアプリ](https://herdr.dev/download/)（[Herdr Core](https://herdr.dev/core/)）、Tmux、[Rex](https://www.superlogical.com/rex/docs/linux/installation) に対応しています。
 
 [![GitHub stars](https://img.shields.io/github/stars/ZingerLittleBee/Heeler?style=flat-square&color=E8B923&logo=github&logoColor=white)](https://github.com/ZingerLittleBee/Heeler/stargazers)
 [![CI](https://img.shields.io/github/actions/workflow/status/ZingerLittleBee/Heeler/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/ZingerLittleBee/Heeler/actions/workflows/ci.yml)
@@ -73,7 +73,7 @@ Heeler は、iPhone と iPad で無料で使える、独立したオープンソ
 
 | バックエンド | 対応環境 | ガイド (English) |
 | --- | --- | --- |
-| [Herdr TUI](https://herdr.dev/docs/install/) | macOS、Linux | [スキャンでペアリング](https://docs.heelerapp.com/pairing) |
+| [Herdr TUI](https://herdr.dev/tui/) | macOS、Linux | [スキャンでペアリング](https://docs.heelerapp.com/pairing) |
 | Herdr TUI 0.9.3 以降 | ネイティブの Windows | [Windows のセットアップ](https://docs.heelerapp.com/windows-setup) |
 | Herdr デスクトップアプリまたは Herdr Core | macOS、Linux、ネイティブの Windows | [Herdr Core に接続する](https://docs.heelerapp.com/herdr-core) |
 | Tmux 3.3 以降 | macOS、Linux | [Tmux に接続する](https://docs.heelerapp.com/tmux) |
@@ -107,7 +107,7 @@ Heeler に必要なのは SSH でのアクセスと動作中のバックエン�
 
 macOS と Linux の Host では、通知、ライブアクティビティ、Usage を [Heeler プラグイン](plugin/README.md)（Herdr TUI）またはオプションの Host Helper（Herdr Core、Tmux、Rex）が提供します。[プラグインと Host Helper を更新する (English)](https://docs.heelerapp.com/updates)
 
-秘密鍵はデバイス上で生成され、Keychain から出ることはありません。Host の鍵は Pairing Code で固定されるか、初回接続時にフィンガープリントを確認して信頼します。トランスポートの設計判断は [`docs/adr/`](docs/adr) に記録されています。
+秘密鍵はデバイス上で生成され、Keychain から出ることはありません。Host の鍵は Pairing Code で固定されるか、初回接続時にフィンガープリントを確認して信頼します。
 
 ## 別のアプリから Agent を開く
 

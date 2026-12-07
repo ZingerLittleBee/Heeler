@@ -581,5 +581,3 @@ sudo ss -ltnp | grep ':2222'
 - [OpenSSH `sshd_config`](https://man.openbsd.org/sshd_config)
 - [OpenSSH `authorized_keys` 选项](https://man.openbsd.org/sshd#AUTHORIZED_KEYS_FILE_FORMAT)
 - [Apple：允许远程电脑访问你的 Mac](https://support.apple.com/guide/mac-help/mchlp1066/mac)
-- [传输层 ADR](../../adr/0011-libssh2-direct-streamlocal-transport.md)
-- [配对 ADR](../../adr/0007-pairing-via-herdr-plugin.md)

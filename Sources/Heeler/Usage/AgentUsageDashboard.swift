@@ -18,11 +18,12 @@ struct AgentUsageDashboard: View {
     /// has the width for them.
     var allowsColumns = false
     var usesInlineHeader = false
+    var onAddHost: (() -> Void)? = nil
 
     init(
         entries: [AgentUsageHostEntry], scopeHostID: Binding<Host.ID?>, metric: Binding<AgentUsageMetric>,
         showsLimits: Binding<Bool> = .constant(false), limitsRequested: Binding<Bool> = .constant(false),
-        allowsColumns: Bool = false, usesInlineHeader: Bool = false
+        allowsColumns: Bool = false, usesInlineHeader: Bool = false, onAddHost: (() -> Void)? = nil
     ) {
         self.entries = entries
         _scopeHostID = scopeHostID
@@ -31,6 +32,7 @@ struct AgentUsageDashboard: View {
         _limitsRequested = limitsRequested
         self.allowsColumns = allowsColumns
         self.usesInlineHeader = usesInlineHeader
+        self.onAddHost = onAddHost
     }
 
     private enum LayoutWidth: Equatable {
@@ -61,49 +63,22 @@ struct AgentUsageDashboard: View {
         return entries.filter { $0.id == scopeHostID }
     }
 
+    private var showsNoHostsEmptyState: Bool {
+        entries.isEmpty && usageConsole?.everyUsageHostIsOff != true
+    }
+
     var body: some View {
         let scope = AgentUsageScope.cached(for: scopedEntries.map(\.reading))
         let subtitle = subtitleText(for: scope)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if usesInlineHeader {
-                    ScrollHeaderTitle(
-                        barBottom: barBottom,
-                        isUnderBar: $titleIsUnderBar,
-                        showsSubtitle: subtitle != nil
-                    ) {
-                        Text("Usage")
-                            .font(.largeTitle.bold())
-                            .accessibilityAddTraits(.isHeader)
-                    } subtitle: {
-                        if let subtitle {
-                            Text(subtitle)
-                                .monospacedDigit()
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-                if isWide && showsLimits && !entries.isEmpty {
-                    AgentUsageLimitsPage(entries: scopedEntries) {
-                        showsLimits = false
-                    }
-                } else {
-                    if !isWide { controls }
-                    content(scope)
-                }
+        Group {
+            if showsNoHostsEmptyState {
+                noHostsEmptyState
+            } else {
+                dashboardScrollView(scope: scope, subtitle: subtitle)
             }
-            .padding(.horizontal, isWide ? 30 : 16)
-            .padding(.bottom, 24)
-            .frame(maxWidth: isWide ? 1_240 : .infinity)
-            .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.frame(in: .global).minY
-        } action: { barBottom = $0 }
         .toolbar {
-            if isWide {
+            if isWide, !entries.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { widePicker }
                 if !showsLimits {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -129,7 +104,8 @@ struct AgentUsageDashboard: View {
             layoutWidth = $0
         }
         .modifier(AgentUsageTitleBar(
-            usesInlineHeader: usesInlineHeader,
+            usesInlineHeader: usesInlineHeader && !showsNoHostsEmptyState,
+            usesLargeTitle: usesInlineHeader && showsNoHostsEmptyState,
             subtitle: subtitle,
             isUnderBar: titleIsUnderBar))
         .background {
@@ -148,7 +124,6 @@ struct AgentUsageDashboard: View {
                 }
             }
         }
-        .refreshable { await refresh() }
         .sheet(item: $daySheet) { selection in
             AgentUsageDaySheet(scope: scope, selection: selection, isFormSheet: sizeClass == .regular)
                 .presentationSizing(.form)
@@ -163,6 +138,63 @@ struct AgentUsageDashboard: View {
             limitsRequested = false
             if isWide { showsLimits = true } else { isShowingLimits = true }
         }
+    }
+
+    private var noHostsEmptyState: some View {
+        ContentUnavailableView {
+            Label("No Hosts", systemImage: "chart.bar.xaxis")
+        } description: {
+            Text("Add a Host to read its Usage.")
+        } actions: {
+            if let onAddHost {
+                EmptyStateActions {
+                    EmptyStateButton("Add Host", prominence: .primary, action: onAddHost)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func dashboardScrollView(scope: AgentUsageScope, subtitle: String?) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if usesInlineHeader {
+                    ScrollHeaderTitle(
+                        barBottom: barBottom,
+                        isUnderBar: $titleIsUnderBar,
+                        showsSubtitle: subtitle != nil
+                    ) {
+                        Text("Usage")
+                            .font(.largeTitle.bold())
+                            .accessibilityAddTraits(.isHeader)
+                    } subtitle: {
+                        if let subtitle {
+                            Text(subtitle)
+                                .monospacedDigit()
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+                if isWide && showsLimits && !entries.isEmpty {
+                    AgentUsageLimitsPage(entries: scopedEntries) {
+                        showsLimits = false
+                    }
+                } else {
+                    if !isWide, !entries.isEmpty { controls }
+                    content(scope)
+                }
+            }
+            .padding(.horizontal, isWide ? 30 : 16)
+            .padding(.bottom, 24)
+            .frame(maxWidth: isWide ? 1_240 : .infinity)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .global).minY
+        } action: { barBottom = $0 }
+        .refreshable { await refresh() }
     }
 
     private var isWide: Bool { layoutWidth == .wide }
@@ -1278,8 +1310,6 @@ struct AgentUsageDashboard: View {
                     }
                 }
                 .foregroundStyle(.tint)
-            } else if entries.isEmpty {
-                Text("Add a Host to read its Usage.")
             } else if let entry = scopedEntries.first, scopedEntries.count == 1, entry.isConnected {
                 AgentUsageContent(state: entry.store.state)
             } else {
@@ -1362,6 +1392,7 @@ struct AgentUsageDaySelection: Identifiable, Equatable {
 
 private struct AgentUsageTitleBar: ViewModifier {
     let usesInlineHeader: Bool
+    let usesLargeTitle: Bool
     let subtitle: String?
     let isUnderBar: Bool
 
@@ -1373,6 +1404,10 @@ private struct AgentUsageTitleBar: ViewModifier {
                 .toolbar(removing: isUnderBar ? nil : .title)
                 .modifier(AgentUsageNavigationSubtitle(text: isUnderBar ? subtitle : nil))
                 .background(BarTitleFade(isShown: isUnderBar))
+        } else if usesLargeTitle {
+            content
+                .navigationTitle("Usage")
+                .navigationBarTitleDisplayMode(.large)
         } else {
             content
                 .modifier(AgentUsageNavigationSubtitle(text: subtitle))

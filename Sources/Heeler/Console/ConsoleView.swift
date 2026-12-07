@@ -43,6 +43,7 @@ final class ConsoleViewState {
     var usageListMenuTitleFrame: CGRect? = nil
     var isShowingHostsSheet = false
     var isShowingSettingsSheet = false
+    var isTryingDemo = false
     var pendingSettingsHost: (id: Host.ID, opensHostHelper: Bool)? = nil
     var isShowingListMenu = false
     var listMenuTitleFrame: CGRect? = nil
@@ -517,6 +518,19 @@ struct ConsoleView: View {
             .environment(\.consoleCommandRegistry, commandRegistry)
             .environment(\.whatsNewResume, whatsNewResume)
             .modifier(ConsoleCommandTargetHost(makeTarget: { commandTarget }))
+            .fullScreenCover(isPresented: Bindable(ui).isTryingDemo) {
+                DemoScreenshotRootView(
+                    onAddYourHost: {
+                        ui.isTryingDemo = false
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(350))
+                            presentHosts(action: .scanToPair)
+                        }
+                    },
+                    onExitDemo: {
+                        ui.isTryingDemo = false
+                    })
+            }
     }
 
     var hostUpdatesBadge: Text? {

@@ -100,6 +100,16 @@ package enum RexProbe {
             look /run/rex/server.sock
             look /var/run/rex/server.sock
             [ -d "$HOME/.local/state/rex" ] && printf 'installed\\n'
+            if [ -f /usr/lib/systemd/user/rex.service ] || [ -f /lib/systemd/user/rex.service ] || [ -f /usr/lib/systemd/system/rex.service ] || [ -f /lib/systemd/system/rex.service ]; then
+                printf 'installed\\n'
+            fi
+            for b in /usr/bin/rex /usr/local/bin/rex "$HOME/.local/bin/rex"; do
+                [ -f "$b" ] && [ -x "$b" ] && printf 'installed\\n' && break
+            done
+            r=$(command -v rex 2>/dev/null)
+            case $r in
+            /*) [ -f "$r" ] && [ -x "$r" ] && grep -aq 'superlogical' "$r" 2>/dev/null && printf 'installed\\n' ;;
+            esac
             ;;
         esac
         printf '\\n%s\\n' \(quoted(endMarker(nonce)))

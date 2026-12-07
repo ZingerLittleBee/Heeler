@@ -39,11 +39,11 @@ Claude Code limits 默认关闭，需要逐台 Host 打开。在 **Settings > Us
 
 ## 关闭 Usage
 
-如果不需要 Usage，在 **Settings** 中关闭 **Usage**。标签页和每台 Host 的 Usage 区块会消失，Heeler 不再从 Host 读取用量，Usage 小组件也会清空数字。随时可以重新打开。
+如果不需要 Usage，在 **设置（Settings）** 中关闭 **用量（Usage）**。标签页和每台 Host 的 Usage 区块会消失，Heeler 不再从 Host 读取用量，Usage 小组件也会清空数字。随时可以重新打开。（注：在 iPhone 上同时开启 **用量** 与 **GitHub** 标签页时，**设置**会移到 **主机** 页面右上角的齿轮按钮。）
 
 ## 添加 Claude Code Account
 
-如果一台 Host 上同时用着不止一个 Claude Code 订阅，各自从自己的配置目录登录（例如用 `CLAUDE_CONFIG_DIR=~/.claude-2` 启动的 Agent），就把每个目录添加为一个 Account，Usage 会把它们分开统计。Account 需要那台 Host 装有 Heeler 插件 0.8.0 或更新版本；上面的安装命令也能用来更新。
+如果一台 Host 上同时使用多个 Claude Code、Codex 或 Antigravity CLI 订阅，各自从自己的配置目录登录（例如 `CLAUDE_CONFIG_DIR=~/.claude-2` 或 `CODEX_HOME=~/.codex-2`），可在 **设置 > Agents & Accounts** 中将每个目录添加为 Account，让 Usage 与 Chat 将它们分开统计。Claude Code Account 需要 Heeler 插件 0.8.0+（或 Host Helper），Codex Account 需要插件 0.9.0+，Antigravity CLI Account 需要插件 0.10.0+（或 Host Helper 0.5.8+）。在 Host 的 Accounts 页面轻点 **Add Accounts for Another Harness** 可添加 Codex 或 Antigravity CLI 目录。
 
 每台 Host 一开始都有 **Default** Account，也就是 Herdr 启动 Claude Code 时它使用的目录。你添加的每个 Account 都有自己的 Token Usage，列在 Claude Code 下面。打开 **Claude Code limits** 后，它还有自己的 Usage Limits，并在 Usage Limits 小组件里单独占一行。
 

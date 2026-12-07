@@ -1,14 +1,14 @@
 # Connect Heeler through tailcat
 
-Use this guide to reach the Mac that runs Herdr through [tailcat](https://github.com/tailscale/tailcat): a tunnel to one machine, with no account and no network to manage. The Mac runs `tailcat serve` and prints an address; Heeler connects with that address, so the phone needs no other app or VPN.
+Use this guide to reach a Host (macOS, Linux, or Windows running Herdr TUI, Herdr Core, Tmux, or Rex) through [tailcat](https://github.com/tailscale/tailcat): a tunnel to one machine, with no account and no network to manage. The Host runs `tailcat serve` and prints an address; Heeler connects with that address, so the phone needs no other app or VPN.
 
 You need a Heeler version that offers **tailcat** in **Settings > Overlay Networks > Add Network**.
 
 ## Before you start
 
-- On the Mac, finish [Prepare the Host](overlay-networks.md#prepare-the-host): Remote Login, Herdr, a sign-in method, and the Mac's SSH fingerprint.
-- You need [Homebrew](https://brew.sh/) on the Mac, or another way to [install tailcat](https://github.com/tailscale/tailcat/blob/main/INSTALL.md).
-- Keep the Mac awake during setup.
+- Finish [Prepare the Host](overlay-networks.md#prepare-the-host): SSH, your chosen backend, a sign-in method, and the Host's SSH fingerprint.
+- Install tailcat via [Homebrew](https://brew.sh/) on macOS, or follow [tailcat's install guide](https://github.com/tailscale/tailcat/blob/main/INSTALL.md) on Linux or Windows.
+- Keep the Host awake during setup.
 
 Treat the tailcat address like a password. Anyone who has it can reach the port you serve, although SSH still asks for your key or password. Move it to the phone privately, for example with Universal Clipboard or AirDrop, and never post it.
 
@@ -90,5 +90,3 @@ tailcat genkey --key=default --fixed-region
 ```
 
 Commands were checked against tailcat v0.7.0 on 2026-11-15.
-
-Maintainers: see the [guide maintenance record](../agents/overlay-network-guides.md).
