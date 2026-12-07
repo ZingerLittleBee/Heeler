@@ -100,6 +100,8 @@ final class Driver: XCTestCase {
                 write("dump.txt", app.debugDescription)
             case "home":
                 XCUIDevice.shared.press(.home)
+            case "lock":
+                XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
             case "land":
                 XCUIDevice.shared.orientation = .landscapeLeft
             case "port":
