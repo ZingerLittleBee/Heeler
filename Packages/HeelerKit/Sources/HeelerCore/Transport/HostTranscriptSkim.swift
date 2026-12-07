@@ -44,8 +44,8 @@ package enum HostTranscriptSkim {
         package static let claude = Profile(
             detailCap: 1 << 10,
             bulkCap: 256,
-            wholeLines: #"[{,]"type":"(?:create|queued_command|queue-operation)""#,
-            detailLines: #"[{,]"type":"(?:tool_result|tool_use|server_tool_use|thinking|redacted_thinking)""#,
+            wholeLines: #"[{,]"type":"(?:create|queued_command|queue-operation)"|"file_path":"[^"]*/\.claude/plans/"#,
+            detailLines: #"[{,]"type":"(?:tool_result|tool_use|server_tool_use|thinking|redacted_thinking|task_status)""#,
             keptLines: #"[{,]"type":"(?:user|assistant|system)""#,
             bulkLines: #"[{,]"type":"(?:attachment|progress)""#,
             stubLines: #"\A\{[^{]*"type":"(?:api-request[a-z-]*|file-history-[a-z]+)""#,
