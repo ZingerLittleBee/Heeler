@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The new-agent sheet (#12, User Story 8): pick a Host and a launch target
 /// (an existing Workspace or a new one at a remote directory), type an
@@ -105,8 +106,9 @@ struct StartAgentView: View {
                             selectedServerID: $store.selectedHostID,
                             serverAvailabilities: store.serverAvailabilities,
                             isCheckingServers: store.isCheckingServers,
+                            onOpenServerMenu: { store.beginRecheckUnavailableServers() != nil },
                             onCheckAgain: store.offersServerRecheck
-                                ? { Task { await store.recheckUnavailableServers() } } : nil)
+                                ? { store.beginRecheckUnavailableServers() != nil } : nil)
                         if store.serversForSelectedHost.count == 1, let server = store.serversForSelectedHost.first,
                            server.serverKind == .rex {
                             LabeledContent("Server", value: LaunchHostChoice.serverLabel(for: server))
@@ -425,7 +427,7 @@ struct StartAgentView: View {
                 Task { await store.rediscoverAgentsAfterReconnect() }
             }
             .task(id: store.selectedHostConnection) {
-                await store.recheckUnavailableServers()
+                await store.recheckSelectedServerIfUnavailable()
             }
             .interactiveDismissDisabled(!store.canDismiss)
         }
@@ -615,28 +617,22 @@ struct StartHostPickers: View {
     @Binding var selectedServerID: Host.ID?
     var serverAvailabilities: [Host.ID: LaunchServerAvailability] = [:]
     var isCheckingServers = false
-    var onCheckAgain: (() -> Void)? = nil
+    var onOpenServerMenu: (() -> Bool)? = nil
+    var onCheckAgain: (() -> Bool)? = nil
 
     private var selectedServerLabel: String {
         servers.first { $0.id == selectedServerID }.map(LaunchHostChoice.serverLabel(for:)) ?? ""
     }
 
-    private var serverOptions: some View {
-        ForEach(servers) { @Sendable [serverAvailabilities] server in
-            let label = LaunchHostChoice.serverLabel(for: server)
-            if let availability = serverAvailabilities[server.id], !availability.isReady {
-                Button {} label: {
-                    Text(label)
-                    if let state = availability.state {
-                        Text(state)
-                    }
-                }
-                .tag(server.id as Host.ID?)
-                .selectionDisabled(true)
-            } else {
-                Text(label)
-                    .tag(server.id as Host.ID?)
-            }
+    private var serverMenuItems: [ServerMenuItem] {
+        servers.map { server in
+            let availability = serverAvailabilities[server.id]
+            return ServerMenuItem(
+                id: server.id,
+                label: LaunchHostChoice.serverLabel(for: server),
+                isSelected: server.id == selectedServerID,
+                isReady: availability?.isReady ?? true,
+                state: availability?.state)
         }
     }
 
@@ -651,34 +647,14 @@ struct StartHostPickers: View {
         }
         if offersServerChoice {
             LabeledContent {
-                Menu {
-                    Picker(selection: $selectedServerID) {
-                        serverOptions
-                    } label: {
-                        EmptyView()
-                    }
-                    .pickerStyle(.inline)
-                    if let onCheckAgain {
-                        Button {
-                            onCheckAgain()
-                        } label: {
-                            Label(
-                                isCheckingServers ? "Checking…" : "Check Again",
-                                systemImage: "arrow.clockwise")
-                        }
-                        .disabled(isCheckingServers)
-                        .menuActionDismissBehavior(.disabled)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(selectedServerLabel)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.footnote.weight(.medium))
-                    }
-                    .foregroundStyle(Color(uiColor: .secondaryLabel))
-                }
-                .accessibilityLabel("Server")
-                .accessibilityValue(selectedServerLabel)
+                ServerMenuButton(
+                    selectedLabel: selectedServerLabel,
+                    items: serverMenuItems,
+                    offersRecheck: onCheckAgain != nil,
+                    isCheckingServers: isCheckingServers,
+                    onSelect: { selectedServerID = $0 },
+                    onOpenMenu: onOpenServerMenu,
+                    onCheckAgain: onCheckAgain)
             } label: {
                 HStack {
                     Text("Server")
@@ -687,6 +663,185 @@ struct StartHostPickers: View {
                         .accessibilityHidden(!isCheckingServers)
                 }
             }
+        }
+    }
+}
+
+private struct ServerMenuItem: Equatable {
+    let id: Host.ID
+    let label: String
+    let isSelected: Bool
+    let isReady: Bool
+    let state: String?
+}
+
+private struct ServerMenuButton: UIViewRepresentable {
+    struct MenuSnapshot: Equatable {
+        let items: [ServerMenuItem]
+        let offersRecheck: Bool
+        let isCheckingServers: Bool
+    }
+
+    let selectedLabel: String
+    let items: [ServerMenuItem]
+    let offersRecheck: Bool
+    let isCheckingServers: Bool
+    let onSelect: (Host.ID) -> Void
+    let onOpenMenu: (() -> Bool)?
+    let onCheckAgain: (() -> Bool)?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            onSelect: onSelect,
+            onOpenMenu: onOpenMenu,
+            onCheckAgain: onCheckAgain)
+    }
+
+    func makeUIView(context: Context) -> UIButton {
+        let coordinator = context.coordinator
+        let button = UIButton(type: .system)
+        button.showsMenuAsPrimaryAction = true
+        button.changesSelectionAsPrimaryAction = false
+        button.setContentHuggingPriority(.required, for: .vertical)
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        button.addAction(
+            UIAction { [weak button] _ in
+                guard let button, coordinator.onOpenMenu?() == true else { return }
+                coordinator.applyCheckingMenu(to: button)
+            },
+            for: .menuActionTriggered)
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onSelect = onSelect
+        coordinator.onOpenMenu = onOpenMenu
+        coordinator.onCheckAgain = onCheckAgain
+
+        if coordinator.lastSelectedLabel != selectedLabel || coordinator.lastDynamicTypeSize != context.environment.dynamicTypeSize {
+            coordinator.lastSelectedLabel = selectedLabel
+            coordinator.lastDynamicTypeSize = context.environment.dynamicTypeSize
+            var configuration = UIButton.Configuration.plain()
+            configuration.title = selectedLabel
+            configuration.titleLineBreakMode = .byTruncatingTail
+            configuration.image = UIImage(
+                systemName: "chevron.up.chevron.down",
+                withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote, scale: .small)
+                    .applying(UIImage.SymbolConfiguration(weight: .medium)))
+            configuration.imagePlacement = .trailing
+            configuration.imagePadding = 4
+            configuration.baseForegroundColor = .secondaryLabel
+            configuration.contentInsets = .zero
+            configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var attributes = incoming
+                attributes.font = UIFont.preferredFont(forTextStyle: .body)
+                return attributes
+            }
+            button.configuration = configuration
+            button.accessibilityLabel = String(localized: "Server")
+            button.accessibilityValue = selectedLabel
+        }
+
+        let snapshot = MenuSnapshot(
+            items: items,
+            offersRecheck: offersRecheck,
+            isCheckingServers: isCheckingServers)
+        if coordinator.lastSnapshot != snapshot {
+            coordinator.apply(snapshot, to: button)
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIButton, context: Context) -> CGSize? {
+        let fitting = uiView.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        if let maxWidth = proposal.width, maxWidth.isFinite, fitting.width > maxWidth {
+            return CGSize(width: maxWidth, height: fitting.height)
+        }
+        return fitting
+    }
+
+    @MainActor
+    final class Coordinator {
+        var onSelect: (Host.ID) -> Void
+        var onOpenMenu: (() -> Bool)?
+        var onCheckAgain: (() -> Bool)?
+        var lastSelectedLabel: String?
+        var lastDynamicTypeSize: DynamicTypeSize?
+        var lastSnapshot: MenuSnapshot?
+
+        init(
+            onSelect: @escaping (Host.ID) -> Void,
+            onOpenMenu: (() -> Bool)?,
+            onCheckAgain: (() -> Bool)?
+        ) {
+            self.onSelect = onSelect
+            self.onOpenMenu = onOpenMenu
+            self.onCheckAgain = onCheckAgain
+        }
+
+        func apply(_ snapshot: MenuSnapshot, to button: UIButton) {
+            lastSnapshot = snapshot
+            let menu = makeMenu(for: snapshot, button: button)
+            button.menu = menu
+            button.contextMenuInteraction?.updateVisibleMenu { _ in menu }
+        }
+
+        func applyCheckingMenu(to button: UIButton) {
+            guard let current = lastSnapshot, current.offersRecheck, !current.isCheckingServers else { return }
+            let next = MenuSnapshot(
+                items: current.items,
+                offersRecheck: true,
+                isCheckingServers: true)
+            apply(next, to: button)
+        }
+
+        private func makeMenu(for snapshot: MenuSnapshot, button: UIButton) -> UIMenu {
+            let serverActions: [UIMenuElement] = snapshot.items.map { item in
+                let identifier = UIAction.Identifier("startAgent.server.\(item.id.uuidString)")
+                if !item.isReady {
+                    return UIAction(
+                        title: item.label,
+                        subtitle: item.state,
+                        identifier: identifier,
+                        attributes: [.disabled],
+                        state: item.isSelected ? .on : .off
+                    ) { _ in }
+                }
+                return UIAction(
+                    title: item.label,
+                    identifier: identifier,
+                    state: item.isSelected ? .on : .off
+                ) { [weak self] _ in
+                    self?.onSelect(item.id)
+                }
+            }
+            var children: [UIMenuElement] = [
+                UIMenu(
+                    title: "",
+                    identifier: UIMenu.Identifier("startAgent.servers"),
+                    options: .displayInline,
+                    children: serverActions)
+            ]
+            if snapshot.offersRecheck {
+                let title = snapshot.isCheckingServers
+                    ? String(localized: "Checking…")
+                    : String(localized: "Check Again")
+                let attributes: UIMenuElement.Attributes = snapshot.isCheckingServers
+                    ? [.disabled, .keepsMenuPresented]
+                    : [.keepsMenuPresented]
+                children.append(
+                    UIAction(
+                        title: title,
+                        image: UIImage(systemName: "arrow.clockwise"),
+                        identifier: UIAction.Identifier("startAgent.server.checkAgain"),
+                        attributes: attributes
+                    ) { [weak self, weak button] _ in
+                        guard let self, let button, self.onCheckAgain?() == true else { return }
+                        self.applyCheckingMenu(to: button)
+                    })
+            }
+            return UIMenu(title: "", children: children)
         }
     }
 }
