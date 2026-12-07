@@ -457,6 +457,23 @@ struct TmuxPaneAttachTests {
         #expect(await send.sendText("after", Self.sleep) == .left)
     }
 
+    @Test func scrollingAPaneInAModeLeavesTheModeAlone() async throws {
+        let tmux = await host()
+        let session = try await attach(on: tmux)
+        defer { Task { await session.end() } }
+        await tmux.enterMode(of: "%0")
+        let up = [
+            "if-shell", "-F", "-t", "%0", "#{pane_in_mode}", #"display-message -p """#, #"send-keys -t "%0" Up"#,
+        ]
+
+        session.scroll(Data("\u{1B}[A".utf8), rows: 2)
+
+        try await waitUntil("the scroll") { await commands(on: tmux).filter { $0 == up }.count == 2 }
+        #expect(await tmux.isInMode("%0"))
+        #expect(await tmux.inputInMode.isEmpty)
+        #expect(await input(on: tmux).isEmpty)
+    }
+
     /// Once the Attach ended, input is refused rather than kept.
     @Test func inputAfterTheEndIsRefused() async throws {
         let tmux = await host()

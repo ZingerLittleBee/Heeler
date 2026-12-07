@@ -116,6 +116,7 @@ package actor TmuxPaneAttach {
                         try await attach.typeBatch(batch, moreQueued: { input.hasQueuedKeystrokes })
                     }
                 },
+                scroll: { try await attach.scroll($0) },
                 resize: { cols, rows in await attach.resize(columns: cols, rows: rows) })
         }
         let tmuxSend = TmuxAttachSend(
@@ -771,14 +772,42 @@ package actor TmuxPaneAttach {
             }
         }
         if posted, !isClosing {
-            do {
-                try await client.flushWrites()
-            } catch is CancellationError where isClosing {
+            try await flushPosted()
+        }
+    }
+
+    package func scroll(_ bytes: Data) async throws {
+        var posted = false
+        for input in TmuxKeyReader.keys(in: Array(bytes)).inputs {
+            switch input {
+            case .key(let key) where !key.isExtended:
+                try await client.post(unlessInMode(TmuxControlCommand(["send-keys", "-t", pane, key.name])))
+                posted = true
+            case .reports(let reports):
+                try await sendReports(reports)
+                posted = true
+            case .text, .key, .paste:
+                continue
             }
+        }
+        if posted, !isClosing {
+            try await flushPosted()
+        }
+    }
+
+    private func flushPosted() async throws {
+        do {
+            try await client.flushWrites()
+        } catch is CancellationError where isClosing {
         }
     }
 
     private static let doesNothing = TmuxControlCommand(["display-message", "-p", ""])
+
+    private func unlessInMode(_ command: TmuxControlCommand) -> TmuxControlCommand {
+        TmuxControlCommand(
+            ["if-shell", "-F", "-t", pane, "#{pane_in_mode}", Self.doesNothing.line, command.line], replies: 2)
+    }
 
     private var keyModeRead: TmuxControlCommand {
         TmuxControlCommand(["display-message", "-p", "-t", pane, TmuxKey.paneKeyModeFormat])
@@ -790,9 +819,7 @@ package actor TmuxPaneAttach {
             size.map { report.aimed(columns: $0.columns, rows: $0.rows) } ?? report.bytes
         }
         let sendKeys = TmuxControlCommand(["send-keys", "-H", "-t", pane] + bytes.map { String(format: "%02x", $0) })
-        try await client.post(
-            TmuxControlCommand(
-                ["if-shell", "-F", "-t", pane, "#{pane_in_mode}", Self.doesNothing.line, sendKeys.line], replies: 2))
+        try await client.post(unlessInMode(sendKeys))
     }
 
     private enum PasteReply {
