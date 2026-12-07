@@ -514,7 +514,7 @@ package enum OMPDialogParser {
     /// `<text>▏`) starting at `index` in `lines`.
     private static func parseHTMLInlineNote(
         in lines: [OMPPanel.Line], at index: Int
-    ) -> (target: String, text: String)? {
+    ) -> (target: String, text: String, rows: Int)? {
         guard lines.indices.contains(index + 1) else { return nil }
         let header = lines[index]
         let value = lines[index + 1]
@@ -525,8 +525,15 @@ package enum OMPDialogParser {
         let target = String(header.text[header.text.index(header.text.startIndex, offsetBy: "Note for ".count)..<sep.lowerBound])
             .trimmingCharacters(in: .whitespaces)
         guard !target.isEmpty else { return nil }
-        let text = value.text.replacingOccurrences(of: "▏", with: "").trimmingCharacters(in: .whitespaces)
-        return (target, text)
+        var end = index + 2
+        while lines.indices.contains(end), lines[end].indent == value.indent,
+            !htmlChoiceErrors.contains(lines[end].text)
+        {
+            end += 1
+        }
+        let text = lines[(index + 1)..<end].map(\.text).joined(separator: " ")
+            .replacingOccurrences(of: "▏", with: "").trimmingCharacters(in: .whitespaces)
+        return (target, text, end - index)
     }
 
     /// Parses a `<select>` value row: `│ ‹ US East ›  1/4`.
@@ -571,7 +578,7 @@ package enum OMPDialogParser {
             if notesText == nil, let note = parseHTMLInlineNote(in: block, at: i) {
                 noteTarget = note.target
                 notesText = note.text
-                i += 2
+                i += note.rows
                 continue
             }
             if line.indent == 3,
@@ -886,7 +893,7 @@ package enum OMPDialogParser {
             if notesText == nil, !rows.isEmpty, let note = parseHTMLInlineNote(in: optionLines, at: i) {
                 noteTarget = note.target
                 notesText = note.text
-                i += 2
+                i += note.rows
                 continue
             }
             if let choice = parseHTMLChoiceLine(line) {
