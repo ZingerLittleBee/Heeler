@@ -21,6 +21,7 @@ package extension ChatTranscriptAdapter {
             // window that starts past it still needs it.
             ChatTranscriptAdapter(
                 revision: CodexRolloutReducer.revision,
+                limits: TranscriptFollower.Limits(skim: .codex),
                 wantsFirstLine: true,
                 makeReducer: { seed in
                     let fileName = seed.path.split(separator: "/").last.map(String.init) ?? seed.path

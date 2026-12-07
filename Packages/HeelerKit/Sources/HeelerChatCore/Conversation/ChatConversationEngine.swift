@@ -1955,7 +1955,7 @@ package actor ChatConversationEngine {
             path: reference.path ?? source.path, start: reference.offset,
             end: reference.offset + UInt64(reference.length) + 1, profile: profile)
         do {
-            guard case .lines(_, let lines) = try await skim(request), let line = lines.first,
+            guard case .lines(let window) = try await skim(request), let line = window.lines.first,
                 line.offset == reference.offset, line.length == reference.length
             else { return .failure(.gone) }
             return try await expandedOutput(of: tool, in: line, reducer: reducer)
@@ -2510,6 +2510,9 @@ package actor ChatConversationEngine {
             if let size = follower.knownSize, UInt64(head.count) == size {
                 return nil
             }
+        }
+        if let skimmed = follower.skimmedFirstLine {
+            return ChatLine(offset: 0, data: skimmed)
         }
         guard case .line(let data)? = try await files.firstLine(
             of: follower.path, initialBytes: 64 << 10, limit: 1 << 20)

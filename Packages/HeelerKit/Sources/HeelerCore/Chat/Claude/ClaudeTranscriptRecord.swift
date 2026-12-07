@@ -608,7 +608,9 @@ package extension ClaudeRecord {
         guard var details = toolResult, var result = details.result else { return }
         if output { result.commandOutput?.isTruncated = true }
         if text { result.agentReport?.isTruncated = true }
-        if hunks, var changes = result.fileChanges {
+        let created = text && result.type == "create"
+        if created { result.diff = nil }
+        if hunks || created, var changes = result.fileChanges {
             changes.files = changes.files.map { file in
                 var file = file
                 file.isLineCut = true
