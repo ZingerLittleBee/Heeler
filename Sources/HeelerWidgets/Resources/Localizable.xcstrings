@@ -139,6 +139,12 @@
             "state" : "new",
             "value" : "%1$@ · %2$@ in %3$@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@ 位于 %3$@"
+          }
         }
       }
     },
@@ -598,7 +604,16 @@
         }
       }
     },
-    "A Host’s Claude Code, Codex, or Antigravity Usage Limits and when they reset." : {},
+    "A Host’s Claude Code, Codex, or Antigravity Usage Limits and when they reset." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机的 Claude Code、Codex 或 Antigravity 用量限额及其重置时间。"
+          }
+        }
+      }
+    },
     "Agent status Done" : {
       "comment" : "Agent status, not the button that closes a sheet",
       "extractionState" : "extracted_with_value",
@@ -673,7 +688,16 @@
         }
       }
     },
-    "Antigravity" : {},
+    "Antigravity" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity"
+          }
+        }
+      }
+    },
     "Automatic" : {
       "localizations" : {
         "ja" : {
@@ -1249,6 +1273,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Needs you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待处理"
           }
         }
       }
@@ -1849,8 +1879,26 @@
         }
       }
     },
-    "Waiting for Rex" : {},
-    "Waiting for Tmux" : {},
+    "Waiting for Rex" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 Rex"
+          }
+        }
+      }
+    },
+    "Waiting for Tmux" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 Tmux"
+          }
+        }
+      }
+    },
     "Waiting for the core" : {
       "localizations" : {
         "ja" : {
@@ -1896,7 +1944,15 @@
       }
     },
     "more" : {
-      "comment" : "Ends the expanded Dynamic Island's count of Agents without a card, as in “+1 ✓ +2 ◌ more”."
+      "comment" : "Ends the expanded Dynamic Island's count of Agents without a card, as in “+1 ✓ +2 ◌ more”.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多"
+          }
+        }
+      }
     },
     "resets %@" : {
       "comment" : "The reset time or day of a Usage Limits window",
