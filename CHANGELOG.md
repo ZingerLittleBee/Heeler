@@ -51,6 +51,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep an **Oh My Pi** question card in **Chat** going when an answer wraps onto more than one row. A long **Other** answer, one-line text answer or note stopped the card with "The dialog didn't respond the way Heeler expected", and a form that opens with intro text showed "Heeler doesn't know this question's layout" on its **Submit** page instead of **Review answers**. (#1097; PR #1100)
 - Bring the tab bar back with the list when you swipe back from an Agent on an iPhone. It fades in as the list slides in, instead of appearing about half a second after the list has settled. (PR #1094)
 - Make the spinner on **Chat**'s **Retry Now** button visible while it tries again after a read timeout. In Dark Mode it was nearly invisible against the white button. The spinner on **Retry Now** and **Check Again** now takes the color of the button's label. (PR #1083)
 - Stop **Usage Limits** from switching Claude Code, Codex, or Antigravity CLI to **Unavailable** for about a minute on a Mac or Linux Host that Heeler reaches through more than one Server. A tmux server or Herdr Core started without those programs on its `PATH` answered that they were not installed, and that answer replaced the reading the Host's other Server had just made. The Host now reads each program's limits through the Server that can find it. Needs Host Helper 0.5.21 on the Host. (PR #1088)

@@ -348,16 +348,16 @@ package enum OMPDialogParser {
                     subject: subject))
         }
 
-        // No open field block: if every block (ignoring a clipped leading
-        // fragment when scrolled) is a folded question above a Submit row,
-        // this is the Submit / review view.
+        // No open field block: if every block from the first folded question
+        // on is a folded question above a Submit row, this is the Submit /
+        // review view.
         guard hasSubmitRow, !blocks.isEmpty else { return unrecognized(panel, on: screen, unsupported) }
         var reviewAnswers: [DialogSubject.ReviewAnswer] = []
         var headers: [String] = []
         var body: [String] = []
-        for (index, block) in blocks.enumerated() {
+        for block in blocks {
             guard let folded = parseHTMLFoldedBlock(block) else {
-                if hadScrollbar, index == 0 { continue }
+                if reviewAnswers.isEmpty { continue }
                 return unrecognized(panel, on: screen, unsupported)
             }
             headers.append(folded.question)
@@ -514,7 +514,7 @@ package enum OMPDialogParser {
     /// `<text>▏`) starting at `index` in `lines`.
     private static func parseHTMLInlineNote(
         in lines: [OMPPanel.Line], at index: Int
-    ) -> (target: String, text: String)? {
+    ) -> (target: String, text: String, rows: Int)? {
         guard lines.indices.contains(index + 1) else { return nil }
         let header = lines[index]
         let value = lines[index + 1]
@@ -525,8 +525,15 @@ package enum OMPDialogParser {
         let target = String(header.text[header.text.index(header.text.startIndex, offsetBy: "Note for ".count)..<sep.lowerBound])
             .trimmingCharacters(in: .whitespaces)
         guard !target.isEmpty else { return nil }
-        let text = value.text.replacingOccurrences(of: "▏", with: "").trimmingCharacters(in: .whitespaces)
-        return (target, text)
+        var end = index + 2
+        while lines.indices.contains(end), lines[end].indent == value.indent,
+            !htmlChoiceErrors.contains(lines[end].text)
+        {
+            end += 1
+        }
+        let text = lines[(index + 1)..<end].map(\.text).joined(separator: " ")
+            .replacingOccurrences(of: "▏", with: "").trimmingCharacters(in: .whitespaces)
+        return (target, text, end - index)
     }
 
     /// Parses a `<select>` value row: `│ ‹ US East ›  1/4`.
@@ -571,7 +578,7 @@ package enum OMPDialogParser {
             if notesText == nil, let note = parseHTMLInlineNote(in: block, at: i) {
                 noteTarget = note.target
                 notesText = note.text
-                i += 2
+                i += note.rows
                 continue
             }
             if line.indent == 3,
@@ -645,8 +652,15 @@ package enum OMPDialogParser {
         if isMultiline {
             (typed, placeholder) = parseHTMLTextareaBars(barLines)
         } else {
-            guard barLines.count == 1 else { return nil }
-            (typed, placeholder) = parseHTMLSingleLineBar(barLines[0], hadScrollbar: hadScrollbar)
+            let (first, firstPlaceholder) = parseHTMLSingleLineBar(barLines[0], hadScrollbar: hadScrollbar)
+            let wrapped = barLines.dropFirst().map { $0.text.dropFirst().trimmingCharacters(in: .whitespaces) }
+            if wrapped.isEmpty {
+                (typed, placeholder) = (first, firstPlaceholder)
+            } else {
+                let joined = ([first ?? ""] + wrapped).filter { !$0.isEmpty }.joined(separator: " ")
+                typed = joined.isEmpty ? nil : joined
+                placeholder = nil
+            }
         }
 
         let inputState: InputRowState = typed.map { .text($0) } ?? .placeholder(placeholder ?? "")
@@ -779,6 +793,7 @@ package enum OMPDialogParser {
         var hasNote = false
     }
 
+    private static let htmlChoiceErrors: Set<String> = ["Required", "Select at least one"]
     private static let htmlRadioGlyphs: Set<Character> = ["◉", "○"]
     private static let htmlCheckboxGlyphs: Set<Character> = ["☑", "☐"]
 
@@ -878,7 +893,7 @@ package enum OMPDialogParser {
             if notesText == nil, !rows.isEmpty, let note = parseHTMLInlineNote(in: optionLines, at: i) {
                 noteTarget = note.target
                 notesText = note.text
-                i += 2
+                i += note.rows
                 continue
             }
             if let choice = parseHTMLChoiceLine(line) {
@@ -887,10 +902,18 @@ package enum OMPDialogParser {
                 expectedCheckbox = choice.isCheckbox
                 rows.append(choice)
                 i += 1
+            } else if line.indent >= 5, let last = rows.last, last.isOther, errorLines.isEmpty,
+                !htmlChoiceErrors.contains(line.text)
+            {
+                let typed = [last.typedOther, line.text].compactMap { $0 }.joined(separator: " ")
+                rows[rows.count - 1] = HTMLChoiceRow(
+                    label: "Other: \(typed)", isFocused: last.isFocused, isCheckbox: last.isCheckbox,
+                    isChecked: last.isChecked, isOther: true, typedOther: typed)
+                i += 1
             } else if line.indent >= 5, !rows.isEmpty, !rows[rows.count - 1].isOther, errorLines.isEmpty {
                 // Wrapped continuation of the preceding option label, unless it
                 // is a trailing validation error below the last option.
-                if line.text == "Required" || line.text == "Select at least one" {
+                if htmlChoiceErrors.contains(line.text) {
                     errorLines.append(line.text)
                 } else {
                     let last = rows[rows.count - 1]
