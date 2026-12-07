@@ -43,7 +43,8 @@ struct ResumeConversationView: View {
         }
         .interactiveDismissDisabled(store.isResuming)
         .task(id: store.loadKey) { await store.load() }
-        .task(id: store.selectedHostID) { await store.loadDetails() }
+        .task(id: store.detailsKey) { await store.loadDetails() }
+        .task(id: store.selectedHostConnection) { await store.recheckUnavailableServers() }
         .task(id: store.platformKey) { await store.checkPlatform() }
         .task(id: store.searchesUntitled) { await store.readUntitledTitles() }
         .onChange(of: store.resumeState) {
@@ -62,8 +63,10 @@ struct ResumeConversationView: View {
             unavailable(
                 "Choose a Host", systemImage: "server.rack",
                 description: String(localized: "Choose the Host whose saved conversations you want to resume from the menu at the top."))
-        case .cannotStart(let message):
-            unavailable("Can't Resume on This Host", systemImage: "exclamationmark.triangle", description: message)
+        case .serverUnavailable(let notice):
+            ResumeServerUnavailable(notice: notice) {
+                Task { await store.recheckUnavailableServers() }
+            }
         case .notConnected:
             unavailable(
                 "Not Connected", systemImage: "bolt.horizontal.circle",
@@ -154,14 +157,14 @@ struct ResumeConversationView: View {
             } label: {
                 ResumeConversationRow(
                     title: store.title(of: listed), listed: listed, accountName: store.accountName(of: listed),
-                    holderName: holder.agent.displayName)
+                    holderName: holder.agent.displayName, holderServer: store.serverLabel(of: holder))
             }
             .foregroundStyle(.primary)
         } else {
             NavigationLink(value: listed) {
                 ResumeConversationRow(
                     title: store.title(of: listed), listed: listed, accountName: store.accountName(of: listed),
-                    holderName: nil)
+                    holderName: nil, holderServer: nil)
             }
         }
     }
@@ -206,6 +209,48 @@ private struct ResumeGroupHeader: View {
     }
 }
 
+private struct ResumeServerUnavailable: View {
+    let notice: LaunchServerNotice
+    let checkAgain: () -> Void
+
+    @State private var showsDetails = false
+
+    var body: some View {
+        Section {
+            ContentUnavailableView {
+                Label(notice.title, systemImage: "server.rack")
+            } description: {
+                if let suggestion = notice.suggestion {
+                    Text(suggestion)
+                }
+            } actions: {
+                if notice.isChecking || notice.offersRetry {
+                    Button(action: checkAgain) {
+                        Text("Check Again")
+                            .opacity(notice.isChecking ? 0 : 1)
+                            .overlay {
+                                if notice.isChecking {
+                                    ProgressView()
+                                }
+                            }
+                    }
+                    .disabled(notice.isChecking)
+                    .accessibilityLabel(notice.isChecking ? Text("Checking…") : Text("Check Again"))
+                }
+            }
+        }
+        .listRowBackground(Color.clear)
+        if let detail = notice.detail {
+            Section {
+                Button("Details") { showsDetails = true }
+                    .sheet(isPresented: $showsDetails) {
+                        ServerDetailsSheet(message: detail)
+                    }
+            }
+        }
+    }
+}
+
 private struct ResumeHostTitle: View {
     @Bindable var store: ResumeConversationStore
 
@@ -214,20 +259,9 @@ private struct ResumeHostTitle: View {
             Text(ResumeConversationView.title)
                 .font(.headline)
             Menu {
-                Section("Host") {
-                    Picker("Host", selection: $store.selectedHostConnection) {
-                        ForEach(store.hostChoices) { host in
-                            Text(host.name).tag(HostMachine.Connection?.some(host.id))
-                        }
-                    }
-                }
-                if store.offersServerChoice {
-                    Section("Server") {
-                        Picker("Server", selection: $store.selectedHostID) {
-                            ForEach(store.serversForSelectedHost) { server in
-                                Text(LaunchHostChoice.serverLabel(for: server)).tag(Optional<Host.ID>.some(server.id))
-                            }
-                        }
+                Picker("Host", selection: $store.selectedHostConnection) {
+                    ForEach(store.hostChoices) { host in
+                        Text(host.name).tag(HostMachine.Connection?.some(host.id))
                     }
                 }
             } label: {
@@ -257,6 +291,7 @@ private struct ResumeConversationRow: View {
     let listed: ListedConversation
     let accountName: String?
     let holderName: String?
+    let holderServer: String?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -269,7 +304,11 @@ private struct ResumeConversationRow: View {
                         Circle()
                             .fill(.green)
                             .frame(width: 7, height: 7)
-                        Text("Open in Agent \(holderName)")
+                        if let holderServer {
+                            Text("Open in Agent \(holderName) · \(holderServer)")
+                        } else {
+                            Text("Open in Agent \(holderName)")
+                        }
                     }
                     .font(.footnote)
                     .foregroundStyle(.green)
