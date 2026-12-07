@@ -1392,6 +1392,17 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         }
     }
 
+    func rows(uncovering height: CGFloat) -> Int {
+        let rows = terminalGridSize.rows
+        guard hasTerminalGridMetrics, height > 0, let cellPixels, cellPixels.height > 0 else { return rows }
+        let mapper = gridPointMapper
+        let padding = mapper.gridOrigin.y * mapper.scale * 2
+        func fit(_ points: CGFloat) -> Int {
+            Int(((points * mapper.scale - padding) / CGFloat(cellPixels.height)).rounded(.down))
+        }
+        return rows + max(0, fit(bounds.height + height) - fit(bounds.height))
+    }
+
     deinit {
         viewportSnapshotTask?.cancel()
         pinchZoomThrottleTask?.cancel()
