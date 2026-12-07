@@ -81852,24 +81852,24 @@
         }
       }
     },
-    "This Host's SSH server offers no SFTP, which browsing folders needs. Turn on SFTP in the server's settings, then try again." : {
+    "This Host's SSH server offers no SFTP, which browsing folders needs. Install or turn on SFTP on the Host, then try again." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このホストの SSH サーバは SFTP を提供していません。フォルダの参照には SFTP が必要です。サーバの設定で SFTP を有効にしてから、再試行してください。"
+            "value" : "このホストの SSH サーバは SFTP を提供していません。フォルダの参照には SFTP が必要です。ホストに SFTP をインストールするか有効にしてから、再試行してください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此主机的 SSH 服务器未提供 SFTP，而浏览文件夹需要用到它。请在服务器设置中开启 SFTP，然后重试。"
+            "value" : "此主机的 SSH 服务器未提供 SFTP，而浏览文件夹需要用到它。请在主机上安装或开启 SFTP，然后重试。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此主機的 SSH 伺服器未提供 SFTP，而瀏覽資料夾需要它。請在伺服器設定中開啟 SFTP，然後重試。"
+            "value" : "此主機的 SSH 伺服器未提供 SFTP，而瀏覽資料夾需要它。請在主機上安裝或開啟 SFTP，然後重試。"
           }
         }
       }
