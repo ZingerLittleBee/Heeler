@@ -1,7 +1,8 @@
 import SwiftUI
 
-struct WhatsNewResumeAction {
-    let perform: @MainActor () -> Void
+@MainActor
+final class WhatsNewResumeAction {
+    var perform: () -> Void = {}
 }
 
 extension EnvironmentValues {
