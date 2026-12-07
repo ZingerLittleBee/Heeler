@@ -31352,28 +31352,6 @@
         }
       }
     },
-    "From %@ · updated %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 由来 · 更新 %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "来自 %1$@ · 更新于 %2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "來自 %@ · 更新於 %@"
-          }
-        }
-      }
-    },
     "Full Guide on GitHub" : {
       "localizations" : {
         "ja" : {
@@ -63120,29 +63098,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將於 %@ 重設"
-          }
-        }
-      }
-    },
-    "Resets in %@" : {
-      "comment" : "The argument is a countdown such as 2h 15m",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@後にリセット"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 后重置"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 後重設"
           }
         }
       }

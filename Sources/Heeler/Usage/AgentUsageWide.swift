@@ -243,17 +243,10 @@ struct AgentUsageLimitsStrip: View {
         }
     }
 
-    static func activeReadings(for report: AgentUsageReport) -> [AgentUsageLimitsCard] {
-        AgentUsageLimitsCard.readings(for: report).filter { card in
-            if case .limits(_, _, _, let limits) = card, limits.state == "disabled" { return false }
-            return true
-        }
-    }
-
     static func activeEntries(_ entries: [AgentUsageHostEntry]) -> [AgentUsageHostEntry] {
         entries.filter { entry in
             guard case .available(let report) = entry.store.state else { return true }
-            return !activeReadings(for: report).isEmpty
+            return !AgentUsageLimitsCard.activeReadings(for: report).isEmpty
         }
     }
 
@@ -263,7 +256,7 @@ struct AgentUsageLimitsStrip: View {
         guard entries.count == 1, let entry = entries.first, entry.isConnected,
             case .available(let report) = entry.store.state
         else { return nil }
-        let cards = activeReadings(for: report)
+        let cards = AgentUsageLimitsCard.activeReadings(for: report)
         return cards.contains { $0.account != nil } ? cards : nil
     }
 
@@ -277,7 +270,7 @@ struct AgentUsageLimitsStrip: View {
                     placeholderRow
                 }
             } else if case .available(let report) = entry.store.state {
-                ForEach(Self.activeReadings(for: report)) { reading in
+                ForEach(AgentUsageLimitsCard.activeReadings(for: report)) { reading in
                     Divider()
                     HStack(alignment: .top, spacing: 12) {
                         name(reading)
@@ -431,17 +424,22 @@ struct AgentUsageLimitsPage: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         } else if case .available(let report) = entry.store.state {
-            let cards = AgentUsageLimitsCard.readings(for: report)
+            let cards = AgentUsageLimitsCard.activeReadings(for: report)
             HStack(alignment: .top, spacing: 30) {
                 VStack(alignment: .leading, spacing: 16) {
+                    if cards.isEmpty {
+                        AgentUsageLimitsOffLink(hostID: entry.id, isCard: true)
+                    }
                     ForEach(cards.indices.filter { $0.isMultiple(of: 2) }, id: \.self) { index in
-                        card(cards[index], entry: entry)
+                        readingCard(
+                            cards[index], isRefreshing: entry.reading.isRefreshingLimits(for: cards[index].program))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(cards.indices.filter { !$0.isMultiple(of: 2) }, id: \.self) { index in
-                        card(cards[index], entry: entry)
+                        readingCard(
+                            cards[index], isRefreshing: entry.reading.isRefreshingLimits(for: cards[index].program))
                     }
                     if entry.id == entries.first?.id { perHostCard }
                 }
@@ -454,15 +452,6 @@ struct AgentUsageLimitsPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(18)
                 .background(cardBackground)
-        }
-    }
-
-    @ViewBuilder
-    private func card(_ card: AgentUsageLimitsCard, entry: AgentUsageHostEntry) -> some View {
-        if case .limits(_, let program, _, _) = card, card.isOff {
-            AgentUsageLimitsOffLink(program: program, hostID: entry.id, isCard: true)
-        } else {
-            readingCard(card, isRefreshing: entry.reading.isRefreshingLimits(for: card.program))
         }
     }
 
@@ -497,17 +486,18 @@ struct AgentUsageLimitsPage: View {
                 Circle().fill(Color.primary.opacity(0.18)).frame(width: 8, height: 8)
                 Text(verbatim: "Claude Code").font(.headline)
             }
-            Text(verbatim: "From Claude Code · updated 1 minute ago")
+            Text(verbatim: "Updated 1 minute ago")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Divider()
             ForEach(0..<2, id: \.self) { _ in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(verbatim: "Weekly")
+                        Text(verbatim: "Weekly").font(.subheadline)
                         Spacer()
-                        Text(verbatim: "00%").font(.title3.weight(.semibold))
+                        Text(verbatim: "00%").font(.headline)
                     }
-                    Capsule().fill(Color.primary.opacity(0.14)).frame(height: 6)
+                    Capsule().fill(Color.primary.opacity(0.14)).frame(height: 4)
                     Text(verbatim: "Resets Dec 10, 12:00 PM")
                         .font(.caption)
                         .foregroundStyle(.secondary)

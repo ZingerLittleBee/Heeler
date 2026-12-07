@@ -1255,16 +1255,8 @@ struct AgentUsageLimitsSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                } header: {
-                    Text("Usage Limits are shown per Host. Two Hosts signed in to the same account show the same windows.")
-                        .font(.footnote)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .textCase(nil)
-                }
                 ForEach(entries) { entry in
-                    AgentUsageHostLimits(entry: entry, style: .rows)
+                    AgentUsageHostLimits(entry: entry)
                 }
                 if entries.isEmpty, usageConsole?.everyUsageHostIsOff == true {
                     Section {
@@ -1275,8 +1267,11 @@ struct AgentUsageLimitsSheet: View {
                 }
                 Section {
                 } footer: {
-                    if entries.contains(where: \.store.limits.codex) {
-                        CodexUsageLimitsNote()
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Usage Limits are shown per Host. Two Hosts signed in to the same account show the same windows.")
+                        if entries.contains(where: \.store.limits.codex) {
+                            CodexUsageLimitsNote()
+                        }
                     }
                 }
             }
@@ -1303,13 +1298,19 @@ struct AgentUsageLimitsSheet: View {
 /// over the first.
 struct AgentUsageHostLimits: View {
     let entry: AgentUsageHostEntry
-    var style = AgentUsageLimitsView.Style.rows
 
     var body: some View {
         if case .available(let report) = entry.store.state, entry.isConnected,
             (!entry.store.isInitialLoading || report.hasReadyLimits)
         {
-            let cards = AgentUsageLimitsCard.readings(for: report)
+            let cards = AgentUsageLimitsCard.activeReadings(for: report)
+            if cards.isEmpty {
+                Section {
+                    AgentUsageLimitsOffLink(hostID: entry.id)
+                } header: {
+                    header
+                }
+            }
             ForEach(Array(cards.enumerated()), id: \.element.id) { @Sendable index, card in
                 MainActorContent { section(card, isFirst: index == 0) }
             }
@@ -1336,14 +1337,11 @@ struct AgentUsageHostLimits: View {
     private func section(_ card: AgentUsageLimitsCard, isFirst: Bool) -> some View {
         Section {
             switch card {
-            case .limits(_, let program, _, _) where card.isOff:
-                AgentUsageLimitsOffLink(program: program, hostID: entry.id)
-                    .padding(.vertical, 4)
             case .limits(_, let program, let account, let limits):
                 VStack(alignment: .leading, spacing: 6) {
                     AgentUsageProgramTitle(program: program, account: account, plan: limits.plan)
                     AgentUsageLimitsView(
-                        program: program, limits: limits, showsTitle: false, style: style,
+                        program: program, limits: limits, showsTitle: false,
                         isRefreshing: entry.reading.isRefreshingLimits(for: program))
                 }
                 .padding(.vertical, 4)
@@ -1358,7 +1356,6 @@ struct AgentUsageHostLimits: View {
 }
 
 struct AgentUsageLimitsOffLink: View {
-    let program: String
     let hostID: Host.ID
     var isCard = false
     @Environment(\.usageConsole) private var usageConsole
@@ -1382,14 +1379,9 @@ struct AgentUsageLimitsOffLink: View {
     @ViewBuilder
     private func label(isLink: Bool) -> some View {
         let content = HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 6) {
-                AgentUsageProgramTitle(program: program)
-                Text("Usage Limits are off.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            Text("Usage Limits are off.")
+                .foregroundStyle(.secondary)
             Spacer(minLength: 8)
-            Text("Off").foregroundStyle(.secondary)
             if isLink && isCard {
                 Image(systemName: "chevron.forward")
                     .font(.footnote.weight(.semibold))
@@ -1464,7 +1456,7 @@ struct AgentUsageProgramTitle: View {
                 .frame(width: 8, height: 8)
             Text(Self.title(program: program, account: account)).font(.headline)
             if let plan {
-                Text(plan.capitalized)
+                Text(AgentUsageLimitsCopy.planName(plan))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)

@@ -85,7 +85,8 @@ function parseAgyReading(stdout) {
         }
         const durationMinutes = durationOfWindow(bucket.window);
         const suffix = windowSuffix(durationMinutes, bucket.name);
-        const label = prefix && (multipleGroups || !/^usage$/i.test(prefix)) ? `${prefix} · ${suffix}` : suffix;
+        const group = prefix && (multipleGroups || !/^usage$/i.test(prefix)) ? prefix : null;
+        const label = group ? `${group} · ${suffix}` : suffix;
         const reset = bucket.reset_time;
         const milliseconds = reset == null || reset === "" ? null : typeof reset === "string" ? Date.parse(reset) : NaN;
         if (milliseconds !== null && !Number.isFinite(new Date(milliseconds).getTime())) {
@@ -99,6 +100,7 @@ function parseAgyReading(stdout) {
           resetsAt: milliseconds === null || milliseconds <= 0 ? null : new Date(milliseconds).toISOString(),
           expired: false,
           label,
+          ...(group ? { group } : {}),
         });
       }
       // Show shorter windows (5-hour) ahead of longer ones (Weekly), matching Claude Code and Codex.
