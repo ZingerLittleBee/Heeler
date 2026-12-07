@@ -819,6 +819,7 @@ struct StartWorkspacePicker: View {
                                 isPresented = false
                                 onSelectDirectory(path)
                             }
+                            .id(ObjectIdentifier(browser))
                         }
                     }
             }

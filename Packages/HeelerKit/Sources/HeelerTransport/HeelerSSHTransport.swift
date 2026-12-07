@@ -2374,20 +2374,42 @@ package actor HeelerSSHTransport: Transport {
         guard Self.validatedDirectoryPath(path) != nil else {
             throw TransportError.invalidDirectoryPath(path: path)
         }
-        return try await channelAdmission.withChannel(.ordinarySession) {
-            let sftp = try await self.openSFTP()
-            do {
-                let listing = try await sftp.listDirectories(
-                    at: path,
-                    timeout: self.requestTimeout)
-                try? await sftp.close(timeout: .seconds(2))
-                return RemoteDirectoryListing(
-                    directories: listing.entries.map(\.name),
-                    truncated: listing.truncated)
-            } catch {
-                try? await sftp.close(timeout: .seconds(2))
-                throw error
+        do {
+            return try await channelAdmission.withChannel(.ordinarySession) {
+                let sftp = try await self.openSFTP(askingAgain: true)
+                do {
+                    let listing = try await sftp.listDirectories(
+                        at: path,
+                        timeout: self.requestTimeout)
+                    try? await sftp.close(timeout: .seconds(2))
+                    return RemoteDirectoryListing(
+                        directories: listing.entries.map(\.name),
+                        truncated: listing.truncated)
+                } catch {
+                    try? await sftp.close(timeout: .seconds(2))
+                    throw error
+                }
             }
+        } catch let error as TransportError {
+            throw error
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if let failure = Self.directoryListingFailure(for: error, path: path) { throw failure }
+            throw await mapOperationError(error)
+        }
+    }
+
+    private static func directoryListingFailure(for error: any Error, path: String) -> TransportError? {
+        switch error {
+        case SSHError.sftpUnavailable:
+            .hostFeatureUnavailable(feature: "SFTP")
+        case SSHError.sftpFailure(_):
+            .invalidDirectoryPath(path: path)
+        case SSHError.channelFailed:
+            .channelFailed(detail: String(localized: "The SFTP channel closed"))
+        default:
+            nil
         }
     }
 

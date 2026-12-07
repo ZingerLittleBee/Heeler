@@ -75598,6 +75598,29 @@
       }
     },
     "The Rex socket found has a path Heeler cannot use." : {},
+    "The SFTP channel closed" : {
+      "comment" : "Detail of a connection error.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP チャネルが閉じました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP 通道已关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SFTP 通道已關閉"
+          }
+        }
+      }
+    },
     "The SSH connection is closed." : {
       "comment" : "Detail of a connection error.",
       "localizations" : {
@@ -81825,6 +81848,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此主機的 SSH 伺服器未提供 SFTP，而「檔案」、對話和附件都需要它。請在伺服器設定中開啟 SFTP，然後再檢查一次。"
+          }
+        }
+      }
+    },
+    "This Host's SSH server offers no SFTP, which browsing folders needs. Install or turn on SFTP on the Host, then try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストの SSH サーバは SFTP を提供していません。フォルダの参照には SFTP が必要です。ホストに SFTP をインストールするか有効にしてから、再試行してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机的 SSH 服务器未提供 SFTP，而浏览文件夹需要用到它。请在主机上安装或开启 SFTP，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主機的 SSH 伺服器未提供 SFTP，而瀏覽資料夾需要它。請在主機上安裝或開啟 SFTP，然後重試。"
           }
         }
       }
