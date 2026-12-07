@@ -956,7 +956,8 @@ private struct ClaudeDialogReader {
     /// the row.
     private func readRuns(_ runs: [ScreenRun]) -> OptionRowReading {
         var reading = OptionRowReading()
-        if runs.contains(where: \.style.isReverse) {
+        let visible = runs.filter { !DialogRowScanner.isBlank($0) }
+        if runs.contains(where: \.style.isReverse) || !visible.isEmpty && visible.allSatisfy(\.style.isDim) {
             return readField(runs)
         }
         if let note = noteWithoutCursor(runs) { return note }
