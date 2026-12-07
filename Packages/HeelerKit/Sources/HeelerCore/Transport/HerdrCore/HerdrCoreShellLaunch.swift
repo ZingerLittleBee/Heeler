@@ -49,8 +49,8 @@ package enum HerdrCoreShellLaunch {
             return [shell, "-Command", statements.joined(separator: "; ")]
         }
         return isFish(shell)
-            ? [shell, "-ic", "exec $argv[2..]", "fish"] + program
-            : [shell, "-ic", "exec \"$@\"", shell] + program
+            ? [shell, "-lic", "exec $argv[2..]", "fish"] + program
+            : [shell, "-lic", "exec \"$@\"", shell] + program
     }
 
     /// What a POSIX launch's `argv` holds: the shell, which the Terminal's own process
@@ -58,8 +58,9 @@ package enum HerdrCoreShellLaunch {
     /// with under the same pid. Nil for any argv `argv(shell:program:)` did not build.
     package static func launch(in argv: [String]) -> (shell: String, program: [String])? {
         guard argv.count > 4, let shell = argv.first, shell != windowsShell else { return nil }
-        let body = isFish(shell) ? ["-ic", "exec $argv[2..]", "fish"] : ["-ic", "exec \"$@\"", shell]
-        guard Array(argv[1...3]) == body else { return nil }
+        guard argv[1] == "-lic" || argv[1] == "-ic" else { return nil }
+        let tail = isFish(shell) ? ["exec $argv[2..]", "fish"] : ["exec \"$@\"", shell]
+        guard Array(argv[2...3]) == tail else { return nil }
         return (shell, Array(argv.dropFirst(4)))
     }
 
@@ -93,7 +94,7 @@ package enum HerdrCoreShellLaunch {
             "exit 0",
         ]
         let executable = shell.map(quoted) ?? #""${SHELL:-/bin/sh}""#
-        return Data("\(executable) -ic \(quoted(lines.joined(separator: "\n")))".utf8)
+        return Data("\(executable) -lic \(quoted(lines.joined(separator: "\n")))".utf8)
     }
 
     /// A script for `/bin/sh` that asks the program an Agent runs for its version,
