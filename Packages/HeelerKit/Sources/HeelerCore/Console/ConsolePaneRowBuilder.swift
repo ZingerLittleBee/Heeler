@@ -121,7 +121,7 @@ package struct ConsolePaneRowBuilder {
             .map { order, workspace in
                 ConsoleWorkspace(
                     id: workspace.workspaceID, label: workspace.label, order: order,
-                    checkoutPath: workspace.worktree?.checkoutPath,
+                    checkout: workspace.worktree.map(RepositoryCheckout.init),
                     launchDirectory: launchDirectory(workspace.workspaceID))
             }
             .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
