@@ -129,28 +129,62 @@ struct TmuxComposerStopTests {
     private static let escape = ["send-keys", "-t", "%0", "Escape"]
     private static let notSent = "The terminal isn't connected, so Stop wasn't sent."
 
-    @Test(arguments: [
-        ("claude", "claude-code"),
-        ("codex", "codex"),
-        ("pi", "pi"),
-        ("omp", "omp"),
-    ])
-    func oneEscapeWritesIdleWithoutReadingTheScreen(command: String, app: String) async throws {
-        let fixture = try await Fixture(command: command, app: app)
+    @Test func claudeCodeEscapeWritesIdleWithoutReadingTheScreen() async throws {
+        let fixture = try await Fixture(command: "claude", app: "claude-code")
         try await fixture.live()
         let mark = await fixture.tmux.controlCommands.count
-        let ask = "kept-by-the-hook"
-        await fixture.tmux.setAsk(ask, of: "%0")
+        await fixture.tmux.setAsk("kept-by-the-hook", of: "%0")
 
         let interrupt = try #require(fixture.interrupt())
         let outcome = await interrupt.perform()
 
         #expect(outcome == .sent)
         #expect(await fixture.stopCommands(after: mark) == [Self.escape])
-        #expect(await fixture.tmux.status(of: "%0") == "state=idle:app=\(app):turn=2:blocked=1")
-        // Only a Claude Code idle write clears the hook's question.
-        let kept = app == "claude-code" ? "" : ask
-        #expect(await fixture.tmux.ask(of: "%0") == kept)
+        #expect(await fixture.tmux.status(of: "%0") == "state=idle:app=claude-code:turn=2:blocked=1")
+        #expect(await fixture.tmux.ask(of: "%0") == "")
+        await fixture.finish()
+    }
+
+    @Test(arguments: [
+        ("codex", "codex"),
+        ("pi", "pi"),
+        ("omp", "omp"),
+    ])
+    func oneEscapeLeavesTheProgramsOwnStatusWithoutReadingTheScreen(command: String, app: String) async throws {
+        let fixture = try await Fixture(command: command, app: app)
+        try await fixture.live()
+        let mark = await fixture.tmux.controlCommands.count
+        await fixture.tmux.setAsk("kept-by-the-hook", of: "%0")
+
+        let interrupt = try #require(fixture.interrupt())
+        let outcome = await interrupt.perform()
+
+        #expect(outcome == .sent)
+        #expect(await fixture.stopCommands(after: mark) == [Self.escape])
+        #expect(await fixture.tmux.status(of: "%0") == "state=working:app=\(app):turn=2:blocked=1")
+        #expect(await fixture.tmux.ask(of: "%0") == "kept-by-the-hook")
+        await fixture.finish()
+    }
+
+    @Test func droidPressesEscapeOnceTheScreenAllowsAndLeavesItsStatus() async throws {
+        let fixture = try await Fixture(command: "droid", app: "droid", turn: 0, blocked: 0)
+        await fixture.tmux.setScreen([
+            "⠇ Thinking...  (Press ESC to stop)",
+            "╭──────────────────────────────────────╮",
+            "│ > Enter to steer · Ctrl+Enter to queue │",
+            "╰──────────────────────────────────────╯",
+            "MCP ✓ | TMUX ⧉",
+        ], of: "%0")
+        try await fixture.live()
+        let mark = await fixture.tmux.controlCommands.count
+
+        let outcome = await fixture.interrupt()?.perform()
+
+        #expect(outcome == .sent)
+        let commands = await fixture.stopCommands(after: mark)
+        #expect(commands.first?.first == "capture-pane")
+        #expect(Array(commands.dropFirst()) == [Self.escape])
+        #expect(await fixture.tmux.status(of: "%0") == "state=working:app=droid:turn=0:blocked=0")
         await fixture.finish()
     }
 
@@ -197,7 +231,7 @@ struct TmuxComposerStopTests {
         await fixture.finish()
     }
 
-    @Test func openCodeSendsTwoEscapesAfterTheScreenAllowsAndAdvancesTheTurn() async throws {
+    @Test func openCodeSendsTwoEscapesAfterTheScreenAllowsAndLeavesItsStatus() async throws {
         let fixture = try await Fixture(command: "opencode", app: "opencode", turn: 0, blocked: 0, height: 41)
         try await fixture.show("opencode-35-working-62")
         try await fixture.live(rows: 41)
@@ -210,7 +244,7 @@ struct TmuxComposerStopTests {
         let commands = await fixture.stopCommands(after: mark)
         #expect(commands.first?.first == "capture-pane")
         #expect(commands.dropFirst().map { $0 } == [Self.escape, Self.escape])
-        #expect(await fixture.tmux.status(of: "%0") == "state=idle:app=opencode:turn=1:blocked=0")
+        #expect(await fixture.tmux.status(of: "%0") == "state=working:app=opencode:turn=0:blocked=0")
         #expect(await fixture.tmux.ask(of: "%0") == "kept")
         await fixture.finish()
     }
@@ -232,7 +266,7 @@ struct TmuxComposerStopTests {
         await fixture.finish()
     }
 
-    @Test func grokPressesCtrlCOnceTheScreenAllows() async throws {
+    @Test func grokPressesCtrlCOnceTheScreenAllowsAndLeavesItsStatus() async throws {
         let fixture = try await Fixture(command: "grok", app: "grok-build", turn: 0, blocked: 0, height: 20)
         try await fixture.show("grok-32-working-62x20")
         try await fixture.live(rows: 20)
@@ -245,7 +279,7 @@ struct TmuxComposerStopTests {
         #expect(commands.first?.first == "capture-pane")
         #expect(commands.last == ["send-keys", "-t", "%0", "C-c"])
         #expect(commands.filter { $0.first == "send-keys" }.count == 1)
-        #expect(await fixture.tmux.status(of: "%0") == "state=idle:app=grok-build:turn=0:blocked=0")
+        #expect(await fixture.tmux.status(of: "%0") == "state=working:app=grok-build:turn=0:blocked=0")
         await fixture.finish()
     }
 

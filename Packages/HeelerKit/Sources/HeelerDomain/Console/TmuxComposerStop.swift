@@ -13,8 +13,7 @@ package enum TmuxNamedKey {
 
 /// Composer Stop on a tmux Agent (ADRs 0024 and 0045): Chat's keys for the
 /// program, through the Attach's control client, after anything already typed.
-/// A guard reads `capture-pane` on that same queue and can press nothing. When
-/// every key leaves, Heeler writes idle at once.
+/// A guard reads `capture-pane` on that same queue and can press nothing.
 @MainActor
 package final class TmuxComposerStop {
     package enum Seat {
@@ -158,7 +157,9 @@ package final class TmuxComposerStop {
             }
         }
 
-        guard let projection = self.projection(), projection.admits(corePin) else { return .sent }
+        guard program.tmuxInterruptReporter == .heeler,
+            let projection = self.projection(), projection.admits(corePin)
+        else { return .sent }
         _ = await projection.writeHeelerStatus(
             TmuxStatusReport(state: "idle", app: Self.reportedApp(program)), on: paneID)
         return .sent
