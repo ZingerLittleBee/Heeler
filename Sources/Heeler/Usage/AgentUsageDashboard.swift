@@ -63,9 +63,100 @@ struct AgentUsageDashboard: View {
         return entries.filter { $0.id == scopeHostID }
     }
 
+    private var showsNoHostsEmptyState: Bool {
+        entries.isEmpty && usageConsole?.everyUsageHostIsOff != true
+    }
+
     var body: some View {
         let scope = AgentUsageScope.cached(for: scopedEntries.map(\.reading))
         let subtitle = subtitleText(for: scope)
+        Group {
+            if showsNoHostsEmptyState {
+                noHostsEmptyState
+            } else {
+                dashboardScrollView(scope: scope, subtitle: subtitle)
+            }
+        }
+        .toolbar {
+            if isWide, !entries.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) { widePicker }
+                if !showsLimits {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        rangePicker.fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Refresh", systemImage: "arrow.clockwise") {
+                        Task { await refresh() }
+                    }
+                    .disabled(scope.isInitialLoading || scope.isRefreshing)
+                }
+                if showsLimits && usageConsole != nil {
+                    ToolbarItem(placement: .topBarTrailing) { AgentUsageSettingsButton() }
+                }
+            }
+        }
+        .modifier(AgentUsageSettingsDestinations())
+        .onGeometryChange(for: LayoutWidth.self) { proxy in
+            guard proxy.size.width > 0 else { return .unmeasured }
+            return allowsColumns && proxy.size.width >= 860 ? .wide : .compact
+        } action: {
+            layoutWidth = $0
+        }
+        .modifier(AgentUsageTitleBar(
+            usesInlineHeader: usesInlineHeader && !showsNoHostsEmptyState,
+            usesLargeTitle: usesInlineHeader && showsNoHostsEmptyState,
+            subtitle: subtitle,
+            isUnderBar: titleIsUnderBar))
+        .background {
+            ForEach(entries) { entry in
+                let isScoped = scopeHostID == nil || scopeHostID == entry.id
+                ForEach(entry.servers) { server in
+                    if server.id == entry.recordID || !entry.isConnected || entry.store.refreshFailure != nil {
+                        Color.clear.task(id: server.store.refreshKey) {
+                            if !isScoped {
+                                try? await Task.sleep(for: .milliseconds(250))
+                                guard !Task.isCancelled else { return }
+                            }
+                            await server.store.refresh(userInitiated: isScoped)
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(item: $daySheet) { selection in
+            AgentUsageDaySheet(scope: scope, selection: selection, isFormSheet: sizeClass == .regular)
+                .presentationSizing(.form)
+        }
+        .sheet(isPresented: $isShowingLimits) {
+            AgentUsageLimitsSheet(entries: scopedEntries)
+        }
+        .modifier(HostAccountsSheetPresenter(hostID: $accountsHostID, entries: entries))
+        .onChange(of: scopeHostID) { selectedDay = nil }
+        .onChange(of: limitsRequested && layoutWidth != .unmeasured, initial: true) { _, ready in
+            guard ready else { return }
+            limitsRequested = false
+            if isWide { showsLimits = true } else { isShowingLimits = true }
+        }
+    }
+
+    private var noHostsEmptyState: some View {
+        ContentUnavailableView {
+            Label("No Hosts", systemImage: "chart.bar.xaxis")
+        } description: {
+            Text("Add a Host to read its Usage.")
+        } actions: {
+            if let onAddHost {
+                Button("Add Host", action: onAddHost)
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .hoverEffect(.highlight)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func dashboardScrollView(scope: AgentUsageScope, subtitle: String?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if usesInlineHeader {
@@ -104,67 +195,7 @@ struct AgentUsageDashboard: View {
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.frame(in: .global).minY
         } action: { barBottom = $0 }
-        .toolbar {
-            if isWide, !entries.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) { widePicker }
-                if !showsLimits {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        rangePicker.fixedSize(horizontal: true, vertical: false)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Refresh", systemImage: "arrow.clockwise") {
-                        Task { await refresh() }
-                    }
-                    .disabled(scope.isInitialLoading || scope.isRefreshing)
-                }
-                if showsLimits && usageConsole != nil {
-                    ToolbarItem(placement: .topBarTrailing) { AgentUsageSettingsButton() }
-                }
-            }
-        }
-        .modifier(AgentUsageSettingsDestinations())
-        .onGeometryChange(for: LayoutWidth.self) { proxy in
-            guard proxy.size.width > 0 else { return .unmeasured }
-            return allowsColumns && proxy.size.width >= 860 ? .wide : .compact
-        } action: {
-            layoutWidth = $0
-        }
-        .modifier(AgentUsageTitleBar(
-            usesInlineHeader: usesInlineHeader,
-            subtitle: subtitle,
-            isUnderBar: titleIsUnderBar))
-        .background {
-            ForEach(entries) { entry in
-                let isScoped = scopeHostID == nil || scopeHostID == entry.id
-                ForEach(entry.servers) { server in
-                    if server.id == entry.recordID || !entry.isConnected || entry.store.refreshFailure != nil {
-                        Color.clear.task(id: server.store.refreshKey) {
-                            if !isScoped {
-                                try? await Task.sleep(for: .milliseconds(250))
-                                guard !Task.isCancelled else { return }
-                            }
-                            await server.store.refresh(userInitiated: isScoped)
-                        }
-                    }
-                }
-            }
-        }
         .refreshable { await refresh() }
-        .sheet(item: $daySheet) { selection in
-            AgentUsageDaySheet(scope: scope, selection: selection, isFormSheet: sizeClass == .regular)
-                .presentationSizing(.form)
-        }
-        .sheet(isPresented: $isShowingLimits) {
-            AgentUsageLimitsSheet(entries: scopedEntries)
-        }
-        .modifier(HostAccountsSheetPresenter(hostID: $accountsHostID, entries: entries))
-        .onChange(of: scopeHostID) { selectedDay = nil }
-        .onChange(of: limitsRequested && layoutWidth != .unmeasured, initial: true) { _, ready in
-            guard ready else { return }
-            limitsRequested = false
-            if isWide { showsLimits = true } else { isShowingLimits = true }
-        }
     }
 
     private var isWide: Bool { layoutWidth == .wide }
@@ -1280,16 +1311,6 @@ struct AgentUsageDashboard: View {
                     }
                 }
                 .foregroundStyle(.tint)
-            } else if entries.isEmpty {
-                Text("Add a Host to read its Usage.")
-                if let onAddHost {
-                    Button(action: onAddHost) {
-                        Text("Add Host")
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                }
             } else if let entry = scopedEntries.first, scopedEntries.count == 1, entry.isConnected {
                 AgentUsageContent(state: entry.store.state)
             } else {
@@ -1372,6 +1393,7 @@ struct AgentUsageDaySelection: Identifiable, Equatable {
 
 private struct AgentUsageTitleBar: ViewModifier {
     let usesInlineHeader: Bool
+    let usesLargeTitle: Bool
     let subtitle: String?
     let isUnderBar: Bool
 
@@ -1383,6 +1405,10 @@ private struct AgentUsageTitleBar: ViewModifier {
                 .toolbar(removing: isUnderBar ? nil : .title)
                 .modifier(AgentUsageNavigationSubtitle(text: isUnderBar ? subtitle : nil))
                 .background(BarTitleFade(isShown: isUnderBar))
+        } else if usesLargeTitle {
+            content
+                .navigationTitle("Usage")
+                .navigationBarTitleDisplayMode(.large)
         } else {
             content
                 .modifier(AgentUsageNavigationSubtitle(text: subtitle))

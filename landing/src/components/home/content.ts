@@ -37,7 +37,7 @@ export const steps = [
     label: 'Usage',
     lead: 'See the limit',
     dim: 'before you hit it.',
-    body: 'Claude Code, Codex, and Antigravity CLI Usage Limits with reset times, 30-day tokens, and estimated API cost on macOS and Linux Hosts (Herdr, Herdr Core, Tmux, Rex), plus Home and Lock Screen widgets.',
+    body: 'Claude Code, Codex, and Antigravity CLI Usage Limits with reset times, 30-day tokens, and estimated API cost on macOS and Linux Hosts (Herdr, Herdr Core, Tmux), plus Home and Lock Screen widgets.',
   },
 ] as const;
 
@@ -104,7 +104,7 @@ export const pairCommands = ['herdr plugin install ZingerLittleBee/Heeler --ref 
 export const faq = [
   {
     q: 'What do I need on the machine?',
-    a: 'SSH turned on, plus one of: Herdr TUI 0.7.5 or newer, the Herdr desktop app or Herdr Core, Tmux 3.3 or newer, or a running personal Rex server. You can also tap Try Demo in Heeler to explore the app before setting up a machine.',
+    a: 'SSH turned on, plus one of: Herdr 0.7.5 or newer, the Herdr desktop app or Herdr Core, Tmux 3.3 or newer, or a running Rex server.',
   },
   {
     q: 'Do I have to switch to Herdr?',

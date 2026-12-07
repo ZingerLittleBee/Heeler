@@ -372,8 +372,8 @@ struct HostSetupGuideView: View {
                 } else {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 10) {
-                            scanToPairButton(onAction)
                             addManuallyButton(onAction)
+                            scanToPairButton(onAction)
                         }
                         VStack(spacing: 8) {
                             scanToPairButton(onAction, fullWidth: true)

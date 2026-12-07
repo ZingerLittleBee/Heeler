@@ -154,12 +154,11 @@ struct HostListView: View {
                     } description: {
                         Text("Add a machine that runs Herdr, Tmux or Rex to get started.")
                     } actions: {
-                        Button("Scan to Pair", systemImage: "qrcode.viewfinder") {
-                            isScanningToPair = true
-                        }
-                        .buttonStyle(.borderedProminent)
-                        Button("Add Manually") { isAddingHost = true }
-                        Button("Setup Guide") { isShowingSetupGuide = true }
+                        NoHostsEmptyActions(
+                            onScanToPair: { isScanningToPair = true },
+                            onAddManually: { isAddingHost = true },
+                            onSetupGuide: { isShowingSetupGuide = true }
+                        )
                     }
                 } else {
                     List {

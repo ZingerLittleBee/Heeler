@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Add Host as three steps in one sheet (ADR 0047): Connect, Trust, Servers.
 /// A step that fails stays where it is with what was typed, and the Host is
@@ -18,6 +19,7 @@ struct NewHostWizardView: View {
     @State private var didCopyCommand = false
     @State private var didCopyDeviceKey = false
     @State private var savedMember: Host.ID?
+    @State private var isKeyboardVisible = false
     @FocusState private var focusedField: ConnectField?
     @FocusState private var isPasswordFocused: Bool
     @Environment(\.dismiss) private var dismiss
@@ -66,10 +68,19 @@ struct NewHostWizardView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { leadingButton }
+                    if isKeyboardVisible {
+                        ToolbarItem(placement: .confirmationAction) { keyboardConfirmationButton }
+                    }
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
                         Button("Done") { dismissKeyboard() }
                     }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                    isKeyboardVisible = true
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                    isKeyboardVisible = false
                 }
                 .onChange(of: path) { _, newPath in
                     if !newPath.isEmpty { dismissKeyboard() }
@@ -109,7 +120,11 @@ struct NewHostWizardView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .contentMargins(.bottom, 24, for: .scrollContent)
-        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !isKeyboardVisible {
+                actionBar
+            }
+        }
         .localMachinePicker(isPresented: $isFindingLocalMachine) { machine in
             if let routeID = wizard.draft.routes.first?.id {
                 wizard.draft.applyDiscoveredMachine(machine, toRoute: routeID)
@@ -158,6 +173,25 @@ struct NewHostWizardView: View {
             Button("Cancel") { dismiss() }
         case .trust:
             Button("Back") { wizard.backToConnect() }
+        }
+    }
+
+    @ViewBuilder
+    private var keyboardConfirmationButton: some View {
+        switch wizard.step {
+        case .connect:
+            Button(wizard.failure != nil ? String(localized: "Try Again") : String(localized: "Connect")) {
+                connect()
+            }
+            .disabled(!wizard.canConnect || wizard.isConnecting)
+        case .servers:
+            Button("Save") {
+                dismissKeyboard()
+                finish()
+            }
+            .disabled(wizard.isSaving || wizard.isScanningAgain)
+        case .trust:
+            EmptyView()
         }
     }
 
@@ -594,6 +628,7 @@ struct NewHostWizardView: View {
     private func dismissKeyboard() {
         focusedField = nil
         isPasswordFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private func connect() {

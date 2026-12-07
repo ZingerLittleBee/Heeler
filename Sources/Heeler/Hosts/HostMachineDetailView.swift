@@ -665,9 +665,16 @@ struct HostMachineDetailView: View {
                         UIPasteboard.general.string = keyLine
                         didCopyDeviceKey = true
                     } label: {
-                        Label(
-                            didCopyDeviceKey ? String(localized: "Copied") : String(localized: "Copy Device Key"),
-                            systemImage: didCopyDeviceKey ? "checkmark" : "doc.on.doc")
+                        if didCopyDeviceKey {
+                            HStack {
+                                Text("Copied")
+                                Spacer()
+                                Image(systemName: "checkmark")
+                                    .font(.footnote.weight(.semibold))
+                            }
+                        } else {
+                            Text("Copy Device Key")
+                        }
                     }
                     .accessibilityIdentifier("hosts.host.copyDeviceKey")
                 }
