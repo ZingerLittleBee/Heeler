@@ -98,6 +98,8 @@ package final class AgentAttachStore {
     private var attachLinkOpenTask: Task<Void, Never>?
     private var attachLinkOpenID: UInt64 = 0
     private var lifecycleState = LifecycleState.active
+    @ObservationIgnored private var reportedGrid: (cols: Int, rows: Int)?
+    @ObservationIgnored private var uncoveredGrid: (cols: Int, rows: Int)?
     /// Owns recovery presentation for the latest scheduled replacement. Its
     /// predecessor may still be stopping, but an older queued transition cannot
     /// clear the token a newer transition installed. This is presentation
@@ -217,9 +219,19 @@ package final class AgentAttachStore {
     /// A size report from a screen that has left or moved off stage must not
     /// start anything: a departed view still lays out during its exit
     /// transition, before SwiftUI necessarily delivers `onDisappear`.
-    package func viewDidResize(cols: Int, rows: Int) {
+    package func viewDidResize(cols: Int, rows: Int, isCoveredByKeyboard: Bool = false) {
         guard lifecycleState == .active, isOnStage() else { return }
+        reportedGrid = (cols, rows)
+        if !isCoveredByKeyboard { uncoveredGrid = (cols, rows) }
         terminal.viewDidResize(cols: cols, rows: rows)
+    }
+
+    private func uncoverGrid() {
+        guard lifecycleState == .active, let uncoveredGrid, let reportedGrid,
+            reportedGrid.cols == uncoveredGrid.cols, reportedGrid.rows < uncoveredGrid.rows
+        else { return }
+        self.reportedGrid = uncoveredGrid
+        terminal.viewDidResize(cols: uncoveredGrid.cols, rows: uncoveredGrid.rows)
     }
 
     package var hasRenderedOutput: Bool {
@@ -677,6 +689,7 @@ package final class AgentAttachStore {
     /// Cancels view-owned interaction while a retained PTY continues receiving
     /// output. Returning to this terminal keeps its feed and emulator intact.
     package func leaveInteractionsForRetention() {
+        uncoverGrid()
         invalidateAttachLinkOpen()
         attachLinkOpenFailure = nil
         input.cancelPaste()
@@ -727,6 +740,7 @@ package final class AgentAttachStore {
         #if DEBUG
         abortPendingForegroundRecoveryTrace()
         #endif
+        uncoverGrid()
         lifecycleState = .left
         terminalRecoveryOwner = nil
         activationRecoveryOwnsOnStageLifecycle = false

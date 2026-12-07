@@ -500,7 +500,8 @@ struct AgentTerminalView: View {
         }
         #endif
         screen.onSizeChanged = { cols, rows in
-            attach.viewDidResize(cols: cols, rows: rows)
+            attach.viewDidResize(
+                cols: cols, rows: rows, isCoveredByKeyboard: composerKeyboardLayout.contentInset > 0)
         }
         screen.onViewportTextChanged = { [attach, messageJump, interactionProbe, noticeEdge = $sizeNoticeEdge] text in
             attach.viewportTextDidChange(text)
