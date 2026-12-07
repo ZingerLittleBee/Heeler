@@ -3254,6 +3254,7 @@ struct AgentChatSurfaceView: View {
                     title: title,
                     isPresented: $isConfirmingClose,
                     request: closeRequest,
+                    workspace: liveAgent.workspaceLabel,
                     removeSavedChat: { if console.removeSavedChat(liveAgent) { onClosed() } },
                     closeAgent: { Task { await performClose() } })
                 : nil,

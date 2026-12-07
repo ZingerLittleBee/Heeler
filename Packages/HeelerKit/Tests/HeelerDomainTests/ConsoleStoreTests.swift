@@ -2716,127 +2716,62 @@ struct ConsoleStoreTests {
     func closeRequestAsksOnlyWhenClosingLosesSomething(
         _ scenario: (status: AgentStatus, resumeListsConversations: Bool, expected: AgentCloseRequest, asksFirst: Bool)
     ) async throws {
-        let host = Host.fixture()
-        let transport = ScriptedTransport(
-            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1", status: scenario.status)]))
-        let store = ConsoleStore(
-            snapshotRetryDelay: .milliseconds(10),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions, connect: { transport },
-                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
-            }, chatAdapter: { _ in scenario.resumeListsConversations ? NumberedChatReducer.adapter() : nil })
-        defer { store.setHosts([]) }
-
-        store.setHosts([host])
-        await store.resume()
-        try await waitUntil("the connected Host lists the Agent") {
-            store.hostStatuses[host.id] == .connected && store.agents.count == 1
+        try await withClosingAgent(
+            status: scenario.status, hasSecondTab: true,
+            resumeListsConversations: scenario.resumeListsConversations
+        ) { store, agent in
+            let request = store.closeRequest(for: agent)
+            #expect(request == scenario.expected)
+            #expect(request.asksFirst == scenario.asksFirst)
         }
-        await store.resolveHostPlatform(host.id)
-        try await waitUntil("the Host platform is known") { store.hostPlatforms[host.id] == .posix }
-
-        let agent = try #require(store.agents.first)
-        let request = store.closeRequest(for: agent)
-        #expect(request == scenario.expected)
-        #expect(request.asksFirst == scenario.asksFirst)
     }
 
     @Test func closeRequestUsesTheLiveStatusInsteadOfAStaleRow() async throws {
-        let host = Host.fixture()
-        let transport = ScriptedTransport(
-            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1", status: .working)]))
-        let store = ConsoleStore(
-            snapshotRetryDelay: .milliseconds(10),
-            makeSession: { _, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions, connect: { transport },
-                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
-            }, chatAdapter: { _ in NumberedChatReducer.adapter() })
-        defer { store.setHosts([]) }
+        try await withClosingAgent(status: .working, hasSecondTab: true) { store, live in
+            var staleAgent = live
+            staleAgent.agent.status = .idle
 
-        store.setHosts([host])
-        await store.resume()
-        try await waitUntil("the connected Host lists the Working Agent") {
-            store.hostStatuses[host.id] == .connected && store.agents.first?.agent.status == .working
+            let request = store.closeRequest(for: staleAgent)
+            #expect(request == .closeAgent(losing: .turn))
+            #expect(request.asksFirst)
         }
-        await store.resolveHostPlatform(host.id)
-        try await waitUntil("the Host platform is known") { store.hostPlatforms[host.id] == .posix }
-
-        var staleAgent = try #require(store.agents.first)
-        staleAgent.agent.status = .idle
-
-        let request = store.closeRequest(for: staleAgent)
-        #expect(request == .closeAgent(losing: .turn))
-        #expect(request.asksFirst)
     }
 
-    @Test func listCloseAsksWhenItClosesTheWorkspace() async throws {
-        try await withListCloseAgent { store, agent in
+    @Test func closeRequestAsksWhenItClosesTheWorkspace() async throws {
+        try await withClosingAgent { store, agent in
             #expect(agent.tabPaneCount == 1)
             #expect(agent.workspaceTabCount == 1)
-            #expect(!store.closeRequest(for: agent).asksFirst)
             #expect(store.closesWorkspaceWithTab(of: agent))
-            #expect(store.listCloseAsksFirst(for: agent))
+            let request = store.closeRequest(for: agent)
+            #expect(request == .closeAgent(losing: .workspace))
+            #expect(request.asksFirst)
         }
     }
 
-    @Test(arguments: [AgentStatus.idle, .done])
-    func listCloseSkipsConfirmationWhenAnotherTabKeepsTheWorkspaceOpen(
-        _ status: AgentStatus
-    ) async throws {
-        try await withListCloseAgent(status: status, hasSecondTab: true) { store, agent in
-            #expect(agent.tabPaneCount == 1)
-            #expect(agent.workspaceTabCount == 2)
-            #expect(!store.closesWorkspaceWithTab(of: agent))
-            #expect(!store.listCloseAsksFirst(for: agent))
-        }
-    }
-
-    @Test func listCloseSkipsConfirmationWhenAnotherPaneKeepsTheTabOpen() async throws {
-        try await withListCloseAgent(sharesTab: true) { store, agent in
+    @Test func closeRequestSkipsConfirmationWhenAnotherPaneKeepsTheTabOpen() async throws {
+        try await withClosingAgent(sharesTab: true) { store, agent in
             #expect(agent.tabPaneCount == 2)
             #expect(agent.workspaceTabCount == 1)
             #expect(!store.closesTab(of: agent))
             #expect(!store.closesWorkspaceWithTab(of: agent))
-            #expect(!store.listCloseAsksFirst(for: agent))
+            #expect(!store.closeRequest(for: agent).asksFirst)
         }
     }
 
-    @Test func listCloseUsesTheLiveWorkspaceTabCountInsteadOfAStaleRow() async throws {
-        try await withListCloseAgent { store, live in
+    @Test func closeRequestUsesTheLiveWorkspaceTabCountInsteadOfAStaleRow() async throws {
+        try await withClosingAgent { store, live in
             let staleAgent = ConsoleAgent(
                 hostID: live.hostID, hostName: live.hostName, agent: live.agent,
                 workspaceLabel: live.workspaceLabel, repositoryCheckout: live.repositoryCheckout,
                 workspaceTabCount: 2, tabPaneCount: 1)
 
-            #expect(live.tabPaneCount == 1)
             #expect(live.workspaceTabCount == 1)
-            #expect(!store.closeRequest(for: staleAgent).asksFirst)
             #expect(!store.closesWorkspaceWithTab(of: staleAgent))
-            #expect(store.listCloseAsksFirst(for: staleAgent))
+            #expect(store.closeRequest(for: staleAgent) == .closeAgent(losing: .workspace))
         }
     }
 
-    @Test(arguments: [
-        (status: AgentStatus.working, resumeListsConversations: true),
-        (status: .idle, resumeListsConversations: false),
-    ])
-    func listCloseStillAsksWhenClosingLosesSomethingInAMultiTabWorkspace(
-        _ scenario: (status: AgentStatus, resumeListsConversations: Bool)
-    ) async throws {
-        try await withListCloseAgent(
-            status: scenario.status, hasSecondTab: true,
-            resumeListsConversations: scenario.resumeListsConversations
-        ) { store, agent in
-            #expect(agent.workspaceTabCount == 2)
-            #expect(store.closeRequest(for: agent).asksFirst)
-            #expect(!store.closesWorkspaceWithTab(of: agent))
-            #expect(store.listCloseAsksFirst(for: agent))
-        }
-    }
-
-    private func withListCloseAgent(
+    private func withClosingAgent(
         status: AgentStatus = .idle, hasSecondTab: Bool = false, sharesTab: Bool = false,
         resumeListsConversations: Bool = true,
         check: @MainActor (ConsoleStore, ConsoleAgent) -> Void

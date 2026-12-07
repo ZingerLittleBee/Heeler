@@ -1087,11 +1087,12 @@ extension ConsoleView {
 
     func requestTabClose(_ agent: ConsoleAgent) {
         let live = currentAgent(agent)
-        switch console.closeRequest(for: live) {
+        let request = console.closeRequest(for: live)
+        switch request {
         case .removeSavedChat:
             pendingSavedChatRemoval = live
         case .closeAgent:
-            if console.listCloseAsksFirst(for: live) {
+            if request.asksFirst {
                 pendingTabClose = live
             } else {
                 closeTabNow(live)
@@ -1151,10 +1152,7 @@ extension ConsoleView {
             agent: agent, layout: console.rowLayout(for: agent.hostID)
         ).switcherTitle
         if console.closesWorkspaceWithTab(of: agent) {
-            guard let workspace = agent.workspaceLabel else {
-                return String(localized: "Are you sure you want to also close this workspace? It is the workspace's last tab.")
-            }
-            return String(localized: "Are you sure you want to also close workspace \(workspace)? It is the workspace's last tab.")
+            return TerminalCloseScope.workspaceMessage(naming: agent.workspaceLabel)
         }
         if console.closesTab(of: agent) {
             return String(localized: "Closes the tab running \u{201C}\(name)\u{201D}.")

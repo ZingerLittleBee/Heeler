@@ -254,24 +254,25 @@ package enum TerminalCloseScope: Equatable {
     /// can share a title.
     package func message(for terminal: ConsoleTerminal) -> String {
         let tab = terminal.displayTabTitle
-        guard let workspace = terminal.workspaceLabel else {
-            switch self {
-            case .workspace:
-                return String(localized: "Are you sure you want to also close this workspace? It is the workspace's last tab.")
-            case .tab:
-                return String(localized: "Closes \(tab) in this Workspace.")
-            case .pane:
-                return String(localized: "Closes this pane of \(tab) in this Workspace. The tab's other panes stay open.")
-            }
-        }
-        switch self {
-        case .workspace:
-            return String(localized: "Are you sure you want to also close workspace \(workspace)? It is the workspace's last tab.")
-        case .tab:
+        switch (self, terminal.workspaceLabel) {
+        case (.workspace, let workspace):
+            return Self.workspaceMessage(naming: workspace)
+        case (.tab, nil):
+            return String(localized: "Closes \(tab) in this Workspace.")
+        case (.tab, let workspace?):
             return String(localized: "Closes \(tab) in \(workspace).")
-        case .pane:
+        case (.pane, nil):
+            return String(localized: "Closes this pane of \(tab) in this Workspace. The tab's other panes stay open.")
+        case (.pane, let workspace?):
             return String(localized: "Closes this pane of \(tab) in \(workspace). The tab's other panes stay open.")
         }
+    }
+
+    package static func workspaceMessage(naming workspace: String?) -> String {
+        guard let workspace else {
+            return String(localized: "Are you sure you want to also close this workspace? It is the workspace's last tab.")
+        }
+        return String(localized: "Are you sure you want to also close workspace \(workspace)? It is the workspace's last tab.")
     }
 }
 

@@ -1019,6 +1019,7 @@ struct AgentTerminalView: View {
                     title: title,
                     isPresented: $isConfirmingClose,
                     request: closeRequest,
+                    workspace: agent.workspaceLabel,
                     removeSavedChat: { if console.removeSavedChat(agent) { onClosed() } },
                     closeAgent: { Task { await performClose() } })
                 : nil,
