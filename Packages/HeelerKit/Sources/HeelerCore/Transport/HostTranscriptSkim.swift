@@ -127,8 +127,7 @@ package enum HostTranscriptSkim {
     }
 
     package enum Failure: Error, Equatable {
-        case unavailable
-        case malformed
+        case unusable
     }
 
     package static let unavailableStatus: Int32 = 69
@@ -163,7 +162,7 @@ package enum HostTranscriptSkim {
 
     package static func parse(stdout: Data, request: Request) throws -> Page {
         var reader = Reader(data: stdout)
-        guard let header = reader.line() else { throw Failure.malformed }
+        guard let header = reader.line() else { throw Failure.unusable }
         switch header {
         case "HEELER-SKIM MISSING": return .missing
         case "HEELER-SKIM REWRITTEN": return .rewritten
@@ -172,40 +171,40 @@ package enum HostTranscriptSkim {
         let fields = header.split(separator: " ", omittingEmptySubsequences: false)
         guard fields.count == 4, fields[0] == "HEELER-SKIM", fields[1] == "LINES",
             let first = Int64(fields[2]), let count = Int(fields[3]), count >= 0
-        else { throw Failure.malformed }
+        else { throw Failure.unusable }
         var lines: [ChatLine] = []
         lines.reserveCapacity(count)
         var expectedOffset: UInt64?
         for _ in 0..<count {
-            guard let recordHeader = reader.line() else { throw Failure.malformed }
+            guard let recordHeader = reader.line() else { throw Failure.unusable }
             let parts = recordHeader.split(separator: " ", omittingEmptySubsequences: false)
             guard parts.count == 4, let offset = UInt64(parts[0]), let length = Int(parts[1]),
                 let bodyLength = Int(parts[2]), length >= 0, bodyLength >= 0,
                 let body = reader.bytes(bodyLength), reader.newline()
-            else { throw Failure.malformed }
-            if let expectedOffset, expectedOffset != offset { throw Failure.malformed }
+            else { throw Failure.unusable }
+            if let expectedOffset, expectedOffset != offset { throw Failure.unusable }
             let keys: Set<String>? = parts[3] == "=" ? nil : Set(parts[3].split(separator: ",").map(String.init))
-            if keys == nil, body.count != length { throw Failure.malformed }
-            if let keys, keys.isEmpty { throw Failure.malformed }
+            if keys == nil, body.count != length { throw Failure.unusable }
+            if let keys, keys.isEmpty { throw Failure.unusable }
             let line = ChatLine(offset: offset, length: length, data: body, shortenedKeys: keys)
-            guard line.offset >= request.start, line.end <= request.end else { throw Failure.malformed }
+            guard line.offset >= request.start, line.end <= request.end else { throw Failure.unusable }
             expectedOffset = line.end
             lines.append(line)
         }
-        guard let footer = reader.line(), reader.isAtEnd else { throw Failure.malformed }
+        guard let footer = reader.line(), reader.isAtEnd else { throw Failure.unusable }
         let ending = footer.split(separator: " ", omittingEmptySubsequences: false)
         guard ending.count == 6, ending[0] == "HEELER-SKIM", ending[1] == "END", let end = UInt64(ending[2]),
             let anchor = optionalHex(ending[3]), let head = optionalHex(ending[4]),
             let skimmedFirstLine = optionalHex(ending[5])
-        else { throw Failure.malformed }
+        else { throw Failure.unusable }
         guard let firstLine = lines.first else {
-            guard first == -1 else { throw Failure.malformed }
+            guard first == -1 else { throw Failure.unusable }
             return .noLineStart
         }
         guard first >= 0, UInt64(first) == firstLine.offset, lines.last?.end == end, end <= request.end,
             request.isTail || end == request.end
         else {
-            throw Failure.malformed
+            throw Failure.unusable
         }
         return .lines(
             Window(

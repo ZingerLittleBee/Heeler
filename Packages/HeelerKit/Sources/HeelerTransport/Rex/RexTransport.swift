@@ -154,7 +154,7 @@ extension RexHostReads {
     }
 
     package func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
-        throw HostTranscriptSkim.Failure.unavailable
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 }
 

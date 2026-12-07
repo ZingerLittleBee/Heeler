@@ -234,13 +234,10 @@ package struct TranscriptFollower: Sendable {
         let page: HostTranscriptSkim.Page
         do {
             page = try await skim(request)
-        } catch HostTranscriptSkim.Failure.unavailable {
-            skims = false
-            return .unavailable
         } catch TransportError.hostFeatureUnavailable {
             skims = false
             return .unavailable
-        } catch HostTranscriptSkim.Failure.malformed {
+        } catch HostTranscriptSkim.Failure.unusable {
             return .unavailable
         }
         switch page {
@@ -389,11 +386,9 @@ package struct TranscriptFollower: Sendable {
                 let page = try await loadSkimmed(skim, profile: profile, before: end, length: length, limit: limit)
                 skims = true
                 return page
-            } catch HostTranscriptSkim.Failure.unavailable {
-                skims = false
             } catch TransportError.hostFeatureUnavailable {
                 skims = false
-            }
+            } catch HostTranscriptSkim.Failure.unusable {}
         }
         let largest = UInt64(min(limits.maximumOlderPage, limit ?? .max))
         var pageLength = min(UInt64(max(limits.olderPage, length ?? 0)), largest)

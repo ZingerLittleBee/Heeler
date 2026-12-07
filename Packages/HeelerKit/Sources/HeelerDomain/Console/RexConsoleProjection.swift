@@ -2221,7 +2221,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             try await Self.reads(session).scanConversations(request)
         }
         files.skimTranscript = { request in
-            guard request.path.hasPrefix("/") else { throw HostTranscriptSkim.Failure.unavailable }
+            guard request.path.hasPrefix("/") else { throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat")) }
             return try await Self.reads(session).skimTranscript(request)
         }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in

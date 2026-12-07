@@ -253,7 +253,7 @@ package extension HostServices {
     }
 
     func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
-        throw HostTranscriptSkim.Failure.unavailable
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 
     /// A transport without Host commands cannot list an untracked directory.

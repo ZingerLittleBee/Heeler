@@ -5486,12 +5486,13 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
     }
 
     package func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
-        guard try await hostPlatform() == .posix else { throw HostTranscriptSkim.Failure.unavailable }
+        guard try await hostPlatform() == .posix else { throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat")) }
         let result = try await runBoundedScript(
             HostTranscriptSkim.script(request), feature: String(localized: "Chat"),
             deadline: HostTranscriptSkim.deadline, remoteSeconds: HostTranscriptSkim.remoteSeconds,
             timeoutMarkerPrefix: "__HEELER_CHAT_SKIM_TIMEOUT_", timedOut: .hostFileTimedOut)
-        guard result.exitStatus == 0 else { throw HostTranscriptSkim.Failure.unavailable }
+        guard result.exitStatus != HostTranscriptSkim.unavailableStatus else { throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat")) }
+        guard result.exitStatus == 0 else { throw HostTranscriptSkim.Failure.unusable }
         return try HostTranscriptSkim.parse(stdout: result.stdout, request: request)
     }
 

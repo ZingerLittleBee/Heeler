@@ -2218,8 +2218,9 @@ package final class ConsoleStore {
         }
         files.skimTranscript = { [weak self] request in
             try Task.checkCancellation()
-            guard let self, let skim = try await liveChatHostFiles(for: hostID).skimTranscript else {
-                throw HostTranscriptSkim.Failure.unavailable
+            guard let self else { throw TransportError.cancelled }
+            guard let skim = try await liveChatHostFiles(for: hostID).skimTranscript else {
+                throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
             }
             return try await skim(request)
         }
