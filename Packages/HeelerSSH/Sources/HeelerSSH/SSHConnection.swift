@@ -69,8 +69,6 @@ public final class SSHConnection: Sendable {
     }
 
     /// Attempts one handshake makes before a key-exchange failure is reported.
-    /// See `SessionDriver.handshakeFailedInKeyExchange` for why the second
-    /// attempt is independent of the first rather than a repeat of it (#332).
     /// Every attempt shares the caller's deadline, so a redial cannot extend
     /// the timeout the caller asked for.
     static let handshakeAttemptLimit = 2

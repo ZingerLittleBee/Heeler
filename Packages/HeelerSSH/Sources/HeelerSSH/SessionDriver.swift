@@ -96,23 +96,6 @@ actor SessionDriver {
     /// Whether the handshake this driver attempted ended in libssh2's key
     /// exchange rather than anywhere else. `SSHConnection` redials once on it
     /// (#332).
-    ///
-    /// The pinned libssh2 writes the x25519 half of a hybrid ML-KEM shared
-    /// secret with `BN_bn2bin`, which drops leading zero bytes, into a
-    /// fixed-offset buffer (`src/kex.c:2588`). A secret whose first byte is
-    /// zero — 1 handshake in 256 — therefore hashes differently from the
-    /// server's copy, host key verification fails, and libssh2 reports the
-    /// generic LIBSSH2_ERROR_KEY_EXCHANGE_FAILURE. Measured locally at 12
-    /// failures in 5192 `mlkem768x25519-sha256` handshakes, against 0 in 6000
-    /// `curve25519-sha256` ones. Upstream master carries the same code and
-    /// libssh2's other hybrids share the defect, so dropping the algorithm
-    /// would cost every post-quantum Host rather than fix anything.
-    ///
-    /// A redial is not a repeat of the same attempt: each handshake draws a
-    /// fresh secret, so the retry's odds are independent and one retry takes
-    /// the per-connection failure rate to roughly 1 in 65000. The code also
-    /// covers genuine post-negotiation transport loss, which is equally
-    /// transient.
     private(set) var handshakeFailedInKeyExchange = false
     /// Time spent in synchronous diagnostic sinks after the handshake result
     /// was captured. This includes sink scheduling and output, not just formatting.
@@ -1800,9 +1783,18 @@ actor SessionDriver {
                     if error == LIBSSH2_ERROR_EAGAIN {
                         initWasPending = true
                         try await waitForSessionYielding(session, deadline: deadline, priority: priority)
-                    } else if Self.isConnectionLoss(error) {
+                    } else if isConnectionLoss(error) {
                         throw SSHError.connectionInvalidated
                     } else {
+                        if Self.lastErrorMessage(session) != Self.sftpInitChannelOpenFailure {
+                            do {
+                                try await releaseFailedSFTPInit(
+                                    session, owner: owner, deadline: deadline, priority: priority)
+                                initWasPending = false
+                            } catch {
+                                initWasPending = true
+                            }
+                        }
                         throw SSHError.sftpUnavailable
                     }
                 }
@@ -1819,6 +1811,37 @@ actor SessionDriver {
                 }
                 throw normalized
             }
+        }
+    }
+
+    private static let sftpInitChannelOpenFailure = "Unable to startup channel"
+
+    private func releaseFailedSFTPInit(
+        _ session: OpaquePointer,
+        owner: UInt64,
+        deadline: ContinuousClock.Instant,
+        priority: OperationPriority
+    ) async throws {
+        while true {
+            try checkProgress(deadline: deadline)
+            try await waitForTransportSendAdmission(
+                owner: owner,
+                deadline: deadline,
+                cancellable: true,
+                priority: priority)
+            guard try requireSession() == session else { throw SSHError.connectionInvalidated }
+            _ = libssh2_session_set_last_error(session, 0, nil)
+            if libssh2_sftp_init(session) != nil { throw SSHError.connectionInvalidated }
+            let result = libssh2_session_last_errno(session)
+            let disposition = notePacketProducingResult(
+                result,
+                owner: owner,
+                session: session,
+                drain: { Self.rawSFTPInitOnce(session) })
+            applyTransportSendOwnerDisposition(disposition)
+            if result == 0 { return }
+            guard result == LIBSSH2_ERROR_EAGAIN else { throw SSHError.connectionInvalidated }
+            try await waitForSessionYielding(session, deadline: deadline, priority: priority)
         }
     }
 
@@ -2261,7 +2284,7 @@ actor SessionDriver {
                 ) {
                     libssh2_sftp_close_handle(file)
                 }
-                if result != 0, Self.isConnectionLoss(result) {
+                if result != 0, isConnectionLoss(result) {
                     invalidateResources()
                     return
                 }
@@ -2306,7 +2329,7 @@ actor SessionDriver {
                 libssh2_sftp_close_handle(file)
             }
             if result != 0 {
-                if Self.isConnectionLoss(result) {
+                if isConnectionLoss(result) {
                     invalidateResources()
                 } else {
                     await retireDesyncedSFTPClient(id: sftpID)
@@ -2479,7 +2502,7 @@ actor SessionDriver {
                     }
                     continue
                 }
-                if Self.isConnectionLoss(error) {
+                if isConnectionLoss(error) {
                     invalidateResources()
                     throw SSHError.connectionInvalidated
                 }
@@ -2929,7 +2952,7 @@ actor SessionDriver {
                     }
                     continue
                 }
-                if count < 0, Self.isConnectionLoss(libssh2_session_last_errno(session)) {
+                if count < 0, isConnectionLoss(libssh2_session_last_errno(session)) {
                     invalidateResources()
                     throw SSHError.connectionInvalidated
                 }
@@ -3510,7 +3533,7 @@ actor SessionDriver {
             libssh2_sftp_shutdown(state.handle)
         }
         guard result == 0 else {
-            if Self.isConnectionLoss(result) { throw SSHError.connectionInvalidated }
+            if isConnectionLoss(result) { throw SSHError.connectionInvalidated }
             throw SSHError.channelFailed
         }
     }
@@ -3544,7 +3567,7 @@ actor SessionDriver {
             }
         }
         if result.code != 0 {
-            if Self.isConnectionLoss(result.code) {
+            if isConnectionLoss(result.code) {
                 applyTransportSendOwnerDisposition(result.disposition)
                 throw SSHError.connectionInvalidated
             }
@@ -3579,7 +3602,7 @@ actor SessionDriver {
             applyTransportSendOwnerDisposition(statResult.disposition)
             throw SSHError.channelFailed
         }
-        if Self.isConnectionLoss(statResult.code) {
+        if isConnectionLoss(statResult.code) {
             applyTransportSendOwnerDisposition(statResult.disposition)
             throw SSHError.connectionInvalidated
         }
@@ -3845,7 +3868,7 @@ actor SessionDriver {
                     continue
                 }
                 if result != 0 {
-                    if Self.isConnectionLoss(result) {
+                    if isConnectionLoss(result) {
                         invalidateResources()
                     }
                     releaseOperation()
@@ -4533,7 +4556,7 @@ actor SessionDriver {
     /// unreachable target, which is what it is to whoever asked.
     private func sharedDirectTCPIPOpenFailure(_ code: Int32, session: OpaquePointer) -> SSHError {
         guard code == LIBSSH2_ERROR_CHANNEL_FAILURE else {
-            return Self.isConnectionLoss(code) ? .connectionInvalidated : .channelFailed
+            return isConnectionLoss(code) ? .connectionInvalidated : .channelFailed
         }
         return classifyDirectTCPIPOpenFailure(session) == .forwardingDenied
             ? .forwardingDenied
@@ -5695,7 +5718,7 @@ actor SessionDriver {
         deadline: ContinuousClock.Instant
     ) async throws -> OpaquePointer {
         try await openChannel(priority: priority, deadline: deadline) { code, _ in
-            Self.mappedStreamLocalOpenError(code)
+            mappedStreamLocalOpenError(code)
         } open: { session in
             socketPath.withCString { socketPathPointer in
                 libssh2_channel_direct_streamlocal_ex(
@@ -5858,7 +5881,7 @@ actor SessionDriver {
     /// handshake- and authentication-class codes and funnels everything else
     /// into `.connectionFailed`, which would erase the `.streamLocalOpenFailed`
     /// the socket diagnostic above this layer keys on.
-    private static func mappedStreamLocalOpenError(_ code: Int32) -> SSHError {
+    private func mappedStreamLocalOpenError(_ code: Int32) -> SSHError {
         if isConnectionLoss(code) { return .connectionInvalidated }
         return .streamLocalOpenFailed
     }
@@ -7582,7 +7605,7 @@ actor SessionDriver {
     }
 
     private func mappedSFTPError(sftp: OpaquePointer, code: Int32) -> SSHError {
-        if Self.isConnectionLoss(code) { return .connectionInvalidated }
+        if isConnectionLoss(code) { return .connectionInvalidated }
         guard
             let status = Self.serverSFTPStatus(
                 code: code, lastError: { UInt64(libssh2_sftp_last_error(sftp)) })
@@ -7604,13 +7627,14 @@ actor SessionDriver {
         return lastError()
     }
 
-    private static func isConnectionLoss(_ code: Int32) -> Bool {
+    private func isConnectionLoss(_ code: Int32) -> Bool {
         switch code {
         case LIBSSH2_ERROR_SOCKET_NONE,
             LIBSSH2_ERROR_SOCKET_SEND,
-            LIBSSH2_ERROR_SOCKET_RECV,
             LIBSSH2_ERROR_SOCKET_DISCONNECT:
             true
+        case LIBSSH2_ERROR_SOCKET_RECV:
+            activity.transportReceiveFailed
         default:
             false
         }

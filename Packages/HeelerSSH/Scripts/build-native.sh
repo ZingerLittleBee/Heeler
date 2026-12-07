@@ -7,14 +7,14 @@ PACKAGE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SOURCE_LOCK="${HEELER_SSH_SOURCE_LOCK:-${PACKAGE_DIR}/Sources.lock}"
 DEPLOYMENT_TARGET="18.0"
 MACOS_DEPLOYMENT_TARGET="15.0"
-FIXED_PREFIX="/usr/local/heeler-ssh/openssl-3.6.3"
 JOBS="${HEELER_SSH_JOBS:-4}"
 XCFRAMEWORK_SIGNING_IDENTITY="${HEELER_SSH_XCFRAMEWORK_SIGNING_IDENTITY:-}"
 
 # shellcheck source=../Sources.lock
 source "${SOURCE_LOCK}"
+FIXED_PREFIX="/usr/local/heeler-ssh/openssl-${OPENSSL_VERSION}"
 
-for command in curl shasum tar perl make cmake xcodebuild xcrun codesign patch; do
+for command in curl shasum tar perl make cmake xcodebuild xcrun codesign; do
     command -v "${command}" >/dev/null || {
         echo "error: required command not found: ${command}" >&2
         exit 1
@@ -62,9 +62,6 @@ fi
 
 LIBSSH2_SOURCE="${WORK_DIR}/libssh2-${LIBSSH2_VERSION}"
 OPENSSL_SOURCE="${WORK_DIR}/openssl-${OPENSSL_VERSION}"
-
-patch -p1 --forward --batch -d "${LIBSSH2_SOURCE}" \
-    < "${PACKAGE_DIR}/Patches/libssh2-remote-decomp-check.patch"
 
 build_openssl() {
     local name="$1"
@@ -377,9 +374,7 @@ cat > "${GENERATED_ARTIFACTS}/PROVENANCE.md" <<EOF
 - libssh2 crypto backend: OpenSSL; MD5, RIPEMD, RSA-SHA1, SHA-1 KEX/MACs,
   Blowfish, RC4, CAST, 3DES, and CBC are off (upstream defaults and
   LIBSSH2_NO_AES_CBC); ML-KEM hybrid key exchanges available; system libz
-  linked for delayed post-auth zlib@openssh.com compression (Host-to-App only);
-  patched src/transport.c via Patches/libssh2-remote-decomp-check.patch so
-  inbound decompression checks session->remote.comp instead of local.comp
+  linked for delayed post-auth zlib@openssh.com compression (Host-to-App only)
 - Build command: make ssh-artifacts
 EOF
 

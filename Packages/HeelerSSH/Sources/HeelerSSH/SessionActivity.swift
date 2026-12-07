@@ -23,12 +23,14 @@ final class SessionActivity: @unchecked Sendable {
     private let _wireBytesSent = Atomic<UInt64>(0)
     private let _receiveCalls = Atomic<UInt64>(0)
     private let _sendCalls = Atomic<UInt64>(0)
+    private let _transportReceiveFailed = Atomic<Bool>(false)
 
     var wireBytesReceived: UInt64 { _wireBytesReceived.load(ordering: .relaxed) }
     var wireBytesSent: UInt64 { _wireBytesSent.load(ordering: .relaxed) }
     var receiveCalls: UInt64 { _receiveCalls.load(ordering: .relaxed) }
     var sendCalls: UInt64 { _sendCalls.load(ordering: .relaxed) }
     var currentReceiveCount: UInt64 { _receiveCount.load(ordering: .acquiring) }
+    var transportReceiveFailed: Bool { _transportReceiveFailed.load(ordering: .acquiring) }
 
     var timeSinceLastReceive: Duration? {
         let last = _lastReceiveUptimeNanos.load(ordering: .relaxed)
@@ -137,6 +139,10 @@ final class SessionActivity: @unchecked Sendable {
         _receiveCount.add(1, ordering: .sequentiallyConsistent)
     }
 
+    fileprivate func recordReceiveFailure() {
+        _transportReceiveFailed.store(true, ordering: .releasing)
+    }
+
     fileprivate func recordSend(bytes: Int) {
         _wireBytesSent.add(UInt64(bytes), ordering: .relaxed)
         _sendCalls.add(1, ordering: .relaxed)
@@ -165,16 +171,19 @@ private func sessionReceive(
     _ abstract: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
 ) -> Int {
     let received = Darwin.recv(socket, buffer, length, flags)
-    guard received >= 0 else {
-        let code = errno
-        if code == EINTR { return -Int(EAGAIN) }
-        if code == EAGAIN || code == EWOULDBLOCK { return -Int(EAGAIN) }
-        return -Int(code)
+    let code = errno
+    let context = abstract?.pointee.map {
+        Unmanaged<SessionActivity>.fromOpaque($0).takeUnretainedValue()
     }
-    if received > 0, let context = abstract?.pointee {
-        Unmanaged<SessionActivity>.fromOpaque(context).takeUnretainedValue()
-            .recordReceive(bytes: received)
+    guard received > 0 else {
+        if received < 0 {
+            if code == EINTR { return -Int(EAGAIN) }
+            if code == EAGAIN || code == EWOULDBLOCK { return -Int(EAGAIN) }
+        }
+        context?.recordReceiveFailure()
+        return received < 0 ? -Int(code) : 0
     }
+    context?.recordReceive(bytes: received)
     return received
 }
 
