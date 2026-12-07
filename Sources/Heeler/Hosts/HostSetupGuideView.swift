@@ -367,7 +367,8 @@ struct HostSetupGuideView: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .modifier(GlassButtonStyleModifier(prominence: .primary))
+                    .buttonBorderShape(.capsule)
                     .controlSize(.large)
                 } else {
                     ViewThatFits(in: .horizontal) {
@@ -400,7 +401,8 @@ struct HostSetupGuideView: View {
                 .fixedSize(horizontal: !fullWidth, vertical: false)
                 .frame(maxWidth: fullWidth ? .infinity : nil)
         }
-        .buttonStyle(.borderedProminent)
+        .modifier(GlassButtonStyleModifier(prominence: .primary))
+        .buttonBorderShape(.capsule)
         .controlSize(.large)
     }
 
@@ -416,7 +418,8 @@ struct HostSetupGuideView: View {
                 .fixedSize(horizontal: !fullWidth, vertical: false)
                 .frame(maxWidth: fullWidth ? .infinity : nil)
         }
-        .buttonStyle(.bordered)
+        .modifier(GlassButtonStyleModifier(prominence: .secondary))
+        .buttonBorderShape(.capsule)
         .controlSize(.large)
     }
 }

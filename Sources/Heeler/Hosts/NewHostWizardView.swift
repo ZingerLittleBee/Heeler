@@ -18,6 +18,7 @@ struct NewHostWizardView: View {
     @State private var setupGuideBackend: HostSetupBackend?
     @State private var didCopyCommand = false
     @State private var didCopyDeviceKey = false
+    @State private var isFailureDetailExpanded = false
     @State private var savedMember: Host.ID?
     @State private var isKeyboardVisible = false
     @FocusState private var focusedField: ConnectField?
@@ -69,11 +70,15 @@ struct NewHostWizardView: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { leadingButton }
                     if isKeyboardVisible {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                dismissKeyboard()
+                            } label: {
+                                Image(systemName: "keyboard.chevron.compact.down")
+                            }
+                            .accessibilityLabel("Hide Keyboard")
+                        }
                         ToolbarItem(placement: .confirmationAction) { keyboardConfirmationButton }
-                    }
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button("Done") { dismissKeyboard() }
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -118,7 +123,9 @@ struct NewHostWizardView: View {
             case .servers: serversSections
             }
         }
+        .listSectionSpacing(.compact)
         .scrollDismissesKeyboard(.interactively)
+        .contentMargins(.top, 4, for: .scrollContent)
         .contentMargins(.bottom, 24, for: .scrollContent)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isKeyboardVisible {
@@ -183,12 +190,14 @@ struct NewHostWizardView: View {
             Button(wizard.failure != nil ? String(localized: "Try Again") : String(localized: "Connect")) {
                 connect()
             }
+            .modifier(GlassButtonStyleModifier(prominence: .primary))
             .disabled(!wizard.canConnect || wizard.isConnecting)
         case .servers:
             Button("Save") {
                 dismissKeyboard()
                 finish()
             }
+            .modifier(GlassButtonStyleModifier(prominence: .primary))
             .disabled(wizard.isSaving || wizard.isScanningAgain)
         case .trust:
             EmptyView()
@@ -201,47 +210,81 @@ struct NewHostWizardView: View {
     private var connectSections: some View {
         @Bindable var wizard = wizard
         if let failure = wizard.failure {
+            let failureCopy = wizardFailureCopy(for: failure)
             Section {
-                Label {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(failure.summary)
-                            .font(.headline)
-                        Text(wizardFailureMessage(for: failure))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(failure.summary)
+                                .font(.headline)
+                            Text(failureCopy.brief)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("hosts.wizard.failure")
+
+                    if let detail = failureCopy.detail {
+                        if isFailureDetailExpanded {
+                            Text(detail)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .transition(.opacity)
+                                .accessibilityIdentifier("hosts.wizard.failure.detail")
+                        }
+                        Button {
+                            withAnimation(.snappy(duration: 0.22)) {
+                                isFailureDetailExpanded.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(isFailureDetailExpanded ? "Hide Details" : "Details")
+                                Image(systemName: isFailureDetailExpanded ? "chevron.up" : "chevron.down")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(Color.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("hosts.wizard.failure.toggleDetails")
+                    }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("hosts.wizard.failure")
+                .padding(.vertical, 2)
+
                 if isAuthenticationFailure(failure) {
                     if wizard.draft.authMethod == .deviceKey, let keyLine = devicePublicKeyLine {
                         Button {
                             UIPasteboard.general.string = keyLine
                             didCopyDeviceKey = true
                         } label: {
-                            Label(
-                                didCopyDeviceKey ? String(localized: "Copied") : String(localized: "Copy Device Key"),
-                                systemImage: didCopyDeviceKey ? "checkmark" : "doc.on.doc")
+                            if didCopyDeviceKey {
+                                HStack {
+                                    Text("Copied")
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                        .font(.footnote.weight(.semibold))
+                                }
+                            } else {
+                                Text("Copy Device Key")
+                            }
                         }
                         .accessibilityIdentifier("hosts.wizard.failure.copyDeviceKey")
                     }
                     if wizard.draft.authMethod != .password {
-                        Button {
+                        Button("Switch to Password") {
                             wizard.draft.authMethod = .password
                             isPasswordFocused = true
-                        } label: {
-                            Label("Switch to Password", systemImage: "key")
                         }
                         .accessibilityIdentifier("hosts.wizard.failure.switchToPassword")
                     }
                 }
                 if let loginURL = failure.overlayLoginURL {
-                    Link(destination: loginURL) {
-                        Label("Open Sign-In Link", systemImage: "person.badge.key")
-                    }
+                    Link("Open Sign-In Link", destination: loginURL)
                 }
             }
         }
@@ -589,7 +632,8 @@ struct NewHostWizardView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .modifier(GlassButtonStyleModifier(prominence: .primary))
+        .buttonBorderShape(.capsule)
         .controlSize(.large)
         .disabled(!isEnabled)
         .accessibilityIdentifier("hosts.wizard.primary")
@@ -610,19 +654,54 @@ struct NewHostWizardView: View {
         failure.summary == TransportError.authenticationFailed.presentation.summary
     }
 
-    private func wizardFailureMessage(for failure: HostServerScanner.Failure) -> String {
+    private struct WizardFailureCopy {
+        let brief: String
+        let detail: String?
+    }
+
+    private func wizardFailureCopy(for failure: HostServerScanner.Failure) -> WizardFailureCopy {
         if isAuthenticationFailure(failure) {
             switch wizard.draft.authMethod {
             case .deviceKey where wizard.draft.certificateProfileID == nil:
-                return String(
-                    localized: "The Host rejected this device's key. Add it to ~/.ssh/authorized_keys on the Host (or C:\\ProgramData\\ssh\\administrators_authorized_keys for an Administrator account on Windows), or switch to Password, then tap Try Again.")
+                return WizardFailureCopy(
+                    brief: String(localized: "This Host rejected your Device Key."),
+                    detail: String(
+                        localized: "Add this device's key to ~/.ssh/authorized_keys on the Host (or C:\\ProgramData\\ssh\\administrators_authorized_keys for an Administrator account on Windows), or switch to Password, then tap Try Again."))
             case .password:
-                return String(localized: "The Host rejected the login. Check the username and password, then tap Try Again.")
+                return WizardFailureCopy(
+                    brief: String(localized: "The Host rejected the username or password."),
+                    detail: String(localized: "Check the username and password, then tap Try Again."))
             default:
                 break
             }
         }
-        return failure.message
+        return splitFailureMessage(failure.message)
+    }
+
+    private func splitFailureMessage(_ message: String) -> WizardFailureCopy {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = trimmed.range(of: ". ") {
+            let first = String(trimmed[..<range.upperBound]).trimmingCharacters(in: .whitespaces)
+            let rest = String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rest.isEmpty {
+                return WizardFailureCopy(brief: first, detail: rest)
+            }
+        }
+        if let range = trimmed.range(of: "。") {
+            let first = String(trimmed[..<range.upperBound]).trimmingCharacters(in: .whitespaces)
+            let rest = String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rest.isEmpty {
+                return WizardFailureCopy(brief: first, detail: rest)
+            }
+        }
+        if let newline = trimmed.firstIndex(of: "\n") {
+            let first = String(trimmed[..<newline]).trimmingCharacters(in: .whitespaces)
+            let rest = String(trimmed[trimmed.index(after: newline)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !first.isEmpty, !rest.isEmpty {
+                return WizardFailureCopy(brief: first, detail: rest)
+            }
+        }
+        return WizardFailureCopy(brief: trimmed, detail: nil)
     }
 
     private func dismissKeyboard() {
@@ -635,6 +714,7 @@ struct NewHostWizardView: View {
         dismissKeyboard()
         didCopyCommand = false
         didCopyDeviceKey = false
+        isFailureDetailExpanded = false
         Task { await wizard.connect() }
     }
 
@@ -663,7 +743,7 @@ private struct NewHostWizardSteps: View {
     var body: some View {
         HStack(spacing: 8) {
             ForEach(NewHostWizard.Step.allCases, id: \.self) { @Sendable [current] step in
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     Capsule()
                         .fill(step.rawValue <= current.rawValue ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
                         .frame(height: 4)

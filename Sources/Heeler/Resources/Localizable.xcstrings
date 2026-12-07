@@ -9728,6 +9728,16 @@
         }
       }
     },
+    "Add this device's key to ~/.ssh/authorized_keys on the Host (or C:\\ProgramData\\ssh\\administrators_authorized_keys for an Administrator account on Windows), or switch to Password, then tap Try Again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请将此设备的密钥添加到主机的 ~/.ssh/authorized_keys 中（Windows 管理员账户则添加到 C:\\ProgramData\\ssh\\administrators_authorized_keys 中），或改用密码，然后轻点“重试”。"
+          }
+        }
+      }
+    },
     "Add this line to ~/.ssh/authorized_keys on the Host. For an administrator account on Windows, add it to C:\\ProgramData\\ssh\\administrators_authorized_keys instead, which only Administrators and SYSTEM may access. The private key never leaves this device." : {
       "localizations" : {
         "ja" : {
@@ -17171,6 +17181,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请检查终端，确认你的反馈是否已送达。"
+          }
+        }
+      }
+    },
+    "Check the username and password, then tap Try Again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查用户名和密码，然后轻点“重试”。"
           }
         }
       }
@@ -38968,6 +38988,16 @@
         }
       }
     },
+    "Hide Details" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏详情"
+          }
+        }
+      }
+    },
     "Hide Dot Folders" : {
       "localizations" : {
         "ja" : {
@@ -38986,6 +39016,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隱藏點開頭的資料夾"
+          }
+        }
+      }
+    },
+    "Hide Keyboard" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏键盘"
           }
         }
       }
@@ -78657,16 +78697,6 @@
         }
       }
     },
-    "The Host rejected the login. Check the username and password, then tap Try Again." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机拒绝了登录。请检查用户名和密码，然后轻点“重试”。"
-          }
-        }
-      }
-    },
     "The Host rejected the login. Check the username and password." : {
       "localizations" : {
         "ja" : {
@@ -78685,6 +78715,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機拒絕登入。請檢查使用者名稱和密碼。"
+          }
+        }
+      }
+    },
+    "The Host rejected the username or password." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机拒绝了用户名或密码。"
           }
         }
       }
@@ -78730,16 +78770,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機拒絕了此配對碼。它可能已被使用、已過期，或其快顯視窗已關閉。請在電腦上產生新的配對碼並掃描。"
-          }
-        }
-      }
-    },
-    "The Host rejected this device's key. Add it to ~/.ssh/authorized_keys on the Host (or C:\\ProgramData\\ssh\\administrators_authorized_keys for an Administrator account on Windows), or switch to Password, then tap Try Again." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机拒绝了此设备的密钥。请将其添加到主机的 ~/.ssh/authorized_keys 中（Windows 管理员账户则添加到 C:\\ProgramData\\ssh\\administrators_authorized_keys 中），或改用密码，然后轻点“重试”。"
           }
         }
       }
@@ -86020,6 +86050,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此主机已不在主机目录中。"
+          }
+        }
+      }
+    },
+    "This Host rejected your Device Key." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机拒绝了你的设备密钥。"
           }
         }
       }

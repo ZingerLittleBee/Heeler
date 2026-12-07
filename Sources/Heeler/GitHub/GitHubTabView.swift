@@ -73,10 +73,9 @@ struct GitHubListScreen: View {
                         Text("Add a Host in Hosts. Heeler reads pull requests and issues through the gh command there.")
                     } actions: {
                         if let onAddHost {
-                            Button("Add Host", action: onAddHost)
-                                .buttonStyle(.borderedProminent)
-                                .buttonBorderShape(.capsule)
-                                .hoverEffect(.highlight)
+                            EmptyStateActions {
+                                EmptyStateButton("Add Host", prominence: .primary, action: onAddHost)
+                            }
                         }
                     }
                 }

@@ -147,10 +147,9 @@ struct AgentUsageDashboard: View {
             Text("Add a Host to read its Usage.")
         } actions: {
             if let onAddHost {
-                Button("Add Host", action: onAddHost)
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .hoverEffect(.highlight)
+                EmptyStateActions {
+                    EmptyStateButton("Add Host", prominence: .primary, action: onAddHost)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
