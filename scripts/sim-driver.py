@@ -20,7 +20,7 @@ COMMANDS = """commands for send (points; SpringBoard-rooted unless noted):
   tapb LABEL | tapt LABEL     tap a button | any element by label or identifier, logged at its center
   waittap LABEL X Y           tap X Y once button LABEL exists and is enabled (15 s cap)
   dump                        write the app's accessibility tree to DIR/dump.txt
-  home | activate | land | port | sleep SECONDS
+  home | lock | activate | land | port | sleep SECONDS   lock presses the side button: locks, or wakes the Lock Screen
 
 taps.log lines read `kind x y start end` (points, epoch seconds), the input of
 `whats-new-media.py clip`."""

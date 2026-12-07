@@ -473,6 +473,7 @@ struct AgentChatSurfaceView: View {
             }
         }
         .modifier(ComposerFollowWatch(chat: chat, composer: composer))
+        .modifier(SideNoteNoticeWatch(chat: chat, composer: composer))
         .onChange(of: chat?.sendStatuses, initial: true) { _, statuses in
             guard let statuses else { return }
             composer.settleUnknownOutcomes(recorded: Set(statuses.filter { $0.value == .recorded }.keys))
@@ -3681,6 +3682,18 @@ private struct ComposerFollowWatch: ViewModifier {
     }
 }
 
+private struct SideNoteNoticeWatch: ViewModifier {
+    let chat: AgentChatStore?
+    let composer: AgentComposerStore
+
+    func body(content: Content) -> some View {
+        content.onChange(of: chat?.sideNote?.note == nil) { _, isGone in
+            guard isGone else { return }
+            composer.endNotice(.inputNotReady(AgyInputBoxDetector.surveyHold))
+        }
+    }
+}
+
 /// Reads the Background Work itself, so a change redraws the strip, not the
 /// whole surface.
 private struct BackgroundWorkInset: View {
@@ -3724,7 +3737,10 @@ private struct BackgroundWorkInset: View {
             isStepsRunning: isStepsRunning,
             isStepsFolded: isStepsFolded,
             toggleStepsFold: toggleStepsFold,
-            openSteps: openSteps)
+            openSteps: openSteps,
+            sideNote: chat.sideNote?.note,
+            isAnsweringSideNote: chat.sideNote?.isPressing ?? false,
+            answerSideNote: { [chat] choice in Task { await chat.sideNote?.press(choice) } })
     }
 }
 

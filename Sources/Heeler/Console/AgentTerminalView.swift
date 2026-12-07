@@ -500,7 +500,10 @@ struct AgentTerminalView: View {
         }
         #endif
         screen.onSizeChanged = { cols, rows in
-            attach.viewDidResize(cols: cols, rows: rows)
+            let covered = composerKeyboardLayout.contentInset
+            attach.viewDidResize(
+                cols: cols, rows: rows,
+                uncoveredRows: covered > 0 ? keyboardControl.terminal?.rows(uncovering: covered) : nil)
         }
         screen.onViewportTextChanged = { [attach, messageJump, interactionProbe, noticeEdge = $sizeNoticeEdge] text in
             attach.viewportTextDidChange(text)
@@ -1427,7 +1430,12 @@ struct AgentTerminalView: View {
 
     /// This window's Attach, since another window can show the same Agent's Composer.
     private var sendPolicy: ComposerDeliveryPolicy {
-        session.terminalSendPolicy(attach: attach, kind: agent.agent.kind)
+        let paneID = agent.agent.paneID
+        let hostID = agent.hostID
+        let corePin = session.corePin
+        return session.terminalSendPolicy(attach: attach, kind: agent.agent.kind) { [console] in
+            try await console.readAgentScreen(paneID, on: hostID, keepingTo: corePin)
+        }
     }
 
     private var composerChrome: some View {
