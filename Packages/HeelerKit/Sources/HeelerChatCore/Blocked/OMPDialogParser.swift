@@ -779,6 +779,7 @@ package enum OMPDialogParser {
         var hasNote = false
     }
 
+    private static let htmlChoiceErrors: Set<String> = ["Required", "Select at least one"]
     private static let htmlRadioGlyphs: Set<Character> = ["◉", "○"]
     private static let htmlCheckboxGlyphs: Set<Character> = ["☑", "☐"]
 
@@ -887,10 +888,18 @@ package enum OMPDialogParser {
                 expectedCheckbox = choice.isCheckbox
                 rows.append(choice)
                 i += 1
+            } else if line.indent >= 5, let last = rows.last, last.isOther, errorLines.isEmpty,
+                !htmlChoiceErrors.contains(line.text)
+            {
+                let typed = [last.typedOther, line.text].compactMap { $0 }.joined(separator: " ")
+                rows[rows.count - 1] = HTMLChoiceRow(
+                    label: "Other: \(typed)", isFocused: last.isFocused, isCheckbox: last.isCheckbox,
+                    isChecked: last.isChecked, isOther: true, typedOther: typed)
+                i += 1
             } else if line.indent >= 5, !rows.isEmpty, !rows[rows.count - 1].isOther, errorLines.isEmpty {
                 // Wrapped continuation of the preceding option label, unless it
                 // is a trailing validation error below the last option.
-                if line.text == "Required" || line.text == "Select at least one" {
+                if htmlChoiceErrors.contains(line.text) {
                     errorLines.append(line.text)
                 } else {
                     let last = rows[rows.count - 1]
