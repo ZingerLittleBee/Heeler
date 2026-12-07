@@ -123,8 +123,8 @@
     {
       "id": "OpenSSL",
       "displayName": "OpenSSL",
-      "version": "3.6.3",
-      "source": "Packages/HeelerSSH/Artifacts (tag openssl-3.6.3)",
+      "version": "3.5.10",
+      "source": "Packages/HeelerSSH/Artifacts (tag openssl-3.5.10)",
       "spdx": "Apache-2.0",
       "notice": "OpenSSL-Apache-2.0.txt"
     },
@@ -187,24 +187,24 @@
     {
       "id": "libssh2",
       "displayName": "libssh2",
-      "version": "c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f",
-      "source": "Packages/HeelerSSH/Artifacts (snapshot c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f)",
+      "version": "e9289599844fac422b8bfa36634737019cf71741",
+      "source": "Packages/HeelerSSH/Artifacts (snapshot e9289599844fac422b8bfa36634737019cf71741)",
       "spdx": "BSD-3-Clause",
       "notice": "libssh2-BSD-3-Clause.txt"
     },
     {
       "id": "libssh2-bcrypt_pbkdf",
       "displayName": "libssh2 bcrypt_pbkdf",
-      "version": "c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f",
-      "source": "libssh2 c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f/src/bcrypt_pbkdf.c",
+      "version": "e9289599844fac422b8bfa36634737019cf71741",
+      "source": "libssh2 e9289599844fac422b8bfa36634737019cf71741/src/bcrypt_pbkdf.c",
       "spdx": "MIT",
       "notice": "libssh2-bcrypt_pbkdf-MIT.txt"
     },
     {
       "id": "libssh2-cipher-chachapoly",
       "displayName": "libssh2 cipher-chachapoly",
-      "version": "c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f",
-      "source": "libssh2 c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f/src/cipher-chachapoly.c",
+      "version": "e9289599844fac422b8bfa36634737019cf71741",
+      "source": "libssh2 e9289599844fac422b8bfa36634737019cf71741/src/cipher-chachapoly.c",
       "spdx": "BSD-2-Clause",
       "notice": "libssh2-cipher-chachapoly-BSD-2-Clause.txt"
     },

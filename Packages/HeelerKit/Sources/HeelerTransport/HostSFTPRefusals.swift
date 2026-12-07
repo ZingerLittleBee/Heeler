@@ -4,9 +4,7 @@ import Synchronization
 
 /// Whether one Host's SSH server has refused the SFTP subsystem.
 ///
-/// Asking costs the connection when the answer is no: libssh2 can discard a
-/// refused subsystem request only by tearing its session down
-/// (`SessionDriver.openSFTP`). So the Host is asked once, and its refusal
+/// The Host is asked once, and its refusal
 /// stands past the connection that met it until the user asks again: Retry
 /// in Chat, Check Again in Files, Reconnect on the Host, or a file they
 /// attach. A Transport that kept the refusal to itself was replaced along
