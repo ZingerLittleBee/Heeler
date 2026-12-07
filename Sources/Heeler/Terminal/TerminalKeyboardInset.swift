@@ -860,6 +860,7 @@ final class TerminalKeyboardInset {
                 isSceneKeyWindow: scene.keyWindow === window,
                 activationState: scene.activationState)
         else { return nil }
+        guard endFrame.maxY >= window.screen.coordinateSpace.bounds.maxY - 1 else { return 0 }
         let frameInWindow = window.convert(endFrame, from: window.screen.coordinateSpace)
         return insetHeight(
             covered: window.bounds.intersection(frameInWindow).height,
