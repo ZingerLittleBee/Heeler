@@ -1638,7 +1638,6 @@ struct AgentTerminalView: View {
                 keyboardControl.setKeyboardMode(.text)
                 inputMode.select(.direct)
             case .composer:
-                directToComposerHandoffID = nil
                 usesDirectToolsKeyboard = false
                 expectsDirectSystemKeyboard = false
                 directKeyboardIntent.setWantsKeyboard(false)
@@ -1648,6 +1647,7 @@ struct AgentTerminalView: View {
                     keyboardInset.resumeHeightCapture()
                 }
                 inputMode.select(.composer)
+                directToComposerHandoffID = nil
                 // Composer onAppear consumes this and focuses the draft.
                 if !preservingKeyboardHandoff {
                     keyboardHandoff.arm(for: agent.id)
