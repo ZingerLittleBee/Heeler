@@ -1,5 +1,5 @@
 {
-  "version": "0.5.21",
+  "version": "0.5.22",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -151,7 +151,7 @@
     },
     {
       "path": "shared/usage/agy-limits.js",
-      "sha256": "5f42b17df9cc5e2fa337cf33abe6ab164aff798d38a76250e312e700d80c9191"
+      "sha256": "9c75d313f4063e39de9e02639aca56de6ba4525347924a9a21e8aa1a1f00e09f"
     },
     {
       "path": "shared/usage/agy-scanner.js",
@@ -327,7 +327,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "303c776ecfed64e3851a28cf2bf69503d94f2e7f502c6040cc88de38beddddea"
+      "sha256": "ff620f62d24b0f44bf61b491dbcdf7f66ce5447c5157e29224afbe22dcdfe506"
     }
   ]
 }
