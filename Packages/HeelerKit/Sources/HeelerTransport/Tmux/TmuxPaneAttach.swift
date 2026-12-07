@@ -44,6 +44,7 @@ package actor TmuxPaneAttach {
     private var syncingPlacement = false
     private var needsPlacementSync = false
     private var resizeDebounceTask: Task<Void, Never>?
+    private var hidesAfterSizing = false
     private var notificationSyncTask: Task<Void, Never>?
     private var feed: TmuxPaneFeed?
     private var starting: CheckedContinuation<Void, any Error>?
@@ -115,12 +116,6 @@ package actor TmuxPaneAttach {
                 },
                 resize: { cols, rows in await attach.resize(columns: cols, rows: rows) })
         }
-        let (presences, presence) = AsyncStream.makeStream(of: TerminalViewerPresence.self)
-        let presencePump = Task {
-            for await change in presences {
-                await attach.applyPresence(change)
-            }
-        }
         let tmuxSend = TmuxAttachSend(
             bracketedPaste: { await attach.bracketedPaste() },
             paste: { text, sleep in
@@ -161,12 +156,10 @@ package actor TmuxPaneAttach {
         return TerminalAttachSession(
             output: { AsyncThrowingStream { try await attach.read() } },
             input: input,
-            onPresence: { presence.yield($0) },
+            onPresence: { change in input.perform { await attach.applyPresence(change) } },
             tmuxSend: tmuxSend
         ) {
             input.finish()
-            presence.finish()
-            presencePump.cancel()
             await attach.prepareToClose()
             await pump.value
             await attach.close()
@@ -554,6 +547,7 @@ package actor TmuxPaneAttach {
         guard outcome == nil else { return }
         switch presence {
         case .viewed:
+            hidesAfterSizing = false
             guard sizesWindow else { return }
             if !isViewed {
                 isViewed = true
@@ -565,7 +559,14 @@ package actor TmuxPaneAttach {
             notificationSyncTask = nil
             schedulePlacementSync()
         case .hidden:
-            guard isViewed || !ignoringSize else { return }
+            guard isViewed || !ignoringSize, !hidesAfterSizing else { return }
+            if isViewed, let pending = resizeDebounceTask {
+                pending.cancel()
+                resizeDebounceTask = nil
+                hidesAfterSizing = true
+                schedulePlacementSync()
+                return
+            }
             isViewed = false
             settled = nil
             resizeDebounceTask?.cancel()
@@ -603,7 +604,14 @@ package actor TmuxPaneAttach {
         defer { syncingPlacement = false }
         while needsPlacementSync, outcome == nil {
             needsPlacementSync = false
+            let hiding = hidesAfterSizing
             await applyPlacementOnce()
+            if hiding, hidesAfterSizing {
+                hidesAfterSizing = false
+                isViewed = false
+                settled = nil
+                needsPlacementSync = true
+            }
         }
     }
 
