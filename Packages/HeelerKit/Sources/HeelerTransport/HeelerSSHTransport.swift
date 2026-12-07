@@ -593,11 +593,13 @@ package actor HeelerSSHTransport: Transport {
             }
         }
         do {
+            let login = PerfTrace.beginInterval("ssh.login")
             try await authenticate(
                 connection,
                 username: settings.username,
                 credentials: settings.credentials,
                 timeout: settings.connectTimeout ?? settings.requestTimeout)
+            PerfTrace.endInterval(login)
         } catch {
             try? await connection.close(timeout: .seconds(2))
             throw mapConnect(error)
@@ -892,6 +894,10 @@ package actor HeelerSSHTransport: Transport {
         overlay: OverlayRoute?,
         compressInbound: Bool = true
     ) async throws -> SSHConnection {
+        // The stream and the key exchange; an overlay hop's `overlay.dial`
+        // falls inside it. A failed attempt is recorded too.
+        let handshake = PerfTrace.beginInterval("ssh.handshake", "overlay=\(overlay != nil)")
+        defer { PerfTrace.endInterval(handshake) }
         guard let overlay else {
             return try await SSHConnection.connect(
                 to: endpoint, timeout: timeout, compressInbound: compressInbound)
@@ -904,7 +910,10 @@ package actor HeelerSSHTransport: Transport {
         ) { remaining in
             // Each handshake attempt dials a fresh stream; the package hands
             // the descriptor to libssh2 and calls `release` once it is done.
+            // The node start, when this dial builds one, and the stream.
+            let dial = PerfTrace.beginInterval("overlay.dial", "network=\(overlay.networkName)")
             let dialed = try await overlay.dial(endpoint.host, endpoint.port, remaining)
+            PerfTrace.endInterval(dial)
             return try SSHExternalStream(descriptor: dialed.descriptor, release: dialed.release)
         }
     }
