@@ -239,18 +239,18 @@ package enum HostProcessReader {
                 "my %WE=map{$_=>1}qw(\(request.valuesOf.joined(separator: " ")));",
                 "my %NE=map{$_=>1}qw(\(request.namesOf.joined(separator: " ")));",
                 "my @PE=qw(\(request.namesWithPrefix.joined(separator: " ")));",
-                "for my $p(@pids){my $ep=\"$R/$p/environ\";if(-d $ep||!open(my $ef,\"<\",$ep)){print \"E $p -\\n\";next;}local $/;my $dt=<$ef>;close($ef);if(!defined $dt||!length $dt){print \"E $p -\\n\";next;}my @en=split(/\\0/,$dt,-1);pop @en if @en&&$en[-1] eq \"\";my %G;my $o=\"\";for my $x(@en){my($k,$v)=split(/=/,$x,2);next unless defined $v&&$k=~/\\A[A-Za-z0-9_]+\\z/&&!$G{$k}++;$o.=\"V $p $k \".(length $v?unpack(\"H*\",$v):\"-\").\"\\n\" if $WE{$k};$o.=\"N $p $k\\n\" if length $v&&($NE{$k}||grep{index($k,$_)==0}@PE);}print $o,\"E $p ok\\n\";}",
+                "for my $p(@pids){my $ep=\"$R/$p/environ\";my $ef;if(-d $ep||!open($ef,\"<\",$ep)){print \"E $p -\\n\";next;}local $/;my $dt=<$ef>;close($ef);if(!defined $dt||!length $dt){print \"E $p -\\n\";next;}my @en=split(/\\0/,$dt,-1);pop @en if @en&&$en[-1] eq \"\";my %G;my $o=\"\";for my $x(@en){my($k,$v)=split(/=/,$x,2);next unless defined $v&&$k=~/\\A[A-Za-z0-9_]+\\z/&&!$G{$k}++;$o.=\"V $p $k \".(length $v?unpack(\"H*\",$v):\"-\").\"\\n\" if $WE{$k};$o.=\"N $p $k\\n\" if length $v&&($NE{$k}||grep{index($k,$_)==0}@PE);}print $o,\"E $p ok\\n\";}",
             ]
         }
         if request.readsOpenFiles {
             perlLines += [
-                "for my $p(@pids){my $dp=\"$R/$p/fd\";if(!-r $dp||!-x $dp||!opendir(my $fdh,$dp)){print \"O $p -\\n\";next;}my @es=grep{$_ ne \".\"&&$_ ne \"..\"}readdir($fdh);closedir($fdh);if(@es>\(openFileCap)){print \"O $p -\\n\";next;}my $o=\"\";for my $nm(@es){my $tg=readlink(\"$dp/$nm\");$o.=\"F $p \".unpack(\"H*\",$tg).\"\\n\" if defined $tg&&substr($tg,0,1) eq \"/\";}if(-r $dp){print $o,\"O $p ok\\n\";}else{print \"O $p -\\n\";}}",
+                "for my $p(@pids){my $dp=\"$R/$p/fd\";my $fdh;if(!-r $dp||!-x $dp||!opendir($fdh,$dp)){print \"O $p -\\n\";next;}my @es=grep{$_ ne \".\"&&$_ ne \"..\"}readdir($fdh);closedir($fdh);if(@es>\(openFileCap)){print \"O $p -\\n\";next;}my $o=\"\";for my $nm(@es){my $tg=readlink(\"$dp/$nm\");$o.=\"F $p \".unpack(\"H*\",$tg).\"\\n\" if defined $tg&&substr($tg,0,1) eq \"/\";}if(-r $dp){print $o,\"O $p ok\\n\";}else{print \"O $p -\\n\";}}",
             ]
         }
         if request.readsArguments {
             perlLines += [
                 "my %WA=map{$_=>1}qw(\(request.argumentsAmong.joined(separator: " ")));",
-                "for my $p(@pids){my $cp=\"$R/$p/cmdline\";if(-d $cp||!open(my $cf,\"<\",$cp)){print \"B $p -\\n\";next;}local $/;my $dt=<$cf>;close($cf);if(!defined $dt||!length $dt){print \"B $p -\\n\";next;}$dt=~s/\\0\\z//;my @ar=split(/\\0/,$dt,-1);my %G;my $o=\"\";for my $v(@ar){$o.=\"A $p \".unpack(\"H*\",$v).\"\\n\" if $WA{$v}&&!$G{$v}++;"
+                "for my $p(@pids){my $cp=\"$R/$p/cmdline\";my $cf;if(-d $cp||!open($cf,\"<\",$cp)){print \"B $p -\\n\";next;}local $/;my $dt=<$cf>;close($cf);if(!defined $dt||!length $dt){print \"B $p -\\n\";next;}$dt=~s/\\0\\z//;my @ar=split(/\\0/,$dt,-1);my %G;my $o=\"\";for my $v(@ar){$o.=\"A $p \".unpack(\"H*\",$v).\"\\n\" if $WA{$v}&&!$G{$v}++;"
                     + (request.preservesArgumentOrder
                         ? "my($k,$rv)=split(/=/,$v,2);my $rd=$WA{$v}?$v:defined($rv)&&$WA{$k}&&substr($k,0,1) eq \"-\"?\"$k=\":\"\";$rd=\"-\" if !length($rd)&&substr($v,0,1) eq \"-\";$o.=\"R $p \".(length($rd)?unpack(\"H*\",$rd):\"-\").\"\\n\";"
                         : "")
