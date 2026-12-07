@@ -938,7 +938,8 @@ struct AgentTerminalView: View {
             usesToolsKeyboard: usesDirectToolsKeyboard,
             expectsSystemKeyboard: expectsDirectSystemKeyboard,
             currentHeight: keyboardInset.height,
-            lastPresentedHeight: keyboardInset.lastPresentedHeight)
+            lastPresentedHeight: keyboardInset.lastPresentedHeight,
+            softwareKeyboardUndocked: keyboardInset.isSoftwareKeyboardUndocked)
     }
 
     private var activeKeyboardPresentation: AgentComposerKeyboardPresentation {
@@ -957,7 +958,7 @@ struct AgentTerminalView: View {
             currentHeight: keyboardInset.height,
             lastPresentedHeight: keyboardInset.lastPresentedHeight,
             presentation: composerKeyboardPresentation,
-            softwareKeyboardDismissed: keyboardInset.isSoftwareKeyboardDismissed)
+            softwareKeyboardDismissed: keyboardInset.releasesLastPresentedHeight)
     }
 
     private var composerActions: AgentComposerActions {
@@ -1936,7 +1937,7 @@ struct AgentTerminalView: View {
                 isKeyboardUp: keyboardControl.isKeyboardUp,
                 usesToolsKeyboard: usesDirectToolsKeyboard,
                 softwareKeyboardHeight: keyboardInset.height)
-            : keyboardInset.height > 0
+            : keyboardInset.isKeyboardShown
     }
 
     private func armAgentKeyboardHandoffIfKeyboardIsUp(for id: ConsoleAgent.ID) {
