@@ -1786,6 +1786,15 @@ actor SessionDriver {
                     } else if isConnectionLoss(error) {
                         throw SSHError.connectionInvalidated
                     } else {
+                        if Self.lastErrorMessage(session) != Self.sftpInitChannelOpenFailure {
+                            do {
+                                try await releaseFailedSFTPInit(
+                                    session, owner: owner, deadline: deadline, priority: priority)
+                                initWasPending = false
+                            } catch {
+                                initWasPending = true
+                            }
+                        }
                         throw SSHError.sftpUnavailable
                     }
                 }
@@ -1802,6 +1811,37 @@ actor SessionDriver {
                 }
                 throw normalized
             }
+        }
+    }
+
+    private static let sftpInitChannelOpenFailure = "Unable to startup channel"
+
+    private func releaseFailedSFTPInit(
+        _ session: OpaquePointer,
+        owner: UInt64,
+        deadline: ContinuousClock.Instant,
+        priority: OperationPriority
+    ) async throws {
+        while true {
+            try checkProgress(deadline: deadline)
+            try await waitForTransportSendAdmission(
+                owner: owner,
+                deadline: deadline,
+                cancellable: true,
+                priority: priority)
+            guard try requireSession() == session else { throw SSHError.connectionInvalidated }
+            _ = libssh2_session_set_last_error(session, 0, nil)
+            if libssh2_sftp_init(session) != nil { throw SSHError.connectionInvalidated }
+            let result = libssh2_session_last_errno(session)
+            let disposition = notePacketProducingResult(
+                result,
+                owner: owner,
+                session: session,
+                drain: { Self.rawSFTPInitOnce(session) })
+            applyTransportSendOwnerDisposition(disposition)
+            if result == 0 { return }
+            guard result == LIBSSH2_ERROR_EAGAIN else { throw SSHError.connectionInvalidated }
+            try await waitForSessionYielding(session, deadline: deadline, priority: priority)
         }
     }
 
