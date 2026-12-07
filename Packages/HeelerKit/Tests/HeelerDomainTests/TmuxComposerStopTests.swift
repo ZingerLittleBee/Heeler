@@ -28,14 +28,14 @@ struct TmuxComposerStopTests {
 
         init(
             command: String,
-            app: String,
+            app: String?,
             state: String = "working",
             turn: Int = 2,
             blocked: Int = 1,
             height: Int = 24,
             width: Int = 80
         ) async throws {
-            let status = "state=\(state):app=\(app):turn=\(turn):blocked=\(blocked)"
+            let status = app.map { "state=\(state):app=\($0):turn=\(turn):blocked=\(blocked)" } ?? ""
             let tmux = ScriptedTmuxHost()
             let pane = TmuxInventory.Pane.make(
                 pane: 0, processID: 4000, command: command, width: width, height: height,
@@ -185,6 +185,19 @@ struct TmuxComposerStopTests {
         #expect(commands.first?.first == "capture-pane")
         #expect(Array(commands.dropFirst()) == [Self.escape])
         #expect(await fixture.tmux.status(of: "%0") == "state=working:app=droid:turn=0:blocked=0")
+        await fixture.finish()
+    }
+
+    @Test func ampPressesEscapeAndWritesNoStatusWhereItHasNone() async throws {
+        let fixture = try await Fixture(command: "amp", app: nil)
+        try await fixture.live()
+        let mark = await fixture.tmux.controlCommands.count
+
+        let outcome = await fixture.interrupt()?.perform()
+
+        #expect(outcome == .sent)
+        #expect(await fixture.stopCommands(after: mark) == [Self.escape])
+        #expect(await fixture.tmux.status(of: "%0") == "")
         await fixture.finish()
     }
 
