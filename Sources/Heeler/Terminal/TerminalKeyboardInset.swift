@@ -35,6 +35,16 @@ final class TerminalKeyboardInset {
     /// transient will-hide right before the next will-show, and that must
     /// not drop the pin for a frame.
     private(set) var isSoftwareKeyboardDismissed = false
+    private(set) var isSoftwareKeyboardUndocked = false
+    var releasesLastPresentedHeight: Bool {
+        isSoftwareKeyboardDismissed || isSoftwareKeyboardUndocked
+    }
+    var isKeyboardShown: Bool {
+        isKeyboardShown(focused: hasActiveKeyboardResponder())
+    }
+    func isKeyboardShown(focused: Bool) -> Bool {
+        height > 0 || (isSoftwareKeyboardUndocked && focused)
+    }
     /// How much of the window the keyboard covers right now, frame by frame,
     /// where ``height`` jumps to the end of the motion so the terminal resizes
     /// once. Measured from the window's edge, where the keyboard's own travel
@@ -329,6 +339,7 @@ final class TerminalKeyboardInset {
         guard capturesPresentedHeight else { return }
         guard let endFrame, let height = measure(endFrame) else { return }
         guard height > 0 else {
+            noteUndockedKeyboard(endFrame)
             if dismissesZeroHeight {
                 if self.height > 0 || keyboardRideTarget > 0 {
                     keyboardWillDismiss(animates: animates)
@@ -361,6 +372,16 @@ final class TerminalKeyboardInset {
             guard !Task.isCancelled else { return }
             self?.apply(height)
         }
+    }
+
+    private func noteUndockedKeyboard(_ endFrame: CGRect) {
+        guard measureOverride == nil, let window,
+            let footprint = Self.undockedKeyboardFootprint(
+                of: endFrame, in: window,
+                contentBottomInset: Self.contentBottomInset(of: contentAnchor, in: window))
+        else { return }
+        if !isSoftwareKeyboardUndocked { isSoftwareKeyboardUndocked = true }
+        if lastPresentedHeight == 0 { lastPresentedHeight = footprint }
     }
 
     private func keyboardWillDismiss(animates: Bool) {
@@ -781,6 +802,7 @@ final class TerminalKeyboardInset {
         coalesceTask = nil
         if height > 0 {
             lastPresentedHeight = height
+            if isSoftwareKeyboardUndocked { isSoftwareKeyboardUndocked = false }
         }
         // A keyboard that arrived without a presentation to ride, such as an
         // inherited one, is already where it is going.
@@ -860,10 +882,27 @@ final class TerminalKeyboardInset {
                 isSceneKeyWindow: scene.keyWindow === window,
                 activationState: scene.activationState)
         else { return nil }
+        guard reachesBottomEdge(endFrame, of: window.screen.coordinateSpace.bounds) else { return 0 }
         let frameInWindow = window.convert(endFrame, from: window.screen.coordinateSpace)
         return insetHeight(
             covered: window.bounds.intersection(frameInWindow).height,
             bottomSafeArea: contentBottomInset ?? window.safeAreaInsets.bottom)
+    }
+
+    static func undockedKeyboardFootprint(
+        of endFrame: CGRect, in window: UIWindow, contentBottomInset: CGFloat? = nil
+    ) -> CGFloat? {
+        let screenBounds = window.screen.coordinateSpace.bounds
+        guard !endFrame.isEmpty, endFrame.intersects(screenBounds),
+            !reachesBottomEdge(endFrame, of: screenBounds)
+        else { return nil }
+        return insetHeight(
+            covered: endFrame.height,
+            bottomSafeArea: contentBottomInset ?? window.safeAreaInsets.bottom)
+    }
+
+    private static func reachesBottomEdge(_ frame: CGRect, of screenBounds: CGRect) -> Bool {
+        frame.maxY >= screenBounds.maxY - 1
     }
 
     /// How far the keyboard reaches above the terminal's bottom edge as the

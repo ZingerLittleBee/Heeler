@@ -228,7 +228,7 @@ struct ShellTerminalView: View {
             currentHeight: inset.height,
             lastPresentedHeight: inset.lastPresentedHeight,
             presentation: presentation,
-            softwareKeyboardDismissed: inset.isSoftwareKeyboardDismissed)
+            softwareKeyboardDismissed: inset.releasesLastPresentedHeight)
     }
 
     /// Keys suppresses the system keyboard, so UIKit really hides it and the
