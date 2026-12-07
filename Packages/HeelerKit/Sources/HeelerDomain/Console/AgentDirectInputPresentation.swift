@@ -33,7 +33,8 @@ package struct AgentDirectInputPresentation: Equatable, Sendable {
         usesToolsKeyboard: Bool,
         expectsSystemKeyboard: Bool,
         currentHeight: CGFloat,
-        lastPresentedHeight: CGFloat
+        lastPresentedHeight: CGFloat,
+        softwareKeyboardUndocked: Bool = false
     ) -> AgentDirectInputPresentation {
         let presentation = keyboardPresentation(
             usesToolsKeyboard: usesToolsKeyboard,
@@ -42,7 +43,8 @@ package struct AgentDirectInputPresentation: Equatable, Sendable {
         let layout = AgentComposerKeyboardLayout(
             currentHeight: currentHeight,
             lastPresentedHeight: lastPresentedHeight,
-            presentation: presentation)
+            presentation: presentation,
+            softwareKeyboardDismissed: softwareKeyboardUndocked)
         return AgentDirectInputPresentation(
             keyboardPresentation: presentation,
             layout: layout)

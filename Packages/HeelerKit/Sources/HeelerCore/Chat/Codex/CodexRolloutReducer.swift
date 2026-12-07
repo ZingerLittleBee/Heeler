@@ -281,9 +281,12 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
         if classification.kind == .unclassified, line.data.count > CodexLineClassifier.prefixLimit {
             classification = CodexLineClassifier.classify(line.data, limit: line.data.count)
         }
+        var outcome = CodexRecordDecoder.decode(line, as: classification, in: context)
+        if line.shortenedKeys != nil, let record = outcome.record {
+            outcome.record = record.markingShortened
+        }
         return CodexStoredLine(
-            offset: line.offset, length: line.length, ordinal: classification.ordinal,
-            outcome: CodexRecordDecoder.decode(line, as: classification, in: context))
+            offset: line.offset, length: line.length, ordinal: classification.ordinal, outcome: outcome)
     }
 
     /// The dialect line 1 declares (docs/research/codex-rollout-format.md,
@@ -407,5 +410,35 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
             ]
         }
         return BuiltState(timeline: timeline, ordinals: ordinals)
+    }
+}
+
+private extension CodexRecord {
+    var markingShortened: CodexRecord {
+        switch self {
+        case .item(let turnID, let item):
+            return .item(turnID: turnID, item.markingShortened)
+        case .legacyItem(let item, let placement):
+            return .legacyItem(item.markingShortened, placement)
+        case .callOutput(var output):
+            output.preview?.isTruncated = true
+            return .callOutput(output)
+        case .toolCall(var call):
+            if case .tool(var snapshot) = call.role {
+                snapshot.preview?.isTruncated = true
+                call.role = .tool(snapshot)
+            }
+            return .toolCall(call)
+        default:
+            return self
+        }
+    }
+}
+
+private extension CodexItem {
+    var markingShortened: CodexItem {
+        guard case .tool(var snapshot) = content else { return self }
+        snapshot.preview?.isTruncated = true
+        return CodexItem(id: id, content: .tool(snapshot))
     }
 }

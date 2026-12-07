@@ -1,7 +1,7 @@
 # Native artifact provenance
 
-- libssh2: c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f, tag master-c755785, commit c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f
-- OpenSSL: 3.6.3, tag openssl-3.6.3, commit aae016bfd52fcad2bc9657c2c782cfdf73b1ed5f
+- libssh2: e9289599844fac422b8bfa36634737019cf71741, tag master-e928959, commit e9289599844fac422b8bfa36634737019cf71741
+- OpenSSL: 3.5.10, tag openssl-3.5.10, commit 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
 - Xcode: Xcode 27.2;Build version 27B52
 - Compiler: Apple clang version 21.0.0 (clang-2100.4.1.1)
 - iPhoneOS SDK: 27.2
@@ -15,7 +15,5 @@
 - libssh2 crypto backend: OpenSSL; MD5, RIPEMD, RSA-SHA1, SHA-1 KEX/MACs,
   Blowfish, RC4, CAST, 3DES, and CBC are off (upstream defaults and
   LIBSSH2_NO_AES_CBC); ML-KEM hybrid key exchanges available; system libz
-  linked for delayed post-auth zlib@openssh.com compression (Host-to-App only);
-  patched src/transport.c via Patches/libssh2-remote-decomp-check.patch so
-  inbound decompression checks session->remote.comp instead of local.comp
+  linked for delayed post-auth zlib@openssh.com compression (Host-to-App only)
 - Build command: make ssh-artifacts

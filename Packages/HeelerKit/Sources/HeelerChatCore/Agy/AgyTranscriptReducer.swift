@@ -791,7 +791,8 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                     offset: step.offset, step: step)
                 let line = ChatOutputReference(offset: step.offset, length: step.length)
                 if let subCall = subagents[error.subagentID] {
-                    calls[subCall].subagentEnd = .init(outcome: .failed, text: error.detail, line: line)
+                    calls[subCall].subagentEnd = .init(
+                        outcome: .failed, text: error.detail, line: line, isShortened: step.isShortened)
                 }
                 endBackgroundWork(
                     id: Self.subagentWorkID(error.subagentID), state: .failed, offset: step.offset, step: step)
@@ -831,7 +832,8 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                     cancelTimers(triggeredBy: [sender], offset: step.offset, step: step)
                     let line = ChatOutputReference(offset: step.offset, length: step.length)
                     if let subCall = subagents[sender] {
-                        calls[subCall].subagentEnd = .init(outcome: .completed, text: message.text, line: line)
+                        calls[subCall].subagentEnd = .init(
+                            outcome: .completed, text: message.text, line: line, isShortened: step.isShortened)
                     }
                     endBackgroundWork(id: workID, state: .completed, offset: step.offset, step: step)
                     return
@@ -932,7 +934,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             if let index = tasks[end.taskID] {
                 calls[index].taskEnd = AgyToolCall.TaskEnd(
                     wasCanceled: end.wasCanceled, result: end.result,
-                    line: ChatOutputReference(offset: step.offset, length: step.length))
+                    line: ChatOutputReference(offset: step.offset, length: step.length), isShortened: step.isShortened)
                 command = calls[index].command
             }
             let exitCode = end.wasCanceled ? nil : AgyToolCall.exitCode(in: end.result)
@@ -1184,7 +1186,7 @@ package extension ChatTranscriptAdapter {
     /// at most 4 MiB of earlier history by itself. agy's prompt log tells a
     /// send another conversation took (`AgyPromptHistoryWitness`).
     static var agy: ChatTranscriptAdapter {
-        var limits = TranscriptFollower.Limits()
+        var limits = TranscriptFollower.Limits(skim: .agy)
         limits.automaticOlderSearch = 4 << 20
         return ChatTranscriptAdapter(
             revision: AgyTranscriptReducer.revision,

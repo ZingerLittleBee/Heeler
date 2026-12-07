@@ -70,6 +70,7 @@ package struct ClaudeRecord: Sendable, Equatable {
     package let byteLength: Int
     package var isSidechain = false
     package var isMeta = false
+    package var isShortened = false
     package var teamName: String?
     package var agentID: String?
     package var sessionID: String?
@@ -546,6 +547,9 @@ package extension ClaudeRecord {
                     isDenialUnanswered: raw.toolDenialUnanswered,
                     result: raw.toolUseResult.map { ClaudeToolUseResult($0, directory: raw.cwd) })
             }
+            if let shortened = line.shortenedKeys {
+                markShortened(shortened)
+            }
         case .system:
             system = ClaudeSystemDetails(
                 content: raw.content.map { String($0.prefix(Self.systemContentCap)) },
@@ -586,6 +590,36 @@ package extension ClaudeRecord {
         case .progress, .unknown:
             break
         }
+        isShortened = line.shortenedKeys != nil
+    }
+
+    private mutating func markShortened(_ keys: Set<String>) {
+        let unknown = keys.contains(HostTranscriptSkim.unknownKey)
+        let text = unknown || !keys.isDisjoint(with: ["content", "text", HostTranscriptSkim.arrayElementKey])
+        let output = unknown || !keys.isDisjoint(with: ["stdout", "stderr"])
+        let hunks = unknown || keys.contains(HostTranscriptSkim.arrayElementKey)
+        if text {
+            blocks = blocks.map { block in
+                guard case .toolResult(var result) = block else { return block }
+                result.content.isTruncated = true
+                return .toolResult(result)
+            }
+        }
+        guard var details = toolResult, var result = details.result else { return }
+        if output { result.commandOutput?.isTruncated = true }
+        if text { result.agentReport?.isTruncated = true }
+        let created = text && result.type == "create"
+        if created { result.diff = nil }
+        if hunks || created, var changes = result.fileChanges {
+            changes.files = changes.files.map { file in
+                var file = file
+                file.isLineCut = true
+                return file
+            }
+            result.fileChanges = changes
+        }
+        details.result = result
+        toolResult = details
     }
 }
 
