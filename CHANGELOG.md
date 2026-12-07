@@ -58,6 +58,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Type, paste, **Send**, **Stop** and answer **Blocked** prompts in a tmux pane that is in copy mode or another tmux mode, from its terminal or from **Chat**. Heeler's keys and text went to the mode instead of the program, a paste lost its bracketed paste markers, keys such as Shift-Return were dropped or refused, and on tmux 3.7 or newer **Send** said "The program is not accepting a paste right now, so nothing was sent." Heeler now takes the pane out of the mode first, which returns a desktop terminal reading the pane's scrollback to the live screen. Viewing the pane, scrolling it or tapping in it still leaves the mode alone. (PR #TBD)
 - Open **Chat** again for Agents on Linux Hosts that have Perl. The script Heeler runs there to read an Agent's environment, open files and arguments failed to compile, so **Chat** showed **Can't Tell the Conversation** instead of the Agent's conversation. (#1101; PR #1118)
 - Keep a repository's linked worktrees in its **By Workspace** card when no Agent runs in the main checkout. The card stays under the main checkout's Workspace while it is open, and under the repository's name when it is not. (#1109; PR #1117)
 - Discover Agents installed in `~/.local/bin` or Homebrew paths across **Herdr Core**, **Tmux**, and **Rex** Hosts by running discovery and launches in a login-interactive shell (`-lic`).
