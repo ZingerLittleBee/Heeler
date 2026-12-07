@@ -55,6 +55,7 @@ package final class ConsoleStore {
     package private(set) var terminals: [ConsoleTerminal] = []
     /// See `sceneDidEnd`.
     @ObservationIgnored private var endedScenes: Set<UUID> = []
+    @ObservationIgnored private var closingAgentIDs: Set<ConsoleAgent.ID> = []
     private struct AgentViewer {
         let agent: ConsoleAgent.ID
         let scene: UUID?
@@ -2741,6 +2742,16 @@ package final class ConsoleStore {
     /// leave a pin that would re-pin a herdr-reused id. The projection's
     /// resync refreshes the list.
     package func closeAgent(_ agent: ConsoleAgent) async throws {
+        guard closingAgentIDs.insert(agent.id).inserted else { return }
+        do {
+            try await closePaneOrTab(of: agent)
+        } catch {
+            closingAgentIDs.remove(agent.id)
+            throw error
+        }
+    }
+
+    private func closePaneOrTab(of agent: ConsoleAgent) async throws {
         let hostID = agent.hostID
         guard closesTab(of: agent) else {
             let paneID = agent.agent.paneID
@@ -4538,6 +4549,7 @@ package final class ConsoleStore {
         if agents != nextAgents { agents = nextAgents }
         let listed = Set(unsorted.map(\.id))
         if listedAgentIDs != listed { listedAgentIDs = listed }
+        closingAgentIDs.formIntersection(listed)
         reconcileRecoveryGrace(liveAgents: nextAgents)
         rebuildChatDisplayAgents()
     }

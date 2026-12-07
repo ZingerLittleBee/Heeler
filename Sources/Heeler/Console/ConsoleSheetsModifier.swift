@@ -1101,9 +1101,7 @@ extension ConsoleView {
     }
 
     func closeTabNow(_ agent: ConsoleAgent) {
-        guard ui.closingAgentIDs.insert(agent.id).inserted else { return }
         Task {
-            defer { ui.closingAgentIDs.remove(agent.id) }
             do {
                 try await console.closeAgent(agent)
             } catch {

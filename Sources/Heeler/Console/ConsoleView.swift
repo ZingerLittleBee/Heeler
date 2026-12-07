@@ -86,7 +86,6 @@ final class ConsoleViewState {
     @ObservationIgnored var isInBackground = false
     @ObservationIgnored var initialListTab: ConsoleTab? = nil
     @ObservationIgnored var lastPresentedSheetKind: ConsoleActiveSheet.Kind? = nil
-    @ObservationIgnored var closingAgentIDs: Set<ConsoleAgent.ID> = []
     @ObservationIgnored private var _terminalPresentation: TerminalListPresentationStore?
     @ObservationIgnored private var _keyboardInset: TerminalKeyboardInset?
     @ObservationIgnored let detailCores = ConsoleDetailCores()
