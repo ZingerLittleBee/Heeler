@@ -169,9 +169,10 @@ struct TmuxComposerSendTests {
         await fixture.finish()
     }
 
-    @Test func sendsToAPaneInAModeByLeavingTheModeFirst() async throws {
+    @Test(arguments: [1, 2])
+    func sendsToAPaneInAModeByLeavingTheModeFirst(modes: Int) async throws {
         let fixture = try await Fixture()
-        await fixture.tmux.enterMode(of: "%0")
+        for _ in 0..<modes { await fixture.tmux.enterMode(of: "%0") }
         try await fixture.live()
         await fixture.tmux.clearLog()
 

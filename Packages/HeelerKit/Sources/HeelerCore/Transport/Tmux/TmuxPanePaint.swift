@@ -30,6 +30,7 @@ package struct TmuxPaneModes: Equatable, Sendable {
     package var wrap: Bool
     package var origin: Bool
     package var bracketedPaste: Bool?
+    package var inMode: Bool
 
     /// Reads the line tmux printed. The Pane's place and size must be there;
     /// a field some version leaves empty reads as off, or as 0.
@@ -67,12 +68,17 @@ package struct TmuxPaneModes: Equatable, Sendable {
         insert = flag(20)
         wrap = flag(21)
         origin = flag(22)
+        inMode = Self.isInMode(fields[24])
         bracketedPaste =
-            switch flag(24) ? "" : fields[23] {
+            switch inMode ? "" : fields[23] {
             case "1": true
             case "0": false
             default: nil
             }
+    }
+
+    package static func isInMode(_ paneInMode: String) -> Bool {
+        !paneInMode.isEmpty && paneInMode != "0"
     }
 }
 

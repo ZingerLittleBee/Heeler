@@ -87,6 +87,9 @@ struct TmuxPanePaintTests {
         #expect(try modes(modesLine(bracketedPaste: "0", inMode: 1)).bracketedPaste == nil)
         #expect(try modes(modesLine(bracketedPaste: "1", inMode: 1)).bracketedPaste == nil)
         #expect(try modes(modesLine(bracketedPaste: "", inMode: 1)).bracketedPaste == nil)
+        #expect(try modes(modesLine(bracketedPaste: "0", inMode: 2)).bracketedPaste == nil)
+        #expect(try modes(modesLine(bracketedPaste: "0", inMode: 3)).inMode)
+        #expect(try !modes(modesLine(bracketedPaste: "1", inMode: 0)).inMode)
     }
 
     @Test func aModesLineMissingFieldsIsNotRead() {

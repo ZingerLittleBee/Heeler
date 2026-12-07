@@ -567,7 +567,7 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
     /// tmux's default `extended-keys off`, unless set.
     private var keyModes: [String: String] = [:]
     private var bracketedPasteFlags: [String: [String: Bool]] = [:]
-    private var panesInMode: [String: Set<String>] = [:]
+    private var panesInMode: [String: [String: Int]] = [:]
     package private(set) var inputInMode: [[String]] = []
     private var paneOutputModes: [String: [String: TerminalModeTracker]] = [:]
     /// The server's paste buffers, by name, and pastes still to fail.
@@ -705,11 +705,22 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
     }
 
     package func enterMode(of pane: String, on name: String = "default") {
-        panesInMode[Self.socketPath(name, in: loginDirectory), default: []].insert(pane)
+        panesInMode[Self.socketPath(name, in: loginDirectory), default: [:]][pane, default: 0] += 1
     }
 
     package func isInMode(_ pane: String, on name: String = "default") -> Bool {
-        panesInMode[Self.socketPath(name, in: loginDirectory)]?.contains(pane) == true
+        modes(of: pane, on: Self.socketPath(name, in: loginDirectory)) > 0
+    }
+
+    private func modes(of pane: String, on socket: String) -> Int {
+        panesInMode[socket]?[pane] ?? 0
+    }
+
+    private func bracketPasteFlag(of pane: String, from client: ControlClient) -> String {
+        let reportsFlag =
+            executables[client.executable].flatMap(TmuxVersion.init(versionLine:))?.reportsBracketedPaste ?? true
+        guard reportsFlag else { return "" }
+        return modes(of: pane, on: client.socket) == 0 && bracketedPasteFlags[client.socket]?[pane] == true ? "1" : "0"
     }
 
     /// A buffer of the user's own, which no paste of Heeler's may touch.
@@ -966,7 +977,7 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         case "display-message" where words.contains(TmuxKey.paneKeyModeFormat):
             let target = words.firstIndex(of: "-t").map { words[$0 + 1] } ?? pane.paneID
             let mode = keyModes[target] ?? "VT10x"
-            let inMode = panesInMode[client.socket]?.contains(target) == true
+            let inMode = modes(of: target, on: client.socket) > 0
             return (block([inMode && !mode.isEmpty ? "VT10x" : mode]), [])
         case "display-message" where words.contains(TmuxPaneSize.geometryFormat):
             let target = Self.value(of: "-t", in: words) ?? pane.paneID
@@ -979,31 +990,28 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
             )
         case "display-message" where words == ["display-message", "-p", ""]:
             return (block([""]), [])
+        case "display-message" where words.last == TmuxChatControlClient.bracketedPasteProbeFormat:
+            let target = Self.value(of: "-t", in: words) ?? pane.paneID
+            let depth = modes(of: target, on: client.socket)
+            return (block(["\(target) \(bracketPasteFlag(of: target, from: client)) \(depth)"]), [])
         case "display-message":
             let width = pane.width, height = pane.height
-            let reportsFlag =
-                executables[client.executable].flatMap(TmuxVersion.init(versionLine:))?.reportsBracketedPaste ?? true
-            let inMode = panesInMode[client.socket]?.contains(pane.paneID) == true
-            let bracketFlag: String
-            if reportsFlag {
-                bracketFlag = !inMode && bracketedPasteFlags[client.socket]?[pane.paneID] == true ? "1" : "0"
-            } else {
-                bracketFlag = ""
-            }
+            let flag = bracketPasteFlag(of: pane.paneID, from: client)
+            let depth = modes(of: pane.paneID, on: client.socket)
             return (
                 block([
-                    "\(pane.paneID) \(client.window ?? "@99") \(width) \(height) 0 0 0 1 0 0 0 0 \(height - 1) 0 0 0 0 0 0 0 0 1 0 \(bracketFlag) \(inMode ? 1 : 0)"
+                    "\(pane.paneID) \(client.window ?? "@99") \(width) \(height) 0 0 0 1 0 0 0 0 \(height - 1) 0 0 0 0 0 0 0 0 1 0 \(flag) \(depth)"
                 ]), []
             )
         case "if-shell" where words.count >= 6 && words[1...2] == ["-F", "-t"] && words[4] == "#{pane_in_mode}":
             let target = words[3]
             let own = block([])
-            let inMode = panesInMode[client.socket]?.contains(target) == true
+            let inMode = modes(of: target, on: client.socket) > 0
             guard let branch = words.dropFirst(inMode ? 5 : 6).first else { return (own, []) }
             let (reply, changedWindows) = answer(Self.words(of: branch), from: client, id: id)
             return (own + reply, changedWindows)
         case "copy-mode" where words.contains("-q"):
-            panesInMode[client.socket]?.remove(Self.value(of: "-t", in: words) ?? pane.paneID)
+            panesInMode[client.socket]?[Self.value(of: "-t", in: words) ?? pane.paneID] = nil
             return (block([]), [])
         case "capture-pane":
             if failingCaptures > 0 {
@@ -1049,7 +1057,7 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         case "kill-window", "kill-session", "detach-client":
             return (block([]), [])
         case "send-keys":
-            if panesInMode[client.socket]?.contains(Self.value(of: "-t", in: words) ?? pane.paneID) == true {
+            if modes(of: Self.value(of: "-t", in: words) ?? pane.paneID, on: client.socket) > 0 {
                 inputInMode.append(words)
             }
             if sendKeysBeforeFailure > 0 {
@@ -1069,7 +1077,7 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
             return (block([]), [])
         case "paste-buffer":
             let name = Self.value(of: "-b", in: words) ?? ""
-            if panesInMode[client.socket]?.contains(Self.value(of: "-t", in: words) ?? pane.paneID) == true {
+            if modes(of: Self.value(of: "-t", in: words) ?? pane.paneID, on: client.socket) > 0 {
                 inputInMode.append(words)
             }
             if failingPastes > 0 {

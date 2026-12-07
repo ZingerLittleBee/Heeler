@@ -707,9 +707,10 @@ struct TmuxChatTypingTests {
         }
     }
 
-    @Test func chatSendReachesAPaneInATmuxModeByLeavingTheModeFirst() async throws {
+    @Test(arguments: [1, 2])
+    func chatSendReachesAPaneInATmuxModeByLeavingTheModeFirst(modes: Int) async throws {
         let fixture = try await Fixture()
-        await fixture.tmux.enterMode(of: "%0")
+        for _ in 0..<modes { await fixture.tmux.enterMode(of: "%0") }
 
         #expect(await fixture.sendChat("hello") == .submittedViaAttach)
         #expect(await !fixture.tmux.isInMode("%0"))

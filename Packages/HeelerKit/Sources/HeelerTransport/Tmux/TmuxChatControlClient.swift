@@ -3,6 +3,7 @@ import Synchronization
 
 package actor TmuxChatControlClient {
     package static let idleTimeout: Duration = .seconds(120)
+    package static let bracketedPasteProbeFormat = "#{pane_id} #{bracket_paste_flag} #{pane_in_mode}"
     private static let closeTimeout: Duration = .seconds(2)
 
     private struct ActiveSession: Sendable {
@@ -123,8 +124,7 @@ package actor TmuxChatControlClient {
             }
         }
 
-        let probeCommand = TmuxControlCommand(
-            ["display-message", "-p", "-t", pane, "#{pane_id} #{bracket_paste_flag} #{pane_in_mode}"])
+        let probeCommand = TmuxControlCommand(["display-message", "-p", "-t", pane, Self.bracketedPasteProbeFormat])
         var (session, wasWarm) = try await acquireSession(paths: paths, expectedInstance: expectedInstance)
         let reply: TmuxControlReply
         do {
@@ -453,7 +453,7 @@ package actor TmuxChatControlClient {
         let text = String(decoding: line, as: UTF8.self)
         let fields = text.split(separator: " ", omittingEmptySubsequences: false)
         if fields.count == 3, fields[0] == pane {
-            guard fields[2] != "1" else { return .unreportedAndNotTurnedOff }
+            guard !TmuxPaneModes.isInMode(String(fields[2])) else { return .unreportedAndNotTurnedOff }
             switch fields[1] {
             case "1": return .enabled
             case "0": return .disabled
