@@ -7,6 +7,7 @@ struct ResumeConversationPreview: View {
     @State private var preview: ChatCandidatePreview?
     @State private var workspaceID: String?
     @State private var choseWorkspace = false
+    @State private var resumingTarget: Target?
 
     var body: some View {
         Group {
@@ -45,6 +46,9 @@ struct ResumeConversationPreview: View {
             workspaceID = store.defaultWorkspaceID
             choseWorkspace = true
         }
+        .onChange(of: store.selectedServerID) {
+            workspaceID = store.defaultWorkspaceID
+        }
     }
 
     private var title: String {
@@ -59,7 +63,13 @@ struct ResumeConversationPreview: View {
 
     private var program: ResumableProgram { listed.conversation.program }
 
-    private var isResumingThis: Bool { store.resumeState == .resuming(listed.id) }
+    private var isResumingThis: Bool {
+        switch store.resumeState {
+        case .resuming(let id): id == listed.id
+        case .started: true
+        default: false
+        }
+    }
 
     private var missingDirectory: String? {
         guard case .confirmingDirectory(let id, let directory) = store.resumeState, id == listed.id else { return nil }
@@ -82,27 +92,32 @@ struct ResumeConversationPreview: View {
     @ViewBuilder
     private var resumeBar: some View {
         VStack(spacing: 10) {
+            if store.offersServerChoice {
+                serverPicker
+            }
             if !program.keepsDirectory {
                 workspacePicker
             }
-            if let failure {
-                Label(failure, systemImage: "exclamationmark.triangle")
+            if let problem = failure ?? store.launchProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(.errorInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Button {
+                resumingTarget = target
                 Task { await store.resume(listed, inWorkspace: workspaceID) }
             } label: {
-                ZStack {
-                    Label(buttonTitle, systemImage: "play.fill")
-                        .fontWeight(.semibold)
-                        .opacity(isResumingThis ? 0 : 1)
-                    if isResumingThis {
-                        ProgressView()
+                Label(buttonTitle, systemImage: "play.fill")
+                    .fontWeight(.semibold)
+                    .opacity(isResumingThis ? 0 : 1)
+                    .overlay {
+                        if isResumingThis {
+                            ProgressView()
+                                .controlSize(.regular)
+                        }
                     }
-                }
-                .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -116,6 +131,16 @@ struct ResumeConversationPreview: View {
         }
         .padding()
         .background(.bar)
+    }
+
+    private var serverPicker: some View {
+        @Bindable var store = self.store
+        return StartServerPicker(
+            servers: store.serversForSelectedHost, selectedServerID: $store.selectedServerID,
+            serverAvailabilities: store.serverAvailabilities, isCheckingServers: store.isCheckingServers,
+            onCheckAgain: store.offersServerRecheck ? { Task { await store.recheckUnavailableServers() } } : nil,
+            tintsValue: true)
+        .disabled(store.isResuming)
     }
 
     private var workspacePicker: some View {
@@ -133,11 +158,16 @@ struct ResumeConversationPreview: View {
     }
 
     private var canResume: Bool {
-        program.keepsDirectory ? store.placement(for: listed) != nil : true
+        guard store.launchProblem == nil else { return false }
+        return program.keepsDirectory ? store.placement(for: listed) != nil : true
+    }
+
+    private var shownTarget: Target? {
+        isResumingThis ? resumingTarget ?? target : target
     }
 
     private var buttonTitle: String {
-        switch target {
+        switch shownTarget {
         case .workspace(let label)?: String(localized: "Resume in \(label)")
         case .newWorkspace?, .homeWorkspace?: String(localized: "Resume in New Workspace")
         case nil: String(localized: "Resume")
@@ -147,7 +177,7 @@ struct ResumeConversationPreview: View {
     private var footnote: String {
         let name = program.displayName
         let account = store.accountName(of: listed)
-        switch target {
+        switch shownTarget {
         case .workspace(let label)?:
             if let account {
                 return String(localized: "Opens \(name) in a new tab of Workspace \(label), with the \(account) Account.")
