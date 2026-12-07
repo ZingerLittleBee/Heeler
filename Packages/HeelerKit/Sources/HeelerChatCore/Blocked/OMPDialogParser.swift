@@ -348,16 +348,16 @@ package enum OMPDialogParser {
                     subject: subject))
         }
 
-        // No open field block: if every block (ignoring a clipped leading
-        // fragment when scrolled) is a folded question above a Submit row,
-        // this is the Submit / review view.
+        // No open field block: if every block from the first folded question
+        // on is a folded question above a Submit row, this is the Submit /
+        // review view.
         guard hasSubmitRow, !blocks.isEmpty else { return unrecognized(panel, on: screen, unsupported) }
         var reviewAnswers: [DialogSubject.ReviewAnswer] = []
         var headers: [String] = []
         var body: [String] = []
-        for (index, block) in blocks.enumerated() {
+        for block in blocks {
             guard let folded = parseHTMLFoldedBlock(block) else {
-                if hadScrollbar, index == 0 { continue }
+                if reviewAnswers.isEmpty { continue }
                 return unrecognized(panel, on: screen, unsupported)
             }
             headers.append(folded.question)
