@@ -55,6 +55,7 @@ package final class ConsoleStore {
     package private(set) var terminals: [ConsoleTerminal] = []
     /// See `sceneDidEnd`.
     @ObservationIgnored private var endedScenes: Set<UUID> = []
+    @ObservationIgnored private var closingAgentIDs: Set<ConsoleAgent.ID> = []
     private struct AgentViewer {
         let agent: ConsoleAgent.ID
         let scene: UUID?
@@ -2742,6 +2743,16 @@ package final class ConsoleStore {
     /// leave a pin that would re-pin a herdr-reused id. The projection's
     /// resync refreshes the list.
     package func closeAgent(_ agent: ConsoleAgent) async throws {
+        guard closingAgentIDs.insert(agent.id).inserted else { return }
+        do {
+            try await closePaneOrTab(of: agent)
+        } catch {
+            closingAgentIDs.remove(agent.id)
+            throw error
+        }
+    }
+
+    private func closePaneOrTab(of agent: ConsoleAgent) async throws {
         let hostID = agent.hostID
         guard closesTab(of: agent) else {
             let paneID = agent.agent.paneID
@@ -2787,18 +2798,10 @@ package final class ConsoleStore {
         if !listsConversationsInResume(of: live) {
             loss.insert(.conversation)
         }
+        if closesWorkspaceWithTab(of: live) {
+            loss.insert(.workspace)
+        }
         return .closeAgent(losing: loss)
-    }
-
-    /// Whether closing the Agent from the Agents list asks for confirmation
-    /// first. In addition to `closeRequest(for:)` (saved Chats, running turns,
-    /// and conversations Resume can't list), closing from the list takes the
-    /// whole tab when the Agent is its last pane and therefore still asks
-    /// when that would also close the Workspace.
-    package func listCloseAsksFirst(for agent: ConsoleAgent) -> Bool {
-        if closeRequest(for: agent).asksFirst { return true }
-        let live = agents.first { $0.id == agent.id } ?? agent
-        return closesWorkspaceWithTab(of: live)
     }
 
     private func listsConversationsInResume(of agent: ConsoleAgent) -> Bool {
@@ -4548,6 +4551,7 @@ package final class ConsoleStore {
         if agents != nextAgents { agents = nextAgents }
         let listed = Set(unsorted.map(\.id))
         if listedAgentIDs != listed { listedAgentIDs = listed }
+        closingAgentIDs.formIntersection(listed)
         reconcileRecoveryGrace(liveAgents: nextAgents)
         rebuildChatDisplayAgents()
     }
