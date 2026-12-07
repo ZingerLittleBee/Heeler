@@ -1800,7 +1800,7 @@ actor SessionDriver {
                     if error == LIBSSH2_ERROR_EAGAIN {
                         initWasPending = true
                         try await waitForSessionYielding(session, deadline: deadline, priority: priority)
-                    } else if Self.isConnectionLoss(error) {
+                    } else if isConnectionLoss(error) {
                         throw SSHError.connectionInvalidated
                     } else {
                         throw SSHError.sftpUnavailable
@@ -2261,7 +2261,7 @@ actor SessionDriver {
                 ) {
                     libssh2_sftp_close_handle(file)
                 }
-                if result != 0, Self.isConnectionLoss(result) {
+                if result != 0, isConnectionLoss(result) {
                     invalidateResources()
                     return
                 }
@@ -2306,7 +2306,7 @@ actor SessionDriver {
                 libssh2_sftp_close_handle(file)
             }
             if result != 0 {
-                if Self.isConnectionLoss(result) {
+                if isConnectionLoss(result) {
                     invalidateResources()
                 } else {
                     await retireDesyncedSFTPClient(id: sftpID)
@@ -2479,7 +2479,7 @@ actor SessionDriver {
                     }
                     continue
                 }
-                if Self.isConnectionLoss(error) {
+                if isConnectionLoss(error) {
                     invalidateResources()
                     throw SSHError.connectionInvalidated
                 }
@@ -2929,7 +2929,7 @@ actor SessionDriver {
                     }
                     continue
                 }
-                if count < 0, Self.isConnectionLoss(libssh2_session_last_errno(session)) {
+                if count < 0, isConnectionLoss(libssh2_session_last_errno(session)) {
                     invalidateResources()
                     throw SSHError.connectionInvalidated
                 }
@@ -3510,7 +3510,7 @@ actor SessionDriver {
             libssh2_sftp_shutdown(state.handle)
         }
         guard result == 0 else {
-            if Self.isConnectionLoss(result) { throw SSHError.connectionInvalidated }
+            if isConnectionLoss(result) { throw SSHError.connectionInvalidated }
             throw SSHError.channelFailed
         }
     }
@@ -3544,7 +3544,7 @@ actor SessionDriver {
             }
         }
         if result.code != 0 {
-            if Self.isConnectionLoss(result.code) {
+            if isConnectionLoss(result.code) {
                 applyTransportSendOwnerDisposition(result.disposition)
                 throw SSHError.connectionInvalidated
             }
@@ -3579,7 +3579,7 @@ actor SessionDriver {
             applyTransportSendOwnerDisposition(statResult.disposition)
             throw SSHError.channelFailed
         }
-        if Self.isConnectionLoss(statResult.code) {
+        if isConnectionLoss(statResult.code) {
             applyTransportSendOwnerDisposition(statResult.disposition)
             throw SSHError.connectionInvalidated
         }
@@ -3845,7 +3845,7 @@ actor SessionDriver {
                     continue
                 }
                 if result != 0 {
-                    if Self.isConnectionLoss(result) {
+                    if isConnectionLoss(result) {
                         invalidateResources()
                     }
                     releaseOperation()
@@ -4533,7 +4533,7 @@ actor SessionDriver {
     /// unreachable target, which is what it is to whoever asked.
     private func sharedDirectTCPIPOpenFailure(_ code: Int32, session: OpaquePointer) -> SSHError {
         guard code == LIBSSH2_ERROR_CHANNEL_FAILURE else {
-            return Self.isConnectionLoss(code) ? .connectionInvalidated : .channelFailed
+            return isConnectionLoss(code) ? .connectionInvalidated : .channelFailed
         }
         return classifyDirectTCPIPOpenFailure(session) == .forwardingDenied
             ? .forwardingDenied
@@ -5695,7 +5695,7 @@ actor SessionDriver {
         deadline: ContinuousClock.Instant
     ) async throws -> OpaquePointer {
         try await openChannel(priority: priority, deadline: deadline) { code, _ in
-            Self.mappedStreamLocalOpenError(code)
+            mappedStreamLocalOpenError(code)
         } open: { session in
             socketPath.withCString { socketPathPointer in
                 libssh2_channel_direct_streamlocal_ex(
@@ -5858,7 +5858,7 @@ actor SessionDriver {
     /// handshake- and authentication-class codes and funnels everything else
     /// into `.connectionFailed`, which would erase the `.streamLocalOpenFailed`
     /// the socket diagnostic above this layer keys on.
-    private static func mappedStreamLocalOpenError(_ code: Int32) -> SSHError {
+    private func mappedStreamLocalOpenError(_ code: Int32) -> SSHError {
         if isConnectionLoss(code) { return .connectionInvalidated }
         return .streamLocalOpenFailed
     }
@@ -7582,7 +7582,7 @@ actor SessionDriver {
     }
 
     private func mappedSFTPError(sftp: OpaquePointer, code: Int32) -> SSHError {
-        if Self.isConnectionLoss(code) { return .connectionInvalidated }
+        if isConnectionLoss(code) { return .connectionInvalidated }
         guard
             let status = Self.serverSFTPStatus(
                 code: code, lastError: { UInt64(libssh2_sftp_last_error(sftp)) })
@@ -7604,13 +7604,14 @@ actor SessionDriver {
         return lastError()
     }
 
-    private static func isConnectionLoss(_ code: Int32) -> Bool {
+    private func isConnectionLoss(_ code: Int32) -> Bool {
         switch code {
         case LIBSSH2_ERROR_SOCKET_NONE,
             LIBSSH2_ERROR_SOCKET_SEND,
-            LIBSSH2_ERROR_SOCKET_RECV,
             LIBSSH2_ERROR_SOCKET_DISCONNECT:
             true
+        case LIBSSH2_ERROR_SOCKET_RECV:
+            activity.transportReceiveFailed
         default:
             false
         }
