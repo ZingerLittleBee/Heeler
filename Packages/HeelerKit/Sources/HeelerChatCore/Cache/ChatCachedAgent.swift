@@ -133,14 +133,31 @@ package struct ChatCachedWorkspace: Codable, Equatable, Sendable {
     /// Each Workspace among `agents` that reported a checkout, by id so an
     /// unchanged snapshot saves nothing. A checkout keeps the branch
     /// `previous` holds for its path.
-    package static func structure(of agents: [ConsoleAgent], keeping previous: [Self]) -> [Self] {
+    package static func structure(
+        of agents: [ConsoleAgent], workspaces: [ConsoleWorkspace] = [], keeping previous: [Self]
+    ) -> [Self] {
+        func branch(_ checkout: RepositoryCheckout) -> CheckoutHead.Branch? {
+            previous.first { $0.checkout.checkoutPath == checkout.checkoutPath }?.branch
+        }
         var seen: Set<String> = []
-        return agents.compactMap { agent -> Self? in
+        var structure = agents.compactMap { agent -> Self? in
             guard let checkout = agent.repositoryCheckout, seen.insert(agent.agent.workspaceID).inserted
             else { return nil }
-            let branch = previous.first { $0.checkout.checkoutPath == checkout.checkoutPath }?.branch
-            return Self(id: agent.agent.workspaceID, label: agent.workspaceLabel, checkout: checkout, branch: branch)
-        }.sorted { $0.id < $1.id }
+            return Self(
+                id: agent.agent.workspaceID, label: agent.workspaceLabel, checkout: checkout,
+                branch: branch(checkout))
+        }
+        let worktreeRepos = Set(structure.lazy.filter(\.checkout.isLinkedWorktree).map(\.checkout.repoKey))
+        var mainRepos = Set(structure.lazy.filter { !$0.checkout.isLinkedWorktree }.map(\.checkout.repoKey))
+        for workspace in workspaces {
+            guard let checkout = workspace.checkout, !checkout.isLinkedWorktree,
+                worktreeRepos.contains(checkout.repoKey), mainRepos.insert(checkout.repoKey).inserted,
+                seen.insert(workspace.id).inserted
+            else { continue }
+            structure.append(
+                Self(id: workspace.id, label: workspace.label, checkout: checkout, branch: branch(checkout)))
+        }
+        return structure.sorted { $0.id < $1.id }
     }
 
     package init(

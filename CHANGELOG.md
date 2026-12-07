@@ -58,6 +58,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep a repository's linked worktrees in its **By Workspace** card when no Agent runs in the main checkout. The card stays under the main checkout's Workspace while it is open, and under the repository's name when it is not. (#1109)
 - Discover Agents installed in `~/.local/bin` or Homebrew paths across **Herdr Core**, **Tmux**, and **Rex** Hosts by running discovery and launches in a login-interactive shell (`-lic`).
 - Detect Linux **Rex** installations before their first server start via systemd units, standard binary locations, and `PATH`, and guide recovery toward starting a personal Rex server (`rex server install` or `rex server start`).
 - Keep cold-starting **Tmux** and **Herdr Core** and discovering Agents over SSH working on Hosts whose `.bashrc` auto-execs `tmux` by falling back to a non-interactive login shell (`-lc`) and `/bin/sh` with stdin closed.

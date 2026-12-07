@@ -98,6 +98,7 @@ package final class ConsoleStore {
     /// than a projection lookup so an open New Agent picker refreshes when a
     /// snapshot arrives or a workspace membership event resyncs the Host.
     package private(set) var workspacesByHost: [Host.ID: [ConsoleWorkspace]] = [:]
+    @ObservationIgnored package private(set) var workspacesRevision: UInt64 = 0
     package private(set) var workspaceFallbackDirectories: [Host.ID: [String: String]] = [:]
     /// Successful or snapshot-reconciled removals keyed by the exact Agents
     /// that belonged to the validated worktree. This survives their rows
@@ -3717,6 +3718,7 @@ package final class ConsoleStore {
             })
         if workspacesByHost != nextWorkspacesByHost {
             workspacesByHost = nextWorkspacesByHost
+            workspacesRevision &+= 1
         }
         var nextWorkspaceFallbacks: [Host.ID: [String: String]] = [:]
         nextWorkspaceFallbacks.reserveCapacity(current.count)
@@ -5459,7 +5461,7 @@ package final class ConsoleStore {
                 return row
             }
             cachedChats.observe(
-                observed, conversationTitles: conversationTitles,
+                observed, workspaces: projection.workspaces, conversationTitles: conversationTitles,
                 coreScope: projection.chatCacheScope,
                 awaitingPaneIDs: projection.panesAwaitingForeground,
                 preservingWorkspaceStructure: projection.isAwaitingCheckouts,

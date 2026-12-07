@@ -595,6 +595,7 @@ package final class ConsoleListPresentationStore {
         let hosts: [Host]
         let agentsRevision: UInt64
         let savedStructuresRevision: UInt64
+        let workspacesRevision: UInt64
         let filteredHostIDs: Set<Host.ID>
         let trimmedSearch: String
         let statusFilter: Set<ConsoleAgentStatusFilter>
@@ -946,6 +947,10 @@ package final class ConsoleListPresentationStore {
         return qualifiers
     }
 
+    private static func repositoryWorkspaceID(_ repoKey: String) -> String {
+        "repository:\(repoKey)"
+    }
+
     private static func layoutRendersStatus(_ layout: AgentRowLayout) -> Bool {
         let allRows = layout.rows + layout.rowsByAgent.values.flatMap { $0 } + (layout.trailing ?? [])
         return allRows.contains { row in
@@ -970,6 +975,7 @@ package final class ConsoleListPresentationStore {
     package func workspaceSections(
         hosts: [Host], agents: [ConsoleAgent],
         savedStructures: [Host.ID: [ChatCachedWorkspace]] = [:],
+        workspaces: [Host.ID: [ConsoleWorkspace]] = [:],
         filteredHostIDs: Set<Host.ID> = [], searchQuery: String = ""
     ) -> [ConsoleWorkspaceSection] {
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1043,6 +1049,31 @@ package final class ConsoleListPresentationStore {
                         mainCheckoutByRepo[info.repoKey] = workspaceID
                     }
                 }
+                let open = workspaces[host.id] ?? []
+                let openByID = Dictionary(open.map { ($0.id, $0) }) { first, _ in first }
+                var openMainByRepo: [String: ConsoleWorkspace] = [:]
+                for workspace in open {
+                    if let info = workspace.checkout, !info.isLinkedWorktree, openMainByRepo[info.repoKey] == nil {
+                        openMainByRepo[info.repoKey] = workspace
+                    }
+                }
+                var repositoryNames: [String: String] = [:]
+                for workspaceID in allOrder {
+                    guard let info = checkoutByWorkspace[workspaceID], info.isLinkedWorktree,
+                        mainCheckoutByRepo[info.repoKey] == nil
+                    else { continue }
+                    if let main = openMainByRepo[info.repoKey], let mainInfo = main.checkout {
+                        mainCheckoutByRepo[info.repoKey] = main.id
+                        checkoutByWorkspace[main.id] = mainInfo
+                    } else {
+                        let standIn = Self.repositoryWorkspaceID(info.repoKey)
+                        mainCheckoutByRepo[info.repoKey] = standIn
+                        repositoryNames[standIn] = info.repoName
+                        checkoutByWorkspace[standIn] = RepositoryCheckout(
+                            repoKey: info.repoKey, repoName: info.repoName, repoRoot: info.repoRoot,
+                            checkoutPath: info.repoRoot, isLinkedWorktree: false)
+                    }
+                }
                 func parent(of workspaceID: String) -> String? {
                     guard let info = checkoutByWorkspace[workspaceID], info.isLinkedWorktree else { return nil }
                     return mainCheckoutByRepo[info.repoKey]
@@ -1065,7 +1096,8 @@ package final class ConsoleListPresentationStore {
 
                 func members(_ workspaceID: String) -> [ConsoleAgent] { buckets[workspaceID] ?? [] }
                 func section(_ workspaceID: String) -> ConsoleWorkspaceSection {
-                    let label = ((allBuckets[workspaceID] ?? []).map(\.workspaceLabel) + [savedByID[workspaceID]?.label])
+                    let label = ((allBuckets[workspaceID] ?? []).map(\.workspaceLabel)
+                        + [savedByID[workspaceID]?.label, openByID[workspaceID]?.label, repositoryNames[workspaceID]])
                         .compactMap { $0 }
                         .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                     let id = ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: workspaceID)
@@ -1375,6 +1407,7 @@ package final class ConsoleListPresentationStore {
             hosts: hosts,
             agents: orderedAgents(in: console, searchQuery: searchQuery),
             savedStructures: console.savedWorkspaceStructures,
+            workspaces: console.workspacesByHost,
             filteredHostIDs: filteredHostIDs, searchQuery: searchQuery)
     }
 
@@ -1392,6 +1425,8 @@ package final class ConsoleListPresentationStore {
         let pinsRevision = console.pins.revision
         let savedStructures = console.savedWorkspaceStructures
         let savedStructuresRevision = console.savedWorkspaceStructuresRevision
+        let workspaces = console.workspacesByHost
+        let workspacesRevision = console.workspacesRevision
         let trimmedSearch = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = ConsoleWorkspaceCardsCacheKey(
             consoleID: ObjectIdentifier(console),
@@ -1402,6 +1437,7 @@ package final class ConsoleListPresentationStore {
             hosts: hosts,
             agentsRevision: agentsRevision,
             savedStructuresRevision: savedStructuresRevision,
+            workspacesRevision: workspacesRevision,
             filteredHostIDs: filteredHostIDs,
             trimmedSearch: trimmedSearch,
             statusFilter: statusFilter,
@@ -1415,6 +1451,7 @@ package final class ConsoleListPresentationStore {
                     hosts: hosts,
                     agents: orderedAgents(in: console, searchQuery: trimmedSearch),
                     savedStructures: savedStructures,
+                    workspaces: workspaces,
                     filteredHostIDs: filteredHostIDs,
                     searchQuery: trimmedSearch))
             let visibleIDs = cards.flatMap(\.visibleAgentIDs)
