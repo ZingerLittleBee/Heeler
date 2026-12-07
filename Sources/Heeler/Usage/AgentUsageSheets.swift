@@ -1456,7 +1456,7 @@ struct AgentUsageProgramTitle: View {
                 .frame(width: 8, height: 8)
             Text(Self.title(program: program, account: account)).font(.headline)
             if let plan {
-                Text(plan.capitalized)
+                Text(AgentUsageLimitsCopy.planName(plan))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)

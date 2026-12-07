@@ -1,5 +1,5 @@
 {
-  "version": "0.5.22",
+  "version": "0.5.23",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -171,7 +171,7 @@
     },
     {
       "path": "shared/usage/claude-limits.js",
-      "sha256": "74ac7a5a7ce5855bd6cf70f8194d7fbdfd696b2c92af8e57d19f089cc2541cfb"
+      "sha256": "b7f5eb6fccfc02a054855f3234ed21aa4fd5162dc3bdabb660e773eb1d64df9a"
     },
     {
       "path": "shared/usage/claude-scanner.js",
@@ -327,7 +327,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "ff620f62d24b0f44bf61b491dbcdf7f66ce5447c5157e29224afbe22dcdfe506"
+      "sha256": "9594757cef5d62291658c42a33b9459bfcde85b6e1d691e5c2020a406ba055fa"
     }
   ]
 }

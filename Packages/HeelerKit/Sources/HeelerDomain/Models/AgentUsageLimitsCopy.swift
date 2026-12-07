@@ -45,6 +45,10 @@ package enum AgentUsageLimitsCopy {
         return String(localized: "\(minutes)-minute")
     }
 
+    package static func planName(_ plan: String) -> String {
+        plan.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
     package static func unavailableMessage(
         _ limits: AgentUsageReport.Program.UsageLimits, program: String
     ) -> String {
