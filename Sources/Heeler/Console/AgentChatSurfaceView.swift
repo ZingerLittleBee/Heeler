@@ -3724,7 +3724,10 @@ private struct BackgroundWorkInset: View {
             isStepsRunning: isStepsRunning,
             isStepsFolded: isStepsFolded,
             toggleStepsFold: toggleStepsFold,
-            openSteps: openSteps)
+            openSteps: openSteps,
+            sideNote: chat.sideNote?.note,
+            isAnsweringSideNote: chat.sideNote?.isPressing ?? false,
+            answerSideNote: { [chat] choice in Task { await chat.sideNote?.press(choice) } })
     }
 }
 
