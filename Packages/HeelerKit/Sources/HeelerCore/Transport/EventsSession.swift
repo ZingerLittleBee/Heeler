@@ -807,10 +807,16 @@ package actor EventsSession {
             await transport.abandon()
         }
         // The whole dial: route, overlay node, SSH handshake, login and the
-        // Host facts read. A failed dial leaves no record.
+        // Host facts read.
         let dial = PerfTrace.beginInterval("host.connect")
-        let transport = try await connect()
-        PerfTrace.endInterval(dial)
+        let transport: any Transport
+        do {
+            transport = try await connect()
+            PerfTrace.endInterval(dial, "ok=true")
+        } catch {
+            PerfTrace.endInterval(dial, "ok=false")
+            throw error
+        }
         guard activationIsCurrent(generation) else {
             try? await transport.close()
             throw TransportError.cancelled
