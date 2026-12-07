@@ -473,6 +473,7 @@ struct AgentChatSurfaceView: View {
             }
         }
         .modifier(ComposerFollowWatch(chat: chat, composer: composer))
+        .modifier(SideNoteNoticeWatch(chat: chat, composer: composer))
         .onChange(of: chat?.sendStatuses, initial: true) { _, statuses in
             guard let statuses else { return }
             composer.settleUnknownOutcomes(recorded: Set(statuses.filter { $0.value == .recorded }.keys))
@@ -3677,6 +3678,18 @@ private struct ComposerFollowWatch: ViewModifier {
         content.onChange(of: chat?.followGeneration, initial: true) { _, generation in
             guard let generation else { return }
             composer.conversationDidChange(to: generation)
+        }
+    }
+}
+
+private struct SideNoteNoticeWatch: ViewModifier {
+    let chat: AgentChatStore?
+    let composer: AgentComposerStore
+
+    func body(content: Content) -> some View {
+        content.onChange(of: chat?.sideNote?.note == nil) { _, isGone in
+            guard isGone else { return }
+            composer.endNotice(.inputNotReady(AgyInputBoxDetector.surveyHold))
         }
     }
 }

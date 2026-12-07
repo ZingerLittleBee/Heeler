@@ -294,6 +294,7 @@ package struct AgyScreen: Sendable {
     package let showsDialog: Bool
     /// agy's full-screen `/swarm board` view (`alt+s`) in the box's place.
     package let showsSwarmBoard: Bool
+    package let feedbackSurvey: SideNote?
     package let showsSigningIn: Bool
     /// agy has exited: its last frame stays above `Resume with -c (or
     /// command below):` and the shell's prompt.
@@ -428,6 +429,7 @@ package struct AgyScreen: Sendable {
         hasExited = exited
         showsDialog = dialog
         showsSwarmBoard = swarmBoard
+        feedbackSurvey = composer == nil && !exited ? Self.feedbackSurvey(in: rows, from: live) : nil
         showsSigningIn = composer == nil && !dialog && !exited && Self.showsSigningIn(rows)
         if footerRow == nil, dialog, live < rows.count {
             footerRow = rows[live...].last { !$0.isBlank }
@@ -946,6 +948,42 @@ package struct AgyScreen: Sendable {
     /// How many of the bottom rows a dialog's question is looked for in:
     /// the options, a wrapped option's rows, the hint row and the footer.
     private static let dialogRows = 16
+
+    private static let surveyRows = 4
+
+    private static func feedbackSurvey(in rows: [ScreenRow], from start: Int) -> SideNote? {
+        guard start < rows.count else { return nil }
+        let shown = rows[start...].indices.filter { !rows[$0].isBlank }.suffix(surveyRows)
+        guard let row = shown.last(where: { surveyChoices(rows[$0].trimmedText).count > 1 }) else { return nil }
+        var top = row
+        while top > start, row - top < 3, !rows[top - 1].isBlank { top -= 1 }
+        guard top < row else { return nil }
+        let question = rows[top..<row].map(\.trimmedText).joined(separator: " ")
+        var title = question
+        var text = ""
+        if let mark = question.range(of: "? ") {
+            title = String(question[..<mark.lowerBound]) + "?"
+            text = String(question[mark.upperBound...])
+        }
+        if title.hasSuffix(":") { title.removeLast() }
+        if text.hasSuffix(":") { text.removeLast() }
+        return SideNote(title: title, text: text, choices: surveyChoices(rows[row].trimmedText))
+    }
+
+    private static func surveyChoices(_ text: String) -> [SideNote.Choice] {
+        var choices: [SideNote.Choice] = []
+        for item in text.components(separatedBy: "  ") where !item.trimmingCharacters(in: .whitespaces).isEmpty {
+            let characters = Array(item.trimmingCharacters(in: .whitespaces))
+            guard characters.count > 4, characters[0] == "[", characters[1].isASCII, characters[1].isNumber,
+                characters[2] == "]", characters[3] == " "
+            else { return [] }
+            choices.append(
+                SideNote.Choice(
+                    key: characters[1],
+                    label: String(characters[4...]).trimmingCharacters(in: .whitespaces)))
+        }
+        return Set(choices.map(\.key)).count == choices.count ? choices : []
+    }
 
     /// Whether the full-screen `/swarm board` TUI view (`alt+s`) is open.
     private static func showsSwarmBoard(_ rows: [ScreenRow], from start: Int) -> Bool {

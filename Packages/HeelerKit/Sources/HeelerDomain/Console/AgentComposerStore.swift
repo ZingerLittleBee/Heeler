@@ -937,6 +937,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// change or edit to say so: its notice gives way to `replacement`, for
     /// the same surface and conversation, which ends as any notice does.
     /// Any other notice stays.
+    package func endNotice(_ refusal: ComposerRefusal) {
+        guard notice?.refusal == refusal else { return }
+        notice = nil
+    }
+
     package func replaceNotice(_ refusal: ComposerRefusal, with replacement: ComposerRefusal) {
         guard let notice, notice.refusal == refusal else { return }
         self.notice = ComposerNotice(

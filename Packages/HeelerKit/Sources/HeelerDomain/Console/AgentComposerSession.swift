@@ -69,13 +69,14 @@ package final class AgentComposerSession {
         policy.coreAttach = attach
         let settings = settingOverrides
         let isClaude = kind == nil || kind == "claude"
-        if isClaude, let readScreen {
+        let program = isClaude ? ChatProgram.claude : kind.flatMap(ChatProgram.init(rawValue:))
+        if let program, SideNote.isDrawn(by: program), let readScreen {
             policy.typesAsKey = { text in
                 guard text.count == 1, let screen = try? await readScreen() else { return false }
-                return ClaudeSideNote.read(screen)?.choice(typed: text) != nil
+                return SideNote.read(screen, program: program)?.choice(typed: text) != nil
             }
         }
-        policy.preflight = { [weak self] _ in
+        policy.preflight = { [weak self] text in
             if settings.switchingSetting != nil {
                 return .inputNotReady(
                     isClaude
@@ -84,7 +85,11 @@ package final class AgentComposerSession {
                             localized: "The Agent is reading or changing a setting. Try again in a moment.",
                             comment: "Terminal input refusal while an Agent reads or changes a setting."))
             }
-            return self?.heldSend()
+            if let held = self?.heldSend() { return held }
+            guard program == .agy, let readScreen, let screen = try? await readScreen(),
+                let survey = AgyScreen(screen).feedbackSurvey, survey.choice(typed: text) == nil
+            else { return nil }
+            return .inputNotReady(AgyInputBoxDetector.surveyHold)
         }
         return policy
     }

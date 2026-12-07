@@ -1,20 +1,6 @@
 import Foundation
 
-package struct ClaudeSideNote: Sendable, Hashable {
-    package struct Choice: Sendable, Hashable {
-        package let key: Character
-        package let label: String
-    }
-
-    package let title: String?
-    package let text: String
-    package let choices: [Choice]
-
-    package func choice(typed text: String) -> Choice? {
-        guard text.count == 1 else { return nil }
-        return choices.first { String($0.key) == text }
-    }
-
+package enum ClaudeSideNote {
     private static let titles = ["Heads up", "You should know"]
     private static let feedbackLabels: Set<String> = [
         "That was helpful", "Not relevant", "Couldn\u{2019}t understand", "Didn\u{2019}t understand",
@@ -22,7 +8,7 @@ package struct ClaudeSideNote: Sendable, Hashable {
     ]
     private static let reach = 24
 
-    package static func read(_ screen: ANSIScreen) -> ClaudeSideNote? {
+    package static func read(_ screen: ANSIScreen) -> SideNote? {
         guard let box = ClaudeInputBox.locate(in: screen) else { return nil }
         let rows = screen.rows
         let floor = max(0, box.topRule - reach)
@@ -54,10 +40,10 @@ package struct ClaudeSideNote: Sendable, Hashable {
             if !paragraph.isEmpty { paragraphs.append(paragraph.joined(separator: " ")) }
         }
         if let leading = choiceRows.first?.leading { paragraphs.append(leading) }
-        return ClaudeSideNote(
+        return SideNote(
             title: title,
             text: paragraphs.filter { !$0.isEmpty }.joined(separator: "\n\n"),
-            choices: found.map { Choice(key: $0.key, label: $0.label) })
+            choices: found.map { SideNote.Choice(key: $0.key, label: $0.label) })
     }
 
     private static func leadTitle(of row: ScreenRow) -> String? {

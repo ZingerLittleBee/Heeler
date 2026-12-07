@@ -427,7 +427,7 @@ package final class AgentChatStore {
     }
     /// The dialog the Agent waits on while herdr reports it Blocked.
     package let blocked: BlockedCardStore
-    package let sideNote: ClaudeSideNoteStore?
+    package let sideNote: SideNoteStore?
     /// Output read again for expanded tool rows in this conversation.
     package private(set) var outputs = ChatToolOutputs()
     package private(set) var shellCommands = ChatShellCommandHistory()
@@ -1061,7 +1061,7 @@ package final class AgentChatStore {
         self.resolution = resolution
         conversation = ChatConversationSnapshot()
         blocked = BlockedCardStore(program: program, io: source.screen)
-        sideNote = program == .claude ? ClaudeSideNoteStore(io: source.screen) : nil
+        sideNote = SideNote.isDrawn(by: program) ? SideNoteStore(io: source.screen, program: program) : nil
         if source.requiresIndependentInputSession, !program.pinsComposerToSession {
             blocked.captureSessionCheck = { [weak self] in
                 guard let self else { return nil }

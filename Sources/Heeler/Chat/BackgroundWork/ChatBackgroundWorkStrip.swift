@@ -29,9 +29,9 @@ struct ChatBackgroundWorkStrip: View {
     var isStepsFolded = false
     var toggleStepsFold: () -> Void = {}
     var openSteps: () -> Void = {}
-    var sideNote: ClaudeSideNote? = nil
+    var sideNote: SideNote? = nil
     var isAnsweringSideNote = false
-    var answerSideNote: @MainActor (ClaudeSideNote.Choice) -> Void = { _ in }
+    var answerSideNote: @MainActor (SideNote.Choice) -> Void = { _ in }
 
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
@@ -182,18 +182,18 @@ struct ChatStripRow: ViewModifier {
 }
 
 struct ChatSideNoteRow: View {
-    let note: ClaudeSideNote
+    let note: SideNote
     let isCondensed: Bool
     let isDivided: Bool
     let isAnswering: Bool
-    let answer: @MainActor (ClaudeSideNote.Choice) -> Void
+    let answer: @MainActor (SideNote.Choice) -> Void
     @State private var showsChoices = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var glyphColumn = ChatBackgroundWorkStyle.glyphColumn
 
     private static let hint = String(
         localized: "Shows the note's choices.",
-        comment: "Accessibility hint of the Chat row for a note Claude Code's side agent shows above its prompt.")
+        comment: "Accessibility hint of the Chat row for a note or survey an Agent shows in its terminal, such as Claude Code's side-agent note or Antigravity CLI's feedback survey.")
 
     private var title: String { note.title ?? note.text }
     private var detail: String? { note.title == nil || note.text.isEmpty ? nil : note.text }
