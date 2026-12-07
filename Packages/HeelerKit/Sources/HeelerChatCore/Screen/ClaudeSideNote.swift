@@ -16,6 +16,10 @@ package struct ClaudeSideNote: Sendable, Hashable {
     }
 
     private static let titles = ["Heads up", "You should know"]
+    private static let feedbackLabels: Set<String> = [
+        "That was helpful", "Not relevant", "Couldn\u{2019}t understand", "Didn\u{2019}t understand",
+        "Didn\u{2019}t read", "Turn off suggestions",
+    ]
     private static let reach = 24
 
     package static func read(_ screen: ANSIScreen) -> ClaudeSideNote? {
@@ -31,10 +35,12 @@ package struct ClaudeSideNote: Sendable, Hashable {
         let found = choiceRows.flatMap(\.choices)
         guard Set(found.map(\.key)).count == found.count, Set(found.map(\.ink)).count == 1 else { return nil }
 
-        let band = max(0, first - reach)..<first
+        let band = (max(0, first - reach)..<first).reversed().prefix(while: { ChoiceRow(rows[$0]) == nil })
+        let lead = band.first { leadTitle(of: rows[$0]) != nil }
+        guard lead != nil || !Set(found.map(\.label)).isDisjoint(with: feedbackLabels) else { return nil }
         var title: String?
         var paragraphs: [String] = []
-        if let lead = band.last(where: { leadTitle(of: rows[$0]) != nil }), let name = leadTitle(of: rows[lead]) {
+        if let lead, let name = leadTitle(of: rows[lead]) {
             title = name
             var paragraph: [String] = [String(rows[lead].trimmedText.dropFirst(name.count + 3))]
             for row in rows[(lead + 1)..<first] {
