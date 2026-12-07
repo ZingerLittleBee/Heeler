@@ -101,6 +101,7 @@ package struct ClaudeTranscriptIndex: Sendable {
             case .record(let record):
                 if let existing = records[record.uuid] {
                     if existing.byteOffset > record.byteOffset { continue }
+                    if existing.byteOffset == record.byteOffset, record.isShortened, !existing.isShortened { continue }
                     replacedUUIDs.insert(record.uuid)
                 }
                 records[record.uuid] = record

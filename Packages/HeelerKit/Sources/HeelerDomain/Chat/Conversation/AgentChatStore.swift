@@ -427,6 +427,7 @@ package final class AgentChatStore {
     }
     /// The dialog the Agent waits on while herdr reports it Blocked.
     package let blocked: BlockedCardStore
+    package let sideNote: SideNoteStore?
     /// Output read again for expanded tool rows in this conversation.
     package private(set) var outputs = ChatToolOutputs()
     package private(set) var shellCommands = ChatShellCommandHistory()
@@ -1060,6 +1061,7 @@ package final class AgentChatStore {
         self.resolution = resolution
         conversation = ChatConversationSnapshot()
         blocked = BlockedCardStore(program: program, io: source.screen)
+        sideNote = SideNote.isDrawn(by: program) ? SideNoteStore(io: source.screen, program: program) : nil
         if source.requiresIndependentInputSession, !program.pinsComposerToSession {
             blocked.captureSessionCheck = { [weak self] in
                 guard let self else { return nil }
@@ -1111,6 +1113,7 @@ package final class AgentChatStore {
             }
         }
         blocked.update(activity: ChatAgentActivity(agent.status))
+        sideNote?.update(activity: ChatAgentActivity(agent.status))
         blocked.update(awaitingSession: resolution == .noSession)
         switch ChatAgentActivity(agent.status) {
         case .idle: idleSince = now()
@@ -1161,6 +1164,7 @@ package final class AgentChatStore {
         }
         startLoop()
         blocked.show()
+        sideNote?.show()
     }
 
     /// A Chat view left the screen. The last one out stops reading, saving
@@ -1173,6 +1177,7 @@ package final class AgentChatStore {
         stopLoop()
         startLoop(afterPause: true)
         blocked.hide()
+        sideNote?.hide()
     }
 
     /// The Chat views on screen, for a store that takes this one's place.
@@ -1183,6 +1188,7 @@ package final class AgentChatStore {
         isSuspended = true
         stopLoop()
         blocked.suspend()
+        sideNote?.suspend()
     }
 
     package func resume() {
@@ -1194,6 +1200,7 @@ package final class AgentChatStore {
         refreshCodexModelCatalogIfNeeded()
         startLoop()
         blocked.resume()
+        sideNote?.resume()
     }
 
     /// The Agent or its Host is gone.
@@ -1218,6 +1225,7 @@ package final class AgentChatStore {
         timeline.reset()
         swarmBoard.reset()
         blocked.end()
+        sideNote?.end()
         backgroundWork = ChatBackgroundWork()
         rawAgySwarm = nil
         agySwarm = nil
@@ -1832,6 +1840,7 @@ package final class AgentChatStore {
         guard statusChanged else { return }
         let activity = ChatAgentActivity(next.status)
         blocked.update(activity: activity)
+        sideNote?.update(activity: activity)
         noteActivity(activity)
         notePickGuardActivity(from: previous, to: activity)
         idleSince = activity == .idle ? now() : nil
@@ -2652,6 +2661,7 @@ package final class AgentChatStore {
             processIdentityCache.invalidateAll()
             agent = fresh
             blocked.update(activity: ChatAgentActivity(fresh.status))
+            sideNote?.update(activity: ChatAgentActivity(fresh.status))
             noteActivity(ChatAgentActivity(fresh.status))
             forgetStaleSession()
             forgetSwitch()

@@ -29,6 +29,9 @@ struct ChatBackgroundWorkStrip: View {
     var isStepsFolded = false
     var toggleStepsFold: () -> Void = {}
     var openSteps: () -> Void = {}
+    var sideNote: SideNote? = nil
+    var isAnsweringSideNote = false
+    var answerSideNote: @MainActor (SideNote.Choice) -> Void = { _ in }
 
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
@@ -46,7 +49,7 @@ struct ChatBackgroundWorkStrip: View {
     private var isFoldable: Bool { showsWork && work.rows.count > 1 }
 
     var body: some View {
-        if swarm != nil || showsSteps || showsWork {
+        if swarm != nil || showsSteps || showsWork || sideNote != nil {
             let shape = RoundedRectangle(cornerRadius: isCondensed ? 14 : 16, style: .continuous)
             VStack(spacing: 0) {
                 if let swarm {
@@ -73,6 +76,11 @@ struct ChatBackgroundWorkStrip: View {
                     } else {
                         content(presentation(at: .now))
                     }
+                }
+                if let sideNote {
+                    ChatSideNoteRow(
+                        note: sideNote, isCondensed: isCondensed, isDivided: swarm != nil || showsSteps || showsWork,
+                        isAnswering: isAnsweringSideNote, answer: answerSideNote)
                 }
             }
             .clipShape(shape)
@@ -170,6 +178,108 @@ struct ChatStripRow: ViewModifier {
             .chatRowDivider(
                 isDivided,
                 inset: ChatBackgroundWorkStyle.rowInset + glyphColumn + ChatBackgroundWorkStyle.glyphSpacing)
+    }
+}
+
+struct ChatSideNoteRow: View {
+    let note: SideNote
+    let isCondensed: Bool
+    let isDivided: Bool
+    let isAnswering: Bool
+    let answer: @MainActor (SideNote.Choice) -> Void
+    @State private var showsChoices = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var glyphColumn = ChatBackgroundWorkStyle.glyphColumn
+
+    private static let hint = String(
+        localized: "Shows the note's choices.",
+        comment: "Accessibility hint of the Chat row for a note or survey an Agent shows in its terminal, such as Claude Code's side-agent note or Antigravity CLI's feedback survey.")
+
+    private var title: String { note.title ?? note.text }
+    private var detail: String? { note.title == nil || note.text.isEmpty ? nil : note.text }
+
+    var body: some View {
+        Button { showsChoices = true } label: {
+            Group {
+                if isCondensed {
+                    condensedLabel
+                } else {
+                    restingLabel
+                }
+            }
+            .modifier(ChatStripRow(glyphColumn: glyphColumn, isDivided: isDivided))
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .disabled(isAnswering)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityValue(Text(verbatim: detail ?? ""))
+        .accessibilityHint(Self.hint)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("chat.sideNote")
+        .confirmationDialog(title, isPresented: $showsChoices, titleVisibility: .visible) {
+            ForEach(note.choices, id: \.self) { choice in
+                MainActorContent {
+                    Button(choice.label) { answer(choice) }
+                }
+            }
+        } message: {
+            if let detail {
+                Text(verbatim: detail)
+            }
+        }
+    }
+
+    private var restingLabel: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: ChatBackgroundWorkStyle.glyphSpacing) {
+                glyph
+                    .frame(width: glyphColumn)
+                Text(verbatim: title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                trailing
+            }
+            if let detail {
+                Text(verbatim: detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                    .padding(.leading, glyphColumn + ChatBackgroundWorkStyle.glyphSpacing)
+            }
+        }
+        .padding(.vertical, 10)
+    }
+
+    private var condensedLabel: some View {
+        HStack(spacing: ChatBackgroundWorkStyle.glyphSpacing) {
+            glyph
+                .frame(width: glyphColumn)
+            Text(verbatim: detail.map { "\(title) · \($0)" } ?? title)
+                .font(.footnote)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+        }
+    }
+
+    private var glyph: some View {
+        Image(systemName: "lightbulb")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        if isAnswering {
+            ProgressView()
+                .controlSize(.mini)
+        } else {
+            ChatStripChevron()
+        }
     }
 }
 

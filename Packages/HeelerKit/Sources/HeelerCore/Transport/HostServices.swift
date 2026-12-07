@@ -154,6 +154,8 @@ package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReadi
 
     func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing
 
+    func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page
+
     /// Replaces one Host text file only while it still holds `expected`, or while
     /// there is none when `expected` is nil, and otherwise throws
     /// `HostTextFileError.changedSinceRead` with nothing written. A nil `contents`
@@ -248,6 +250,10 @@ package extension HostServices {
 
     func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume Conversation"))
+    }
+
+    func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 
     /// A transport without Host commands cannot list an untracked directory.

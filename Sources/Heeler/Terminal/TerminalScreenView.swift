@@ -1392,6 +1392,16 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         }
     }
 
+    private var settledGridSize: (columns: Int, rows: Int) {
+        guard bounds.height <= 0, bounds.width > 0, let cellPixels, cellPixels.width > 0 else {
+            return terminalGridSize
+        }
+        let mapper = gridPointMapper
+        let padding = mapper.gridOrigin.x * mapper.scale * 2
+        let width = (bounds.width * mapper.scale).rounded(.down) - padding
+        return (max(1, Int((width / CGFloat(cellPixels.width)).rounded(.down))), 1)
+    }
+
     func rows(uncovering height: CGFloat) -> Int {
         let rows = terminalGridSize.rows
         guard hasTerminalGridMetrics, height > 0, let cellPixels, cellPixels.height > 0 else { return rows }
@@ -1400,6 +1410,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         func fit(_ points: CGFloat) -> Int {
             Int(((points * mapper.scale - padding) / CGFloat(cellPixels.height)).rounded(.down))
         }
+        guard bounds.height > 0 else { return max(1, fit(height)) }
         return rows + max(0, fit(bounds.height + height) - fit(bounds.height))
     }
 
@@ -2066,9 +2077,10 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             keyboardGridReportTask = nil
             windowResizeGridIsPending = false
             if hasTerminalGridMetrics {
+                let grid = settledGridSize
                 callbackBridge.provideAuthoritativeDeferredSize(
-                    columns: terminalGridSize.columns,
-                    rows: terminalGridSize.rows)
+                    columns: grid.columns,
+                    rows: grid.rows)
             }
             callbackBridge.finishSizeReportDeferral()
         }

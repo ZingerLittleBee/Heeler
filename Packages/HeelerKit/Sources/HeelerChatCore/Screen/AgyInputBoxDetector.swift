@@ -11,6 +11,12 @@ import Foundation
 /// default answer, so its Blocked check never keeps a message out of them.
 /// A dialog draws no box, so a screen that shows one holds.
 package enum AgyInputBoxDetector {
+    package static var surveyHold: String {
+        String(
+            localized: "Antigravity CLI is showing its feedback survey. Answer or skip it first.",
+            comment: "Why a message waits: Antigravity CLI's feedback survey took the place of its input box.")
+    }
+
     package static func detect(_ screen: ANSIScreen) -> InputBoxState {
         let agy = AgyScreen(screen)
         if agy.hasExited {
@@ -18,6 +24,7 @@ package enum AgyInputBoxDetector {
         }
         if let below = agy.below { return .overlay(below) }
         guard let composer = agy.composer else {
+            if agy.feedbackSurvey != nil { return .noComposer(surveyHold) }
             if agy.showsSwarmBoard {
                 return .overlay(
                     String(
