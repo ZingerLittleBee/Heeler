@@ -83,6 +83,7 @@ struct ConsoleHostsTabView: View {
             usageStore: { deps.console.agentUsageStoreIfRead(for: $0) },
             openUsage: onOpenUsage,
             showsSetupGuide: ui.hostsTabRequest?.showsSetupGuide ?? false,
+            initialAction: ui.hostsTabRequest?.initialAction,
             connectionStatuses: deps.console.hostStatuses,
             standingFailures: deps.console.hostStandingFailures,
             latencies: deps.console.hostLatencies,
@@ -228,7 +229,8 @@ struct ConsoleGitHubTabView: View {
         if usesSidebarNavigation {
             let shown = shownSelection
             NavigationSplitView {
-                GitHubListScreen(store: deps.console.gitHub, terminals: terminals, selection: selectionID)
+                GitHubListScreen(
+                    store: deps.console.gitHub, terminals: terminals, selection: selectionID, onAddHost: onShowHosts)
                     .environment(\.isSidebarColumn, true)
                     .modifier(SidebarListChrome(
                         shown: .github, lists: shownSidebarLists,
@@ -263,7 +265,7 @@ struct ConsoleGitHubTabView: View {
             let hidesBar = shownSelection != nil
             GitHubTabView(
                 store: deps.console.gitHub, path: path, terminals: terminals, send: send,
-                write: write)
+                write: write, onAddHost: onShowHosts)
                 .background {
                     ConsoleTabBarBridge(chromeScheme: nil, hidesBar: hidesBar, request: ui.tabBarRequest)
                 }
@@ -340,7 +342,8 @@ struct ConsoleUsageTabView: View {
                         metric: Bindable(ui).usageMetric,
                         showsLimits: Bindable(ui).usageShowsLimits,
                         limitsRequested: Bindable(ui).usageLimitsRequested,
-                        allowsColumns: true)
+                        allowsColumns: true,
+                        onAddHost: onShowHosts)
                         .navigationTitle(
                             scope.wrappedValue.flatMap { id in entries.first { $0.id == id }?.name }
                                 ?? String(localized: "All Hosts"))
@@ -356,7 +359,8 @@ struct ConsoleUsageTabView: View {
                 entries: entries,
                 scopeHostID: scope,
                 metric: Bindable(ui).usageMetric,
-                limitsRequested: Bindable(ui).usageLimitsRequested)
+                limitsRequested: Bindable(ui).usageLimitsRequested,
+                onAddHost: onShowHosts)
         }
     }
 }
@@ -897,6 +901,13 @@ extension ConsoleView {
         } else if horizontalSizeClass != .regular, !hosts.consoleHosts.isEmpty {
             ToolbarItem(placement: .primaryAction) {
                 newItemButton(for: tab).hoverEffect(.highlight)
+            }
+        } else if !usesSidebarNavigation, settingsUnderHosts, hosts.consoleHosts.isEmpty {
+            ToolbarItem(placement: .primaryAction) {
+                Button(ConsoleTab.settings.title, systemImage: "gearshape") {
+                    showSettings()
+                }
+                .accessibilityIdentifier("console.empty.settings")
             }
         }
     }

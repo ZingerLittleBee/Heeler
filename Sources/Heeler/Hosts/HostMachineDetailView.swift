@@ -38,7 +38,8 @@ struct HostMachineDetailView: View {
     @State private var certificateTick = Date()
     @Environment(\.scenePhase) private var scenePhase
     @State private var isAddingByName = false
-    @State private var isShowingSetupGuide = false
+    @State private var setupGuideBackend: HostSetupBackend?
+    @State private var didCopyDeviceKey = false
     @State private var isConfirmingHostKeyReplacement = false
     /// Updates, opened on the item whose failed row asked why.
     @State private var updatesRequest: HostUpdatesRequest?
@@ -178,7 +179,7 @@ struct HostMachineDetailView: View {
         .modifier(
             HostMachineDetailSheets(
                 catalog: catalog, machine: machine, scan: scan, isEditing: $isEditing,
-                isAddingByName: $isAddingByName, isShowingSetupGuide: $isShowingSetupGuide,
+                isAddingByName: $isAddingByName, setupGuideBackend: $setupGuideBackend,
                 turnOn: { turnOn($0) }))
         .modifier(HostUpdatesSheet(store: updates, request: $updatesRequest))
         .alert("Trust this Host?", isPresented: fingerprintAlertPresented, presenting: scanner.pendingFingerprint) { _ in
@@ -400,23 +401,24 @@ struct HostMachineDetailView: View {
 
     @ViewBuilder
     private func missingRow(_ missing: HostServerScan.Missing) -> some View {
-        if missing.kind == .rex {
-            // The Setup Guide sets up herdr. A Rex named missing runs already,
-            // under an account this one cannot use (ADR 0049).
-            missingLabel(title: missing.kind.displayName, note: missing.note)
-                .accessibilityElement(children: .combine)
-        } else {
+        if let backend = HostSetupBackend(serverKind: missing.kind) {
             Button {
-                isShowingSetupGuide = true
+                setupGuideBackend = backend
             } label: {
                 LabeledContent {
                     Text("Setup Guide")
                         .foregroundStyle(.tint)
                 } label: {
                     missingLabel(
-                        title: String(localized: "\(missing.kind.displayName) not found"), note: missing.note)
+                        title: missing.kind == .rex
+                            ? missing.kind.displayName
+                            : String(localized: "\(missing.kind.displayName) not found"),
+                        note: missing.note)
                 }
             }
+        } else {
+            missingLabel(title: missing.kind.displayName, note: missing.note)
+                .accessibilityElement(children: .combine)
         }
     }
 
@@ -656,6 +658,19 @@ struct HostMachineDetailView: View {
                 LabeledContent("Authentication", value: machine.representative.authMethod.displayName)
             }
             if machine.representative.authMethod == .deviceKey {
+                if selectedProfile == nil,
+                   let keyLine = try? dependencies.credentials.deviceKey().authorizedKeysLine(comment: "heeler")
+                {
+                    Button {
+                        UIPasteboard.general.string = keyLine
+                        didCopyDeviceKey = true
+                    } label: {
+                        Label(
+                            didCopyDeviceKey ? String(localized: "Copied") : String(localized: "Copy Device Key"),
+                            systemImage: didCopyDeviceKey ? "checkmark" : "doc.on.doc")
+                    }
+                    .accessibilityIdentifier("hosts.host.copyDeviceKey")
+                }
 
                 if let profile = selectedProfile {
                     if let cert = deviceCertificate {
@@ -740,7 +755,7 @@ private struct HostMachineDetailSheets: ViewModifier {
     let scan: HostServerScan?
     @Binding var isEditing: Bool
     @Binding var isAddingByName: Bool
-    @Binding var isShowingSetupGuide: Bool
+    @Binding var setupGuideBackend: HostSetupBackend?
     let turnOn: (HostServerKey) -> Void
 
     func body(content: Content) -> some View {
@@ -751,9 +766,13 @@ private struct HostMachineDetailSheets: ViewModifier {
             .sheet(isPresented: $isAddingByName) {
                 HostServerNameSheet(machine: machine, isNativeWindows: scan?.isNativeWindows == true, onTurnOn: turnOn)
             }
-            .sheet(isPresented: $isShowingSetupGuide) {
+            .sheet(item: $setupGuideBackend) { backend in
                 NavigationStack {
-                    HostSetupGuideView(onClose: { isShowingSetupGuide = false })
+                    HostSetupGuideView(
+                        initialBackend: backend,
+                        initialPlatform: scan?.isNativeWindows == true ? .windows : .macOS,
+                        alreadyConnected: true,
+                        onClose: { setupGuideBackend = nil })
                 }
             }
     }
@@ -772,7 +791,7 @@ private struct HostServerNameSheet: View {
     @State private var name = ""
     @Environment(\.dismiss) private var dismiss
 
-    private var server: HostServerKey { HostServerKey(kind: kind, name: name) }
+    private var server: HostServerKey { HostServerKey(kind: kind, name: kind == .rex ? "" : name) }
 
     private var refusal: String? {
         if let refusal = kind.sessionNameRefusal(name) { return refusal }
@@ -790,15 +809,20 @@ private struct HostServerNameSheet: View {
                         Text(ServerKind.herdrTUI.displayName).tag(ServerKind.herdrTUI)
                         Text(ServerKind.herdrCore.displayName).tag(ServerKind.herdrCore)
                         Text(ServerKind.tmux.displayName).tag(ServerKind.tmux)
+                        Text(ServerKind.rex.displayName).tag(ServerKind.rex)
                     }
-                    TextField(kind == .tmux ? "Socket (blank for default)" : "Session (blank for default)", text: $name)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .accessibilityIdentifier("hosts.host.addByName.name")
+                    if kind != .rex {
+                        TextField(kind == .tmux ? "Socket (blank for default)" : "Session (blank for default)", text: $name)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .accessibilityIdentifier("hosts.host.addByName.name")
+                    }
                 } footer: {
                     if let refusal {
                         Text(refusal)
                             .foregroundStyle(.errorInk)
+                    } else if kind == .rex {
+                        Text("Turns on Rex for \(machine.name) so Heeler connects once Rex is running.")
                     } else {
                         Text(
                             "For a session or socket that Scan Again does not list. Heeler connects to it by this name once it runs on \(machine.name).")

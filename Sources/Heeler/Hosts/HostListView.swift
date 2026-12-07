@@ -86,6 +86,7 @@ struct HostListView: View {
         usageStore: ((Host.ID) -> AgentUsageStore?)? = nil,
         openUsage: ((Host.ID) -> Void)? = nil,
         showsSetupGuide: Bool = false,
+        initialAction: HostSetupGuideAction? = nil,
         connectionStatuses: [Host.ID: EventsSessionStatus] = [:],
         standingFailures: [Host.ID: TransportError] = [:],
         latencies: [Host.ID: Duration] = [:],
@@ -109,6 +110,8 @@ struct HostListView: View {
         self.usageStore = usageStore
         self.openUsage = openUsage
         _isShowingSetupGuide = State(initialValue: showsSetupGuide)
+        _isScanningToPair = State(initialValue: initialAction == .scanToPair)
+        _isAddingHost = State(initialValue: initialAction == .addManually)
         self.connectionStatuses = connectionStatuses
         self.standingFailures = standingFailures
         self.latencies = latencies

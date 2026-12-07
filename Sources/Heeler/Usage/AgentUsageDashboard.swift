@@ -18,11 +18,12 @@ struct AgentUsageDashboard: View {
     /// has the width for them.
     var allowsColumns = false
     var usesInlineHeader = false
+    var onAddHost: (() -> Void)? = nil
 
     init(
         entries: [AgentUsageHostEntry], scopeHostID: Binding<Host.ID?>, metric: Binding<AgentUsageMetric>,
         showsLimits: Binding<Bool> = .constant(false), limitsRequested: Binding<Bool> = .constant(false),
-        allowsColumns: Bool = false, usesInlineHeader: Bool = false
+        allowsColumns: Bool = false, usesInlineHeader: Bool = false, onAddHost: (() -> Void)? = nil
     ) {
         self.entries = entries
         _scopeHostID = scopeHostID
@@ -31,6 +32,7 @@ struct AgentUsageDashboard: View {
         _limitsRequested = limitsRequested
         self.allowsColumns = allowsColumns
         self.usesInlineHeader = usesInlineHeader
+        self.onAddHost = onAddHost
     }
 
     private enum LayoutWidth: Equatable {
@@ -89,7 +91,7 @@ struct AgentUsageDashboard: View {
                         showsLimits = false
                     }
                 } else {
-                    if !isWide { controls }
+                    if !isWide, !entries.isEmpty { controls }
                     content(scope)
                 }
             }
@@ -103,7 +105,7 @@ struct AgentUsageDashboard: View {
             proxy.frame(in: .global).minY
         } action: { barBottom = $0 }
         .toolbar {
-            if isWide {
+            if isWide, !entries.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { widePicker }
                 if !showsLimits {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -1280,6 +1282,14 @@ struct AgentUsageDashboard: View {
                 .foregroundStyle(.tint)
             } else if entries.isEmpty {
                 Text("Add a Host to read its Usage.")
+                if let onAddHost {
+                    Button(action: onAddHost) {
+                        Text("Add Host")
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                }
             } else if let entry = scopedEntries.first, scopedEntries.count == 1, entry.isConnected {
                 AgentUsageContent(state: entry.store.state)
             } else {

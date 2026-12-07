@@ -99,8 +99,10 @@ extension ConsoleView {
             Text("Add a machine that runs Herdr, Tmux or Rex to see its Agents and Terminals here.")
         } actions: {
             EmptyStateActions {
-                EmptyStateButton("Add Host", prominence: .primary) { presentHosts() }
+                EmptyStateButton("Scan to Pair", prominence: .primary) { presentHosts(action: .scanToPair) }
+                EmptyStateButton("Add Manually") { presentHosts(action: .addManually) }
                 EmptyStateButton("Setup Guide") { presentHostSetupGuide() }
+                EmptyStateButton("Try Demo") { ui.isTryingDemo = true }
             }
         }
     }
