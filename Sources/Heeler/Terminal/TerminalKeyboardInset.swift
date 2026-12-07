@@ -40,7 +40,10 @@ final class TerminalKeyboardInset {
         isSoftwareKeyboardDismissed || isSoftwareKeyboardUndocked
     }
     var isKeyboardShown: Bool {
-        height > 0 || (isSoftwareKeyboardUndocked && hasActiveKeyboardResponder())
+        isKeyboardShown(focused: hasActiveKeyboardResponder())
+    }
+    func isKeyboardShown(focused: Bool) -> Bool {
+        height > 0 || (isSoftwareKeyboardUndocked && focused)
     }
     /// How much of the window the keyboard covers right now, frame by frame,
     /// where ``height`` jumps to the end of the motion so the terminal resizes

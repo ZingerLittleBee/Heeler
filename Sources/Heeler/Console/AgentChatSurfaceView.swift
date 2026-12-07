@@ -572,7 +572,9 @@ struct AgentChatSurfaceView: View {
             if let whatsNew, offersConversationSwitch, showsChatInput, presentation == .timeline,
                 !showsBlockedCard
             {
-                WhatsNewChatResumeTip(store: whatsNew, keyboardInset: keyboardInset)
+                WhatsNewChatResumeTip(
+                    store: whatsNew, keyboardInset: keyboardInset,
+                    isInputFocused: composerKeyboardPresentation == .system)
                     .padding(.trailing, edgeHandleReserve)
             }
         }
