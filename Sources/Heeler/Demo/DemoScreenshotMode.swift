@@ -1550,13 +1550,14 @@ import UserNotifications
                         "observedAt": timestamp.string(from: now.addingTimeInterval(-90)),
                         "windows": [
                             [
-                                "id": "gemini_5h", "label": "Gemini · 5-hour", "durationMinutes": 300,
+                                "id": "gemini_5h", "label": "Gemini · 5-hour", "group": "Gemini",
+                                "durationMinutes": 300,
                                 "usedPercent": profile.agyPercents.0,
                                 "resetsAt": timestamp.string(from: now.addingTimeInterval(2.5 * 3_600)),
                                 "expired": false,
                             ],
                             [
-                                "id": "claude_weekly", "label": "Claude & GPT · Weekly",
+                                "id": "claude_weekly", "label": "Claude & GPT · Weekly", "group": "Claude & GPT",
                                 "durationMinutes": 10_080,
                                 "usedPercent": profile.agyPercents.1,
                                 "resetsAt": timestamp.string(from: now.addingTimeInterval(5 * 86_400)),

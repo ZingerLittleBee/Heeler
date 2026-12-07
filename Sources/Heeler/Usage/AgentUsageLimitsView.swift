@@ -6,8 +6,6 @@ struct AgentUsageLimitsView: View {
     enum Style {
         /// A bar under the name, the reset time and countdown below.
         case detailed
-        /// One line per window: name, bar, percentage, countdown.
-        case rows
         /// Windows side by side, for an iPad's Usage Limits strip.
         case columns
     }
@@ -67,13 +65,19 @@ struct AgentUsageLimitsView: View {
                 }
                 switch style {
                 case .detailed:
-                    ForEach(limits.windows ?? []) { window in
-                        windowView(window, now: now)
-                    }
-                case .rows:
-                    ForEach(Array((limits.windows ?? []).enumerated()), id: \.element.id) { index, window in
-                        Divider().padding(.vertical, index == 0 ? 2 : 0)
-                        windowRow(window, now: now)
+                    ForEach(windowGroups) { group in
+                        Divider().padding(.vertical, 4)
+                        if let name = group.name {
+                            Text(name)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(group.windows) { window in
+                                windowView(window, now: now)
+                            }
+                        }
                     }
                 case .columns:
                     HStack(alignment: .top, spacing: 12) {
@@ -95,18 +99,21 @@ struct AgentUsageLimitsView: View {
         // The plugin decides expiry when it answers; a reset that passes
         // while the page is open expires the reading here.
         let expired = window.expired || reset.map { $0 <= now } == true
-        return VStack(alignment: .leading, spacing: 4) {
+        let name = Text(AgentUsageLimitsCopy.nameInGroup(window, program: program))
+            .font(.subheadline)
+            .accessibilityLabel(windowName(window))
+        return VStack(alignment: .leading, spacing: 6) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(windowName(window))
+                    name
                     Spacer(minLength: 12)
                     percentage(window, expired: expired)
-                        .font(.title3.weight(.semibold))
+                        .font(.headline)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(windowName(window))
+                    name
                     percentage(window, expired: expired)
-                        .font(.title3.weight(.semibold))
+                        .font(.headline)
                 }
             }
             if expired {
@@ -122,48 +129,26 @@ struct AgentUsageLimitsView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             if let reset {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(expired
-                        ? String(localized: "Reset \(timestamp(reset))")
-                        : String(localized: "Resets \(timestamp(reset))"))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !expired {
-                        Spacer(minLength: 8)
-                        Text("in \(AgentUsageStyle.countdown(to: reset, now: now, locale: locale))")
+                let resetText = Text(expired
+                    ? String(localized: "Reset \(timestamp(reset))")
+                    : String(localized: "Resets \(timestamp(reset))"))
+                let countdown = Text("in \(AgentUsageStyle.countdown(to: reset, now: now, locale: locale))")
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        resetText
+                        if !expired {
+                            Spacer(minLength: 8)
+                            countdown
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        resetText.fixedSize(horizontal: false, vertical: true)
+                        if !expired { countdown }
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func windowRow(_ window: AgentUsageReport.Program.UsageLimits.Window, now: Date) -> some View {
-        let reset = date(window.resetsAt)
-        let expired = window.expired || reset.map { $0 <= now } == true
-        return HStack(spacing: 10) {
-            Text(windowName(window))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if expired {
-                Text("Expired · current usage unknown")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if let percent = window.usedPercent {
-                ProgressView(value: min(max(percent, 0), 100), total: 100)
-                    .tint(AgentUsageStyle.color(for: program))
-                    .frame(width: 100)
-                    .accessibilityHidden(true)
-                percentage(window, expired: false)
-                    .fontWeight(.semibold)
-                    .frame(minWidth: 44, alignment: .trailing)
-                countdownLabel(reset: reset, now: now)
-                    .frame(minWidth: 58, alignment: .leading)
-            } else {
-                Text("Current usage unknown").foregroundStyle(.secondary)
-            }
-        }
-        .font(.subheadline)
-        .frame(minHeight: 30)
         .accessibilityElement(children: .combine)
     }
 
@@ -200,17 +185,6 @@ struct AgentUsageLimitsView: View {
     }
 
     @ViewBuilder
-    private func countdownLabel(reset: Date?, now: Date) -> some View {
-        if let reset {
-            Label(AgentUsageStyle.countdown(to: reset, now: now, locale: locale), systemImage: "clock")
-                .labelStyle(AgentUsageCountdownLabelStyle())
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Resets in \(AgentUsageStyle.countdown(to: reset, now: now, locale: locale))")
-        }
-    }
-
-    @ViewBuilder
     private func percentage(
         _ window: AgentUsageReport.Program.UsageLimits.Window, expired: Bool
     ) -> some View {
@@ -224,6 +198,25 @@ struct AgentUsageLimitsView: View {
         Self.windowName(window, program: program)
     }
 
+    private struct WindowGroup: Identifiable {
+        let name: String?
+        var windows: [AgentUsageReport.Program.UsageLimits.Window]
+        var id: String { windows.first?.id ?? "" }
+    }
+
+    private var windowGroups: [WindowGroup] {
+        var groups: [WindowGroup] = []
+        for window in limits.windows ?? [] {
+            let name = AgentUsageLimitsCopy.group(of: window)
+            if let last = groups.indices.last, groups[last].name == name {
+                groups[last].windows.append(window)
+            } else {
+                groups.append(WindowGroup(name: name, windows: [window]))
+            }
+        }
+        return groups
+    }
+
     nonisolated static func windowName(
         _ window: AgentUsageReport.Program.UsageLimits.Window, program: String
     ) -> String {
@@ -234,8 +227,6 @@ struct AgentUsageLimitsView: View {
         guard let retry = date(limits.retryAt), retry > now else { return String(localized: "Waiting to retry") }
         return String(localized: "Retry after \(timestamp(retry))")
     }
-
-    private var programName: String { AgentUsageReport.Program.displayName(for: program) }
 
     private var unavailableMessage: String { Self.unavailableMessage(limits, program: program) }
 
@@ -249,6 +240,9 @@ struct AgentUsageLimitsView: View {
 
     private func sourceSummary(now: Date) -> String? {
         guard let observed = date(limits.observedAt) else { return nil }
+        guard limits.source == "lastSession" else {
+            return String(localized: "Updated \(elapsed(since: observed, now: now)) ago")
+        }
         let localeID = locale.identifier
         let relative: RelativeDateTimeFormatter
         if let cached = Self.relativeFormatters[localeID] {
@@ -261,10 +255,15 @@ struct AgentUsageLimitsView: View {
             relative = created
         }
         let age = relative.localizedString(for: observed, relativeTo: now)
-        if limits.source == "lastSession" {
-            return String(localized: "Last session · as of \(timestamp(observed)) (\(age))")
-        }
-        return String(localized: "From \(programName) · updated \(age)")
+        return String(localized: "Last session · as of \(timestamp(observed)) (\(age))")
+    }
+
+    private func elapsed(since date: Date, now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(date)))
+        let unit = seconds < 60 ? 1 : seconds < 3_600 ? 60 : seconds < 86_400 ? 3_600 : 86_400
+        return Duration.seconds(seconds / unit * unit).formatted(
+            .units(allowed: [.days, .hours, .minutes, .seconds], width: .wide, maximumUnitCount: 1)
+                .locale(locale))
     }
 
     private func timestamp(_ value: Date) -> String {
@@ -282,15 +281,5 @@ struct AgentUsageLimitsView: View {
 struct CodexUsageLimitsNote: View {
     var body: some View {
         Text("Codex shows only its default limit group.")
-    }
-}
-
-/// A small icon before the countdown.
-private struct AgentUsageCountdownLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) {
-            configuration.icon.imageScale(.small)
-            configuration.title.monospacedDigit()
-        }
     }
 }
