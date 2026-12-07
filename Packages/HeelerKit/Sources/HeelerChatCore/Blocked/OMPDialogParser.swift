@@ -645,8 +645,15 @@ package enum OMPDialogParser {
         if isMultiline {
             (typed, placeholder) = parseHTMLTextareaBars(barLines)
         } else {
-            guard barLines.count == 1 else { return nil }
-            (typed, placeholder) = parseHTMLSingleLineBar(barLines[0], hadScrollbar: hadScrollbar)
+            let (first, firstPlaceholder) = parseHTMLSingleLineBar(barLines[0], hadScrollbar: hadScrollbar)
+            let wrapped = barLines.dropFirst().map { $0.text.dropFirst().trimmingCharacters(in: .whitespaces) }
+            if wrapped.isEmpty {
+                (typed, placeholder) = (first, firstPlaceholder)
+            } else {
+                let joined = ([first ?? ""] + wrapped).filter { !$0.isEmpty }.joined(separator: " ")
+                typed = joined.isEmpty ? nil : joined
+                placeholder = nil
+            }
         }
 
         let inputState: InputRowState = typed.map { .text($0) } ?? .placeholder(placeholder ?? "")
