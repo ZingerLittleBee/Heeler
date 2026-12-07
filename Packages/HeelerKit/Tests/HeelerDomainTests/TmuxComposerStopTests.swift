@@ -154,6 +154,23 @@ struct TmuxComposerStopTests {
         await fixture.finish()
     }
 
+    @Test func stopLeavesATmuxModeBeforeItsEscape() async throws {
+        let fixture = try await Fixture(command: "claude", app: "claude-code")
+        try await fixture.live()
+        let mark = await fixture.tmux.controlCommands.count
+        await fixture.tmux.enterMode(of: "%0")
+
+        let interrupt = try #require(fixture.interrupt())
+        let outcome = await interrupt.perform()
+
+        #expect(outcome == .sent)
+        #expect(await fixture.stopCommands(after: mark) == [Self.escape])
+        #expect(await !fixture.tmux.isInMode("%0"))
+        #expect(await fixture.tmux.inputInMode.isEmpty)
+        #expect(await fixture.tmux.status(of: "%0") == "state=idle:app=claude-code:turn=2:blocked=1")
+        await fixture.finish()
+    }
+
     @Test func stopStaysOfferedWhileTheAgentIsBlocked() async throws {
         let fixture = try await Fixture(command: "claude", app: "claude-code")
         let composer = fixture.console.composerSession(for: fixture.agent).composer

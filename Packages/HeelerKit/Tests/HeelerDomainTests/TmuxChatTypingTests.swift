@@ -707,6 +707,19 @@ struct TmuxChatTypingTests {
         }
     }
 
+    @Test func chatKeysReachAPaneInATmuxModeByLeavingTheModeFirst() async throws {
+        let fixture = try await Fixture(
+            state: "blocked", turn: 5, blocked: 3, height: 41, screen: "claude-42-c8-phone-question-previews")
+        await fixture.tmux.setKeyMode("Ext 1", of: "%0")
+        await fixture.tmux.enterMode(of: "%0")
+
+        #expect(await fixture.agentKeys().deliver(["shift+enter"]) == .sent)
+        #expect(await fixture.sendWords().contains(["send-keys", "-t", "%0", "S-Enter"]))
+        #expect(await !fixture.tmux.isInMode("%0"))
+        #expect(await fixture.tmux.inputInMode.isEmpty)
+        fixture.finish()
+    }
+
     @Test func toolsKeyboardAndKeyPadRecordOnlyBlockedClaudeEscapeAndWriteNothingForUnknownEnter() async throws {
         // 1. Blocked Claude Code: navigation and unknown-selection Enter write nothing; Esc writes idle.
         let fixture = try await Fixture(

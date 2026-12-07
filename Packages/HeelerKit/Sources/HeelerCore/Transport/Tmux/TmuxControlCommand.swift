@@ -7,9 +7,21 @@ import Foundation
 /// Words are free text.
 package struct TmuxControlCommand: Equatable, Sendable {
     package let words: [String]
+    package let replies: Int
 
-    package init(_ words: [String]) {
+    package init(_ words: [String], replies: Int = 1) {
         self.words = words
+        self.replies = max(replies, 1)
+    }
+
+    package static func leavingMode(of pane: String) -> TmuxControlCommand {
+        TmuxControlCommand(
+            [
+                "if-shell", "-F", "-t", pane, "#{pane_in_mode}",
+                TmuxControlCommand(["copy-mode", "-q", "-t", pane]).line,
+                TmuxControlCommand(["display-message", "-p", ""]).line,
+            ],
+            replies: 2)
     }
 
     /// The line without its newline. It never holds one: every control
