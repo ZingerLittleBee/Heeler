@@ -332,6 +332,7 @@ package final class AttachTerminalStore {
     @ObservationIgnored private let takeover: Bool
     @ObservationIgnored private var nextViewer: TerminalViewerRole
     @ObservationIgnored private var hasTakenOutput = false
+    @ObservationIgnored private var lastOutputAt = ContinuousClock.now
     package var hasRenderedOutput: Bool { hasTakenOutput }
     @ObservationIgnored package private(set) var latestViewportText: String?
     package private(set) var isViewed: Bool
@@ -755,6 +756,14 @@ package final class AttachTerminalStore {
         }
     }
 
+    package func outputSettles(quiet: Duration = .milliseconds(200), limit: Duration = .seconds(1)) async {
+        let start = ContinuousClock.now
+        while session != nil, ContinuousClock.now - start < limit {
+            let wait = max(start, lastOutputAt) + quiet - ContinuousClock.now
+            guard wait > .zero, (try? await Task.sleep(for: wait)) != nil else { return }
+        }
+    }
+
     /// Ends the session by explicit close (only `end()` runs the channel's
     /// teardown; abandoning the session does not) and waits for the teardown.
     /// Terminal: the detail screen creates a fresh store after a Host
@@ -1023,6 +1032,7 @@ package final class AttachTerminalStore {
 
         do {
             for try await bytes in session.output {
+                lastOutputAt = ContinuousClock.now
                 if status == .connecting || status == .reconnecting || status == .restarting {
                     inputGeneration = inputGeneration ?? beginInput()
                     status = .live

@@ -226,12 +226,14 @@ package final class AgentAttachStore {
         terminal.viewDidResize(cols: cols, rows: rows)
     }
 
-    private func uncoverGrid() {
+    @discardableResult
+    private func uncoverGrid() -> Bool {
         guard lifecycleState == .active, let reportedGrid, let uncoveredRows, uncoveredRows > reportedGrid.rows
-        else { return }
+        else { return false }
         self.uncoveredRows = nil
         self.reportedGrid = (reportedGrid.cols, uncoveredRows)
         terminal.viewDidResize(cols: reportedGrid.cols, rows: uncoveredRows)
+        return true
     }
 
     package var hasRenderedOutput: Bool {
@@ -740,7 +742,7 @@ package final class AgentAttachStore {
         #if DEBUG
         abortPendingForegroundRecoveryTrace()
         #endif
-        uncoverGrid()
+        let uncovered = uncoverGrid()
         lifecycleState = .left
         terminalRecoveryOwner = nil
         activationRecoveryOwnsOnStageLifecycle = false
@@ -758,6 +760,7 @@ package final class AgentAttachStore {
         // behind it on "Connecting…". The retain is temporary and
         // self-breaking: the task releases the store when the teardown ends.
         return enqueueLifecycleTransition { [self] in
+            if uncovered { await terminal.outputSettles() }
             await terminal.stop()
             linkIndex.clear()
         }
