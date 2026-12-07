@@ -730,7 +730,7 @@ extension ConsoleView {
                         closeScope(for: agent).actionTitle, systemImage: "trash",
                         role: .destructive
                     ) {
-                        pendingTabClose = currentAgent(agent)
+                        requestTabClose(currentAgent(agent))
                     }
                 }
             } preview: {
@@ -758,7 +758,7 @@ extension ConsoleView {
                     if isSaved {
                         pendingSavedChatRemoval = latest
                     } else {
-                        pendingTabClose = latest
+                        requestTabClose(latest)
                     }
                 } label: {
                     Label(isSaved ? SavedChatRemovalCopy.confirm : String(localized: "Close"), systemImage: "trash")

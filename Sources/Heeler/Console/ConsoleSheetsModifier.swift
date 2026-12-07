@@ -1085,8 +1085,24 @@ extension ConsoleView {
         manualReconnectInFlightHostIDs.subtract(servers)
     }
 
+    func requestTabClose(_ agent: ConsoleAgent) {
+        let live = currentAgent(agent)
+        switch console.closeRequest(for: live) {
+        case .removeSavedChat:
+            pendingSavedChatRemoval = live
+        case .closeAgent:
+            if console.listCloseAsksFirst(for: live) {
+                pendingTabClose = live
+            } else {
+                closeTabNow(live)
+            }
+        }
+    }
+
     func closeTabNow(_ agent: ConsoleAgent) {
+        guard ui.closingAgentIDs.insert(agent.id).inserted else { return }
         Task {
+            defer { ui.closingAgentIDs.remove(agent.id) }
             do {
                 try await console.closeAgent(agent)
             } catch {
