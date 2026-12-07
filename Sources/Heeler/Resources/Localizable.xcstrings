@@ -11743,6 +11743,29 @@
     "Antigravity CLI has exited. Start it again in the terminal first." : {},
     "Antigravity CLI has no recent conversations on this Host." : {},
     "Antigravity CLI hit an error" : {},
+    "Antigravity CLI is showing its feedback survey. Answer or skip it first." : {
+      "comment" : "Why a message waits: Antigravity CLI's feedback survey took the place of its input box.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI がフィードバックのアンケートを表示しています。先に回答するかスキップしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI 正在显示反馈问卷。请先回答或跳过它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI 正在顯示意見回饋問卷。請先回答或略過它。"
+          }
+        }
+      }
+    },
     "Antigravity CLI is waiting for a second key press (“%@”). Finish it in the terminal first." : {
       "comment" : "Why Chat holds a message: the hint Antigravity CLI shows, such as press ctrl+b again to send command to background"
     },
@@ -65961,6 +65984,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示網路的狀態與機器"
+          }
+        }
+      }
+    },
+    "Shows the note's choices." : {
+      "comment" : "Accessibility hint of the Chat row for a note or survey an Agent shows in its terminal, such as Claude Code's side-agent note or Antigravity CLI's feedback survey.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このメモの選択肢を表示します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示这条提示的选项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示這則提示的選項。"
           }
         }
       }

@@ -101,6 +101,9 @@ extension ComposerDeliveryPolicy {
             case .holdBlocked:
                 return .agentBlocked
             case .hold(let state):
+                if program == .agy, AgyScreen(screen).feedbackSurvey != nil {
+                    return .inputNotReady(state.holdReason(for: program))
+                }
                 return .unconfirmedInputBox(state.holdReason(for: program))
             }
         }
