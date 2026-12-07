@@ -1427,7 +1427,12 @@ struct AgentTerminalView: View {
 
     /// This window's Attach, since another window can show the same Agent's Composer.
     private var sendPolicy: ComposerDeliveryPolicy {
-        session.terminalSendPolicy(attach: attach, kind: agent.agent.kind)
+        let paneID = agent.agent.paneID
+        let hostID = agent.hostID
+        let corePin = session.corePin
+        return session.terminalSendPolicy(attach: attach, kind: agent.agent.kind) { [console] in
+            try await console.readAgentScreen(paneID, on: hostID, keepingTo: corePin)
+        }
     }
 
     private var composerChrome: some View {

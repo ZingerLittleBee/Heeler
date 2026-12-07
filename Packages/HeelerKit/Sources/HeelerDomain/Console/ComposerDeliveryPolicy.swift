@@ -67,6 +67,7 @@ package struct ComposerDeliveryPolicy: Sendable {
     }
     /// Terminal types a Blocked draft into the Attach PTY without Enter.
     package var insertsIntoAttachWhenBlocked: Bool
+    package var typesAsKey: (@MainActor (String) async -> Bool)? = nil
     /// What `agent.prompt` sends for the typed text.
     package var outgoingText: @MainActor (String) -> String
     /// Runs before the draft is cleared; a refusal keeps it as typed.

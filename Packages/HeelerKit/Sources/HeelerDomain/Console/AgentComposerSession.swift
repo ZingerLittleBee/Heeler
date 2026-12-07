@@ -61,11 +61,20 @@ package final class AgentComposerSession {
     /// The terminal page's Send. `attach` is that window's Attach, which a
     /// herdr-core Send types into, since another window can show the same
     /// Agent's Composer.
-    package func terminalSendPolicy(attach: AgentAttachStore?, kind: String? = nil) -> ComposerDeliveryPolicy {
+    package func terminalSendPolicy(
+        attach: AgentAttachStore?, kind: String? = nil,
+        readScreen: (@MainActor () async throws -> ANSIScreen)? = nil
+    ) -> ComposerDeliveryPolicy {
         var policy = ComposerDeliveryPolicy.terminal
         policy.coreAttach = attach
         let settings = settingOverrides
         let isClaude = kind == nil || kind == "claude"
+        if isClaude, let readScreen {
+            policy.typesAsKey = { text in
+                guard text.count == 1, let screen = try? await readScreen() else { return false }
+                return ClaudeSideNote.read(screen)?.choice(typed: text) != nil
+            }
+        }
         policy.preflight = { [weak self] _ in
             if settings.switchingSetting != nil {
                 return .inputNotReady(
