@@ -307,8 +307,8 @@ struct TmuxComposerStopTests {
         await blank.finish()
     }
 
-    @Test func aKeyThatDoesNotLeaveWritesNothing() async throws {
-        let fixture = try await Fixture(command: "codex", app: "codex")
+    @Test func aClaudeCodeKeyThatDoesNotLeaveWritesNothing() async throws {
+        let fixture = try await Fixture(command: "claude", app: "claude-code")
         try await fixture.live()
         await fixture.tmux.failNextSendKeys()
         let before = await fixture.tmux.status(of: "%0")
