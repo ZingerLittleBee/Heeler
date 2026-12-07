@@ -431,6 +431,7 @@ struct TmuxPaneAttachTests {
         var output = session.output.makeAsyncIterator()
         _ = try await output.next()
         let send = try #require(session.tmuxSend)
+        #expect(await send.bracketedPaste() == .unreportedAndNotTurnedOff)
         #expect(await send.settle(Self.sleep) == .left)
         #expect(await tmux.isInMode("%0"))
 

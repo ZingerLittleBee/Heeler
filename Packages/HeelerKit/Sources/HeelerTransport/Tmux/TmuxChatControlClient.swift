@@ -123,7 +123,8 @@ package actor TmuxChatControlClient {
             }
         }
 
-        let probeCommand = TmuxControlCommand(["display-message", "-p", "-t", pane, "#{pane_id} #{bracket_paste_flag}"])
+        let probeCommand = TmuxControlCommand(
+            ["display-message", "-p", "-t", pane, "#{pane_id} #{bracket_paste_flag} #{pane_in_mode}"])
         var (session, wasWarm) = try await acquireSession(paths: paths, expectedInstance: expectedInstance)
         let reply: TmuxControlReply
         do {
@@ -451,7 +452,8 @@ package actor TmuxChatControlClient {
         guard let line = reply.lines.first else { return .unreportedAndNotTurnedOff }
         let text = String(decoding: line, as: UTF8.self)
         let fields = text.split(separator: " ", omittingEmptySubsequences: false)
-        if fields.count == 2, fields[0] == pane {
+        if fields.count == 3, fields[0] == pane {
+            guard fields[2] != "1" else { return .unreportedAndNotTurnedOff }
             switch fields[1] {
             case "1": return .enabled
             case "0": return .disabled

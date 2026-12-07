@@ -29,7 +29,6 @@ package struct TmuxPaneModes: Equatable, Sendable {
     package var insert: Bool
     package var wrap: Bool
     package var origin: Bool
-    /// Nil before tmux 3.7, which has no `bracket_paste_flag`.
     package var bracketedPaste: Bool?
 
     /// Reads the line tmux printed. The Pane's place and size must be there;
@@ -37,7 +36,7 @@ package struct TmuxPaneModes: Equatable, Sendable {
     package init?(_ line: Data) {
         let fields = String(decoding: line, as: UTF8.self).split(separator: " ", omittingEmptySubsequences: false)
             .map(String.init)
-        guard fields.count == 23 || fields.count == 24, fields[0].hasPrefix("%"), fields[1].hasPrefix("@") else {
+        guard fields.count == 25, fields[0].hasPrefix("%"), fields[1].hasPrefix("@") else {
             return nil
         }
         func number(_ index: Int) -> Int? { Int(fields[index]) }
@@ -69,7 +68,7 @@ package struct TmuxPaneModes: Equatable, Sendable {
         wrap = flag(21)
         origin = flag(22)
         bracketedPaste =
-            switch fields.count == 24 ? fields[23] : "" {
+            switch flag(24) ? "" : fields[23] {
             case "1": true
             case "0": false
             default: nil
@@ -89,6 +88,7 @@ package enum TmuxPanePaint {
         "alternate_on", "alternate_saved_x", "alternate_saved_y", "scroll_region_upper", "scroll_region_lower",
         "keypad_cursor_flag", "keypad_flag", "mouse_standard_flag", "mouse_button_flag", "mouse_all_flag",
         "mouse_utf8_flag", "mouse_sgr_flag", "insert_flag", "wrap_flag", "origin_flag", "bracket_paste_flag",
+        "pane_in_mode",
     ].map { "#{\($0)}" }.joined(separator: " ")
 
     package enum Step: Equatable, Sendable {

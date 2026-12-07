@@ -25,7 +25,7 @@ struct TmuxPaneFeedTests {
         TmuxControlReply(number: 1, fromClient: true, succeeded: succeeded, lines: lines.map { Data($0.utf8) })
     }
 
-    private let modes = "%3 @2 20 4 0 1 0 1 0 0 0 0 3 0 0 0 0 0 0 0 0 1 0 0"
+    private let modes = "%3 @2 20 4 0 1 0 1 0 0 0 0 3 0 0 0 0 0 0 0 0 1 0 0 0"
     private let screen = ["top", "", "", ""]
 
     /// The commands among `actions`, by line, with their tags.

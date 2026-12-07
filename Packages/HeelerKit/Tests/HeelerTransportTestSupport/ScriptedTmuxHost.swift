@@ -983,15 +983,16 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
             let width = pane.width, height = pane.height
             let reportsFlag =
                 executables[client.executable].flatMap(TmuxVersion.init(versionLine:))?.reportsBracketedPaste ?? true
+            let inMode = panesInMode[client.socket]?.contains(pane.paneID) == true
             let bracketFlag: String
             if reportsFlag {
-                bracketFlag = bracketedPasteFlags[client.socket]?[pane.paneID] == true ? "1" : "0"
+                bracketFlag = !inMode && bracketedPasteFlags[client.socket]?[pane.paneID] == true ? "1" : "0"
             } else {
                 bracketFlag = ""
             }
             return (
                 block([
-                    "\(pane.paneID) \(client.window ?? "@99") \(width) \(height) 0 0 0 1 0 0 0 0 \(height - 1) 0 0 0 0 0 0 0 0 1 0 \(bracketFlag)"
+                    "\(pane.paneID) \(client.window ?? "@99") \(width) \(height) 0 0 0 1 0 0 0 0 \(height - 1) 0 0 0 0 0 0 0 0 1 0 \(bracketFlag) \(inMode ? 1 : 0)"
                 ]), []
             )
         case "if-shell" where words.count >= 6 && words[1...2] == ["-F", "-t"] && words[4] == "#{pane_in_mode}":

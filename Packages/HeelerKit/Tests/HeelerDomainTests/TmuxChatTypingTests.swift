@@ -707,6 +707,17 @@ struct TmuxChatTypingTests {
         }
     }
 
+    @Test func chatSendReachesAPaneInATmuxModeByLeavingTheModeFirst() async throws {
+        let fixture = try await Fixture()
+        await fixture.tmux.enterMode(of: "%0")
+
+        #expect(await fixture.sendChat("hello") == .submittedViaAttach)
+        #expect(await !fixture.tmux.isInMode("%0"))
+        #expect(await fixture.tmux.inputInMode.isEmpty)
+        #expect((await fixture.sendWords()).map(\.first) == ["set-buffer", "paste-buffer", "send-keys"])
+        fixture.finish()
+    }
+
     @Test func chatKeysReachAPaneInATmuxModeByLeavingTheModeFirst() async throws {
         let fixture = try await Fixture(
             state: "blocked", turn: 5, blocked: 3, height: 41, screen: "claude-42-c8-phone-question-previews")
