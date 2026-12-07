@@ -23,9 +23,18 @@ package enum HerdrCoreStart {
         }
         let name = HerdrCoreSessionName.normalized(session)
         let command =
-            "HC_SESSION=\(HerdrCoreLocator.quoted(name)) "
+            "unset __heeler_core_start; "
+            + "HC_SESSION=\(HerdrCoreLocator.quoted(name)) "
             + "exec \(HerdrCoreLocator.quoted(executablePath)) server start"
-        return Data("\"$SHELL\" -lic \(HerdrCoreLocator.quoted(command))".utf8)
+        let script = """
+            __heeler_core_start=\(HerdrCoreLocator.quoted(command))
+            export __heeler_core_start
+            "${SHELL:-/bin/sh}" -lic 'exec /bin/sh -c "$__heeler_core_start"' </dev/null 2>/dev/null \\
+                || "${SHELL:-/bin/sh}" -lc 'exec /bin/sh -c "$__heeler_core_start"' </dev/null 2>/dev/null \\
+                || /bin/sh -c "$__heeler_core_start" </dev/null
+
+            """
+        return Data(script.utf8)
     }
 
     /// `herdr-core update` by the probed path, for a terminal on a Unix Host.

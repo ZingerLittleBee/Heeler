@@ -56,7 +56,7 @@ Entries reference the pull request that made the change.
 
 - Discover Agents installed in `~/.local/bin` or Homebrew paths across **Herdr Core**, **Tmux**, and **Rex** Hosts by running discovery and launches in a login-interactive shell (`-lic`).
 - Detect Linux **Rex** installations before their first server start via systemd units, standard binary locations, and `PATH`, and guide recovery toward starting a personal Rex server (`rex server install` or `rex server start`).
-- Keep cold-starting **Tmux** over SSH working on Hosts whose `.bashrc` auto-execs `tmux` by falling back to `/bin/sh` with stdin closed.
+- Keep cold-starting **Tmux** and **Herdr Core** and discovering Agents over SSH working on Hosts whose `.bashrc` auto-execs `tmux` by falling back to a non-interactive login shell (`-lc`) and `/bin/sh` with stdin closed.
 - Show a pasteable `HERDR-PAIR:...` code inline in `heeler-pair` on small terminals (such as `80x24`) instead of stopping at a resize prompt, align the clipboard hint with the platform, and note `--address` when only private LAN/VPC addresses are detected.
 - Show accurate authentication failure headlines and recovery actions in **New Host**, and dismiss the keyboard interactively or with the keyboard **Done** button while editing Host connection details.
 - Keep an **Oh My Pi** question card in **Chat** going when an answer wraps onto more than one row. A long **Other** answer, one-line text answer or note stopped the card with "The dialog didn't respond the way Heeler expected", and a form that opens with intro text showed "Heeler doesn't know this question's layout" on its **Submit** page instead of **Review answers**. (#1097; PR #1100)
