@@ -128,6 +128,7 @@ package actor TmuxControlClient {
     package var isWriting: Bool { writer != nil }
 
     package func send(_ command: TmuxControlCommand, tag: UInt64) throws {
+        precondition(command.replies == 1)
         if let end { throw Ended(end: end) }
         waiters.append(.tagged(tag))
         enqueueLine(QueuedLine(data: Self.line([command]), writeWaiterID: nil))
@@ -185,7 +186,8 @@ package actor TmuxControlClient {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onSent: (@Sendable () -> Void)? = nil
     ) async throws -> TmuxControlReply {
-        try await enqueueAndRun(
+        precondition(command.replies == 1)
+        return try await enqueueAndRun(
             setup: setup, command: command,
             timeout: timeout, sleep: sleep, onSent: onSent)
     }
@@ -196,6 +198,7 @@ package actor TmuxControlClient {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onSent: (@Sendable () -> Void)? = nil
     ) async throws -> [TmuxControlReply] {
+        precondition(commands.allSatisfy { $0.replies == 1 })
         guard !commands.isEmpty else { return [] }
         if let end { throw Ended(end: end) }
         try Task.checkCancellation()
