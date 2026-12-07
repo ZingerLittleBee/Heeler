@@ -39020,16 +39020,6 @@
         }
       }
     },
-    "Hide Keyboard" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐藏键盘"
-          }
-        }
-      }
-    },
     "Hide Keys" : {
       "comment" : "Hides the keyboard keys panel",
       "localizations" : {

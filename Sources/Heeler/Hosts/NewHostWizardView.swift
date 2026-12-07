@@ -70,14 +70,6 @@ struct NewHostWizardView: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { leadingButton }
                     if isKeyboardVisible {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                dismissKeyboard()
-                            } label: {
-                                Image(systemName: "keyboard.chevron.compact.down")
-                            }
-                            .accessibilityLabel("Hide Keyboard")
-                        }
                         ToolbarItem(placement: .confirmationAction) { keyboardConfirmationButton }
                     }
                 }
@@ -127,6 +119,11 @@ struct NewHostWizardView: View {
         .scrollDismissesKeyboard(.interactively)
         .contentMargins(.top, 4, for: .scrollContent)
         .contentMargins(.bottom, 24, for: .scrollContent)
+        .background(
+            KeyboardDismissTapInstaller(isEnabled: isKeyboardVisible) {
+                dismissKeyboard()
+            }
+        )
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isKeyboardVisible {
                 actionBar
@@ -210,7 +207,11 @@ struct NewHostWizardView: View {
     private var connectSections: some View {
         @Bindable var wizard = wizard
         if let failure = wizard.failure {
-            let failureCopy = wizardFailureCopy(for: failure)
+            let failureCopy = HostFailureCopy.make(
+                for: failure,
+                authMethod: wizard.draft.authMethod,
+                usesCertificate: wizard.draft.certificateProfileID != nil,
+                isWizard: true)
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -651,57 +652,7 @@ struct NewHostWizardView: View {
     }
 
     private func isAuthenticationFailure(_ failure: HostServerScanner.Failure) -> Bool {
-        failure.summary == TransportError.authenticationFailed.presentation.summary
-    }
-
-    private struct WizardFailureCopy {
-        let brief: String
-        let detail: String?
-    }
-
-    private func wizardFailureCopy(for failure: HostServerScanner.Failure) -> WizardFailureCopy {
-        if isAuthenticationFailure(failure) {
-            switch wizard.draft.authMethod {
-            case .deviceKey where wizard.draft.certificateProfileID == nil:
-                return WizardFailureCopy(
-                    brief: String(localized: "This Host rejected your Device Key."),
-                    detail: String(
-                        localized: "Add this device's key to ~/.ssh/authorized_keys on the Host (or C:\\ProgramData\\ssh\\administrators_authorized_keys for an Administrator account on Windows), or switch to Password, then tap Try Again."))
-            case .password:
-                return WizardFailureCopy(
-                    brief: String(localized: "The Host rejected the username or password."),
-                    detail: String(localized: "Check the username and password, then tap Try Again."))
-            default:
-                break
-            }
-        }
-        return splitFailureMessage(failure.message)
-    }
-
-    private func splitFailureMessage(_ message: String) -> WizardFailureCopy {
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let range = trimmed.range(of: ". ") {
-            let first = String(trimmed[..<range.upperBound]).trimmingCharacters(in: .whitespaces)
-            let rest = String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !rest.isEmpty {
-                return WizardFailureCopy(brief: first, detail: rest)
-            }
-        }
-        if let range = trimmed.range(of: "。") {
-            let first = String(trimmed[..<range.upperBound]).trimmingCharacters(in: .whitespaces)
-            let rest = String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !rest.isEmpty {
-                return WizardFailureCopy(brief: first, detail: rest)
-            }
-        }
-        if let newline = trimmed.firstIndex(of: "\n") {
-            let first = String(trimmed[..<newline]).trimmingCharacters(in: .whitespaces)
-            let rest = String(trimmed[trimmed.index(after: newline)...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !first.isEmpty, !rest.isEmpty {
-                return WizardFailureCopy(brief: first, detail: rest)
-            }
-        }
-        return WizardFailureCopy(brief: trimmed, detail: nil)
+        HostFailureCopy.isAuthenticationFailure(failure)
     }
 
     private func dismissKeyboard() {
@@ -767,6 +718,200 @@ extension NewHostWizard.Step {
         case .connect: String(localized: "Connect")
         case .trust: String(localized: "Trust")
         case .servers: String(localized: "Servers")
+        }
+    }
+}
+
+struct HostFailureCopy {
+    let brief: String
+    let detail: String?
+
+    static func isAuthenticationFailure(_ failure: HostServerScanner.Failure) -> Bool {
+        failure.summary == TransportError.authenticationFailed.presentation.summary
+    }
+
+    static func make(
+        for failure: HostServerScanner.Failure,
+        authMethod: Host.AuthMethod,
+        usesCertificate: Bool,
+        isWizard: Bool
+    ) -> HostFailureCopy {
+        if isAuthenticationFailure(failure) {
+            switch authMethod {
+            case .deviceKey where !usesCertificate:
+                let detail = isWizard
+                    ? String(
+                        localized: "Add this device's key to ~/.ssh/authorized_keys on the Host (or C:\\ProgramData\\ssh\\administrators_authorized_keys for an Administrator account on Windows), or switch to Password, then tap Try Again.")
+                    : splitMessage(failure.message).detail
+                return HostFailureCopy(
+                    brief: String(localized: "This Host rejected your Device Key."),
+                    detail: detail)
+            case .password:
+                let detail = isWizard
+                    ? String(localized: "Check the username and password, then tap Try Again.")
+                    : splitMessage(failure.message).detail
+                return HostFailureCopy(
+                    brief: String(localized: "The Host rejected the username or password."),
+                    detail: detail)
+            default:
+                break
+            }
+        }
+        return splitMessage(failure.message)
+    }
+
+    static func splitMessage(_ message: String) -> HostFailureCopy {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = trimmed.range(of: ". ") {
+            let first = String(trimmed[..<range.upperBound]).trimmingCharacters(in: .whitespaces)
+            let rest = String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rest.isEmpty {
+                return HostFailureCopy(brief: first, detail: rest)
+            }
+        }
+        if let range = trimmed.range(of: "。") {
+            let first = String(trimmed[..<range.upperBound]).trimmingCharacters(in: .whitespaces)
+            let rest = String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rest.isEmpty {
+                return HostFailureCopy(brief: first, detail: rest)
+            }
+        }
+        if let newline = trimmed.firstIndex(of: "\n") {
+            let first = String(trimmed[..<newline]).trimmingCharacters(in: .whitespaces)
+            let rest = String(trimmed[trimmed.index(after: newline)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !first.isEmpty, !rest.isEmpty {
+                return HostFailureCopy(brief: first, detail: rest)
+            }
+        }
+        return HostFailureCopy(brief: trimmed, detail: nil)
+    }
+}
+
+private struct KeyboardDismissTapInstaller: UIViewRepresentable {
+    let isEnabled: Bool
+    let onDismiss: @MainActor () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isEnabled: isEnabled, onDismiss: onDismiss)
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        let coordinator = context.coordinator
+        view.onAttach = { [weak coordinator] probe in
+            coordinator?.attachIfNeeded(from: probe)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        context.coordinator.isEnabled = isEnabled
+        context.coordinator.onDismiss = onDismiss
+        context.coordinator.attachIfNeeded(from: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class ProbeView: UIView {
+        var onAttach: ((UIView) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        required init?(coder: NSCoder) {
+            nil
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onAttach?(self)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            onAttach?(self)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isEnabled: Bool {
+            didSet {
+                recognizer?.isEnabled = isEnabled
+            }
+        }
+        var onDismiss: @MainActor () -> Void
+        private weak var attachedView: UIView?
+        private var recognizer: UITapGestureRecognizer?
+
+        init(isEnabled: Bool, onDismiss: @escaping @MainActor () -> Void) {
+            self.isEnabled = isEnabled
+            self.onDismiss = onDismiss
+        }
+
+        func attachIfNeeded(from probe: UIView) {
+            guard let targetView = findContainerView(from: probe) else { return }
+            if attachedView === targetView, recognizer != nil {
+                recognizer?.isEnabled = isEnabled
+                return
+            }
+            detach()
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+            tap.delegate = self
+            tap.cancelsTouchesInView = false
+            tap.delaysTouchesBegan = false
+            tap.delaysTouchesEnded = false
+            tap.isEnabled = isEnabled
+            targetView.addGestureRecognizer(tap)
+            attachedView = targetView
+            recognizer = tap
+        }
+
+        func detach() {
+            if let attachedView, let recognizer {
+                attachedView.removeGestureRecognizer(recognizer)
+            }
+            attachedView = nil
+            recognizer = nil
+        }
+
+        private func findContainerView(from probe: UIView) -> UIView? {
+            var responder: UIResponder? = probe
+            while let current = responder, !(current is UIViewController) {
+                responder = current.next
+            }
+            return (responder as? UIViewController)?.view
+        }
+
+        @objc private func handleTap() {
+            onDismiss()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard isEnabled else { return false }
+            var current: UIView? = touch.view
+            while let view = current {
+                if view is UITextField || view is UITextView || view is UITextInput || view is UINavigationBar {
+                    return false
+                }
+                if view === attachedView {
+                    break
+                }
+                current = view.superview
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
         }
     }
 }

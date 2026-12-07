@@ -40,6 +40,7 @@ struct HostMachineDetailView: View {
     @State private var isAddingByName = false
     @State private var setupGuideBackend: HostSetupBackend?
     @State private var didCopyDeviceKey = false
+    @State private var isFailureDetailExpanded = false
     @State private var isConfirmingHostKeyReplacement = false
     /// Updates, opened on the item whose failed row asked why.
     @State private var updatesRequest: HostUpdatesRequest?
@@ -265,7 +266,7 @@ struct HostMachineDetailView: View {
         let certBlocked = isCertificateBlocked(machine)
         return Section {
             if !certBlocked, case .failed(let failure) = scanner.phase, !failure.isDeclinedTrust {
-                lookFailureRow(failure)
+                lookFailureRow(failure, machine: machine)
             }
             if rows.isEmpty, scanner.isLooking {
                 Text("Looking for servers…")
@@ -436,27 +437,61 @@ struct HostMachineDetailView: View {
         }
     }
 
-    private func lookFailureRow(_ failure: HostServerScanner.Failure) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label {
+    private func lookFailureRow(_ failure: HostServerScanner.Failure, machine: HostMachine) -> some View {
+        let failureCopy = HostFailureCopy.make(
+            for: failure,
+            authMethod: machine.representative.authMethod,
+            usesCertificate: machine.representative.certificateProfileID != nil,
+            isWizard: false)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(failure.summary)
                         .font(.headline)
-                    Text(failure.message)
+                    Text(failureCopy.brief)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("hosts.host.lookFailure")
+
+            if let detail = failureCopy.detail {
+                if isFailureDetailExpanded {
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(.opacity)
+                        .accessibilityIdentifier("hosts.host.lookFailure.detail")
+                }
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        isFailureDetailExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(isFailureDetailExpanded ? "Hide Details" : "Details")
+                        Image(systemName: isFailureDetailExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Color.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("hosts.host.lookFailure.toggleDetails")
+            }
+
             if let loginURL = failure.overlayLoginURL {
                 Link(destination: loginURL) {
                     Label("Open Sign-In Link", systemImage: "person.badge.key")
                 }
             }
         }
-        .accessibilityIdentifier("hosts.host.lookFailure")
+        .padding(.vertical, 2)
     }
 
     // MARK: Connection
@@ -584,10 +619,20 @@ struct HostMachineDetailView: View {
 
     private func routesSection(_ machine: HostMachine) -> some View {
         let certBlocksReconnect = isCertificateBlocked(machine)
+        let reconnectAction: (@MainActor () -> Void)? = if certBlocksReconnect {
+            nil
+        } else if let reconnect = console.reconnect {
+            {
+                isFailureDetailExpanded = false
+                Task { await reconnect(machine) }
+            }
+        } else {
+            nil
+        }
         return HostRoutesSection(
             routes: machine.representative.routes,
             presentation: console.routes(of: machine),
-            reconnect: certBlocksReconnect ? nil : action(console.reconnect, on: machine),
+            reconnect: reconnectAction,
             stopConnecting: action(console.stopConnecting, on: machine),
             suppressFailures: certBlocksReconnect)
     }
@@ -637,6 +682,7 @@ struct HostMachineDetailView: View {
                         // profile fails locally before dialing, replacing any stale failure from
                         // the previous auth method (e.g. raw Device Key authenticationFailed).
                         if let reconnect = console.reconnect {
+                            isFailureDetailExpanded = false
                             Task { await reconnect(machine) }
                         }
                         if assigned == nil || (deviceCertificate?.isValid() == true) {
@@ -725,6 +771,7 @@ struct HostMachineDetailView: View {
     /// counts as seen: the user is looking at it.
     private func look() async {
         guard let machine else { return }
+        isFailureDetailExpanded = false
         let record = machine.representative
         newServers.formUnion(discoveries.unseen(on: machine).map(\.key))
         discoveries.markShown(on: machine.id)
