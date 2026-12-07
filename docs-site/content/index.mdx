@@ -6,31 +6,56 @@ description: Set up Heeler, the free iPhone and iPad app for Claude Code, Codex,
 import { Step, Steps } from '@fumadocs/base-ui/components/steps';
 import { GuideCard } from '@/components/guide-card';
 
-Heeler is a free, open-source (Apache-2.0) iPhone and iPad app that connects over SSH to [Herdr TUI](https://herdr.dev), [Herdr desktop (Herdr Core)](/herdr-core), [Tmux](/tmux), or [Rex](/rex) on your own Mac, Linux, or Windows machine, so you can watch and drive Claude Code, Codex, and other coding Agents.
+Heeler is a free, open-source (Apache-2.0) iPhone and iPad app that connects over SSH to [Herdr TUI](https://herdr.dev/tui/), [Herdr desktop (Herdr Core)](/herdr-core), [Tmux](/tmux), or [Rex](/rex) on your own Mac, Linux, or Windows machine, so you can watch and drive Claude Code, Codex, and other coding Agents.
 Agents keep running on your Host, the computer running Herdr, Tmux, or Rex, rather than on your phone.
-Use these guides to connect a Host, send instructions in [native Chat](/chat), and set up [Usage widgets](/usage#add-a-widget).
+Use these guides to pick a backend, connect a Host, send instructions in [native Chat](/chat), and set up [Usage widgets](/usage#add-a-widget).
 
 Explore [Heeler for iPhone and iPad](https://heelerapp.com/) or [download Heeler on the App Store](https://apps.apple.com/app/id6797263135).
 
 ## At a glance
 
-- **App Store:** Listed as "Heeler: Agent Console", for iPhone and iPad on iOS and iPadOS 18 or later. Free, with no account to create, and [open source](https://github.com/ZingerLittleBee/Heeler) under Apache-2.0.
-- **Backends:** Herdr TUI on macOS and Linux, and Herdr TUI 0.9.3 or newer on native Windows; Herdr desktop (Herdr Core) on macOS, Linux, and native Windows; Tmux 3.3 or newer on macOS and Linux; Rex on macOS, Linux, and native Windows.
-- **Connection:** Heeler talks to the Host over SSH, so your code never passes through Heeler's servers. Tailscale, ZeroTier, EasyTier, and tailcat are built in, so the phone needs no VPN app.
+- **App Store:** Listed as "Heeler: Agent Console", for iPhone and iPad on iOS and iPadOS 18 or later. Free, with no account to create, and [open source](https://github.com/ZingerLittleBee/Heeler) under Apache-2.0. Tap **Try Demo** on first launch to explore Agents, Chat, Terminals, and Changes before setting up SSH.
+- **Backends:** [Herdr TUI](https://herdr.dev/tui/) on macOS, Linux, and native Windows (0.9.3+); [Herdr desktop / Herdr Core](/herdr-core) on macOS, Linux, and native Windows; [Tmux 3.3+](/tmux) on macOS and Linux; [Rex](/rex) on macOS, Linux, and native Windows.
+- **Connection:** Heeler talks to the Host over SSH (Device Key, RSA Key, Password, or SSH Certificates under **Settings > SSH Identity**), so your code never passes through Heeler's servers. Tailscale, ZeroTier, EasyTier, and tailcat are built in, so the phone needs no VPN app.
 - **Chat:** Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp, and Devin CLI on macOS and Linux. On native Windows, Claude Code, Grok Build, Pi, and Oh My Pi, plus Codex, Antigravity CLI, and Droid on Herdr TUI.
-- **[Notifications](/notifications):** An end-to-end encrypted push when an Agent goes Blocked or Done, and a Live Activity on the Lock Screen and Dynamic Island. On macOS and Linux Hosts they come from the Heeler plugin on Herdr TUI and from the optional Host Helper on Herdr Core, Tmux, and Rex.
+- **[Notifications](/notifications) & [Usage](/usage):** End-to-end encrypted pushes for Blocked or Done, Live Activities, Usage Limits, and an optional **GitHub** tab (under **Settings > GitHub**) showing pull requests and issues read by `gh` on your Hosts. On macOS and Linux, notifications and Usage come from the Heeler plugin on Herdr TUI and from the optional Host Helper on Herdr Core, Tmux, and Rex.
 - **Independent:** Not affiliated with Anthropic, OpenAI, or the Herdr project.
 
 <Callout title="New here?">
-  With a Mac or Linux Host on the same network as your iPhone or iPad, such as the same Wi-Fi, the quickest start is
-  to [pair by scanning a code](/pairing). Otherwise, follow the three steps below. If you are not sure which network to
-  use, start with Tailscale.
+  Want to look around first? Tap **Try Demo** inside Heeler with no machine required. Ready to connect a Mac or Linux Host on the same Wi-Fi? The quickest start is [Pair by scanning](/pairing) (works with both Herdr TUI and `npx -y heeler-pair@latest` for Herdr Core, Tmux, or Rex). Away from home? Start with [Tailscale](/tailscale).
 </Callout>
+
+## Quick Start: 2 decisions
+
+### 1. Which backend should I pick?
+
+Heeler connects to a terminal server already running on your machine. Pick the one you already use, or choose based on your setup:
+
+| Backend | Pick this if… | Runs on | Guide |
+| --- | --- | --- | --- |
+| **Herdr TUI** | You want an Agent-first terminal workspace with built-in QR pairing, notifications, and Usage via the Heeler plugin ([herdr.dev/tui](https://herdr.dev/tui/)). | macOS, Linux, Windows (0.9.3+) | [Pair by scanning](/pairing) · [Windows](/windows-setup) |
+| **Herdr desktop (Herdr Core)** | You use the Herdr desktop app on macOS/Windows or want a standalone static server binary on Linux ([herdr.dev/download](https://herdr.dev/download/), [herdr.dev/core](https://herdr.dev/core/)). | macOS, Linux, Windows | [Herdr Core](/herdr-core) |
+| **Tmux (3.3+)** | You already live in `tmux` on macOS or Linux and don't want to switch terminal multiplexers. | macOS, Linux | [Tmux](/tmux) |
+| **Rex** | You already run a personal Rex server (`rex server install` / `rex server start`) on macOS, Linux, or Windows. | macOS, Linux, Windows | [Rex](/rex) |
+
+### 2. Same Wi-Fi or away from home?
+
+| Network option | Phone VPN app needed? | Account / VPS needed? | Best for | Guide |
+| --- | --- | --- | --- | --- |
+| **Same LAN / Wi-Fi** | No | Neither | Fastest first connection at home or office | [Pair by scanning](/pairing) |
+| **Tailscale** | No (built into Heeler) | Free Tailscale account | Most people away from home (recommended) | [Tailscale](/tailscale) |
+| **ZeroTier** | No (built into Heeler) | ZeroTier account | Existing ZeroTier users | [ZeroTier](/zerotier) |
+| **EasyTier** | No (built into Heeler) | No account (VPS relay for cellular) | Self-hosted mesh with no provider account | [EasyTier](/easytier) |
+| **tailcat** | No (built into Heeler) | Neither | Quick one-machine tunnel with no account | [tailcat](/tailcat) |
+| **Cloudflare Tunnel** | Yes (Cloudflare One Agent) or VPS | Cloudflare account | No open ports, prefer Cloudflare Zero Trust | [Cloudflare Tunnel](/cloudflare-tunnel) |
+| **VPS Jump Host** | No | Your own Debian/Ubuntu VPS | Full self-hosted reverse SSH tunnel | [Set up a Jump Host](/vps-jump-host-setup) |
+
+A Host can hold [multiple routes](/host-routes) (for example LAN + Tailscale) and Heeler automatically picks whichever answers first.
 
 ## Get started
 
 <Cards>
-  <GuideCard slug="pairing">Install the Heeler plugin, show a Pairing Code on the Host, and scan it. No form to fill in.</GuideCard>
+  <GuideCard slug="pairing">Pair a Mac or Linux Host by scanning a QR code — via the Heeler plugin (Herdr TUI) or `npx -y heeler-pair@latest` (Herdr Core, Tmux, Rex). No form to fill in.</GuideCard>
 </Cards>
 
 ## Set up by hand
@@ -40,107 +65,58 @@ Explore [Heeler for iPhone and iPad](https://heelerapp.com/) or [download Heeler
 
 ### Prepare the Host
 
-On the Mac that runs Herdr, install Herdr, turn on Remote Login, note the Mac's SSH fingerprint, and choose how
-Heeler signs in: [Prepare the Host](/overlay-networks#prepare-the-host). Going through a Jump Host? Skip the sign-in
-part; [its guide](/vps-jump-host-setup) sets up the key. For a Windows Host, follow [Windows setup](/windows-setup)
-instead.
+Install and start your chosen backend (Herdr TUI, Herdr Core, Tmux 3.3+, or Rex), enable SSH (macOS Remote Login or Linux OpenSSH), note the Host's SSH fingerprint, and add Heeler's Device Key: [Prepare the Host](/overlay-networks#prepare-the-host). Going through a Jump Host? [Its guide](/vps-jump-host-setup) sets up the key. On Windows, follow [Windows setup](/windows-setup) instead.
 
 </Step>
 <Step>
 
 ### Choose how to reach it
 
-On the same network, Heeler connects to the Mac directly. From anywhere else, use an overlay network such as
-[Tailscale](/tailscale), or a [Jump Host](/vps-jump-host-setup) on a Debian or Ubuntu VPS that you run. A Host can
-have [multiple routes](/host-routes), so it works both at home and away.
+On the same network, Heeler connects to the Host directly. From anywhere else, pick an option from the network table above, such as [Tailscale](/tailscale) or a [Jump Host](/vps-jump-host-setup). A Host can have [multiple routes](/host-routes), so it works both at home and away.
 
 </Step>
 <Step>
 
 ### Add the Host in Heeler
 
-Open **Hosts**, tap **Add Host**, and [fill in the form](/overlay-networks#connect-from-heeler) (through a Jump Host,
-use [these values](/vps-jump-host-setup#step-13-add-the-host-in-heeler)). Tap **Trust** only if the fingerprint
-matches the one you noted; through a Jump Host, Heeler asks about the VPS first, then the Mac. Then
-[verify the connection](/overlay-networks#verify-the-connection), including over cellular. Already paired? Add the
-Host's address on that network as [another route](/host-routes#add-a-route) instead.
+Open **Hosts**, tap **+** (or **Add Manually** when empty), and [fill in the form](/overlay-networks#connect-from-heeler) (through a Jump Host, use [these values](/vps-jump-host-setup#step-13-add-the-host-in-heeler)). Tap **Trust and Continue** only if the fingerprint matches the one you noted; through a Jump Host, Heeler asks about the VPS first, then the Host. Check the Servers you want, then [verify the connection](/overlay-networks#verify-the-connection), including over cellular. Already paired? Add the Host's remote address as [another route](/host-routes#add-a-route) instead.
 
 </Step>
 </Steps>
 
-## Overlay networks
-
-Heeler joins the network by itself, so your iPhone or iPad needs no VPN app. The Mac runs the provider's software.
+## Backends
 
 <Cards>
-  <GuideCard slug="overlay-networks">Prepare the Host, pick a provider, and connect from Heeler.</GuideCard>
-  <GuideCard slug="tailscale">Heeler joins your tailnet; the Mac runs the Tailscale app, or Tailscale from Terminal without a VPN. Start here if you are new.</GuideCard>
-  <GuideCard slug="zerotier">A private ZeroTier network; the Mac runs ZeroTier One.</GuideCard>
-  <GuideCard slug="easytier">No account needed. Away from home, it needs a relay or a Mac reachable from the internet.</GuideCard>
-  <GuideCard slug="tailcat">No account and no network to manage: a tunnel to the one Mac that runs tailcat.</GuideCard>
+  <GuideCard slug="herdr-core">Install and connect the Herdr desktop app or headless Herdr Core on macOS, Linux, and Windows.</GuideCard>
+  <GuideCard slug="tmux">Install Tmux 3.3+ and connect a Tmux server on macOS or Linux, with Claude Code hooks and the Host Helper.</GuideCard>
+  <GuideCard slug="rex">Install and start a personal Rex server on macOS, Linux, or Windows, open terminals, and use Chat.</GuideCard>
+  <GuideCard slug="windows-setup">Enable OpenSSH, set up Device Key (including Administrator accounts), and run Herdr TUI, Herdr Core, or Rex on Windows 11.</GuideCard>
 </Cards>
 
-## Cloudflare Tunnel
+## Remote access
 
-Cloudflare's own app on the phone carries the connection, and the Mac opens no port. The phone runs a system VPN
-instead, so this suits people who would rather not run an overlay network.
+Heeler joins Tailscale, ZeroTier, EasyTier, and tailcat directly so your phone needs no VPN app, or connects via Cloudflare Tunnel or a self-hosted VPS Jump Host.
 
 <Cards>
-  <GuideCard slug="cloudflare-tunnel">A private network route with no domain, or a VPS running the tunnel client, then a Direct route in Heeler.</GuideCard>
+  <GuideCard slug="overlay-networks">Prepare any Host, pick an overlay provider, and connect from Heeler.</GuideCard>
+  <GuideCard slug="tailscale">Built-in Tailscale node; no iOS VPN app. Start here if you are new to remote access.</GuideCard>
+  <GuideCard slug="zerotier">Join a private ZeroTier network with ZeroTier One on the Host.</GuideCard>
+  <GuideCard slug="easytier">No account needed. Away from home, uses a self-hosted relay or reachable Host.</GuideCard>
+  <GuideCard slug="tailcat">No account and no network to manage: a tunnel to one machine running tailcat.</GuideCard>
+  <GuideCard slug="cloudflare-tunnel">Private network route with Cloudflare One Agent, or a VPS running `cloudflared`.</GuideCard>
+  <GuideCard slug="vps-jump-host-setup">Reverse SSH tunnel through a Debian/Ubuntu VPS, one step at a time.</GuideCard>
+  <GuideCard slug="vps-jump-host">Jump Host trust model, key rotation, and VPS migration reference.</GuideCard>
+  <GuideCard slug="host-routes">Give a Host both a LAN address and a remote route; Heeler keeps the first that connects.</GuideCard>
 </Cards>
 
-## Jump Host
-
-If you run a Debian or Ubuntu VPS, the Mac can keep a reverse SSH tunnel open to it, and Heeler connects through
-the VPS's normal SSH port. No overlay network or provider account is needed, and the Mac's SSH port is never exposed
-to the internet.
+## Daily use
 
 <Cards>
-  <GuideCard slug="vps-jump-host-setup">A copy-and-check walkthrough, one device at a time.</GuideCard>
-  <GuideCard slug="vps-jump-host">The trust model, key rotation, and moving to a new VPS.</GuideCard>
-</Cards>
-
-## Hosts
-
-<Cards>
-  <GuideCard slug="herdr-core">Connect to the Herdr desktop app or headless Herdr Core on macOS, Linux, and Windows.</GuideCard>
-  <GuideCard slug="tmux">Connect to a Tmux server you already run on macOS or Linux, with Claude Code hooks and the Host Helper.</GuideCard>
-  <GuideCard slug="rex">Connect to a Rex server on macOS, Linux, or Windows, open terminals and start new shells, and use Chat (ten programs on macOS/Linux; Claude Code, Grok Build, Pi, and Oh My Pi on Windows).</GuideCard>
-  <GuideCard slug="updates">Update every Host's Heeler plugin and Host Helper from the Hosts tab, and what to do by hand when an update fails.</GuideCard>
-  <GuideCard slug="host-routes">Give a Host its LAN address and a route for away; Heeler keeps the first that connects.</GuideCard>
-  <GuideCard slug="windows-setup">SSH login and automatic startup of SSH and Herdr on Windows 11.</GuideCard>
+  <GuideCard slug="chat">Open native Chat, set up the Host for each program, send messages, and answer a Blocked Agent.</GuideCard>
+  <GuideCard slug="chat-troubleshooting">What each Chat message means and how to fix common issues.</GuideCard>
+  <GuideCard slug="notifications">Turn on encrypted pushes and Live Activity per Host, and fix missing notifications.</GuideCard>
+  <GuideCard slug="voice-input">Dictate on device (iOS 26+, no API key) or with OpenAI, DeepInfra, ElevenLabs, SiliconFlow (China), Volcengine (China), or Custom.</GuideCard>
+  <GuideCard slug="usage">Read Usage Limits and 30-day Token Usage across Hosts, manage multi-harness Accounts, and add widgets.</GuideCard>
+  <GuideCard slug="updates">Update every Host's Heeler plugin and Host Helper from the Hosts tab, or update by hand.</GuideCard>
   <GuideCard slug="selinux">Let SSH open Herdr's socket on Fedora, RHEL, and their derivatives when SELinux blocks it.</GuideCard>
-</Cards>
-
-## Chat
-
-Use Claude Code and Codex on iPhone or iPad through native Chat. Read conversations, send instructions, and answer supported Agent questions with buttons instead of terminal keys.
-
-<Cards>
-  <GuideCard slug="chat">Open Chat, set up the Host for each program, send messages, and answer a Blocked Agent.</GuideCard>
-  <GuideCard slug="chat-troubleshooting">What each Chat message means and what to do about it.</GuideCard>
-</Cards>
-
-## Notifications
-
-Get an end-to-end encrypted push when an Agent is Blocked or Done, even with Heeler closed, and follow a Host's Agents in a Live Activity on the Lock Screen.
-
-<Cards>
-  <GuideCard slug="notifications">Turn on notifications and Live Activity for each Host, see what sends them on each backend, and fix ones that don't arrive.</GuideCard>
-</Cards>
-
-## Voice Input
-
-Speak to the Composer in the Agent terminal or Chat using your own API key, and edit the text in your draft before sending.
-
-<Cards>
-  <GuideCard slug="voice-input">Set up OpenAI, DeepInfra, ElevenLabs, SiliconFlow (China), or a custom service, add Keywords and a Prompt, and speak into the Composer.</GuideCard>
-</Cards>
-
-## Usage
-
-See how close your Claude Code, Codex, and Antigravity CLI accounts are to their Usage Limits, and what your Agents used.
-
-<Cards>
-  <GuideCard slug="usage">Read Usage Limits and Token Usage across Hosts, and keep them on the Home Screen and Lock Screen with widgets.</GuideCard>
 </Cards>

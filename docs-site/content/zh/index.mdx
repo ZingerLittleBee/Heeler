@@ -6,29 +6,56 @@ description: 配置 Heeler：一款免费的 iPhone 和 iPad 应用，通过 SSH
 import { Step, Steps } from '@fumadocs/base-ui/components/steps';
 import { GuideCard } from '@/components/guide-card';
 
-Heeler 是一款免费、开源（Apache-2.0）的 iPhone 和 iPad 应用，通过 SSH 连接你自己的 Mac、Linux 或 Windows 电脑上的 [Herdr TUI](https://herdr.dev)、[Herdr 桌面端（Herdr Core）](/zh/herdr-core)、[Tmux](/zh/tmux) 或 [Rex](/zh/rex)，让你查看并操控 Claude Code、Codex 和其他编程 Agent。
+Heeler 是一款免费、开源（Apache-2.0）的 iPhone 和 iPad 应用，通过 SSH 连接你自己的 Mac、Linux 或 Windows 电脑上的 [Herdr TUI](https://herdr.dev/tui/)、[Herdr 桌面端（Herdr Core）](/zh/herdr-core)、[Tmux](/zh/tmux) 或 [Rex](/zh/rex)，让你查看并操控 Claude Code、Codex 和其他编程 Agent。
 Agent 始终在你的 Host（运行 Herdr、Tmux 或 Rex 的电脑）上运行，而不是在手机上。
-这些指南介绍如何连接 Host、在[原生 Chat](/zh/chat) 中发送指令，以及设置[用量小组件](/zh/usage#添加小组件)。
+这些指南介绍如何选择后端、连接 Host、在[原生 Chat](/zh/chat) 中发送指令，以及设置[用量小组件](/zh/usage#添加小组件)。
 
 访问 [Heeler 官网，了解 iPhone 与 iPad 版](https://heelerapp.com/)，或[在 App Store 下载 Heeler](https://apps.apple.com/app/id6797263135)。Heeler 暂未在中国大陆 App Store 上架，未上架的国家和地区可以使用 [TestFlight](https://testflight.apple.com/join/aXSxRn4r) 版本。
 
 ## 概览
 
-- **App Store：** 名为“Heeler: Agent Console”，支持 iOS 和 iPadOS 18 或更高版本的 iPhone 与 iPad。免费、无需注册账号，并以 Apache-2.0 许可在 [GitHub 开源](https://github.com/ZingerLittleBee/Heeler)。
-- **后端：** macOS 和 Linux 上的 Herdr TUI，原生 Windows 上的 Herdr TUI 0.9.3 或更高版本；macOS、Linux 和原生 Windows 上的 Herdr 桌面端（Herdr Core）；macOS 和 Linux 上的 Tmux 3.3 或更高版本；macOS、Linux 和原生 Windows 上的 Rex。
-- **连接：** Heeler 通过 SSH 直连 Host，代码不经过 Heeler 的服务器。App 内置 Tailscale、ZeroTier、EasyTier 和 tailcat，手机无需安装 VPN 应用。
+- **App Store：** 名为“Heeler: Agent Console”，支持 iOS 和 iPadOS 18 或更高版本的 iPhone 与 iPad。免费、无需注册账号，并以 Apache-2.0 许可在 [GitHub 开源](https://github.com/ZingerLittleBee/Heeler)。首次打开可轻点 **体验演示（Try Demo）**，无需配置 SSH 即可浏览 Agent、对话、终端与代码变更。
+- **后端：** macOS、Linux 与原生 Windows（0.9.3+）上的 [Herdr TUI](https://herdr.dev/tui/)；macOS、Linux 与原生 Windows 上的 [Herdr 桌面端（Herdr Core）](/zh/herdr-core)；macOS 与 Linux 上的 [Tmux 3.3+](/zh/tmux)；macOS、Linux 与原生 Windows 上的 [Rex](/zh/rex)。
+- **连接：** Heeler 通过 SSH 直连 Host（支持设备密钥、RSA 密钥、密码，以及 **设置 > SSH Identity** 中的 SSH 证书），代码不经过 Heeler 的服务器。App 内置 Tailscale、ZeroTier、EasyTier 和 tailcat，手机无需安装 VPN 应用。
 - **Chat：** macOS 和 Linux 上支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Droid、Amp 和 Devin CLI。原生 Windows 上支持 Claude Code、Grok Build、Pi 和 Oh My Pi，Herdr TUI 上还支持 Codex、Antigravity CLI 和 Droid。
-- **[通知](/zh/notifications)：** Agent 进入 Blocked 或 Done 时收到端到端加密推送，并在锁屏和灵动岛上通过实时活动查看 Agent。在 macOS 和 Linux Host 上，这些功能由 Herdr TUI 上的 Heeler 插件，以及 Herdr Core、Tmux 和 Rex 上可选的 Host Helper 提供。
+- **[通知](/zh/notifications)与[用量](/zh/usage)：** 端到端加密的 Blocked/Done 推送、锁屏实时活动、用量额度统计，以及可选的 **GitHub** 标签页（在 **设置 > GitHub** 中开启，展示 Host 上 `gh` 读取的 PR 与 Issue）。在 macOS 和 Linux 上，通知和用量由 Herdr TUI 上的 Heeler 插件或 Herdr Core、Tmux、Rex 上可选的 Host Helper 提供。
 - **独立项目：** 与 Anthropic、OpenAI 和 Herdr 项目均无隶属关系。
 
 <Callout title="初次使用？">
-  如果 Host 是 Mac 或 Linux，并且与 iPhone 或 iPad 处于同一网络（例如同一个 Wi-Fi），最快的方式是[扫码配对](/zh/pairing)。否则请按下面三个步骤操作。如果还不确定选哪种网络，建议从 Tailscale 开始。
+  想先体验界面？打开 Heeler 后直接轻点 **体验演示（Try Demo）**，无需先配机器。如果要连接同一 Wi-Fi 下的 Mac 或 Linux，最快的方式是[扫码配对](/zh/pairing)（同时支持 Herdr TUI 插件和适用于 Herdr Core、Tmux、Rex 的 `npx -y heeler-pair@latest`）。需要外出远程连接？建议从 [Tailscale](/zh/tailscale) 开始。
 </Callout>
+
+## 快速开始：做两个选择
+
+### 1. 我该选哪个后端？
+
+Heeler 通过 SSH 连接到你电脑上已经运行的终端服务端。如果你已经在用其中之一，直接连即可；如果尚未安装，可按场景选择：
+
+| 后端 | 适合场景 | 支持平台 | 教程 |
+| --- | --- | --- | --- |
+| **Herdr TUI** | 想要专为 Agent 打造的终端工作区，并通过 Heeler 插件一站式获得扫码配对、通知与用量统计（[herdr.dev/tui](https://herdr.dev/tui/)）。 | macOS、Linux、Windows（0.9.3+） | [扫码配对](/zh/pairing) · [Windows 配置](/zh/windows-setup) |
+| **Herdr 桌面端（Herdr Core）** | 正在使用 Herdr 桌面端，或想在 Linux 上运行轻量独立二进制服务端（[herdr.dev/download](https://herdr.dev/download/)、[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux、Windows | [Herdr Core](/zh/herdr-core) |
+| **Tmux（3.3+）** | 习惯在 macOS 或 Linux 上用 `tmux`，不想更换终端复用器。 | macOS、Linux | [Tmux](/zh/tmux) |
+| **Rex** | 已经在 macOS、Linux 或 Windows 上运行个人 Rex 服务端（`rex server install` / `rex server start`）。 | macOS、Linux、Windows | [Rex](/zh/rex) |
+
+### 2. 同一 Wi-Fi 还是外出远程访问？
+
+| 连接方式 | 手机需装 VPN App？ | 需要账号或 VPS？ | 适用场景 | 教程 |
+| --- | --- | --- | --- | --- |
+| **同一局域网 / Wi-Fi** | 否 | 都不需要 | 在家或办公室最快首次连通 | [扫码配对](/zh/pairing) |
+| **Tailscale** | 否（Heeler 内置） | 免费 Tailscale 账号 | 大多数人外出远程访问（推荐） | [Tailscale](/zh/tailscale) |
+| **ZeroTier** | 否（Heeler 内置） | ZeroTier 账号 | 已有 ZeroTier 网络的用户 | [ZeroTier](/zh/zerotier) |
+| **EasyTier** | 否（Heeler 内置） | 无需账号（蜂窝外网需自建 VPS 中继） | 不依赖第三方账号的自建组网 | [EasyTier](/zh/easytier) |
+| **tailcat** | 否（Heeler 内置） | 都不需要 | 无需账号、单台机器直连隧道 | [tailcat](/zh/tailcat) |
+| **Cloudflare Tunnel** | 是（Cloudflare One Agent）或 VPS | Cloudflare 账号 | 路由器不开放端口、偏好 Cloudflare Zero Trust | [Cloudflare Tunnel](/zh/cloudflare-tunnel) |
+| **VPS 跳板机（Jump Host）** | 否 | 自备 Debian/Ubuntu VPS | 完全自托管的反向 SSH 隧道 | [配置 Jump Host](/zh/vps-jump-host-setup) |
+
+一台 Host 可以同时配置[多条路由](/zh/host-routes)（例如局域网 + Tailscale），Heeler 会自动选用最先连通的一条。
 
 ## 快速开始
 
 <Cards>
-  <GuideCard slug="pairing" locale="zh">安装 Heeler 插件，在 Host 上显示配对码并扫描，无需填写表单。</GuideCard>
+  <GuideCard slug="pairing" locale="zh">扫描二维码配对 Mac 或 Linux 主机：支持 Herdr TUI 插件，以及面向 Herdr Core、Tmux、Rex 的 `npx -y heeler-pair@latest`，无需填写表单。</GuideCard>
 </Cards>
 
 ## 手动配置
@@ -38,95 +65,58 @@ Agent 始终在你的 Host（运行 Herdr、Tmux 或 Rex 的电脑）上运行�
 
 ### 准备 Host
 
-在运行 Herdr 的 Mac 上安装 Herdr、开启“远程登录”（Remote Login）、记下 Mac 的 SSH 指纹，并选择 Heeler 的登录方式：[准备 Host](/zh/overlay-networks#准备-host)。如果打算通过 Jump Host 连接，可以先跳过登录方式部分，[Jump Host 配置指南](/zh/vps-jump-host-setup)会一并配置密钥。如果使用的是 Windows Host，请改为参考 [Windows 配置指南](/zh/windows-setup)。
+安装并启动你选择的后端（Herdr TUI、Herdr Core、Tmux 3.3+ 或 Rex）、开启 SSH（macOS 远程登录或 Linux OpenSSH）、记下 SSH 指纹，并添加 Heeler 的设备密钥：[准备 Host](/zh/overlay-networks#准备-host)。如果打算通过 Jump Host 连接，[Jump Host 配置指南](/zh/vps-jump-host-setup)会一并配置密钥。Windows 主机请改用 [Windows 配置指南](/zh/windows-setup)。
 
 </Step>
 <Step>
 
 ### 选择连接方式
 
-在同一局域网下，Heeler 可以直接连接 Mac。如果在局域网外，可以使用 [Tailscale](/zh/tailscale) 等 Overlay Network，或使用自己搭建在 Debian / Ubuntu VPS 上的 [Jump Host](/zh/vps-jump-host-setup)。同一台 Host 可以配置[多条路由（Route）](/zh/host-routes)，在家和外出都能无缝切换。
+在同一局域网下，Heeler 可以直接连接 Host。在局域网外，从上方的网络对比表中选一种方式（如 [Tailscale](/zh/tailscale) 或 [Jump Host](/zh/vps-jump-host-setup)）。同一台 Host 可以配置[多条路由](/zh/host-routes)，在家和外出都能无缝切换。
 
 </Step>
 <Step>
 
 ### 在 Heeler 中添加 Host
 
-打开 **Hosts**，轻点 **Add Host**，然后[填写表单](/zh/overlay-networks#从-heeler-连接)（如果通过 Jump Host 连接，请按[这里的字段值](/zh/vps-jump-host-setup#步骤-13在-heeler-中添加-host)填写）。核对显示的指纹与之前记下的一致后，再轻点 **Trust**；通过 Jump Host 连接时，Heeler 会先询问 VPS 的指纹，再询问 Mac 的指纹。最后[验证连接](/zh/overlay-networks#验证连接)，包括在蜂窝网络下测试。如果已经扫码配对，请改为把 Host 在该网络中的地址添加为[另一条路由](/zh/host-routes#添加路由)。
+打开 **主机（Hosts）**，轻点 **+**（列表为空时轻点 **手动添加（Add Manually）**），然后[填写表单](/zh/overlay-networks#从-heeler-连接)（通过 Jump Host 连接请按[这里的字段值](/zh/vps-jump-host-setup#步骤-13在-heeler-中添加-host)填写）。核对显示的指纹与之前记下的一致后，再轻点 **信任并继续（Trust and Continue）**；通过 Jump Host 连接时，Heeler 会先询问 VPS 的指纹，再询问目标主机的指纹。勾选要开启的 Server，最后[验证连接](/zh/overlay-networks#验证连接)（包括蜂窝网络测试）。如果已经扫码配对，请改为把远程地址添加为[另一条路由](/zh/host-routes#添加路由)。
 
 </Step>
 </Steps>
 
-## Overlay Network
-
-Heeler 会直接加入 Overlay Network，iPhone 或 iPad 上无需额外安装 VPN 应用，只需在 Mac 上运行对应服务商的客户端。
+## 后端配置
 
 <Cards>
-  <GuideCard slug="overlay-networks" locale="zh">准备 Host、选择服务商，并从 Heeler 建立连接。</GuideCard>
-  <GuideCard slug="tailscale" locale="zh">Heeler 直接加入你的 tailnet，Mac 运行 Tailscale 应用，也可以在终端以免 VPN 方式运行。初次使用推荐从这里开始。</GuideCard>
-  <GuideCard slug="zerotier" locale="zh">接入私有 ZeroTier 网络，Mac 运行 ZeroTier One。</GuideCard>
-  <GuideCard slug="easytier" locale="zh">无需注册账号；局域网外连接需要自建中继或具有公网入口的 Mac。</GuideCard>
-  <GuideCard slug="tailcat" locale="zh">无需账号，也没有网络要管理：一条只通向运行 tailcat 的那台 Mac 的隧道。</GuideCard>
+  <GuideCard slug="herdr-core" locale="zh">在 macOS、Linux 与 Windows 上安装并连接 Herdr 桌面端或无界面 Herdr Core。</GuideCard>
+  <GuideCard slug="tmux" locale="zh">在 macOS 或 Linux 上安装 Tmux 3.3+ 并连接 Tmux 服务端，支持 Claude Code hooks 与 Host Helper。</GuideCard>
+  <GuideCard slug="rex" locale="zh">在 macOS、Linux 或 Windows 上安装并启动个人 Rex 服务端，打开终端并使用原生 Chat。</GuideCard>
+  <GuideCard slug="windows-setup" locale="zh">在 Windows 11 上配置 OpenSSH、设备密钥（含管理员账户）以及 Herdr TUI、Herdr Core 或 Rex。</GuideCard>
 </Cards>
 
-## Cloudflare Tunnel
+## 远程连接
 
-由 Cloudflare 官方客户端 App 在手机上承载连接，Mac 不开放任何端口；代价是手机上运行一个系统 VPN，适合不想用 Overlay Network 的人。
+Heeler 内置 Tailscale、ZeroTier、EasyTier 和 tailcat，手机无需安装 VPN 应用；也可通过 Cloudflare Tunnel 或自建 VPS 跳板机连接。
 
 <Cards>
-  <GuideCard slug="cloudflare-tunnel" locale="zh">无需域名的私有网络路由，或在一台 VPS 上运行隧道客户端；最后在 Heeler 中添加一条 Direct 路由。</GuideCard>
+  <GuideCard slug="overlay-networks" locale="zh">准备任意平台 Host、选择 Overlay Network 服务商，并从 Heeler 建立连接。</GuideCard>
+  <GuideCard slug="tailscale" locale="zh">内置 Tailscale 节点，手机免装 VPN 应用。初次配置远程连接推荐从这里开始。</GuideCard>
+  <GuideCard slug="zerotier" locale="zh">接入私有 ZeroTier 网络，Host 运行 ZeroTier One。</GuideCard>
+  <GuideCard slug="easytier" locale="zh">无需注册账号；局域网外连接需要自建中继或具有公网入口的 Host。</GuideCard>
+  <GuideCard slug="tailcat" locale="zh">无需账号，也没有网络要管理：一条只通向运行 tailcat 的那台机器的隧道。</GuideCard>
+  <GuideCard slug="cloudflare-tunnel" locale="zh">使用 Cloudflare One Agent 的私有网络路由，或在一台 VPS 上运行 `cloudflared`。</GuideCard>
+  <GuideCard slug="vps-jump-host-setup" locale="zh">通过 Debian / Ubuntu VPS 搭建反向 SSH 隧道的分步指南。</GuideCard>
+  <GuideCard slug="vps-jump-host" locale="zh">Jump Host 的信任模型、密钥轮换与迁移到新 VPS 的参考说明。</GuideCard>
+  <GuideCard slug="host-routes" locale="zh">为同一台 Host 同时配置局域网地址与外网路由，Heeler 自动选用最先连通的一条。</GuideCard>
 </Cards>
 
-## 跳板机（Jump Host）
-
-如果你有一台 Debian 或 Ubuntu VPS，可以让 Mac 保持一条到 VPS 的反向 SSH 隧道，Heeler 通过 VPS 的常规 SSH 端口中转连接。这种方式不需要 Overlay Network 或第三方服务商账号，也不会把 Mac 的 SSH 端口暴露到公网。
+## 日常使用
 
 <Cards>
-  <GuideCard slug="vps-jump-host-setup" locale="zh">按设备分步执行的复制粘贴配置指南，每步均可核对结果。</GuideCard>
-  <GuideCard slug="vps-jump-host" locale="zh">信任模型、密钥轮换与迁移到新 VPS 的参考说明。</GuideCard>
-</Cards>
-
-## 主机配置（Host）
-
-<Cards>
-  <GuideCard slug="herdr-core" locale="zh">连接 macOS、Linux 与 Windows 上的 Herdr 桌面端或无界面 Herdr Core。</GuideCard>
-  <GuideCard slug="tmux" locale="zh">连接你在 macOS 或 Linux 上运行的 Tmux 服务端，支持 Claude Code hooks 与 Host Helper。</GuideCard>
-  <GuideCard slug="rex" locale="zh">连接 macOS、Linux 或 Windows 上的 Rex 服务端，打开终端与新建 Shell，并使用 Chat（macOS/Linux 支持十个程序；Windows 支持 Claude Code、Grok Build、Pi 与 Oh My Pi）。</GuideCard>
-  <GuideCard slug="updates" locale="zh">在 Hosts 标签中一次更新所有 Host 的 Heeler 插件与 Host Helper，以及更新失败时的手动处理方法。</GuideCard>
-  <GuideCard slug="host-routes" locale="zh">为同一台 Host 同时配置局域网地址与外网路由，Heeler 会自动选用最先连通的一条。</GuideCard>
-  <GuideCard slug="windows-setup" locale="zh">在 Windows 11 上配置 SSH 登录，并让 SSH 与 Herdr 开机自动启动。</GuideCard>
+  <GuideCard slug="chat" locale="zh">打开原生 Chat、为各个程序配置 Host、发送消息，以及用按钮回答处于 Blocked 状态的 Agent。</GuideCard>
+  <GuideCard slug="chat-troubleshooting" locale="zh">Chat 中每条提示的含义与常见问题的排查方法。</GuideCard>
+  <GuideCard slug="notifications" locale="zh">逐台开启端到端加密推送与锁屏 Live Activity，并排查收不到通知的问题。</GuideCard>
+  <GuideCard slug="voice-input" locale="zh">使用 iOS 26+ 本机识别（无需 API key），或配置 OpenAI、DeepInfra、ElevenLabs、SiliconFlow (China)、Volcengine (China) 及自定义服务。</GuideCard>
+  <GuideCard slug="usage" locale="zh">跨 Host 查看用量额度与 30 天 Token 用量、管理多程序 Account，并添加主屏与锁屏小组件。</GuideCard>
+  <GuideCard slug="updates" locale="zh">在主机标签中一次更新所有 Host 的 Heeler 插件与 Host Helper，以及失败时的手动更新方法。</GuideCard>
   <GuideCard slug="selinux" locale="zh">在 Fedora、RHEL 及其衍生版本上，SELinux 阻止 SSH 打开 Herdr socket 时的放行方法。</GuideCard>
-</Cards>
-
-## Chat
-
-在 iPhone 或 iPad 上通过原生 Chat 使用 Claude Code 和 Codex。阅读对话、发送指令，并用按钮回答支持的 Agent 提问，无需输入终端按键。
-
-<Cards>
-  <GuideCard slug="chat" locale="zh">打开 Chat、为各个程序配置 Host、发送消息，以及回答处于 Blocked 状态的 Agent。</GuideCard>
-  <GuideCard slug="chat-troubleshooting" locale="zh">Chat 中每条提示的含义和处理方法。</GuideCard>
-</Cards>
-
-## 通知
-
-Agent 进入 Blocked 或 Done 时，即使关闭了 Heeler 也能收到端到端加密推送，还可以在锁屏上通过 Live Activity 查看某台 Host 上的 Agent。
-
-<Cards>
-  <GuideCard slug="notifications" locale="zh">逐台开启 Host 的通知与 Live Activity，了解各后端由谁发送通知，并排查收不到通知的问题。</GuideCard>
-</Cards>
-
-## Voice Input
-
-在 Agent 终端或 Chat 的 Composer 中使用你自己的 API key 语音输入，发送前先在草稿中修改文字。
-
-<Cards>
-  <GuideCard slug="voice-input" locale="zh">配置 OpenAI、DeepInfra、ElevenLabs、SiliconFlow (China) 或自定义服务，设置 Keywords 与 Prompt，并在 Composer 中录音转写。</GuideCard>
-</Cards>
-
-## Usage
-
-查看 Claude Code、Codex 与 Antigravity CLI 账号离 Usage Limits 还有多远，以及 Agent 用了多少。
-
-<Cards>
-  <GuideCard slug="usage" locale="zh">跨 Host 查看 Usage Limits 和 Token Usage，并用小组件把它们放到主屏和锁屏上。</GuideCard>
 </Cards>

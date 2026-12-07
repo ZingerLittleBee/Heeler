@@ -1,13 +1,29 @@
 # Connect Herdr Core
 
-Agents in the Herdr desktop app belong to Herdr Core, a server separate from Herdr TUI. On a machine that runs both, each is a Server of the same Host in Heeler. Most people run Herdr Core with the Herdr desktop app on a Mac, and Heeler also connects to Linux Herdr Core and [native Windows](#native-windows) `herdr-core.exe`. On macOS and Linux, Agent Notifications, Live Activity, and Usage need the [Host Helper](#host-helper).
+Agents in the Herdr desktop app belong to Herdr Core, a server separate from [Herdr TUI](https://herdr.dev/tui/). On a machine that runs both, each is a Server of the same Host in Heeler. Most people run Herdr Core with the Herdr desktop app on a Mac, and Heeler also connects to headless Linux Herdr Core and [native Windows](#native-windows) `herdr-core.exe`. On macOS and Linux, Agent Notifications, Live Activity, and Usage need the [Host Helper](#host-helper).
 
 ## Before you start
 
 - [Heeler](https://apps.apple.com/app/id6797263135) installed on your iPhone or iPad.
-- Remote Login turned on for the Mac and its SSH fingerprint noted: [Prepare the Host](overlay-networks.md#prepare-the-host). On Linux, run OpenSSH. On Windows, follow [Windows setup](windows-setup.md).
-- The Herdr desktop app running on the Mac, or Herdr Core running on Linux or [native Windows](#native-windows).
-- A way for your phone to reach the Mac: directly on the same network, or over an [overlay network](overlay-networks.md). A Host can have [multiple routes](host-routes.md).
+- SSH enabled on the Host: [Prepare the Host](overlay-networks.md#prepare-the-host) for macOS or Linux, or [Windows setup](windows-setup.md#1-enable-ssh) for Windows.
+- The Herdr desktop app or standalone Herdr Core installed and running (see [Install and start Herdr Core](#install-and-start-herdr-core) below).
+- Optional: [Node.js](https://nodejs.org/) 20 or newer on macOS or Linux if you plan to use QR pairing (`npx -y heeler-pair@latest`) or the [Host Helper](#host-helper). On Ubuntu 24.04 and Debian 12, `sudo apt install nodejs` installs Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
+- A way for your phone to reach the Host: directly on the same network, over an [overlay network](overlay-networks.md), or through a [Jump Host](vps-jump-host-setup.md). A Host can have [multiple routes](host-routes.md).
+
+## Install and start Herdr Core
+
+Herdr offers two separate products: **Herdr Desktop** (which runs **Herdr Core** under the hood) and **Herdr TUI** (the terminal app at `herdr.dev/tui/`). You do not need Herdr TUI to use Herdr Core.
+
+- **macOS (Herdr desktop app):** Download and open the desktop app from [herdr.dev/download](https://herdr.dev/download/). Opening the app starts Herdr Core automatically.
+- **Linux (standalone Herdr Core):** Install the static binary from [herdr.dev/core](https://herdr.dev/core/) and start the server:
+
+  ```sh
+  curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+  ~/.local/bin/herdr-core server start
+  ```
+
+  Add `~/.local/bin` to your shell `PATH` if you want to run `herdr-core` directly. Heeler also finds `~/.local/bin/herdr-core` automatically over SSH.
+- **Windows:** Install from [herdr.dev/download](https://herdr.dev/download/) or [herdr.dev/core](https://herdr.dev/core/), then follow [Native Windows](#native-windows).
 
 ## Add a Host
 
@@ -17,7 +33,7 @@ Heeler never starts a core when connecting or checking. Start the Herdr desktop 
 
 1. In **Hosts**, tap **+**, or **Add Manually** when empty. On a Mac or Linux machine you can [scan a Pairing Code](pairing.md#pair-a-machine-without-herdr) instead, which skips this step and goes straight to [choosing the Servers](#2-choose-the-servers).
 2. Enter the **Address** and your SSH **User**. **More Options** has the port, a Jump Host and an overlay network.
-3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into the Host's `~/.ssh/authorized_keys`.
+3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into `~/.ssh/authorized_keys` on macOS or Linux (`chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`). On Windows, follow [Set up Device Key on Windows](windows-setup.md#set-up-device-key-on-windows), because Windows administrator accounts require `C:\ProgramData\ssh\administrators_authorized_keys` instead of `~/.ssh/authorized_keys`.
 4. Tap **Connect**, check the Host's key fingerprint, and tap **Trust and Continue**.
 
 | Connect | Trust |
@@ -158,7 +174,7 @@ The Helper never starts a core; while none runs, it waits. Everything it writes 
 
 ### 2. Install the Helper
 
-The Helper needs Node.js 20 or newer on the Host, and runs as a `systemd` user service on Linux or a `launchd` LaunchAgent on macOS.
+The Helper needs Node.js 20 or newer on the Host, and runs as a `systemd` user service on Linux or a `launchd` LaunchAgent on macOS. On Ubuntu 24.04 and Debian 12, `apt install nodejs` ships Node 18, which the Helper rejects; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
 
 1. Tap **Install**.
 2. On Linux, if **Systemd Linger** appears, tap **Turn On Linger** to keep the Helper running after logout. The button runs `loginctl --no-ask-password enable-linger` without `sudo`. When the Host refuses, the sheet shows `sudo loginctl enable-linger <user>` for an administrator.
@@ -211,6 +227,7 @@ Add a Windows machine over OpenSSH:
 - **Starting a new conversation with `/new`:** After `/new` in Codex, use the terminal until you exit and run `codex resume --no-daemon`. In Pi without the Host Helper, `/new` is noticed only after a Chat message fails to appear in the old conversation.
 - **Federated Terminals:** Omitted. Add the other machine as its own Host.
 - **Wrapper scripts:** A script that runs an Agent as its child stays in **Terminals**. Start the Agent with `exec`, as in `exec claude "$@"`, to list it in **Agents**.
+- **Running as `root` on Linux:** Running `herdr-core` as `root` works for basic terminals and linger, but disables OSC 7577 resume (`herdr-core` requires an unelevated user for OSC 7577 resume). Use a regular user account when possible.
 - **First-time `zsh` without `~/.zshrc`:** `zsh` opens its wizard and a new Agent waits until you finish it or create `~/.zshrc`.
 
-Last checked on 2026-11-06 against Herdr Core 0.1.18 and the Herdr desktop app 0.1.13.
+Last checked on 2026-12-07 against Herdr Core 0.1.23 and the Herdr desktop app 0.1.13.

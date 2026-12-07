@@ -5,7 +5,7 @@
 
 ## 没有 Show Chat
 
-在 macOS 和 Linux 的 Herdr TUI Host 上，Chat 支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Amp 和 Factory Droid。Amp 需要 Heeler 0.1.24 或更新版本，请从 Chat 安装 Heeler 的 Amp 插件，并在 Amp 中重新加载。[Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) 指南列出了各 Host 系统上支持的程序，包括 Herdr Core 和 Rex 的原生 Windows。Host 连接后才会出现 **Show Chat**。
+在 macOS 和 Linux 的 Herdr TUI Host 上，Chat 支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Amp、Factory Droid 与本地 Devin CLI。在原生 Windows 的 Herdr TUI Host（Heeler 0.1.25+）上，Chat 支持 Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 和 Droid（参见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)）。Amp 需要 Heeler 0.1.24 或更新版本，请从 Chat 安装 Heeler 的 Amp 插件并在 Amp 中重新加载。[Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) 指南列出了各 Host 系统上支持的程序，包括 Herdr Core 和 Rex 的原生 Windows。Host 连接后才会出现 **显示对话（Show Chat）**。
 
 ## Waiting for Conversation
 
@@ -37,7 +37,7 @@ Codex 在 [openai/codex#48500](https://github.com/openai/codex/issues/48500) 中
 | **Claude Code** | Claude Code 在到达输入提示符后才会登记会话。请在终端完成登录，或回答信任目录等启动提示。 |
 | **Grok Build** | Grok Build 运行时会列出当前活跃对话。执行 `/new` 后，同一个进程会同时列出新旧两个对话，请重启 Grok Build 或使用 **Choose a Conversation**。 |
 | **Pi 与 Oh My Pi** | Pi 和 Oh My Pi 通过 Heeler 的扩展（`heeler-session.js`）上报当前对话。在 macOS 和 Linux 的 Herdr Core、Tmux 与 Rex Host 上，请在该 Host 的详情页安装 [Host Helper](herdr-core.md#host-helper) 并重启 Agent。在没有安装 Helper 的 [Rex](rex.md#pi-与-oh-my-pi) Host 上（原生 Windows 上的 Rex 都属于这种情况），以及[原生 Windows 上的 Herdr Core](herdr-core.md#chat) Host 上，请在 Chat 中轻点 **Add Heeler's Extension…** 并重启 Agent。如果扩展已经安装，说明该 Agent 是在安装前启动的，或启动时带了 `--no-extensions`——请启用扩展后重启。未装扩展时，Oh My Pi 仍会在首条消息之后跟上对话。 |
-| **Antigravity CLI** | Antigravity CLI 在发送首条消息时才创建对话；Chat 只会向无参数启动的 `agy` 发送首条消息，其他启动方式请先在终端发送。如果该对话已在另一个终端打开，第二个终端不会持有它的锁，请先关闭另一个终端。 |
+| **Antigravity CLI** | Antigravity CLI 在发送首条消息时才创建对话，首条消息可以直接在 Chat 中发送。如果该对话已在另一个终端打开，使用 `--conversation`、`--resume`、`-r`、`--continue` 或 `-c` 打开的第二个 `agy` 不会持有它的锁，Chat 因此无法判断它显示的是哪个对话；请先关闭另一个终端。 |
 | **OpenCode** | 从 **New Agent** 启动的 OpenCode 2.1 及以上版本，或配置了 Heeler 插件（**Let Chat Follow OpenCode…**）的 OpenCode 会上报当前对话。 |
 | **Windows 无法读取进程** | Heeler 无法在 Host 上读取该 Agent 的进程信息。请让 `herdr-core` 与 SSH 会话以相同权限运行（均使用非管理员权限），并避免 PowerShell 处于受限语言模式（Constrained Language Mode）。 |
 

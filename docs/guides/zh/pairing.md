@@ -1,5 +1,3 @@
-<!-- Translated from docs/guides/pairing.md at a8f57cae -->
-
 # 扫码配对 Host
 
 扫描配对码，通过 SSH 将 iPhone 或 iPad 连接到 Host，随后就能在 Heeler 中查看 Claude Code、Codex 和其他编程 Agent 的状态。
@@ -9,8 +7,12 @@
 ## 开始之前
 
 - 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)。
-- 一台运行 [Herdr](https://herdr.dev/docs/install/) 0.7.5 或更高版本的 Mac 或 Linux 机器，并安装 [Node.js](https://nodejs.org/) 20 或更高版本。机器上没有 Herdr、只运行 Herdr Core、Tmux 或 Rex 时，也能用一条命令配对：请直接跳到[配对没有 Herdr 的机器](#配对没有-herdr-的机器)。Windows Host 不支持配对，请按 [Windows 配置](windows-setup.md)手动添加。
-- iPhone 或 iPad 与这台机器处于同一网络（例如同一个 Wi-Fi），或连接到同一个 VPN。配对不会使用 Heeler 中 **Settings > Overlay Networks** 里的网络；这些网络可以在配对完成后再添加，用于[外出时使用](#外出时使用)。
+- 一台装有 [Node.js](https://nodejs.org/) 20 或更高版本的 Mac 或 Linux 机器。注意 Ubuntu 24.04 与 Debian 12 的 `sudo apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
+- **选择对应的配对命令：**
+  - 如果运行 **[Herdr TUI](https://herdr.dev/tui/)**（终端版，0.7.5 或更高版本），请按下方第 1–4 步操作。
+  - 如果运行 **Herdr 桌面端**（Herdr Core）、独立版 **Herdr Core**、**Tmux** 或 **Rex**（未安装 Herdr TUI），只需一条命令：直接跳到[配对没有 Herdr 的机器](#配对没有-herdr-的机器)。（注：`herdr.dev` 默认指向 Herdr 桌面端，Herdr TUI 位于 [herdr.dev/tui/](https://herdr.dev/tui/)。）
+  - **Windows** 主机不支持扫码配对，请按 [Windows 配置](windows-setup.md)手动添加。
+- iPhone 或 iPad 与这台机器处于同一网络（例如同一个 Wi-Fi），或连接到同一个 VPN。配对不会使用 Heeler 中 **设置 > 叠加网络（Settings > Overlay Networks）** 里的网络；这些网络可以在配对完成后再添加，用于[外出时使用](#外出时使用)。
 - 预留约两分钟：配对码只能使用一次，两分钟后失效。
 
 ## 1. 开启 SSH
@@ -49,7 +51,7 @@ Herdr 会下载并构建插件。当插件版本低于当前 Heeler 所需的版
 
 **运行位置：Mac 或 Linux**
 
-用 Heeler 将要登录的账户打开 Herdr（运行 `herdr`），并把窗口调大到约 40 行高、90 列宽，以便完整显示二维码。在 Herdr 的任一窗格中运行：
+先用 Heeler 将要登录的账户启动 Herdr TUI（运行 `herdr`；如果尚未打开 `herdr` 就直接运行调用命令，会报错 `no Herdr server is running`），并把终端窗口调大到至少 34 行高、63 列宽（建议约 40 × 90），以便完整显示二维码。在 Herdr 的任一窗格中运行：
 
 ```sh
 herdr plugin action invoke heeler.pair
@@ -66,7 +68,7 @@ herdr plugin action invoke heeler.pair
 
 **运行位置：iPhone 或 iPad**
 
-1. 打开 **Hosts**，轻点 **Scan to Pair**（**+** 旁边的二维码按钮）。在带侧边栏的 iPad 上，从侧边栏底部打开 **Hosts**。
+1. 打开 **主机（Hosts）**，轻点 **扫码配对（Scan to Pair）**（**+** 旁边的二维码按钮）。在带侧边栏的 iPad 上，从侧边栏底部打开 **主机**。
 
    <a href="../images/hosts/hosts-list.png"><img src="../images/hosts/hosts-list.png" width="300" alt="Hosts 标签页，右上角显示 + 旁边的 Scan to Pair 二维码按钮，下方显示一台已连接的 Host"></a>
 
@@ -85,8 +87,9 @@ herdr plugin action invoke heeler.pair
 
 ## 配对之后
 
-- 打开 **Agents** 查看已连接 Host 上的编程 Agent，再打开某个 Agent 使用它的终端或 [Chat](chat.md)。
-- Host 会以你的用户名和这台机器的地址命名。如需重命名，请从 **Hosts** 中打开它并轻点 **Edit**。
+- 打开 **Agent（Agents）** 查看已连接 Host 上的编程 Agent，再打开某个 Agent 使用它的终端或 [Chat](chat.md)。
+- **在 Herdr TUI 中使用 Chat：** 在 Host 上运行 `herdr integration status`，对未显示 `current` 的程序安装集成（如 `herdr integration install claude`、`codex` 等）。使用 Codex 时，请以 `codex --no-daemon` 启动（或在 shell 配置中添加 `alias codex='codex --no-daemon'`）。详见[在 Chat 中使用 Agent](chat.md#配置-host)。
+- Host 会以你的用户名和这台机器的地址命名。如需重命名，请从 **主机（Hosts）** 中打开它并轻点 **编辑（Edit）**。
 - Heeler 使用这台设备的 Device Key（设备密钥）登录。如需配对另一台 iPhone 或 iPad，请在那台设备上重复步骤 3 和步骤 4。
 - 如果这台机器已经在 **Hosts** 中，且用户名和地址都相同，再次配对不会新增条目：最后一步会说明这一点，并在该 Host 上打开你勾选的 Server。地址不同时会新增一个条目，在不再需要的条目上向左轻扫并轻点 **Remove**。
 - 再次配对还能修复提示 **The host key changed** 的 Host（例如机器重装之后），或丢失了这台设备密钥的 Host。主机密钥变了时最后一步会说明，完成后 Heeler 信任新 Pairing Code 里的密钥并重新连接该 Host。
@@ -97,15 +100,15 @@ herdr plugin action invoke heeler.pair
 
 **运行位置：Mac 或 Linux**
 
-只运行 Herdr Core、Tmux 或 Rex、没有 Herdr 的机器没有插件可以显示配对码。按[步骤 1](#1-开启-ssh) 开启 SSH，然后以 Heeler 要登录的账户，在这台机器的终端中运行下面的命令。需要 [Node.js](https://nodejs.org/) 20 或更高版本，以及 0.1.20 之后的 Heeler 版本：
+运行 Herdr 桌面端（Herdr Core）、独立版 Herdr Core、Tmux 或 Rex、且没有安装 Herdr TUI 的机器没有插件可以显示配对码。按[步骤 1](#1-开启-ssh) 开启 SSH，然后以 Heeler 要登录的账户，在至少 34 行高、63 列宽的终端中运行下面的命令。需要 [Node.js](https://nodejs.org/) 20 或更高版本（Ubuntu 24.04 / Debian 12 的 `apt install nodejs` 默认安装 Node 18，请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+），以及 0.1.20 之后的 Heeler 版本：
 
 ```sh
 npx -y heeler-pair@latest
 ```
 
-`npx` 会下载并运行这条命令，不会留下任何安装内容。它显示的界面与弹窗相同：勾选 iPhone 或 iPad 能访问到的地址，按 Enter，然后按[步骤 4](#4-在-heeler-中扫码) 扫描二维码。Heeler 会列出在这台机器上找到的 Server，例如 **Herdr Core** 和 **Tmux**。尚未运行的 Server 可以之后在 Host 页面上打开。
+`npx` 会下载并运行这条命令，不会留下任何安装内容。它显示的界面与弹窗相同：勾选 iPhone 或 iPad 能访问到的地址，按 Enter，然后按[步骤 4](#4-在-heeler-中扫码) 扫描二维码。Heeler 会列出在这台机器上找到的 Server，例如 **Herdr Core**、**Tmux** 和 **Rex**。尚未运行的 Server 可以之后在 Host 页面上打开。
 
-机器位于端口映射之后时，直接用参数传入 iPhone 或 iPad 实际访问的地址和端口，无需编写 `pair.json`：
+机器位于端口映射、NAT 或云服务器之后时（网卡上可能只有手机无法直连的 `10.x` / `172.x` 内网 IP），请直接用 `--address` 和 `--port` 传入 iPhone 或 iPad 实际访问的地址和端口，无需编写 `pair.json`：
 
 ```sh
 npx -y heeler-pair@latest --port 2222 --address 192.168.1.10

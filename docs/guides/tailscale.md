@@ -8,11 +8,13 @@ Heeler runs a built-in Tailscale node inside the app and joins your tailnet by i
 - A Tailscale account that can add devices.
 - To keep the Mac free of a VPN, follow [Run Tailscale without a VPN on the Mac (advanced)](#run-tailscale-without-a-vpn-on-the-mac-advanced) instead of step 2.
 
-## 1. Prepare the Mac
+## 1. Prepare the Host
 
-Complete [Prepare the Host](overlay-networks.md#prepare-the-host). You don't need Tailscale SSH.
+Complete [Prepare the Host](overlay-networks.md#prepare-the-host) (macOS, Linux, or Windows). You don't need Tailscale SSH.
 
-## 2. Install Tailscale on the Mac
+## 2. Install Tailscale on the Host
+
+On **Linux** or **Windows**, install Tailscale from [tailscale.com/download](https://tailscale.com/download), run `sudo tailscale up` (or sign in via the Windows app), and note the machine's Tailscale IP. On **macOS**:
 
 1. Download the **Standalone** app from [Install Tailscale on macOS](https://tailscale.com/docs/install/mac) and open it.
 2. Allow the VPN configuration when asked. On macOS 15 and later, also turn on **Tailscale Network Extension** in **System Settings > General > Login Items & Extensions > Network Extensions**. For older macOS, see [Tailscale's extension steps](https://tailscale.com/docs/concepts/macos-sysext).
@@ -64,7 +66,7 @@ Instead of the Tailscale app in step 2, you can run Tailscale on the Mac from Te
 
 ### 1. Check SSH on the Mac
 
-After [Prepare the Mac](#1-prepare-the-mac), check that SSH answers on the Mac itself:
+After [Prepare the Host](#1-prepare-the-host), check that SSH answers on the Mac itself:
 
 ```sh
 nc -vz 127.0.0.1 22
@@ -228,7 +230,7 @@ If the Mac still appears in the Tailscale admin console, remove it there.
 | The Mac isn't in **Choose from Tailnet…** | Check that both are in the same tailnet and approved, or type the Mac's Tailscale IP into **Address**. |
 | SSH times out | Check that the Mac is awake and online, and your access rules allow port 22. |
 | SSH sign-in fails | Use the Mac account's key or password, not your Tailscale login. |
-| SSH works but Herdr checks fail | Recheck Herdr in [Prepare the Host](overlay-networks.md#prepare-the-host). |
+| SSH works but backend checks fail | Recheck your backend (Herdr, Tmux, or Rex) in [Prepare the Host](overlay-networks.md#prepare-the-host). |
 | **Not signed in** or **Signed out** | Tap **Sign In** on the network's row, or open the network and tap **Sign In with Browser**. |
 | Without a VPN: Terminal B can't connect to Tailscale, or shows a different machine | Keep Terminal A running or check the LaunchAgent, and use the guide's exact socket path. |
 | Without a VPN: the Mac is online but SSH times out | Check that `nc -vz 127.0.0.1 22` works on the Mac, and that your access rules allow Heeler to reach the Mac on `tcp:22`. |
@@ -242,5 +244,3 @@ If the Mac still appears in the Tailscale admin console, remove it there.
 To remove Heeler's access, delete its device on the admin console's **Machines** page, and revoke any auth key you used on the **Keys** page.
 
 Checked against Tailscale's documentation on 2026-10-09. Commands without a VPN were checked against Tailscale 1.104.1 in October 2026.
-
-Maintainers: see the [guide maintenance record](../agents/overlay-network-guides.md).

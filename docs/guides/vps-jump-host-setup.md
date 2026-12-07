@@ -1,7 +1,7 @@
 # Set Up Remote Access Through a VPS
 
-Follow this guide when the Mac running Herdr is behind NAT and Heeler
-cannot reach it directly.
+Follow this guide when a Host (macOS or Linux running Herdr TUI, Herdr Core, Tmux, or Rex) is behind NAT and Heeler
+cannot reach it directly. The step-by-step commands below use macOS (with `launchd`); on Linux, use OpenSSH and a `systemd` user/system service in place of Steps 1 and 12.
 
 The resulting connection path is:
 
@@ -19,8 +19,8 @@ runbook, see [VPS Jump Host and Reverse-Tunnel Deployment](vps-jump-host.md).
 
 You need:
 
-- an iPhone with Heeler installed;
-- a Mac with Herdr installed;
+- an iPhone or iPad with Heeler installed;
+- a Mac or Linux Host with SSH and your backend (Herdr TUI, Herdr Core, Tmux, or Rex) installed;
 - administrator access to a maintained Debian or Ubuntu VPS;
 - the VPS public IP address;
 - the VPS SSH service port, normally `22`;

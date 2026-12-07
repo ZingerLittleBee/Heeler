@@ -1,14 +1,29 @@
-<!-- Translated from docs/guides/herdr-core.md at a8f57cae -->
 # 连接 Herdr Core
 
-Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 Herdr TUI 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent Notifications、Live Activity 和 Usage 需要 [Host Helper](#host-helper)。
+Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 [Herdr TUI](https://herdr.dev/tui/) 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接无界面 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent 通知、实时活动和用量统计需要 [Host Helper](#host-helper)。
 
 ## 开始之前
 
 - 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)。
-- 在 Mac 上开启“远程登录”并记录其 SSH 指纹：[准备 Host](overlay-networks.md#准备-host)。在 Linux 上运行 OpenSSH。在 Windows 上请按 [Windows 配置](windows-setup.md)操作。
-- 在 Mac 上运行 Herdr 桌面端，或在 Linux、[原生 Windows](#native-windows) 上运行 Herdr Core。
-- 让手机能够连通 Mac：处于同一局域网下直连，或通过 [Overlay Network](overlay-networks.md) 连接。一个 Host 可以配置[多条路由](host-routes.md)。
+- 在 Host 上开启 SSH：macOS 或 Linux 参见[准备 Host](overlay-networks.md#准备-host)，Windows 参见 [Windows 配置](windows-setup.md#1-启用-ssh)。
+- 已安装并运行 Herdr 桌面端或独立版 Herdr Core（参见下方[安装并启动 Herdr Core](#安装并启动-herdr-core)）。
+- 可选：如果在 macOS 或 Linux 上使用扫码配对（`npx -y heeler-pair@latest`）或 [Host Helper](#host-helper)，需要 [Node.js](https://nodejs.org/) 20 或更新版本。注意 Ubuntu 24.04 和 Debian 12 的 `sudo apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
+- 让手机能够连通 Host：处于同一局域网下直连、通过 [Overlay Network](overlay-networks.md) 连接，或经由 [Jump Host](vps-jump-host-setup.md) 中转。一个 Host 可以配置[多条路由](host-routes.md)。
+
+## 安装并启动 Herdr Core
+
+Herdr 提供两款独立产品：**Herdr 桌面端**（底层运行 **Herdr Core**）与 **Herdr TUI**（终端版，位于 `herdr.dev/tui/`）。使用 Herdr Core 无需安装 Herdr TUI。
+
+- **macOS（Herdr 桌面端）：** 前往 [herdr.dev/download](https://herdr.dev/download/) 下载并打开桌面端应用，打开后会自动启动 Herdr Core。
+- **Linux（独立版 Herdr Core）：** 从 [herdr.dev/core](https://herdr.dev/core/) 安装静态二进制文件并启动服务端：
+
+  ```sh
+  curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+  ~/.local/bin/herdr-core server start
+  ```
+
+  如需直接运行 `herdr-core`，请将 `~/.local/bin` 加入 shell 的 `PATH`。Heeler 通过 SSH 连接时也会自动检测 `~/.local/bin/herdr-core`。
+- **Windows：** 前往 [herdr.dev/download](https://herdr.dev/download/) 或 [herdr.dev/core](https://herdr.dev/core/) 安装，然后参阅 [Native Windows](#native-windows)。
 
 ## 添加 Host
 
@@ -16,10 +31,10 @@ Heeler 在连接或检查时绝不会启动 core。请先启动 Herdr 桌面端�
 
 ### 1. 连接
 
-1. 在 **Hosts** 中轻点 **+**，列表为空时轻点 **Add Manually**。在 Mac 或 Linux 机器上也可以改为[扫描配对码](pairing.md#配对没有-herdr-的机器)，这样会跳过本步骤，直接进入[选择 Server](#2-选择-server)。
-2. 输入 **Address** 和 SSH **User**。端口、Jump Host 和 Overlay Network 在 **More Options** 中。
-3. 选择 **Device Key**、**RSA Key** 或 **Password**。若选择 **Device Key**，请将公钥行复制到 Host 的 `~/.ssh/authorized_keys` 中。
-4. 轻点 **Connect**，核对 Host 的密钥指纹，然后轻点 **Trust and Continue**。
+1. 在 **主机（Hosts）** 中轻点 **+**，列表为空时轻点 **手动添加（Add Manually）**。在 Mac 或 Linux 机器上也可以改为[扫描配对码](pairing.md#配对没有-herdr-的机器)，跳过本步骤直接进入[选择 Server](#2-选择-server)。
+2. 输入 **地址（Address）** 和 SSH **用户（User）**。端口、Jump Host 和叠加网络在 **更多选项（More Options）** 中。
+3. 选择 **设备密钥（Device Key）**、**RSA 密钥（RSA Key）** 或 **密码（Password）**。若选择 **设备密钥**，在 macOS 或 Linux 上将公钥行复制到 `~/.ssh/authorized_keys`（并执行 `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`）。在 Windows 上请遵循[在 Windows 上配置设备密钥](windows-setup.md#在-windows-上配置设备密钥)，因为 Windows 管理员账户必须写入 `C:\ProgramData\ssh\administrators_authorized_keys` 而非 `~/.ssh/authorized_keys`。
+4. 轻点 **连接（Connect）**，核对 Host 的密钥指纹，然后轻点 **信任并继续（Trust and Continue）**。
 
 | Connect | Trust |
 | --- | --- |
@@ -159,7 +174,7 @@ Host Helper 绝不会启动 core；没有 core 运行时，它会等待。它写
 
 ### 2. 安装 Helper
 
-Helper 需要 Host 上装有 Node.js 20 或更新版本，在 Linux 上以 `systemd` 用户服务运行，在 macOS 上以 `launchd` LaunchAgent 运行。
+Helper 需要 Host 上装有 Node.js 20 或更新版本，在 Linux 上以 `systemd` 用户服务运行，在 macOS 上以 `launchd` LaunchAgent 运行。Ubuntu 24.04 与 Debian 12 的 `apt install nodejs` 默认安装 Node 18，会被 Helper 拒绝；请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
 
 1. 轻点 **Install**。
 2. 在 Linux 上，如果出现 **Systemd Linger**，请轻点 **Turn On Linger** 以在注销后保持 Helper 运行。该按钮会运行不带 `sudo` 的 `loginctl --no-ask-password enable-linger`。当 Host 拒绝时，面板会显示供管理员运行的 `sudo loginctl enable-linger <user>`。
@@ -212,6 +227,7 @@ macOS 可能会提示 `node` 可在后台运行，并将其列在“登录项”
 - **使用 `/new` 开始新对话：** 在 Codex 中执行 `/new` 后，请先使用终端，直到退出并运行 `codex resume --no-daemon`。在未安装 Host Helper 的 Pi 中，只有在从 Chat 发送的消息未出现在旧对话中之后，才会察觉到 `/new`。
 - **Federated Terminals：** 不显示。请将另一台机器作为单独的 Host 添加。
 - **包装脚本：** 以子进程方式运行 Agent 的脚本会留在 **Terminals** 中。请用 `exec` 启动 Agent（例如 `exec claude "$@"`），它才会显示在 **Agents** 中。
+- **在 Linux 上以 `root` 运行：** 以 `root` 运行 `herdr-core` 可以正常使用基础终端和 linger，但会禁用 OSC 7577 恢复功能（`herdr-core` 要求非特权用户以启用 OSC 7577 恢复）。建议尽量使用普通用户账户。
 - **首次使用无 `~/.zshrc` 的 `zsh`：** `zsh` 会打开其配置向导，新启动的 Agent 会一直等待，直到你完成向导或创建 `~/.zshrc`。
 
-最后核对于 2026-11-06，核对依据为 Herdr Core 0.1.18 与 Herdr 桌面端 0.1.13。
+最后核对于 2026-12-07，核对依据为 Herdr Core 0.1.23 与 Herdr 桌面端 0.1.13。

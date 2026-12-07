@@ -5,10 +5,19 @@ Connect Heeler to a Tmux server you already run on a Mac or Linux Host over SSH,
 ## Before you start
 
 - [Heeler](https://apps.apple.com/app/id6797263135) installed on your iPhone or iPad.
-- Remote Login turned on for the Mac and its SSH fingerprint noted: [Prepare the Host](overlay-networks.md#prepare-the-host). On Linux, run OpenSSH. Native Windows is not supported for Tmux Hosts.
-- Tmux 3.3 or newer (`tmux -V`) on your login shell's `PATH`. Ubuntu 22.04 and AlmaLinux or Rocky Linux 9 ship Tmux 3.2a, so install a newer build there first.
-- A running Tmux server on the Mac (`tmux` or `tmux -L <name>`). On Linux, you can start Tmux ahead of time, tap **Start Tmux** on the Server's page, or let **New Workspace** start it later.
+- SSH enabled on the Host: [Prepare the Host](overlay-networks.md#prepare-the-host) (macOS Remote Login or Linux OpenSSH). Native Windows is not supported for Tmux Hosts.
+- Tmux 3.3 or newer (`tmux -V`) on your login shell's `PATH` (see [Install or upgrade Tmux](#install-or-upgrade-tmux) below).
+- A running Tmux server on macOS (`tmux` or `tmux -L <name>`). On Linux, you can start Tmux ahead of time, tap **Start Tmux** on the Server's page, or let **New Workspace** start it later.
+- Optional: [Node.js](https://nodejs.org/) 20 or newer if you plan to use QR pairing (`npx -y heeler-pair@latest`) or the [Host Helper](#host-helper). On Ubuntu 24.04 and Debian 12, `apt install nodejs` ships Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
 - A way for your iPhone or iPad to reach the Host: directly on the same network, over an [overlay network](overlay-networks.md), or through a [Jump Host](vps-jump-host-setup.md). A Host can have [multiple routes](host-routes.md).
+
+## Install or upgrade Tmux
+
+Check your installed version first with `tmux -V`. Heeler requires **Tmux 3.3 or newer** (3.5+ adds `extended-keys` support for Shift-Return):
+
+- **macOS (Homebrew):** `brew install tmux`
+- **Ubuntu 24.04+ / Debian 12+:** `sudo apt update && sudo apt install tmux` (ships 3.3a / 3.4)
+- **Ubuntu 22.04 / AlmaLinux 9 / Rocky Linux 9:** System packages ship Tmux 3.2a, which is too old. Install a newer build via [Homebrew on Linux](https://brew.sh/) (`brew install tmux`), `conda`/`pixi` (`conda install -c conda-forge tmux`), a static build from [tmux-builds](https://github.com/tmux/tmux-builds/releases), or [building from source](https://github.com/tmux/tmux/wiki/Installing), and ensure it is on your login shell's `PATH`.
 
 ## Add a Host
 
@@ -18,7 +27,7 @@ Heeler never starts a Tmux server when connecting or checking.
 
 1. In **Hosts**, tap **+**, or **Add Manually** when empty. You can [scan a Pairing Code](pairing.md#pair-a-machine-without-herdr) instead, which skips this step and goes straight to [choosing the Servers](#2-choose-the-servers).
 2. Enter the **Address** and your SSH **User**. **More Options** has the port, a Jump Host and an overlay network.
-3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into the Host's `~/.ssh/authorized_keys`.
+3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into the Host's `~/.ssh/authorized_keys` (`chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`).
 4. Tap **Connect**, check the Host's key fingerprint, and tap **Trust and Continue**.
 
 | Connect | Trust |
@@ -159,7 +168,7 @@ After Heeler connects, it reads each Agent's conversation in the background, so 
 
 ## Host Helper
 
-Everyday terminal and Chat use do not require the Host Helper. Install it on macOS or Linux (Node.js 20 or newer) to add:
+Everyday terminal and Chat use do not require the Host Helper. Install it on macOS or Linux (Node.js 20 or newer; on Ubuntu 24.04 / Debian 12 do not rely on `apt`'s Node 18 — install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew) to add:
 
 - **Agent Notifications** (**Blocked**, **Error**, and **Done**), in-app banners, and **Live Activity**;
 - **[Usage](usage.md)** (Token Usage, Usage Limits, and Home Screen and Lock Screen widgets);
@@ -181,6 +190,5 @@ For what each notification means and what to check when none arrive, see [Get Ag
 - **Pi and Oh My Pi extensions:** They report **Idle**, **Working**, **Done**, and **Error**, not **Blocked**, and starting Pi via `npx` does not load the extension.
 - **Panes already redirecting output:** If you already redirect a pane's output in Tmux, Heeler leaves it alone and Codex, Grok Build, OpenCode, Oh My Pi, or Antigravity CLI in that pane stays **Unknown**.
 - **Wrapper scripts:** A script that starts an Agent as a child process stays in **Terminals**; end the script with `exec`, such as `exec claude "$@"`, so the Agent leads the pane.
-- **What has been tested so far:** Tmux Hosts have been exercised in the iOS Simulator against macOS (Tmux 3.3 and 3.7b) and Debian 12 (Tmux 3.3, 3.3a, and 3.7b) Hosts, including starting a stopped Linux server from **New Workspace**, with live Agents, **Chat**, Claude Code hooks, and the Host Helper. They have not been tried on a physical iPhone or iPad.
 
-Last checked on 2026-11-27 against macOS and Debian 12 Hosts with Tmux 3.3, 3.3a, and 3.7b.
+Last checked on 2026-12-07 against macOS, Debian 12, and Ubuntu 24.04 Hosts with Tmux 3.3, 3.3a, 3.4, and 3.7b.

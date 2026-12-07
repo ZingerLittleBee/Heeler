@@ -9,7 +9,7 @@
 
 **在 iPhone 和 iPad 上掌控你自己机器上运行的编程 Agent。**
 
-支持 [Herdr TUI](https://herdr.dev)、Herdr 桌面端（Herdr Core）、Tmux 和 Rex。
+支持 [Herdr TUI](https://herdr.dev/tui/)、[Herdr 桌面端](https://herdr.dev/download/)（[Herdr Core](https://herdr.dev/core/)）、Tmux 和 [Rex](https://www.superlogical.com/rex/docs/linux/installation)。
 
 [![GitHub stars](https://img.shields.io/github/stars/ZingerLittleBee/Heeler?style=flat-square&color=E8B923&logo=github&logoColor=white)](https://github.com/ZingerLittleBee/Heeler/stargazers)
 [![CI](https://img.shields.io/github/actions/workflow/status/ZingerLittleBee/Heeler/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/ZingerLittleBee/Heeler/actions/workflows/ci.yml)
@@ -63,38 +63,51 @@ Heeler 是 iPhone 和 iPad 上免费、独立、开源的 Agent 控制台，也�
 - **实时终端**：libghostty 渲染的 Agent 真实终端，支持原生历史回看和选择；也可以在 Agent 的目录打开普通 shell。
 - **通知与实时活动**：Agent 进入 Blocked 或 Done 时收到端到端加密的推送，锁屏和灵动岛上实时显示 Agent。中继读不到内容。[隐私说明](PRIVACY.md)
 - **Usage**：Claude Code、Codex 与 Antigravity CLI 的 Usage Limits 及重置时间，最多 30 天的 Token Usage 和估算 API 费用，以及主屏和锁屏小组件。[Usage 教程](https://docs.heelerapp.com/zh/usage)
-- **Composer**：用完整的 iOS 键盘或语音起草，一次 Send 投递。工具键盘提供 Agent 控制键、Skills 和 Snippets，还可以附上照片或最大 64 MiB 的文件。[Voice Input 教程](https://docs.heelerapp.com/zh/voice-input)
+- **Composer**：用完整的 iOS 键盘或语音起草（iOS 26+ 支持免 API key 的本机识别，也支持自带语音 API key），一次 Send 投递。工具键盘提供 Agent 控制键、Skills 和 Snippets，还可以附上照片或最大 64 MiB 的文件。[Voice Input 教程](https://docs.heelerapp.com/zh/voice-input)
 - **随处可连**：内置 Tailscale、ZeroTier、EasyTier 和 tailcat，手机无需安装 VPN 应用。不可直连的机器可以走跳板机，一台 Host 可以有多条路由。[Overlay Network](https://docs.heelerapp.com/zh/overlay-networks) · [跳板机](https://docs.heelerapp.com/zh/vps-jump-host-setup) · [多条路由](https://docs.heelerapp.com/zh/host-routes)
-- **其他**：扫码配对、Worktrees、查看已暂存和未暂存文件的 Changes、只读的 Files 文件浏览与 localhost Port Preview（macOS/Linux）、Agent 间的 Hand Off、30 个主题，以及支持 Magic Keyboard 快捷键、多窗口和拖放的 iPad 版。
+- **其他**：无需配置 SSH 的体验演示（Try Demo）、扫码配对、SSH 证书（**设置 > SSH Identity**）、可选的 **GitHub** 标签页（读取 Host 上 `gh` 的 PR 与 Issue）、Worktrees、查看已暂存和未暂存文件的 Changes、只读的 Files 文件浏览与 localhost Port Preview（macOS/Linux）、Agent 间的 Hand Off、30 个主题，以及支持 Magic Keyboard 快捷键、多窗口和拖放的 iPad 版。
 
 ## 安装
 
-从 [App Store](https://apps.apple.com/us/app/id6797263135) 或 [TestFlight](https://testflight.apple.com/join/aXSxRn4r) 安装 Heeler。机器上需要开启 SSH，并运行下面任意一种后端：
+从 [App Store](https://apps.apple.com/us/app/id6797263135) 或 [TestFlight](https://testflight.apple.com/join/aXSxRn4r) 安装 Heeler。首次打开可直接轻点 **体验演示（Try Demo）**，无需先配置机器即可预览 Agent、Chat、终端与变更视图。
 
-| 后端 | 运行平台 | 教程 |
-| --- | --- | --- |
-| [Herdr TUI](https://herdr.dev/docs/install/) | macOS、Linux | [扫码配对](https://docs.heelerapp.com/zh/pairing) |
-| Herdr TUI 0.9.3 及以上 | Windows 原生环境 | [Windows 配置](https://docs.heelerapp.com/zh/windows-setup) |
-| Herdr 桌面端或 Herdr Core | macOS、Linux、Windows 原生环境 | [连接 Herdr Core](https://docs.heelerapp.com/zh/herdr-core) |
-| Tmux 3.3 及以上 | macOS、Linux | [连接 Tmux](https://docs.heelerapp.com/zh/tmux) |
-| Rex（macOS/Linux 需要 Heeler 0.1.21+，Windows 原生环境与 New Terminal 需要 0.1.24+） | macOS、Linux、Windows 原生环境 | [连接 Rex](https://docs.heelerapp.com/zh/rex) |
+连接自己的机器前，请开启 SSH 并选择以下任一后端：
+
+| 后端 | 适合场景 | 运行平台 | 教程 |
+| --- | --- | --- | --- |
+| **[Herdr TUI](https://herdr.dev/tui/)** | 专为 Agent 打造的终端工作区，通过 Heeler 插件一站式支持扫码配对、通知与用量。 | macOS、Linux、Windows（0.9.3+） | [扫码配对](https://docs.heelerapp.com/zh/pairing) · [Windows 配置](https://docs.heelerapp.com/zh/windows-setup) |
+| **[Herdr 桌面端 / Herdr Core](https://herdr.dev/download/)** | 正在使用 Herdr 桌面端，或在 Linux 上运行轻量独立二进制服务端（[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux、Windows 原生环境 | [连接 Herdr Core](https://docs.heelerapp.com/zh/herdr-core) |
+| **Tmux 3.3+** | 习惯在 macOS 或 Linux 上用 `tmux`，不想更换终端复用器。 | macOS、Linux | [连接 Tmux](https://docs.heelerapp.com/zh/tmux) |
+| **[Rex](https://www.superlogical.com/rex/docs/linux/installation)** | 正在运行个人 Rex 服务端（`rex server install` / `rex server start`）。 | macOS、Linux、Windows 原生环境 | [连接 Rex](https://docs.heelerapp.com/zh/rex) |
 
 ## 添加机器
 
-先开启机器上的 OpenSSH 服务器（macOS 上是 **系统设置 > 通用 > 共享 > 远程登录**）。
+先开启机器上的 OpenSSH 服务器（macOS：**系统设置 > 通用 > 共享 > 远程登录**；Linux：`sudo apt install openssh-server && sudo systemctl enable --now ssh`；Windows：[Windows 配置](https://docs.heelerapp.com/zh/windows-setup#1-启用-ssh)）。
 
-**扫码配对。** 在运行 Herdr TUI 的 macOS 或 Linux 机器上（Herdr 0.7.5 及以上、Node 20 及以上）执行：
+**扫码配对。** 在运行 Herdr TUI 的 macOS 或 Linux 机器上（Herdr 0.7.5+、Node 20+；请先运行 `herdr`）执行：
 
 ```bash
 herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
 herdr plugin action invoke heeler.pair
 ```
 
-用应用扫描弹出的 Pairing Code，机器即被添加为 Host，地址、host key 指纹和 SSH 密钥一并就绪。机器上没有 Herdr、只运行 Herdr Core 或 Tmux 时，执行 `npx -y heeler-pair@latest` 可以显示同样的 Pairing Code（需要 Node 20 及以上，以及 Heeler 0.1.21+）。[扫码配对教程](https://docs.heelerapp.com/zh/pairing)
+用应用扫描弹出的 Pairing Code，机器即被添加为 Host，地址、host key 指纹和 SSH 密钥一并就绪。机器上没有 Herdr TUI（只运行 Herdr 桌面端 / Herdr Core、Tmux 或 Rex）时，执行 `npx -y heeler-pair@latest` 可以显示同样的 Pairing Code（需要 Node 20+ 与 Heeler 0.1.21+；注意 Ubuntu 24.04 / Debian 12 的 `apt` 默认是 Node 18，请改用 NodeSource、`fnm` 或 `nvm` 安装 Node 20+）。[扫码配对教程](https://docs.heelerapp.com/zh/pairing)
 
-**或者输入地址。** 适用于所有后端。在 **Hosts** 中轻点 **+**，输入地址和 SSH 用户，Heeler 会列出这台机器上运行的 Herdr TUI、Herdr Core、每个 Tmux 服务器和 Rex。一个 Host 可以同时带其中的多个。[连接 Herdr Core](https://docs.heelerapp.com/zh/herdr-core) · [连接 Tmux](https://docs.heelerapp.com/zh/tmux) · [连接 Rex](https://docs.heelerapp.com/zh/rex) · [Windows 配置](https://docs.heelerapp.com/zh/windows-setup)
+**或者输入地址。** 适用于所有后端（包括 Windows）。在 **主机（Hosts）** 中轻点 **+**（列表为空时轻点 **手动添加**），输入地址和 SSH 用户，核对指纹后轻点 **信任并继续**，Heeler 会列出这台机器上运行的 Herdr TUI、Herdr Core、每个 Tmux 服务器和 Rex。一个 Host 可以同时带其中的多个。[连接 Herdr Core](https://docs.heelerapp.com/zh/herdr-core) · [连接 Tmux](https://docs.heelerapp.com/zh/tmux) · [连接 Rex](https://docs.heelerapp.com/zh/rex) · [Windows 配置](https://docs.heelerapp.com/zh/windows-setup)
 
-**不在同一网络时。** 通过内置的 [Overlay Network](https://docs.heelerapp.com/zh/overlay-networks)（[Tailscale](https://docs.heelerapp.com/zh/tailscale)、[ZeroTier](https://docs.heelerapp.com/zh/zerotier)、[EasyTier](https://docs.heelerapp.com/zh/easytier)、[tailcat](https://docs.heelerapp.com/zh/tailcat)）、[跳板机](https://docs.heelerapp.com/zh/vps-jump-host-setup)或 [Cloudflare Tunnel](https://docs.heelerapp.com/zh/cloudflare-tunnel) 连接，并给 Host 配置[多条路由](https://docs.heelerapp.com/zh/host-routes)，在家和在外都能连上。
+**同一 Wi-Fi 还是外出远程连接？**
+
+| 连接方式 | 手机需装 VPN？ | 需要账号或 VPS？ | 适用场景 | 教程 |
+| --- | --- | --- | --- | --- |
+| **同一局域网 / Wi-Fi** | 否 | 都不需要 | 在家或办公室最快首次连通 | [扫码配对](https://docs.heelerapp.com/zh/pairing) |
+| **Tailscale** | 否（内置） | 免费账号 | 大多数人外出远程访问（推荐） | [Tailscale](https://docs.heelerapp.com/zh/tailscale) |
+| **ZeroTier** | 否（内置） | 账号 | 已有 ZeroTier 网络 | [ZeroTier](https://docs.heelerapp.com/zh/zerotier) |
+| **EasyTier** | 否（内置） | 无需账号（外网需 VPS 中继） | 免账号自建组网 | [EasyTier](https://docs.heelerapp.com/zh/easytier) |
+| **tailcat** | 否（内置） | 都不需要 | 免账号单机隧道 | [tailcat](https://docs.heelerapp.com/zh/tailcat) |
+| **Cloudflare Tunnel** | 是（或 VPS） | Cloudflare 账号 | 不开放端口、走 Cloudflare Zero Trust | [Cloudflare Tunnel](https://docs.heelerapp.com/zh/cloudflare-tunnel) |
+| **VPS 跳板机** | 否 | Debian/Ubuntu VPS | 自托管反向 SSH 隧道 | [跳板机](https://docs.heelerapp.com/zh/vps-jump-host-setup) |
+
+给同一台 Host 配置[多条路由](https://docs.heelerapp.com/zh/host-routes)（例如局域网 + Tailscale），在家和外出都能自动切换。
 
 ## 连接原理
 
@@ -107,7 +120,7 @@ Heeler 只需要 SSH 访问和一个运行中的后端：不改服务器，连�
 
 在 macOS 和 Linux Host 上，通知、实时活动和 Usage 由 [Heeler 插件](plugin/README.md)（Herdr TUI）或可选的 Host Helper（Herdr Core、Tmux、Rex）提供。[更新插件与 Host Helper](https://docs.heelerapp.com/zh/updates)
 
-私钥在设备上生成，不离开 Keychain。Host 的密钥由 Pairing Code 固定，或在首次连接时由你核对指纹后确认。传输层的选型依据记录在 [`docs/adr/`](docs/adr)。
+私钥在设备上生成，不离开 Keychain。Host 的密钥由 Pairing Code 固定，或在首次连接时由你核对指纹后确认。
 
 ## 从其他应用打开 Agent
 
