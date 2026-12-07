@@ -7386,6 +7386,16 @@
         }
       }
     },
+    "A core started over SSH would run outside the desktop login session, so Heeler does not start one here. Open the Herdr app on that machine, or for headless installs run in a terminal there:" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 SSH 启动的核心会在桌面登录会话之外运行，因此 Heeler 不会在此处启动它。请在该主机上打开 Herdr 应用，若为无界面安装，请在该主机的终端中运行："
+          }
+        }
+      }
+    },
     "A core started over SSH would run outside your desktop session, so Heeler does not start one here. In a PowerShell window on that machine, not run as administrator, run:" : {
       "localizations" : {
         "ja" : {
@@ -9074,6 +9084,16 @@
         }
       }
     },
+    "Add Overlay Network…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加叠加网络…"
+          }
+        }
+      }
+    },
     "Add Path to Message" : {
       "localizations" : {
         "ja" : {
@@ -9158,6 +9178,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增變數"
+          }
+        }
+      }
+    },
+    "Add Your Host" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加你的主机"
           }
         }
       }
@@ -11245,6 +11275,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允許工具"
+          }
+        }
+      }
+    },
+    "Allow camera access to scan a QR code, paste a Pairing Code from your clipboard, or add the Host manually." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许访问相机以扫描二维码，从剪贴板粘贴配对码，或手动添加主机。"
           }
         }
       }
@@ -13952,6 +13992,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "返回主控台"
+          }
+        }
+      }
+    },
+    "Backend" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后端"
           }
         }
       }
@@ -20508,6 +20558,16 @@
         }
       }
     },
+    "Connect as the account that runs Rex, or start a personal Rex server for this account with rex server install or rex server start." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使用运行 Rex 的账户进行连接，或使用 rex server install 或 rex server start 为此账户启动个人 Rex 服务器。"
+          }
+        }
+      }
+    },
     "Connect as the account that runs Rex." : {
       "localizations" : {
         "zh-Hans" : {
@@ -21701,6 +21761,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製詳細資料"
+          }
+        }
+      }
+    },
+    "Copy Device Key" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝设备密钥"
           }
         }
       }
@@ -25341,6 +25411,16 @@
         }
       }
     },
+    "Demo Mode" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "演示模式"
+          }
+        }
+      }
+    },
     "Deny" : {
       "localizations" : {
         "ja" : {
@@ -25864,6 +25944,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "直接連線會使用此裝置本身的網路連線。你可以在「設定 › 覆蓋網路」中加入 Tailscale、ZeroTier、EasyTier 或 tailcat 網路。"
+          }
+        }
+      }
+    },
+    "Direct uses this device's own network connection. Add a Tailscale, ZeroTier, EasyTier, or tailcat network above to reach Hosts outside your local network." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“直连”使用此设备自身的网络连接。在上方添加 Tailscale、ZeroTier、EasyTier 或 tailcat 网络，即可连接局域网外的主机。"
           }
         }
       }
@@ -26473,6 +26563,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下載"
+          }
+        }
+      }
+    },
+    "Download Herdr Desktop" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载 Herdr Desktop"
+          }
+        }
+      }
+    },
+    "Download Herdr Desktop and open it in your Windows desktop session." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载 Herdr Desktop 并在你的 Windows 桌面会话中打开。"
           }
         }
       }
@@ -27403,6 +27513,16 @@
         }
       }
     },
+    "Enable Camera to Scan" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启相机扫描"
+          }
+        }
+      }
+    },
     "Enable Notifications" : {
       "localizations" : {
         "ja" : {
@@ -27421,6 +27541,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "啟用通知"
+          }
+        }
+      }
+    },
+    "Enable OpenSSH Server on Windows. For an Administrator account, put your Device Key in C:\\ProgramData\\ssh\\administrators_authorized_keys instead of ~/.ssh/authorized_keys." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Windows 上启用 OpenSSH Server。对于管理员账户，请将设备密钥写入 C:\\ProgramData\\ssh\\administrators_authorized_keys，而不是 ~/.ssh/authorized_keys。"
           }
         }
       }
@@ -28936,6 +29066,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請結束指令模式後再重試此訊息。"
+          }
+        }
+      }
+    },
+    "Exit Demo" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出演示"
           }
         }
       }
@@ -31321,6 +31461,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取得憑證"
+          }
+        }
+      }
+    },
+    "Get Rex" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取 Rex"
           }
         }
       }
@@ -34318,6 +34468,16 @@
         }
       }
     },
+    "Heeler connects over SSH to a machine running Herdr TUI, Herdr Core, Tmux, or Rex." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 通过 SSH 连接到运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的机器。"
+          }
+        }
+      }
+    },
     "Heeler connects over SSH to a machine that runs Herdr, Tmux or Rex." : {
       "localizations" : {
         "ja" : {
@@ -35963,6 +36123,26 @@
         }
       }
     },
+    "Heeler needs Tmux 3.3 or newer on your login shell PATH. Start a session or let Heeler start one on Linux." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 需要登录 shell 的 PATH 中有 Tmux 3.3 或更高版本。请在 Linux 上启动一个会话，或由 Heeler 代为启动。"
+          }
+        }
+      }
+    },
+    "Heeler needs Tmux 3.3 or newer. Start a Tmux session in a terminal on your Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 需要 Tmux 3.3 或更高版本。请在 Mac 的终端中启动一个 Tmux 会话。"
+          }
+        }
+      }
+    },
     "Heeler opens files up to %@. This one is %@." : {
       "localizations" : {
         "en" : {
@@ -36633,6 +36813,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Herdr %@ · 通訊協定 %lld — 比此 App 所對應的版本更新，因此通訊協定 %lld 之後新增的功能可能無法使用。"
+          }
+        }
+      }
+    },
+    "Herdr Core" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr Core"
           }
         }
       }
@@ -37513,6 +37703,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Herdr TUI"
+          }
+        }
+      }
+    },
+    "Herdr TUI Install Guide" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr TUI 安装指南"
           }
         }
       }
@@ -41299,6 +41499,16 @@
         }
       }
     },
+    "Install Herdr Desktop, or install headless Herdr Core with curl and start the server." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装 Herdr Desktop，或使用 curl 安装无界面版 Herdr Core 并启动服务器。"
+          }
+        }
+      }
+    },
     "Install Plugin" : {
       "localizations" : {
         "ja" : {
@@ -41327,6 +41537,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请安装并启动 Rex，然后重新检查。"
+          }
+        }
+      }
+    },
+    "Install Rex on Windows and start its server in your desktop session." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Windows 上安装 Rex，并在桌面会话中启动其服务器。"
+          }
+        }
+      }
+    },
+    "Install Rex on the machine and start its server so Heeler can detect it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在机器上安装 Rex 并启动其服务器，以便 Heeler 检测到它。"
           }
         }
       }
@@ -41397,12 +41627,72 @@
         }
       }
     },
+    "Install and Start Herdr Core" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装并启动 Herdr Core"
+          }
+        }
+      }
+    },
+    "Install and Start Herdr Desktop" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装并启动 Herdr Desktop"
+          }
+        }
+      }
+    },
+    "Install and Start Herdr TUI" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装并启动 Herdr TUI"
+          }
+        }
+      }
+    },
+    "Install and Start Rex" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装并启动 Rex"
+          }
+        }
+      }
+    },
+    "Install and Start Tmux" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装并启动 Tmux"
+          }
+        }
+      }
+    },
     "Install on This Host" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "安装到这台主机"
+          }
+        }
+      }
+    },
+    "Install or start a server (Herdr, Tmux, or Rex) on the Host, then scan again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在主机上安装或启动服务器（Herdr、Tmux 或 Rex），然后重新扫描。"
           }
         }
       }
@@ -41425,6 +41715,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請在主機上安裝或啟動其中一種，然後重新掃描。"
+          }
+        }
+      }
+    },
+    "Install the Heeler plugin and show a QR code while Herdr is open, or add the Host manually over SSH." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在打开 Herdr 的情况下安装 Heeler 插件并显示二维码，或通过 SSH 手动添加主机。"
           }
         }
       }
@@ -43874,6 +44174,16 @@
         }
       }
     },
+    "Linux" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux"
+          }
+        }
+      }
+    },
     "List swarm channels" : {
       "localizations" : {
         "ja" : {
@@ -44907,6 +45217,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请确保已在 Amp 终端中启用 Heeler 插件。按下 Ctrl+O，搜索 reload，选择 Plugins › Reload，然后再在此处重新检查。"
+          }
+        }
+      }
+    },
+    "Make sure OpenSSH Server is installed and running." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请确保已安装并运行 OpenSSH Server。"
           }
         }
       }
@@ -46300,6 +46620,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待 %@ 審查"
+          }
+        }
+      }
+    },
+    "Needs Herdr 0.7.5 or newer with Node 20 or newer. Open Herdr on the machine before pairing." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 Herdr 0.7.5 或更高版本，以及 Node 20 或更高版本。配对前请在机器上打开 Herdr。"
           }
         }
       }
@@ -49264,6 +49594,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未找到服务器"
+          }
+        }
+      }
+    },
+    "No servers found yet" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未找到服务器"
           }
         }
       }
@@ -55704,6 +56044,16 @@
         }
       }
     },
+    "Pair or Add Manually" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对或手动添加"
+          }
+        }
+      }
+    },
     "Paired Iceberg light and dark themes" : {
       "localizations" : {
         "ja" : {
@@ -59374,6 +59724,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "透過 Tailscale、ZeroTier、EasyTier 或 tailcat 連到區域網路以外的 Mac。Heeler 會自行加入，不需要 VPN。"
+          }
+        }
+      }
+    },
+    "Reach a machine outside your local network through Tailscale, ZeroTier, EasyTier, or tailcat. Heeler joins on its own, without a VPN." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 Tailscale、ZeroTier、EasyTier 或 tailcat 连接局域网外的机器。Heeler 无需开启 VPN 即可自行加入网络。"
           }
         }
       }
@@ -63273,6 +63633,16 @@
         }
       }
     },
+    "Return to Heeler and tap Scan Again to detect this server." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回 Heeler 并轻点“重新扫描”以检测此服务器。"
+          }
+        }
+      }
+    },
     "Return to the Devin session that owns this draft before sending it." : {
       "localizations" : {
         "zh-Hans" : {
@@ -63617,6 +63987,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你審查過的"
+          }
+        }
+      }
+    },
+    "Rex" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rex"
           }
         }
       }
@@ -65381,6 +65761,16 @@
         }
       }
     },
+    "SSH is already connected." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 已连接。"
+          }
+        }
+      }
+    },
     "SSH unavailable" : {
       "localizations" : {
         "ja" : {
@@ -65804,6 +66194,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "掃描"
+          }
+        }
+      }
+    },
+    "Scan a Pairing Code" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扫描配对码"
           }
         }
       }
@@ -67210,6 +67610,26 @@
         }
       }
     },
+    "Servers are Herdr, Tmux, or Rex instances on this machine. Checked servers bring their Agents into Heeler; the rest stay switched off." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器是指此机器上的 Herdr、Tmux 或 Rex 实例。勾选的服务器会将其 Agent 带入 Heeler，其余保持关闭状态。"
+          }
+        }
+      }
+    },
+    "Servers on %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上的服务器"
+          }
+        }
+      }
+    },
     "Service" : {
       "localizations" : {
         "ja" : {
@@ -67326,6 +67746,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定其中一種"
+          }
+        }
+      }
+    },
+    "Set Up %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置 %@"
           }
         }
       }
@@ -68316,6 +68746,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示配對碼"
+          }
+        }
+      }
+    },
+    "Show a QR code with Node 20 or newer, or add the Host manually with its SSH address and login." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Node 20 或更高版本显示二维码，或使用 SSH 地址和登录信息手动添加主机。"
           }
         }
       }
@@ -70783,6 +71223,16 @@
         }
       }
     },
+    "Start a personal Rex server on the Host (for example, open Rex or run rex server install or rex server start as this account), then check again. Heeler does not start it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在主机上启动个人 Rex 服务器（例如打开 Rex，或以此账户运行 rex server install 或 rex server start），然后重新检查。Heeler 不会代为启动。"
+          }
+        }
+      }
+    },
     "Start in a new worktree" : {
       "localizations" : {
         "ja" : {
@@ -72687,6 +73137,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請切換到指令模式後再重試此 Shell 指令。"
+          }
+        }
+      }
+    },
+    "Switch to Password" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改用密码"
           }
         }
       }
@@ -78155,6 +78615,16 @@
         }
       }
     },
+    "The Host rejected the SSH certificate. Check that its sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include this Host's username, then try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机拒绝了 SSH 证书。请确认其 sshd 已通过 TrustedUserCAKeys 信任你的 CA，且证书的 Principal 包含此主机的用户名，然后重试。"
+          }
+        }
+      }
+    },
     "The Host rejected the device key. Copy this Host's key line into ~/.ssh/authorized_keys on the Host, or for an administrator account on Windows into C:\\ProgramData\\ssh\\administrators_authorized_keys, which only Administrators and SYSTEM may access, then run the checks again." : {
       "localizations" : {
         "ja" : {
@@ -78173,6 +78643,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機拒絕了裝置金鑰。請將此主機的金鑰行複製到主機上的 ~/.ssh/authorized_keys；Windows 系統管理員帳號則複製到 C:\\ProgramData\\ssh\\administrators_authorized_keys（僅限 Administrators 和 SYSTEM 存取），然後再次執行檢查。"
+          }
+        }
+      }
+    },
+    "The Host rejected the device key. Copy this Host's key line into ~/.ssh/authorized_keys on the Host, or for an administrator account on Windows into C:\\ProgramData\\ssh\\administrators_authorized_keys, which only Administrators and SYSTEM may access, then try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机拒绝了设备密钥。请将此主机的公钥行拷贝到主机的 ~/.ssh/authorized_keys 中（Windows 管理员账户则拷贝到仅允许 Administrators 和 SYSTEM 访问的 C:\\ProgramData\\ssh\\administrators_authorized_keys 中），然后重试。"
+          }
+        }
+      }
+    },
+    "The Host rejected the login. Check the username and password, then tap Try Again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机拒绝了登录。请检查用户名和密码，然后轻点“重试”。"
           }
         }
       }
@@ -78240,6 +78730,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機拒絕了此配對碼。它可能已被使用、已過期，或其快顯視窗已關閉。請在電腦上產生新的配對碼並掃描。"
+          }
+        }
+      }
+    },
+    "The Host rejected this device's key. Add it to ~/.ssh/authorized_keys on the Host (or C:\\ProgramData\\ssh\\administrators_authorized_keys for an Administrator account on Windows), or switch to Password, then tap Try Again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机拒绝了此设备的密钥。请将其添加到主机的 ~/.ssh/authorized_keys 中（Windows 管理员账户则添加到 C:\\ProgramData\\ssh\\administrators_authorized_keys 中），或改用密码，然后轻点“重试”。"
           }
         }
       }
@@ -78864,6 +79364,16 @@
         }
       }
     },
+    "The Jump Host rejected the Device Key. Add this Host's key line to ~/.ssh/authorized_keys there, then try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机拒绝了设备密钥。请将此主机的公钥行添加到跳板机的 ~/.ssh/authorized_keys 中，然后重试。"
+          }
+        }
+      }
+    },
     "The Jump Host rejected the RSA Key. Register its public key on the Jump Host, then run the checks again." : {
       "localizations" : {
         "ja" : {
@@ -78886,6 +79396,16 @@
         }
       }
     },
+    "The Jump Host rejected the RSA Key. Register its public key on the Jump Host, then try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机拒绝了 RSA 密钥。请在跳板机上注册其公钥，然后重试。"
+          }
+        }
+      }
+    },
     "The Jump Host rejected the SSH certificate. Check that it trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username, then run the checks again." : {
       "localizations" : {
         "ja" : {
@@ -78904,6 +79424,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳板主機拒絕了 SSH 憑證。請確認它已透過 TrustedUserCAKeys 信任你的 CA，且憑證的 Principal 包含其使用者名稱，然後再次執行檢查。"
+          }
+        }
+      }
+    },
+    "The Jump Host rejected the SSH certificate. Check that it trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username, then try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机拒绝了 SSH 证书。请确认它已通过 TrustedUserCAKeys 信任你的 CA，且证书的 Principal 包含其用户名，然后重试。"
           }
         }
       }
@@ -78992,6 +79522,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳板主機的金鑰未確認。請再次執行檢查並確認指紋。"
+          }
+        }
+      }
+    },
+    "The Jump Host's key was not confirmed. Try again and confirm the fingerprint." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机密钥未确认。请重试并确认指纹。"
           }
         }
       }
@@ -81086,6 +81626,16 @@
         }
       }
     },
+    "The host key was not confirmed. Try again and confirm the fingerprint." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机密钥未确认。请重试并确认指纹。"
+          }
+        }
+      }
+    },
     "The identifying notification details: project name, task title, agent type and name, Host name, pane ID, and per-agent details." : {
       "localizations" : {
         "ja" : {
@@ -82894,6 +83444,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選項之後的列不是頁尾。"
+          }
+        }
+      }
+    },
+    "The same name and secret as on your Host. Peers are how the two find each other, such as tcp://public.easytier.top:11010, one per line." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用与你主机上相同的名称和密钥。节点地址用于让双方互相发现，例如 tcp://public.easytier.top:11010，每行一个。"
           }
         }
       }
@@ -88606,6 +89166,16 @@
         }
       }
     },
+    "Tmux" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tmux"
+          }
+        }
+      }
+    },
     "Tmux Environment" : {
       "localizations" : {
         "zh-Hans" : {
@@ -88718,6 +89288,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tmux 未安裝"
+          }
+        }
+      }
+    },
+    "Tmux is not supported on native Windows" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原生 Windows 不支持 Tmux"
           }
         }
       }
@@ -89593,6 +90173,16 @@
         }
       }
     },
+    "Try Demo" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "体验演示"
+          }
+        }
+      }
+    },
     "Try HTTPS" : {
       "localizations" : {
         "ja" : {
@@ -89959,6 +90549,26 @@
         }
       }
     },
+    "Turn on OpenSSH Server" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启 OpenSSH Server"
+          }
+        }
+      }
+    },
+    "Turn on Remote Login in System Settings › General › Sharing." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“系统设置”>“通用”>“共享”中开启“远程登录”。"
+          }
+        }
+      }
+    },
     "Turn on SSH" : {
       "localizations" : {
         "ja" : {
@@ -89999,6 +90609,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟開關即可重試。若持續失敗，請檢查網際網路連線，或在「編輯」中檢查該網路的設定。"
+          }
+        }
+      }
+    },
+    "Turns on Rex for %@ so Heeler connects once Rex is running." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 %@ 开启 Rex，使其运行后 Heeler 即可自动连接。"
           }
         }
       }
@@ -92457,6 +93077,16 @@
         }
       }
     },
+    "Use Tmux on macOS, Linux, or inside WSL over SSH. On native Windows, pick Herdr TUI, Herdr Core, or Rex instead." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 macOS、Linux 上使用 Tmux，或在 WSL 中通过 SSH 使用。在原生 Windows 上，请改选 Herdr TUI、Herdr Core 或 Rex。"
+          }
+        }
+      }
+    },
     "Use ZeroTier's Planet" : {
       "localizations" : {
         "ja" : {
@@ -92750,6 +93380,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用通道的位址"
+          }
+        }
+      }
+    },
+    "Use the account your Host is signed in with." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使用你主机上登录的同一账户。"
           }
         }
       }
@@ -94758,6 +95398,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Windows 主機需手動新增：在「主機」中點「新增主機」，並輸入位址和登入資訊。"
+          }
+        }
+      }
+    },
+    "Windows Hosts are added manually with their address and login." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows 主机需使用地址和登录信息手动添加。"
+          }
+        }
+      }
+    },
+    "Windows Hosts are added manually: in Hosts, tap Add Host and enter the address and login." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows 主机需手动添加：在“主机”中，轻点“添加主机”并输入地址和登录信息。"
           }
         }
       }
@@ -97533,6 +98193,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不到 1 分鐘"
+          }
+        }
+      }
+    },
+    "macOS" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS"
           }
         }
       }
