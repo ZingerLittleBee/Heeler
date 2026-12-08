@@ -439,9 +439,17 @@ struct AgentDetailView: View {
             return
         }
         if retainedAgent == nil { attach?.leaveForTerminalHandoff() }
+        let previous = attach
         let entry = console.agentTerminals.acquire(
             agent: agent, console: console, ownerID: retentionOwnerID, sceneID: sceneID,
             holder: retentionHolder, corePin: session.corePin, isPresented: { isOnStage() })
+        // The grace period's teardown evicted the terminal this screen showed;
+        // the picture it kept stands in while the new one attaches (#446).
+        if activity.lastAbsenceMayHaveSuspended, let previous, previous !== entry.attach,
+            let frame = previous.takeLastFrame()
+        {
+            entry.attach.showLastFrame(frame)
+        }
         retainedAgent = entry
         isOwnViewer = false
         attach = entry.attach

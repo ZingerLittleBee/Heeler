@@ -306,15 +306,22 @@ package final class ShellTerminalStore {
     @ObservationIgnored private var replacementID: UInt64 = 0
     @ObservationIgnored private var activationRecovery = TerminalRecoveryGenerationLatch()
     @ObservationIgnored private var answeredActivation: UInt64?
+    /// The picture of a live terminal the screen took as its scene left the
+    /// foreground, as an Agent detail's (#446).
+    private let lastFrames: TerminalLastFrameKeeper
 
     package init(
         identity: ShellTerminalIdentity,
         transportGeneration: UInt64?,
         takeover: Bool = true,
         isOnStage: @escaping @MainActor () -> Bool,
-        runTerminal: @escaping TerminalSessionRunner
+        runTerminal: @escaping TerminalSessionRunner,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
         self.identity = identity
+        let lastFrames = TerminalLastFrameKeeper(sleep: sleep, now: now)
+        self.lastFrames = lastFrames
         self.takeover = takeover
         self.transportGeneration = transportGeneration
         self.isOnStage = isOnStage
@@ -324,7 +331,11 @@ package final class ShellTerminalStore {
             takeover: takeover,
             input: input,
             transportGeneration: transportGeneration,
-            runTerminal: runTerminal)
+            runTerminal: runTerminal,
+            runDidFinish: { pipelineID in lastFrames.pipelineDidFinish(pipelineID) })
+        lastFrames.onPipelineFinish = { [weak self] pipelineID in
+            self?.pipelineDidFinish(pipelineID)
+        }
     }
 
     package var terminalID: TerminalSurfaceID { terminal.surfaceID }
@@ -337,16 +348,93 @@ package final class ShellTerminalStore {
     }
 
     package var pendingPaste: TerminalInputController.PasteReview? { input.pendingPaste }
-    package var canConfirmPaste: Bool { terminal.status == .live && input.canConfirmPaste }
+    package var canConfirmPaste: Bool { terminal.status == .live && input.canConfirmPaste && acceptsInput }
     package var pasteErrorMessage: String? { input.pasteErrorMessage }
 
     package var hasRenderedOutput: Bool { terminal.hasRenderedOutput }
     package var localViewportText: String? { terminal.latestViewportText }
 
-    package func viewportTextDidChange(_ text: String) {
-        guard lifecycleState == .active else { return }
+    /// `surface` is the pipeline the reporting surface was built for: one
+    /// being replaced can report its old screen once more on its way out,
+    /// and that is not the current terminal's text.
+    package func viewportTextDidChange(_ text: String, from surface: TerminalSurfaceID? = nil) {
+        guard lifecycleState == .active, surface.map({ $0 == terminal.surfaceID }) ?? true else { return }
         terminal.recordViewportText(text)
+        lastFrames.viewportDidChange(on: terminal)
     }
+
+    // MARK: The last frame (#446)
+
+    /// Keeps a picture of the terminal as it last drew, taken as the scene
+    /// leaves the foreground. Only a live terminal that has drawn is worth
+    /// keeping: a picture of a connecting or ended one would say something
+    /// it no longer means.
+    package func keepLastFrame(_ frame: TerminalLastFrame) {
+        guard lifecycleState == .active, !isReplacing,
+            terminal.status == .live, terminal.hasRenderedOutput
+        else {
+            // Nor may an older picture answer for what the terminal is now.
+            lastFrames.forgetKept()
+            return
+        }
+        lastFrames.keep(frame, of: terminal.surfaceID)
+    }
+
+    /// What the screen shows in place of the terminal while a foreground
+    /// recovery rebuilds it, or nil when the terminal speaks for itself.
+    package var lastFrame: TerminalLastFrame? {
+        guard lifecycleState == .active, isOnStage() else { return nil }
+        // The old pipeline stops before its replacement is built: the
+        // picture covers that wait too.
+        if isReplacing { return lastFrames.shownFrame }
+        return lastFrames.frame(over: terminal.surfaceID, status: terminal.status)
+    }
+
+    /// Gives up the picture this store kept, for the store that replaces it
+    /// after the grace period's teardown emptied the terminal pool. Only
+    /// once, and only a picture of the pipeline this store still holds.
+    package func takeLastFrame() -> TerminalLastFrame? {
+        lastFrames.handOver(of: terminal.surfaceID)
+    }
+
+    /// The picture this store, evicted by the grace period's teardown, shows
+    /// while its screen opens the store that replaces it (#446): one left
+    /// standing in when the teardown came after the return, or the one
+    /// `showLastFrameWhileReopening()` put up. Nil while the store is on
+    /// screen, which shows `lastFrame` instead.
+    package var reopeningFrame: TerminalLastFrame? {
+        guard lifecycleState == .left else { return nil }
+        return lastFrames.shownFrame
+    }
+
+    /// The teardown left this store before the return: its kept picture
+    /// stands in while the screen opens the store that replaces it.
+    package func showLastFrameWhileReopening() {
+        guard lifecycleState == .left else { return }
+        lastFrames.showKeptWhileReopening(of: terminal.surfaceID)
+    }
+
+    /// Shows the picture an evicted store handed over while this store's
+    /// first attach connects, on the same terms as its own recovery.
+    package func showLastFrame(_ frame: TerminalLastFrame) {
+        guard lifecycleState == .active, !terminal.showsText else { return }
+        lastFrames.showHanded(frame)
+    }
+
+    /// A pipeline's run ended. Only the terminal on screen ending on its own
+    /// ends the picture: a pipeline stopped for its replacement hands the
+    /// same wait on, and one stopped because the store left hands it to the
+    /// store that replaces this one.
+    private func pipelineDidFinish(_ pipelineID: TerminalSurfaceID) {
+        guard lifecycleState == .active, !isReplacing, terminal.surfaceID == pipelineID else { return }
+        lastFrames.drop()
+        lastFrames.forgetCarried(of: pipelineID)
+    }
+
+    /// Input reaches the terminal only once it speaks for itself: while the
+    /// last frame stands in for it, what the user types answers a screen
+    /// the shell may have moved on from (#446).
+    private var acceptsInput: Bool { lastFrame == nil }
 
     package func viewDidResize(cols: Int, rows: Int) {
         guard lifecycleState == .active, isOnStage() else { return }
@@ -356,10 +444,12 @@ package final class ShellTerminalStore {
     package func send(_ data: Data) { terminal.send(data) }
 
     package func scroll(_ sequence: Data, rows: Int) {
+        guard acceptsInput else { return }
         input.scroll(sequence, rows: rows)
     }
 
     package func requestPaste(_ text: String, bracketedPaste: Bool) {
+        guard acceptsInput else { return }
         _ = input.requestPaste(text, bracketedPaste: bracketedPaste)
     }
 
@@ -374,7 +464,9 @@ package final class ShellTerminalStore {
     /// Whether what the view sends can reach the pane now: the session is live
     /// and took the view's input. A Rex terminal's does from its first paint
     /// (ADR 0052).
-    package var takesInput: Bool { terminal.status == .live && input.isEnabled && input.liveGeneration != nil }
+    package var takesInput: Bool {
+        terminal.status == .live && input.isEnabled && input.liveGeneration != nil && acceptsInput
+    }
 
     /// How the terminal's size stands with a server that keeps its own, such
     /// as a Rex Host's: what it shows, what this view asked for, and who owns it.
@@ -410,6 +502,9 @@ package final class ShellTerminalStore {
 
     /// The retained terminal came on or off screen.
     package func setTerminalViewed(_ viewed: Bool) {
+        // A picture standing in when the user left for another screen must
+        // not cover the terminal when they come back.
+        if !viewed { lastFrames.drop() }
         terminal.setViewed(viewed)
     }
 
@@ -435,8 +530,16 @@ package final class ShellTerminalStore {
             answeredActivation = activation
         }
         if afterPossibleSuspension {
-            if activationRecovery.isActive { return }
+            // A recovery already under way had no live terminal to picture
+            // when the scene left; it keeps whatever it is showing.
+            if activationRecovery.isActive {
+                lastFrames.forgetKept()
+                return
+            }
             if isReplacing {
+                // A replacement for a newer Transport began after the
+                // picture was taken: the picture covers it as well.
+                lastFrames.showKept(replacing: terminal.surfaceID)
                 activationRecovery.begin(
                     projectedGeneration: transportGeneration)
                 return
@@ -444,13 +547,18 @@ package final class ShellTerminalStore {
             if terminal.transportGeneration == transportGeneration,
                 terminal.status == .waitingForSize || terminal.status == .connecting
             {
+                // A pipeline built for a newer Transport while the scene was
+                // away has not drawn yet: the picture stands in for it.
+                lastFrames.showKept(over: terminal.surfaceID)
                 return
             }
             input.detachSessionForReplacement()
             activationRecovery.begin(
                 projectedGeneration: transportGeneration)
+            lastFrames.showKept(replacing: terminal.surfaceID)
             replaceTerminal()
         } else {
+            lastFrames.forgetKept()
             terminal.didBecomeActive()
         }
     }
@@ -549,8 +657,12 @@ package final class ShellTerminalStore {
                 },
                 runDidFinish: { [weak self] pipelineID in
                     self?.activationRecovery.clear(boundTo: pipelineID)
+                    // An attach that ended says so itself; a Reattach after
+                    // it is a new attempt the picture does not cover.
+                    self?.pipelineDidFinish(pipelineID)
                 })
             self.terminal = replacement
+            self.lastFrames.carryKept(from: previous.surfaceID, to: replacement.surfaceID)
             self.activationRecovery.bind(to: replacement.surfaceID)
             self.isReplacing = false
         }
@@ -559,6 +671,9 @@ package final class ShellTerminalStore {
     package func rejoin() {
         guard lifecycleState != .active, isOnStage() else { return }
         activationRecovery.clear()
+        // The picture belonged to the recovery that left or was abandoned.
+        lastFrames.drop()
+        lastFrames.forgetKept()
         lifecycleState = .active
         replacementID &+= 1
         let replacementID = replacementID
@@ -596,6 +711,9 @@ package final class ShellTerminalStore {
                 },
                 runDidFinish: { [weak self] pipelineID in
                     self?.activationRecovery.clear(boundTo: pipelineID)
+                    // An attach that ended says so itself; a Reattach after
+                    // it is a new attempt the picture does not cover.
+                    self?.pipelineDidFinish(pipelineID)
                 })
             self.terminal = replacement
             self.activationRecovery.bind(to: replacement.surfaceID)
@@ -624,6 +742,9 @@ package final class ShellTerminalStore {
         replacementID &+= 1
         isReplacing = false
         activationRecovery.clear()
+        // A picture kept, or standing in, stays under its limit: the store
+        // that replaces this one may take it (a teardown can come after the
+        // return, once the picture already shows).
         input.cancelPaste()
         // The view may disappear immediately after scheduling this work. A
         // temporary strong capture guarantees the PTY and terminal lease are

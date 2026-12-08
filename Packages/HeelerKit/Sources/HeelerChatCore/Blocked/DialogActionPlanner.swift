@@ -340,6 +340,11 @@ private struct ClaudeDialogPlanner {
         } else {
             switch option.role {
             case .answer:
+                if text != nil, dialog.focus.focusedOrdinal == option.ordinal,
+                    let other = dialog.options.first(where: { $0.role == .answer && $0.ordinal != option.ordinal })
+                {
+                    try builder.focusField(other)
+                }
                 try focusAnswer(option, with: &builder)
                 if let text {
                     // `n` on notes the field keeps would add to them.

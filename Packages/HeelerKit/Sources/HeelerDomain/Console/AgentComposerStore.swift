@@ -240,6 +240,23 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     /// Recovery keeps the draft editable, but never queues it for delivery.
     package var isConnectionAvailable = true
+    /// The Agent detail presentations showing their terminal's last frame
+    /// while a foreground return rebuilds it (#446), one token each: a
+    /// message written against that picture waits, like one written while
+    /// the Host reconnects. Each presentation holds and lets go of its own.
+    private var staleTerminalHolds: Set<UUID> = []
+    package var isHeldForStaleTerminal: Bool { !staleTerminalHolds.isEmpty }
+
+    package func holdForStaleTerminal(_ token: UUID, _ isHeld: Bool) {
+        if isHeld {
+            staleTerminalHolds.insert(token)
+        } else if staleTerminalHolds.contains(token) {
+            staleTerminalHolds.remove(token)
+        }
+    }
+
+    /// Whether a message, or a Stop, may leave now.
+    package var acceptsDelivery: Bool { isConnectionAvailable && !isHeldForStaleTerminal }
     package var isConnectionRecovering = false
     /// tmux offers Stop while the Agent is Blocked as well as Working.
     package var offersStopWhileBlocked = false
@@ -440,10 +457,10 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     package var canSend: Bool {
         if isCommandMode {
-            return isConnectionAvailable
+            return acceptsDelivery
                 && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        return isConnectionAvailable && !hasPendingImages && !voice.blocksSend
+        return acceptsDelivery && !hasPendingImages && !voice.blocksSend
             && (!readyImagePaths.isEmpty || draft.contains(where: { !$0.isWhitespace }))
     }
 
@@ -797,7 +814,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package var canSendAnyway: Bool {
         guard let notice, notice.refusal.allowsSendAnyway else { return false }
         if let id = notice.retried {
-            guard isConnectionAvailable,
+            guard acceptsDelivery,
                 let message = messages.first(where: { $0.id == id }),
                 case .failed = message.state
             else { return false }
@@ -875,7 +892,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     }
 
     private func retryMessage(_ id: Message.ID, policy: ComposerDeliveryPolicy) async -> SendResult {
-        guard isConnectionAvailable else { return .ignored }
+        guard acceptsDelivery else { return .ignored }
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return .ignored }
         if let refused = draftRefusal(owner: messages[index].droidSessionID, policy: policy) { return refused }
         guard case .failed(let reason) = messages[index].state, messages[index].route == policy.route else {

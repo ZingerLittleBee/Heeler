@@ -96,6 +96,7 @@ struct ShellTerminalView: View {
     @State private var pendingCertRetry = false
     @Environment(\.portPreviewOpener) private var portPreview
     @Environment(\.themeAppearance) private var themeAppearance
+    @Environment(\.scenePhase) private var scenePhase
     /// The scene root's window, known before this screen first renders.
     @Environment(\.sceneWindow) private var sceneWindow
     @Environment(\.detailCrossfade) private var detailCrossfade
@@ -140,8 +141,9 @@ struct ShellTerminalView: View {
         screen.onPaste = { text, bracketed in
             store.requestPaste(text, bracketedPaste: bracketed)
         }
+        let surface = store.terminalID
         screen.onViewportTextChanged = { [store, passwordPrompts, noticeEdge = $sizeNoticeEdge] text in
-            store.viewportTextDidChange(text)
+            store.viewportTextDidChange(text, from: surface)
             passwordPrompts.viewportDidChange(text)
             if store.sizeNotice != nil || store.sizeReport?.isSetElsewhere == true {
                 let edge = TerminalSizeNotice.edge(forViewport: text)
@@ -154,6 +156,9 @@ struct ShellTerminalView: View {
         // first paint, scrolls its own history: a wheel report would have
         // nowhere to go.
         screen.isRemoteScrollEnabled = store.takesInput && store.terminalStatus == .live
+        // Its last frame stands in for it: keys typed against that picture
+        // go nowhere, while the terminal's own replies still reach it (#446).
+        screen.holdsUserInput = store.lastFrame != nil
         // The first surface of this screen takes the keyboard only if the
         // screen it came from left it up. A later surface on the same screen
         // (a recovered pipeline) is a replacement, not an arrival: it keeps
@@ -322,6 +327,16 @@ struct ShellTerminalView: View {
         terminalScreen
             .portPreviewLinks(portPreview) { hideKeyboard() }
             .id(store.terminalID)
+            // Right over the terminal it stands in for, under everything
+            // else. The header draws no status without a title, so the
+            // picture says what is happening itself (#446).
+            .overlay {
+                if let frame = store.lastFrame {
+                    TerminalLastFrameCover(
+                        frame: frame, background: themePalette.background,
+                        status: connectionRecoveryTitle, foreground: themePalette.foreground)
+                }
+            }
             // Over the output, above the input row; the status dialog, the
             // drawers and the back header stay on top of it.
             .modifier(TerminalSizeNoticeOverlay(
@@ -501,6 +516,9 @@ struct ShellTerminalView: View {
                 readBatch: readScreenBatch,
                 hostLatency: hostLatency,
                 onPick: pickFromTerminalOverview)
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { keepLastFrame() }
+            }
             .onChange(of: activity.activationCount, initial: true) { _, _ in
                 store.didBecomeActive(
                     activation: activity.activationCount,
@@ -804,7 +822,21 @@ struct ShellTerminalView: View {
         if store.terminalStatus == .reconnecting, store.hasRenderedOutput {
             return String(localized: "Reconnecting…")
         }
+        // The last frame stands in for the terminal a foreground return is
+        // rebuilding: the picture's small status says so in place of the full
+        // connecting card, which the title being set keeps away (#446).
+        if store.lastFrame != nil { return String(localized: "Reconnecting…") }
         return nil
+    }
+
+    /// Takes a picture of the terminal as it last drew, for a return after a
+    /// possible suspension to show while it rebuilds the terminal (#446).
+    /// The store keeps it only from a live terminal that has drawn.
+    private func keepLastFrame() {
+        guard store.terminalStatus == .live, store.hasRenderedOutput,
+            let view = keyboardControl.terminal, let frame = TerminalLastFrame.capture(view)
+        else { return }
+        store.keepLastFrame(frame)
     }
 
     @ViewBuilder

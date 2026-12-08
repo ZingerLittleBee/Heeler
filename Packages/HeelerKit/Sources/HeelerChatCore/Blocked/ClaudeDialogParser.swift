@@ -296,9 +296,16 @@ private struct ClaudeDialogReader {
         guard let firstOption = block.rows.first else { return .none }
         let firstRow = firstOption.rowIndex
         guard firstOption.number == 1 else {
-            return unrecognized(from: nil, String(localized: "The options do not start at 1, so the list may be scrolled."))
+            return unrecognized(
+                from: nil, String(localized: "The options do not start at 1, so the list may be scrolled."),
+                offersDigits: !showsPreviews(from: firstRow))
         }
         guard let top = topRule(above: firstRow) else {
+            if showsPreviews(from: firstRow) {
+                return unrecognized(
+                    from: nil, String(localized: "The top of the question is off screen."), offersDigits: false,
+                    isQuestion: true)
+            }
             if let scan = scanOptions(from: firstRow, isQuestionPage: true), scan.problem == nil, scan.footer != nil,
                 scan.drafts.contains(where: \.isChat)
             {
@@ -467,7 +474,7 @@ private struct ClaudeDialogReader {
         guard let scan = scanOptions(from: firstOption, isQuestionPage: !isReview) else {
             // The notes hint names the preview layout, whose box this read
             // did not find.
-            if rows[firstOption...].contains(where: { $0.text.contains("to add notes") }) {
+            if showsPreviews(from: firstOption) {
                 return unrecognized(from: top, Self.previewsReason, offersDigits: false)
             }
             return unrecognized(from: top, String(localized: "The rows after the options are not a footer."))
@@ -570,6 +577,11 @@ private struct ClaudeDialogReader {
             column += TerminalCellWidth.width(of: character)
         }
         return nil
+    }
+
+    private func showsPreviews(from firstOption: Int) -> Bool {
+        previewBoxColumn(in: rows[firstOption]) != nil
+            || rows[firstOption...].contains { $0.text.contains("to add notes") }
     }
 
     /// A question whose options have previews. The options keep to the
@@ -943,10 +955,25 @@ private struct ClaudeDialogReader {
             return
         }
         let reading = readRuns(runs)
+        if let typed = typedFieldEnd(reading), !draft.labelIsInactive, !draft.label.isEmpty {
+            draft.field = .typed(
+                typed.isEmpty
+                    ? draft.label : join(draft.label, typed, after: draft.lastRow, boxColumn: draft.labelColumn))
+            draft.lastRow = row
+            return
+        }
         draft.label = join(draft.label, reading.label, after: draft.lastRow, boxColumn: draft.labelColumn)
         draft.lastRow = row
         if reading.droppedResidue { draft.droppedResidue = true }
         if let detail = reading.detail { draft.detail = detail.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private func typedFieldEnd(_ reading: OptionRowReading) -> String? {
+        guard reading.feedbackLabel == nil, let field = reading.field else { return nil }
+        switch field {
+        case .typed(let text): return text
+        case .placeholder(let text): return text.isEmpty ? "" : nil
+        }
     }
 
     /// Splits an option row's runs into label, inline description and
