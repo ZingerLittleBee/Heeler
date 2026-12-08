@@ -196,16 +196,15 @@ macOS 可能会提示 `node` 可在后台运行，并将其列在“登录项”
 
 ### 3. 开启通知
 
-1. 前往 **Settings > Notifications**。如果出现 **Enable Notifications**，请轻点它，再轻点 **Continue**，并在 iOS 询问时允许通知。
-2. 在 **Hosts** 下打开该 Host 的开关。轻点该 Host 可设置 **Done Notifications** 和 **Live Activity**。
+1. 前往 **Settings > Notifications**，打开 **Agent Notifications**。第一次打开时，轻点 **Continue**，并在 iOS 询问时允许通知。
+2. 在同一页选择 **Done** 和 **Live Activity**，它们对所有 Host 生效。
+3. 轻点 **Hosts**，确认该 Host 的开关已打开。你添加的每台 Host 都默认开启。
 
-| Notifications | 该 Host 的页面 |
-| --- | --- |
-| <a href="../images/herdr-core/notifications-hosts.png"><img src="../images/herdr-core/notifications-hosts.png" width="260" alt="Notifications 页面的 Hosts 下列出该 Host，开关已开启，名称下方显示 Blocked, Done · Live Activity"></a> | <a href="../images/herdr-core/notifications-host.png"><img src="../images/herdr-core/notifications-host.png" width="260" alt="该 Host 的通知页面：Notifications、Done Notifications 和 Live Activity 均已开启，下方的 Host Helper 行显示版本号"></a> |
+<a href="../images/herdr-core/notifications.png"><img src="../images/herdr-core/notifications.png" width="260" alt="Notifications 页面：Agent Notifications、Done 和 Live Activity 均已开启，Hosts 显示 1 of 1"></a>
 
-**成功的标志是**开关保持开启，且该 Host 的行中没有 **Host Helper:** 提示。此后即使关闭 Heeler，这台设备也会收到 **Blocked**、**Error** 和 **Done** 通知，轻点通知即可打开对应的 Agent。
+**成功的标志是**该 Host 名称下方显示 **Herdr Core**，且 **Needs Setup** 下没有列出它。此后即使关闭 Heeler，这台设备也会收到 **Blocked**、**Error** 和 **Done** 通知，轻点通知即可打开对应的 Agent。
 
-如果出现 **Host Helper:** 提示，请轻点该 Host，再轻点 **Host Helper**，并对照上表处理对应状态。
+如果 **Needs Setup** 下列出了该 Host，轻点它打开 Host Helper，并对照上表处理对应状态。
 
 每种通知的含义、Live Activity，以及收不到通知时该检查什么，参见[接收 Agent 通知与 Live Activity](notifications.md)。
 
