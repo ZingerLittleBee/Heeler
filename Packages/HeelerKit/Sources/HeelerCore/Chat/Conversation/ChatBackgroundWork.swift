@@ -223,9 +223,9 @@ package struct ChatBackgroundWork: Equatable, Sendable {
     /// concludes, then hiding once both the foreground turn and all
     /// Background Work have ended.
     package func showsFinishedInStrip(
-        agentStatus: AgentStatus, isHostConnected: Bool, turns: [ChatTurn]
+        agentStatus: AgentStatus, isHostConnected: Bool, turns: [ChatTurn], isRetired: Bool = false
     ) -> Bool {
-        guard isHostConnected, isLive else { return false }
+        guard isHostConnected, isLive, !isRetired else { return false }
         switch agentStatus {
         case .working, .blocked:
             return true
