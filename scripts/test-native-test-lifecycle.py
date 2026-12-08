@@ -16,7 +16,16 @@ def read(path: str) -> str:
 def block(source: str, name: str) -> str:
     match = re.search(r"\bfunc " + re.escape(name) + r"\b", source)
     assert match is not None, name
-    start = source.index("{", match.end())
+    cursor = source.index("(", match.end())
+    paren_depth = 1
+    for index in range(cursor + 1, len(source)):
+        paren_depth += (source[index] == "(") - (source[index] == ")")
+        if paren_depth == 0:
+            cursor = index + 1
+            break
+    else:
+        raise AssertionError(f"unterminated parameter list {name}")
+    start = source.index("{", cursor)
     depth = 1
     for index in range(start + 1, len(source)):
         depth += (source[index] == "{") - (source[index] == "}")
@@ -110,7 +119,25 @@ class LifecycleContracts(unittest.TestCase):
             source.index("stderrRead = try readAvailableNoting("),
             source.index("if resumingRead, transportSendOwner != stdoutOwner"))
         self.assertIn("if !ownsSend, libssh2_channel_eof", source)
-        self.assertIn("transportSendOwner == owner,\n                   !sessionReportsOutbound(session)", driver)
+        read_noting = block(driver, "readAvailableNoting")
+        self.assertIn("clearOnEAGAINWithoutOutbound: true", read_noting)
+        for helper in ("notePacketProducingResult", "notePacketProducingResultLazy"):
+            body = block(driver, helper)
+            self.assertIn("stateMachine.recordPacketResult(", body)
+            self.assertIn("hasOutbound: sessionReportsOutbound(session)", body)
+            self.assertIn("clearOnEAGAINWithoutOutbound: clearOnEAGAINWithoutOutbound", body)
+        state_machine = read("Packages/HeelerSSH/Sources/HeelerSSH/SessionDriverStateMachine.swift")
+        record_packet = block(state_machine, "recordPacketResult")
+        self.assertIn("if code == LIBSSH2_ERROR_EAGAIN", record_packet)
+        self.assertIn("if hasOutbound", record_packet)
+        self.assertIn("if clearOnEAGAINWithoutOutbound, transportSendOwner == owner", record_packet)
+        self.assertLess(
+            record_packet.index("if hasOutbound"),
+            record_packet.index("if clearOnEAGAINWithoutOutbound, transportSendOwner == owner"))
+        self.assertLess(
+            record_packet.index("if clearOnEAGAINWithoutOutbound, transportSendOwner == owner"),
+            record_packet.index("clearTransportSendOwner()"))
+        self.assertIn("drainUpdate: .clear", record_packet)
 
     def test_streams_are_registered_before_consumer_tasks(self):
         source = block(read("Packages/HeelerKit/Sources/HeelerDomain/LiveActivities/HostLiveActivityCoordinator.swift"), "beginSession")
