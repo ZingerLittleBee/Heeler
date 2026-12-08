@@ -39,6 +39,7 @@ struct ChatTimelineActions {
     var collapseAvailabilityChanged: @MainActor (Bool) -> Void = { _ in }
     /// An earlier user message lies above the reading viewport.
     var previousMessageAvailabilityChanged: @MainActor (Bool) -> Void = { _ in }
+    var pinnedPromptChanged: @MainActor (ChatRow?) -> Void = { _ in }
 }
 
 /// Hands a row's interactions back to the controller that owns the list.
@@ -218,6 +219,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     private var reportedFollowing = true
     private var reportedCanCollapse = false
     private var reportedCanJumpPrevious = false
+    private var reportedPinnedPrompt: PinnedPromptKey?
+    private var pinnedPromptHeight: CGFloat = 0
+    private var rowsRevision = 0
+    private var userMessageIndexCache: (layout: Int, rows: Int, indices: [Int])?
     /// User-message row an animated single-step jump is heading to; nil once
     /// the jump settles or anything else moves the list.
     private var activeMessageJumpTarget: ChatRowID?
@@ -288,6 +293,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     static let pullToLoadDistance: CGFloat = 80
     /// Pause at the top before holding `↑` loads earlier history.
     static let topJumpHoldLoadDelay: Duration = .milliseconds(500)
+    static let pinnedPromptMinimumReadingHeight: CGFloat = 120
+    static let pinnedPromptRevealDepth: CGFloat = 12
+
+    private struct PinnedPromptKey: Equatable {
+        let id: ChatRowID
+        let revision: Int
+    }
 
     /// How many times a row was built into a cell, for tests.
     private(set) var cellBuilds = 0
@@ -840,6 +852,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         _ output: ChatTimelineProjection.Output
     ) -> NSDiffableDataSourceSnapshot<Int, ChatRowID> {
         rowsByID = Dictionary(output.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        rowsRevision &+= 1
         owners = output.owners
         trajectories = output.trajectories
         trajectoryByRow = [:]
@@ -1023,6 +1036,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         collectionView.setNeedsLayout()
     }
 
+    func setPinnedPromptHeight(_ height: CGFloat) {
+        loadViewIfNeeded()
+        guard pinnedPromptHeight != height else { return }
+        pinnedPromptHeight = height
+        notePinnedPrompt()
+    }
+
     /// Keeps `width` at the trailing edge clear of rows, for chrome that
     /// floats over it, such as the Workspace terminals handle.
     func setTrailingReserve(_ width: CGFloat) {
@@ -1175,7 +1195,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         UIView.performWithoutAnimation {
             dataSource.apply(snapshot, animatingDifferences: false)
             collectionView.layoutIfNeeded()
-            restore(.rows([(anchorID, offset)]))
+            let landing = layout.index(of: anchorID).map {
+                clearingPinnedPrompt(offset, minY: layout.geometry.minY(at: $0), floor: pinnedPromptHeight)
+            } ?? offset
+            restore(.rows([(anchorID, landing)]))
         }
         // Restore clamps to the natural end when little content follows.
         // Never add trailing space just to pin a collapsed header at the top.
@@ -1197,7 +1220,60 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     /// the first row has at `minOffsetY`, hiding the row above behind the
     /// top chrome instead of leaving its bottom edge in view.
     private func messageAnchorOffset(for row: ChatRow) -> CGFloat {
-        -max(0, row.topSpacing - Self.contentInsets.top)
+        let offset = -max(0, row.topSpacing - Self.contentInsets.top)
+        guard !row.isUserMessage, let index = layout.index(of: row.id) else { return offset }
+        return clearingPinnedPrompt(offset, minY: layout.geometry.minY(at: index), floor: pinnedPromptHeight - row.topSpacing)
+    }
+
+    private func clearingPinnedPrompt(_ offset: CGFloat, minY: CGFloat, floor: CGFloat) -> CGFloat {
+        guard floor > offset else { return offset }
+        let view = collectionView
+        let landing = min(max(minY - floor - view.adjustedContentInset.top, view.minOffsetY), view.maxOffsetY)
+        return pinnedPromptRow(atOffset: landing) != nil ? floor : offset
+    }
+
+    private var userMessageIndices: [Int] {
+        if let cache = userMessageIndexCache, cache.layout == layout.itemsRevision, cache.rows == rowsRevision {
+            return cache.indices
+        }
+        let indices = (0..<layout.geometry.count).filter { index in
+            layout.id(at: index).flatMap { rowsByID[$0] }?.isUserMessage == true
+        }
+        userMessageIndexCache = (layout.itemsRevision, rowsRevision, indices)
+        return indices
+    }
+
+    private var pinnedPromptRow: ChatRow? {
+        let offset: CGFloat
+        if isTopJumpAnimating {
+            offset = collectionView.minOffsetY
+        } else if isJumpAnimating {
+            offset = collectionView.maxOffsetY
+        } else if let id = activeMessageJumpTarget, let destination = destinationOffset(for: id) {
+            offset = destination
+        } else {
+            offset = collectionView.contentOffset.y
+        }
+        return pinnedPromptRow(atOffset: offset)
+    }
+
+    private func pinnedPromptRow(atOffset offsetY: CGFloat) -> ChatRow? {
+        guard pinnedPromptHeight > 0, applied?.isReady == true else { return nil }
+        let view = collectionView
+        let bandBottom = offsetY + view.adjustedContentInset.top - Self.contentInsets.top + pinnedPromptHeight
+        let bottom = offsetY + view.bounds.height - bottomObstruction
+        guard bottom - bandBottom >= Self.pinnedPromptMinimumReadingHeight else { return nil }
+        let window = layout.geometry.indices(from: bandBottom + Self.pinnedPromptRevealDepth, to: bottom)
+        let indices = userMessageIndices
+        var low = 0
+        var high = indices.count
+        while low < high {
+            let mid = (low + high) / 2
+            if indices[mid] < window.lowerBound { low = mid + 1 } else { high = mid }
+        }
+        if low < indices.count, indices[low] < window.upperBound { return nil }
+        guard low > 0, let id = layout.id(at: indices[low - 1]) else { return nil }
+        return rowsByID[id]
     }
 
     private func destinationOffset(for id: ChatRowID, maxOffsetY: CGFloat? = nil) -> CGFloat? {
@@ -1986,7 +2062,19 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         }
     }
 
+    private func notePinnedPrompt() {
+        let row = pinnedPromptRow
+        let key = row.map { PinnedPromptKey(id: $0.id, revision: $0.revision) }
+        guard key != reportedPinnedPrompt else { return }
+        reportedPinnedPrompt = key
+        Task { @MainActor [weak self] in
+            guard let self, reportedPinnedPrompt == key else { return }
+            actions.pinnedPromptChanged(row)
+        }
+    }
+
     private func notePreviousMessageAvailability() {
+        notePinnedPrompt()
         reserveJumpControlRoom()
         let available = canJumpToPreviousUserMessage
         guard available != reportedCanJumpPrevious else { return }

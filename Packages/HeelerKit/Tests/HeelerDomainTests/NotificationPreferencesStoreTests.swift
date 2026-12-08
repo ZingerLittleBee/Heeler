@@ -25,7 +25,7 @@ struct NotificationPreferencesStoreTests {
     private let secrets = InMemorySecretStore()
     private var keys: NotificationKeyStore { NotificationKeyStore(secrets: secrets) }
 
-    @Test func rexBannersAreDeviceLocalAndOptInPerHostWithoutAPushToken() throws {
+    @Test func rexBannersFollowTheNotificationChoicesWithoutAPushToken() throws {
         let rex = Host(name: "Rex", address: "rex.example", username: "dev", serverKind: .rex)
         let other = Host(name: "Other", address: "other.example", username: "dev", serverKind: .rex)
         let unknown = Host(name: "Unknown", address: "unknown.example", username: "dev", serverKind: .rex)
@@ -38,29 +38,28 @@ struct NotificationPreferencesStoreTests {
         let suite = "heeler-lab-banner-" + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        func open() -> NotificationPreferencesStore {
+        func open() -> (NotificationPreferencesStore, NotificationChoices) {
+            let choices = NotificationChoices(defaults: defaults)
             let preferences = NotificationPreferencesStore(
-                transports: ScriptedTransportProvider(transports: [:]), deviceToken: { nil }, rexBannerDefaults: defaults)
+                transports: ScriptedTransportProvider(transports: [:]), deviceToken: { nil }, choices: choices)
             preferences.setHosts(catalog, rexKernels: kernels)
-            return preferences
+            return (preferences, choices)
         }
-        let preferences = open()
+        let (preferences, choices) = open()
         #expect(preferences.rexBannerHosts == [rex, other])
         #expect(preferences.rexBannerTriggers(for: rex.id) == nil)
-        preferences.setRexBannersEnabled(true, for: rex.id)
-        #expect(preferences.rexBannerTriggers(for: rex.id) == NotificationTriggerPreferences(blocked: true, done: false))
+        choices.setOn(true)
+        #expect(preferences.rexBannerTriggers(for: rex.id) == NotificationTriggerPreferences(blocked: true, done: true))
         #expect(preferences.confirmedTriggers(for: rex.id) == nil)
-        preferences.setRexDoneEnabled(true, for: rex.id)
-        let restored = open()
-        #expect(restored.rexBannerTriggers(for: rex.id)?.done == true)
+        choices.setDone(false)
+        choices.setIncluded(false, for: [other.id])
+        let (restored, _) = open()
+        #expect(restored.rexBannerTriggers(for: rex.id)?.done == false)
         #expect(restored.rexBannerTriggers(for: other.id) == nil)
         restored.updateRexBannerHosts(catalog, kernels: [:])
         #expect(restored.rexBannerHosts.isEmpty && restored.rexBannerTriggers(for: rex.id) == nil)
         restored.updateRexBannerHosts(catalog, kernels: kernels)
-        #expect(restored.rexBannerTriggers(for: rex.id)?.done == true)
-        restored.updateRexBannerHosts(catalog, kernels: [:])
-        restored.setHosts([other, host])
-        #expect(open().rexBannerTriggers(for: rex.id) == nil)
+        #expect(restored.rexBannerTriggers(for: rex.id)?.done == false)
     }
 
     private func makeStore(
@@ -498,6 +497,102 @@ struct NotificationPreferencesStoreTests {
         #expect(
             store.confirmedTriggers(for: host.id)
                 == NotificationTriggerPreferences(blocked: true, done: true))
+    }
+
+    /// A store whose next read can be held in flight, while the Host is being read.
+    private func makeHoldingStore(
+        transport: ScriptedTransport
+    ) -> (NotificationPreferencesStore, CompletionHoldingNotificationProvider) {
+        let provider = CompletionHoldingNotificationProvider(transport: transport)
+        let store = NotificationPreferencesStore(
+            transports: provider, deviceToken: { self.token },
+            ceremony: NotificationRegistrationCeremony(keys: keys))
+        store.setHosts([host])
+        return (store, provider)
+    }
+
+    /// Every connection change reads the Host again. Over a remote link that
+    /// read takes seconds, and a banner due in it must not be lost.
+    @Test func aRegisteredHostKeepsItsTriggersWhileItIsReadAgain() async throws {
+        let transport = ScriptedTransport()
+        await transport.setNotificationRegistration(
+            try ownEntryFile(notify: #"{"blocked":true,"done":false}"#))
+        let (store, provider) = makeHoldingStore(transport: transport)
+        await store.refresh()
+        let hold = CancellablePhaseGate()
+        await provider.holdNextCompletion(on: hold)
+
+        let reRead = Task { await store.refresh() }
+        try await hold.waitUntilEntered()
+
+        #expect(store.isReading(host.id))
+        #expect(
+            store.confirmedTriggers(for: host.id)
+                == NotificationTriggerPreferences(blocked: true, done: false))
+        await hold.release()
+        await reRead.value
+    }
+
+    /// What was held stops gating as soon as the read says otherwise.
+    @Test(arguments: ["registration removed", "plugin removed"])
+    func aReReadThatFindsNoRegistrationClosesTheGate(_ finding: String) async throws {
+        let transport = ScriptedTransport()
+        await transport.setNotificationRegistration(
+            try ownEntryFile(notify: #"{"blocked":true,"done":true}"#))
+        let (store, provider) = makeHoldingStore(transport: transport)
+        await store.refresh()
+        if finding == "registration removed" {
+            await transport.setNotificationRegistration(nil)
+        } else {
+            await transport.setNotificationRegistrationReadFailure(.pluginNotInstalled)
+        }
+        let hold = CancellablePhaseGate()
+        await provider.holdNextCompletion(on: hold)
+
+        let reRead = Task { await store.refresh() }
+        try await hold.waitUntilEntered()
+        await hold.release()
+        await reRead.value
+
+        #expect(!store.isReading(host.id))
+        #expect(store.confirmedTriggers(for: host.id) == nil)
+    }
+
+    /// Nothing is confirmed before the first read settles, so nothing is held.
+    @Test func aFirstReadStillFailsClosed() async throws {
+        let transport = ScriptedTransport()
+        await transport.setNotificationRegistration(
+            try ownEntryFile(notify: #"{"blocked":true,"done":true}"#))
+        let (store, provider) = makeHoldingStore(transport: transport)
+        let hold = CancellablePhaseGate()
+        await provider.holdNextCompletion(on: hold)
+
+        let firstRead = Task { await store.refresh() }
+        try await hold.waitUntilEntered()
+
+        #expect(store.isReading(host.id))
+        #expect(store.confirmedTriggers(for: host.id) == nil)
+        await hold.release()
+        await firstRead.value
+    }
+
+    /// Without its key no entry on the Host is this device's, read or not.
+    @Test func forgettingTheKeyDuringAReReadClosesTheGate() async throws {
+        let transport = ScriptedTransport()
+        await transport.setNotificationRegistration(
+            try ownEntryFile(notify: #"{"blocked":true,"done":true}"#))
+        let (store, provider) = makeHoldingStore(transport: transport)
+        await store.refresh()
+        let hold = CancellablePhaseGate()
+        await provider.holdNextCompletion(on: hold)
+
+        let reRead = Task { await store.refresh() }
+        try await hold.waitUntilEntered()
+        try store.forgetNotificationKey(for: host.id)
+
+        #expect(store.confirmedTriggers(for: host.id) == nil)
+        await hold.release()
+        await reRead.value
     }
 
     // MARK: Hosts on several herdr sessions of one remote user (#412)

@@ -97,6 +97,9 @@ final class AgentChatSurfacePresentationModel {
     var isShowingArtifacts = false
     var isChoosingConversation = false
     var conversationSwitch: ChatSwitchRequest?
+    var isShowingTimelineStatus = false
+    var shownTimelineStatus: ChatTimelineStatus?
+    @ObservationIgnored private var timelineStatusFollowUp: (@MainActor () -> Void)?
 
     var jumpRequest = 0
     var previousMessageRequest = 0
@@ -141,6 +144,7 @@ final class AgentChatSurfacePresentationModel {
             || showsDroidHook
             || ampInstall != nil
             || isChoosingConversation
+            || isShowingTimelineStatus
             || conversationSwitch != nil
             || previewedFile != nil
             || isShowingTerminalOverview
@@ -166,6 +170,32 @@ final class AgentChatSurfacePresentationModel {
     func openBackgroundWork(focus: String? = nil) {
         backgroundWorkFocus = focus
         isShowingBackgroundWork = true
+    }
+
+    func showTimelineStatus(_ status: ChatTimelineStatus) {
+        timelineStatusFollowUp = nil
+        shownTimelineStatus = status
+        isShowingTimelineStatus = true
+    }
+
+    func timelineStatusDidChange(to status: ChatTimelineStatus?) {
+        if let status {
+            shownTimelineStatus = status
+        } else if isShowingTimelineStatus {
+            timelineStatusFollowUp = nil
+            isShowingTimelineStatus = false
+        }
+    }
+
+    func closeTimelineStatus(then followUp: (@MainActor () -> Void)? = nil) {
+        timelineStatusFollowUp = followUp
+        isShowingTimelineStatus = false
+    }
+
+    func timelineStatusDidDismiss() {
+        let followUp = timelineStatusFollowUp
+        timelineStatusFollowUp = nil
+        followUp?()
     }
 
     func requestCloseConfirmation(_ request: AgentCloseRequest) {

@@ -858,7 +858,19 @@ package actor EventsSession {
         // Whatever installed the set, a new connection has not proven it:
         // a silent replacement may reach a Host that refuses part of it.
         subscriptionsAreSeed = subscriptionsWereInstalled
-        let transport = try await connect()
+        // The whole dial: route, overlay node, SSH handshake, login and the
+        // Host facts read.
+        // A failed dial is recorded under its own name, apart from the rest.
+        let dial = PerfTrace.beginInterval("host.connect")
+        let failedDial = PerfTrace.beginInterval("host.connect.failed")
+        let transport: any Transport
+        do {
+            transport = try await connect()
+            PerfTrace.endInterval(dial)
+        } catch {
+            PerfTrace.endInterval(failedDial)
+            throw error
+        }
         guard activationIsCurrent(generation) else {
             try? await transport.close()
             throw TransportError.cancelled
