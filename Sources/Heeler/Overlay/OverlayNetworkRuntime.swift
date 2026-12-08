@@ -183,6 +183,59 @@ actor OverlayNetworkRuntime {
     /// Networks whose current node has come up (a start or dial succeeded)
     /// and may carry streams; cleared when a new node is built.
     private var cameUp: Set<UUID> = []
+    /// Networks whose current node was last seen online: a start or dial
+    /// succeeded, or a status read said so, and nothing since asked for a
+    /// sign-in. What suspension goes by, without reading the node again.
+    private var seenOnline: Set<UUID> = []
+    /// A node kept across an app suspension that has not carried a dial
+    /// since. A frozen node may or may not thaw usable, so its first dial is
+    /// a bounded trial. The mark belongs to one node and one suspension: a
+    /// verdict that arrives after either has moved on finds a different `id`
+    /// and is dropped.
+    private struct SuspectMark {
+        let id: UInt64
+        let node: any OverlayNode
+        /// When the node was first kept without a dial since. Continuous
+        /// time, which keeps counting while the process is frozen.
+        let markedAt: ContinuousClock.Instant
+        /// Failures that came back before the trial deadline. One may be a
+        /// peer that refused; the node goes on the second.
+        var quickFailures = 0
+        var trial: Task<TrialResult, Never>?
+    }
+
+    private enum TrialResult: Sendable {
+        case stream(OverlayDialedStream)
+        case failed(any Error, retired: Bool)
+        /// The mark was gone when the trial finished; look again.
+        case stale
+    }
+
+    private var suspects: [UUID: SuspectMark] = [:]
+    private var nextSuspectMark: UInt64 = 0
+
+    /// Whether app suspension leaves a Tailscale node that has come up
+    /// running, for the return to dial through, instead of stopping it.
+    /// Restarting one on its saved state took about 2 s on device before it
+    /// carried a connection; a kept one carried it in under 0.1 s. Turn this
+    /// off to stop every node on suspension again. Other kinds always stop:
+    /// only Tailscale was measured across a real freeze.
+    static let keepsTailscaleNodesAcrossSuspension = true
+    private let keepsTailscaleNodes: Bool
+
+    /// How long the first dial through a kept node may take before the node
+    /// is given up and rebuilt. On device a kept node dialled in under
+    /// 0.1 s, so this only bounds what a dead one adds.
+    static let suspectDialTimeout: Duration = .seconds(3)
+    private let suspectDialTimeout: Duration
+
+    /// How long after it was kept a node is still worth a trial. On device
+    /// kept nodes carried a dial every time up to about 135 s after the
+    /// mark and failed half the time at about 185 s, where the lost trial
+    /// came on top of the rebuild. Past this the node is rebuilt straight
+    /// away, which costs what stopping it on suspension did (about 2 s).
+    static let keptNodeMaxAge: Duration = .seconds(120)
+    private let keptNodeMaxAge: Duration
 
     init(
         secrets: any SecretStore = KeychainSecretStore(service: OverlaySecretAccount.service),
@@ -191,8 +244,14 @@ actor OverlayNetworkRuntime {
         makeNode: @escaping NodeFactory = OverlayNetworkRuntime.liveNode,
         generateZeroTierIdentity: @escaping @Sendable () throws -> Data = {
             try ZeroTierIdentity.generate()
-        }
+        },
+        keepsTailscaleNodesAcrossSuspension: Bool = OverlayNetworkRuntime.keepsTailscaleNodesAcrossSuspension,
+        suspectDialTimeout: Duration = OverlayNetworkRuntime.suspectDialTimeout,
+        keptNodeMaxAge: Duration = OverlayNetworkRuntime.keptNodeMaxAge
     ) {
+        self.keepsTailscaleNodes = keepsTailscaleNodesAcrossSuspension
+        self.suspectDialTimeout = suspectDialTimeout
+        self.keptNodeMaxAge = keptNodeMaxAge
         self.secrets = secrets
         self.stateRoot = stateRoot
         self.logRoot = logRoot
@@ -291,9 +350,237 @@ actor OverlayNetworkRuntime {
     private func performDial(
         networkID: UUID, host: String, port: UInt16, timeout: Duration
     ) async throws -> OverlayDialedStream {
+        // The rebuild after a kept node was given up is traced whole: the
+        // old node's stop, the new node and the dial, however it ends.
+        var rebuilt: PerfTrace.Interval?
+        do {
+            let stream = try await performDial(
+                networkID: networkID, host: host, port: port, timeout: timeout, rebuilt: &rebuilt)
+            PerfTrace.endInterval(rebuilt, "outcome=ok")
+            return stream
+        } catch {
+            PerfTrace.endInterval(rebuilt, "outcome=failed")
+            throw error
+        }
+    }
+
+    private func performDial(
+        networkID: UUID, host: String, port: UInt16, timeout: Duration,
+        rebuilt: inout PerfTrace.Interval?
+    ) async throws -> OverlayDialedStream {
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        let entry = try await entry(for: networkID, until: deadline, rejectSignedOut: true)
-        try checkCancellation()
+        var afterTrial = false
+        while true {
+            let entry = try await entry(for: networkID, until: deadline, rejectSignedOut: true)
+            try checkCancellation()
+            guard !afterTrial || ContinuousClock.now < deadline else {
+                throw transportError(OverlayError.timedOut, networkID: networkID, published: entry.published)
+            }
+            guard let mark = suspects[networkID], mark.node === entry.node else {
+                suspects[networkID] = nil
+                guard afterTrial else {
+                    // No kept node in the picture: the dial as it always was.
+                    return try await dial(
+                        entry, networkID: networkID, host: host, port: port, until: deadline)
+                }
+                // The trial took some of this caller's time, so what follows
+                // it is held to the deadline here as well as by the node.
+                return try await boundedDial(
+                    entry, networkID: networkID, host: host, port: port, until: deadline)
+            }
+            afterTrial = true
+            if mark.trial == nil, ContinuousClock.now - mark.markedAt > keptNodeMaxAge {
+                // Kept too long to be worth a trial: rebuild, as a return
+                // did when suspension stopped the node.
+                PerfTrace.event("overlay.dial.kept", "outcome=expired")
+                retireSuspect(networkID, entry)
+                rebuilt = PerfTrace.beginInterval("overlay.dial.rebuilt")
+                continue
+            }
+            // One trial at a time tries a kept node, in a task of the
+            // runtime's own. Every dial on the network, the one that started
+            // it included, waits for the verdict no longer than its own
+            // deadline, then dials the proved node or the one built in its
+            // place: none runs on a node about to be retired, and the node
+            // is retired once.
+            if let trial = mark.trial {
+                guard await Self.wait(for: trial, until: deadline) != nil else {
+                    try checkCancellation()
+                    throw transportError(OverlayError.timedOut, networkID: networkID, published: entry.published)
+                }
+                try checkCancellation()
+                continue
+            }
+            let markID = mark.id
+            let trial = Task {
+                await self.runTrial(networkID: networkID, markID: markID, entry: entry, host: host, port: port)
+            }
+            suspects[networkID]?.trial = trial
+            guard let result = await Self.wait(for: trial, until: deadline) else {
+                // This caller is out of time or cancelled; the trial goes
+                // on for the others, and a stream it wins has no taker.
+                Task {
+                    if case .stream(let stream) = await trial.value { Self.closeAbandonedStream(stream) }
+                }
+                try checkCancellation()
+                throw transportError(OverlayError.timedOut, networkID: networkID, published: entry.published)
+            }
+            switch result {
+            case .stream(let stream):
+                return stream
+            case .stale:
+                continue
+            case .failed(let error, let retired):
+                guard retired else { throw error }
+                rebuilt = PerfTrace.beginInterval("overlay.dial.rebuilt")
+            }
+        }
+    }
+
+    /// The first dial through a kept node, raced against
+    /// `suspectDialTimeout` whatever the node's own calls do: a frozen
+    /// native call must not hold every Host on the network. The node is
+    /// retired when the trial runs out of time, or fails quickly twice; the
+    /// stop is started, not waited for, so the next pass waits for it
+    /// against its caller's deadline.
+    private func runTrial(
+        networkID: UUID, markID: UInt64, entry: Entry, host: String, port: UInt16
+    ) async -> TrialResult {
+        let interval = PerfTrace.beginInterval("overlay.dial.kept")
+        let deadline = ContinuousClock.now.advanced(by: suspectDialTimeout)
+        let attempt = Task<Result<OverlayDialedStream, any Error>, Never> {
+            do {
+                return .success(
+                    try await self.dial(entry, networkID: networkID, host: host, port: port, until: deadline))
+            } catch {
+                return .failure(error)
+            }
+        }
+        let finished = await Self.wait(for: attempt, until: deadline)
+        if finished == nil {
+            attempt.cancel()
+            Task {
+                if case .success(let stream) = await attempt.value { Self.closeAbandonedStream(stream) }
+            }
+        }
+        guard let mark = suspects[networkID], mark.id == markID else {
+            if case .success(let stream) = finished { Self.closeAbandonedStream(stream) }
+            PerfTrace.endInterval(interval, "outcome=stale")
+            return .stale
+        }
+        suspects[networkID]?.trial = nil
+        let timedOut = transportError(OverlayError.timedOut, networkID: networkID, published: entry.published)
+        switch finished {
+        case .success(let stream):
+            suspects[networkID] = nil
+            PerfTrace.endInterval(interval, "outcome=ok")
+            return .stream(stream)
+        case nil:
+            retireSuspect(networkID, entry)
+            PerfTrace.endInterval(interval, "outcome=timeout")
+            return .failed(timedOut, retired: true)
+        case .failure(let error):
+            if Self.saysNothingAboutTheNode(error) {
+                PerfTrace.endInterval(interval, "outcome=undecided")
+                return .failed(error, retired: false)
+            }
+            if Self.isTimeout(error) || mark.quickFailures >= 1 {
+                retireSuspect(networkID, entry)
+                PerfTrace.endInterval(interval, "outcome=failed")
+                return .failed(error, retired: true)
+            }
+            // A failure that came straight back may be the peer refusing,
+            // which a dead node cannot be told from here, and stopping a
+            // node drops every connection it carries. So the node stays on
+            // trial once. The dials waiting behind this one go next: one
+            // that gets through clears the mark, and the refusing peer is
+            // then an ordinary failure. Only when the next trial fails too
+            // is the node rebuilt.
+            suspects[networkID]?.quickFailures += 1
+            PerfTrace.endInterval(interval, "outcome=undecided")
+            return .failed(error, retired: false)
+        }
+    }
+
+    /// A failure a new node would repeat (the caller's address, a sign-in,
+    /// the configuration, an authorization the network is waiting for).
+    private static func saysNothingAboutTheNode(_ error: any Error) -> Bool {
+        switch error {
+        case TransportError.cancelled:
+            return true
+        case TransportError.overlayFailed(_, let reason):
+            switch reason {
+            case .invalidDestination, .loginRequired, .misconfigured, .signedOut, .notReady: return true
+            default: return false
+            }
+        default:
+            return false
+        }
+    }
+
+    private static func isTimeout(_ error: any Error) -> Bool {
+        if case TransportError.overlayFailed(_, reason: .timedOut) = error { return true }
+        if case TransportError.timedOut = error { return true }
+        return false
+    }
+
+    /// Starts the stop of a kept node whose trial failed and discards it,
+    /// if it is still the network's node.
+    private func retireSuspect(_ networkID: UUID, _ entry: Entry) {
+        suspects[networkID] = nil
+        guard let current = nodes[networkID], current.node === entry.node else { return }
+        cameUp.remove(networkID)
+        _ = beginRetirement(networkID, current)
+    }
+
+    /// A dial held to `deadline` whatever the node's own calls do; a stream
+    /// that arrives late is closed.
+    private func boundedDial(
+        _ entry: Entry, networkID: UUID, host: String, port: UInt16,
+        until deadline: ContinuousClock.Instant
+    ) async throws -> OverlayDialedStream {
+        let attempt = Task<Result<OverlayDialedStream, any Error>, Never> {
+            do {
+                return .success(
+                    try await self.dial(entry, networkID: networkID, host: host, port: port, until: deadline))
+            } catch {
+                return .failure(error)
+            }
+        }
+        guard let finished = await Self.wait(for: attempt, until: deadline) else {
+            attempt.cancel()
+            Task {
+                if case .success(let stream) = await attempt.value { Self.closeAbandonedStream(stream) }
+            }
+            try checkCancellation()
+            throw transportError(OverlayError.timedOut, networkID: networkID, published: entry.published)
+        }
+        return try finished.get()
+    }
+
+    /// Awaits `task` until `deadline` or the caller's cancellation; nil
+    /// when either came first.
+    private static func wait<Value: Sendable>(
+        for task: Task<Value, Never>, until deadline: ContinuousClock.Instant
+    ) async -> Value? {
+        let wait = Task { try await returningOnCancellation { await task.value } }
+        let timer = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            wait.cancel()
+        }
+        defer { timer.cancel() }
+        return await withTaskCancellationHandler {
+            try? await wait.value
+        } onCancel: {
+            wait.cancel()
+        }
+    }
+
+    /// One dial on `entry`'s node, with the bookkeeping every dial has.
+    private func dial(
+        _ entry: Entry, networkID: UUID, host: String, port: UInt16,
+        until deadline: ContinuousClock.Instant
+    ) async throws -> OverlayDialedStream {
         let use = beginUse(networkID)
         do {
             let stream = try await withTaskCancellationHandler {
@@ -302,7 +589,7 @@ actor OverlayNetworkRuntime {
             } onCancel: {
                 Task { await self.abandonUse(use, of: networkID, entry) }
             }
-            endUse(use, of: networkID, cameUp: true)
+            endUse(use, of: networkID, cameUp: entry)
             // A stream that arrives after the caller was cancelled goes to
             // `closeAbandonedStream` through `returningOnCancellation`.
             startFailures[networkID] = nil
@@ -313,7 +600,8 @@ actor OverlayNetworkRuntime {
                 abandonUse(use, of: networkID, entry)
                 throw TransportError.cancelled
             }
-            endUse(use, of: networkID, cameUp: false)
+            endUse(use, of: networkID, cameUp: nil)
+            noteSignInAsked(by: error, networkID, entry)
             let waiting = await waitingDetail(of: entry)
             // A refused peer, or one waiting on its network, means the node
             // itself came up.
@@ -355,7 +643,7 @@ actor OverlayNetworkRuntime {
             } onCancel: {
                 Task { await self.abandonUse(use, of: networkID, entry) }
             }
-            endUse(use, of: networkID, cameUp: true)
+            endUse(use, of: networkID, cameUp: entry)
             startFailures[networkID] = nil
             recordStartOutcome(of: entry, booted: true)
         } catch {
@@ -363,12 +651,20 @@ actor OverlayNetworkRuntime {
                 abandonUse(use, of: networkID, entry)
                 throw TransportError.cancelled
             }
-            endUse(use, of: networkID, cameUp: false)
+            endUse(use, of: networkID, cameUp: nil)
+            noteSignInAsked(by: error, networkID, entry)
             let waiting = await waitingDetail(of: entry)
             recordStartOutcome(of: entry, booted: waiting != nil)
             if let waiting { throw waitingFailure(waiting, published: entry.published) }
             throw transportError(error, networkID: networkID, published: entry.published)
         }
+    }
+
+    /// A start or dial that came back asking for a sign-in: the node is no
+    /// longer one to keep across a suspension.
+    private func noteSignInAsked(by error: any Error, _ networkID: UUID, _ entry: Entry) {
+        guard case OverlayError.loginRequired = error, nodes[networkID]?.node === entry.node else { return }
+        seenOnline.remove(networkID)
     }
 
     private func checkCancellation() throws {
@@ -383,10 +679,16 @@ actor OverlayNetworkRuntime {
 
     /// Ends one start or dial; false when it had already ended.
     @discardableResult
-    private func endUse(_ use: UUID, of networkID: UUID, cameUp: Bool) -> Bool {
+    private func endUse(_ use: UUID, of networkID: UUID, cameUp entry: Entry?) -> Bool {
         guard users[networkID]?.remove(use) != nil else { return false }
         if users[networkID]?.isEmpty == true { users[networkID] = nil }
-        if cameUp, nodes[networkID] != nil { self.cameUp.insert(networkID) }
+        // A start or dial can return after its node was replaced (a path
+        // change, an edited network): its success says nothing about the
+        // node installed now.
+        if let entry, nodes[networkID]?.node === entry.node {
+            cameUp.insert(networkID)
+            seenOnline.insert(networkID)
+        }
         return true
     }
 
@@ -396,7 +698,7 @@ actor OverlayNetworkRuntime {
     /// waits for it. Not awaited — the next start or dial waits for the
     /// stop as for any retirement. ZeroTier is left joined.
     private func abandonUse(_ use: UUID, of networkID: UUID, _ entry: Entry) {
-        guard endUse(use, of: networkID, cameUp: false),
+        guard endUse(use, of: networkID, cameUp: nil),
             entry.published.network.kind != .zerotier,
             users[networkID] == nil,
             !cameUp.contains(networkID),
@@ -495,6 +797,11 @@ actor OverlayNetworkRuntime {
         guard nodes[networkID]?.node === entry.node,
             catalog.withLock({ $0.networks[networkID]?.revision }) == entry.published.revision
         else { return .stopped }
+        if case .online = status {
+            seenOnline.insert(networkID)
+        } else {
+            seenOnline.remove(networkID)
+        }
         return status
     }
 
@@ -582,6 +889,8 @@ actor OverlayNetworkRuntime {
         }
         signedOut.insert(networkID)
         nodes[networkID] = nil
+        suspects[networkID] = nil
+        seenOnline.remove(networkID)
         let previous = retirements[networkID]?.task
         let logout = Task { () -> (any Error)? in
             await previous?.value
@@ -636,11 +945,28 @@ actor OverlayNetworkRuntime {
         await retire(networkID, entry)
     }
 
-    /// App suspension: retire every node and wait for them all. Live SSH
-    /// connections are already torn down by then, and the next dial after
-    /// reactivation rebuilds.
+    /// App suspension: a Tailscale node last seen online stays running, on
+    /// trial for the first dial after the return
+    /// (`keepsTailscaleNodesAcrossSuspension`). Every other node is retired
+    /// and waited for; the next dial after reactivation rebuilds it. Live SSH
+    /// connections are already torn down by then.
     func suspend() async {
-        let retiring = nodes
+        let kept = keepsTailscaleNodes
+            ? nodes.filter { id, entry in entry.node.kind == .tailscale && seenOnline.contains(id) }
+            : [:]
+        let earlier = suspects
+        suspects.removeAll()
+        for (id, entry) in kept {
+            nextSuspectMark &+= 1
+            // A node no dial has tried since an earlier suspension has been
+            // unproved since then. The new id drops a trial still running.
+            let since = earlier[id].flatMap { $0.node === entry.node ? $0.markedAt : nil }
+            suspects[id] = SuspectMark(id: nextSuspectMark, node: entry.node, markedAt: since ?? .now)
+        }
+        if keepsTailscaleNodes {
+            PerfTrace.event("overlay.keep", "nodes=\(kept.count)")
+        }
+        let retiring = nodes.filter { kept[$0.key] == nil }
         let tasks = retiring.map { id, entry in beginRetirement(id, entry) }
         for task in tasks {
             await task.value
@@ -861,6 +1187,8 @@ actor OverlayNetworkRuntime {
     /// `stop()`, against the catalog as it is by then.
     private func beginRetirement(_ networkID: UUID, _ entry: Entry) -> Task<Void, Never> {
         nodes[networkID] = nil
+        suspects[networkID] = nil
+        seenOnline.remove(networkID)
         let previous = retirements[networkID]?.task
         let task = Task {
             await previous?.value

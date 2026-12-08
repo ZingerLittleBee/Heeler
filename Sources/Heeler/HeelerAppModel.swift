@@ -328,7 +328,9 @@ final class HeelerAppModel {
         // background and rendering nothing, and a consumer that only compares
         // the value it last saw misses both that edge and the resume behind
         // it (#142). The stream has one consumer for the life of the process.
-        // Overlay nodes stop with the connections they carried. After the
+        // Overlay nodes stop with the connections they carried, except a
+        // Tailscale node that is up, which the runtime keeps for the return
+        // (`keepsTailscaleNodesAcrossSuspension`). After the
         // Console resumes, pending browser sign-ins also resume, even when
         // no Host has been added to bring their nodes back up with a dial.
         let overlayNetworks = overlayNetworks

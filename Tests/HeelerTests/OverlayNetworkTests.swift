@@ -379,11 +379,13 @@ struct OverlayNetworkSignInTests {
         #expect(store.primaryAction(for: tailnet) == .disconnect)
         #expect(factory.built.count == 2)
 
-        // The browser-return intent must not become a general auto-connect policy.
+        // The browser-return intent must not become a general auto-connect
+        // policy. The node that came up is kept across the suspension, and
+        // nothing new is built for it.
         await runtime.suspend()
         await store.resumePendingSignIns()
         #expect(factory.built.count == 2)
-        #expect(await runtime.activeNetworkIDs.isEmpty)
+        #expect(await runtime.activeNetworkIDs == [tailnet.id])
     }
 
     @Test func suspensionCancelsABlockingBrowserReturnWithoutWaitingForItsTimeout() async throws {
@@ -420,10 +422,11 @@ struct OverlayNetworkSignInTests {
         #expect(factory.built.count == 3)
         #expect(store.primaryAction(for: tailnet) == .disconnect)
 
+        // Signed in and up: the node is kept, and nothing new is built.
         await store.suspend()
         await store.resumePendingSignIns()
         #expect(factory.built.count == 3)
-        #expect(await runtime.activeNetworkIDs.isEmpty)
+        #expect(await runtime.activeNetworkIDs == [tailnet.id])
     }
 
 }
@@ -543,7 +546,9 @@ struct OverlayNetworkRuntimeTests {
             try secrets.read(account: OverlaySecretAccount.zeroTierIdentity) == Data("minted".utf8))
     }
 
-    @Test func suspensionStopsEveryNodeAndTheNextDialRestarts() async throws {
+    /// Only Tailscale was measured across a real freeze: every other kind
+    /// stops on suspension as before.
+    @Test func suspensionKeepsATailscaleNodeAndStopsTheOthers() async throws {
         let factory = FakeNodeFactory()
         let zeroTier = OverlayNetwork(name: "ZT", settings: .zerotier(networkID: "8056c2e21c000001"))
         let runtime = OverlayNetworkRuntime(
@@ -554,10 +559,13 @@ struct OverlayNetworkRuntimeTests {
 
         await runtime.suspend()
 
-        #expect(factory.built.allSatisfy { node in node.state.withLock { $0.stops } == 1 })
-        #expect(await runtime.status(networkID: tailnet.id) == .stopped)
+        // The ZeroTier node stops; the Tailscale node that came up is kept,
+        // and the next dial goes through it instead of a new one.
+        let stops = factory.built.map { node in (node.kind, node.state.withLock { $0.stops }) }
+        #expect(stops.allSatisfy { kind, stops in stops == (kind == .tailscale ? 0 : 1) })
+        #expect(await runtime.status(networkID: tailnet.id) != .stopped)
         _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
-        #expect(factory.built.count == 3)
+        #expect(factory.built.count == 2)
     }
 }
 
@@ -1144,6 +1152,457 @@ private func eventually(
         try? await Task.sleep(for: .milliseconds(10))
     }
     return await condition()
+}
+
+/// Tailscale nodes kept across an app suspension, each on trial for its first
+/// dial after the return. A Simulator
+/// never freezes a node, so these pin the runtime's handling of a kept node
+/// that works, hangs or fails, not what a real freeze does to one.
+@MainActor
+@Suite("Overlay Network kept nodes")
+struct OverlayNetworkKeptNodeTests {
+    private func makeRuntime(
+        _ make: @escaping OverlayNetworkRuntime.NodeFactory,
+        suspectDialTimeout: Duration = OverlayNetworkRuntime.suspectDialTimeout,
+        keptNodeMaxAge: Duration = OverlayNetworkRuntime.keptNodeMaxAge
+    ) -> OverlayNetworkRuntime {
+        OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: make,
+            suspectDialTimeout: suspectDialTimeout, keptNodeMaxAge: keptNodeMaxAge)
+    }
+
+    /// A kept node whose calls never come back, as a frozen native call
+    /// would not: a node that works again is built for new ones.
+    private func hangingKeptNode(
+        suspectDialTimeout: Duration
+    ) async -> (BlockingNodeFactory, OverlayNetworkRuntime, OverlayNetworkStore) {
+        let factory = BlockingNodeFactory()
+        factory.hang.withLock { $0 = nil }
+        let runtime = makeRuntime(factory.make, suspectDialTimeout: suspectDialTimeout)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        factory.built.first?.state.withLock { $0.hang = .seconds(20) }
+        return (factory, runtime, store)
+    }
+
+    /// A Tailscale node that has come up stays up across an app suspension,
+    /// and a dial that works on it afterwards leaves it trusted.
+    @Test func suspensionKeepingNodesLeavesARunningNodeUp() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        #expect(await runtime.activeNetworkIDs == [tailnet.id])
+
+        await store.suspend()
+
+        #expect(await runtime.activeNetworkIDs == [tailnet.id])
+        #expect(factory.built.first?.state.withLock { $0.stops } == 0)
+
+        _ = try await runtime.dial(
+            networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(5))
+        #expect(factory.built.count == 1)
+
+        // Trusted again: a later failure is an ordinary dial failure, and
+        // costs the node nothing.
+        factory.built.first?.state.withLock { $0.failure = .dialFailed("refused") }
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(
+                networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(5))
+        }
+        #expect(factory.built.count == 1)
+        #expect(factory.built.first?.state.withLock { $0.stops } == 0)
+    }
+
+    /// A node that was online and now asks for a browser sign-in is mid
+    /// sign-in: it stops on suspension, so the browser return restarts it.
+    @Test func aNodeThatNeedsToSignInAgainIsNotKept() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        let node = try #require(factory.built.first)
+        let login = try #require(URL(string: "https://login.tailscale.com/a/again"))
+        node.state.withLock { $0.status = .needsLogin(login) }
+        #expect(await runtime.status(networkID: tailnet.id) == .needsLogin(login))
+
+        await store.suspend()
+
+        #expect(await runtime.activeNetworkIDs.isEmpty)
+        #expect(node.state.withLock { $0.stops } == 1)
+    }
+
+    /// A dial that came back asking for a sign-in says the same.
+    @Test func aNodeWhoseDialAskedForASignInIsNotKept() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        let node = try #require(factory.built.first)
+        let login = try #require(URL(string: "https://login.tailscale.com/a/dial"))
+        node.state.withLock { $0.failure = .loginRequired(login) }
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(
+                networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(1))
+        }
+
+        await store.suspend()
+
+        #expect(await runtime.activeNetworkIDs.isEmpty)
+        #expect(node.state.withLock { $0.stops } == 1)
+    }
+
+    /// A first browser sign-in comes online without a start or dial of the
+    /// app's succeeding: the status read that shows it online is enough.
+    @Test func aNodeSeenOnlineAfterItsFirstSignInIsKept() async throws {
+        let factory = FakeNodeFactory()
+        let login = try #require(URL(string: "https://login.tailscale.com/a/first"))
+        factory.failure.withLock { $0 = .loginRequired(login) }
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        #expect(await store.signIn(tailnet.id) == login)
+        let node = try #require(factory.built.first)
+        node.state.withLock {
+            $0.failure = nil
+            $0.status = .online(addresses: ["100.64.0.2"])
+        }
+        #expect(await runtime.status(networkID: tailnet.id) == .online(addresses: ["100.64.0.2"]))
+
+        await store.suspend()
+
+        #expect(await runtime.activeNetworkIDs == [tailnet.id])
+        #expect(node.state.withLock { $0.stops } == 0)
+    }
+
+    /// A dial that succeeds on a node already replaced says nothing about
+    /// its replacement: one waiting for a sign-in is still not kept.
+    @Test func aLateDialOnAReplacedNodeDoesNotMarkItsReplacementOnline() async throws {
+        let factory = BlockingNodeFactory()
+        factory.hang.withLock { $0 = nil }
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        let old = try #require(factory.built.first)
+        old.state.withLock { $0.hang = .seconds(2) }
+        let startsBefore = old.state.withLock { $0.starts }
+
+        let finished = Mutex(false)
+        let late = Task {
+            defer { finished.withLock { $0 = true } }
+            return try await runtime.dial(
+                networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(10))
+        }
+        // The old dial is inside the old node before anything replaces it.
+        let entered = await eventually { old.state.withLock { $0.starts } == startsBefore + 1 }
+        #expect(entered)
+        // The path changes: the old node goes, and its replacement asks for
+        // a sign-in.
+        await runtime.handleNetworkPathChange()
+        let login = try #require(URL(string: "https://login.tailscale.com/a/replaced"))
+        factory.failure.withLock { $0 = .loginRequired(login) }
+        await #expect(throws: (any Error).self) {
+            try await runtime.start(networkID: tailnet.id, timeout: .seconds(1))
+        }
+        #expect(factory.built.count == 2)
+        // Only now does the old dial come back, and it succeeds.
+        #expect(!finished.withLock { $0 })
+        let stream = try await late.value
+        Darwin.close(stream.descriptor)
+
+        await runtime.suspend()
+
+        #expect(await runtime.activeNetworkIDs.isEmpty)
+        #expect(factory.built.last?.state.withLock { $0.stops } == 1)
+    }
+
+    /// The constant that turns keeping off restores the old suspension.
+    @Test func withKeepingOffSuspensionStopsTheNode() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            keepsTailscaleNodesAcrossSuspension: false)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+
+        await store.suspend()
+
+        #expect(await runtime.activeNetworkIDs.isEmpty)
+        #expect(factory.built.first?.state.withLock { $0.stops } == 1)
+    }
+
+    /// A node kept longer than `keptNodeMaxAge` is not tried at all: it is
+    /// rebuilt at once, as a return did when suspension stopped it. The kept
+    /// node here would hang a trial for 20 s.
+    @Test func aNodeKeptTooLongIsRebuiltWithoutATrial() async throws {
+        let factory = BlockingNodeFactory()
+        factory.hang.withLock { $0 = nil }
+        let runtime = makeRuntime(factory.make, keptNodeMaxAge: .milliseconds(50))
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        let kept = try #require(factory.built.first)
+        kept.state.withLock { $0.hang = .seconds(20) }
+        let startsBefore = kept.state.withLock { $0.starts }
+        try await Task.sleep(for: .milliseconds(100))
+
+        let started = ContinuousClock.now
+        _ = try await runtime.dial(
+            networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(10))
+
+        #expect(ContinuousClock.now - started < .seconds(2))
+        #expect(factory.built.count == 2)
+        #expect(kept.state.withLock { $0.starts } == startsBefore)
+        #expect(kept.state.withLock { $0.stops } == 1)
+    }
+
+    /// A node no dial has tried since an earlier suspension has been
+    /// unproved since then: suspending again does not make it young.
+    @Test func suspendingAgainDoesNotRestartAKeptNodesAge() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = makeRuntime(factory.make, keptNodeMaxAge: .milliseconds(300))
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        try await Task.sleep(for: .milliseconds(200))
+        await store.suspend()
+        try await Task.sleep(for: .milliseconds(200))
+
+        _ = try await runtime.dial(
+            networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(5))
+
+        #expect(factory.built.count == 2)
+    }
+
+    /// Signing out takes the node, and its mark with it: the next dial is
+    /// refused as signed out, not tried on the old node.
+    @Test func signingOutEndsAKeptNodesTrial() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        let dialsBefore = factory.built.first?.state.withLock { $0.dials.count }
+
+        try await runtime.logout(networkID: tailnet.id, timeout: .seconds(1))
+
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(
+                networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(1))
+        }
+        #expect(factory.built.first?.state.withLock { $0.dials.count } == dialsBefore)
+    }
+
+    /// A kept node that fails its first dial is retired and the same dial
+    /// goes again on a fresh node, inside the caller's timeout.
+    @Test func aKeptNodeThatFailsItsFirstDialIsRebuiltForThatDial() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        factory.built.first?.state.withLock { $0.failure = .timedOut }
+
+        let started = ContinuousClock.now
+        _ = try await runtime.dial(
+            networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(5))
+
+        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(factory.built.count == 2)
+        #expect(factory.built.first?.state.withLock { $0.stops } == 1)
+        #expect(factory.built.last?.state.withLock { $0.dials } == ["box.tailnet.ts.net:22"])
+        #expect(await runtime.activeNetworkIDs == [tailnet.id])
+    }
+
+    /// Two Hosts redial through the one kept node at once: it is retired
+    /// once, and both end up on the same fresh node.
+    @Test func twoDialsOnAFailedKeptNodeRetireItOnce() async throws {
+        let factory = FakeNodeFactory(stopDelay: .milliseconds(50))
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        factory.built.first?.state.withLock { $0.failure = .timedOut }
+
+        async let one = runtime.dial(
+            networkID: tailnet.id, host: "one.tailnet.ts.net", port: 22, timeout: .seconds(5))
+        async let two = runtime.dial(
+            networkID: tailnet.id, host: "two.tailnet.ts.net", port: 22, timeout: .seconds(5))
+        _ = try await (one, two)
+
+        #expect(factory.built.count == 2)
+        #expect(factory.built.first?.state.withLock { $0.stops } == 1)
+        // Only the trial dial reached the kept node.
+        #expect(factory.built.first?.state.withLock { $0.dials.count } == 1)
+        #expect(
+            Set(factory.built.last?.state.withLock { $0.dials } ?? [])
+                == ["one.tailnet.ts.net:22", "two.tailnet.ts.net:22"])
+    }
+
+    /// A failure a new node would repeat is no verdict on the kept one.
+    @Test func aSignInFailureOnAKeptNodeDoesNotRetireIt() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        let login = try #require(URL(string: "https://login.tailscale.com/a/kept"))
+        factory.built.first?.state.withLock { $0.failure = .loginRequired(login) }
+
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(
+                networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(5))
+        }
+
+        #expect(factory.built.count == 1)
+        #expect(factory.built.first?.state.withLock { $0.stops } == 0)
+    }
+
+    /// The trial is bounded by the runtime, not by the node honouring the
+    /// timeout it was given.
+    @Test func aKeptNodeThatHangsIsGivenUpAtTheTrialDeadline() async throws {
+        let (factory, runtime, _) = await hangingKeptNode(suspectDialTimeout: .milliseconds(100))
+
+        let started = ContinuousClock.now
+        _ = try await runtime.dial(
+            networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(10))
+
+        #expect(ContinuousClock.now - started < .seconds(3))
+        #expect(factory.built.count == 2)
+        #expect(factory.built.first?.state.withLock { $0.stops } == 1)
+    }
+
+    /// A dial with little time left does not sit out another dial's trial.
+    @Test func aDialWaitingForATrialKeepsItsOwnDeadline() async throws {
+        let (_, runtime, _) = await hangingKeptNode(suspectDialTimeout: .seconds(2))
+
+        async let first = runtime.dial(
+            networkID: tailnet.id, host: "one.tailnet.ts.net", port: 22, timeout: .seconds(10))
+        try await Task.sleep(for: .milliseconds(50))
+        let started = ContinuousClock.now
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(
+                networkID: tailnet.id, host: "two.tailnet.ts.net", port: 22, timeout: .milliseconds(100))
+        }
+        #expect(ContinuousClock.now - started < .seconds(1))
+        _ = try await first
+    }
+
+    /// The trial's own caller is held to its deadline too, and the trial
+    /// carries on for the dials behind it.
+    @Test func theDialThatStartedATrialKeepsItsOwnDeadline() async throws {
+        let (factory, runtime, _) = await hangingKeptNode(suspectDialTimeout: .milliseconds(400))
+
+        let started = ContinuousClock.now
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(
+                networkID: tailnet.id, host: "one.tailnet.ts.net", port: 22, timeout: .milliseconds(100))
+        }
+        #expect(ContinuousClock.now - started < .milliseconds(350))
+        // Too little time is no verdict: the node is still the kept one.
+        #expect(factory.built.count == 1)
+
+        _ = try await runtime.dial(
+            networkID: tailnet.id, host: "two.tailnet.ts.net", port: 22, timeout: .seconds(10))
+        #expect(factory.built.count == 2)
+    }
+
+    /// A stop that hangs is started once and not waited for past the
+    /// caller's deadline.
+    @Test func aShortDialDoesNotWaitOutARetiredNodesStop() async throws {
+        let factory = FakeNodeFactory(stopDelay: .seconds(2))
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        factory.built.first?.state.withLock { $0.failure = .timedOut }
+
+        let started = ContinuousClock.now
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(
+                networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .milliseconds(200))
+        }
+        #expect(ContinuousClock.now - started < .seconds(1))
+    }
+
+    /// A trial speaks for the node and suspension it started under. One
+    /// that finishes after the app was suspended again does not clear the
+    /// new mark, even with a stream in hand.
+    @Test func aTrialFromBeforeAnotherSuspensionDoesNotSpeakForIt() async throws {
+        let factory = BlockingNodeFactory()
+        factory.hang.withLock { $0 = nil }
+        let runtime = makeRuntime(factory.make, suspectDialTimeout: .seconds(5))
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        let node = try #require(factory.built.first)
+        node.state.withLock { $0.hang = .milliseconds(300) }
+
+        // Its caller gives up; the trial is still dialling.
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(
+                networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .milliseconds(50))
+        }
+        await store.suspend()
+        // The old trial wins its stream, which nobody takes.
+        let released = await eventually { node.state.withLock { $0.releases } == 1 }
+        #expect(released)
+
+        // Still on trial: a timeout now costs the node, as on any first dial.
+        node.state.withLock {
+            $0.hang = nil
+            $0.failure = .timedOut
+        }
+        _ = try await runtime.dial(
+            networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(5))
+        #expect(factory.built.count == 2)
+    }
+
+    /// A failure that comes straight back may be the peer refusing. The
+    /// first one leaves the kept node alone; a second takes it.
+    @Test func aQuickFailureRetiresAKeptNodeOnlyTheSecondTime() async throws {
+        let factory = FakeNodeFactory()
+        let runtime = makeRuntime(factory.make)
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        factory.built.first?.state.withLock { $0.failure = .dialFailed("connection refused") }
+
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(
+                networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(5))
+        }
+        #expect(factory.built.count == 1)
+        #expect(factory.built.first?.state.withLock { $0.stops } == 0)
+
+        _ = try await runtime.dial(
+            networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .seconds(5))
+        #expect(factory.built.count == 2)
+        #expect(factory.built.first?.state.withLock { $0.stops } == 1)
+    }
+
+    /// After a failed trial the rebuilt dial is held to what is left of the
+    /// caller's time, whatever the new node does.
+    @Test func aRebuiltDialThatHangsEndsAtTheCallersDeadline() async throws {
+        let factory = BlockingNodeFactory()
+        factory.hang.withLock { $0 = nil }
+        let runtime = makeRuntime(factory.make, suspectDialTimeout: .seconds(5))
+        let store = OverlayNetworkStore(volatileNetworks: [tailnet], runtime: runtime)
+        await store.connect(tailnet.id)
+        await store.suspend()
+        factory.built.first?.state.withLock { $0.failure = .timedOut }
+        // The replacement never answers.
+        factory.hang.withLock { $0 = .seconds(20) }
+
+        let started = ContinuousClock.now
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(
+                networkID: tailnet.id, host: "box.tailnet.ts.net", port: 22, timeout: .milliseconds(500))
+        }
+        #expect(ContinuousClock.now - started < .seconds(2))
+        #expect(factory.built.count == 2)
+    }
+
 }
 
 @Suite("Overlay Network cancellation")
