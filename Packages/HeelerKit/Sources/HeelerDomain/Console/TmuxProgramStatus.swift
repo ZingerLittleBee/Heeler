@@ -29,18 +29,11 @@ package struct TmuxStatusReport: Equatable, Sendable {
     }
 }
 
-package enum TmuxInterruptReporter: Equatable, Sendable {
-    case program
-    case heeler
-    case nobody
-}
-
 extension ChatProgram {
-    package var tmuxInterruptReporter: TmuxInterruptReporter {
+    package var heelerWritesIdleAfterTmuxStop: Bool {
         switch self {
-        case .claude: .heeler
-        case .codex, .pi, .omp, .agy, .droid, .opencode, .grok: .program
-        case .devin, .amp: .nobody
+        case .claude: true
+        case .codex, .pi, .omp, .agy, .droid, .opencode, .grok, .devin, .amp: false
         }
     }
 }
