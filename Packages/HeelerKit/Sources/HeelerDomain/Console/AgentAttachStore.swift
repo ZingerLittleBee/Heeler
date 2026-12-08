@@ -87,8 +87,11 @@ package final class AgentAttachStore {
     /// callbacks lack: they hand out spurious pairs amid navigation churn,
     /// on departing screens as well as staying ones.
     private let isOnStage: () -> Bool
-    /// Waits out `lastFrameLimit`; a test states the wait instead.
-    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    /// The picture of a live terminal the screen took as its scene left the
+    /// foreground. Only a return after a possible suspension uses it, in
+    /// this store or, once the teardown evicted it, in the store that
+    /// replaces it; any other return throws it away (#446).
+    private let lastFrames: TerminalLastFrameKeeper
 
     package private(set) var terminal: AttachTerminalStore
     package let input: TerminalInputController
@@ -124,17 +127,6 @@ package final class AgentAttachStore {
     /// the same store, as on the way back from Changes, reports the latest
     /// activation again; answering it twice would replace a live terminal.
     private var answeredActivation: UInt64?
-    /// The picture of a live terminal the screen took as its scene left the
-    /// foreground, and the pipeline it shows. Only a return after a possible
-    /// suspension uses it, in this store or, once the teardown evicted it,
-    /// in the store that replaces it; any other return throws it away.
-    @ObservationIgnored private var keptFrame: (frame: TerminalLastFrame, surface: TerminalSurfaceID)?
-    /// The kept picture a foreground recovery is showing, and the pipeline
-    /// that recovery is replacing: nil for a picture handed over from an
-    /// evicted store, which replaces nothing here.
-    private var recoveryFrame: (frame: TerminalLastFrame, predecessor: TerminalSurfaceID?)?
-    /// Takes `recoveryFrame` away once `lastFrameLimit` has passed.
-    @ObservationIgnored private var recoveryFrameExpiry: Task<Void, Never>?
     #if DEBUG
     /// Created at the possible-suspension activation edge and retained until
     /// the replacement that actually publishes adopts it, or recovery is
@@ -156,7 +148,7 @@ package final class AgentAttachStore {
     ) {
         let input = TerminalInputController()
         self.target = target
-        self.sleep = sleep
+        lastFrames = TerminalLastFrameKeeper(sleep: sleep)
         self.isOnStage = isOnStage
         self.runTerminal = runTerminal
         self.transportGeneration = transportGeneration
@@ -197,11 +189,6 @@ package final class AgentAttachStore {
 
     // MARK: The last frame (#446)
 
-    /// How long a kept frame may stand in for the terminal a foreground
-    /// return is rebuilding. A recovery that takes longer gets the full
-    /// connecting state back, so a slow or dead Host is seen as one.
-    package static let lastFrameLimit: Duration = .seconds(3)
-
     /// Keeps a picture of the terminal as it last drew, taken as the scene
     /// leaves the foreground. Only a live terminal that has drawn is worth
     /// keeping: a picture of a connecting or ended one would say something
@@ -211,10 +198,10 @@ package final class AgentAttachStore {
             terminal.status == .live, terminal.hasRenderedOutput
         else {
             // Nor may an older picture answer for what the terminal is now.
-            keptFrame = nil
+            lastFrames.forgetKept()
             return
         }
-        keptFrame = (frame, terminal.surfaceID)
+        lastFrames.keep(frame, of: terminal.surfaceID)
     }
 
     /// What the screen shows in place of the terminal while a foreground
@@ -223,71 +210,34 @@ package final class AgentAttachStore {
     /// The picture stands in only while the replacement is on its way: it
     /// goes for good once the new terminal's surface shows text, and never
     /// covers a terminal that ended, finished or is no longer this screen's,
-    /// so a Host that did not come back is never shown as one that did. A
-    /// live attach whose first bytes drew nothing is still on its way.
+    /// so a Host that did not come back is never shown as one that did.
     package var lastFrame: TerminalLastFrame? {
-        guard let recoveryFrame, lifecycleState == .active, isOnStage() else { return nil }
-        if terminalRecoveryOwner != nil { return recoveryFrame.frame }
-        guard terminal.surfaceID != recoveryFrame.predecessor else { return nil }
-        switch terminal.status {
-        case .waitingForSize, .connecting, .reconnecting, .live:
-            return recoveryFrame.frame
-        case .ended, .restarting, .finished, .stopped:
-            return nil
-        }
+        guard lifecycleState == .active, isOnStage() else { return nil }
+        if terminalRecoveryOwner != nil { return lastFrames.shownFrame }
+        return lastFrames.frame(over: terminal.surfaceID, status: terminal.status)
     }
 
     /// Gives up the picture this store kept, for the store that replaces it
     /// after the grace period's teardown evicted this one (#446). Only once,
     /// and only a picture of the pipeline this store still holds.
     package func takeLastFrame() -> TerminalLastFrame? {
-        defer { keptFrame = nil }
-        guard let keptFrame, keptFrame.surface == terminal.surfaceID else { return nil }
-        return keptFrame.frame
+        lastFrames.take(of: terminal.surfaceID)
     }
 
     /// Shows the picture an evicted store handed over while this store's
     /// first attach connects, on the same terms as its own recovery: until
-    /// its surface shows text, its attach ends, or `lastFrameLimit` passes.
+    /// its surface shows text, its attach ends, or the limit passes.
     package func showLastFrame(_ frame: TerminalLastFrame) {
-        guard lifecycleState == .active, recoveryFrame == nil, !terminal.showsText else { return }
-        beginShowing(frame, replacing: nil)
-    }
-
-    private func showKeptFrameForRecovery() {
-        defer { keptFrame = nil }
-        guard let keptFrame, keptFrame.surface == terminal.surfaceID else { return }
-        beginShowing(keptFrame.frame, replacing: keptFrame.surface)
-    }
-
-    private func beginShowing(_ frame: TerminalLastFrame, replacing predecessor: TerminalSurfaceID?) {
-        recoveryFrame = (frame, predecessor)
-        recoveryFrameExpiry?.cancel()
-        recoveryFrameExpiry = Task { @MainActor [weak self, sleep] in
-            do {
-                try await sleep(Self.lastFrameLimit)
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else { return }
-            self?.dropRecoveryFrame()
-        }
+        guard lifecycleState == .active, !terminal.showsText else { return }
+        lastFrames.showHanded(frame)
     }
 
     /// A recovery pipeline's run ended. Only the terminal on screen ending on
     /// its own ends the picture: a pipeline stopped for its replacement, by
     /// a newer Transport or a later recovery, hands the same wait on.
     private func recoveryPipelineDidFinish(_ pipelineID: TerminalSurfaceID) {
-        guard recoveryFrame != nil, terminalRecoveryOwner == nil,
-            terminal.surfaceID == pipelineID
-        else { return }
-        dropRecoveryFrame()
-    }
-
-    private func dropRecoveryFrame() {
-        recoveryFrameExpiry?.cancel()
-        recoveryFrameExpiry = nil
-        recoveryFrame = nil
+        guard terminalRecoveryOwner == nil, terminal.surfaceID == pipelineID else { return }
+        lastFrames.drop()
     }
 
     #if DEBUG
@@ -369,11 +319,7 @@ package final class AgentAttachStore {
         linkIndex.receiveViewportText(text)
         // The replacement's surface shows something: from here on it is
         // newer than the picture, whatever becomes of it (#446).
-        if recoveryFrame != nil, terminalRecoveryOwner == nil,
-            terminal.surfaceID != recoveryFrame?.predecessor, terminal.showsText
-        {
-            dropRecoveryFrame()
-        }
+        if terminalRecoveryOwner == nil { lastFrames.viewportDidChange(on: terminal) }
     }
 
     package func openAttachLink(_ link: AttachLink, using open: @escaping AttachLinkOpener) {
@@ -482,12 +428,12 @@ package final class AgentAttachStore {
             // A recovery already under way had no live terminal to picture
             // when the scene left; it keeps whatever it is showing.
             if activationRecovery.isActive {
-                keptFrame = nil
+                lastFrames.forgetKept()
                 activationRecoveryOwnsOnStageLifecycle = true
                 return
             }
             if terminalRecoveryOwner != nil {
-                keptFrame = nil
+                lastFrames.forgetKept()
                 activationRecoveryOwnsOnStageLifecycle = true
                 activationRecovery.begin(
                     projectedGeneration: transportGeneration)
@@ -496,14 +442,14 @@ package final class AgentAttachStore {
             input.detachSessionForReplacement()
             activationRecovery.begin(
                 projectedGeneration: transportGeneration)
-            showKeptFrameForRecovery()
+            lastFrames.showKept(replacing: terminal.surfaceID)
             replaceTerminal(ownsOnStageLifecycle: true) { [weak self] in
                 guard let self else { return false }
                 return self.lifecycleState == .active && self.isOnStage()
             }
             return
         }
-        keptFrame = nil
+        lastFrames.forgetKept()
         terminal.didBecomeActive()
     }
 
@@ -726,8 +672,8 @@ package final class AgentAttachStore {
         guard lifecycleState != .active, isOnStage() else { return }
         activationRecovery.clear()
         // The picture belonged to the recovery that left or was abandoned.
-        dropRecoveryFrame()
-        keptFrame = nil
+        lastFrames.drop()
+        lastFrames.forgetKept()
         let requiresFullReplacement = lifecycleState == .rejoinRequired
         lifecycleState = .active
         // A rejoin is the latest terminal transition even when it is queued
@@ -892,7 +838,7 @@ package final class AgentAttachStore {
         let uncovered = uncoverGrid()
         lifecycleState = .left
         // A kept picture stays: the store that replaces this one may take it.
-        dropRecoveryFrame()
+        lastFrames.drop()
         terminalRecoveryOwner = nil
         activationRecoveryOwnsOnStageLifecycle = false
         activationRecovery.clear()
@@ -968,13 +914,5 @@ package final class AgentAttachStore {
             transportReady: transportReady,
             runDidFinish: runDidFinish,
             runTerminal: runTerminal)
-    }
-}
-
-private extension AttachTerminalStore {
-    /// The surface has reported text someone can read: drawn output, not
-    /// just modes, a title or a cursor move.
-    var showsText: Bool {
-        latestViewportText?.contains(where: { !$0.isWhitespace }) ?? false
     }
 }

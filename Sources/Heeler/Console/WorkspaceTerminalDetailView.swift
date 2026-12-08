@@ -399,6 +399,7 @@ struct WorkspaceTerminalDetailView: View {
     private func load() async {
         guard !isMissing, !windowHasEnded else { return }
         failure = nil
+        let previous = entry
         if let entry, entry.store.identity != identity {
             console.terminalConnections.release(
                 hostID: terminal.hostID, identity: entry.store.identity, ownerID: ownerID)
@@ -422,6 +423,15 @@ struct WorkspaceTerminalDetailView: View {
                 console.terminalConnections.release(
                     hostID: terminal.hostID, identity: identity, ownerID: ownerID)
                 return
+            }
+            // The grace period's teardown emptied the pool, and with it the
+            // terminal this screen showed; the picture it kept stands in
+            // while the new one attaches (#446).
+            if activity.lastAbsenceMayHaveSuspended, let previous, previous !== selected,
+                previous.store.identity == selected.store.identity,
+                let frame = previous.store.takeLastFrame()
+            {
+                selected.store.showLastFrame(frame)
             }
             entry = selected
         } catch is CancellationError {

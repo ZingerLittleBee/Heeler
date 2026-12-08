@@ -1876,25 +1876,9 @@ struct AgentTerminalView: View {
     /// The store keeps it only from a live terminal that has drawn.
     private func keepLastFrame() {
         guard attach.terminalStatus == .live, attach.hasRenderedOutput,
-            let view = keyboardControl.terminal, view.window != nil,
-            view.bounds.width > 0, view.bounds.height > 0
+            let view = keyboardControl.terminal, let frame = TerminalLastFrame.capture(view)
         else { return }
-        let format = UIGraphicsImageRendererFormat(for: view.traitCollection)
-        // Dimmed and drained of colour on return, so full Retina resolution
-        // buys nothing; 2x halves what a 3x screen keeps in the background.
-        format.scale = min(format.scale, 2)
-        format.opaque = true
-        // An extended-range picture, the default on a wide-colour screen,
-        // draws as nothing in SwiftUI's Image; sRGB also halves the memory.
-        format.preferredRange = .standard
-        let bounds = view.bounds
-        var drew = false
-        let picture = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            drew = view.drawHierarchy(in: bounds, afterScreenUpdates: false)
-        }
-        // An incomplete capture would stand in for the terminal as a blank.
-        guard drew, let image = picture.cgImage else { return }
-        attach.keepLastFrame(TerminalLastFrame(image: image, scale: format.scale))
+        attach.keepLastFrame(frame)
     }
 
     private func handleActivation() {

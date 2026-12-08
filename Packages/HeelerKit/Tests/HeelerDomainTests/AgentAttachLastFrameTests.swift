@@ -178,7 +178,7 @@ struct AgentAttachLastFrameTests {
         store.didBecomeActive(activation: 1, afterPossibleSuspension: true)
         try await replacementOpens(store, transport, after: predecessor)
         #expect(store.lastFrame != nil)
-        #expect(deadline.asked == [AgentAttachStore.lastFrameLimit])
+        #expect(deadline.asked == [TerminalLastFrameKeeper.limit])
 
         deadline.pass()
 
@@ -400,7 +400,7 @@ struct AgentAttachLastFrameTests {
         returning.showLastFrame(handed)
 
         #expect(returning.lastFrame?.image === last.image)
-        try await waitUntil("the limit starts") { deadline.asked == [AgentAttachStore.lastFrameLimit] }
+        try await waitUntil("the limit starts") { deadline.asked == [TerminalLastFrameKeeper.limit] }
         returning.viewDidResize(cols: 80, rows: 24)
         try await waitUntil("the new attach opens") { await transport.attachRequests.count == 2 }
         try await waitUntil("the new session opens") { await transport.hasLiveAttachSession }
