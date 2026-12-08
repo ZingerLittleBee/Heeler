@@ -594,6 +594,7 @@ package final class ConsoleListPresentationStore {
         let isOrderFrozen: Bool
         let hosts: [Host]
         let agentsRevision: UInt64
+        let offlineSavedAgentIDs: Set<ConsoleAgent.ID>
         let savedStructuresRevision: UInt64
         let workspacesRevision: UInt64
         let filteredHostIDs: Set<Host.ID>
@@ -976,6 +977,7 @@ package final class ConsoleListPresentationStore {
         hosts: [Host], agents: [ConsoleAgent],
         savedStructures: [Host.ID: [ChatCachedWorkspace]] = [:],
         workspaces: [Host.ID: [ConsoleWorkspace]] = [:],
+        offlineSavedAgentIDs: Set<ConsoleAgent.ID> = [],
         filteredHostIDs: Set<Host.ID> = [], searchQuery: String = ""
     ) -> [ConsoleWorkspaceSection] {
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1000,7 +1002,7 @@ package final class ConsoleListPresentationStore {
             nextFrozenWorkspaceRank = lastDisplayedWorkspaceIDs.count
         }
 
-        let projected = groups.flatMap { group -> [ConsoleWorkspaceSection] in
+        let groupTrees = groups.flatMap { group -> [[ConsoleWorkspaceSection]] in
             let serverTrees = group.servers.enumerated().flatMap { serverOffset, host
                 -> [(rank: Int, serverOffset: Int, treeOffset: Int, sections: [ConsoleWorkspaceSection])] in
                 let hostAgents = agentsByHost[host.id] ?? []
@@ -1128,7 +1130,7 @@ package final class ConsoleListPresentationStore {
                         children.append(section(child))
                     }
                     if freezeSections {
-                        for item in [tree[0]] + children where frozenWorkspaceRanks[item.id] == nil {
+                        for item in children where frozenWorkspaceRanks[item.id] == nil {
                             frozenWorkspaceRanks[item.id] = nextFrozenWorkspaceRank
                             nextFrozenWorkspaceRank += 1
                         }
@@ -1144,27 +1146,59 @@ package final class ConsoleListPresentationStore {
                     trees.append(tree)
                 }
                 return trees.enumerated().map { treeOffset, tree in
-                    let rank: Int
-                    if freezeSections, let first = tree.first {
-                        rank = frozenWorkspaceRanks[first.id] ?? Int.max
-                    } else {
-                        rank = tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
-                    }
+                    let rank = tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
                     return (rank, serverOffset, treeOffset, tree)
                 }
             }
-            if group.servers.count <= 1 && !freezeSections {
-                return serverTrees.flatMap(\.sections)
+            if group.servers.count <= 1 {
+                return serverTrees.map(\.sections)
             }
-            let sortedTrees = serverTrees
+            return serverTrees
                 .sorted { ($0.rank, $0.serverOffset, $0.treeOffset) < ($1.rank, $1.serverOffset, $1.treeOffset) }
-            if freezeSections, !hadDeferredReorder,
-                sortedTrees.map({ $0.sections.first?.id }) != serverTrees.map({ $0.sections.first?.id })
+                .map(\.sections)
+        }
+
+        let canonicalTrees: [[ConsoleWorkspaceSection]]
+        if offlineSavedAgentIDs.isEmpty {
+            canonicalTrees = groupTrees
+        } else {
+            var connectedTrees: [[ConsoleWorkspaceSection]] = []
+            var offlineTrees: [[ConsoleWorkspaceSection]] = []
+            for tree in groupTrees {
+                let treeAgents = tree.flatMap(\.agents)
+                if !treeAgents.isEmpty && treeAgents.allSatisfy({ offlineSavedAgentIDs.contains($0.id) }) {
+                    offlineTrees.append(tree)
+                } else {
+                    connectedTrees.append(tree)
+                }
+            }
+            canonicalTrees = connectedTrees + offlineTrees
+        }
+
+        let orderedTrees: [[ConsoleWorkspaceSection]]
+        if freezeSections {
+            for tree in canonicalTrees {
+                if let top = tree.first, frozenWorkspaceRanks[top.id] == nil {
+                    frozenWorkspaceRanks[top.id] = nextFrozenWorkspaceRank
+                    nextFrozenWorkspaceRank += 1
+                }
+            }
+            let sortedTrees = canonicalTrees.sorted { lhs, rhs in
+                let lhsRank = lhs.first.flatMap { frozenWorkspaceRanks[$0.id] } ?? Int.max
+                let rhsRank = rhs.first.flatMap { frozenWorkspaceRanks[$0.id] } ?? Int.max
+                return lhsRank < rhsRank
+            }
+            if !hadDeferredReorder,
+                sortedTrees.map({ $0.first?.id }) != canonicalTrees.map({ $0.first?.id })
             {
                 hadDeferredReorder = true
             }
-            return sortedTrees.flatMap(\.sections)
+            orderedTrees = sortedTrees
+        } else {
+            orderedTrees = canonicalTrees
         }
+
+        let projected = orderedTrees.flatMap { $0 }
 
         if freezeSections {
             lastDisplayedWorkspaceIDs = projected.map(\.id)
@@ -1408,6 +1442,7 @@ package final class ConsoleListPresentationStore {
             agents: orderedAgents(in: console, searchQuery: searchQuery),
             savedStructures: console.savedWorkspaceStructures,
             workspaces: console.workspacesByHost,
+            offlineSavedAgentIDs: console.offlineSavedAgentIDs,
             filteredHostIDs: filteredHostIDs, searchQuery: searchQuery)
     }
 
@@ -1422,6 +1457,7 @@ package final class ConsoleListPresentationStore {
         let collapsedWorkspaces = self.collapsedWorkspaceIDs
         _ = console.chatDisplayAgents
         let agentsRevision = console.chatDisplayAgentsRevision
+        let offlineSavedAgentIDs = console.offlineSavedAgentIDs
         let pinsRevision = console.pins.revision
         let savedStructures = console.savedWorkspaceStructures
         let savedStructuresRevision = console.savedWorkspaceStructuresRevision
@@ -1436,6 +1472,7 @@ package final class ConsoleListPresentationStore {
             isOrderFrozen: isOrderFrozen,
             hosts: hosts,
             agentsRevision: agentsRevision,
+            offlineSavedAgentIDs: offlineSavedAgentIDs,
             savedStructuresRevision: savedStructuresRevision,
             workspacesRevision: workspacesRevision,
             filteredHostIDs: filteredHostIDs,
@@ -1452,6 +1489,7 @@ package final class ConsoleListPresentationStore {
                     agents: orderedAgents(in: console, searchQuery: trimmedSearch),
                     savedStructures: savedStructures,
                     workspaces: workspaces,
+                    offlineSavedAgentIDs: offlineSavedAgentIDs,
                     filteredHostIDs: filteredHostIDs,
                     searchQuery: trimmedSearch))
             let visibleIDs = cards.flatMap(\.visibleAgentIDs)
