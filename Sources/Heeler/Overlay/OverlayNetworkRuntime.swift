@@ -650,6 +650,51 @@ actor OverlayNetworkRuntime {
         }
     }
 
+    func prewarm(networkIDs: [UUID]) async {
+        for networkID in networkIDs {
+            guard nodes[networkID] == nil, retirements[networkID] == nil, !isSignedOut(networkID) else {
+                continue
+            }
+            guard let published = catalog.withLock({ $0.networks[networkID] }),
+                published.network.kind == .tailscale
+            else { continue }
+            guard hasPersistedTailscaleLogin(networkID) || hasSavedSecret(for: published.network) else {
+                continue
+            }
+            Task {
+                await self.prewarmSingle(networkID: networkID)
+            }
+        }
+    }
+
+    private func prewarmSingle(networkID: UUID) async {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        guard let entry = try? await entry(for: networkID, until: deadline, rejectSignedOut: true) else {
+            return
+        }
+        let use = beginUse(networkID)
+        do {
+            try await entry.node.start(timeout: ContinuousClock.now.duration(to: deadline))
+            endUse(use, of: networkID, cameUp: true)
+        } catch {
+            endUse(use, of: networkID, cameUp: false)
+        }
+    }
+
+    private func hasPersistedTailscaleLogin(_ networkID: UUID) -> Bool {
+        guard let stateRoot else { return false }
+        let stateFile = stateRoot
+            .appendingPathComponent(networkID.uuidString, isDirectory: true)
+            .appendingPathComponent("tailscaled.state", isDirectory: false)
+        return FileManager.default.fileExists(atPath: stateFile.path)
+    }
+
+    private func hasSavedSecret(for network: OverlayNetwork) -> Bool {
+        guard let account = OverlaySecretAccount.secret(for: network) else { return false }
+        guard let data = try? secrets.read(account: account) else { return false }
+        return !data.isEmpty
+    }
+
     func handleNetworkPathChange(waitLimit: Duration = .seconds(2)) async {
         let retiring = nodes
         guard !retiring.isEmpty else { return }

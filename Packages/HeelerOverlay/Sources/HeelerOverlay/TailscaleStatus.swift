@@ -122,6 +122,7 @@ struct TailscaleStatus: Equatable, Sendable {
 
     static func decode(_ data: Data) throws -> TailscaleStatus {
         let wire = try JSONDecoder().decode(Wire.self, from: data)
+        let backendState = BackendState(wire.BackendState ?? "NoState")
         let authURL = wire.AuthURL
             .flatMap { $0.isEmpty ? nil : URL(string: $0) }
             .flatMap { url in
@@ -129,13 +130,14 @@ struct TailscaleStatus: Equatable, Sendable {
                 ["https", "http"].contains(url.scheme?.lowercased() ?? "") ? url : nil
             }
         let addresses = orderedAddresses(wire.TailscaleIPs ?? [])
+        let routes = backendState == .running ? tailnetRoutes(wire: wire) : TailnetRoutes()
         return TailscaleStatus(
-            backendState: BackendState(wire.BackendState ?? "NoState"),
+            backendState: backendState,
             authURL: authURL,
             addresses: addresses,
             health: wire.Health ?? [],
             details: details(node: wire.SelfNode, peers: wire.Peer, addresses: addresses),
-            routes: tailnetRoutes(wire: wire))
+            routes: routes)
     }
 
     private static func tailnetRoutes(wire: Wire) -> TailnetRoutes {
@@ -145,7 +147,7 @@ struct TailscaleStatus: Equatable, Sendable {
         let prefixes = peers.flatMap { ($0.AllowedIPs ?? []) + ($0.PrimaryRoutes ?? []) }
         return TailnetRoutes(
             hasNetworkMap: wire.CurrentTailnet != nil,
-            addresses: addresses.compactMap(IPAddressBytes.init),
+            addresses: Set(addresses.compactMap(IPAddressBytes.init)),
             // A default route only means "everything" through the selected
             // exit node, which `usesExitNode` covers; an exit node that is
             // merely offered lists 0.0.0.0/0 and ::/0 as well.
@@ -219,7 +221,7 @@ struct TailscaleStatus: Equatable, Sendable {
 struct TailnetRoutes: Equatable, Sendable {
     /// Whether tsnet has a network map; without one nothing can be judged.
     var hasNetworkMap = false
-    var addresses: [IPAddressBytes] = []
+    var addresses: Set<IPAddressBytes> = []
     var prefixes: [IPPrefix] = []
     var usesExitNode = false
 
@@ -231,7 +233,7 @@ struct TailnetRoutes: Equatable, Sendable {
 }
 
 /// An IPv4 (4 bytes) or IPv6 (16 bytes) address; IPv4-mapped IPv6 is IPv4.
-struct IPAddressBytes: Equatable, Sendable {
+struct IPAddressBytes: Equatable, Hashable, Sendable {
     let bytes: [UInt8]
 
     init?(_ text: String) {
