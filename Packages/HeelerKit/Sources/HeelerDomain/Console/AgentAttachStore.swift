@@ -603,6 +603,7 @@ package final class AgentAttachStore {
             #else
             self.terminal = replacement
             #endif
+            self.lastFrames.carryKept(from: previous.surfaceID, to: replacement.surfaceID)
             self.activationRecovery.bind(to: replacement.surfaceID)
             self.finishTerminalRecovery(ownedBy: recoveryOwner)
         }

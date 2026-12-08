@@ -617,4 +617,56 @@ struct AgentAttachLastFrameTests {
         #expect(store.lastFrame == nil)
         await store.leave().value
     }
+
+    @Test func aRedialInTheBackgroundCarriesTheFrameToTheNewPipeline() async throws {
+        let transport = ScriptedTransport()
+        let generation = Box<UInt64>(1)
+        let store = makeStore(transport: transport, generation: generation)
+        try await goLive(store, transport)
+        let seen = store.terminalID
+        let last = try frame()
+        store.keepLastFrame(last)
+
+        generation.value = 2
+        store.transportGenerationDidChange(2)
+        try await waitUntil("the redial pipeline") { store.terminalID != seen }
+        store.didBecomeActive(activation: 1, afterPossibleSuspension: true)
+
+        #expect(store.lastFrame?.image === last.image)
+        await store.leave().value
+    }
+
+    @Test func aRedialBeforeTheTeardownStillHandsTheFrameOver() async throws {
+        let transport = ScriptedTransport()
+        let generation = Box<UInt64>(1)
+        let store = makeStore(transport: transport, generation: generation)
+        try await goLive(store, transport)
+        let seen = store.terminalID
+        let last = try frame()
+        store.keepLastFrame(last)
+        generation.value = 2
+        store.transportGenerationDidChange(2)
+        try await waitUntil("the redial pipeline") { store.terminalID != seen }
+
+        await store.leaveForTerminalHandoff().value
+
+        #expect(store.takeLastFrame()?.image === last.image)
+    }
+
+    @Test func aRedialPipelineThatDrewDropsTheKeptFrame() async throws {
+        let transport = ScriptedTransport()
+        let generation = Box<UInt64>(1)
+        let store = makeStore(transport: transport, generation: generation)
+        try await goLive(store, transport)
+        let seen = store.terminalID
+        store.keepLastFrame(try frame())
+        generation.value = 2
+        store.transportGenerationDidChange(2)
+        try await waitUntil("the redial pipeline") { store.terminalID != seen }
+
+        store.viewportTextDidChange("prompt$ newer", from: store.terminalID)
+        await store.leaveForTerminalHandoff().value
+
+        #expect(store.takeLastFrame() == nil)
+    }
 }

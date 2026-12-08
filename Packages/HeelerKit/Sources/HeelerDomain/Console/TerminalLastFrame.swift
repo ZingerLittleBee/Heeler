@@ -32,10 +32,11 @@ package final class TerminalLastFrameKeeper {
     /// connecting state back, so a slow or dead Host is seen as one.
     package static let limit: Duration = .seconds(3)
 
-    /// The picture taken as the scene left the foreground, and the pipeline
-    /// it shows. Only a return after a possible suspension uses it; any
-    /// other return throws it away.
-    @ObservationIgnored private var kept: (frame: TerminalLastFrame, surface: TerminalSurfaceID)?
+    /// The picture taken as the scene left the foreground, the pipeline it
+    /// stands for, and whether that pipeline replaced the pictured one for a
+    /// newer Transport before it drew. Only a return after a possible
+    /// suspension uses it; any other return throws it away.
+    @ObservationIgnored private var kept: (frame: TerminalLastFrame, surface: TerminalSurfaceID, carried: Bool)?
     /// The picture standing in now, and the pipeline the recovery replaces:
     /// nil for a picture handed over from an evicted store, which replaces
     /// nothing in the store that shows it.
@@ -60,7 +61,15 @@ package final class TerminalLastFrameKeeper {
 
     /// Keeps `frame`, a picture of `surface`, replacing any older one.
     func keep(_ frame: TerminalLastFrame, of surface: TerminalSurfaceID) {
-        kept = (frame, surface)
+        kept = (frame, surface, false)
+    }
+
+    /// `next` replaced `previous` for a newer Transport, as a redial inside
+    /// the grace period does. Until `next` draws, the picture of `previous`
+    /// is still the last screen the user saw.
+    func carryKept(from previous: TerminalSurfaceID, to next: TerminalSurfaceID) {
+        guard let kept, kept.surface == previous else { return }
+        self.kept = (kept.frame, next, true)
     }
 
     func forgetKept() {
@@ -79,6 +88,13 @@ package final class TerminalLastFrameKeeper {
     func showKept(replacing surface: TerminalSurfaceID) {
         guard let frame = take(of: surface) else { return }
         show(frame, replacing: surface)
+    }
+
+    /// A return finds `surface`, a pipeline the picture was carried to, still
+    /// on its way: the picture stands in for it, as a handed one does.
+    func showKept(over surface: TerminalSurfaceID) {
+        guard let frame = take(of: surface) else { return }
+        showHanded(frame)
     }
 
     /// Shows a picture handed over from an evicted store, unless one shows.
@@ -107,7 +123,12 @@ package final class TerminalLastFrameKeeper {
     /// `terminal` reported its viewport text: once the replacement shows
     /// something, it is newer than the picture, whatever becomes of it.
     func viewportDidChange(on terminal: AttachTerminalStore) {
-        guard let shown, terminal.surfaceID != shown.predecessor, terminal.showsText else { return }
+        guard terminal.showsText else { return }
+        // A pipeline the picture was carried to drew something newer.
+        if let kept, kept.carried, kept.surface == terminal.surfaceID {
+            self.kept = nil
+        }
+        guard let shown, terminal.surfaceID != shown.predecessor else { return }
         drop()
     }
 

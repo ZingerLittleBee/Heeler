@@ -527,7 +527,9 @@ package final class ShellTerminalStore {
             if terminal.transportGeneration == transportGeneration,
                 terminal.status == .waitingForSize || terminal.status == .connecting
             {
-                lastFrames.forgetKept()
+                // A pipeline built for a newer Transport while the scene was
+                // away has not drawn yet: the picture stands in for it.
+                lastFrames.showKept(over: terminal.surfaceID)
                 return
             }
             input.detachSessionForReplacement()
@@ -640,6 +642,7 @@ package final class ShellTerminalStore {
                     self?.pipelineDidFinish(pipelineID)
                 })
             self.terminal = replacement
+            self.lastFrames.carryKept(from: previous.surfaceID, to: replacement.surfaceID)
             self.activationRecovery.bind(to: replacement.surfaceID)
             self.isReplacing = false
         }

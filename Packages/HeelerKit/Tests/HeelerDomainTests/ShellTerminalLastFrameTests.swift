@@ -398,4 +398,55 @@ struct ShellTerminalLastFrameTests {
         #expect(store.lastFrame == nil)
         await store.leave().value
     }
+
+    @Test func aRedialInTheBackgroundCarriesTheFrameToTheNewPipeline() async throws {
+        let transport = ScriptedTransport()
+        let store = makeStore(transport: transport)
+        try await goLive(store, transport)
+        let seen = store.terminalID
+        let last = try frame()
+        store.keepLastFrame(last)
+
+        // Inside the grace period the Host redials: a new pipeline replaces
+        // the one pictured before it draws anything.
+        store.transportGenerationDidChange(2)
+        try await waitUntil("the redial pipeline") { store.terminalID != seen }
+        store.didBecomeActive(activation: 1, afterPossibleSuspension: true)
+
+        #expect(store.lastFrame?.image === last.image)
+        store.viewportTextDidChange("shell$ ", from: store.terminalID)
+        #expect(store.lastFrame == nil)
+        await store.leave().value
+    }
+
+    @Test func aRedialBeforeTheTeardownStillHandsTheFrameOver() async throws {
+        let transport = ScriptedTransport()
+        let store = makeStore(transport: transport)
+        try await goLive(store, transport)
+        let seen = store.terminalID
+        let last = try frame()
+        store.keepLastFrame(last)
+        store.transportGenerationDidChange(2)
+        try await waitUntil("the redial pipeline") { store.terminalID != seen }
+
+        await store.leave().value
+
+        #expect(store.takeLastFrame()?.image === last.image)
+    }
+
+    @Test func aRedialPipelineThatDrewDropsTheKeptFrame() async throws {
+        let transport = ScriptedTransport()
+        let store = makeStore(transport: transport)
+        try await goLive(store, transport)
+        let seen = store.terminalID
+        store.keepLastFrame(try frame())
+        store.transportGenerationDidChange(2)
+        try await waitUntil("the redial pipeline") { store.terminalID != seen }
+
+        // The new pipeline showed newer text than the picture.
+        store.viewportTextDidChange("shell$ newer", from: store.terminalID)
+        await store.leave().value
+
+        #expect(store.takeLastFrame() == nil)
+    }
 }
