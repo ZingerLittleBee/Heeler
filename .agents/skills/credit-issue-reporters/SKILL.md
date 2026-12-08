@@ -11,36 +11,25 @@ an author and the commit counts on their profile. A trailer in the PR
 description alone credits no one, so the commits carry the credit and the PR
 description repeats it for readers.
 
-## 1. Find the issues
+## 1. Resolve the trailers
 
-Collect every `#n` or `owner/repo#n` that the task names, that a commit on the
-branch references with `refs`, `Closes`, `Fixes` or `Resolves`
-(`git log origin/main..HEAD --format=%B`), or that the PR body references. For
-an open PR, also read `gh pr view <n> --json body,closingIssuesReferences`.
-Done when every reference is listed.
+Run `scripts/credit-reporters.py` with every issue source that applies:
 
-## 2. Build each reporter's trailer
-
-For each reference, run
-`gh api repos/{owner}/{repo}/issues/<n> --jq '[has("pull_request"), .user.login, .user.type] | @tsv'`
-(`repos/<owner>/<repo>/…` for a cross-repo reference). Skip it when it is a
-pull request (`true`), or its author is not type `User`, is `ghost` (a deleted
-account), or is you (`gh api user --jq .login`).
-
-Then run `gh api users/<login> --jq '[.id, .login, .name // ""] | @tsv'` and
-write:
-
-```text
-Co-authored-by: <name> <<id>+<login>@users.noreply.github.com>
+```sh
+python3 scripts/credit-reporters.py --commits origin/main..HEAD --pr <n> <extra #refs>
 ```
 
-Copy the id and login exactly as returned. Use the login as the name when the
-profile name is empty, contains `<`, `>` or `@`, or matches `bot` or an agent
-name from `ATTRIBUTION_AGENT_RE` in `.github/scripts/attribution-lib.sh`. If
-the login matches too, CI rejects every trailer for that person: leave them out.
-Write one trailer per person, however many of their issues the change touches.
+It collects `#n` and `owner/repo#n` references from CLI args, commit messages
+(`--commits`), open PR metadata (`--pr`), or a file (`--text-file`), looks up
+each author through `gh api`, excludes pull requests, non-`User` accounts,
+`ghost`, yourself, and logins rejected by `.github/scripts/attribution-lib.sh`,
+falls back to the login when a profile name is unusable, deduplicates per
+person, prints the exact `Co-authored-by:` lines to stdout, and prints skipped
+references with reasons to stderr. Pass `--json` for structured output.
 
-## 3. Add the trailers
+Done when every issue reference has been resolved into trailers or a skip reason.
+
+## 2. Add and verify the trailers
 
 - **Commits**: a commit that references an issue ends with its reporter's
   trailer, in its own paragraph after the reference:
@@ -57,6 +46,9 @@ Write one trailer per person, however many of their issues the change touches.
   commit needs a force push: ask the maintainer first.
 - **PR description**: put every trailer just above the final `Closes #n` or
   `refs #n` line, one paragraph each, so that line stays last.
+- **Verify**: check a commit message or PR body against the resolved trailers
+  with `python3 scripts/credit-reporters.py --check-message <file>` (or `-` on
+  stdin, with `--commits`/`--pr`/refs as needed).
 - **Merge**: a merge commit keeps every commit and its trailer. A squash keeps
   the credit only while its message still carries the trailers, so check that
   message before confirming it.
