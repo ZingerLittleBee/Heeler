@@ -316,10 +316,11 @@ package final class ShellTerminalStore {
         takeover: Bool = true,
         isOnStage: @escaping @MainActor () -> Bool,
         runTerminal: @escaping TerminalSessionRunner,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
         self.identity = identity
-        let lastFrames = TerminalLastFrameKeeper(sleep: sleep)
+        let lastFrames = TerminalLastFrameKeeper(sleep: sleep, now: now)
         self.lastFrames = lastFrames
         self.takeover = takeover
         self.transportGeneration = transportGeneration
@@ -393,7 +394,24 @@ package final class ShellTerminalStore {
     /// after the grace period's teardown emptied the terminal pool. Only
     /// once, and only a picture of the pipeline this store still holds.
     package func takeLastFrame() -> TerminalLastFrame? {
-        lastFrames.take(of: terminal.surfaceID)
+        lastFrames.handOver(of: terminal.surfaceID)
+    }
+
+    /// The picture this store, evicted by the grace period's teardown, shows
+    /// while its screen opens the store that replaces it (#446): one left
+    /// standing in when the teardown came after the return, or the one
+    /// `showLastFrameWhileReopening()` put up. Nil while the store is on
+    /// screen, which shows `lastFrame` instead.
+    package var reopeningFrame: TerminalLastFrame? {
+        guard lifecycleState == .left else { return nil }
+        return lastFrames.shownFrame
+    }
+
+    /// The teardown left this store before the return: its kept picture
+    /// stands in while the screen opens the store that replaces it.
+    package func showLastFrameWhileReopening() {
+        guard lifecycleState == .left else { return }
+        lastFrames.showKeptWhileReopening(of: terminal.surfaceID)
     }
 
     /// Shows the picture an evicted store handed over while this store's
@@ -405,11 +423,12 @@ package final class ShellTerminalStore {
 
     /// A pipeline's run ended. Only the terminal on screen ending on its own
     /// ends the picture: a pipeline stopped for its replacement hands the
-    /// same wait on.
+    /// same wait on, and one stopped because the store left hands it to the
+    /// store that replaces this one.
     private func pipelineDidFinish(_ pipelineID: TerminalSurfaceID) {
-        guard !isReplacing, terminal.surfaceID == pipelineID else { return }
+        guard lifecycleState == .active, !isReplacing, terminal.surfaceID == pipelineID else { return }
         lastFrames.drop()
-        if lifecycleState == .active { lastFrames.forgetCarried(of: pipelineID) }
+        lastFrames.forgetCarried(of: pipelineID)
     }
 
     /// Input reaches the terminal only once it speaks for itself: while the
@@ -723,8 +742,9 @@ package final class ShellTerminalStore {
         replacementID &+= 1
         isReplacing = false
         activationRecovery.clear()
-        // A kept picture stays: the store that replaces this one may take it.
-        lastFrames.drop()
+        // A picture kept, or standing in, stays under its limit: the store
+        // that replaces this one may take it (a teardown can come after the
+        // return, once the picture already shows).
         input.cancelPaste()
         // The view may disappear immediately after scheduling this work. A
         // temporary strong capture guarantees the PTY and terminal lease are

@@ -12,6 +12,10 @@ package struct TerminalLastFrame {
     package let image: CGImage
     /// Pixels per point, to draw the picture at the size it was taken.
     package let scale: CGFloat
+    /// When the picture must give way, set the first time it stands in. A
+    /// picture handed to another store keeps it: the limit is on how long
+    /// the user looks at it, not on how long any one store shows it.
+    var until: ContinuousClock.Instant?
 
     package init(image: CGImage, scale: CGFloat) {
         self.image = image
@@ -45,14 +49,20 @@ package final class TerminalLastFrameKeeper {
     @ObservationIgnored private var expiry: Task<Void, Never>?
     /// Waits out `limit`; a test states the wait instead.
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    /// What `until` is read against; a test moves it instead.
+    @ObservationIgnored private let now: @Sendable () -> ContinuousClock.Instant
 
     /// The store's own answer to a pipeline's run ending. A store's first
     /// pipeline is built before the store can hand it a closure of its own,
     /// so it reports to the keeper, which passes the report on.
     @ObservationIgnored var onPipelineFinish: (@MainActor (TerminalSurfaceID) -> Void)?
 
-    package init(sleep: @escaping @Sendable (Duration) async throws -> Void) {
+    package init(
+        sleep: @escaping @Sendable (Duration) async throws -> Void,
+        now: @escaping @Sendable () -> ContinuousClock.Instant
+    ) {
         self.sleep = sleep
+        self.now = now
     }
 
     func pipelineDidFinish(_ pipelineID: TerminalSurfaceID) {
@@ -81,6 +91,26 @@ package final class TerminalLastFrameKeeper {
         defer { kept = nil }
         guard let kept, kept.surface == surface else { return nil }
         return kept.frame
+    }
+
+    /// Gives up the picture for the store that replaces this one, once: the
+    /// one standing in, which a teardown that came after the return left on
+    /// screen, or else the one kept of `surface`.
+    func handOver(of surface: TerminalSurfaceID) -> TerminalLastFrame? {
+        if let shown {
+            kept = nil
+            drop()
+            return shown.frame
+        }
+        return take(of: surface)
+    }
+
+    /// The store left before the return, with the picture of `surface`
+    /// kept: it stands in while its screen opens the store that replaces
+    /// this one.
+    func showKeptWhileReopening(of surface: TerminalSurfaceID) {
+        guard shown == nil, let frame = take(of: surface) else { return }
+        show(frame, replacing: nil)
     }
 
     /// A foreground recovery replaces `surface`: the picture of it, if one
@@ -148,11 +178,20 @@ package final class TerminalLastFrameKeeper {
     }
 
     private func show(_ frame: TerminalLastFrame, replacing predecessor: TerminalSurfaceID?) {
+        var frame = frame
+        let wait: Duration
+        if let until = frame.until {
+            wait = now().duration(to: until)
+            guard wait > .zero else { return }
+        } else {
+            wait = Self.limit
+            frame.until = now().advanced(by: Self.limit)
+        }
         shown = (frame, predecessor)
         expiry?.cancel()
         expiry = Task { @MainActor [weak self, sleep] in
             do {
-                try await sleep(Self.limit)
+                try await sleep(wait)
             } catch {
                 return
             }

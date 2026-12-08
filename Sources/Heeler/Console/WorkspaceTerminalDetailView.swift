@@ -228,13 +228,20 @@ struct WorkspaceTerminalDetailView: View {
                 }
             } else {
                 terminalSurface {
-                    HostLinkStatus(
-                        link: .opening,
-                        hostName: console.hostName(for: terminal.hostID),
-                        title: String(localized: "Opening Terminal…"),
-                        detail: nil,
-                        theme: settings.themes.selection(for: themeAppearance),
-                        appearance: themeAppearance)
+                    // The grace period's teardown evicted the terminal this
+                    // screen showed: its last frame stands in while the pool
+                    // opens the one that replaces it (#446).
+                    if let frame = entry?.store.reopeningFrame {
+                        TerminalLastFrameCover(frame: frame, background: themePalette.background)
+                    } else {
+                        HostLinkStatus(
+                            link: .opening,
+                            hostName: console.hostName(for: terminal.hostID),
+                            title: String(localized: "Opening Terminal…"),
+                            detail: nil,
+                            theme: settings.themes.selection(for: themeAppearance),
+                            appearance: themeAppearance)
+                    }
                 }
                 // The keyboard this screen inherits must not drop while
                 // the connection is prepared; see `TerminalKeyboardHolder`.
@@ -400,6 +407,11 @@ struct WorkspaceTerminalDetailView: View {
         guard !isMissing, !windowHasEnded else { return }
         failure = nil
         let previous = entry
+        // A teardown in the background left that store before this return;
+        // one that came after the return left its picture standing already.
+        if activity.lastAbsenceMayHaveSuspended {
+            previous?.store.showLastFrameWhileReopening()
+        }
         if let entry, entry.store.identity != identity {
             console.terminalConnections.release(
                 hostID: terminal.hostID, identity: entry.store.identity, ownerID: ownerID)

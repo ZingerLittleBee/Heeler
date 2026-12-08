@@ -144,11 +144,12 @@ package final class AgentAttachStore {
         isOnStage: @escaping () -> Bool,
         runTerminal: @escaping TerminalSessionRunner,
         closePane: @escaping () async throws -> Void,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
         let input = TerminalInputController()
         self.target = target
-        let lastFrames = TerminalLastFrameKeeper(sleep: sleep)
+        let lastFrames = TerminalLastFrameKeeper(sleep: sleep, now: now)
         self.lastFrames = lastFrames
         self.isOnStage = isOnStage
         self.runTerminal = runTerminal
@@ -226,7 +227,7 @@ package final class AgentAttachStore {
     /// after the grace period's teardown evicted this one (#446). Only once,
     /// and only a picture of the pipeline this store still holds.
     package func takeLastFrame() -> TerminalLastFrame? {
-        lastFrames.take(of: terminal.surfaceID)
+        lastFrames.handOver(of: terminal.surfaceID)
     }
 
     /// Shows the picture an evicted store handed over while this store's
@@ -239,11 +240,14 @@ package final class AgentAttachStore {
 
     /// A recovery pipeline's run ended. Only the terminal on screen ending on
     /// its own ends the picture: a pipeline stopped for its replacement, by
-    /// a newer Transport or a later recovery, hands the same wait on.
+    /// a newer Transport or a later recovery, hands the same wait on, and
+    /// one stopped because the store left hands it to the store that
+    /// replaces this one.
     private func recoveryPipelineDidFinish(_ pipelineID: TerminalSurfaceID) {
-        guard terminalRecoveryOwner == nil, terminal.surfaceID == pipelineID else { return }
+        guard lifecycleState == .active, terminalRecoveryOwner == nil, terminal.surfaceID == pipelineID
+        else { return }
         lastFrames.drop()
-        if lifecycleState == .active { lastFrames.forgetCarried(of: pipelineID) }
+        lastFrames.forgetCarried(of: pipelineID)
     }
 
     #if DEBUG
@@ -849,8 +853,9 @@ package final class AgentAttachStore {
         #endif
         let uncovered = uncoverGrid()
         lifecycleState = .left
-        // A kept picture stays: the store that replaces this one may take it.
-        lastFrames.drop()
+        // A picture kept, or standing in, stays under its limit: the store
+        // that replaces this one may take it (a teardown can come after the
+        // return, once the picture already shows).
         terminalRecoveryOwner = nil
         activationRecoveryOwnsOnStageLifecycle = false
         activationRecovery.clear()

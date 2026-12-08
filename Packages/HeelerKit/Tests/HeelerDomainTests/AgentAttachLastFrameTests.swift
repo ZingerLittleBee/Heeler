@@ -59,9 +59,21 @@ struct AgentAttachLastFrameTests {
         }
     }
 
+    /// The clock the limit is read against, moved by the test.
+    final class Now: Sendable {
+        private let state = Mutex<ContinuousClock.Instant>(ContinuousClock.now)
+
+        func callAsFunction() -> ContinuousClock.Instant { state.withLock { $0 } }
+
+        func advance(_ duration: Duration) {
+            state.withLock { $0 = $0.advanced(by: duration) }
+        }
+    }
+
     private func makeStore(
         transport: ScriptedTransport,
         deadline: Deadline = Deadline(),
+        now: Now = Now(),
         generation: Box<UInt64> = Box(1),
         isOnStage: @escaping () -> Bool = { true }
     ) -> AgentAttachStore {
@@ -78,7 +90,8 @@ struct AgentAttachLastFrameTests {
                 try await handler.runEndingSession(session)
             },
             closePane: {},
-            sleep: { try await deadline.sleep($0) })
+            sleep: { try await deadline.sleep($0) },
+            now: { now() })
     }
 
     private func frame() throws -> TerminalLastFrame {
@@ -408,6 +421,50 @@ struct AgentAttachLastFrameTests {
         try await waitUntil("the new terminal goes live") { returning.terminalStatus == .live }
         #expect(returning.lastFrame?.image === last.image)
         returning.viewportTextDidChange("prompt$ ")
+        #expect(returning.lastFrame == nil)
+        await returning.leave().value
+    }
+
+    @Test func aTeardownAfterTheReturnHandsTheShownFrameOver() async throws {
+        // A return can beat the grace period's teardown: the recovery takes
+        // the picture first, and the teardown evicts the store after. The
+        // picture still crosses to the store that replaces it, with what is
+        // left of its limit.
+        let transport = ScriptedTransport()
+        let now = Now()
+        let evicted = makeStore(transport: transport, now: now)
+        try await goLive(evicted, transport)
+        let last = try frame()
+        evicted.keepLastFrame(last)
+        evicted.didBecomeActive(activation: 1, afterPossibleSuspension: true)
+        #expect(evicted.lastFrame?.image === last.image)
+        now.advance(.seconds(2))
+        await evicted.leaveForTerminalHandoff().value
+
+        let deadline = Deadline()
+        let returning = makeStore(transport: transport, deadline: deadline, now: now)
+        let handed = try #require(evicted.takeLastFrame())
+        #expect(evicted.takeLastFrame() == nil)
+        returning.showLastFrame(handed)
+
+        #expect(returning.lastFrame?.image === last.image)
+        try await waitUntil("the rest of the limit") { deadline.asked == [.seconds(1)] }
+        await returning.leave().value
+    }
+
+    @Test func aFrameWhoseLimitPassedBeforeTheHandoverIsNotShown() async throws {
+        let transport = ScriptedTransport()
+        let now = Now()
+        let evicted = makeStore(transport: transport, now: now)
+        try await goLive(evicted, transport)
+        evicted.keepLastFrame(try frame())
+        evicted.didBecomeActive(activation: 1, afterPossibleSuspension: true)
+        now.advance(.seconds(4))
+        await evicted.leaveForTerminalHandoff().value
+
+        let returning = makeStore(transport: transport, now: now)
+        if let handed = evicted.takeLastFrame() { returning.showLastFrame(handed) }
+
         #expect(returning.lastFrame == nil)
         await returning.leave().value
     }
