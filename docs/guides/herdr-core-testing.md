@@ -393,7 +393,7 @@ conversation before choosing, in light and dark, and attach them to the run's no
 | Check | What to do | What to check |
 | --- | --- | --- |
 | OpenCode by hand | Start `opencode` by hand, send a prompt, open Chat, tap **Choose a Conversation** | The list holds the store's newest conversations in that directory, and any Status child. Nothing shows as bound and a Send from Chat sends nothing until you confirm. Record the process's open files |
-| Grok Build's `/new` | In an open Chat, run `/new`, then choose | The list holds the session the process holds open and the folder's newest, and `s0`-style Status keys are not listed. Record each row |
+| Grok Build's `/new` | In an open Chat, run `/new`, tap the **Can't Tell the Conversation** row above the message field, then choose | The list holds the session the process holds open and the folder's newest, and `s0`-style Status keys are not listed. Record each row |
 | Read first | Open each kind of candidate | Its conversation shows, and **Use This Conversation** is only offered on one that reads |
 | One label | Confirm one, then read the Terminal's labels with `terminal.get` through `scripts/fixtures/herdr-core-rpc.py` for your session | `heeler.chat` holds the session, pid and process start, equal to field 22 of `/proc/<pid>/stat` |
 | Second device | Open the same Agent's Chat on a second Simulator | It shows the same conversation. With Chat open there, confirm on the first and clear on the box: it follows both, with no Retry |

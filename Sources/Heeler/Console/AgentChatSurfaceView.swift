@@ -260,6 +260,15 @@ struct AgentChatSurfaceView: View {
                 ChatCandidatePickerView(chat: chat, corePin: session.corePin)
             }
         }
+        .sheet(
+            isPresented: $presentationModel.isShowingTimelineStatus,
+            onDismiss: { presentationModel.timelineStatusDidDismiss() }
+        ) {
+            timelineStatusSheet
+        }
+        .onChange(of: timelineStatus) { _, status in
+            presentationModel.timelineStatusDidChange(to: status)
+        }
         .sheet(item: $presentationModel.conversationSwitch) { request in
             if let chat {
                 ChatConversationSwitchSheet(
@@ -529,6 +538,7 @@ struct AgentChatSurfaceView: View {
             if showsChatInput {
                 KeyedContent(key: composerChromeKey) { composerChrome }
                     .equatable()
+                    .environment(\.chatDepartureStatus, departureStatus)
                     // Its own background, so the fade rides every change of the
                     // Composer's place and height with it: the keyboard, the
                     // input's fold, the strip of work folding over it.
@@ -823,17 +833,7 @@ struct AgentChatSurfaceView: View {
                 chatCertificateUnavailableView(certIssue)
                     .accessibilityIdentifier("chat.departed")
             } else {
-                ContentUnavailableView {
-                    Label(departure.title, systemImage: departure.systemImage)
-                } description: {
-                    Text(departure.explanation)
-                } actions: {
-                    Button(action: { showAgentTerminal() }) {
-                        Text(AgentDetailSurface.terminal.showTitle)
-                    }
-                    .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
-                }
-                .accessibilityIdentifier("chat.departed")
+                departedView(departure) { showAgentTerminal() }
             }
         case .locating:
             ChatLocatingView()
@@ -877,36 +877,9 @@ struct AgentChatSurfaceView: View {
             if let certIssue = actionableCertificateIssueForAgent {
                 chatCertificateUnavailableView(certIssue)
             } else {
-                ChatUnavailableView(
-                    reason: reason, launchNotice: chat?.launchNotice, isChecking: presentationModel.checkAgain != nil,
-                    retry: { startCheckAgain() },
-                    showAgentTerminal: { showAgentTerminal() },
-                    chooseConversation: offersCandidates ? { presentationModel.isChoosingConversation = true } : nil,
-                    reviewEdit: openCodeEditAction,
-                    addExtension: { presentationModel.extensionFlow = console.heelersExtensionFlow(for: agent.id, keepingTo: session.corePin) },
-                    installDroidHook: console.capabilities(for: agent.hostID).offersDroidChatHook ? { presentationModel.showsDroidHook = true } : nil,
-                    installAmp: {
-                        if let place = chat?.ampConnection?.location {
-                            presentationModel.ampInstall = .init(place: place, updating: reason == .amp(.update))
-                        }
-                    },
-                    droidStartupStep: chat?.blocked.droidStartupStep,
-                    droidHooksDisabled: chat?.blocked.droidHooksDisabled ?? false)
-                .sheet(item: $presentationModel.extensionFlow) { flow in
-                    HeelersExtensionSheet(flow: flow)
-                }
-                .sheet(isPresented: $presentationModel.showsDroidHook) {
-                    DroidHookSheet(host: agent.hostName) { action in
-                        try await console.configureDroidChatHook(action, on: agent.hostID, keepingTo: session.corePin)
-                    }
-                }
-                .sheet(item: $presentationModel.ampInstall) { request in
-                    if let connection = chat?.ampConnection {
-                        AmpPluginInstallSheet(host: agent.hostName, account: hosts.first { $0.id == agent.hostID }?.username,
-                                              place: request.place, updating: request.updating, connection: connection,
-                                              installed: { chat?.retry() })
-                    }
-                }
+                unavailableView(
+                    reason, isChecking: presentationModel.checkAgain != nil, retry: { startCheckAgain() },
+                    leave: { $0() })
             }
         case .disconnected:
             if let certIssue = actionableCertificateIssueForAgent {
@@ -928,9 +901,107 @@ struct AgentChatSurfaceView: View {
         }
     }
 
-    private var openCodeEditAction: (() -> Void)? {
-        guard !console.capabilities(for: agent.hostID).readOnlyChatPrograms.contains(.opencode) else { return nil }
-        return { reviewOpenCodeEdit() }
+    private func departedView(_ departure: ChatAgentDeparture, showAgentTerminal: @escaping () -> Void) -> some View {
+        ContentUnavailableView {
+            Label(departure.title, systemImage: departure.systemImage)
+        } description: {
+            Text(departure.explanation)
+        } actions: {
+            Button(action: showAgentTerminal) {
+                Text(AgentDetailSurface.terminal.showTitle)
+            }
+            .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
+        }
+        .accessibilityIdentifier("chat.departed")
+    }
+
+    private func unavailableView(
+        _ reason: ChatUnavailableReason, isChecking: Bool, retry: @escaping () -> Void,
+        leave: @escaping (@escaping @MainActor () -> Void) -> Void
+    ) -> some View {
+        ChatUnavailableView(
+            reason: reason, launchNotice: chat?.launchNotice, isChecking: isChecking,
+            retry: retry,
+            showAgentTerminal: { leave { showAgentTerminal() } },
+            chooseConversation: offersCandidates ? { leave { presentationModel.isChoosingConversation = true } } : nil,
+            reviewEdit: offersOpenCodeEdit ? { leave { reviewOpenCodeEdit() } } : nil,
+            addExtension: { presentationModel.extensionFlow = console.heelersExtensionFlow(for: agent.id, keepingTo: session.corePin) },
+            installDroidHook: console.capabilities(for: agent.hostID).offersDroidChatHook ? { presentationModel.showsDroidHook = true } : nil,
+            installAmp: {
+                if let place = chat?.ampConnection?.location {
+                    presentationModel.ampInstall = .init(place: place, updating: reason == .amp(.update))
+                }
+            },
+            droidStartupStep: chat?.blocked.droidStartupStep,
+            droidHooksDisabled: chat?.blocked.droidHooksDisabled ?? false)
+        .sheet(item: $presentationModel.extensionFlow) { flow in
+            HeelersExtensionSheet(flow: flow)
+        }
+        .sheet(isPresented: $presentationModel.showsDroidHook) {
+            DroidHookSheet(host: agent.hostName) { action in
+                try await console.configureDroidChatHook(action, on: agent.hostID, keepingTo: session.corePin)
+            }
+        }
+        .sheet(item: $presentationModel.ampInstall) { request in
+            if let connection = chat?.ampConnection {
+                AmpPluginInstallSheet(host: agent.hostName, account: hosts.first { $0.id == agent.hostID }?.username,
+                                      place: request.place, updating: request.updating, connection: connection,
+                                      installed: { chat?.retry() })
+            }
+        }
+    }
+
+    private var timelineStatus: ChatTimelineStatus? {
+        guard presentation == .timeline else { return nil }
+        return ChatTimelineStatus.current(
+            hostStatus: console.hostStatuses[agent.hostID], conversation: chat?.conversation,
+            hasPendingEchoes: !pendingEchoes.isEmpty || !(chat?.shellCommands.isEmpty ?? true),
+            departure: chatDeparture)
+    }
+
+    private var stripConversationStatus: ChatStripConversationStatus? {
+        guard case .unavailable(let reason, let showingSavedMessages)? = timelineStatus else { return nil }
+        let model = presentationModel
+        return ChatStripConversationStatus(
+            reason: reason, showingSavedMessages: showingSavedMessages, launchNotice: chat?.launchNotice,
+            open: { model.showTimelineStatus(.unavailable(reason, showingSavedMessages: showingSavedMessages)) })
+    }
+
+    private var departureStatus: ChatDepartureStatus? {
+        guard case .departure(let departure)? = timelineStatus else { return nil }
+        let model = presentationModel
+        return ChatDepartureStatus(departure: departure) { model.showTimelineStatus(.departure(departure)) }
+    }
+
+    private var timelineStatusSheet: some View {
+        NavigationStack {
+            ScrollView {
+                switch presentationModel.shownTimelineStatus {
+                case .unavailable(let reason, _)?:
+                    unavailableView(
+                        reason, isChecking: chat?.isRetrying == true, retry: { chat?.retry() },
+                        leave: { presentationModel.closeTimelineStatus(then: $0) })
+                case .departure(let departure)?:
+                    departedView(departure) {
+                        presentationModel.closeTimelineStatus { showAgentTerminal() }
+                    }
+                case nil:
+                    EmptyView()
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { presentationModel.closeTimelineStatus() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackground(ConsoleStatusSheetPresentationModifier.formBackground)
+    }
+
+    private var offersOpenCodeEdit: Bool {
+        !console.capabilities(for: agent.hostID).readOnlyChatPrograms.contains(.opencode)
     }
 
     private func reviewOpenCodeEdit() {
@@ -2870,7 +2941,8 @@ struct AgentChatSurfaceView: View {
                     openSwarm: { presentationModel.isShowingSwarm = true },
                     isStepsFolded: foldsSteps,
                     toggleStepsFold: { foldsSteps.toggle() },
-                    openSteps: { presentationModel.isShowingSteps = true }
+                    openSteps: { presentationModel.isShowingSteps = true },
+                    conversationStatus: stripConversationStatus
                 ) { focus in
                     presentationModel.backgroundWorkFocus = focus
                     presentationModel.isShowingBackgroundWork = true
@@ -3423,6 +3495,7 @@ private struct BackgroundWorkInset: View {
     let isStepsFolded: Bool
     let toggleStepsFold: () -> Void
     let openSteps: () -> Void
+    let conversationStatus: ChatStripConversationStatus?
     let open: (String?) -> Void
 
     var body: some View {
@@ -3461,6 +3534,7 @@ private struct BackgroundWorkInset: View {
             isStepsFolded: isStepsFolded,
             toggleStepsFold: toggleStepsFold,
             openSteps: openSteps,
+            conversationStatus: conversationStatus,
             sideNote: chat.sideNote?.note,
             isAnsweringSideNote: chat.sideNote?.isPressing ?? false,
             answerSideNote: { [chat] choice in Task { await chat.sideNote?.press(choice) } })

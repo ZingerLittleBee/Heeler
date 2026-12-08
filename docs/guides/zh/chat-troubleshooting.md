@@ -29,13 +29,13 @@ Codex 在 [openai/codex#48500](https://github.com/openai/codex/issues/48500) 中
 
 ## Can't Tell the Conversation
 
-在 [Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) Host 上，Chat 通过检查 Host 上正在运行的 Agent 进程来确定当前对话，绝不猜测。当 Agent 的状态变化时，Chat 会自动重新检查，你也可以随时轻点 **Check Again**。在 macOS 和 Linux 上，还可以轻点 **Choose a Conversation** 手动选择对话。
+在 [Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) Host 上，Chat 通过检查 Host 上正在运行的 Agent 进程来确定当前对话，绝不猜测。当 Agent 的状态变化时，Chat 会自动重新检查，你也可以随时轻点 **Check Again**。在 macOS 和 Linux 上，还可以轻点 **Choose a Conversation** 手动选择对话。如果 Chat 仍在显示该对话已保存的消息，它会在输入框上方用一行说明无法确定对话：轻点这一行即可看到解决方法和这些按钮。
 
 | 程序或情况 | 原因与处理方式 |
 | --- | --- |
 | **Codex** | 新启动的 `--no-daemon` Codex 会在收到第一条消息（在 Chat 或终端发送均可）后开始对话。如果 Chat 仍无法确定——例如执行 `/new` 后 Codex 同时保持多个会话打开——请退出 Codex，运行 `codex resume --no-daemon` 并选择对应对话。如果 Codex 启动时未带 `--no-daemon`，参见 [Codex Started Without --no-daemon](#codex-started-without---no-daemon)。 |
 | **Claude Code** | Claude Code 在到达输入提示符后才会登记会话。请在终端完成登录，或回答信任目录等启动提示。 |
-| **Grok Build** | Grok Build 运行时会列出当前活跃对话。执行 `/new` 后，同一个进程会同时列出新旧两个对话，请重启 Grok Build 或使用 **Choose a Conversation**。 |
+| **Grok Build** | Grok Build 运行时会列出当前活跃对话。执行 `/new` 后，同一个进程会同时列出新旧两个对话，请重启 Grok Build，或轻点输入框上方的那一行后使用 **Choose a Conversation**。 |
 | **Pi 与 Oh My Pi** | Pi 和 Oh My Pi 通过 Heeler 的扩展（`heeler-session.js`）上报当前对话。在 macOS 和 Linux 的 Herdr Core、Tmux 与 Rex Host 上，请在该 Host 的详情页安装 [Host Helper](herdr-core.md#host-helper) 并重启 Agent。在没有安装 Helper 的 [Rex](rex.md#pi-与-oh-my-pi) Host 上（原生 Windows 上的 Rex 都属于这种情况），以及[原生 Windows 上的 Herdr Core](herdr-core.md#chat) Host 上，请在 Chat 中轻点 **Add Heeler's Extension…** 并重启 Agent。如果扩展已经安装，说明该 Agent 是在安装前启动的，或启动时带了 `--no-extensions`——请启用扩展后重启。未装扩展时，Oh My Pi 仍会在首条消息之后跟上对话。 |
 | **Antigravity CLI** | Antigravity CLI 在发送首条消息时才创建对话，首条消息可以直接在 Chat 中发送。如果该对话已在另一个终端打开，使用 `--conversation`、`--resume`、`-r`、`--continue` 或 `-c` 打开的第二个 `agy` 不会持有它的锁，Chat 因此无法判断它显示的是哪个对话；请先关闭另一个终端。 |
 | **OpenCode** | 从 **New Agent** 启动的 OpenCode 2.1 及以上版本，或配置了 Heeler 插件（**Let Chat Follow OpenCode…**）的 OpenCode 会上报当前对话。 |

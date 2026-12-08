@@ -1834,6 +1834,28 @@
         }
       }
     },
+    "%@ is on its home screen." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ はホーム画面を表示しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 当前停留在其主界面。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 目前停在主畫面。"
+          }
+        }
+      }
+    },
     "%@ is over this Host's limit of %lld bytes" : {
       "localizations" : {
         "ja" : {
@@ -2365,6 +2387,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 拒絕了連線。伺服器可能已停止，或正在使用其他連接埠。"
+          }
+        }
+      }
+    },
+    "%@ saves this conversation after its first reply." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は最初の応答後にこの会話を保存します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 会在首次回复后保存此对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 會在第一次回覆後儲存此對話。"
           }
         }
       }
@@ -16457,6 +16501,52 @@
         }
       }
     },
+    "Chat can't follow this conversation now." : {
+      "comment" : "Chat's row above the message field",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、チャットはこの会話を追跡できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话目前无法跟踪此对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話檢視目前無法跟上此對話。"
+          }
+        }
+      }
+    },
+    "Chat can't follow this conversation now. Showing saved messages." : {
+      "comment" : "Chat's row above the message field over saved messages",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、チャットはこの会話を追跡できません。保存済みのメッセージを表示しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话目前无法跟踪此对话。当前显示已保存的消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話檢視目前無法跟上此對話。顯示已儲存的訊息。"
+          }
+        }
+      }
+    },
     "Chat can't read %@." : {
       "localizations" : {
         "ja" : {
@@ -16475,6 +16565,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "對話無法讀取 %@。"
+          }
+        }
+      }
+    },
+    "Chat can't read this conversation from %@'s database now." : {
+      "comment" : "Chat's row above the message field; %@ is a program name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、チャットは %@ のデータベースからこの会話を読み取れません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话目前无法从 %@ 的数据库中读取此对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話檢視目前無法從 %@ 的資料庫讀取此對話。"
+          }
+        }
+      }
+    },
+    "Chat can't read this conversation from %@'s database now. Showing saved messages." : {
+      "comment" : "Chat's row above the message field over saved messages; %@ is a program name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、チャットは %@ のデータベースからこの会話を読み取れません。保存済みのメッセージを表示しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话目前无法从 %@ 的数据库中读取此对话。当前显示已保存的消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話檢視目前無法從 %@ 的資料庫讀取此對話。顯示已儲存的訊息。"
+          }
+        }
+      }
+    },
+    "Chat can't read this transcript now." : {
+      "comment" : "Chat's row above the message field",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、チャットはこのトランスクリプトを読み取れません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话目前无法读取此会话记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話檢視目前無法讀取此對話記錄。"
+          }
+        }
+      }
+    },
+    "Chat can't read this transcript now. Showing saved messages." : {
+      "comment" : "Chat's row above the message field over saved messages",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、チャットはこのトランスクリプトを読み取れません。保存済みのメッセージを表示しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话目前无法读取此会话记录。当前显示已保存的消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話檢視目前無法讀取此對話記錄。顯示已儲存的訊息。"
+          }
+        }
+      }
+    },
+    "Chat can't tell which conversation this Agent is in now." : {
+      "comment" : "Chat's row above the message field",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、チャットはこのエージェントがどの会話にいるかを特定できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话目前无法确定此 Agent 所在的对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話檢視目前無法判斷此 Agent 位於哪個對話。"
+          }
+        }
+      }
+    },
+    "Chat can't tell which conversation this Agent is in now. Showing saved messages." : {
+      "comment" : "Chat's row above the message field over saved messages",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、チャットはこのエージェントがどの会話にいるかを特定できません。保存済みのメッセージを表示しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话目前无法确定此 Agent 所在的对话。当前显示已保存的消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話檢視目前無法判斷此 Agent 位於哪個對話。顯示已儲存的訊息。"
           }
         }
       }
@@ -19534,6 +19762,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Codex 在這裡執行於它共用的背景伺服器上，一個終端機的對話看起來會與另一個相同。請結束 Codex，執行 codex resume %@，然後在 Codex 的清單中選擇對話。%@"
+          }
+        }
+      }
+    },
+    "Codex runs on its shared background server, so Chat can't tell this conversation." : {
+      "comment" : "Chat's row above the message field",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex は共有バックグラウンドサーバー上で動作しているため、チャットはこの会話を特定できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 运行在共享后台服务器上，因此对话无法确定此对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 執行於它共用的背景伺服器上，因此對話檢視無法辨識此對話。"
+          }
+        }
+      }
+    },
+    "Codex runs on its shared background server, so Chat can't tell this conversation. Showing saved messages." : {
+      "comment" : "Chat's row above the message field over saved messages",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex は共有バックグラウンドサーバー上で動作しているため、チャットはこの会話を特定できません。保存済みのメッセージを表示しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 运行在共享后台服务器上，因此对话无法确定此对话。当前显示已保存的消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 執行於它共用的背景伺服器上，因此對話檢視無法辨識此對話。顯示已儲存的訊息。"
           }
         }
       }
@@ -35686,6 +35960,28 @@
         }
       }
     },
+    "Heeler hasn't found this conversation's transcript yet." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler はまだこの会話のトランスクリプトを見つけていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 尚未找到此对话的会话记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 尚未找到此對話的記錄檔。"
+          }
+        }
+      }
+    },
     "Heeler hasn't found this conversation's transcript yet. It keeps looking while Chat is open." : {
       "localizations" : {
         "ja" : {
@@ -38465,6 +38761,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Herdr 回報的 Codex 對話並未在這個終端機中開啟，因此對話檢視不會顯示它。在這個終端機啟動的 Codex 共用伺服器會把其他終端機的對話回報到這裡。"
+          }
+        }
+      }
+    },
+    "Herdr reported another terminal's Codex conversation." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr は別のターミナルの Codex の会話を報告しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr 报告的是另一个终端的 Codex 对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr 回報的是另一個終端機的 Codex 對話。"
           }
         }
       }
@@ -84615,6 +84933,29 @@
         }
       }
     },
+    "The transcript isn't on the Host any more. Showing saved messages." : {
+      "comment" : "Chat's row above the message field over saved messages",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トランスクリプトはもうホスト上にありません。保存済みのメッセージを表示しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话记录已不在主机上。当前显示已保存的消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上已不存在這份對話記錄，顯示已儲存的訊息。"
+          }
+        }
+      }
+    },
     "The transcript under this session's name holds another conversation." : {
       "localizations" : {
         "ja" : {
@@ -84633,6 +84974,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此工作階段名稱下的對話記錄屬於另一段對話。"
+          }
+        }
+      }
+    },
+    "The transcript under this session's name holds another conversation. Showing saved messages." : {
+      "comment" : "Chat's row above the message field over saved messages",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このセッション名の下のトランスクリプトには別の会話が保存されています。保存済みのメッセージを表示しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话名称下的会话记录保存的是另一个对话。当前显示已保存的消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此工作階段名稱下的對話記錄屬於另一段對話，顯示已儲存的訊息。"
           }
         }
       }
@@ -85277,6 +85641,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這個 Agent 目前正在執行。新標題將先儲存在此裝置上，並在 Agent 停止後自動傳送。"
+          }
+        }
+      }
+    },
+    "This Agent isn't saving a transcript." : {
+      "comment" : "Chat's row above the message field",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このエージェントはトランスクリプトを保存していません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Agent 未保存会话记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個 Agent 沒有儲存對話記錄。"
+          }
+        }
+      }
+    },
+    "This Agent isn't saving a transcript. Showing saved messages." : {
+      "comment" : "Chat's row above the message field over saved messages",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このエージェントはトランスクリプトを保存していません。保存済みのメッセージを表示しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Agent 未保存会话记录。当前显示已保存的消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個 Agent 沒有儲存對話記錄，顯示已儲存的訊息。"
           }
         }
       }
@@ -94226,6 +94636,52 @@
         }
       }
     },
+    "Waiting for %@ to start the conversation." : {
+      "comment" : "Chat's row over the conversation: the program's name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ が会話を開始するのを待っています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 %@ 开始对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 %@ 開始對話。"
+          }
+        }
+      }
+    },
+    "Waiting for %@ to start the conversation. Showing saved messages." : {
+      "comment" : "Chat's row over messages saved earlier: the program's name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ が会話を開始するのを待っています。保存済みのメッセージを表示しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 %@ 开始对话，正在显示已保存的消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 %@ 開始對話。顯示已儲存的訊息。"
+          }
+        }
+      }
+    },
     "Waiting for Conversation" : {
       "localizations" : {
         "ja" : {
@@ -94482,6 +94938,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待此裝置完成推播註冊。"
+          }
+        }
+      }
+    },
+    "Waiting for the Agent to report its conversation." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが会話を報告するのを待っています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 Agent 报告其对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 Agent 回報其對話。"
           }
         }
       }
