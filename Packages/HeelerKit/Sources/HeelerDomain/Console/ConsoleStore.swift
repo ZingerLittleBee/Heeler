@@ -288,6 +288,10 @@ package final class ConsoleStore {
     @ObservationIgnored package private(set) var savedWorkspaceStructuresRevision: UInt64 = 0
 
     @ObservationIgnored private var skillsCache: [SkillsCacheKey: [AgentSkill]] = [:]
+    /// Each Server entry's last Resume list. It outlives a reconnect, since
+    /// the sheet scans again behind it, and goes with the entry or a memory
+    /// warning.
+    @ObservationIgnored package let resumeLists = ResumeListCache()
     /// Counts the asks for a Host's Agent kinds and Templates in the order
     /// they start (`HostRuntimeState.agentDetection`). Never reset, since an
     /// ask outlives a memory warning.
@@ -939,6 +943,7 @@ package final class ConsoleStore {
             agentUsageStores.removeValue(forKey: id)?.invalidate()
             invalidateHostIntegrationCaches(for: id)
             hostAccountsStores.removeValue(forKey: id)
+            resumeLists.removeHost(id)
             widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
             limitsPrewarmTasks.removeValue(forKey: id)?.task.cancel()
             terminalSnapshotRevisions[id] = nil
@@ -1117,6 +1122,7 @@ package final class ConsoleStore {
             store.shedInactiveMemory()
         }
         skillsCache.removeAll()
+        resumeLists.removeAll()
         for id in hostStates.keys {
             hostStates[id]?.agyModelsCache = nil
             // The ask order stays, so an ask out across the warning that
