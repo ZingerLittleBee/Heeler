@@ -171,27 +171,21 @@ struct ChatPinnedPromptBand: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             jump(prompt.rowID)
         } label: {
-            HStack(spacing: 8) {
-                Text(verbatim: " ")
-                    .hidden()
-                    .frame(maxWidth: .infinity)
-                    .overlay(alignment: .leading) {
-                        if let current {
-                            ChatPinnedPromptText(content: current.line, lineLimit: 1)
-                                .allowsHitTesting(false)
-                        }
+            Text(verbatim: " ")
+                .hidden()
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .leading) {
+                    if let current {
+                        ChatPinnedPromptText(content: current.line, lineLimit: 1)
+                            .allowsHitTesting(false)
                     }
-                    .font(.body)
-                Image(systemName: "chevron.up")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.vertical, 8)
-            .chatContentColumn()
-            .padding(.trailing, trailingReserve)
-            .frame(minHeight: 36)
-            .contentShape(.rect)
+                }
+                .font(.body)
+                .padding(.vertical, 8)
+                .chatContentColumn()
+                .padding(.trailing, trailingReserve)
+                .frame(minHeight: 36)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .dynamicTypeSize(textSize)
