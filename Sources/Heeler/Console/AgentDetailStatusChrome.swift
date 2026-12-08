@@ -17,10 +17,13 @@ struct AgentDetailStatusChrome: View {
     var sessionControls: AgentSessionControls? = nil
     let chromeColorScheme: ColorScheme
     @Environment(\.showAgentStatusExplanation) private var showStatusExplanation
+    @Environment(\.chatDepartureStatus) private var departureStatus
 
     private var largeContentSummary: String {
         var parts: [String] = []
-        if let title = status.displayTitle {
+        if let departureStatus {
+            parts.append(departureStatus.departure.title)
+        } else if let title = status.displayTitle {
             parts.append(title)
         } else if showStatusExplanation != nil {
             parts.append(String(localized: "Unknown"))
@@ -51,14 +54,25 @@ struct AgentDetailStatusChrome: View {
             || (session != nil && sessionControls?.setPermissionMode != nil)
         let summary = largeContentSummary
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            if let title = status.displayTitle {
+            if let departureStatus {
+                explainedStatusButton(
+                    departureStatus.departure.title,
+                    showsProgress: departureStatus.departure == .restarting,
+                    identifier: "agent-status-departure",
+                    show: departureStatus.show)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .layoutPriority(2)
+                if showsGit || showsSession { StatusLineDivider() }
+            } else if let title = status.displayTitle {
                 statusLabel(title)
                     .lineLimit(1)
                     .fixedSize()
                     .layoutPriority(2)
                 if showsGit || showsSession { StatusLineDivider() }
             } else if let showStatusExplanation {
-                unknownStatusButton(showStatusExplanation)
+                explainedStatusButton(
+                    String(localized: "Unknown"), identifier: "agent-status-explanation", show: showStatusExplanation)
                     .lineLimit(1)
                     .fixedSize()
                     .layoutPriority(2)
@@ -127,10 +141,17 @@ struct AgentDetailStatusChrome: View {
     }
 
     /// Reads as the status line's status, with room around it for a finger.
-    private func unknownStatusButton(_ show: @escaping @MainActor @Sendable () -> Void) -> some View {
+    private func explainedStatusButton(
+        _ title: String, showsProgress: Bool = false, identifier: String,
+        show: @escaping @MainActor @Sendable () -> Void
+    ) -> some View {
         Button(action: show) {
             HStack(spacing: 4) {
-                Text("Unknown")
+                if showsProgress {
+                    ProgressView()
+                        .controlSize(.mini)
+                }
+                Text(verbatim: title)
                 Image(systemName: "info.circle")
             }
             .font(.caption2.weight(.medium))
@@ -141,9 +162,9 @@ struct AgentDetailStatusChrome: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Agent status")
-        .accessibilityValue("Unknown")
+        .accessibilityValue(Text(verbatim: title))
         .accessibilityHint("Explains why")
-        .accessibilityIdentifier("agent-status-explanation")
+        .accessibilityIdentifier(identifier)
     }
 
     /// Deliberately quieter than Agent Status: it never changes color with the
@@ -164,6 +185,19 @@ struct AgentDetailStatusChrome: View {
             .accessibilityLabel(telemetry.accessibilityLabel)
             .accessibilityValue(telemetry.accessibilityValue)
     }
+}
+
+struct ChatDepartureStatus: Equatable, Sendable {
+    let departure: ChatAgentDeparture
+    let show: @MainActor @Sendable () -> Void
+
+    static func == (lhs: ChatDepartureStatus, rhs: ChatDepartureStatus) -> Bool {
+        lhs.departure == rhs.departure
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var chatDepartureStatus: ChatDepartureStatus? = nil
 }
 
 /// A hairline between two of the status line's groups, about as tall as

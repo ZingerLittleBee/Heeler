@@ -614,10 +614,11 @@ Code's `.key` files.
     recheck the row again held only those four fields, `opened_at` 2.20 s after the
     creation time, and Chat read **No Messages Yet** within about 3 seconds of opening,
     then showed the reply to a Send from Chat. Run `/new`: two rows match, and Chat
-    says it can't tell until Grok Build starts again. In the recheck Grok Build
-    reported no status on this core, so a Chat left open kept the first conversation;
-    opened again, it showed the can't-tell banner over the saved messages. No Send was
-    tried after `/new`.
+    says it can't tell until Grok Build starts again, unless it has saved messages,
+    which it then shows without a note. In the recheck Grok Build reported no status
+    on this core, so a Chat left open kept the first conversation; opened again, it
+    showed the can't-tell banner over the saved messages, which Chat no longer shows.
+    No Send was tried after `/new`.
 30. Open Chat on a Pi Agent with no extension. It says it can't tell, and offers
     **Add Heeler's Extension…**. The sheet names the folders and has written nothing.
     Tap Add. `heeler-session.js` is in Pi's folder, `.omp\agent\extensions` and each

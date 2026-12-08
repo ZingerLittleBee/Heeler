@@ -150,9 +150,6 @@ import HeelerDomain
                 await console.resume()
                 if DemoScreenshotMode.showsPluginStates {
                     await notificationPreferences.refresh()
-                    for host in DemoScreenshotFixture.pluginStateHosts {
-                        await notificationPreferences.setNotificationsEnabled(true, for: host)
-                    }
                 }
             }
         }
@@ -197,12 +194,21 @@ import HeelerDomain
             }
             let relaySettings = NotificationRelaySettings(defaults: defaults)
             let notificationRouter = AgentNotificationRouter()
+            let notificationChoices = NotificationChoices()
+            if showsPluginStates {
+                notificationChoices.setOn(true)
+                notificationChoices.setLiveActivity(true)
+                let shown = Set(DemoScreenshotFixture.pluginStateHosts.map(\.id))
+                notificationChoices.setIncluded(
+                    false, for: DemoScreenshotFixture.hosts.map(\.id).filter { !shown.contains($0) })
+            }
             let notificationPreferences = NotificationPreferencesStore(
                 transports: console,
                 deviceToken: { showsPluginStates ? pushRegistration.deviceToken : nil },
                 relayBaseURL: { nil },
                 ceremony: NotificationRegistrationCeremony(
-                    keys: NotificationKeyStore(secrets: VolatileSecretStore(), mirror: nil)))
+                    keys: NotificationKeyStore(secrets: VolatileSecretStore(), mirror: nil)),
+                choices: notificationChoices)
             let liveActivityPreferences = LiveActivityPreferences(defaults: defaults)
             for id in DemoScreenshotFixture.pluginStateLiveActivityHostIDs {
                 liveActivityPreferences.setEnabled(true, for: id)
@@ -569,7 +575,6 @@ import HeelerDomain
                 snapshotRetryDelay: .seconds(30),
                 pins: PinnedAgentsStore(defaults: defaults),
                 rowLayouts: AgentRowLayoutStore(defaults: defaults),
-                dismissedLaunchNotices: ChatLaunchNoticeDismissalStore(defaults: defaults),
                 usageSettings: AgentUsageSettings(defaults: defaults),
                 gitHubSettings: GitHubSettings(defaults: defaults),
                 makeSession: { host, subscriptions in

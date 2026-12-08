@@ -599,11 +599,13 @@ package actor HeelerSSHTransport: Transport {
             }
         }
         do {
-            try await authenticate(
-                connection,
-                username: settings.username,
-                credentials: settings.credentials,
-                timeout: settings.connectTimeout ?? settings.requestTimeout)
+            try await traced("ssh.login", failed: "ssh.login.failed", "hop=target") {
+                try await authenticate(
+                    connection,
+                    username: settings.username,
+                    credentials: settings.credentials,
+                    timeout: settings.connectTimeout ?? settings.requestTimeout)
+            }
         } catch {
             try? await connection.close(timeout: .seconds(2))
             throw mapConnect(error)
@@ -761,9 +763,11 @@ package actor HeelerSSHTransport: Transport {
 
         let targetConnection: SSHConnection
         do {
-            targetConnection = try await jumpConnection.connectThrough(
-                to: targetEndpoint,
-                timeout: dialTimeout)
+            targetConnection = try await traced("ssh.handshake", failed: "ssh.handshake.failed", "hop=forwarded overlay=false") {
+                try await jumpConnection.connectThrough(
+                    to: targetEndpoint,
+                    timeout: dialTimeout)
+            }
         } catch {
             try? await jumpConnection.close(timeout: .seconds(2))
             switch error {
@@ -877,11 +881,13 @@ package actor HeelerSSHTransport: Transport {
                 port: Int(endpoint.port),
                 policy: policy)
             try await gate.withLock { try await verifier.verify(connection.hostKey) }
-            try await authenticate(
-                connection,
-                username: username,
-                credentials: credentials,
-                timeout: timeout)
+            try await traced("ssh.login", failed: "ssh.login.failed", "hop=jump") {
+                try await authenticate(
+                    connection,
+                    username: username,
+                    credentials: credentials,
+                    timeout: timeout)
+            }
             return connection
         } catch {
             try? await connection.close(timeout: .seconds(2))
@@ -898,20 +904,46 @@ package actor HeelerSSHTransport: Transport {
         overlay: OverlayRoute?,
         compressInbound: Bool = true
     ) async throws -> SSHConnection {
-        guard let overlay else {
+        // The stream and the key exchange of the first hop; an overlay hop's
+        // `overlay.dial` falls inside it.
+        try await traced("ssh.handshake", failed: "ssh.handshake.failed", "hop=first overlay=\(overlay != nil)") {
+            guard let overlay else {
+                return try await SSHConnection.connect(
+                    to: endpoint, timeout: timeout, compressInbound: compressInbound)
+            }
             return try await SSHConnection.connect(
-                to: endpoint, timeout: timeout, compressInbound: compressInbound)
+                to: endpoint,
+                timeout: timeout,
+                transportLabel: "overlay \(overlay.networkName)",
+                compressInbound: compressInbound
+            ) { remaining in
+                // Each handshake attempt dials a fresh stream; the package hands
+                // the descriptor to libssh2 and calls `release` once it is done.
+                // The interval holds the node start, when this dial builds one.
+                let dialed = try await traced("overlay.dial", failed: "overlay.dial.failed", "") {
+                    try await overlay.dial(endpoint.host, endpoint.port, remaining)
+                }
+                return try SSHExternalStream(descriptor: dialed.descriptor, release: dialed.release)
+            }
         }
-        return try await SSHConnection.connect(
-            to: endpoint,
-            timeout: timeout,
-            transportLabel: "overlay \(overlay.networkName)",
-            compressInbound: compressInbound
-        ) { remaining in
-            // Each handshake attempt dials a fresh stream; the package hands
-            // the descriptor to libssh2 and calls `release` once it is done.
-            let dialed = try await overlay.dial(endpoint.host, endpoint.port, remaining)
-            return try SSHExternalStream(descriptor: dialed.descriptor, release: dialed.release)
+    }
+
+    /// Times one connect step for the performance trace. A step that fails is
+    /// recorded under `failed`, a name of its own, so neither the trace nor
+    /// its summary counts that time among the successful ones.
+    private static func traced<Value>(
+        _ name: StaticString, failed: StaticString, _ detail: String,
+        _ step: () async throws -> Value
+    ) async throws -> Value {
+        let interval = PerfTrace.beginInterval(name, detail)
+        let failure = PerfTrace.beginInterval(failed, detail)
+        do {
+            let value = try await step()
+            PerfTrace.endInterval(interval)
+            return value
+        } catch {
+            PerfTrace.endInterval(failure)
+            throw error
         }
     }
 
