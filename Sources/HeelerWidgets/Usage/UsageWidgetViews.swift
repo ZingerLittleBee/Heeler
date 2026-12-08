@@ -1,6 +1,7 @@
 import Charts
 import SwiftUI
 import WidgetKit
+import HeelerExtensionCore
 
 // Widget views double-included in the app target, whose tests render them;
 // the widgets, their intents and timelines stay extension-only.

@@ -3,6 +3,7 @@ import Testing
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
+import HeelerExtensionCore
 
 /// Open and seal tests for the Live Activity details envelope v1, driven by
 /// the shared vectors in `plugin/test-vectors/live-activity-content-v1.json`.

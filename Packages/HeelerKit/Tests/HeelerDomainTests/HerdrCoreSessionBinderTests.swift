@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Binding from what a Host shows about an Agent's own process (ADR 0034). The
 /// registry entries take the fields Claude Code 2.1.288 and 2.1.314 wrote

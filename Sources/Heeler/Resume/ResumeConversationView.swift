@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 struct ResumeConversationView: View {
     static let title = String(localized: "Resume Conversation")

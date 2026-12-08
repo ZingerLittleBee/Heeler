@@ -40,6 +40,8 @@ EXIT = 0.3
 LOUDNESS = -16.0
 PEAK = -1.5
 FADE_OUT = 2.0
+DROP_DIFF_LEVEL = 24
+DROP_MAX_DIFF_PIXELS = 10
 SPEC_HELP = """spec (paths relative to the file; times in clip seconds unless noted):
   clip        the full-screen promo clip to frame
   scale       the clip's pixels per point (default 3)
@@ -138,7 +140,7 @@ class Line:
         return image, ImageDraw.Draw(image)
 
     def pieces(self) -> list[tuple[int, int]]:
-        return list(zip(self.cuts[:-1], self.cuts[1:]))
+        return list(zip(self.cuts[:-1], self.cuts[1:], strict=True))
 
 
 def title_line(text: str, font: ImageFont.FreeTypeFont, color: tuple, dim: tuple, tracking: float = 0.0,
@@ -364,6 +366,82 @@ class Block:
                 blit(canvas, sprite[:, x0:x1], x + x0, y + (1 - shown) * rise - 28 * leave, opacity, clip)
 
 
+def probe_clip(clip: str) -> tuple[tuple[int, int], int]:
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets",
+         "-show_entries", "stream=width,height,nb_read_packets", "-of", "csv=p=0", clip],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip().split(",")
+    return (int(probe[0]), int(probe[1])), int(probe[2])
+
+
+def grab_frame(clip: str, size: tuple[int, int], clip_index: int, fps: int = FPS) -> Image.Image:
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", f"{max(clip_index / fps - 0.008, 0):.4f}", "-i", clip,
+         "-frames:v", "1", "-vf", "scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24",
+         "-f", "rawvideo", "-"], capture_output=True, check=True,
+    ).stdout
+    return Image.frombytes("RGB", size, raw)
+
+
+def drop_frame_pair(start: float, end: float, count: int, fps: int = FPS) -> tuple[int, int]:
+    before = max(0, min(int(round(start * fps)) - 1, count - 1))
+    after = max(0, min(int(round(end * fps)), count - 1))
+    return before, after
+
+
+def drop_diff_pixels(
+    before: Image.Image | np.ndarray,
+    after: Image.Image | np.ndarray,
+    level: int = DROP_DIFF_LEVEL,
+) -> int:
+    a = np.asarray(before, dtype=np.int16)
+    b = np.asarray(after, dtype=np.int16)
+    if a.shape != b.shape:
+        raise ValueError(f"frame shapes differ: {a.shape} vs {b.shape}")
+    diff = np.abs(a - b)
+    if diff.ndim == 3:
+        diff = diff.max(axis=-1)
+    return int(np.count_nonzero(diff > level))
+
+
+def check_drops(
+    drops: list[tuple[float, float]],
+    count: int,
+    fetch_frame,
+    fps: int = FPS,
+    level: int = DROP_DIFF_LEVEL,
+    max_pixels: int = DROP_MAX_DIFF_PIXELS,
+) -> list[str]:
+    errors: list[str] = []
+    if not drops:
+        return errors
+    if count <= 0:
+        return ["clip has no frames"]
+    prev_end: float | None = None
+    for start, end in sorted(drops):
+        if start < 0 or end <= start:
+            errors.append(f"drop [{start:.3f}, {end:.3f}]: invalid range (require 0 <= start < end)")
+            continue
+        if prev_end is not None and start < prev_end:
+            errors.append(f"drop [{start:.3f}, {end:.3f}]: overlaps previous drop ending at {prev_end:.3f}")
+            continue
+        if int(round(end * fps)) >= count:
+            errors.append(
+                f"drop [{start:.3f}, {end:.3f}]: end frame {int(round(end * fps))} is outside clip ({count} frames)"
+            )
+            continue
+        prev_end = end
+        before_idx, after_idx = drop_frame_pair(start, end, count, fps=fps)
+        changed = drop_diff_pixels(fetch_frame(before_idx), fetch_frame(after_idx), level=level)
+        if changed >= max_pixels:
+            errors.append(
+                f"drop [{start:.3f}, {end:.3f}] (frames {before_idx} -> {after_idx}): "
+                f"{changed} pixels differ by >{level} levels (limit <{max_pixels}); move drop to a later still"
+            )
+    return errors
+
+
 class Composition:
     def __init__(self, path: str) -> None:
         file = Path(path).resolve()
@@ -373,10 +451,7 @@ class Composition:
                 spec[key] = str((file.parent / spec[key]).resolve())
         self.spec = spec
         self.clip = spec["clip"]
-        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets",
-                                "-show_entries", "stream=width,height,nb_read_packets", "-of", "csv=p=0",
-                                self.clip], capture_output=True, text=True, check=True).stdout.strip().split(",")
-        self.size, self.count = (int(probe[0]), int(probe[1])), int(probe[2])
+        self.size, self.count = probe_clip(self.clip)
         self.lead = spec.get("lead_in", 0.0)
         self.drops = sorted(tuple(drop) for drop in spec.get("drops", []))
         self.frames = round(spec["length"] * FPS)
@@ -385,9 +460,9 @@ class Composition:
         cards = spec["cards"]
         starts = [self.out(card["in"]) for card in cards]
         self.blocks = [Block(card, icon, start, starts[i + 1] - ENTER_GAP if i + 1 < len(cards) else None)
-                       for i, (card, start) in enumerate(zip(cards, starts))]
+                       for i, (card, start) in enumerate(zip(cards, starts, strict=True))]
         self.fields = [(start, backdrop((W, H), light=(tuple(card["accent"]), LIGHT_CENTER, LIGHT_RADII))
-                        .convert("RGB")) for card, start in zip(cards, starts)]
+                        .convert("RGB")) for card, start in zip(cards, starts, strict=True)]
         self.moves = []
         for card in cards:
             view = card.get("camera")
@@ -403,8 +478,8 @@ class Composition:
                 self.moves.append((self.out(view.get("at", card["in"])), view.get("dur", 0.9), view["zoom"], top,
                                    ease_in_out))
         self.steps = [(start, block.end, tuple(card["accent"]))
-                      for card, start, block in zip(cards, starts, self.blocks) if "kicker" in card]
-        self.closing = next((start for card, start in zip(cards, starts) if card.get("end")), None)
+                      for card, start, block in zip(cards, starts, self.blocks, strict=True) if "kicker" in card]
+        self.closing = next((start for card, start in zip(cards, starts, strict=True) if card.get("end")), None)
         name, version = spec.get("brand", ["Heeler", ""])
         name_line = title_line(name, sans(32, 600), INK, MUTED, by_chars=False)
         version_line = title_line(version, mono(23, "Regular"), MUTED, MUTED, by_chars=False)
@@ -473,15 +548,55 @@ class Composition:
         return canvas
 
     def grab(self, clip_index: int) -> Image.Image:
-        raw = subprocess.run(
-            ["ffmpeg", "-v", "error", "-ss", f"{max(clip_index / FPS - 0.008, 0):.4f}", "-i", self.clip,
-             "-frames:v", "1", "-vf", "scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24",
-             "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
-        return Image.frombytes("RGB", self.size, raw)
+        return grab_frame(self.clip, self.size, clip_index)
+
+    def check_drops(
+        self,
+        level: int = DROP_DIFF_LEVEL,
+        max_pixels: int = DROP_MAX_DIFF_PIXELS,
+    ) -> list[str]:
+        return check_drops(self.drops, self.count, self.grab, fps=FPS, level=level, max_pixels=max_pixels)
+
+
+def check_spec_drops(
+    path: str,
+    level: int = DROP_DIFF_LEVEL,
+    max_pixels: int = DROP_MAX_DIFF_PIXELS,
+) -> tuple[int, list[str]]:
+    file = Path(path).resolve()
+    spec = json.loads(file.read_text())
+    clip = str((file.parent / spec["clip"]).resolve())
+    drops = sorted(tuple(drop) for drop in spec.get("drops", []))
+    if not drops:
+        return 0, []
+    size, count = probe_clip(clip)
+    errors = check_drops(
+        drops,
+        count,
+        lambda index: grab_frame(clip, size, index),
+        fps=FPS,
+        level=level,
+        max_pixels=max_pixels,
+    )
+    return len(drops), errors
+
+
+def check_cmd(args: argparse.Namespace) -> None:
+    count, errors = check_spec_drops(args.spec, level=args.level, max_pixels=args.max_pixels)
+    if errors:
+        sys.exit("\n".join(errors))
+    print(
+        f"OK: {count} drop(s) passed (<{args.max_pixels} pixels differing by >{args.level} levels)",
+        file=sys.stderr,
+    )
 
 
 def render(args: argparse.Namespace) -> None:
     comp = Composition(args.spec)
+    if not getattr(args, "allow_drop_diff", False):
+        errors = comp.check_drops()
+        if errors:
+            sys.exit("\n".join(errors))
     spec = comp.spec
     width, height = comp.size
     decode = subprocess.Popen(
@@ -585,6 +700,18 @@ def main() -> None:
     rendering = commands.add_parser("render", help="compose and encode the whole video (no audio)",
                                     epilog=SPEC_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     rendering.add_argument("spec")
+    rendering.add_argument(
+        "--allow-drop-diff",
+        action="store_true",
+        help="skip the drop-cut pixel difference check before rendering",
+    )
+    checking = commands.add_parser(
+        "check",
+        help=f"verify each drop joins matching frames (<{DROP_MAX_DIFF_PIXELS} pixels >{DROP_DIFF_LEVEL} levels apart)",
+    )
+    checking.add_argument("spec")
+    checking.add_argument("--level", type=int, default=DROP_DIFF_LEVEL)
+    checking.add_argument("--max-pixels", type=int, default=DROP_MAX_DIFF_PIXELS)
     sheeting = commands.add_parser("sheet", help="compose the frames at the given output seconds into one image")
     sheeting.add_argument("spec")
     sheeting.add_argument("out")
@@ -599,7 +726,7 @@ def main() -> None:
     mixing.add_argument("out")
     mixing.add_argument("--start", type=float, default=0.0, help="seconds into the track where the excerpt begins")
     args = parser.parse_args()
-    {"render": render, "sheet": sheet, "music": music}[args.command](args)
+    {"render": render, "check": check_cmd, "sheet": sheet, "music": music}[args.command](args)
 
 
 if __name__ == "__main__":

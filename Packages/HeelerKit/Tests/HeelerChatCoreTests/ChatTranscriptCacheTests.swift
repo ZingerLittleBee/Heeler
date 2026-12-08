@@ -5,6 +5,7 @@ import Testing
 @testable import HeelerChatCore
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
+import HeelerExtensionCore
 
 @Suite("Chat transcript cache")
 struct ChatTranscriptCacheTests {
@@ -473,16 +474,21 @@ struct ChatTranscriptCacheTests {
         changed.routes[0].jumpAddress = "jump.example"
         #expect(await cache.loadAgentDirectory(for: changed).agents.isEmpty)
         changed = host
-        changed.routes[0].jumpPort = 2222
-        #expect(await cache.loadAgentDirectory(for: changed).agents.isEmpty)
-        changed = host
-        changed.routes[0].jumpUsername = "jump-user"
-        #expect(await cache.loadAgentDirectory(for: changed).agents.isEmpty)
-        changed = host
         changed.name = "Renamed Host"
         let renamed = await cache.loadAgentDirectory(for: changed).agents
         #expect(renamed == [cached])
         #expect(renamed.first?.consoleAgent(for: changed).hostName == "Renamed Host")
+
+        let jumpedHost = Host(
+            id: Self.hostA, address: "host.example", username: "dev", jumpAddress: "jump.example")
+        let jumpedCached = Self.cachedAgent(for: jumpedHost)
+        await cache.saveAgentDirectory([jumpedCached], for: jumpedHost)
+        var changedJump = jumpedHost
+        changedJump.routes[0].jumpPort = 2222
+        #expect(await cache.loadAgentDirectory(for: changedJump).agents.isEmpty)
+        changedJump = jumpedHost
+        changedJump.routes[0].jumpUsername = "jump-user"
+        #expect(await cache.loadAgentDirectory(for: changedJump).agents.isEmpty)
     }
 
     /// An endpoint's socket names the herdr server; its launcher only runs

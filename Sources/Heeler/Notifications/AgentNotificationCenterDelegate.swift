@@ -1,5 +1,7 @@
 import Foundation
 import UserNotifications
+import HeelerExtensionCore
+import HeelerCore
 
 /// Thin UNUserNotificationCenter delegate (#74). Every decision is pure and
 /// unit-tested — `AgentNotificationRouting` resolves the push,

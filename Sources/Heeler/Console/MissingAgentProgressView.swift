@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerDomain
 
 struct MissingAgentProgressView: View {
     let presentation: MissingAgentPresentation

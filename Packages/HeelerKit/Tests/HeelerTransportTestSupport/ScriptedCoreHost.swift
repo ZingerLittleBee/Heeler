@@ -3,6 +3,7 @@ import Foundation
 import HeelerCore
 import HeelerChatCore
 import HeelerTransport
+import HeelerExtensionCore
 #if canImport(HeelerCoreTestSupport)
 import HeelerCoreTestSupport
 #endif
@@ -394,7 +395,7 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
         default:
             break
         }
-        let pids = body.split(separator: "\n").filter { $0.hasPrefix("e ") }.map { String($0.dropFirst(2)) }
+        let pids = Self.processReadPIDs(in: body)
         var answer: [String] = []
         for pid in pids {
             switch read {
@@ -417,6 +418,17 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
         let lines = ["__HEELER_PROC_BEGIN_\(Self.nonce)"] + answer + ["", "__HEELER_PROC_END_\(Self.nonce)"]
         return GitExecResult(
             stdout: Data((lines.joined(separator: "\n") + "\n").utf8), stderr: Data(), exitStatus: 0)
+    }
+
+    private static func processReadPIDs(in body: String) -> [String] {
+        for raw in body.split(separator: "\n") {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("all_pids=\""), trimmed.hasSuffix("\"") {
+                let value = trimmed.dropFirst("all_pids=\"".count).dropLast()
+                return value.split(separator: " ").map(String.init)
+            }
+        }
+        return body.split(separator: "\n").filter { $0.hasPrefix("e ") }.map { String($0.dropFirst(2)) }
     }
 
     package func runAgentDiscovery(_ script: Data) async throws -> GitExecResult {

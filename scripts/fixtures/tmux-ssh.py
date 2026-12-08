@@ -318,7 +318,7 @@ def kill_servers(root, state):
             pid = int(asked.stdout.strip()) if asked.stdout.strip().isdigit() else None
             ask(path, "kill-server")
 
-            def gone():
+            def gone(path=path, pid=pid):
                 if ask(path, "display-message", "-p", "#{pid}").returncode == 0:
                     return False
                 return pid is None or backend.process_command(pid) is None

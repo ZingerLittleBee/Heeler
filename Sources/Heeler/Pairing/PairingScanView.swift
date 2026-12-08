@@ -2,6 +2,8 @@ import AVFoundation
 import SwiftUI
 import UIKit
 import VisionKit
+import HeelerCore
+import HeelerDomain
 
 /// Scan to Pair (#62, #66, #204): the camera entry for Pairing Codes, with
 /// a paste path for the same string, the permission prompt, and a usable

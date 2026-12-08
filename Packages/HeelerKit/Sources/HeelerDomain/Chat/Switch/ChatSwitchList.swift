@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 package struct ChatSwitchList: Equatable, Sendable {
     package static let titleWindow = 64 << 10

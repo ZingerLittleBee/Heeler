@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// A native Windows core Host in the Console, through `ConsoleStore`: where its
 /// Terminals land by their Windows directories, and what it offers while each later

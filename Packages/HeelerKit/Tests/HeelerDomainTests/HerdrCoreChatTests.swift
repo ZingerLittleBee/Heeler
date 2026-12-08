@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// The virtual Host's files as a core transport's services read them.
 private struct VirtualHostServices: HostServices {
@@ -419,8 +420,8 @@ struct HerdrCoreChatTests {
         composer.replaceDraft(with: "second")
         _ = await composer.send(policy: policy)
 
-        #expect(afterFirst > settled)
-        #expect(await rig.checks > afterFirst)
+        #expect(afterFirst == settled)
+        #expect(await rig.checks == afterFirst)
         #expect(order.steps == ["confirm", "read", "confirm", "read"])
         chat.end()
         rig.store.setHosts([])
@@ -702,17 +703,17 @@ struct HerdrCoreChatTests {
         let id = UUID()
         chat.updateSends([AgentChatStore.SentMessage(id: id, text: "nothing records this", isDelivered: false)])
         #expect(await chat.confirmSessionBeforeSend() == nil)
-        #expect(await table.requests.count == 2)
+        #expect(await table.requests.count == 1)
 
         chat.updateSends([AgentChatStore.SentMessage(id: id, text: "nothing records this", isDelivered: true)])
         await chat.step()
-        #expect(await table.requests.count == 2)
+        #expect(await table.requests.count == 1)
 
         date.now = date.now.addingTimeInterval(AgentChatStore.Timing().echoTimeout + 1)
         await chat.step()
         #expect(chat.sendStatuses[id] == .overdue)
         await chat.step()
-        #expect(await table.requests.count == 2)
+        #expect(await table.requests.count == 1)
     }
 
     /// A Send whose answer was lost, once the Transcript shows the core delivered it.
@@ -774,7 +775,7 @@ struct HerdrCoreChatTests {
         await held.release()
 
         try await rig.waitUntil("Chat to follow the new one") { Self.isFollowing(chat, session: Self.second) }
-        #expect(await rig.checks == 2)
+        #expect(await rig.checks == 1)
         chat.end()
         rig.store.setHosts([])
     }

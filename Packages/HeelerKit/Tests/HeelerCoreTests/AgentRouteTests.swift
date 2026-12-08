@@ -3,6 +3,7 @@ import Testing
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
+import HeelerExtensionCore
 
 /// The value that names one window's Agent: a `WindowGroup` value, a dragged
 /// row's user activity, and a scene-storage string. Each encoding must bring

@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// The session over the real framed transport and link, with the SSH connection
 /// and the core scripted and time on a manual clock.

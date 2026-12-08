@@ -1,5 +1,7 @@
 import Foundation
 import os
+import HeelerExtensionCore
+import HeelerCore
 
 /// What the Usage tab shows for All Hosts or one Host. Token Usage adds up
 /// across Hosts, whose Transcripts are distinct. Usage Limits never do: two

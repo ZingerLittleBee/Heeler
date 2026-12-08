@@ -312,6 +312,10 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         onNextControlClientStart = hook
     }
 
+    package func closeWarmControlClients(on name: String = "default") async {
+        await endControlClients(on: Self.socketPath(name, in: loginDirectory))
+    }
+
     package func clearLog() {
         log = []
         scripts = []

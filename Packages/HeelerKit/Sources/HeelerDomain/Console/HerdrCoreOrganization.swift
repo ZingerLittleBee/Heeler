@@ -1,5 +1,8 @@
 import CryptoKit
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
 
 /// Fills the Console's snapshot shape from a core's Terminals (ADR 0032). A core
 /// has no Workspaces or Tabs. A Terminal labeled `herdr.space` lands in that

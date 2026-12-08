@@ -3,6 +3,7 @@ import CoreText
 import SwiftUI
 import UIKit
 import WidgetKit
+import HeelerExtensionCore
 
 struct AgentLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package extension ChatTranscriptAdapter {
     /// How Chat reads each program's own transcript; nil for a program it

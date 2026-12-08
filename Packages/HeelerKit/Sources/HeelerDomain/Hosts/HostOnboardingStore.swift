@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerTransport
 
 /// A verified mismatch awaiting the user's explicit decision to replace the
 /// trusted pin. Merely observing a mismatch never mutates the known-hosts store.

@@ -1,6 +1,8 @@
 import AudioToolbox
 import Foundation
 import Observation
+import HeelerExtensionCore
+import HeelerCore
 
 /// One in-app Agent Notification banner ready to display (#77): where a tap
 /// lands and the exact push-renderer copy, so in-app and APNs wording cannot

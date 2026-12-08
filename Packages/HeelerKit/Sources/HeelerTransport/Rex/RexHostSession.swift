@@ -1,6 +1,8 @@
 import Foundation
 import HeelerSSH
 import Synchronization
+import HeelerExtensionCore
+import HeelerCore
 
 /// One element of a Rex Host session's update stream, in the order it happened.
 package enum RexHostSessionUpdate: Sendable, Equatable {
@@ -65,15 +67,8 @@ package enum RexWindowTransferDestination: Sendable, Equatable {
 /// Connecting never starts a server.
 package actor RexHostSession {
     package typealias Sleep = @Sendable (Duration) async throws -> Void
-    /// Dials the Host: the socket to try first, and a link whose client the
-    /// new one should take back.
     package typealias Connect = @Sendable (_ socket: RexSocket?, _ resuming: RexControlLink?) async throws -> any RexTransport
 
-    private enum Phase {
-        case suspended, active, ended
-    }
-
-    /// Statuses, servers and inventories in order. Finishes after `end()`.
     package nonisolated let updates: AsyncStream<RexHostSessionUpdate>
     private let updatesContinuation: AsyncStream<RexHostSessionUpdate>.Continuation
     /// A signal that `currentLatency` holds a new sample.
@@ -94,37 +89,23 @@ package actor RexHostSession {
     private nonisolated let generationBox = Mutex<UInt64>(0)
 
     private let connect: Connect
-    private let reconnectPolicy: ReconnectPolicy
     private let revalidateDeadline: Duration
-    /// How long a follow that read the inventory must last before its end is
-    /// retried at once, so a server that closes every link right after the
-    /// reads meets the usual backoff instead of a tight loop.
     private let healthyFollowLife: Duration
     private let maxReadsInFlight: Int
     private let sleep: Sleep
 
-    private var phase: Phase = .suspended
-    /// The socket the next connection tries: the catalog's, then whatever a
-    /// connection found.
+    private var stateMachine: HostSessionStateMachine
     private var socket: RexSocket?
     private var transport: (any RexTransport)?
     private var link: RexControlLink?
     private var inventoryFollower: RexInventoryFollower?
-    /// A link dropped without a close frame, whose client the server may
-    /// still keep for the next hello to take back.
     private var resumable: RexControlLink?
-    /// A stalled read or a failed revalidation leaves the SSH connection in
-    /// doubt, so the next attempt dials.
-    private var transportSuspect = false
-    private var skipNextReconnectDelay = false
-    private var hasEstablishedConnection = false
     private var liveServer: RexServerStatus?
-    private var activationGeneration: UInt64 = 0
     private var runTask: Task<Void, Never>?
     private var waitSleep: Task<Void, any Error>?
     private var lifecycleTransition: Task<Void, Never>?
-    private var connectionProbe: (
-        id: UUID, link: RexControlLink, deadline: ContinuousClock.Instant, task: Task<Void, Never>
+    private var connectionProbeTask: (
+        token: UInt64, link: RexControlLink, task: Task<Void, Never>
     )?
     /// Which follow may publish, so a late inventory from one that stopped is
     /// dropped, and what the last one published and on which server
@@ -158,10 +139,6 @@ package actor RexHostSession {
         package let continuation: CheckedContinuation<RexConnection, any Error>
     }
     private var connectionWaiters: [ConnectionWaiter] = []
-    /// Why the run stopped for good, for terminals that ask meanwhile.
-    private var connectionFailure: TransportError?
-    /// Advances with each new control client, one that did not resume the
-    /// last: its attachments are the server's to forget.
     private var clientEpoch: UInt64 = 0
     /// The client epoch each session was attached in with `session.attach`.
     private var attachedSessions: [String: UInt64] = [:]
@@ -250,7 +227,7 @@ package actor RexHostSession {
     ) {
         socket = storedSocket
         self.connect = connect
-        self.reconnectPolicy = reconnectPolicy
+        self.stateMachine = HostSessionStateMachine(reconnectPolicy: reconnectPolicy)
         self.revalidateDeadline = revalidateDeadline
         self.healthyFollowLife = healthyFollowLife
         self.maxReadsInFlight = maxReadsInFlight
@@ -285,29 +262,52 @@ package actor RexHostSession {
     /// for a new one at once. The answer may queue behind a redraw's pages,
     /// which keep the link from going silent.
     package func revalidate(timeout: Duration? = nil) async {
-        guard phase == .active, liveServer != nil, let link else { return }
+        guard stateMachine.phase == .active, liveServer != nil, let link else { return }
+        if let existing = connectionProbeTask, existing.link !== link {
+            cancelConnectionProbe()
+        }
         let policy = KeepalivePolicy.default
         let silence = timeout ?? revalidateDeadline
-        let silentBy = ContinuousClock.now.advanced(by: silence)
-        if let probe = connectionProbe, probe.link === link {
-            guard timeout != nil, probe.deadline > silentBy else { return }
-            probe.task.cancel()
+        let decision = stateMachine.requestProbe(
+            now: .now,
+            timeout: silence,
+            skipDelayOnFailure: true,
+            replaceOnlyIfExplicitTimeout: true,
+            hasExplicitTimeout: timeout != nil)
+        let token: UInt64
+        let generation: UInt64
+        switch decision {
+        case .ignored, .join:
+            return
+        case .start(let startToken, let startGeneration, _):
+            token = startToken
+            generation = startGeneration
+        case .replace(let cancelToken, let startToken, let startGeneration, _):
+            if connectionProbeTask?.token == cancelToken {
+                connectionProbeTask?.task.cancel()
+                connectionProbeTask = nil
+            }
+            token = startToken
+            generation = startGeneration
         }
         let deadline = RexDeliveryDeadline(silence: silence, limit: max(silence, policy.timeout))
-        let id = UUID()
-        let generation = activationGeneration
         let task = Task {
-            defer { if connectionProbe?.id == id { connectionProbe = nil } }
+            defer {
+                stateMachine.finishProbe(token: token)
+                if connectionProbeTask?.token == token { connectionProbeTask = nil }
+            }
             let warning = Task {
                 do { try await Task.sleep(for: policy.warningDelay) } catch { return }
-                guard probeIsCurrent(id, on: link, generation: generation) else { return }
+                guard probeIsCurrent(token, on: link, generation: generation) else { return }
                 setCheckingConnection(true)
             }
             defer { warning.cancel() }
             let started = ContinuousClock.now
             do {
                 _ = try await link.call("server.status", payload: JSONValue?.none, waiting: deadline)
-                guard probeIsCurrent(id, on: link, generation: generation) else { return }
+                guard liveServer != nil, self.link === link,
+                    stateMachine.probeSucceeded(token: token, generation: generation)
+                else { return }
                 latencyBox.withLock { $0 = started.duration(to: .now) }
                 latencyContinuation.yield()
                 setCheckingConnection(false)
@@ -315,20 +315,21 @@ package actor RexHostSession {
                 return
             } catch {
                 guard activationIsCurrent(generation), self.link === link else { return }
-                skipNextReconnectDelay = true
+                stateMachine.markSkipNextReconnectDelay(generation: generation)
                 await dropInDoubt(link)
             }
         }
-        connectionProbe = (id, link, silentBy, task)
+        connectionProbeTask = (token, link, task)
     }
 
-    private func probeIsCurrent(_ id: UUID, on link: RexControlLink, generation: UInt64) -> Bool {
-        connectionProbe?.id == id && activationIsCurrent(generation) && liveServer != nil && self.link === link
+    private func probeIsCurrent(_ token: UInt64, on link: RexControlLink, generation: UInt64) -> Bool {
+        stateMachine.isProbeCurrent(token, generation: generation) && liveServer != nil && self.link === link
     }
 
     private func cancelConnectionProbe() {
-        connectionProbe?.task.cancel()
-        connectionProbe = nil
+        _ = stateMachine.cancelProbe()
+        connectionProbeTask?.task.cancel()
+        connectionProbeTask = nil
     }
 
     private func setCheckingConnection(_ checking: Bool) {
@@ -362,7 +363,7 @@ package actor RexHostSession {
 
     @inline(never)
     private func activeConnection() throws -> RexConnection {
-        guard phase == .active, let transport, let link, let liveServer, !transportSuspect else {
+        guard stateMachine.canUseTransport, let transport, let link, let liveServer else {
             throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
         }
         return RexConnection(
@@ -370,55 +371,47 @@ package actor RexHostSession {
     }
 
     private func activate() {
-        guard phase == .suspended else { return }
-        phase = .active
-        connectionFailure = nil
-        startRun()
+        guard case .startRun(let generation, let status) = stateMachine.resume() else { return }
+        yieldStatus(status)
+        runTask = Task { await self.run(generation: generation) }
     }
 
     private func restart() async {
-        guard phase == .active else {
-            activate()
+        switch stateMachine.retry() {
+        case .ignored:
             return
+        case .startRun(let generation, let status):
+            yieldStatus(status)
+            runTask = Task { await self.run(generation: generation) }
+        case .windDownAndStartRun(let generation, let status, let abandon):
+            yieldStatus(status)
+            await windDown(leaving: false, abandon: abandon)
+            guard stateMachine.isActivationCurrent(generation) else { return }
+            runTask = Task { await self.run(generation: generation) }
         }
-        connectionFailure = nil
-        activationGeneration &+= 1
-        let generation = activationGeneration
-        yieldStatus(.connecting)
-        await windDown(leaving: false, abandon: true)
-        guard phase == .active, activationGeneration == generation else { return }
-        runTask = Task { await self.run(generation: generation) }
     }
 
-    private func startRun() {
-        activationGeneration &+= 1
-        let generation = activationGeneration
-        yieldStatus(.connecting)
-        runTask = Task { await self.run(generation: generation) }
-    }
-
-    /// Suspending comes once the app's grace period ran out, and every
-    /// terminal on the Host ends with it: nothing is left for the server to
-    /// keep, so the client leaves as on ending, and a resume says hello afresh.
     private func deactivate() async {
-        guard phase == .active else { return }
-        phase = .suspended
+        guard case .windDown(let status) = stateMachine.suspend() else { return }
         failPinnedConnectionWaiters(.cancelled)
         await windDown(leaving: true)
-        yieldStatus(.suspended)
+        yieldStatus(status)
     }
 
     private func stopConnecting() async {
-        guard liveServer == nil else { return }
-        await deactivate()
+        guard case .windDown(let status) = stateMachine.cancelConnecting(hasLiveLink: liveServer != nil) else {
+            return
+        }
+        failPinnedConnectionWaiters(.cancelled)
+        await windDown(leaving: true)
+        yieldStatus(status)
     }
 
     private func finish() async {
-        guard phase != .ended else { return }
-        phase = .ended
+        guard case .windDown(let status) = stateMachine.stop() else { return }
         failConnectionWaiters(.cancelled)
         await windDown(leaving: true)
-        yieldStatus(.ended)
+        yieldStatus(status)
         updatesContinuation.finish()
         latencyContinuation.finish()
     }
@@ -446,14 +439,10 @@ package actor RexHostSession {
         await task.value
     }
 
-    // MARK: The connection
-
     private func run(generation: UInt64) async {
-        defer { if activationGeneration == generation { runTask = nil } }
-        var attempt = 0
+        defer { if stateMachine.activationGeneration == generation { runTask = nil } }
         while activationIsCurrent(generation) {
-            let failure: TransportError
-            var retryAtOnce = false
+            let decision: HostSessionStateMachine.FailureDecision
             do {
                 let (transport, link) = try await ensureLink(for: generation)
                 let started = ContinuousClock.now
@@ -492,41 +481,52 @@ package actor RexHostSession {
                     attachAllTask.cancel()
                     break
                 }
-                announce(server, apiRevision: link.apiRevision, latency: started.duration(to: .now), routeID: transport.routeID)
+                announce(
+                    server,
+                    generation: generation,
+                    apiRevision: link.apiRevision,
+                    latency: started.duration(to: .now),
+                    routeID: transport.routeID)
                 let followed = ContinuousClock.now
                 let follow = await follow(link, server: server, initialListing: attachAllTask)
                 cancelConnectionProbe()
                 guard activationIsCurrent(generation) else { break }
-                // A follow that read the inventory and lasted was healthy: its
-                // end is news, and the next link is tried at once.
+                var retryAtOnce = false
                 if follow.published, followed.duration(to: .now) >= healthyFollowLife {
-                    attempt = 0
+                    stateMachine.resetReconnectAttempts(generation: generation)
                     retryAtOnce = true
                 }
-                failure = await settle(link, after: follow.ending)
+                let failure = await settle(link, after: follow.ending)
+                switch stateMachine.streamDropped(failure, generation: generation, immediate: retryAtOnce) {
+                case .ignored, .resubscribeOnCurrentConnection, .reopenOnCurrentConnection:
+                    decision = .ignored
+                case .fail(let terminal):
+                    decision = .fail(terminal)
+                case .scheduleBackoff(let attempt, let delay, let token, let status):
+                    decision = .scheduleBackoff(attempt: attempt, delay: delay, token: token, status: status)
+                case .reconnectImmediately(let attempt, let status):
+                    decision = .reconnectImmediately(attempt: attempt, status: status)
+                }
             } catch {
                 cancelConnectionProbe()
                 guard activationIsCurrent(generation) else { break }
-                failure = await settleFailedAttempt(error)
+                let failure = await settleFailedAttempt(error)
+                decision = stateMachine.connectFailed(failure, generation: generation)
             }
-            guard failure.isRetryable else {
-                connectionFailure = failure
-                failConnectionWaiters(failure)
-                yieldStatus(.failed(failure))
+            switch decision {
+            case .ignored:
+                break
+            case .fail(let terminal):
+                failConnectionWaiters(terminal)
+                yieldStatus(.failed(terminal))
                 return
+            case .scheduleBackoff(_, let delay, let token, let status):
+                yieldStatus(status)
+                try? await wait(delay)
+                _ = stateMachine.timerFired(generation: generation, token: token)
+            case .reconnectImmediately(_, let status):
+                yieldStatus(status)
             }
-            attempt += 1
-            let delay: Duration
-            if skipNextReconnectDelay {
-                skipNextReconnectDelay = false
-                delay = .zero
-            } else if retryAtOnce {
-                delay = .zero
-            } else {
-                delay = reconnectPolicy.delay(beforeAttempt: attempt)
-            }
-            yieldStatus(.reconnecting(attempt: attempt, delay: delay, failure: failure))
-            if delay > .zero { try? await wait(delay) }
         }
     }
 
@@ -586,13 +586,24 @@ package actor RexHostSession {
         }
     }
 
-    private func announce(_ server: RexServerStatus, apiRevision: Int, latency: Duration, routeID: UUID?) {
+    private func announce(
+        _ server: RexServerStatus,
+        generation: UInt64,
+        apiRevision: Int,
+        latency: Duration,
+        routeID: UUID?
+    ) {
+        guard case .connected(let shouldAnnounce) = stateMachine.connectSucceeded(
+            generation: generation,
+            resetAttempt: false,
+            alwaysAnnounce: false)
+        else { return }
         latencyBox.withLock { $0 = latency }
         routeIDBox.withLock { $0 = routeID }
         apiRevisionBox.withLock { $0 = apiRevision }
         let previous = liveServer
         liveServer = server
-        if previous == nil { updatesContinuation.yield(.status(.connected)) }
+        if shouldAnnounce { updatesContinuation.yield(.status(.connected)) }
         if previous != server { updatesContinuation.yield(.server(server)) }
         latencyContinuation.yield()
         resumeConnectionWaiters()
@@ -702,18 +713,12 @@ package actor RexHostSession {
     private func dropInDoubt(_ link: RexControlLink) async {
         guard self.link === link else { return }
         resumable = link
-        transportSuspect = true
+        stateMachine.markTransportSuspect()
         await link.disconnect()
     }
 
-    /// The link to follow on: the one in hand while it is open, else a new one
-    /// on the same SSH connection while that is up and trusted, else a new
-    /// connection. A new link takes back the client of one dropped without a
-    /// close frame, except across SSH connections once that client opened a
-    /// data link: the new connection then starts a new client, whose terminals
-    /// attach again and paint afresh, as they would after the resume anyway.
     private func ensureLink(for generation: UInt64) async throws -> (any RexTransport, RexControlLink) {
-        if let transport, !transportSuspect, await transport.isConnected {
+        if let transport, !stateMachine.isTransportSuspect, await transport.isConnected {
             if let link, await link.isOpen { return (transport, link) }
             let resuming = resumable != nil && resumable === link
             resumable = nil
@@ -728,7 +733,6 @@ package actor RexHostSession {
         if let transport {
             self.transport = nil
             link = nil
-            // A link kept to resume is dropped, so closing sends no close frame.
             if let resumable { await resumable.disconnect() }
             await transport.abandon()
         }
@@ -742,19 +746,16 @@ package actor RexHostSession {
             throw error
         }
         let control = await fresh.control
-        guard activationIsCurrent(generation) else {
+        guard activationIsCurrent(generation),
+            let installedGeneration = stateMachine.markTransportEstablished(generation: generation)
+        else {
             await fresh.close()
             throw TransportError.cancelled
         }
         socket = fresh.socket
         transport = fresh
         link = control
-        transportSuspect = false
-        if hasEstablishedConnection {
-            generationBox.withLock { $0 &+= 1 }
-        } else {
-            hasEstablishedConnection = true
-        }
+        generationBox.withLock { $0 = installedGeneration }
         return (fresh, control)
     }
 
@@ -766,28 +767,18 @@ package actor RexHostSession {
     }
 
     private func activationIsCurrent(_ generation: UInt64) -> Bool {
-        phase == .active && activationGeneration == generation && !Task.isCancelled
+        stateMachine.isActivationCurrent(generation) && !Task.isCancelled
     }
 
-    /// Ends the activation and closes the connection. Leaving on purpose,
-    /// open terminals end their data links with a close frame while the SSH
-    /// connection under them is still up, waiting for them no longer than
-    /// `terminalEndingGrace`, and the control link closes with one, so the
-    /// server forgets this client. Otherwise the link drops without one, to
-    /// be resumed. The run task is cancelled but not awaited, since a stalled
-    /// SSH operation may ignore cancellation; generation checks make any late
-    /// result harmless.
     private func windDown(leaving: Bool, abandon: Bool = false) async {
         waitSleep?.cancel()
         waitSleep = nil
         cancelConnectionProbe()
-        skipNextReconnectDelay = false
         let task = runTask
         runTask = nil
         task?.cancel()
         follows.stopAll()
         liveServer = nil
-        // Every data link rides the SSH connection going down here.
         terminals.resetAll()
         if let transport {
             self.transport = nil
@@ -808,7 +799,7 @@ package actor RexHostSession {
             resumable = nil
         }
         link = nil
-        transportSuspect = false
+        stateMachine.completeWindDown()
     }
 
     /// Waits for the open terminals, which heard their connection is going,
@@ -1238,19 +1229,17 @@ package actor RexHostSession {
     package var terminalWaiterCount: Int { connectionWaiters.count }
 
     private func connectionClosed(generation: UInt64) {
-        guard generation == currentConnectionGeneration, transport != nil, !transportSuspect else { return }
-        transportSuspect = true
+        guard transport != nil else { return }
+        _ = stateMachine.markConnectionClosed(connectionGeneration: generation)
     }
 
-    /// Whether a server answers on `server`, `generation` and the client of
-    /// `epoch` now.
     private func connectionIsCurrent(server: RexServerStatus, generation: UInt64, epoch: UInt64) -> Bool {
         guard let ready = readyConnection else { return false }
         return ready.server == server && ready.generation == generation && clientEpoch == epoch
     }
 
     private var readyConnection: RexConnection? {
-        guard phase == .active, let transport, let link, let liveServer, !transportSuspect else { return nil }
+        guard stateMachine.canUseTransport, let transport, let link, let liveServer else { return nil }
         return RexConnection(transport: transport, control: link, generation: currentConnectionGeneration, server: liveServer)
     }
 
@@ -1261,16 +1250,17 @@ package actor RexHostSession {
             try await withCheckedThrowingContinuation { continuation in
                 if Task.isCancelled {
                     continuation.resume(throwing: CancellationError())
-                } else if phase == .ended {
+                } else if stateMachine.phase == .ended {
                     continuation.resume(throwing: TransportError.cancelled)
                 } else if let ready = readyConnection {
                     continuation.resume(returning: ready)
-                } else if phase == .active, let connectionFailure {
+                } else if stateMachine.phase == .active, let connectionFailure = stateMachine.terminalFailure {
                     continuation.resume(throwing: connectionFailure)
                 } else {
                     connectionWaiters.append(
                         ConnectionWaiter(
-                            id: id, activationGeneration: phase == .active ? activationGeneration : nil,
+                            id: id,
+                            activationGeneration: stateMachine.phase == .active ? stateMachine.activationGeneration : nil,
                             continuation: continuation))
                 }
             }
@@ -1288,8 +1278,9 @@ package actor RexHostSession {
         guard let ready = readyConnection else { return }
         let waiters = connectionWaiters
         connectionWaiters = []
+        let currentActivation = stateMachine.activationGeneration
         for waiter in waiters {
-            if let asked = waiter.activationGeneration, asked != activationGeneration {
+            if let asked = waiter.activationGeneration, asked != currentActivation {
                 waiter.continuation.resume(throwing: TransportError.cancelled)
             } else {
                 waiter.continuation.resume(returning: ready)
@@ -1453,7 +1444,7 @@ package actor RexHostSession {
     }
 
     private func terminalDataChannel(generation: UInt64) async throws -> any HeelerSSHAPIChannel {
-        guard phase == .active, let transport, currentConnectionGeneration == generation, !transportSuspect else {
+        guard stateMachine.canUseTransport, let transport, currentConnectionGeneration == generation else {
             throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
         }
         clientOpenedDataLinks = true

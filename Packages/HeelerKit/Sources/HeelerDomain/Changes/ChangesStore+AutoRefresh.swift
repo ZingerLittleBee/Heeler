@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerExtensionCore
 
 /// The status fan-out follows only the opening Agent. Other Agents in the
 /// same Checkout do not drive freshness in v1.

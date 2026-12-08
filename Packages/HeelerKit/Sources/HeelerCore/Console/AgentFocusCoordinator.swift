@@ -1,5 +1,6 @@
 import Foundation
 import os
+import HeelerExtensionCore
 
 /// One viewed Done cycle gets one attempt. Status transitions, re-entry and
 /// connection replacement re-arm it; snapshot metadata (notably the stale

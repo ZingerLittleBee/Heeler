@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// Resolves a Host's `SSHCredentials`: the device key (paired with an OpenSSH
 /// user certificate when assigned to a Certificate Profile), the RSA identity,

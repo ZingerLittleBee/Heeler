@@ -2,6 +2,9 @@ import GameController
 import Observation
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 struct ConsoleDependencies {
     let hosts: HostStore

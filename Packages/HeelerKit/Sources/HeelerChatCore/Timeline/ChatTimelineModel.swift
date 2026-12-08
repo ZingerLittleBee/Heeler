@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// Builds the timeline's rows off the main actor and publishes them in
 /// order. A request that arrives while rows are being built waits, and a

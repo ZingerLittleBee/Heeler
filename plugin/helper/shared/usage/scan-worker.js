@@ -226,7 +226,7 @@ if (!isMainThread && parentPort) {
 export async function scanFilesInPool(tasks, { cutoff, runtime, agyDirectories, onProgress = () => {}, onOrderedResult = null }) {
   const workerCount = Math.min(Math.max(2, availableParallelism()), 12, tasks.length);
   const agyEntries = [...agyDirectories.entries()].map(([k, map]) => [k, [...map.entries()]]);
-  const results = new Array(tasks.length);
+  const results = Array.from({ length: tasks.length });
   let cursor = 0;
   let completed = 0;
   let nextOrdered = 0;

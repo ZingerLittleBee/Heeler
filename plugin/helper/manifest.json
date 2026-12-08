@@ -3,7 +3,7 @@
   "files": [
     {
       "path": "core/agent-rule.js",
-      "sha256": "d85512dc096b156f5876167c9a1738310afc3d1b2e6fb28a5f28372c904b8125"
+      "sha256": "9d2db83b79aff10b36a1bf0c1ed6136201b7d8fc23af56d35318a862769e2bb6"
     },
     {
       "path": "core/client.js",
@@ -15,7 +15,7 @@
     },
     {
       "path": "core/frames.js",
-      "sha256": "fd99b55ff351d3e8c3dd4458fa2be909c55da47d937f01595b19bc90fe65a869"
+      "sha256": "9a244d71dc0923324ea5f5275582761fe5e82148e3d244bdf9971acb35a330d9"
     },
     {
       "path": "core/inventory.js",
@@ -79,7 +79,7 @@
     },
     {
       "path": "rex/client.js",
-      "sha256": "3bce1abead9b494ad49a009855efc7828167b0c76860d699599cbd2d7a76c946"
+      "sha256": "a703508e5e09c799de86e292514a403cc6b212a9274352f5fe49549fcf13bc22"
     },
     {
       "path": "rex/follower.js",
@@ -95,19 +95,19 @@
     },
     {
       "path": "rex/websocket.js",
-      "sha256": "53c2d2a4c1e416b7d6d63140d7cddb84ccb5930561940d10d5c08ad7bd1ca9b1"
+      "sha256": "ca4b453e8c730e60a7d7394275faaca391fe04b67e6a4d8c333ae649593c7e65"
     },
     {
       "path": "shared/activity-envelope.js",
-      "sha256": "5744f5f3bb68c948123bb8742dfa5e6b7526873341157070105ae64844ecded0"
+      "sha256": "eedbc61aecff69c14700a4c6398076cc5d3ff0fed1968434f59e4dcd30c50c24"
     },
     {
       "path": "shared/activity-rows.js",
-      "sha256": "42ac4ff404af9f59103d1cf14a47d99b2192bf6ab5306facb4864437b09fd4f4"
+      "sha256": "57036aa004dbfa304d7f0646323db96a3b78d4e0d9e800cb5bc55deda1c38eb3"
     },
     {
       "path": "shared/activity-state.js",
-      "sha256": "9e6fc10bacccd383edf55ccc2f4c64b39f52c2dad2fa2a462f0910e730944ae0"
+      "sha256": "6daf014385c252c65dead022c38d60fc79f103b57692ec6842c911e3fbdb43a2"
     },
     {
       "path": "shared/delivery/activity-seal.js",
@@ -239,11 +239,11 @@
     },
     {
       "path": "shared/usage/scan-worker.js",
-      "sha256": "6305b04d2ee67e56ee084608a651ce2813fcc49e19a6ce92e34e29785ce94dde"
+      "sha256": "8c33295a33f5b7c42df579158541bc20b433fc8246cb2c01fdf825e4e4bbc4db"
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "62575d743acd20770c36292e826b06cb9c2564b4f544fbbbaf00c401b8f9a882"
+      "sha256": "d3020eee8685fbe94dc4982dfd72b73af855f7ca3d3c8854c9afc8e7d4f215c0"
     },
     {
       "path": "tmux/client.js",

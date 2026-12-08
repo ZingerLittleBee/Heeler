@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// OpenCode keeps a session as rows in its own database, which the record
 /// source reads by query (ADR 0025). Rows order by `seq`, never by time.

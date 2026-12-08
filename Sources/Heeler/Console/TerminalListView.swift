@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// The Console's Terminals tab (#316): ordinary shell panes as one card per
 /// Workspace, either flat By Workspace or nested under collapsible Host

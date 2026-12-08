@@ -1,6 +1,8 @@
 import Foundation
 import HeelerSSH
 import Synchronization
+import HeelerExtensionCore
+import HeelerCore
 
 /// One framed connection to a core: a plain `hello` line, then frames that
 /// carry channel-0 RPC and every stream over one duplex channel.

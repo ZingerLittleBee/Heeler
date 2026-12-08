@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerTransport
 
 /// One look at a Host for its Servers (ADR 0047): connect, have the user trust
 /// a key seen for the first time, run the one detection exec, close. It dials

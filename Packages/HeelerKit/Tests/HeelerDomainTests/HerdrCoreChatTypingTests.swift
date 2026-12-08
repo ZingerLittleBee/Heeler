@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Chat's Send, Stop and Blocked answers on a core Host (ADR 0035), from the Composer
 /// and the stores down: the real Console, Host session and link, with the core
@@ -340,7 +341,10 @@ struct HerdrCoreChatTypingTests {
 
         #expect(readAnotherWay == .refused(.inputNotReady(Self.coreGone)))
         #expect(fixture.composer.draft == "hello")
-        #expect(await fixture.viewers.isEmpty)
+        for viewer in await fixture.viewers {
+            _ = await viewer.socket.waitForFrame(channel: viewer.channel, kind: .close)
+            #expect(await fixture.written(on: viewer).isEmpty)
+        }
         fixture.finish()
     }
 
@@ -542,7 +546,10 @@ struct HerdrCoreChatTypingTests {
         }
         #expect(reason.contains("couldn't check the Agent's input box"))
         #expect(fixture.composer.draft == "hello")
-        #expect(await fixture.viewers.isEmpty)
+        for viewer in await fixture.viewers {
+            _ = await viewer.socket.waitForFrame(channel: viewer.channel, kind: .close)
+            #expect(await fixture.written(on: viewer).isEmpty)
+        }
         fixture.finish()
     }
 
@@ -555,7 +562,10 @@ struct HerdrCoreChatTypingTests {
         }
 
         #expect(fixture.composer.draft == "hello")
-        #expect(await fixture.viewers.isEmpty)
+        for viewer in await fixture.viewers {
+            _ = await viewer.socket.waitForFrame(channel: viewer.channel, kind: .close)
+            #expect(await fixture.written(on: viewer).isEmpty)
+        }
         fixture.finish()
     }
 
@@ -675,7 +685,10 @@ struct HerdrCoreChatTypingTests {
         #expect(await fixture.startSend().value == .refused(.agentBlocked))
 
         #expect(fixture.composer.draft == "hello")
-        #expect(await fixture.viewers.isEmpty)
+        for viewer in await fixture.viewers {
+            _ = await viewer.socket.waitForFrame(channel: viewer.channel, kind: .close)
+            #expect(await fixture.written(on: viewer).isEmpty)
+        }
         fixture.finish()
     }
 

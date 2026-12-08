@@ -1,4 +1,7 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// Pi and Oh My Pi's evidence (ADR 0034). Neither keeps a record of its running
 /// session, so what names it is a `heeler.*` label the Agent's own extension wrote,

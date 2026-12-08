@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerTransport
 
 /// What this device knows of one Rex terminal's turns, and so whether its
 /// Agent reads Done here (ADR 0054): as on the other kinds, it finished a turn

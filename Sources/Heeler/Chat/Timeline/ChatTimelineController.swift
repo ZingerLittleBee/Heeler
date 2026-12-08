@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// What the timeline tells its owner.
 struct ChatTimelineActions {

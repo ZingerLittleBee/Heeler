@@ -107,7 +107,7 @@ class TestFlightCommands(unittest.TestCase):
         self.external.write_text(json.dumps({"releases": {}, "runs": []}))
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
                         EXTERNAL_STATE=str(self.external), YES="1")
-        for key in ("VERSION", "BUILD", "TAG", "DRY_RUN", "GITHUB_OUTPUT"):
+        for key in ("VERSION", "BUILD", "TAG", "DRY_RUN", "SKIP_CI_CHECK", "GITHUB_OUTPUT"):
             self.env.pop(key, None)
         self.command("git", "init", "--bare", "--quiet", str(self.remote))
         self.command("git", "init", "--quiet", "-b", "main")
@@ -143,6 +143,15 @@ if args[:2] == ['repo', 'view']: print('owner/heeler'); sys.exit(0)
 if args[:2] == ['run', 'rerun']:
     state.setdefault('reruns', []).append(args[2])
     Path(os.environ['EXTERNAL_STATE']).write_text(json.dumps(state)); sys.exit(0)
+if args[:2] == ['run', 'list']:
+    state.setdefault('ci_checks', []).append(args)
+    Path(os.environ['EXTERNAL_STATE']).write_text(json.dumps(state))
+    if 'ci_full_runs' in state:
+        print(json.dumps(state['ci_full_runs'])); sys.exit(0)
+    commit = args[args.index('--commit') + 1] if '--commit' in args else ''
+    print(json.dumps([{'databaseId': 900, 'status': 'completed', 'conclusion': 'success',
+                       'headSha': commit, 'url': 'https://github.com/owner/heeler/actions/runs/900'}]))
+    sys.exit(0)
 if args[:2] == ['release', 'upload']:
     if state.get('fail_asset'): raise SystemExit('asset storage unavailable')
     file = Path(args[3])
@@ -650,7 +659,7 @@ os.execv({git!r}, [{git!r}, *sys.argv[1:]])
         module = script_module("testflight_jobs")
         workflow = (SCRIPTS.parent / ".github/workflows/release.yml").read_text()
         parts = re.split(r"(?m)^  ([a-z][a-z0-9_-]*):\n", workflow.split("\njobs:\n", 1)[1])[1:]
-        jobs = dict(zip(parts[0::2], parts[1::2]))
+        jobs = dict(zip(parts[0::2], parts[1::2], strict=True))
         self.assertIn(f"    name: {module.CANDIDATE_JOB}\n", jobs.pop("meta"))
         self.assertTrue(jobs)
         for name, body in jobs.items():
@@ -984,6 +993,66 @@ os.execv({git!r}, [{git!r}, *sys.argv[1:]])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("agree in every target", result.stderr)
         self.assertEqual(self.command("git", "ls-remote", "--tags", "origin").stdout, "")
+
+    def test_cut_requires_green_ci_full_unless_explicitly_skipped(self):
+        source = self.command("git", "rev-parse", "HEAD").stdout.strip()
+        url = "https://github.com/owner/heeler/actions/runs/901"
+
+        def set_ci_runs(runs):
+            state = json.loads(self.external.read_text())
+            state["ci_full_runs"] = runs
+            state["ci_checks"] = []
+            self.external.write_text(json.dumps(state))
+
+        for runs, expected in (
+            ([], f"No ci-full.yml run found for main ({source[:12]})"),
+            ([{"databaseId": 901, "status": "completed", "conclusion": "failure", "headSha": source, "url": url}],
+             f"ended failure ({url})"),
+            ([{"databaseId": 901, "status": "completed", "conclusion": "cancelled", "headSha": source, "url": url}],
+             f"ended cancelled ({url})"),
+            ([{"databaseId": 901, "status": "in_progress", "conclusion": "", "headSha": source, "url": url}],
+             f"is still in_progress ({url})"),
+            ([{"databaseId": 901, "status": "queued", "conclusion": "", "headSha": source, "url": url}],
+             f"is still queued ({url})"),
+            ([{"databaseId": 901, "status": "completed", "conclusion": "success", "headSha": "0" * 40, "url": url}],
+             f"not {source[:12]}"),
+        ):
+            with self.subTest(expected=expected):
+                set_ci_runs(runs)
+                result = self.cli("cut", VERSION="0.2.0", DRY_RUN="1", check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+                self.assertIn("--skip-ci-check", result.stderr)
+                self.assertEqual(self.command("git", "ls-remote", "--tags", "origin").stdout, "")
+
+        set_ci_runs([{"databaseId": 901, "status": "completed", "conclusion": "failure", "headSha": source, "url": url}])
+        result = self.cli("cut", "--skip-ci-check", VERSION="0.2.0", DRY_RUN="1")
+        self.assertIn("TestFlight 0.2.0 (38)", result.stdout)
+        self.assertEqual(json.loads(self.external.read_text())["ci_checks"], [])
+
+        set_ci_runs([])
+        result = self.cli("cut", VERSION="0.2.0", DRY_RUN="1", SKIP_CI_CHECK="1")
+        self.assertIn("TestFlight 0.2.0 (38)", result.stdout)
+        self.assertEqual(json.loads(self.external.read_text())["ci_checks"], [])
+
+        bad_env = self.cli("cut", VERSION="0.2.0", DRY_RUN="1", SKIP_CI_CHECK="2", check=False)
+        self.assertNotEqual(bad_env.returncode, 0)
+        self.assertIn("SKIP_CI_CHECK must be 0 or 1", bad_env.stderr)
+
+        bad_cmd = self.cli("status", "--skip-ci-check", check=False)
+        self.assertNotEqual(bad_cmd.returncode, 0)
+        self.assertIn("--skip-ci-check is only supported for cut", bad_cmd.stderr)
+
+        set_ci_runs([{"databaseId": 902, "status": "completed", "conclusion": "success", "headSha": source, "url": url}])
+        result = self.cli("cut", VERSION="0.2.0")
+        self.assertIn("Pushed builds/0.2.0/38", result.stdout)
+        checks = json.loads(self.external.read_text())["ci_checks"]
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(
+            checks[0][:12],
+            ["run", "list", "--repo", "owner/heeler", "--workflow", "ci-full.yml",
+             "--branch", "main", "--commit", source, "--limit", "1"],
+        )
 
 
 class AppleInventory(unittest.TestCase):

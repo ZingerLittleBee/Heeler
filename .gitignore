@@ -9,6 +9,7 @@ DerivedData/
 # SPM
 .build/
 .swiftpm/
+Packages/*/Package.resolved
 # Hosted CI restores SwiftPM checkouts here between runs.
 .ci/
 

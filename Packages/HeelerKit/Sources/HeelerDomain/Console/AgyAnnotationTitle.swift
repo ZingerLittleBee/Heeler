@@ -1,4 +1,7 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
 
 /// Reads Antigravity CLI (`agy`) conversation titles from `<configRoot>/annotations/<id>.pbtxt`
 /// (`ConversationAnnotations.title`) without modifying any Host files or `settings.json`.

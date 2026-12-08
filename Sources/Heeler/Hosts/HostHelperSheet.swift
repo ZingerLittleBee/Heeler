@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// The Host Helper's install sheet: its status and the action it offers first,
 /// the linger offer, the places an install writes to (each browsed one folder

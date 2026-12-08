@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Where the GitHub tab presents Send to Agent, which the Console owns.
 struct GitHubSendLink {

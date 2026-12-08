@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// One piece of what a Rex terminal's view sends, as it leaves (ADR 0052).
 package enum RexTerminalInputPiece: Sendable, Equatable {

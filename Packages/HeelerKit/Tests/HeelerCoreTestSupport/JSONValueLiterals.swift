@@ -1,4 +1,5 @@
 import HeelerCore
+import HeelerExtensionCore
 
 extension JSONValue: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral,
     ExpressibleByBooleanLiteral, ExpressibleByArrayLiteral,

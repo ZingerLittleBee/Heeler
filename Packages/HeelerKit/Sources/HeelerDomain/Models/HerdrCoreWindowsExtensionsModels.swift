@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerExtensionCore
+import HeelerCore
 
 package enum HerdrCoreWindowsExtensions {
     package static let fileName = "heeler-session.js"

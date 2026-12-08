@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// Shared content for the Host summary and the Usage page's loading states.
 struct AgentUsageContent: View {

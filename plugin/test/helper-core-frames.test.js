@@ -90,7 +90,7 @@ suite("frame vectors", () => {
     });
   }
 
-  for (const vector of [...frames.events]) {
+  for (const vector of frames.events) {
     test(`the ${vector.name} event line survives a cut anywhere`, () => {
       const line = Buffer.from(vector.line, "utf8");
       const lines = new LineBuffer();

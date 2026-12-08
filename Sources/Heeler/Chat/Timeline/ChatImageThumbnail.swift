@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// An image row's picture, under its title. Its height never changes, so
 /// a picture arriving, failing or waiting never moves the rows around it;

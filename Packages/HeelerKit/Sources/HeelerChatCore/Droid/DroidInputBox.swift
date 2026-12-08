@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum DroidInputBox {
     private static let openComposer = String(localized: "Open Droid's message box in the terminal to send a message.")

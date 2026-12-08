@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import signal
 import subprocess
@@ -11,9 +12,21 @@ import tempfile
 import time
 from pathlib import Path
 
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+try:
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError:
+    np = None
+    Image = None
+    ImageDraw = None
+    ImageFont = None
 
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CATALOG = Path("Packages/HeelerKit/Sources/HeelerCore/WhatsNew/WhatsNewHighlight.swift")
+DEFAULT_MEDIA_DIR = Path("Sources/Heeler/Resources/WhatsNew")
+MAX_ASSET_BYTES = 400 * 1024
+CATALOG_DECL_RE = re.compile(r"\bstatic\s+var\s+catalog\s*:\s*\[WhatsNewHighlight\]\s*\{")
+CATALOG_MEDIA_RE = re.compile(r'\bmedia\s*:\s*\.(video|image)\(\s*"([^"]+)"\s*\)')
 SRGB = Path("/System/Library/ColorSync/Profiles/sRGB Profile.icc")
 OW, OH = 1024, 768
 FPS = 30
@@ -42,6 +55,170 @@ PROMO_HELP = """edit list for promo (paths relative to the file):
   hold         seconds the last frame stays on screen at the end (default 0)
   crf          x264 quality (default 16)
   out, poster  the clip and its poster"""
+
+
+def check_asset_budget(path: Path, max_bytes: int = MAX_ASSET_BYTES) -> str | None:
+    if not path.exists():
+        return f"{path.name}: file does not exist"
+    size = path.stat().st_size
+    if size == 0:
+        return f"{path.name}: file is empty (0 bytes)"
+    if size > max_bytes:
+        return (
+            f"{path.name}: {size} bytes ({size / 1024:.1f} KB) exceeds "
+            f"{max_bytes} bytes ({max_bytes // 1024} KB) budget"
+        )
+    return None
+
+
+def extract_catalog_block(swift_text: str) -> str:
+    match = CATALOG_DECL_RE.search(swift_text)
+    if match is None:
+        raise ValueError("WhatsNewHighlight.catalog declaration not found")
+    start = match.end()
+    depth = 1
+    i = start
+    length = len(swift_text)
+    in_string = False
+    in_line_comment = False
+    block_comment_depth = 0
+    chunks: list[str] = []
+    while i < length:
+        ch = swift_text[i]
+        nxt = swift_text[i + 1] if i + 1 < length else ""
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+                chunks.append("\n")
+            i += 1
+            continue
+        if block_comment_depth:
+            if ch == "/" and nxt == "*":
+                block_comment_depth += 1
+                i += 2
+                continue
+            if ch == "*" and nxt == "/":
+                block_comment_depth -= 1
+                chunks.append(" ")
+                i += 2
+                continue
+            i += 1
+            continue
+        if in_string:
+            if ch == "\\" and i + 1 < length:
+                chunks.append(swift_text[i:i + 2])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            chunks.append(ch)
+            i += 1
+            continue
+        if ch == "/" and nxt == "/":
+            in_line_comment = True
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            block_comment_depth = 1
+            i += 2
+            continue
+        if ch == '"':
+            in_string = True
+            chunks.append(ch)
+            i += 1
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return "".join(chunks)
+        chunks.append(ch)
+        i += 1
+    raise ValueError("unterminated WhatsNewHighlight.catalog block")
+
+
+def parse_catalog_media(swift_text: str) -> list[tuple[str, str]]:
+    block = extract_catalog_block(swift_text)
+    return [(match.group(1), match.group(2)) for match in CATALOG_MEDIA_RE.finditer(block)]
+
+
+def expected_media_files(entries: list[tuple[str, str]]) -> dict[str, tuple[str, str]]:
+    expected: dict[str, tuple[str, str]] = {}
+    for kind, slug in entries:
+        if kind == "video":
+            expected[f"{slug}.mp4"] = (kind, slug)
+            expected[f"{slug}-poster.webp"] = (kind, slug)
+        elif kind == "image":
+            expected[f"{slug}.webp"] = (kind, slug)
+        else:
+            raise ValueError(f"unsupported media kind: {kind!r}")
+    return expected
+
+
+def check_catalog(
+    root: Path = ROOT,
+    catalog_path: Path | None = None,
+    media_dir: Path | None = None,
+    max_bytes: int = MAX_ASSET_BYTES,
+    out=sys.stdout,
+) -> int:
+    catalog_file = catalog_path if catalog_path is not None else root / DEFAULT_CATALOG
+    assets_dir = media_dir if media_dir is not None else root / DEFAULT_MEDIA_DIR
+    errors: list[str] = []
+
+    if not catalog_file.exists():
+        print(f"error: catalog file not found: {catalog_file}", file=out)
+        return 1
+    if not assets_dir.is_dir():
+        print(f"error: media directory not found: {assets_dir}", file=out)
+        return 1
+
+    try:
+        entries = parse_catalog_media(catalog_file.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        print(f"error: {exc}", file=out)
+        return 1
+
+    if not entries:
+        errors.append(f"{catalog_file}: no media entries found in WhatsNewHighlight.catalog")
+
+    seen_slugs: set[str] = set()
+    for _kind, slug in entries:
+        if slug in seen_slugs:
+            errors.append(f"duplicate catalog media slug: {slug!r}")
+        seen_slugs.add(slug)
+
+    expected = expected_media_files(entries)
+    actual_files = {
+        path.name: path
+        for path in sorted(assets_dir.iterdir())
+        if path.is_file() and path.name != ".DS_Store"
+    }
+
+    for filename in sorted(expected):
+        if filename not in actual_files:
+            kind, slug = expected[filename]
+            errors.append(f"missing {kind} asset for slug {slug!r}: {filename}")
+
+    for filename in sorted(actual_files):
+        if filename not in expected:
+            errors.append(f"orphaned media asset not referenced by catalog: {filename}")
+
+    for filename in sorted(actual_files):
+        budget_error = check_asset_budget(actual_files[filename], max_bytes=max_bytes)
+        if budget_error is not None:
+            errors.append(budget_error)
+
+    for error in errors:
+        print(f"error: {error}", file=out)
+    if not errors:
+        print(
+            f"WhatsNew media OK: {len(entries)} catalog entries, {len(actual_files)} files, "
+            f"all <= {max_bytes // 1024} KB",
+            file=out,
+        )
+    return len(errors)
 
 
 def save_image(image: Image.Image, path: str, icc: bytes) -> None:
@@ -164,7 +341,7 @@ def clip(args: argparse.Namespace) -> None:
         total += end - start
 
     def to_out(raw_t: float) -> float | None:
-        for (start, end), out_start in zip(segments, out_starts):
+        for (start, end), out_start in zip(segments, out_starts, strict=True):
             if start <= raw_t <= end:
                 return out_start + raw_t - start
         return None
@@ -223,6 +400,14 @@ def clip(args: argparse.Namespace) -> None:
     encode.wait()
     decode.kill()
     print(f"Wrote {written} frames ({written / FPS:.2f} s) to {edit['out']}", file=sys.stderr)
+    if not getattr(args, "allow_oversize", False):
+        max_bytes = getattr(args, "max_bytes", MAX_ASSET_BYTES)
+        budget_errors = [
+            err for target in (Path(edit["out"]), Path(edit["poster"]))
+            if (err := check_asset_budget(target, max_bytes=max_bytes)) is not None
+        ]
+        if budget_errors:
+            sys.exit("\n".join(budget_errors) + "\nraise crf to fit within budget")
 
 
 def promo(args: argparse.Namespace) -> None:
@@ -237,7 +422,7 @@ def promo(args: argparse.Namespace) -> None:
     plan += [plan[-1]] * int(round(edit.get("hold", 0.0) * PROMO_FPS))
 
     def to_out(raw_t: float) -> float | None:
-        for (start, end, speed), out_start in zip(segments, out_starts):
+        for (start, end, speed), out_start in zip(segments, out_starts, strict=True):
             if start <= raw_t <= end:
                 return out_start + (raw_t - start) / speed
         return None
@@ -283,6 +468,11 @@ def still(args: argparse.Namespace) -> None:
     cropped = image.crop((0, args.top, image.width, args.top + band)).resize((OW, OH), Image.LANCZOS)
     save_image(cropped, args.out, SRGB.read_bytes())
     print(f"Wrote rows {args.top} to {args.top + band} of {args.capture} to {args.out}", file=sys.stderr)
+    if not getattr(args, "allow_oversize", False):
+        max_bytes = getattr(args, "max_bytes", MAX_ASSET_BYTES)
+        budget_error = check_asset_budget(Path(args.out), max_bytes=max_bytes)
+        if budget_error is not None:
+            sys.exit(budget_error)
 
 
 def sheet(args: argparse.Namespace) -> None:
@@ -293,11 +483,11 @@ def sheet(args: argparse.Namespace) -> None:
     sizes = [frame_size(edit["out"]) for edit in clips]
     width = columns * tw + (columns + 1) * gap
     height = gap + sum(50 + (len(edit.get("labels", [])) + columns - 1) // columns
-                       * (round(fh * tw / fw) + label_height + gap) for edit, (fw, fh) in zip(clips, sizes))
+                       * (round(fh * tw / fw) + label_height + gap) for edit, (fw, fh) in zip(clips, sizes, strict=True))
     contact = Image.new("RGB", (width, height), (24, 24, 24))
     draw = ImageDraw.Draw(contact)
     y = gap
-    for edit, (fw, fh) in zip(clips, sizes):
+    for edit, (fw, fh) in zip(clips, sizes, strict=True):
         th = round(fh * tw / fw)
         draw.text((gap, y + 8), Path(edit["out"]).name, font=heading, fill=(255, 255, 255))
         y += 50
@@ -317,13 +507,26 @@ def sheet(args: argparse.Namespace) -> None:
     print(f"Wrote {args.out} ({width}x{height})", file=sys.stderr)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description="Record, cut and encode media: What's New's 1024x768 looping HEVC clips with posters and "
                     "its stills, tagged sRGB so they match the app around them, and full-screen H.264 promo "
                     "clips for posting.",
         epilog=EDIT_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument(
+        "--check-catalog",
+        action="store_true",
+        help="verify WhatsNewHighlight.catalog slugs, orphaned assets, and size budget offline",
+    )
+    parser.add_argument("--catalog", type=Path, default=None, help="path to WhatsNewHighlight.swift")
+    parser.add_argument("--media-dir", type=Path, default=None, help="path to Resources/WhatsNew directory")
+    parser.add_argument(
+        "--max-kb",
+        type=int,
+        default=MAX_ASSET_BYTES // 1024,
+        help="maximum allowed asset size in KB (default 400)",
+    )
+    commands = parser.add_subparsers(dest="command", required=False)
     recording = commands.add_parser("record", help="record a simulator until SIGINT or SIGTERM; "
                                     "writes OUT.start with the epoch of the first frame")
     recording.add_argument("udid")
@@ -331,6 +534,7 @@ def main() -> None:
     clipping = commands.add_parser("clip", help="cut, pan, mark taps, loop and encode one clip from an edit list",
                                    epilog=EDIT_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     clipping.add_argument("edit")
+    clipping.add_argument("--allow-oversize", action="store_true", help="skip the 400 KB budget assertion")
     promoting = commands.add_parser("promo", help="cut, speed up, mark taps and encode a full-screen 60 fps "
                                     "clip from an edit list", epilog=PROMO_HELP,
                                     formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -339,10 +543,21 @@ def main() -> None:
     stilling.add_argument("capture")
     stilling.add_argument("out")
     stilling.add_argument("--top", type=int, required=True, help="first row of the band, in pixels")
+    stilling.add_argument("--allow-oversize", action="store_true", help="skip the 400 KB budget assertion")
     sheeting = commands.add_parser("sheet", help="tile each clip's labelled frames into one image for review")
     sheeting.add_argument("out")
     sheeting.add_argument("edits", nargs="+")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    args.max_bytes = args.max_kb * 1024
+    if args.check_catalog:
+        failures = check_catalog(
+            catalog_path=args.catalog,
+            media_dir=args.media_dir,
+            max_bytes=args.max_bytes,
+        )
+        raise SystemExit(1 if failures else 0)
+    if args.command is None:
+        parser.error("a subcommand or --check-catalog is required")
     {"record": record, "clip": clip, "promo": promo, "still": still, "sheet": sheet}[args.command](args)
 
 

@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// What a Host's notification row and page both read.
 @MainActor

@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 extension AgentUsageMetric {
     package func value(of summary: AgentUsageReport.Summary) -> Double {

@@ -303,7 +303,7 @@ class Rig:
                 link.parent.mkdir(parents=True, exist_ok=True)
                 link.symlink_to(target)
         tools = [shutil.which(tool) for tool in ("node", "codex", "claude")]
-        missing = [t for t, path in zip(("node", "codex", "claude"), tools) if not path]
+        missing = [t for t, path in zip(("node", "codex", "claude"), tools, strict=True) if not path]
         if missing:
             raise SystemExit(f"Not on PATH: {', '.join(missing)}")
         path = ":".join(dict.fromkeys(str(Path(tool).resolve().parent) for tool in tools if tool))

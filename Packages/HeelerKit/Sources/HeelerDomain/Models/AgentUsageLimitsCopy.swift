@@ -1,5 +1,6 @@
 import Foundation
 import os
+import HeelerCore
 
 package enum AgentUsageLimitsCopy {
     package static func windowName(

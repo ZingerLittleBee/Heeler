@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// The port preview sheet: a page a program serves on the Host's loopback
 /// interface, or the list of Ports when it opened without one.

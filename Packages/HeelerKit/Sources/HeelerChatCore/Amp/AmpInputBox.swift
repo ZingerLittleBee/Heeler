@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Amp's local TUI closes its full-width input box with the working directory.
 package enum AmpInputBox {

@@ -91,8 +91,8 @@ recordings, tap logs and edit lists for recuts.
    the 4:3 band to follow the action, put the poster on the frame that explains
    the feature alone (Settings and Reduce Motion show only the poster), and add
    a label per step. Set `out` to `<slug>.mp4` and `poster` to
-   `<slug>-poster.webp`; the extension picks the format. Run `clip`; raise
-   `crf` until the clip is under 400 KB.
+   `<slug>-poster.webp`; the extension picks the format. Run `clip`, which
+   enforces the 400 KB budget; raise `crf` if it fails.
 5. For a still, capture with `xcrun simctl io <udid> screenshot
    --mask=ignored` and cut it with
    `whats-new-media.py still --top <row> <capture> <slug>.webp`. Lock Screen
@@ -103,7 +103,9 @@ recordings, tap logs and edit lists for recuts.
    shows no suggestion, Pinyin or paste bar and nothing blank or half drawn.
    Retake what fails.
 7. Copy each `<slug>.mp4` with `<slug>-poster.webp`, or `<slug>.webp`, into
-   `Sources/Heeler/Resources/WhatsNew/` and run `make generate`.
+   `Sources/Heeler/Resources/WhatsNew/`, run
+   `python3 scripts/whats-new-media.py --check-catalog` to verify catalog
+   consistency and the 400 KB budget, and run `make generate`.
 
 Done when every pick has media in `Resources/WhatsNew` whose frames all pass.
 

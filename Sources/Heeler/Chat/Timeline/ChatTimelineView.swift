@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
 
 /// SwiftUI's handle on `ChatTimelineController`.
 struct ChatTimelineEntryJumpRequest: Equatable, Sendable {

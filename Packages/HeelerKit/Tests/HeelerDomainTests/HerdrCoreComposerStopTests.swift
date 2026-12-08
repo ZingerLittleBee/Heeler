@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// The terminal Composer's Stop on a core Host, through `ConsoleStore` and a
 /// scripted core under a manual clock (ADR 0035): one `terminal.interrupt`, which

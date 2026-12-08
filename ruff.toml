@@ -1,0 +1,7 @@
+target-version = "py312"
+line-length = 120
+include = ["scripts/**/*.py"]
+
+[lint]
+select = ["E", "F", "W", "B", "UP"]
+ignore = ["E501", "UP031"]

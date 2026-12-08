@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// Follows a Rex server's inventory on one control link (ADR 0050): attaches
 /// to every session, reads what `RexInventoryBook` asks for with a few reads

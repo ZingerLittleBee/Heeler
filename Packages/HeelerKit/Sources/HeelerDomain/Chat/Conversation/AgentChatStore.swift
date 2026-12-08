@@ -1,5 +1,9 @@
 import Foundation
 import Observation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// What one Agent's Chat reads through. ConsoleStore binds the closures
 /// late to the Host's live connection, so a reconnect never strands them.

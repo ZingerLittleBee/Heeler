@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// The in-app foreground banner (#77): Blocked/Done transitions observed on
 /// the Console's live Agent list must hold before announcing (anti-flap),

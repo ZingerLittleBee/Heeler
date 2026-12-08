@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// The OpenCode edit through the Console, on a scripted core Host: which file its
 /// flow names, that nothing is written before the user's word, and what a detail

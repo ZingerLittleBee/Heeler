@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
 
 /// Saved Chat entry points are display data, never live Agent inventory.
 /// Notifications, Live Activities and command eligibility keep using the

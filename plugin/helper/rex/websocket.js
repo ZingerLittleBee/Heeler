@@ -64,18 +64,16 @@ function parseHttpHeaders(text) {
   return { status, headers };
 }
 
-export function connectUnixWebSocket(
-  socketPath,
-  {
+export function connectUnixWebSocket(socketPath, options) {
+  const {
     path = "/api/control",
     subprotocol = "rex.control.v1",
     handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS,
     keepaliveMs = KEEPALIVE_MS,
     idleTimeoutMs = IDLE_TIMEOUT_MS,
     signal,
-    onText = () => {},
-  } = {},
-) {
+    onText = (_text) => {},
+  } = options ?? {};
   return new Promise((resolveOpen, rejectOpen) => {
     let settledOpen = false;
     let ended = false;

@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// A filter sheet, for what the menus do not list.
 enum GitHubFilterSheet: String, Identifiable {

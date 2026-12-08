@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Whether Chat may type a message into the Agent's input box now.
 package enum PreSendDecision: Equatable, Sendable {

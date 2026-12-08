@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// ContentState must decode the contract sample with a plain default
 /// `JSONDecoder` — ActivityKit uses that decoder on the APNs update, and

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct GitHubBannerText: Equatable {
     package enum Kind: Equatable {

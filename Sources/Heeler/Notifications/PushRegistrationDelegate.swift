@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import UserNotifications
+import HeelerDomain
 
 @MainActor
 final class PushRegistrationDelegate: NSObject, UIApplicationDelegate {

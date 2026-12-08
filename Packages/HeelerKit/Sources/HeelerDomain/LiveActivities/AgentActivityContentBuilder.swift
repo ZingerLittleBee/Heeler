@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// Comparable desired Live Activity content for one Host, before sealing.
 /// Counts cover the full eligible inventory; `agents` is already sorted and

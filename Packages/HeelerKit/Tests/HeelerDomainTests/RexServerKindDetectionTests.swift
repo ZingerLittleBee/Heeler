@@ -67,11 +67,12 @@ struct RexServerKindDetectionTests {
         let part = RexProbe.script(nonce: "n0nce")
         let commands = part.replacingOccurrences(of: "n0nce rex begin", with: "")
             .replacingOccurrences(of: "n0nce rex end", with: "")
+            .replacingOccurrences(of: "command -v rex", with: "")
         let words = commands.components(separatedBy: CharacterSet(charactersIn: " \t\n;&|()`$\"'"))
         let runs = words.filter { $0 == "rex" }
         #expect(runs.isEmpty, "\(runs)")
-        // Not even looked up: other software has a command of that name.
-        #expect(!part.contains("command -v rex"))
+        #expect(part.contains("command -v rex"))
+        #expect(part.contains("grep -aq 'superlogical'"))
         #expect(!part.contains("REX_AUTOSTART"))
         #expect(!part.contains("login-server.sock"))
         // Every path it names is quoted, so one with spaces stays one word.

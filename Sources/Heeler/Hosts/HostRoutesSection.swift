@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// What the Console says of the connections to Hosts' Servers, as Host
 /// detail reads it (ADR 0058).

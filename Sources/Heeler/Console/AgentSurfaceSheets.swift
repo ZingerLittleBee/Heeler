@@ -1,6 +1,8 @@
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
+import HeelerCore
+import HeelerDomain
 
 struct AgentSurfaceModalState {
     var isSelectingPhoto = false

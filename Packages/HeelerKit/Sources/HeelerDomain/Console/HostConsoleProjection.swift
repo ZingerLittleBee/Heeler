@@ -1,4 +1,8 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// One Host's Console projection. It owns snapshot-then-delta convergence,
 /// subscription changes, retry, Host RPC follow-ups and the EventsSession

@@ -1,6 +1,7 @@
 import HeelerOverlay
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// Settings › Overlay Networks: the in-app Tailscale, ZeroTier, and EasyTier
 /// networks and tailcat tunnels a Host can be reached through (ADRs 0021

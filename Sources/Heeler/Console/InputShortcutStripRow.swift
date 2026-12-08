@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// The shortcut row shared by Direct Input and the Shell Terminal: scrolling
 /// keys with the presentation's trailing items pinned at the edge. Keys go

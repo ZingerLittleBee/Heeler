@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// A change the GitHub tab makes on GitHub (ADR 0065): one gh porcelain
 /// command in one exec, naming the item by its URL, never sent twice.

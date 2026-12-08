@@ -1,5 +1,7 @@
 import Foundation
 import HeelerOverlay
+import HeelerCore
+import HeelerTransport
 
 extension OverlayNetworkRuntime: OverlayRouteResolver {}
 

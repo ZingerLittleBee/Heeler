@@ -3,6 +3,7 @@ import Testing
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
+import HeelerExtensionCore
 
 /// Decrypt-direction tests for the notification envelope v1 (#69), driven by
 /// the shared vectors in `plugin/test-vectors/notification-payload-v1.json` —

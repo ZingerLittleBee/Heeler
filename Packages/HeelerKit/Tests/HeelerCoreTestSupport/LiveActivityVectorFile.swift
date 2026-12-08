@@ -1,6 +1,7 @@
 import Foundation
 
 import HeelerCore
+import HeelerExtensionCore
 
 /// The shared Live Activity content envelope v1 vectors from
 /// `plugin/test-vectors/`, the single source of truth for the encrypted

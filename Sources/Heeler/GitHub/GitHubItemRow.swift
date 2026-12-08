@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// One pull request or issue in two parts (ADR 0065): an over line with its
 /// state glyph, where it is and how old, and how it stands at the trailing

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// What a program's session check reads besides the screen
 /// (`ChatTranscriptAdapter.sessionCheck`): the conversation Chat follows,

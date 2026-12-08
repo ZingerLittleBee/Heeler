@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Shared Agent action-menu items for Composer and Direct Input. Ordering and
 /// sectioning stay identical across both surfaces; Direct Input only adds a

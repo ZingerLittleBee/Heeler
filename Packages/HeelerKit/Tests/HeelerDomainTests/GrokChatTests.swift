@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Grok Build's Chat end to end: the engine, and the store above it, with
 /// `ChatTranscriptAdapter.grok` over a Host's files.

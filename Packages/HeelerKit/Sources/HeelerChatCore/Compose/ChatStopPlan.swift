@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// What a Stop guard reads, built inside the keys queue. A branch adds a
 /// field with a default and fills it only in the surface's `stopContext`, so

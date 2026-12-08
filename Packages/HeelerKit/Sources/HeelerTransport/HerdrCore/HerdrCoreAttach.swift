@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// One live terminal on a Host's framed link: a viewer of its own, on a channel
 /// of its own (ADR 0031). Every byte the user types goes out unchanged as DATA,

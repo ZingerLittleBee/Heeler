@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
 
 extension AgentUsageStyle {
     /// The token types a split bar shows, darkest last: a stable id, and the

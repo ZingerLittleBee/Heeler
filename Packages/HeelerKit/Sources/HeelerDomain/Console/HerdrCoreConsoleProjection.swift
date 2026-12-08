@@ -1,4 +1,8 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 enum HerdrCoreFreshTerminalContext {
     @TaskLocal static var record: HerdrCoreTerminalRecord?

@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Add Host as three steps in one sheet (ADR 0047): Connect, Trust, Servers.
 /// A step that fails stays where it is with what was typed, and the Host is

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// Shared Catppuccin Mocha/Latte tokens for the Antigravity CLI Swarm.
 enum ChatSwarmPalette {

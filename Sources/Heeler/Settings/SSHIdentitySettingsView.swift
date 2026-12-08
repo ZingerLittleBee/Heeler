@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Settings › Connections › SSH Identity:
 /// Progressive-disclosure view showing the Device Key first (expanded) when no

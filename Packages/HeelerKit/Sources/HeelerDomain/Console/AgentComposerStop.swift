@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerExtensionCore
+import HeelerChatCore
 
 /// The Composer's trailing button. While the Agent is Working and the draft
 /// is blank it is Stop, which presses Esc in the Agent's program; with text

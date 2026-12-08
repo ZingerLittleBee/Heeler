@@ -6,6 +6,7 @@ import HeelerCore
 import HeelerChatCore
 import HeelerTransport
 import HeelerDomain
+import HeelerExtensionCore
 #if canImport(HeelerCoreTestSupport)
 import HeelerCoreTestSupport
 #endif

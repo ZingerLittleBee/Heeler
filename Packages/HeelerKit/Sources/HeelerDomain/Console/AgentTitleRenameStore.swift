@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
 
 /// Native conversation titles, separate from herdr's restricted Agent aliases.
 package enum AgentTitleNaming {

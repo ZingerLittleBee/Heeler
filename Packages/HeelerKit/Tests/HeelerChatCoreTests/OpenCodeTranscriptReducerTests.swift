@@ -5,6 +5,7 @@ import Testing
 @testable import HeelerChatCore
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
+import HeelerExtensionCore
 
 @Suite("OpenCode transcript reducer", .timeLimit(.minutes(1)))
 struct OpenCodeTranscriptReducerTests {

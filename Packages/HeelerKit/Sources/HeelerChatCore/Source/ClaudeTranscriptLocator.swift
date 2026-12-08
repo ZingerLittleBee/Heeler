@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Where a Claude Code session's transcript lives on the Host.
 package struct ClaudeTranscriptLocation: Hashable, Sendable {

@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// Settings › About › Acknowledgements: the screen that makes the bundled
 /// licence notices reachable rather than merely present (#161).

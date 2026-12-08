@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Why a core Agent reads Unknown (ADR 0034). The releases are the ones the
 /// compatibility notes record, written out here rather than read from the table.

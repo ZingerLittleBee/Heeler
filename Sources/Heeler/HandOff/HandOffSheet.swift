@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Hand Off, as an Agent's detail and its row in the Agents list name it.
 enum HandOffCopy {

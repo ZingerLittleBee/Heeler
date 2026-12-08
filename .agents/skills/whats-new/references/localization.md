@@ -51,8 +51,9 @@ their own `Resources/Localizable.xcstrings`.
    changes (check it, then set it back to `translated`). It then copies the
    keys each extension uses from the main catalog into the extension's
    catalog, reports how many keys each language still shows in English
-   (`--list <language>` names them), and fails on a translation whose format
-   specifiers differ from the English, on a permission prompt missing in a
+   (`--list <language>` names them), and fails on stale keys, on a translation
+   whose format specifiers or leading/trailing whitespace differ from the
+   English, on a plural/count key or permission prompt missing in a shipped
    language, and on an extension copy that no longer matches the main catalog.
 4. After translating, run `--sync-extensions` again without a path, so the
    extensions' copies pick up the new values.

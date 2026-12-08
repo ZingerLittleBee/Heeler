@@ -4,6 +4,7 @@ import Testing
 @testable import HeelerChatCore
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
+import HeelerExtensionCore
 
 @Suite("Conversation reference")
 struct ConversationReferenceTests {

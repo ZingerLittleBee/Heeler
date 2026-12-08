@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerTransport
 
 /// Runs a plugin notice's action on one Herdr TUI Server, then rereads the
 /// plugin. The action runs over a connection of its own, like the

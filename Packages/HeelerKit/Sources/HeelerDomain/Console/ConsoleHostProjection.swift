@@ -1,4 +1,7 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
 
 /// One Host's share of the Console, whichever Server Kind it runs. Each
 /// conforming type owns its connection and convergence and fills the Console's

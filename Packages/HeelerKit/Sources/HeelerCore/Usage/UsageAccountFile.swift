@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// Why an Account change was refused or could not be saved, in the words
 /// the Accounts screen shows.

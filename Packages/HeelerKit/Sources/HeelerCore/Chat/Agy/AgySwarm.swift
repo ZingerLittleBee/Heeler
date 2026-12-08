@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// Live snapshot of an Antigravity CLI native Swarm (`brain/<id>/.system_generated/swarm`),
 /// built read-only from `members.json`, `board.jsonl`, each member's compact

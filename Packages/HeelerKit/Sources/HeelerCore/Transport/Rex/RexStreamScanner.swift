@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// A terminal's size as its stream reports it.
 package struct RexTerminalGrid: Sendable, Equatable {

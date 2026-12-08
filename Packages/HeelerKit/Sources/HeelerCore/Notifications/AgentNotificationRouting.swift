@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// The Host + pane an Agent Notification points at, resolved from a push's
 /// encrypted envelope (#74). The key id → Host mapping is the one

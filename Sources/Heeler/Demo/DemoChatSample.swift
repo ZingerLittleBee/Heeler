@@ -1,4 +1,7 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
 
     /// Invented Chat conversations for screenshot mode (ADR 0024), one for
     /// each demo Agent whose program Chat reads. Each is written in its

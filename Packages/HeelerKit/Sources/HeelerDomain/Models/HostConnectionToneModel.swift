@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum HostConnectionTone: Equatable, CaseIterable, Sendable {
     case connected

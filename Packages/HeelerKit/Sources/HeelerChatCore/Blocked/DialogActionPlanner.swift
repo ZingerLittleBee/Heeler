@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Turns a card action into the keys, pastes and checks that perform it on
 /// the dialog as last read.

@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// The shared trust-story body (#76): the summary, what the push relay sees,
 /// what it cannot, and the custom-relay caveat. One layout drives both the

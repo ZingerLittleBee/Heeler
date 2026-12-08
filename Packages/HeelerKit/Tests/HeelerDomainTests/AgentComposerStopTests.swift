@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Send becomes Stop only for a Working Agent and a blank draft, so a prompt
 /// typed during a turn still queues behind it.

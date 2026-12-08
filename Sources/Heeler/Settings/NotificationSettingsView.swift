@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Notification settings: push registration, per-Host delivery preferences,
 /// the privacy disclosure, and the self-builder relay override. Pushed from

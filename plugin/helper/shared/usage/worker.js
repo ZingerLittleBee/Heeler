@@ -572,7 +572,7 @@ export async function runUsageWorker() {
       if (toRead.length > 0) {
         let idx = 0;
         const conc = Math.min(16, toRead.length);
-        const firstLines = new Array(toRead.length);
+        const firstLines = Array.from({ length: toRead.length });
         await Promise.all(Array.from({ length: conc }, async () => {
           while (idx < toRead.length) {
             const current = idx++;

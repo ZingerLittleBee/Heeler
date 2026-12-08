@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// Drives the paint engine by hand: it answers reads and passes waits as
 /// each test says, and keeps what the engine emitted.

@@ -1,5 +1,6 @@
 import Foundation
 import HeelerSSH
+import HeelerCore
 
 /// Applies the app-owned TOFU policy to Host Keys surfaced by the SSH
 /// transport. Authentication must not begin until this verifier returns

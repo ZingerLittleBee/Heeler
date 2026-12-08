@@ -10,7 +10,6 @@ build would start. Needs swiftc (agent-tools CI uses the Ubuntu image's,
 whose /bin/sh is dash); uses only Python's standard library.
 """
 
-import os
 import re
 import shutil
 import subprocess
@@ -130,10 +129,14 @@ class ProbeTests(unittest.TestCase):
         wrapped = SYSTEM_BIN.sub(f"{self.root}/abs/usr/bin", wrapped)
         if shell != "/bin/sh":
             wrapped = shell + wrapped[len("/bin/sh"):]
-        return subprocess.run(
+        process = subprocess.Popen(
             ["/bin/sh", "-c", "LC_ALL=C " + wrapped],
-            env=self.env, capture_output=True, text=True, timeout=60,
+            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True,
         )
+        self.last_pgid = process.pid
+        stdout, stderr = process.communicate(timeout=60)
+        return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
 
     def assert_found(self, directory: Path, version: str = "22.1.0") -> None:
         for shell in shells():
@@ -190,7 +193,7 @@ class ProbeTests(unittest.TestCase):
         self.node(self.home / ".nvm/versions/node/v20.0.0/bin", "20.0.0")
         chosen = self.node(self.home / ".nvm/versions/node/v24.2.0/bin", "24.2.0")
         self.tool(self.home / ".nvm/nvm.sh",
-                  f'nvm() {{ [ "$1 $2" = "which default" ] && echo "$NVM_DIR/versions/node/v24.2.0/bin/node"; }}\n'
+                  'nvm() { [ "$1 $2" = "which default" ] && echo "$NVM_DIR/versions/node/v24.2.0/bin/node"; }\n'
                   'echo nvm noise\n')
         self.assert_found(chosen, "24.2.0")
 
@@ -260,9 +263,15 @@ class ProbeTests(unittest.TestCase):
         self.assertIn("__HEELER_NODE_NOT_FOUND__", result.stderr)
         # Neither what the setup waited on nor the watchdog's sleep stays.
         time.sleep(0.5)
-        processes = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
-        left = [line for line in map(str.strip, processes.splitlines())
-                if line in ("sleep 61", "sleep 10")]
+        processes = subprocess.run(["ps", "-eo", "pgid=,args="], capture_output=True, text=True).stdout
+        left = []
+        for line in processes.splitlines():
+            parts = line.strip().split(None, 1)
+            if len(parts) != 2:
+                continue
+            pgid, args = parts[0], parts[1].strip()
+            if args == "sleep 61" or (pgid == str(self.last_pgid) and args == "sleep 10"):
+                left.append(args)
         self.assertEqual(left, [])
 
     def test_an_npm_upgraded_into_its_own_prefix_uses_the_systems_node(self) -> None:

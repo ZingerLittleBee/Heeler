@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Public message IDs survive the database writer replacing intermediate nodes.
 package struct DevinRecordSource: ChatTranscriptSource {

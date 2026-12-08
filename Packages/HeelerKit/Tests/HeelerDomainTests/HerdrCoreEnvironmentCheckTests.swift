@@ -104,8 +104,7 @@ struct HerdrCoreEnvironmentCheckTests {
         #expect(session.currentLeakedEnvironment == ["TMUX", "HERDR_PANE_ID"])
         #expect(await reads(host) == 1)
         let script = try #require(await host.scripts.last)
-        #expect(script.contains("\ne 9001\n"))
-        #expect(script.contains("\ne 9002\n"))
+        #expect(script.contains(#"all_pids="9001 9002""#))
         await session.end()
     }
 
@@ -173,7 +172,7 @@ struct HerdrCoreEnvironmentCheckTests {
         #expect(await reads(host) == 1)
         #expect(await host.methods.contains("server.status"))
         let script = try #require(await host.scripts.last)
-        #expect(script.contains("\ne 9001\n"))
+        #expect(script.contains(#"all_pids="9001""#))
         // Linux's and macOS's ways of asking for a value.
         #expect(!script.contains("W[\""))
         #expect(script.contains("qw();"))
@@ -218,7 +217,7 @@ struct HerdrCoreEnvironmentCheckTests {
         #expect(session.currentLeakedEnvironment.isEmpty)
         #expect(await reads(host) == 2)
         let script = try #require(await host.scripts.last)
-        #expect(script.contains("\ne 200\n"))
+        #expect(script.contains(#"all_pids="200""#))
         await session.end()
     }
 

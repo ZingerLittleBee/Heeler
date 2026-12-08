@@ -1,4 +1,7 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
 
 /// What a launch on a herdr-core Host asks of `terminal.run` (ADR 0032, ADR 0034).
 /// Pure: it builds the request and reads discovery's answer. `keep` is on, as the

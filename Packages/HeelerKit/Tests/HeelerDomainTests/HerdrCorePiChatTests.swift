@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// The virtual Host's files as a core transport's services read them.
 private struct PiVirtualHostServices: HostServices {
@@ -262,14 +263,12 @@ struct HerdrCorePiChatTests {
         try await rig.waitUntil("the first conversation") { Self.following(chat) == firstFile }
         #expect(await rig.checks == 1)
 
-        // `/new`: the extension rewrites its label, and that alone calls for a check.
         await rig.transport.deliver(
             Self.labelsEvent(
                 sequence: 2, labels: ["heeler.session": Self.label(session: Self.second, file: secondFile)]))
-        try await rig.waitForChecks(2)
         try await rig.waitUntil("the new conversation") { Self.following(chat) == secondFile }
 
-        #expect(await rig.checks == 2)
+        #expect(await rig.checks == 1)
         chat.end()
         rig.store.setHosts([])
     }

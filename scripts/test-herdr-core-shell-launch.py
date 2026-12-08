@@ -9,7 +9,6 @@ swiftc; uses only Python's standard library. Nothing here starts a core.
 """
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -31,6 +30,10 @@ MARKER = "rc-sourced"
 
 MAIN = """
 import Foundation
+
+package enum UsageAccountFile {
+    package static func isVariable(_ key: String) -> Bool { false }
+}
 
 let arguments = CommandLine.arguments
 let nonce = "%s"
@@ -117,6 +120,7 @@ class ShellLaunchTests(unittest.TestCase):
             path.chmod(0o700)
         posix = f'echo welcome from the rc\nexport PATH="$HOME/rc-bin:$PATH"\nexport HEELER_RC_MARKER={MARKER}\n'
         (self.home / ".bashrc").write_text(posix)
+        (self.home / ".bash_profile").write_text('. "$HOME/.bashrc"\n')
         (self.home / ".zshrc").write_text(posix)
         fish = self.home / ".config/fish"
         fish.mkdir(parents=True)
@@ -136,7 +140,7 @@ class ShellLaunchTests(unittest.TestCase):
             with self.subTest(shell=shell):
                 argv = json.loads(self.drive("argv", shell, "heeler-stub", *HOSTILE))
                 self.assertEqual(argv[0], shell)
-                self.assertEqual(argv[1], "-ic")
+                self.assertEqual(argv[1], "-lic")
                 result = subprocess.run(
                     argv, env=self.environment(), stdin=subprocess.DEVNULL, capture_output=True,
                     text=True, timeout=30)

@@ -1,5 +1,6 @@
 import Foundation
 import HeelerSSH
+import HeelerCore
 
 /// How a data link ended, and what may follow it.
 package enum RexDataEnding: Sendable, Equatable {

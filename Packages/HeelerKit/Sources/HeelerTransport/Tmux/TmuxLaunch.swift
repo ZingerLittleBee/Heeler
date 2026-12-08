@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// The tmux commands a user asks for on a tmux Host (ADR 0044, ADR 0045).
 /// Pure: it builds one `/bin/sh` script and reads the ids tmux prints back.

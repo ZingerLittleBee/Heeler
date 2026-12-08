@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 struct ChatAgentConversationDestination: Hashable {
     let workID: String

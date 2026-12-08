@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 package enum ChatSwitchOutcome: Equatable, Sendable {
     case switched

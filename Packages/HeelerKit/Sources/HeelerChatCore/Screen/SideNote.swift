@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct SideNote: Sendable, Hashable {
     package struct Choice: Sendable, Hashable {

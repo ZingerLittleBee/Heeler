@@ -1,6 +1,7 @@
 import AppIntents
 import SwiftUI
 import WidgetKit
+import HeelerExtensionCore
 
 /// Estimated API cost or Token Usage for a range, on All Hosts or one Host.
 struct UsageWidget: Widget {

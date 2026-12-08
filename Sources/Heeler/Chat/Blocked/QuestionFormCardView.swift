@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// Several questions at once (ADR 0024), answered on the card one at a time
 /// and sent together: the store then answers the dialog page by page,

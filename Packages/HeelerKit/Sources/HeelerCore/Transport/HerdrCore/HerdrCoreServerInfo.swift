@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// The core cannot serve this app until it is updated. Never retried: the same
 /// core gives the same answer until someone updates it on that machine.

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerDomain
 
 /// The Composer's mic, its own control beside Send so it keeps its place
 /// while Stop shows, the draft has text, or a recording runs. A tap starts

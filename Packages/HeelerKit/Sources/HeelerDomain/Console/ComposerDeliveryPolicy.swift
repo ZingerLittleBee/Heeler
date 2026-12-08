@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 /// The final checks a backend makes in its input queue before paste and Enter.
 package struct ComposerWriteVerification: Sendable {

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// What a visible-screen read shows of OpenCode's prompt: the route, the
 /// input box, and the footer's running signal.

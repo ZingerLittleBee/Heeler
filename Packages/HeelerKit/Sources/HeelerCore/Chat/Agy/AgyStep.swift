@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// One line of an Antigravity CLI `transcript_full.jsonl`: one step of the
 /// conversation, which agy writes once the step is done and never rewrites.

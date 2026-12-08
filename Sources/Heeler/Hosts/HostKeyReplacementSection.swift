@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerDomain
 
 /// A changed host key, right under the status it left failed: the new key, the
 /// command that prints it on the machine, then the trust.

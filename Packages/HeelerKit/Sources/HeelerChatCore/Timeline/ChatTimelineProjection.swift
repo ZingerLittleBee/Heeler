@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import HeelerCore
 
 /// Folds the timeline's rows (ADR 0024). A finished turn keeps its prompt,
 /// the rows it pins and its final answer; everything between folds behind a

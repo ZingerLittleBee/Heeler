@@ -2,6 +2,7 @@
 import ActivityKit
 #endif
 import Foundation
+import HeelerExtensionCore
 
 /// A started (or adopted) Live Activity, identified the way ActivityKit
 /// identifies it plus the Host it was requested for.

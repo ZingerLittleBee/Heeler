@@ -47,9 +47,14 @@ class CatalogTests(unittest.TestCase):
     def read(self, name: Path = localizations.LOCALIZABLE) -> dict:
         return json.loads((self.root / name).read_text(encoding="utf-8"))["strings"]
 
-    def check(self, list_language: str | None = None) -> tuple[int, str]:
+    def check(self, list_language: str | None = None, fail_on_known_stale: bool = False) -> tuple[int, str]:
         out = io.StringIO()
-        failures = localizations.check(self.root, list_language=list_language, out=out)
+        failures = localizations.check(
+            self.root,
+            list_language=list_language,
+            out=out,
+            fail_on_known_stale=fail_on_known_stale,
+        )
         return failures, out.getvalue()
 
     def test_committed_catalogs_pass(self):
@@ -120,6 +125,86 @@ class CatalogTests(unittest.TestCase):
         failures, out = self.check()
         self.assertEqual(failures, 1, out)
         self.assertIn(f"InfoPlist.xcstrings zh-Hans: {PROMPT} is not translated", out)
+
+    def test_stale_key_fails_check(self):
+        self.write(localizations.LOCALIZABLE, {
+            "Hosts": {"localizations": {"ja": translated("ホスト")}},
+            "Removed key": {"extractionState": "stale", "localizations": {"ja": translated("古い")}},
+        })
+        failures, out = self.check()
+        self.assertEqual(failures, 1, out)
+        self.assertIn("stale key 'Removed key'", out)
+
+    def test_known_stale_key_allowed_by_default_and_rejected_with_strict_stale(self):
+        legacy = next(iter(sorted(localizations.KNOWN_STALE_KEYS)))
+        self.write(localizations.LOCALIZABLE, {
+            "Hosts": {"localizations": {"ja": translated("ホスト")}},
+            legacy: {"extractionState": "stale"},
+        })
+        self.assertEqual(self.check()[0], 0)
+        failures, out = self.check(fail_on_known_stale=True)
+        self.assertEqual(failures, 1, out)
+        self.assertIn(f"stale key {legacy!r}", out)
+
+    def test_plural_and_substitution_keys_require_every_shipped_language(self):
+        self.write(localizations.LOCALIZABLE, {
+            "Hosts": {"localizations": {"ja": translated("ホスト"), "fr": translated("Hôtes")}},
+            "%lld files": {"localizations": {
+                "en": {"variations": {"plural": {
+                    "one": translated("%lld file"),
+                    "other": translated("%lld files")}}},
+                "ja": translated("%lld 件のファイル"),
+            }},
+            "%lld/%lld steps": {"localizations": {
+                "en": {
+                    "stringUnit": {"state": "translated", "value": "%1$lld/%2$#@steps@"},
+                    "substitutions": {
+                        "steps": {
+                            "argNum": 2,
+                            "formatSpecifier": "lld",
+                            "variations": {"plural": {
+                                "one": translated("%arg step"),
+                                "other": translated("%arg steps"),
+                            }},
+                        }
+                    },
+                },
+                "fr": translated("%1$lld/%2$lld étapes"),
+            }},
+        })
+        failures, out = self.check()
+        self.assertEqual(failures, 2, out)
+        self.assertIn("Localizable.xcstrings fr: plural/count key '%lld files' is not translated", out)
+        self.assertIn("Localizable.xcstrings ja: plural/count key '%lld/%lld steps' is not translated", out)
+
+    def test_leading_and_trailing_whitespace_must_be_preserved(self):
+        self.write(localizations.LOCALIZABLE, {
+            " leading": {"localizations": {
+                "ja": translated(" leading"),
+                "fr": translated("leading"),
+            }},
+            "trailing ": {"localizations": {
+                "ja": translated("trailing "),
+                "fr": translated("trailing"),
+            }},
+            "plain": {"localizations": {
+                "ja": translated("plain"),
+                "fr": translated(" plain"),
+            }},
+            " (no newline)": {"localizations": {
+                "ja": translated("（改行なし）"),
+                "fr": translated(" (sans saut)"),
+            }},
+            ", ": {"localizations": {
+                "ja": translated("、"),
+                "fr": translated(", "),
+            }},
+        })
+        failures, out = self.check()
+        self.assertEqual(failures, 3, out)
+        self.assertIn("Localizable.xcstrings fr: leading/trailing whitespace differs for ' leading'", out)
+        self.assertIn("Localizable.xcstrings fr: leading/trailing whitespace differs for 'trailing '", out)
+        self.assertIn("Localizable.xcstrings fr: leading/trailing whitespace differs for 'plain'", out)
 
 
 class SyncTests(unittest.TestCase):

@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Binding on a Linux core Host from what a signed-in run on hc-lab showed (ADR 0034).
 /// The rows are `host-evidence/linux/hc-lab-signed-in.json`, which kept only `HC_SCOPE` of

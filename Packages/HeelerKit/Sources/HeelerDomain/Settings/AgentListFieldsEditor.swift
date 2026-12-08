@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// Per-Host layout edits. The draft session (`beginEditing`, `update`,
 /// `save`, `cancel`) validates a batch and writes it in one step; `commit`

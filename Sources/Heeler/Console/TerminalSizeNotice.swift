@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerDomain
 
 
 /// A small control over a terminal that shows at a size another device set:

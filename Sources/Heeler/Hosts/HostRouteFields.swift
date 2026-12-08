@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// The sections that edit one route (ADR 0022): its Overlay Network, the
 /// Host's address and port, and an optional Jump Host. Each route has its own

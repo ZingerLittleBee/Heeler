@@ -10,6 +10,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// What Chat reads of a Rex block's screen (ADR 0055): the last `rows` lines of
 /// a `vt` answer, decoded only where every sequence is one Rex was seen to

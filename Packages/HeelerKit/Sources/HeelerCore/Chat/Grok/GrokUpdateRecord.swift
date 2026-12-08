@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// One line of a Grok Build session's `updates.jsonl`, decoded down to what
 /// Chat projects. Each line is an ACP `session/update`, or Grok's own

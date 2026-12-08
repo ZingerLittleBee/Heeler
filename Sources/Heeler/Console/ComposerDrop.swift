@@ -2,6 +2,8 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
+import HeelerCore
+import HeelerDomain
 
 
 /// Drop is Composer-only. Direct Input and any future non-Composer mode

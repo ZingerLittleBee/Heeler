@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Shared WCAG AA status styling for OpenSSH certificates across Settings, Host Detail, and Connection sheets.
 enum DeviceKeyCertificateStatusStyle {

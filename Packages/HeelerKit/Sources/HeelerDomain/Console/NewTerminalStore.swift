@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// The Terminals tab's New Terminal sheet (#316): pick a Host and a
 /// Workspace, or a new Workspace at a remote directory, optionally name the

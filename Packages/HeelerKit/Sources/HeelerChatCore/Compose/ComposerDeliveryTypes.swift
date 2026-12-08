@@ -1,5 +1,6 @@
 import Foundation
 import HeelerCore
+import HeelerExtensionCore
 
 package enum ComposerRoute: Sendable, Equatable {
     case terminal

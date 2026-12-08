@@ -1,4 +1,8 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// Composer Send on a Rex Agent (ADR 0055), from the terminal or from Chat:
 /// the draft goes as one paste and one Enter on the Host's control link, each

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Finds a Grok Build session's transcript, `<group>/<id>/updates.jsonl`
 /// under `~/.grok/sessions`, then under each added Account's `GROK_HOME`.

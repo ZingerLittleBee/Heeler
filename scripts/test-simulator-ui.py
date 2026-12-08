@@ -33,6 +33,18 @@ class SimulatorUITests(unittest.TestCase):
         self.directory = Path(temporary.name)
 
     def test_discovery_handles_both_gui_layouts_and_effective_toolchain(self) -> None:
+        def make_run(calls, simctl, listing):
+            def run(arguments, **kwargs):
+                calls.append(arguments)
+                responses = {
+                    ("xcode-select", "-p"): "/another/Xcode.app/Contents/Developer",
+                    ("xcrun", "--find", "simctl"): str(simctl),
+                    ("xcrun", "simctl", "list", "devices", "--json"): json.dumps(listing),
+                }
+                return subprocess.CompletedProcess(arguments, 0, responses[tuple(arguments)], "")
+
+            return run
+
         for relative in ("Contents/Developer/Applications/Simulator.app",
                          "Contents/Applications/DeviceHub.app"):
             with self.subTest(relative=relative):
@@ -46,16 +58,7 @@ class SimulatorUITests(unittest.TestCase):
                 ]}}
                 calls = []
 
-                def run(arguments, **kwargs):
-                    calls.append(arguments)
-                    responses = {
-                        ("xcode-select", "-p"): "/another/Xcode.app/Contents/Developer",
-                        ("xcrun", "--find", "simctl"): str(simctl),
-                        ("xcrun", "simctl", "list", "devices", "--json"): json.dumps(listing),
-                    }
-                    return subprocess.CompletedProcess(arguments, 0, responses[tuple(arguments)], "")
-
-                with patch.object(MODULE.subprocess, "run", side_effect=run):
+                with patch.object(MODULE.subprocess, "run", side_effect=make_run(calls, simctl, listing)):
                     inventory = MODULE.discover()
                 self.assertEqual(inventory.applications, (application.resolve(),))
                 self.assertEqual(inventory.devices[0], TARGET)

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// The one edit that lets Chat follow an OpenCode Agent it can't otherwise bind
 /// (ADR 0033): Heeler's OpenCode plugin copied into a folder of its own under

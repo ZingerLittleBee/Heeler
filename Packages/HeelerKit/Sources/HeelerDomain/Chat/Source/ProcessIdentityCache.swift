@@ -1,5 +1,7 @@
 import Foundation
 import os
+import HeelerCore
+import HeelerChatCore
 
 package final class ProcessIdentityCache: AmpLocationCache, Sendable {
     package static let processTTL: Duration = .seconds(10)

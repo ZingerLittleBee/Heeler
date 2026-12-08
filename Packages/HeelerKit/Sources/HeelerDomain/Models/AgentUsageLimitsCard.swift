@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum AgentUsageLimitsCard: Identifiable, Equatable {
     case limits(accountID: String?, program: String, account: String?, limits: AgentUsageReport.Program.UsageLimits)

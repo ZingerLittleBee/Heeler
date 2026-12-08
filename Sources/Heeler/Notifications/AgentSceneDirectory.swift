@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// What the deep-link policy needs to know about one connected window.
 ///

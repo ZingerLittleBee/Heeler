@@ -1,5 +1,6 @@
 import Foundation
 import HeelerSSH
+import HeelerCore
 
 /// Why a link could not open, or why it ended. Every call after the end
 /// throws the same error, except where a case says otherwise.

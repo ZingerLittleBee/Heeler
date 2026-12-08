@@ -1,6 +1,8 @@
 import Foundation
 import HeelerOverlay
 import Observation
+import HeelerExtensionCore
+import HeelerCore
 
 enum OverlayNetworkPrimaryAction: Equatable {
     case signIn, connect, connecting, disconnect

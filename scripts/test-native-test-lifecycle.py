@@ -16,7 +16,16 @@ def read(path: str) -> str:
 def block(source: str, name: str) -> str:
     match = re.search(r"\bfunc " + re.escape(name) + r"\b", source)
     assert match is not None, name
-    start = source.index("{", match.end())
+    cursor = source.index("(", match.end())
+    paren_depth = 1
+    for index in range(cursor + 1, len(source)):
+        paren_depth += (source[index] == "(") - (source[index] == ")")
+        if paren_depth == 0:
+            cursor = index + 1
+            break
+    else:
+        raise AssertionError(f"unterminated parameter list {name}")
+    start = source.index("{", cursor)
     depth = 1
     for index in range(start + 1, len(source)):
         depth += (source[index] == "{") - (source[index] == "}")
@@ -44,7 +53,7 @@ class LifecycleContracts(unittest.TestCase):
         self.assertLess(cleanup.index("await store.suspend()"),
                         cleanup.index("store.setHosts([])"))
         self.assertIn("throw error", cleanup)
-        self.assertIn("timeout: Duration = .seconds(5)", source)
+        self.assertIn("timeout: Duration = .seconds(15)", source)
 
     def test_handshake_times_tcp_separately_without_changing_the_deadline(self):
         source = block(read("Packages/HeelerSSH/Sources/HeelerSSH/SessionDriver.swift"), "handshake")
@@ -56,9 +65,9 @@ class LifecycleContracts(unittest.TestCase):
     def test_starvation_recovers_at_the_timeout_boundary_without_changing_deadlines(self):
         source = read("Packages/HeelerKit/Tests/HeelerTransportE2ETests/WeakNetworkE2ETests.swift")
         method = block(source, "starvedLinkTimesOutAndRecovers")
-        self.assertIn("settings.requestTimeout = .seconds(4)", method)
+        self.assertIn("transport.ping(timeout: .seconds(2))", method)
         self.assertIn("await transport.runNextStreamLocalTimeoutHookForTesting", method)
-        self.assertIn("started.duration(to: .now) >= .seconds(4)", method)
+        self.assertIn("started.duration(to: .now) >= .seconds(2)", method)
         self.assertIn("await recovery.record()", method)
         self.assertIn("#require(await recovery.count == 1)", method)
         self.assertIn("#expect(await transport.oneShotChannelCountForTesting() == 0)", method)
@@ -82,7 +91,7 @@ class LifecycleContracts(unittest.TestCase):
                         hook.index("try await hook()"))
         exchange = block(source, "exchangeStreamLocal")
         self.assertIn("nextStreamLocalTimeoutHookForTesting = nil", exchange)
-        self.assertIn("deadline: ContinuousClock.now.advanced(by: .seconds(2))", exchange)
+        self.assertIn("deadline: ContinuousClock.now.advanced(by: Self.nonExecCleanupBudget)", exchange)
         self.assertIn("catch {\n                        invalidateResources()", exchange)
 
     def test_inventory_counter_is_captured_after_initial_subscription_resync(self):
@@ -99,16 +108,36 @@ class LifecycleContracts(unittest.TestCase):
         self.assertIn('store.terminals.first?.cwd == "/work/19"', method)
 
     def test_one_shot_exchange_resumes_its_own_reads_before_foreign_admission(self):
-        source = block(read("Packages/HeelerSSH/Sources/HeelerSSH/SessionDriver.swift"), "exchange")
+        driver = read("Packages/HeelerSSH/Sources/HeelerSSH/SessionDriver.swift")
+        source = block(driver, "exchange")
         self.assertIn("if !resumingRead, inputOffset < input.count", source)
         self.assertIn("else if !resumingRead, !sentEOF", source)
         self.assertIn("if transportSendOwner != stderrOwner", source)
         self.assertIn("if transportSendOwner != stdoutOwner", source)
-        self.assertIn("if readOwnsSend, !sessionReportsOutbound(try requireSession())", source)
+        self.assertIn("readAvailableNoting(", source)
         self.assertLess(
-            source.index("if readOwnsSend, !sessionReportsOutbound"),
+            source.index("stderrRead = try readAvailableNoting("),
             source.index("if resumingRead, transportSendOwner != stdoutOwner"))
         self.assertIn("if !ownsSend, libssh2_channel_eof", source)
+        read_noting = block(driver, "readAvailableNoting")
+        self.assertIn("clearOnEAGAINWithoutOutbound: true", read_noting)
+        for helper in ("notePacketProducingResult", "notePacketProducingResultLazy"):
+            body = block(driver, helper)
+            self.assertIn("stateMachine.recordPacketResult(", body)
+            self.assertIn("hasOutbound: sessionReportsOutbound(session)", body)
+            self.assertIn("clearOnEAGAINWithoutOutbound: clearOnEAGAINWithoutOutbound", body)
+        state_machine = read("Packages/HeelerSSH/Sources/HeelerSSH/SessionDriverStateMachine.swift")
+        record_packet = block(state_machine, "recordPacketResult")
+        self.assertIn("if code == LIBSSH2_ERROR_EAGAIN", record_packet)
+        self.assertIn("if hasOutbound", record_packet)
+        self.assertIn("if clearOnEAGAINWithoutOutbound, transportSendOwner == owner", record_packet)
+        self.assertLess(
+            record_packet.index("if hasOutbound"),
+            record_packet.index("if clearOnEAGAINWithoutOutbound, transportSendOwner == owner"))
+        self.assertLess(
+            record_packet.index("if clearOnEAGAINWithoutOutbound, transportSendOwner == owner"),
+            record_packet.index("clearTransportSendOwner()"))
+        self.assertIn("drainUpdate: .clear", record_packet)
 
     def test_streams_are_registered_before_consumer_tasks(self):
         source = block(read("Packages/HeelerKit/Sources/HeelerDomain/LiveActivities/HostLiveActivityCoordinator.swift"), "beginSession")

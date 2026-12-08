@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// A Claude Code teammate's own files beside the session's transcript
 /// (Claude Code 2.1.331): `subagents/agent-<agentId>.meta.json` says who it

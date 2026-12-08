@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct FileDiffPreparedDocument: Sendable {
     package enum Row: Identifiable, Sendable {

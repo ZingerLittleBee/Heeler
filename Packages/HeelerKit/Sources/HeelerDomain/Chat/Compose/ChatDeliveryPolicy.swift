@@ -1,4 +1,7 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 extension ComposerDeliveryPolicy {
     /// Chat's delivery (ADR 0024). Text the rules refuse stays a draft.

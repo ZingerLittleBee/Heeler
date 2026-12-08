@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerChatCore
+import HeelerDomain
 
 /// A dialog the parsers could not name: its rows as the terminal shows them,
 /// a button per numbered option, and the keys to finish it.

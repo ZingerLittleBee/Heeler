@@ -1,5 +1,7 @@
 import Observation
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Move to Workspace, as an Agent's detail and the rows of both lists name it.
 enum MovePaneCopy {

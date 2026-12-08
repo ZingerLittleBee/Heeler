@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 struct ConsoleOfflineHostsEmptyView: View {
     let issues: [ConsoleHostStatusPresentation]

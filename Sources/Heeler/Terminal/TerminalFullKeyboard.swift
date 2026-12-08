@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// A ten-column pitch keeps character keys consistent across staggered rows.
 /// Width changes only horizontal geometry; the dock owns all vertical sizing.

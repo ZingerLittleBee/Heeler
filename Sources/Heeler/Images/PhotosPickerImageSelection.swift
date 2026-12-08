@@ -4,6 +4,8 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import os
+import HeelerCore
+import HeelerDomain
 
 struct PhotosPickerImageSelection: ImageSelection {
     let item: PhotosPickerItem

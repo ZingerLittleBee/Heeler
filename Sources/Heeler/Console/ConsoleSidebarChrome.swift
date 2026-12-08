@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 extension ToolbarContent {
     @ToolbarContentBuilder

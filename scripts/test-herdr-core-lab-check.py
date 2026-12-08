@@ -84,7 +84,8 @@ class ScriptedBox:
         self.local.append(command)
 
         class Child:
-            terminate = lambda _: setattr(self, "terminated", True)
+            def terminate(child):
+                self.terminated = True
 
         return Child()
 

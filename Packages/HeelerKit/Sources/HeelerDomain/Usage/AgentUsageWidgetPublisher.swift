@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 #if canImport(WidgetKit) && os(iOS)
 import WidgetKit
 #endif

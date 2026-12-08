@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import HeelerCore
 
 /// What a tmux Host's server answered: which run of it, and the tmux that asked.
 package struct TmuxServerStatus: Equatable, Sendable {

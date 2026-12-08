@@ -10,6 +10,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Worktrees on a core Host, through `ConsoleStore` and the form stores over the
 /// scripted core transport: what git is asked, in what order against the kills,

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// One rollout file of a Codex thread.
 package struct CodexRolloutSegment: Hashable, Sendable {

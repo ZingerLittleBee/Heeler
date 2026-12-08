@@ -1,4 +1,7 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// Which machine a core Host is, where its binder and Chat read differently: from the
 /// kernel its locator printed, nil or any other reading as neither.

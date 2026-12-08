@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// Cohesive seam between Agent detail and Direct Input chrome. Groups the
 /// live presentation gates from the interaction handlers so call sites pass

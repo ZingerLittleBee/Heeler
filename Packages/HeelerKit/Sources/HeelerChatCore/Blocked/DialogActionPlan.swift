@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// What the user asked a card to do. The planner turns it into keys for the
 /// dialog as last read, or refuses with the reason.

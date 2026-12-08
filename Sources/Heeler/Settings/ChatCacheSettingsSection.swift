@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerChatCore
 
 /// How much a cache keeps on this device, and the way to drop it.
 @MainActor

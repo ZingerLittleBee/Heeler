@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// The panes of the tools keyboards. Controls comes first and is selected by
 /// default: it is everything Keys mode used to be, and gaining neighbours

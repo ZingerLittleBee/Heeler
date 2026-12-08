@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum ClaudeSideNote {
     private static let titles = ["Heads up", "You should know"]

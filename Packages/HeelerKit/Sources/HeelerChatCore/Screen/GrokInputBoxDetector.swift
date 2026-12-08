@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Reads Grok Build's input box from a screen (ADR 0024). Only an empty
 /// composer with prompt focus, or under the Welcome view, reads `.empty`;

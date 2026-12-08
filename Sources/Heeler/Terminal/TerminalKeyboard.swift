@@ -1,5 +1,6 @@
 import GhosttyTerminal
 import UIKit
+import HeelerCore
 
 /// One-shot sticky modifiers for the terminal key surfaces (issue #270).
 /// Tapping Ctrl, Alt, or Shift arms the modifier for the next key only;

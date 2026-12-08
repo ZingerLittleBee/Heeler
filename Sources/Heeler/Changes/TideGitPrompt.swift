@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// The git item of fish's Tide prompt, drawn from a Changes read: the
 /// branch, or `@` and the short commit while detached, then how far it is

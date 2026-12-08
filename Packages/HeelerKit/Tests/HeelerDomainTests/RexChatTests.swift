@@ -10,6 +10,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// What a Rex Host's projection keeps and reads for process-bound Chat, as a
 /// tmux Host's does (ADRs 0034 and 0044): the Host's kernel, kept on this

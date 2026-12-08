@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Where the GitHub tab can start a Terminal on a Host, for a setup command.
 struct GitHubTerminalLink {

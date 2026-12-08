@@ -12,31 +12,6 @@ Run `npm test` before you call a task done, and leave your changes uncommitted
 so they can be reviewed.
 """
 
-def write(root, files):
-    for rel, text in files.items():
-        p = root / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text.lstrip("\n"))
-
-def git(root, *args):
-    env = {**os.environ, "GIT_AUTHOR_NAME": "Demo Developer", "GIT_AUTHOR_EMAIL": "dev@example.com",
-           "GIT_COMMITTER_NAME": "Demo Developer", "GIT_COMMITTER_EMAIL": "dev@example.com",
-           "LEFTHOOK": "0", "GIT_CONFIG_GLOBAL": "/dev/null"}
-    subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=root, env=env, check=True,
-                   stdout=subprocess.DEVNULL)
-
-def repo(name, commits):
-    root = WS / name
-    root.mkdir(parents=True, exist_ok=True)
-    git(root, "init", "-q", "-b", "main")
-    git(root, "config", "user.name", "Demo Developer")
-    git(root, "config", "user.email", "dev@example.com")
-    for message, files in commits:
-        write(root, files)
-        git(root, "add", "-A")
-        git(root, "commit", "-q", "-m", message)
-    return root
-
 STORE_PKG = """
 {
   "name": "storefront",

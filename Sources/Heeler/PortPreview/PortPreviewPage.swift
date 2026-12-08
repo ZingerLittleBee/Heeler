@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import HeelerCore
 
 /// The web view of one port preview, and what it has loaded.
 ///
