@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 import HeelerTransport
 
 /// A tmux Pane's Program Status as its `@heeler-status` option holds it
