@@ -157,7 +157,7 @@ package final class TmuxComposerStop {
             }
         }
 
-        guard program.tmuxInterruptReporter == .heeler,
+        guard program.heelerWritesIdleAfterTmuxStop,
             let projection = self.projection(), projection.admits(corePin)
         else { return .sent }
         _ = await projection.writeHeelerStatus(
