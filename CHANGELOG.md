@@ -27,6 +27,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Answer a Claude Code question with previews from **Chat** the way you meant. The notes field now names the answer it goes with and points to **Chat about this** for an answer in your own words, a long note no longer stops the card, a note on the first answer no longer reaches Claude with no answer chosen, and a question whose top is off screen no longer offers answer buttons that typed into the note. (#1113; PR #1150)
 - Stop Antigravity CLI **Swarm** worker conversations and the **Board** from snapping to the bottom for a single frame during an upward overscroll bounce by holding offscreen row height adjustments and incoming list updates until the scroll returns within bounds.
 - Keep **Tmux** multi-pane inventory updates and Host conversation scanning working reliably: fix the Perl slurp scope and POSIX `awk` fallback formatting in the tmux inventory loop, and avoid a macOS `ksh` `amp` shell-function name collision when scanning Amp threads.
 - Stop the previous turn's finished **Background Work** or completed **Steps** strip from briefly flashing above the **Chat** input when you send a new message.
@@ -37,6 +38,7 @@ Entries reference the pull request that made the change.
 - Keep an Agent on a tmux Host **Working** after **Stop** until its program reports that the turn stopped, for every Agent but Claude Code. Heeler set the Agent to **Idle** as soon as Stop's keys went, so an Agent that ignored Stop showed **Idle** while it kept working, a queued message that started after Stop was shown as **Idle**, and a Devin Agent showed **Idle** from its first Stop on. Claude Code still reads **Idle** right after Stop, since it reports nothing when interrupted. (PR #1122)
 - Keep a Herdr TUI Host's Blocked and Done banners coming while Heeler reads the Host's notification settings again. Heeler reads them again when **Settings › Notifications** opens and when the connection changes, and over a remote link a read takes seconds; a banner due in it was dropped. A Herdr TUI Host now keeps the settings it last confirmed until the read settles, as Herdr Core, Tmux and Rex Hosts already did. A first read, and a read that finds this device no longer registered, still show no banner. (#77; PR #1133)
 - Stop a Host's banners as soon as you turn off **Agent Notifications** or the Host's machine under **Hosts** in **Settings › Notifications**, and its Done banners as soon as you turn off **Done**, instead of after Heeler reads the Host again, which takes seconds over a remote link. While Heeler writes a **Done** change to a Host, the Host's Blocked banners keep coming. (#77; PR #1143)
+- Send a typed answer to a Claude Code question from its **Chat** card when the answer wraps onto a second line. The card stopped after typing it and asked you to finish with its keys, and after you pressed **Enter** the answer, already sent, came back into the message field in **Chat** and in the Agent's terminal. (#1105; PR #1151)
 
 ## [0.1.27]
 

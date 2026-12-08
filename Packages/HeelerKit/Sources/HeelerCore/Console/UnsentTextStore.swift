@@ -349,6 +349,13 @@ package struct UnsentText {
         }
     }
 
+    package func forgetAnswer(to question: String, field: Int) {
+        store.keep([:], of: agent) {
+            if case .answer(let other, let otherField) = $0 { return other == question && otherField == field }
+            return false
+        }
+    }
+
     package func takeAnswers(otherThan question: String? = nil) -> [String] {
         var matching: [(question: String, field: Int, text: String)] = []
         for (place, kept) in store.places(of: agent) {

@@ -543,6 +543,7 @@ package final class BlockedCardStore {
         var answerKind: BlockedAnswerKind = .unknown
         let isConfirmed = await act(
             on: shown.dialog.fingerprint,
+            pasting: (shown.dialog.fingerprint.value, 0),
             onSent: { [self] in
                 switch action {
                 case .focus, .openNote, .expandQuestions: break
@@ -703,7 +704,8 @@ package final class BlockedCardStore {
             }
             guard
                 case .sent(let turned) = await send(
-                    plan.steps, to: page.fingerprint, stopReason: stopped, turnedReason: answered)
+                    plan.steps, to: page.fingerprint, stopReason: stopped, turnedReason: answered,
+                    pasting: (shown.dialog.fingerprint.value, index))
             else {
                 return
             }
@@ -962,6 +964,7 @@ package final class BlockedCardStore {
     @discardableResult
     private func act(
         on shown: DialogFingerprint,
+        pasting typedAnswer: (question: String, field: Int)? = nil,
         onSent: (@MainActor () async -> Void)? = nil,
         plan makePlan: (DialogObservation) throws(DialogPlanError) -> DialogActionPlan
     ) async -> Bool {
@@ -991,7 +994,7 @@ package final class BlockedCardStore {
             expectedStepText = fresh.result.dialog?.focus.inputText
         }
         waitingWhenSent = waitingCalls(answering: fresh.result.dialog)
-        guard case .sent = await send(plan.steps, to: shown) else { return false }
+        guard case .sent = await send(plan.steps, to: shown, pasting: typedAnswer) else { return false }
         await onSent?()
         return await confirm(plan, on: shown)
     }
@@ -1180,7 +1183,8 @@ package final class BlockedCardStore {
     ///   `stopReason`.
     private func send(
         _ steps: [DialogStep], to fingerprint: DialogFingerprint,
-        stopReason: String = BlockedCardStore.stoppedMessage, turnedReason: String? = nil
+        stopReason: String = BlockedCardStore.stoppedMessage, turnedReason: String? = nil,
+        pasting typedAnswer: (question: String, field: Int)? = nil
     ) async -> StepsOutcome {
         var checked: DialogObservation?
         for step in steps {
@@ -1191,6 +1195,7 @@ package final class BlockedCardStore {
                     checked = nil
                 case .paste(let text):
                     try await type(.paste(text), over: fingerprint)
+                    if let typedAnswer { unsentAnswers?.forgetAnswer(to: typedAnswer.question, field: typedAnswer.field) }
                     checked = nil
                 case .expect(let expectation):
                     let check = await poll(within: timing.expectationWindow) {
@@ -1696,7 +1701,7 @@ package final class BlockedCardStore {
         let rows = dialog.rows.clamped(to: screen.rows.indices)
         var numbered: [Int: String] = [:]
         let focused = dialog.focus.focusedOrdinal.flatMap(dialog.option)
-        let focusTakesDigits = focused?.input == nil && focused?.role != .chat
+        let focusTakesDigits = focused?.input == nil && focused?.role != .chat && !dialog.subject.showsPreviews
         for option in dialog.options where focusTakesDigits && option.input == nil {
             if let number = option.number { numbered[number] = option.label }
         }
