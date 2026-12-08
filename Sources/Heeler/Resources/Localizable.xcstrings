@@ -52925,6 +52925,28 @@
         }
       }
     },
+    "Open in Agent %@ · %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent %1$@ で開いています · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent %1$@ 中打开 · %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent %1$@ 中開啟 · %2$@"
+          }
+        }
+      }
+    },
     "Open in Browser" : {
       "localizations" : {
         "ja" : {
