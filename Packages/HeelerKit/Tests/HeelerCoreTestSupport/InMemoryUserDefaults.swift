@@ -15,6 +15,11 @@ open class InMemoryUserDefaults: UserDefaults {
     }
 
     open override func set(_ value: Any?, forKey defaultName: String) {
+        if let value {
+            precondition(
+                PropertyListSerialization.propertyList(value, isValidFor: .binary),
+                "Attempt to insert non-property list object \(value) for key \(defaultName)")
+        }
         lock.withLock {
             storage[defaultName] = value
         }
@@ -118,7 +123,10 @@ open class InMemoryUserDefaults: UserDefaults {
     }
 
     open override func set(_ url: URL?, forKey defaultName: String) {
-        set(url.map { $0 as Any }, forKey: defaultName)
+        let archived = url.flatMap {
+            try? NSKeyedArchiver.archivedData(withRootObject: $0 as NSURL, requiringSecureCoding: true)
+        }
+        set(archived as Any?, forKey: defaultName)
     }
 
     open override func register(defaults registrationDictionary: [String: Any]) {
