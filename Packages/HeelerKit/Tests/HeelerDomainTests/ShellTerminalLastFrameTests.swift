@@ -339,4 +339,63 @@ struct ShellTerminalLastFrameTests {
         }
         await store.leave().value
     }
+
+    @Test func aHandedFrameGoesForGoodWhenTheFirstAttachFails() async throws {
+        let transport = ScriptedTransport()
+        let evicted = makeStore(transport: transport)
+        try await goLive(evicted, transport)
+        evicted.keepLastFrame(try frame())
+        await evicted.leave().value
+
+        let returning = makeStore(transport: transport)
+        returning.showLastFrame(try #require(evicted.takeLastFrame()))
+        returning.viewDidResize(cols: 80, rows: 24)
+        try await waitUntil("the new session opens") { await transport.hasLiveAttachSession }
+
+        // The new store's first attach ends before it draws: Reattach is a
+        // new attempt the picture does not cover.
+        await transport.endAttachFromRemote()
+        try await waitUntil("the attach ends") {
+            if case .ended = returning.terminalStatus { return true }
+            return false
+        }
+        returning.retryTerminal()
+        try await waitUntil("the reattach connects") { returning.terminalStatus == .connecting }
+        #expect(returning.lastFrame == nil)
+        await returning.leave().value
+    }
+
+    @Test func aNewerTransportBeforeTheReturnKeepsTheFrame() async throws {
+        let transport = ScriptedTransport()
+        let store = makeStore(transport: transport)
+        try await goLive(store, transport)
+        let last = try frame()
+        store.keepLastFrame(last)
+
+        // The Host comes back on a new Transport just before the screen hears
+        // of the return: that replacement is the one the picture covers.
+        store.transportGenerationDidChange(2)
+        store.didBecomeActive(activation: 1, afterPossibleSuspension: true)
+
+        #expect(store.lastFrame?.image === last.image)
+        await store.leave().value
+    }
+
+    @Test func leavingTheShellForAnotherScreenEndsTheFrame() async throws {
+        let transport = ScriptedTransport()
+        let store = makeStore(transport: transport)
+        try await goLive(store, transport)
+        store.keepLastFrame(try frame())
+        store.didBecomeActive(activation: 1, afterPossibleSuspension: true)
+        #expect(store.lastFrame != nil)
+
+        // The pool keeps the store while the user looks at another screen
+        // (TerminalConnectionPool.release); back within the limit, the
+        // picture must not cover the terminal again.
+        store.setTerminalViewed(false)
+        store.setTerminalViewed(true)
+
+        #expect(store.lastFrame == nil)
+        await store.leave().value
+    }
 }

@@ -319,7 +319,8 @@ package final class ShellTerminalStore {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.identity = identity
-        lastFrames = TerminalLastFrameKeeper(sleep: sleep)
+        let lastFrames = TerminalLastFrameKeeper(sleep: sleep)
+        self.lastFrames = lastFrames
         self.takeover = takeover
         self.transportGeneration = transportGeneration
         self.isOnStage = isOnStage
@@ -329,7 +330,11 @@ package final class ShellTerminalStore {
             takeover: takeover,
             input: input,
             transportGeneration: transportGeneration,
-            runTerminal: runTerminal)
+            runTerminal: runTerminal,
+            runDidFinish: { pipelineID in lastFrames.pipelineDidFinish(pipelineID) })
+        lastFrames.onPipelineFinish = { [weak self] pipelineID in
+            self?.pipelineDidFinish(pipelineID)
+        }
     }
 
     package var terminalID: TerminalSurfaceID { terminal.surfaceID }
@@ -477,6 +482,9 @@ package final class ShellTerminalStore {
 
     /// The retained terminal came on or off screen.
     package func setTerminalViewed(_ viewed: Bool) {
+        // A picture standing in when the user left for another screen must
+        // not cover the terminal when they come back.
+        if !viewed { lastFrames.drop() }
         terminal.setViewed(viewed)
     }
 
@@ -509,7 +517,9 @@ package final class ShellTerminalStore {
                 return
             }
             if isReplacing {
-                lastFrames.forgetKept()
+                // A replacement for a newer Transport began after the
+                // picture was taken: the picture covers it as well.
+                lastFrames.showKept(replacing: terminal.surfaceID)
                 activationRecovery.begin(
                     projectedGeneration: transportGeneration)
                 return

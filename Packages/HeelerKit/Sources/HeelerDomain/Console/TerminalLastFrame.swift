@@ -45,8 +45,17 @@ package final class TerminalLastFrameKeeper {
     /// Waits out `limit`; a test states the wait instead.
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
 
+    /// The store's own answer to a pipeline's run ending. A store's first
+    /// pipeline is built before the store can hand it a closure of its own,
+    /// so it reports to the keeper, which passes the report on.
+    @ObservationIgnored var onPipelineFinish: (@MainActor (TerminalSurfaceID) -> Void)?
+
     package init(sleep: @escaping @Sendable (Duration) async throws -> Void) {
         self.sleep = sleep
+    }
+
+    func pipelineDidFinish(_ pipelineID: TerminalSurfaceID) {
+        onPipelineFinish?(pipelineID)
     }
 
     /// Keeps `frame`, a picture of `surface`, replacing any older one.
@@ -77,8 +86,6 @@ package final class TerminalLastFrameKeeper {
         guard shown == nil else { return }
         show(frame, replacing: nil)
     }
-
-    var isShowing: Bool { shown != nil }
 
     /// The picture standing in, whatever the terminal on screen.
     var shownFrame: TerminalLastFrame? { shown?.frame }

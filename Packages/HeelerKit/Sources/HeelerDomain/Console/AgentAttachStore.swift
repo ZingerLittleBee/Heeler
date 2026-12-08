@@ -148,7 +148,8 @@ package final class AgentAttachStore {
     ) {
         let input = TerminalInputController()
         self.target = target
-        lastFrames = TerminalLastFrameKeeper(sleep: sleep)
+        let lastFrames = TerminalLastFrameKeeper(sleep: sleep)
+        self.lastFrames = lastFrames
         self.isOnStage = isOnStage
         self.runTerminal = runTerminal
         self.transportGeneration = transportGeneration
@@ -157,8 +158,12 @@ package final class AgentAttachStore {
         self.linkIndex = linkIndex
         terminal = Self.makeTerminal(
             target: target, input: input, transportGeneration: transportGeneration,
-            runTerminal: runTerminal, linkIndex: linkIndex)
+            runTerminal: runTerminal, linkIndex: linkIndex,
+            runDidFinish: { pipelineID in lastFrames.pipelineDidFinish(pipelineID) })
         close = ClosePaneStore(paneTitle: paneTitle, close: closePane)
+        lastFrames.onPipelineFinish = { [weak self] pipelineID in
+            self?.recoveryPipelineDidFinish(pipelineID)
+        }
     }
 
     package var terminalID: TerminalSurfaceID {
@@ -433,7 +438,9 @@ package final class AgentAttachStore {
                 return
             }
             if terminalRecoveryOwner != nil {
-                lastFrames.forgetKept()
+                // A replacement for a newer Transport began after the
+                // picture was taken: the picture covers it as well.
+                lastFrames.showKept(replacing: terminal.surfaceID)
                 activationRecoveryOwnsOnStageLifecycle = true
                 activationRecovery.begin(
                     projectedGeneration: transportGeneration)
@@ -758,6 +765,9 @@ package final class AgentAttachStore {
 
     /// The retained terminal came on or off screen.
     package func setTerminalViewed(_ viewed: Bool) {
+        // A picture standing in when the user left for another screen must
+        // not cover the terminal when they come back.
+        if !viewed { lastFrames.drop() }
         terminal.setViewed(viewed)
     }
 

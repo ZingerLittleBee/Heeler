@@ -561,5 +561,60 @@ struct AgentAttachLastFrameTests {
         #expect(store.lastFrame == nil)
         await store.leave().value
     }
-}
 
+    @Test func aHandedFrameGoesForGoodWhenTheFirstAttachFails() async throws {
+        let transport = ScriptedTransport()
+        let evicted = makeStore(transport: transport)
+        try await goLive(evicted, transport)
+        evicted.keepLastFrame(try frame())
+        await evicted.leaveForTerminalHandoff().value
+
+        let returning = makeStore(transport: transport)
+        returning.showLastFrame(try #require(evicted.takeLastFrame()))
+        returning.viewDidResize(cols: 80, rows: 24)
+        try await waitUntil("the new session opens") { await transport.hasLiveAttachSession }
+
+        await transport.endAttachFromRemote()
+        try await waitUntil("the attach ends") {
+            if case .ended = returning.terminalStatus { return true }
+            return false
+        }
+        returning.retryTerminal()
+        try await waitUntil("the reattach connects") { returning.terminalStatus == .connecting }
+        #expect(returning.lastFrame == nil)
+        await returning.leave().value
+    }
+
+    @Test func aNewerTransportBeforeTheReturnKeepsTheFrame() async throws {
+        let transport = ScriptedTransport()
+        let generation = Box<UInt64>(1)
+        let store = makeStore(transport: transport, generation: generation)
+        try await goLive(store, transport)
+        let last = try frame()
+        store.keepLastFrame(last)
+
+        generation.value = 2
+        store.transportGenerationDidChange(2)
+        store.didBecomeActive(activation: 1, afterPossibleSuspension: true)
+
+        #expect(store.lastFrame?.image === last.image)
+        await store.leave().value
+    }
+
+    @Test func leavingTheDetailForAnotherScreenEndsTheFrame() async throws {
+        let transport = ScriptedTransport()
+        let store = makeStore(transport: transport)
+        try await goLive(store, transport)
+        store.keepLastFrame(try frame())
+        store.didBecomeActive(activation: 1, afterPossibleSuspension: true)
+        #expect(store.lastFrame != nil)
+
+        // AgentTerminalCache keeps the store while the user looks at another
+        // screen; back within the limit, the picture must not cover again.
+        store.setTerminalViewed(false)
+        store.setTerminalViewed(true)
+
+        #expect(store.lastFrame == nil)
+        await store.leave().value
+    }
+}
