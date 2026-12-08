@@ -365,12 +365,13 @@ final class HeelerAppModel {
                 }
                 let returningOnline = wasUnsatisfied
                 wasUnsatisfied = false
+                let defaultInterface = signature.defaultInterface
                 settleTask = Task {
                     if !returningOnline {
                         do { try await Task.sleep(for: Self.networkPathSettleDelay) } catch { return }
                     }
                     guard !Task.isCancelled else { return }
-                    await overlayNetworks.handleNetworkPathChange()
+                    await overlayNetworks.handleNetworkPathChange(defaultInterface: defaultInterface)
                     guard !Task.isCancelled else { return }
                     async let revalidation: Void = console.networkPathDidChange(isSatisfied: true)
                     async let upgrade: Void = routeUpgrader.check()
@@ -380,13 +381,16 @@ final class HeelerAppModel {
             settleTask?.cancel()
         }
         observers.append(
-            NotificationObserverToken(name: UIApplication.didReceiveMemoryWarningNotification) { [weak console] _ in
-                console?.handleMemoryWarning()
+            NotificationObserverToken(name: UIApplication.didReceiveMemoryWarningNotification) { [weak self] _ in
+                self?.console.handleMemoryWarning()
+                self?.overlayNetworks.handleMemoryWarning()
             }
         )
         observers.append(
-            NotificationObserverToken(name: UIApplication.willEnterForegroundNotification) { [weak console] _ in
-                console?.prepareForForegroundActivation()
+            NotificationObserverToken(name: UIApplication.willEnterForegroundNotification) { [weak self] _ in
+                guard let self else { return }
+                self.console.prepareForForegroundActivation()
+                self.overlayNetworks.wakeForForeground(defaultInterface: NetworkPathChanges.currentDefaultInterface)
             }
         )
         Task {
@@ -415,7 +419,7 @@ final class HeelerAppModel {
 
     /// Coalesces rapid `NWPathMonitor` bursts during a Wi-Fi / cellular
     /// transition without adding a full second of idle wait before probing.
-    static let networkPathSettleDelay: Duration = .milliseconds(350)
+    static let networkPathSettleDelay: Duration = .milliseconds(75)
 
     /// The app's aggregate scene phase: active while any window is.
     func scenePhaseDidChange(_ phase: ScenePhase) {
@@ -425,6 +429,7 @@ final class HeelerAppModel {
             protectedDataDidBecomeAvailable()
             SSHCertificateProfileStore.shared.refreshForForeground()
             console.prepareForForegroundActivation()
+            overlayNetworks.wakeForForeground(defaultInterface: NetworkPathChanges.currentDefaultInterface)
             activity.didBecomeActive()
             // Re-probes notification permission on every return, grace
             // period or not: the user may have flipped it in the Settings
