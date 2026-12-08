@@ -42,7 +42,6 @@ struct AgentChatSurfaceView: View {
     @State private var floatingControls = ChatFloatingControlsState()
     @State private var entriesMemo = ChatTimelineEntriesMemo()
     @State private var pinnedPromptHeight: CGFloat = 0
-    @State private var messageJumpRequest: ChatTimelineRowJumpRequest?
     /// Where the Composer and what sits on it begin, in the global space,
     /// and how far it is from there to the screen's bottom.
     @State private var bottomEdge = ChatTimelineBottomEdge()
@@ -773,7 +772,6 @@ struct AgentChatSurfaceView: View {
                 jumpControlClearance: AgentDetailHeader.controlSize,
                 artifactControlClearance: artifactControlHeight,
                 entryJumpRequest: entryJumpRequest,
-                messageJumpRequest: messageJumpRequest,
                 pinnedPromptHeight: pinnedPromptHeight,
                 trailingReserve: edgeHandleReserve,
                 textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
@@ -813,11 +811,7 @@ struct AgentChatSurfaceView: View {
                 showsTimeline: presentation == .timeline,
                 trailingReserve: edgeHandleReserve,
                 textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
-                font: chatFont,
-                jump: { id in
-                    messageJumpRequest = ChatTimelineRowJumpRequest(
-                        token: (messageJumpRequest?.token ?? 0) + 1, rowID: id)
-                })
+                font: chatFont)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedPromptHeight = $0 }
                 .padding(.top, headerObstruction)
         }
@@ -3374,15 +3368,13 @@ private struct ChatPinnedPromptOverlay: View {
     let trailingReserve: CGFloat
     let textSize: DynamicTypeSize
     let font: ChatFontOption
-    let jump: (ChatRowID) -> Void
 
     var body: some View {
         ChatPinnedPromptBand(
             prompt: showsTimeline ? controls.pinnedPrompt : nil,
             trailingReserve: trailingReserve,
             textSize: textSize,
-            font: font,
-            jump: jump)
+            font: font)
     }
 }
 

@@ -1402,15 +1402,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         animateToMessageJump(target)
     }
 
-    func jumpToUserMessage(_ id: ChatRowID) {
-        collectionView.layoutIfNeeded()
-        guard let destination = destinationOffset(for: id) else {
-            jumpToPreviousUserMessage()
-            return
-        }
-        animateToMessageJump(MessageJumpTarget(id: id, contentOffsetY: destination))
-    }
-
     func jumpToEntry(_ entryID: ChatEntryID) {
         let rowID = ChatRowID.entry(entryID)
         if rowsByID[rowID] == nil, let dataSource {

@@ -158,7 +158,6 @@ struct ChatPinnedPromptBand: View {
     let trailingReserve: CGFloat
     let textSize: DynamicTypeSize
     let font: ChatFontOption
-    let jump: (ChatRowID) -> Void
     @State private var shown: ChatPinnedPrompt?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -166,64 +165,57 @@ struct ChatPinnedPromptBand: View {
     var body: some View {
         let isVisible = prompt != nil
         let current = prompt ?? shown
-        Button {
-            guard let prompt else { return }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            jump(prompt.rowID)
-        } label: {
-            Text(verbatim: " ")
-                .hidden()
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .leading) {
-                    if let current {
-                        ChatPinnedPromptText(content: current.line, lineLimit: 1)
-                            .allowsHitTesting(false)
+        Text(verbatim: " ")
+            .hidden()
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                if let current {
+                    ChatPinnedPromptText(content: current.line, lineLimit: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .font(.body)
+            .padding(.vertical, 8)
+            .chatContentColumn()
+            .padding(.trailing, trailingReserve)
+            .frame(minHeight: 36)
+            .contentShape(.rect)
+            .dynamicTypeSize(textSize)
+            .fontDesign(font.design)
+            .background {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    Color(uiColor: .quaternarySystemFill)
+                }
+            }
+            .overlay(alignment: .bottom) { Divider() }
+            .contextMenu {
+                if let copyText = current?.copyText {
+                    Button("Copy Message", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = copyText
                     }
                 }
-                .font(.body)
-                .padding(.vertical, 8)
-                .chatContentColumn()
-                .padding(.trailing, trailingReserve)
-                .frame(minHeight: 36)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .dynamicTypeSize(textSize)
-        .fontDesign(font.design)
-        .background {
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                Color(uiColor: .quaternarySystemFill)
-            }
-        }
-        .overlay(alignment: .bottom) { Divider() }
-        .contextMenu {
-            if let copyText = current?.copyText {
-                Button("Copy Message", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = copyText
+            } preview: {
+                if let current {
+                    ChatPinnedPromptPreview(
+                        content: current.full, width: sizeClass == .regular ? 560 : 360, textSize: textSize, font: font)
                 }
             }
-        } preview: {
-            if let current {
-                ChatPinnedPromptPreview(
-                    content: current.full, width: sizeClass == .regular ? 560 : 360, textSize: textSize, font: font)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(current?.accessibilityLabel ?? "")
+            .accessibilityActions {
+                if let copyText = current?.copyText {
+                    Button("Copy Message") { UIPasteboard.general.string = copyText }
+                }
             }
-        }
-        .accessibilityLabel(current?.accessibilityLabel ?? "")
-        .accessibilityHint("Scrolls the Agent to the previous message you sent")
-        .accessibilityActions {
-            if let copyText = current?.copyText {
-                Button("Copy Message") { UIPasteboard.general.string = copyText }
+            .accessibilityIdentifier("chat.pinned-prompt")
+            .opacity(isVisible ? 1 : 0)
+            .allowsHitTesting(isVisible)
+            .accessibilityHidden(!isVisible)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isVisible)
+            .onChange(of: prompt, initial: true) { _, prompt in
+                if let prompt { shown = prompt }
             }
-        }
-        .accessibilityIdentifier("chat.pinned-prompt")
-        .opacity(isVisible ? 1 : 0)
-        .allowsHitTesting(isVisible)
-        .accessibilityHidden(!isVisible)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isVisible)
-        .onChange(of: prompt, initial: true) { _, prompt in
-            if let prompt { shown = prompt }
-        }
     }
 }
 
