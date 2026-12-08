@@ -377,6 +377,103 @@ struct TmuxPaneAttachTests {
         #expect(await tmux.buffers == ["buffer0": "the user's"])
     }
 
+    private static let leavesMode = [
+        "if-shell", "-F", "-t", "%0", "#{pane_in_mode}", #"copy-mode -q -t "%0""#, #"display-message -p """#,
+    ]
+
+    private static let sleep: TmuxAttachSend.Sleep = { try await Task.sleep(for: $0) }
+
+    private func inputLines(on tmux: ScriptedTmuxHost) async -> [[[String]]] {
+        await tmux.controlCommands.map(ScriptedTmuxHost.commandList(of:)).filter { list in
+            list.contains { words in
+                ["send-keys", "set-buffer", "paste-buffer"].contains(words.first ?? "") || words == Self.keyModeRead
+            }
+        }
+    }
+
+    @Test func typingIntoAPaneInAModeLeavesTheModeFirstOnTheSameLine() async throws {
+        let tmux = await host()
+        await tmux.setKeyMode("Ext 1", of: "%0")
+        let session = try await attach(on: tmux)
+        defer { Task { await session.end() } }
+        let name = try #require(await tmux.attachSessions.first)
+        let send = try #require(session.tmuxSend)
+        for typed in ["x", "\u{1B}[27;2;13~", "\u{1B}[200~a\nb\u{1B}[201~"] {
+            await tmux.enterMode(of: "%0")
+            session.send(Data(typed.utf8))
+            #expect(await send.settle(Self.sleep) == .left)
+            #expect(await !tmux.isInMode("%0"))
+        }
+        await tmux.enterMode(of: "%0")
+        session.send(Data("\u{1B}[I".utf8))
+        #expect(await send.settle(Self.sleep) == .left)
+        #expect(await tmux.isInMode("%0"))
+        #expect(await tmux.inputInMode.isEmpty)
+        #expect(
+            await inputLines(on: tmux) == [
+                [Self.leavesMode, Self.text("x")],
+                [Self.leavesMode, Self.keyModeRead],
+                [Self.leavesMode, Self.key("S-Enter")],
+                [
+                    Self.leavesMode, ["set-buffer", "-b", name, "--", "a\nb"],
+                    ["paste-buffer", "-p", "-r", "-d", "-b", name, "-t", "%0"],
+                ],
+            ])
+    }
+
+    @Test func checkedSendLeavesAModeFirstAndItsSettleDoesNot() async throws {
+        let tmux = await host()
+        await tmux.setKeyMode("Ext 1", of: "%0")
+        await tmux.setBracketedPaste(true, of: "%0")
+        await tmux.enterMode(of: "%0")
+        let session = try await attach(on: tmux)
+        defer { Task { await session.end() } }
+        var output = session.output.makeAsyncIterator()
+        _ = try await output.next()
+        let send = try #require(session.tmuxSend)
+        #expect(await send.bracketedPaste() == .unreportedAndNotTurnedOff)
+        #expect(await send.settle(Self.sleep) == .left)
+        #expect(await tmux.isInMode("%0"))
+
+        #expect(await send.canSendKey(TmuxKey(name: "S-Enter", isExtended: true), Self.sleep) == true)
+        #expect(await !tmux.isInMode("%0"))
+        await tmux.enterMode(of: "%0")
+        #expect(await send.paste("line 1\nline 2", Self.sleep) == .left)
+        #expect(await !tmux.isInMode("%0"))
+        await tmux.enterMode(of: "%0")
+        #expect(await send.sendText("1", Self.sleep) == .left)
+        #expect(await !tmux.isInMode("%0"))
+        await tmux.enterMode(of: "%0")
+        #expect(await send.sendKey("Enter", Self.sleep) == .left)
+        #expect(await !tmux.isInMode("%0"))
+        await tmux.enterMode(of: "%0")
+        #expect(await send.sendHexByte(0x03, Self.sleep) == .left)
+        #expect(await !tmux.isInMode("%0"))
+        #expect(await tmux.inputInMode.isEmpty)
+        #expect(await tmux.buffers.isEmpty)
+
+        await tmux.failNextSendKeys()
+        #expect(await send.sendKey("Enter", Self.sleep) == .notLeft)
+        #expect(await send.sendText("after", Self.sleep) == .left)
+    }
+
+    @Test func scrollingAPaneInAModeLeavesTheModeAlone() async throws {
+        let tmux = await host()
+        let session = try await attach(on: tmux)
+        defer { Task { await session.end() } }
+        await tmux.enterMode(of: "%0")
+        let up = [
+            "if-shell", "-F", "-t", "%0", "#{pane_in_mode}", #"display-message -p """#, #"send-keys -t "%0" Up"#,
+        ]
+
+        session.scroll(Data("\u{1B}[A".utf8), rows: 2)
+
+        try await waitUntil("the scroll") { await commands(on: tmux).filter { $0 == up }.count == 2 }
+        #expect(await tmux.isInMode("%0"))
+        #expect(await tmux.inputInMode.isEmpty)
+        #expect(await input(on: tmux).isEmpty)
+    }
+
     /// Once the Attach ended, input is refused rather than kept.
     @Test func inputAfterTheEndIsRefused() async throws {
         let tmux = await host()
