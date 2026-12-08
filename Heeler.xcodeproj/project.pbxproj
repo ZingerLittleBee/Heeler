@@ -249,7 +249,6 @@
 		8623CDF717A3B34747A2DFC6 /* OverlayActivityButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B71B829ECC668F3C42275608 /* OverlayActivityButton.swift */; };
 		86D405A218C9437C9FDB4C52 /* SharedChatTestFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8C875C9EB565320B1A5D4E /* SharedChatTestFixtures.swift */; };
 		86EA13918F2EE2103B2DEFB3 /* AgentLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6A9489C21BDCFA7616782BF /* AgentLiveActivityWidget.swift */; };
-		87D572B8B3B322A002F81335 /* HostNotificationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6193A6A2CF583FB1A4F070D /* HostNotificationSettingsView.swift */; };
 		880200872357FE82FCF8BC53 /* LocalSSHTestEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF040C59DE303388318514C2 /* LocalSSHTestEnvironment.swift */; };
 		8852391AB553C278DECC94AB /* AppearanceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710F0F2EAD8E14489F3454CA /* AppearanceSettingsView.swift */; };
 		88B077F195BA4B6B46FD330C /* notification-session-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = CC9851A5A6E65C7F52290A20 /* notification-session-v1.json */; };
@@ -921,7 +920,6 @@
 		F37952347DBB27838088C6EE /* InMemoryHostFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InMemoryHostFiles.swift; sourceTree = "<group>"; };
 		F4ABB6F8C8FE6655D524EAE2 /* HostConnectionTone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostConnectionTone.swift; sourceTree = "<group>"; };
 		F5A70074264C16E1EB4990F0 /* AuthorizedKeysTestLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthorizedKeysTestLock.swift; sourceTree = "<group>"; };
-		F6193A6A2CF583FB1A4F070D /* HostNotificationSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostNotificationSettingsView.swift; sourceTree = "<group>"; };
 		F69B14430CA63C1181316FD5 /* claude-code */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "claude-code"; path = "plugin/claude-code"; sourceTree = SOURCE_ROOT; };
 		F9255BA36958DA6DB7BF58CF /* ChatTextSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTextSettings.swift; sourceTree = "<group>"; };
 		F94D4BC16EC4E269C995769B /* WhatsNewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewView.swift; sourceTree = "<group>"; };
@@ -1862,7 +1860,6 @@
 				F9255BA36958DA6DB7BF58CF /* ChatTextSettings.swift */,
 				1E29A7A180D280F5CD69E94F /* DiagnosticsSettingsView.swift */,
 				6F597B15CD985FE962D8D0EB /* HostFileCacheSettingsSection.swift */,
-				F6193A6A2CF583FB1A4F070D /* HostNotificationSettingsView.swift */,
 				5416AE7B7A89E2987620E65E /* NotificationDisclosureView.swift */,
 				FDC98A5038CD109556BE903F /* NotificationSettingsView.swift */,
 				B71B829ECC668F3C42275608 /* OverlayActivityButton.swift */,
@@ -2408,7 +2405,6 @@
 				A2DE15E21439EDC3B04F5DFA /* HostListView.swift in Sources */,
 				A7A367F921FF3EA4D9EEDF48 /* HostMachineDetailView.swift in Sources */,
 				76C0D508FDA3A12F0AAA7782 /* HostMachineRow.swift in Sources */,
-				87D572B8B3B322A002F81335 /* HostNotificationSettingsView.swift in Sources */,
 				D868123FC703E505D48AFD85 /* HostOnboardingView.swift in Sources */,
 				C3F2EF900B3E9BFFBB418957 /* HostRouteFields.swift in Sources */,
 				047906B70B546BC3D88022A4 /* HostRoutesSection.swift in Sources */,
