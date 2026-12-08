@@ -680,6 +680,9 @@ struct AgentAttachLastFrameTests {
         generation.value = 2
         store.transportGenerationDidChange(2)
         try await waitUntil("the redial pipeline") { store.terminalID != seen }
+        // The old pipeline stops detached; its session must be gone before the
+        // redial attaches, or the fake refuses a second channel.
+        try await waitUntil("the old session ends") { await !transport.hasLiveAttachSession }
         store.viewDidResize(cols: 80, rows: 24)
         try await waitUntil("the redial attach opens") { await transport.attachRequests.count == 2 }
         try await waitUntil("the redial session opens") { await transport.hasLiveAttachSession }
