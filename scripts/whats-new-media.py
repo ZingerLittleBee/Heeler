@@ -12,8 +12,14 @@ import tempfile
 import time
 from pathlib import Path
 
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+try:
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError:
+    np = None
+    Image = None
+    ImageDraw = None
+    ImageFont = None
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CATALOG = Path("Packages/HeelerKit/Sources/HeelerCore/WhatsNew/WhatsNewHighlight.swift")

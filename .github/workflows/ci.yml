@@ -174,6 +174,7 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: |
           command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
+          python3 -m pip install --quiet numpy pillow
           make test-tools
 
   macos-unit-tests:
