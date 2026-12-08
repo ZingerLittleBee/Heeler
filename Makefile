@@ -21,7 +21,7 @@ TEST_FLAGS ?=
 TEST_SELECTOR ?=
 TEST_XCTESTRUN ?=
 export TEST_FLAGS TEST_SELECTOR TEST_XCTESTRUN TOOL_TESTS
-export VERSION BUILD TAG DRY_RUN YES
+export VERSION BUILD TAG DRY_RUN YES SKIP_CI_CHECK
 export ADHOC_DIR ADHOC_URL ADHOC_UDID ADHOC_IPA ADHOC_PUBLISH_URL
 BUILD_FLAGS ?=
 IOS_WATCH_DEBOUNCE ?= 1s
@@ -262,7 +262,7 @@ test-adhoc: ## Verify Ad Hoc packaging, publishing and download service
 	python3 scripts/test-adhoc-publish.py
 	node --test adhoc-host/test/*.test.mjs
 
-testflight: ## Cut and push a build tag; CI uploads (VERSION=X.Y.Z DRY_RUN=1 YES=1)
+testflight: ## Cut and push a build tag; CI uploads (VERSION=X.Y.Z DRY_RUN=1 YES=1 SKIP_CI_CHECK=1)
 	@python3 scripts/testflight.py cut
 
 testflight-retry: ## Resume the original candidate run safely (TAG=builds/X.Y.Z/N)
