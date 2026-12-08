@@ -387,11 +387,12 @@ struct TmuxPaneAttachTests {
         await tmux.controlCommands.map(ScriptedTmuxHost.commandList(of:)).filter { list in
             list.contains { words in
                 ["send-keys", "set-buffer", "paste-buffer"].contains(words.first ?? "") || words == Self.keyModeRead
+                    || words == Self.leavesMode
             }
         }
     }
 
-    @Test func typingIntoAPaneInAModeLeavesTheModeFirstOnTheSameLine() async throws {
+    @Test func typingIntoAPaneInAModeLeavesTheModeFirst() async throws {
         let tmux = await host()
         await tmux.setKeyMode("Ext 1", of: "%0")
         let session = try await attach(on: tmux)
@@ -411,13 +412,11 @@ struct TmuxPaneAttachTests {
         #expect(await tmux.inputInMode.isEmpty)
         #expect(
             await inputLines(on: tmux) == [
-                [Self.leavesMode, Self.text("x")],
-                [Self.leavesMode, Self.keyModeRead],
-                [Self.leavesMode, Self.key("S-Enter")],
-                [
-                    Self.leavesMode, ["set-buffer", "-b", name, "--", "a\nb"],
-                    ["paste-buffer", "-p", "-r", "-d", "-b", name, "-t", "%0"],
-                ],
+                [Self.leavesMode], [Self.text("x")],
+                [Self.leavesMode], [Self.keyModeRead],
+                [Self.leavesMode], [Self.key("S-Enter")],
+                [Self.leavesMode],
+                [["set-buffer", "-b", name, "--", "a\nb"], ["paste-buffer", "-p", "-r", "-d", "-b", name, "-t", "%0"]],
             ])
     }
 

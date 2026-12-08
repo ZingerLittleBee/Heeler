@@ -128,7 +128,7 @@ struct TmuxControlClientTests {
         let (client, channel) = client()
         await channel.send(Data("%begin 1 1 0\n%end 1 1 0\n".utf8))
         async let pasted = client.run(
-            after: [command("set-buffer", "-b", "hb", "--", "a ; b")],
+            after: command("set-buffer", "-b", "hb", "--", "a ; b"),
             command("paste-buffer", "-p", "-r", "-d", "-b", "hb", "-t", "%0"),
             timeout: .seconds(5))
         try await waitUntil("one line with two waiters") {
@@ -158,78 +158,6 @@ struct TmuxControlClientTests {
                 """.utf8))
         #expect(try await pasted == reply(11, ["paste reply"]))
         #expect(try await after == reply(12, ["after reply"]))
-    }
-
-    @Test func aLineGetsAsManyRepliesAsItsCommandsMake() async throws {
-        let (client, channel) = client()
-        await channel.send(Data("%begin 1 1 0\n%end 1 1 0\n".utf8))
-        let test = TmuxControlCommand(
-            ["if-shell", "-F", "-t", "%0", "#{pane_in_mode}", "copy-mode -q", "x"], replies: 2)
-        try await client.post(after: [test], command("send-keys", "-t", "%0", "Enter"))
-        async let read = client.run(after: [test], command("read"), timeout: .seconds(5))
-        try await waitUntil("both lines written and waiting") {
-            let written = await channel.written.count
-            let waiting = await client.waitingCommands
-            return written == 2 && waiting == 6
-        }
-        #expect(
-            await lines(channel) == [
-                ##"if-shell -F -t "%0" "\#\{pane_in_mode\}" "copy-mode -q" x ; send-keys -t "%0" Enter"## + "\n",
-                ##"if-shell -F -t "%0" "\#\{pane_in_mode\}" "copy-mode -q" x ; read"## + "\n",
-            ])
-        let blocks = (10..<16).map { "%begin 1 \($0) 1\nreply \($0)\n%end 1 \($0) 1\n" }.joined()
-        await channel.send(Data(blocks.utf8))
-        #expect(try await read == reply(15, ["reply 15"]))
-        #expect(await client.waitingCommands == 0)
-    }
-
-    @Test func aLineThatStopsAtAnErrorKeepsTheRepliesAfterItInLine() async throws {
-        let (client, channel) = client()
-        await channel.send(Data("%begin 1 1 0\n%end 1 1 0\n".utf8))
-        let test = TmuxControlCommand(
-            ["if-shell", "-F", "-t", "%0", "#{pane_in_mode}", "copy-mode -q", "x"], replies: 2)
-        try await client.post(after: [test], command("send-keys", "-t", "%0", "Enter"))
-        async let read = client.run(after: [test], command("read"), timeout: .seconds(5))
-        try await waitUntil("the read to wait") { await client.waitingCommands == 6 }
-        async let pasted = client.run(
-            after: [test, command("set-buffer", "-b", "hb", "--", "x")],
-            command("paste-buffer", "-p", "-r", "-d", "-b", "hb", "-t", "%0"),
-            timeout: .seconds(5))
-        try await waitUntil("the paste to wait") { await client.waitingCommands == 10 }
-        async let next = client.run(command("next"), timeout: .seconds(5))
-        try await waitUntil("the next command to wait") { await client.waitingCommands == 11 }
-        await channel.send(
-            Data(
-                """
-                %begin 1 10 1
-                no such pane
-                %error 1 10 1
-                %begin 1 11 1
-                %end 1 11 1
-                %begin 1 12 1
-                branch failed
-                %error 1 12 1
-                %begin 1 13 1
-                mode
-                %end 1 13 1
-                %begin 1 14 1
-                %end 1 14 1
-                %begin 1 15 1
-                %end 1 15 1
-                %begin 1 16 1
-                no buffer
-                %error 1 16 1
-                %begin 1 17 1
-                next
-                %end 1 17 1
-
-                """.utf8))
-        #expect(try await read == reply(13, ["mode"]))
-        #expect(
-            try await pasted
-                == TmuxControlReply(number: 16, fromClient: true, succeeded: false, lines: [Data("no buffer".utf8)]))
-        #expect(try await next == reply(17, ["next"]))
-        #expect(await client.waitingCommands == 0)
     }
 
     /// A command whose caller stopped waiting still has a reply coming, and
@@ -490,11 +418,9 @@ struct TmuxControlCommandTests {
                 == #"x "it's \"a\" \$HOME \~ \\ \033[1m\n\177中""#)
     }
 
-    @Test func leavingAModeIsATestWithTwoReplies() {
-        let leaving = TmuxControlCommand.leavingMode(of: "%0")
-        #expect(leaving.replies == 2)
+    @Test func leavingAModeIsATestOfThePane() {
         #expect(
-            ScriptedTmuxHost.words(of: leaving.line) == [
+            ScriptedTmuxHost.words(of: TmuxControlCommand.leavingMode(of: "%0").line) == [
                 "if-shell", "-F", "-t", "%0", "#{pane_in_mode}", #"copy-mode -q -t "%0""#, #"display-message -p """#,
             ])
     }
