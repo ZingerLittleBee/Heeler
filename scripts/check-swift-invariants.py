@@ -46,6 +46,12 @@ ALLOWED_UI_HOSTING_TEST_FILES = frozenset({
     "Tests/HeelerTests/BlockedCardStoreTests.swift",
 })
 
+SUITE_USERDEFAULTS_RE = re.compile(
+    r"\b(?:UserDefaults(?:\s*\.\s*init)?|super\s*\.\s*init)\s*\(\s*suiteName\s*:"
+    # Only an explicit nil token is allowed; a masked string does not qualify.
+    r"(?!\s*nil\s*,?\s*\))"
+)
+
 TARGET_SOURCE_DIRS: dict[str, tuple[str, ...]] = {
     "Heeler": (
         "Sources/Heeler",
@@ -266,6 +272,11 @@ def production_swift_files(root: Path) -> list[Path]:
             if pkg_sources.is_dir():
                 files.extend(sorted(pkg_sources.rglob("*.swift")))
     return files
+
+
+def test_swift_files(root: Path) -> list[Path]:
+    test_dirs = [root / "Tests", *(root / "Packages").glob("*/Tests")]
+    return sorted(path for directory in test_dirs for path in directory.rglob("*.swift"))
 
 
 def check_force_unwraps(root: Path) -> list[Violation]:
@@ -576,6 +587,24 @@ def check_no_ui_hosting_in_unit_tests(root: Path) -> list[Violation]:
     return violations
 
 
+def check_no_suite_userdefaults_in_tests(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in test_swift_files(root):
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        cleaned = strip_swift_comments_and_strings(raw)
+        for match in SUITE_USERDEFAULTS_RE.finditer(cleaned):
+            lineno = cleaned.count("\n", 0, match.start()) + 1
+            violations.append(
+                Violation(
+                    "no-suite-userdefaults-in-tests",
+                    path,
+                    lineno,
+                    "use InMemoryUserDefaults() instead of suite-named UserDefaults in tests",
+                )
+            )
+    return violations
+
+
 def check_plugin_helper_shared_sync(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     shared_root = root / "plugin" / "helper" / "shared"
@@ -680,6 +709,7 @@ def check_repository(root: Path) -> list[Violation]:
     violations.extend(check_swift6_strict_concurrency(root))
     violations.extend(check_project_source_membership(root))
     violations.extend(check_no_ui_hosting_in_unit_tests(root))
+    violations.extend(check_no_suite_userdefaults_in_tests(root))
     violations.extend(check_plugin_helper_shared_sync(root))
     violations.extend(check_activity_state_layering(root))
     violations.extend(check_no_external_symlinks(root))
