@@ -108,7 +108,7 @@ struct StartAgentView: View {
                             isCheckingServers: store.isCheckingServers,
                             onOpenServerMenu: { store.beginRecheckUnavailableServers() != nil },
                             onCheckAgain: store.offersServerRecheck
-                                ? { store.beginRecheckUnavailableServers() != nil } : nil)
+                                ? { _ = store.beginRecheckUnavailableServers() } : nil)
                         if store.serversForSelectedHost.count == 1, let server = store.serversForSelectedHost.first,
                            server.serverKind == .rex {
                             LabeledContent("Server", value: LaunchHostChoice.serverLabel(for: server))
@@ -618,7 +618,33 @@ struct StartHostPickers: View {
     var serverAvailabilities: [Host.ID: LaunchServerAvailability] = [:]
     var isCheckingServers = false
     var onOpenServerMenu: (() -> Bool)? = nil
-    var onCheckAgain: (() -> Bool)? = nil
+    var onCheckAgain: (() -> Void)? = nil
+
+    var body: some View {
+        Picker("Host", selection: $selectedHost) {
+            if selectedHost == nil {
+                Text("Select a Host").tag(HostMachine.Connection?.none)
+            }
+            ForEach(hosts) { @Sendable host in
+                Text(host.name).tag(HostMachine.Connection?.some(host.id))
+            }
+        }
+        if offersServerChoice {
+            StartServerPicker(
+                servers: servers, selectedServerID: $selectedServerID, serverAvailabilities: serverAvailabilities,
+                isCheckingServers: isCheckingServers, onOpenMenu: onOpenServerMenu, onCheckAgain: onCheckAgain)
+        }
+    }
+}
+
+struct StartServerPicker: View {
+    let servers: [Host]
+    @Binding var selectedServerID: Host.ID?
+    var serverAvailabilities: [Host.ID: LaunchServerAvailability] = [:]
+    var isCheckingServers = false
+    var onOpenMenu: (() -> Bool)? = nil
+    var onCheckAgain: (() -> Void)? = nil
+    var tintsValue = false
 
     private var selectedServerLabel: String {
         servers.first { $0.id == selectedServerID }.map(LaunchHostChoice.serverLabel(for:)) ?? ""
@@ -637,31 +663,22 @@ struct StartHostPickers: View {
     }
 
     var body: some View {
-        Picker("Host", selection: $selectedHost) {
-            if selectedHost == nil {
-                Text("Select a Host").tag(HostMachine.Connection?.none)
-            }
-            ForEach(hosts) { @Sendable host in
-                Text(host.name).tag(HostMachine.Connection?.some(host.id))
-            }
-        }
-        if offersServerChoice {
-            LabeledContent {
-                ServerMenuButton(
-                    selectedLabel: selectedServerLabel,
-                    items: serverMenuItems,
-                    offersRecheck: onCheckAgain != nil,
-                    isCheckingServers: isCheckingServers,
-                    onSelect: { selectedServerID = $0 },
-                    onOpenMenu: onOpenServerMenu,
-                    onCheckAgain: onCheckAgain)
-            } label: {
-                HStack {
-                    Text("Server")
-                    ProgressView()
-                        .opacity(isCheckingServers ? 1 : 0)
-                        .accessibilityHidden(!isCheckingServers)
-                }
+        LabeledContent {
+            ServerMenuButton(
+                selectedLabel: selectedServerLabel,
+                items: serverMenuItems,
+                offersRecheck: onCheckAgain != nil,
+                isCheckingServers: isCheckingServers,
+                tintsValue: tintsValue,
+                onSelect: { selectedServerID = $0 },
+                onOpenMenu: onOpenMenu,
+                onCheckAgain: onCheckAgain)
+        } label: {
+            HStack {
+                Text("Server")
+                ProgressView()
+                    .opacity(isCheckingServers ? 1 : 0)
+                    .accessibilityHidden(!isCheckingServers)
             }
         }
     }
@@ -686,9 +703,10 @@ private struct ServerMenuButton: UIViewRepresentable {
     let items: [ServerMenuItem]
     let offersRecheck: Bool
     let isCheckingServers: Bool
+    let tintsValue: Bool
     let onSelect: (Host.ID) -> Void
     let onOpenMenu: (() -> Bool)?
-    let onCheckAgain: (() -> Bool)?
+    let onCheckAgain: (() -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -720,9 +738,13 @@ private struct ServerMenuButton: UIViewRepresentable {
         coordinator.onOpenMenu = onOpenMenu
         coordinator.onCheckAgain = onCheckAgain
 
-        if coordinator.lastSelectedLabel != selectedLabel || coordinator.lastDynamicTypeSize != context.environment.dynamicTypeSize {
+        if coordinator.lastSelectedLabel != selectedLabel
+            || coordinator.lastDynamicTypeSize != context.environment.dynamicTypeSize
+            || coordinator.lastTintsValue != tintsValue
+        {
             coordinator.lastSelectedLabel = selectedLabel
             coordinator.lastDynamicTypeSize = context.environment.dynamicTypeSize
+            coordinator.lastTintsValue = tintsValue
             var configuration = UIButton.Configuration.plain()
             configuration.title = selectedLabel
             configuration.titleLineBreakMode = .byTruncatingTail
@@ -732,7 +754,7 @@ private struct ServerMenuButton: UIViewRepresentable {
                     .applying(UIImage.SymbolConfiguration(weight: .medium)))
             configuration.imagePlacement = .trailing
             configuration.imagePadding = 4
-            configuration.baseForegroundColor = .secondaryLabel
+            configuration.baseForegroundColor = tintsValue ? nil : .secondaryLabel
             configuration.contentInsets = .zero
             configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
                 var attributes = incoming
@@ -743,6 +765,7 @@ private struct ServerMenuButton: UIViewRepresentable {
             button.accessibilityLabel = String(localized: "Server")
             button.accessibilityValue = selectedLabel
         }
+        button.isEnabled = context.environment.isEnabled
 
         let snapshot = MenuSnapshot(
             items: items,
@@ -765,15 +788,16 @@ private struct ServerMenuButton: UIViewRepresentable {
     final class Coordinator {
         var onSelect: (Host.ID) -> Void
         var onOpenMenu: (() -> Bool)?
-        var onCheckAgain: (() -> Bool)?
+        var onCheckAgain: (() -> Void)?
         var lastSelectedLabel: String?
         var lastDynamicTypeSize: DynamicTypeSize?
+        var lastTintsValue: Bool?
         var lastSnapshot: MenuSnapshot?
 
         init(
             onSelect: @escaping (Host.ID) -> Void,
             onOpenMenu: (() -> Bool)?,
-            onCheckAgain: (() -> Bool)?
+            onCheckAgain: (() -> Void)?
         ) {
             self.onSelect = onSelect
             self.onOpenMenu = onOpenMenu
@@ -836,9 +860,8 @@ private struct ServerMenuButton: UIViewRepresentable {
                         image: UIImage(systemName: "arrow.clockwise"),
                         identifier: UIAction.Identifier("startAgent.server.checkAgain"),
                         attributes: attributes
-                    ) { [weak self, weak button] _ in
-                        guard let self, let button, self.onCheckAgain?() == true else { return }
-                        self.applyCheckingMenu(to: button)
+                    ) { [weak self] _ in
+                        self?.onCheckAgain?()
                     })
             }
             return UIMenu(title: "", children: children)
@@ -846,7 +869,7 @@ private struct ServerMenuButton: UIViewRepresentable {
     }
 }
 
-private struct ServerDetailsSheet: View {
+struct ServerDetailsSheet: View {
     let message: String
 
     @Environment(\.dismiss) private var dismiss

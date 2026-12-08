@@ -12,7 +12,7 @@ package final class ResumeConversationStore {
 
     package enum Availability: Equatable {
         case noHost
-        case cannotStart(String)
+        case serverUnavailable(LaunchServerNotice)
         case notConnected
         case checking
         case unreadable
@@ -77,13 +77,27 @@ package final class ResumeConversationStore {
         }
     }
 
+    package struct DetailsKey: Hashable {
+        package let connection: HostMachine.Connection?
+        package let readerHostID: Host.ID?
+
+        package init(
+            connection: HostMachine.Connection?,
+            readerHostID: Host.ID?
+        ) {
+            self.connection = connection
+            self.readerHostID = readerHostID
+        }
+    }
+
     package let console: ConsoleStore
     package private(set) var hosts: [Host]
     @ObservationIgnored private let recents = RecentLaunchStore()
 
-    package var selectedHostID: Host.ID? {
+    package var selectedHostConnection: HostMachine.Connection? {
         didSet {
-            guard selectedHostID != oldValue else { return }
+            guard selectedHostConnection != oldValue else { return }
+            pickedServerID = nil
             listings = [:]
             holders = [:]
             accountNames = [:]
@@ -103,6 +117,8 @@ package final class ResumeConversationStore {
     package private(set) var isReadingTitles = false
     package private(set) var home: String?
     package private(set) var resumeState: ResumeState = .idle
+    private var pickedServerID: Host.ID?
+    private var redialingServers: [Host.ID: LaunchServerAvailability] = [:]
     private var loadGeneration = 0
     private var checkedPlatforms: Set<Host.ID> = []
 
@@ -110,61 +126,131 @@ package final class ResumeConversationStore {
         self.hosts = hosts
         self.console = console
         let choices = LaunchHostChoice.grouped(hosts)
-        selectedHostID =
-            recents.preferredHostID(in: hosts) ?? (choices.count == 1 ? choices.first?.servers.first?.id : nil)
+        let remembered = recents.preferredHostID(in: hosts).flatMap { id in
+            choices.first { choice in choice.servers.contains { $0.id == id } }
+        }
+        selectedHostConnection = remembered?.id ?? (choices.count == 1 ? choices.first?.id : nil)
     }
 
     package var hostChoices: [LaunchHostChoice] { LaunchHostChoice.grouped(hosts) }
 
     package var selectedHostChoice: LaunchHostChoice? {
-        guard let selectedHostID else { return nil }
-        return hostChoices.first { choice in choice.servers.contains { $0.id == selectedHostID } }
+        guard let selectedHostConnection else { return nil }
+        return hostChoices.first { $0.id == selectedHostConnection }
     }
 
     package var serversForSelectedHost: [Host] { selectedHostChoice?.servers ?? [] }
 
     package var offersServerChoice: Bool { serversForSelectedHost.count > 1 }
 
-    package var selectedHostConnection: HostMachine.Connection? {
-        get { selectedHostChoice?.id }
-        set {
-            guard let newValue else {
-                selectedHostID = nil
-                return
-            }
-            guard let choice = hostChoices.first(where: { $0.id == newValue }), selectedHostChoice?.id != newValue
-            else { return }
-            selectedHostID = recents.preferredHostID(in: choice.servers) ?? choice.servers.first?.id
+    package var selectedServerID: Host.ID? {
+        get {
+            let servers = serversForSelectedHost
+            if let pickedServerID, servers.contains(where: { $0.id == pickedServerID }) { return pickedServerID }
+            let ready = servers.filter { console.launchAvailability(of: $0).isReady }
+            let remembered = recents.preferredHostID(in: servers)
+            if let remembered, ready.contains(where: { $0.id == remembered }) { return remembered }
+            return ready.first?.id ?? remembered ?? servers.first?.id
         }
+        set {
+            guard newValue != selectedServerID else { return }
+            pickedServerID = newValue
+            if case .failed = resumeState { resumeState = .idle }
+        }
+    }
+
+    package var serverAvailabilities: [Host.ID: LaunchServerAvailability] {
+        serversForSelectedHost.reduce(into: [:]) { $0[$1.id] = console.launchAvailability(of: $1) }
+    }
+
+    package var isCheckingServers: Bool {
+        serversForSelectedHost.contains { redialingServers[$0.id] != nil }
+    }
+
+    package var offersServerRecheck: Bool {
+        isCheckingServers || serversForSelectedHost.contains { console.launchAvailability(of: $0).offersRetry }
+    }
+
+    package func recheckUnavailableServers() async {
+        let targets = serversForSelectedHost.filter { server in
+            redialingServers[server.id] == nil && console.launchAvailability(of: server).offersRetry
+        }
+        for target in targets {
+            redialingServers[target.id] = console.launchAvailability(of: target)
+        }
+        let dials = targets.map { target in Task { await self.console.redialForLaunch(target.id) } }
+        for dial in dials {
+            await dial.value
+        }
+        for target in targets {
+            redialingServers[target.id] = nil
+        }
+    }
+
+    package var serverNotice: LaunchServerNotice? {
+        guard let id = selectedServerID, let server = serversForSelectedHost.first(where: { $0.id == id }) else {
+            return nil
+        }
+        let availability = console.launchAvailability(of: server)
+        guard !availability.isReady else { return nil }
+        let redialedFrom = redialingServers[id]
+        let shown = availability.readiness == .connecting ? redialedFrom ?? availability : availability
+        guard let title = shown.title else { return nil }
+        return LaunchServerNotice(
+            id: id, title: title, suggestion: shown.suggestion, detail: shown.detail,
+            isChecking: redialedFrom != nil || availability.readiness == .connecting,
+            offersRetry: availability.offersRetry && redialedFrom == nil)
+    }
+
+    package var launchProblem: String? {
+        guard let id = selectedServerID, let server = serversForSelectedHost.first(where: { $0.id == id }) else {
+            return nil
+        }
+        let availability = console.launchAvailability(of: server)
+        if !availability.isReady { return availability.title ?? availability.state }
+        let capabilities = console.capabilities(for: server)
+        if let message = capabilities.rexAgentLaunchUnavailable { return message }
+        guard capabilities.startsAgents else { return String(localized: "This Host can't start Agents right now.") }
+        return nil
+    }
+
+    package var readerHostID: Host.ID? {
+        let connected = serversForSelectedHost.filter { console.hostStatuses[$0.id] == .connected }
+        return recents.preferredHostID(in: connected) ?? connected.first?.id
+    }
+
+    package func serverLabel(of agent: ConsoleAgent) -> String? {
+        guard offersServerChoice, let server = serversForSelectedHost.first(where: { $0.id == agent.id.hostID }) else {
+            return nil
+        }
+        return LaunchHostChoice.serverLabel(for: server)
     }
 
     package func updateHosts(_ next: [Host]) {
         guard next != hosts else { return }
         hosts = next
-        if let selectedHostID, !next.contains(where: { $0.id == selectedHostID }) {
-            self.selectedHostID = nil
+        if let selectedHostConnection, !hostChoices.contains(where: { $0.id == selectedHostConnection }) {
+            self.selectedHostConnection = nil
         }
     }
 
     package var availability: Availability {
-        guard let hostID = selectedHostID, let host = hosts.first(where: { $0.id == hostID }) else { return .noHost }
-        let capabilities = console.capabilities(for: host)
-        if let message = capabilities.rexAgentLaunchUnavailable { return .cannotStart(message) }
-        guard capabilities.startsAgents else {
-            return .cannotStart(String(localized: "This Host can't start Agents right now."))
+        guard selectedHostChoice != nil else { return .noHost }
+        guard let reader = readerHostID else {
+            if let notice = serverNotice { return .serverUnavailable(notice) }
+            return .notConnected
         }
-        let programs = ResumableProgram.allCases.filter { console.readsConversations(of: $0.chatProgram, on: hostID) }
+        let programs = ResumableProgram.allCases.filter { console.readsConversations(of: $0.chatProgram, on: reader) }
         if !programs.isEmpty { return .reads(programs) }
-        guard console.hostStatuses[hostID] == .connected else { return .notConnected }
-        return console.knowsHostPlatform(hostID) || checkedPlatforms.contains(hostID) ? .unreadable : .checking
+        return console.knowsHostPlatform(reader) || checkedPlatforms.contains(reader) ? .unreadable : .checking
     }
 
     package var platformKey: PlatformKey {
-        PlatformKey(hostID: selectedHostID, isConnected: selectedHostID.map { console.hostStatuses[$0] == .connected } ?? false)
+        PlatformKey(hostID: readerHostID, isConnected: readerHostID != nil)
     }
 
     package func checkPlatform() async {
-        guard let hostID = selectedHostID, console.hostStatuses[hostID] == .connected else { return }
+        guard let hostID = readerHostID else { return }
         await console.resolveHostPlatform(hostID)
         guard !Task.isCancelled else { return }
         checkedPlatforms.insert(hostID)
@@ -174,13 +260,13 @@ package final class ResumeConversationStore {
         let programs: [ResumableProgram] =
             switch availability {
             case .reads(let programs): programs
-            case .noHost, .cannotStart, .notConnected, .checking, .unreadable: []
+            case .noHost, .serverUnavailable, .notConnected, .checking, .unreadable: []
             }
-        return LoadKey(hostID: selectedHostID, programs: programs, generation: loadGeneration)
+        return LoadKey(hostID: readerHostID, programs: programs, generation: loadGeneration)
     }
 
     package func load() async {
-        guard let hostID = selectedHostID, case .reads(let programs) = availability else {
+        guard let hostID = readerHostID, case .reads(let programs) = availability else {
             listings = [:]
             return
         }
@@ -190,7 +276,7 @@ package final class ResumeConversationStore {
         for (program, result) in scanned {
             finish(program, with: result, on: hostID)
         }
-        guard !Task.isCancelled, selectedHostID == hostID else { return }
+        guard !Task.isCancelled, readerHostID == hostID else { return }
         await withTaskGroup(of: Void.self) { group in
             for program in programs where scanned[program] == nil {
                 group.addTask { [weak self] in
@@ -209,24 +295,34 @@ package final class ResumeConversationStore {
     private func finish(
         _ program: ResumableProgram, with result: Result<[ListedConversation], any Error>, on hostID: Host.ID
     ) {
-        guard !Task.isCancelled, selectedHostID == hostID else { return }
+        guard !Task.isCancelled, readerHostID == hostID else { return }
         switch result {
         case .success(let conversations): listings[program] = .listed(conversations)
         case .failure(let error): listings[program] = .failed(Self.message(for: error))
         }
     }
 
+    package var detailsKey: DetailsKey {
+        DetailsKey(connection: selectedHostConnection, readerHostID: readerHostID)
+    }
+
     package func loadDetails() async {
-        guard let hostID = selectedHostID else { return }
-        let found = await console.conversationHolders(on: hostID)
-        guard !Task.isCancelled, selectedHostID == hostID else { return }
+        guard let connection = selectedHostConnection else { return }
+        var found: [ResumableConversation.ID: ConsoleAgent] = [:]
+        for server in serversForSelectedHost {
+            for (id, agent) in await console.conversationHolders(on: server.id) where found[id] == nil {
+                found[id] = agent
+            }
+        }
+        guard !Task.isCancelled, selectedHostConnection == connection else { return }
         holders = found
+        guard let hostID = readerHostID else { return }
         let home = try? await console.chatHostFiles(for: hostID).home()
-        guard !Task.isCancelled, selectedHostID == hostID else { return }
+        guard !Task.isCancelled, readerHostID == hostID else { return }
         self.home = home
         let accounts = console.hostAccountsStore(for: hostID)
         try? await accounts.load()
-        guard !Task.isCancelled, selectedHostID == hostID else { return }
+        guard !Task.isCancelled, readerHostID == hostID else { return }
         var names: [String: String] = [:]
         for program in ResumableProgram.allCases {
             for account in accounts.file.accounts(for: program.agentKind) {
@@ -319,7 +415,7 @@ package final class ResumeConversationStore {
 
     package func readTitle(of listed: ListedConversation) async {
         guard listed.conversation.title?.isEmpty != false, readTitles[listed.id] == nil,
-            listed.conversation.program != .amp, let hostID = selectedHostID, let host = hosts.first(where: { $0.id == hostID }),
+            listed.conversation.program != .amp, let hostID = readerHostID, let host = hosts.first(where: { $0.id == hostID }),
             let adapter = console.chatTranscriptAdapter(for: listed.conversation.program.chatProgram)
         else { return }
         let reference = ConversationReference(
@@ -330,7 +426,7 @@ package final class ResumeConversationStore {
             files: console.chatHostFiles(for: hostID), adapter: adapter, transcriptRoot: listed.root,
             directories: listed.conversation.directory.map { [$0] } ?? [], context: ChatProjectionContext(),
             now: { Date() })
-        guard !Task.isCancelled, selectedHostID == hostID else { return }
+        guard !Task.isCancelled, readerHostID == hostID else { return }
         readTitles[listed.id] = title ?? ""
     }
 
@@ -392,7 +488,7 @@ package final class ResumeConversationStore {
             return .unreadable(
                 String(localized: "Heeler reads an Amp thread through the Amp that has it open, so this one shows once it resumes."))
         }
-        guard let hostID = selectedHostID, let host = hosts.first(where: { $0.id == hostID }),
+        guard let hostID = readerHostID, let host = hosts.first(where: { $0.id == hostID }),
             let adapter = console.chatTranscriptAdapter(for: program)
         else { return .unreadable(String(localized: "Heeler can't read this conversation on this Host.")) }
         let reference = ConversationReference(program: program, sessionID: listed.conversation.sessionID)
@@ -413,30 +509,32 @@ package final class ResumeConversationStore {
     }
 
     package var isResuming: Bool {
-        if case .resuming = resumeState { return true }
-        return false
+        switch resumeState {
+        case .resuming, .started: true
+        default: false
+        }
     }
 
     package func placement(for listed: ListedConversation) -> ResumePlacement? {
-        guard let selectedHostID else { return nil }
-        return console.resumePlacement(for: listed.conversation, on: selectedHostID, home: home)
+        guard let selectedServerID else { return nil }
+        return console.resumePlacement(for: listed.conversation, on: selectedServerID, home: home)
     }
 
     package var workspaces: [ConsoleWorkspace] {
-        guard let selectedHostID else { return [] }
-        return console.workspaces(for: selectedHostID)
+        guard let selectedServerID else { return [] }
+        return console.workspaces(for: selectedServerID)
             .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
     package func workspaceLabel(_ id: String) -> String? {
-        guard let selectedHostID else { return nil }
-        return console.workspaces(for: selectedHostID).first { $0.id == id }?.label
+        guard let selectedServerID else { return nil }
+        return console.workspaces(for: selectedServerID).first { $0.id == id }?.label
     }
 
     package var defaultWorkspaceID: String? {
-        guard let selectedHostID else { return nil }
+        guard let selectedServerID else { return nil }
         let ids = workspaces.map(\.id)
-        if let remembered = recents.workspaceID(for: selectedHostID), ids.contains(remembered) { return remembered }
+        if let remembered = recents.workspaceID(for: selectedServerID), ids.contains(remembered) { return remembered }
         return ids.first
     }
 
@@ -456,7 +554,7 @@ package final class ResumeConversationStore {
     package func resume(
         _ listed: ListedConversation, inWorkspace workspaceID: String? = nil, recreatingDirectory: Bool = false
     ) async {
-        guard let hostID = selectedHostID, !isResuming else { return }
+        guard let hostID = selectedServerID, launchProblem == nil, !isResuming else { return }
         let kind = listed.conversation.program.agentKind
         resumeState = .resuming(listed.id)
         do {
@@ -470,7 +568,7 @@ package final class ResumeConversationStore {
                     if recreatingDirectory {
                         try await console.makeRemoteDirectory(at: directory, on: hostID)
                     } else if await directoryIsMissing(directory, on: hostID) {
-                        guard resumeState == .resuming(listed.id), selectedHostID == hostID else { return }
+                        guard resumeState == .resuming(listed.id), selectedServerID == hostID else { return }
                         resumeState = .confirmingDirectory(listed.id, directory)
                         return
                     }
