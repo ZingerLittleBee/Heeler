@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize a Heeler performance trace (see docs/agents/performance-tracing.md).
+"""Summarize a Heeler performance trace.
 
 The app writes one JSON Lines file per launch under its container's
 Library/Caches/PerfTrace when started with --perf-trace. Pass a file, or

@@ -55,7 +55,7 @@ extension's label is also written by hand there, not by `heeler-session.js`, who
 output `plugin/test/helper-extensions.test.js` holds on its side. It came from a throwaway Linux VM on
 2026-11-01 with herdr-core 0.1.13 and a local fake model behind a dummy key.
 Nothing was signed in and it is not from hc-lab, so an account could change
-what it shows; `docs/agents/herdr-compatibility.md` says how for each program.
+what it shows.
 Each `.json` names its harness version, method and what was observed, and holds
 process rows shaped for `ScriptedProcessTable.Process`, plus the files as read.
 `macos/` and `linux/` each hold one Host's run, every program in one file, which
