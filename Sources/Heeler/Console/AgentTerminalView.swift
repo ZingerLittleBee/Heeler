@@ -288,6 +288,10 @@ struct AgentTerminalView: View {
     @Environment(\.themeAppearance) private var themeAppearance
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    /// This screen's own hold on the Agent's Composer, which other windows
+    /// and Chat share (#446).
+    @State private var staleTerminalHold = UUID()
     @Environment(\.portPreviewOpener) private var portPreview
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// The scene root's window, known before this screen first renders.
@@ -508,8 +512,9 @@ struct AgentTerminalView: View {
                 cols: cols, rows: rows,
                 uncoveredRows: covered > 0 ? keyboardControl.terminal?.rows(uncovering: covered) : nil)
         }
+        let surface = attach.terminalID
         screen.onViewportTextChanged = { [attach, messageJump, interactionProbe, noticeEdge = $sizeNoticeEdge] text in
-            attach.viewportTextDidChange(text)
+            attach.viewportTextDidChange(text, from: surface)
             messageJump.deliverViewportText(text)
             interactionProbe?.value?.messageJumpDidReceiveViewportText(text)
             if attach.sizeNotice != nil || attach.terminal.sizeReport?.isSetElsewhere == true {
@@ -540,6 +545,9 @@ struct AgentTerminalView: View {
         // must not touch first responder: a slow reply cannot take the keyboard.
         screen.isLocalInputEnabled = isDirectInput || composerToDirectHandoffID != nil
         screen.isRemoteScrollEnabled = attach.input.isEnabled && attach.terminalStatus == .live
+        // Its last frame stands in for it: keys typed against that picture
+        // go nowhere, while the terminal's own replies still reach it (#446).
+        screen.holdsUserInput = attach.lastFrame != nil
         screen.claimsKeyboard = {
             [
                 keyboardHandoff,
@@ -764,6 +772,14 @@ struct AgentTerminalView: View {
         .onChange(of: activity.activationCount, initial: true) { _, _ in
             handleActivation()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { keepLastFrame() }
+        }
+        // The Composer is the Agent's, shared with Chat: only this screen,
+        // while its terminal's last frame stands in for it, holds it (#446).
+        .onChange(of: attach.lastFrame != nil, initial: true) { _, isStale in
+            composer.holdForStaleTerminal(staleTerminalHold, isStale)
+        }
         .onChange(of: console.hostConnectionGenerations[agent.hostID]) { _, generation in
             armDirectKeyboardClaimIfNeeded()
             attach.transportGenerationDidChange(generation)
@@ -799,6 +815,7 @@ struct AgentTerminalView: View {
             attach.close.didReturnToScreen()
         }
         .onDisappear {
+            composer.holdForStaleTerminal(staleTerminalHold, false)
             attach.close.didLeaveScreen(
                 reportingTo: console.outcomeReporter(
                     on: agent.hostID, title: String(localized: "Couldn't Close Agent")))
@@ -1083,6 +1100,13 @@ struct AgentTerminalView: View {
         terminalScreen
             .portPreviewLinks(portPreview) { hideKeyboard() }
             .id(attach.terminalID)
+        // Right over the terminal it stands in for, under everything else:
+        // the header still says what is happening (#446).
+        .overlay {
+            if let frame = attach.lastFrame {
+                TerminalLastFrameCover(frame: frame, background: themePalette.background)
+            }
+        }
         // A terminal that keeps its own size, a Rex Agent's, says when
         // another device set it, as its Terminals screen does (ADR 0053).
         // Over the output, under the floating buttons, the status dialog,
@@ -1485,7 +1509,7 @@ struct AgentTerminalView: View {
     /// The interaction probe's Stop, as the Composer's button runs it: the
     /// same interrupt and wait, and nothing when there is no interrupt.
     private func stopFromProbe() {
-        guard let interrupt = stopInterrupt else { return }
+        guard let interrupt = stopInterrupt, composer.acceptsDelivery else { return }
         composer.stop.stop(waiting: interrupt.wait, using: interrupt.perform)
     }
 
@@ -1847,6 +1871,16 @@ struct AgentTerminalView: View {
         directKeyboardIntent.setWantsKeyboard(true)
     }
 
+    /// Takes a picture of the terminal as it last drew, for a return after a
+    /// possible suspension to show while it rebuilds the terminal (#446).
+    /// The store keeps it only from a live terminal that has drawn.
+    private func keepLastFrame() {
+        guard attach.terminalStatus == .live, attach.hasRenderedOutput,
+            let view = keyboardControl.terminal, let frame = TerminalLastFrame.capture(view)
+        else { return }
+        attach.keepLastFrame(frame)
+    }
+
     private func handleActivation() {
         let afterPossibleSuspension = activity.lastAbsenceMayHaveSuspended
         if afterPossibleSuspension {
@@ -2102,7 +2136,12 @@ struct AgentTerminalView: View {
 
     private var connectionRecoveryTitle: String? {
         if attach.terminalStatus == .reconnecting { return String(localized: "Reconnecting…") }
-        return console.connectionRecoveryTitle(for: agent.hostID)
+        if let title = console.connectionRecoveryTitle(for: agent.hostID) { return title }
+        // The last frame stands in for the terminal a foreground return is
+        // rebuilding: the small header status says so in place of the full
+        // connecting card, which the title being set keeps away (#446).
+        if attach.lastFrame != nil { return String(localized: "Reconnecting…") }
+        return nil
     }
 
     @ViewBuilder

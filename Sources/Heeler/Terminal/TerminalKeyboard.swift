@@ -121,7 +121,7 @@ extension HeelerTerminalView {
     /// and emits both press and release events for negotiated keyboard modes.
     @discardableResult
     func sendQuickKey(_ key: AgentQuickKey, modifiers: TerminalKeyModifiers = []) -> Bool {
-        guard let press = Self.keyPress(key, modifiers: modifiers) else { return false }
+        guard !holdsUserInput, let press = Self.keyPress(key, modifiers: modifiers) else { return false }
         forgetTypedLine()
         return sendKey(press)
     }
