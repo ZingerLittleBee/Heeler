@@ -37,6 +37,20 @@ enum HerdrHostPath {
     static let pathExport = "export PATH=\\"$PATH\\""
     static func isBareHerdrCommand(_ command: String) -> Bool { command.hasPrefix("herdr ") }
 }
+
+package enum RemoteShellPath {
+    package static func isQuotableAbsolute(_ path: String) -> Bool {
+        path.hasPrefix("/") && path.unicodeScalars.allSatisfy {
+            $0.value >= 0x20 && $0.value != 0x7F && $0.value != 0x27 && $0.value != 0x5C
+        }
+    }
+}
+
+package struct RexSocket {
+    package let path: String
+    package var isWindowsPipe: Bool { Self.isWindowsPipeAddress(path) }
+    package static func isWindowsPipeAddress(_ path: String) -> Bool { path.hasPrefix("npipe://") }
+}
 """
 
 MAIN = """

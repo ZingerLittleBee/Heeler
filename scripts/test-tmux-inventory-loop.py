@@ -541,7 +541,7 @@ class LifetimeTests(LoopTestCase):
         script = self.script().decode()
         commands = [line for line in script.splitlines() if "list-panes" in line]
         self.assertEqual(len(commands), 2)
-        self.assertIn('"$t" -N -u -S "$s" list-panes -a -F "$K"', commands[0])
+        self.assertIn('open(my $lh,"-|",$t,"-N","-u","-S",$s,"list-panes","-a","-F",$F)', commands[0])
         self.assertIn('"$t" -N -u -S "$s" list-panes -a -F "$F"', commands[1])
 
     def test_it_stops_when_the_server_stops(self) -> None:
