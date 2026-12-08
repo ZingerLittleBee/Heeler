@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerDomain
 
 struct ResumeConversationPreview: View {
     let store: ResumeConversationStore

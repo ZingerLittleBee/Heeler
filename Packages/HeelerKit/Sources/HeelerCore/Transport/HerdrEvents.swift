@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// Canonical event kind: the dotted name (`pane.created`) as herdr's
 /// subscription API spells it. Event lines arrive snake_case

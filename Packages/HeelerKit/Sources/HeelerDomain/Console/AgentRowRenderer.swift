@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Separators are separate unstyled spans. UI consumers must display `text`
 /// as plain text, including plugin values, rather than interpreting Markdown.

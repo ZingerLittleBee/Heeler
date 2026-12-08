@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// One entry of Chat's `/` menu: a skill the Host offers, or the program's
 /// `/compact`.

@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import HeelerCore
 
 struct DiagnosticsExportTransferable: Transferable, Sendable {
     let appMetadata: DiagnosticsExportBundle.AppMetadata

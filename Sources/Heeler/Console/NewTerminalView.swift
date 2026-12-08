@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// The Terminals tab's New Terminal sheet (#316). On success the sheet
 /// dismisses and hands the new shell to `onCreated`, which opens it.

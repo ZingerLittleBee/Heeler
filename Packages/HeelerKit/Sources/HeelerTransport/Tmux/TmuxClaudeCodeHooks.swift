@@ -1,5 +1,7 @@
 import Foundation
 import CryptoKit
+import HeelerCore
+import HeelerChatCore
 
 /// Heeler's Claude Code hook script on a tmux Host (ADR 0046). It sits in
 /// Heeler's own folder under the Host's data home, apart from the Host Helper,

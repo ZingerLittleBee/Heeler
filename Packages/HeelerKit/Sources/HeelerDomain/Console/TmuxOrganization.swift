@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// Fills the Console's snapshot shape from a tmux server's panes (ADR 0045). A
 /// session is a Workspace, a window a Tab and a pane a Pane, named and ordered

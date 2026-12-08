@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// A Staged Image or File on a native Windows core Host, where it goes through the
 /// core's `terminal.put` and lands beside the Terminal it names (ADR 0032). Pure:

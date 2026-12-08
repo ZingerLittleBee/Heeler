@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 /// Whether an Agent's detail offers Chat (ADR 0024). Chat reads what the
 /// Agent program records of its conversation, so it needs a program with a

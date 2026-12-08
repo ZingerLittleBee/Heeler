@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// What a Workflow's journal says about the agents it ran.
 package struct ChatWorkflowProgress: Equatable, Sendable {

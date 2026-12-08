@@ -1,6 +1,9 @@
 import Foundation
 import Synchronization
 import HeelerSSH
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
 
 private struct HeelerSSHSessionListResponse: Decodable {
     package let sessions: [HerdrSession]

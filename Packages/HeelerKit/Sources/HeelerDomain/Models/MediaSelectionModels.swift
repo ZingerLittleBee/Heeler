@@ -1,5 +1,6 @@
 import Foundation
 import UniformTypeIdentifiers
+import HeelerCore
 
 package enum PickedMedia: Sendable {
     case image(any ImageSelection)

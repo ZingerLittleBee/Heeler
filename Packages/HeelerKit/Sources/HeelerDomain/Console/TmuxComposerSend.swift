@@ -1,4 +1,7 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// Composer Send on a tmux Agent (ADRs 0035 and 0045): pastes the draft into
 /// the viewed Attach's named buffer (`set-buffer`, `paste-buffer -p -r -d`) and

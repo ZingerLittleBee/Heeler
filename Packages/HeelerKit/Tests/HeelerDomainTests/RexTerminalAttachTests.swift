@@ -11,6 +11,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// A Rex terminal opened for viewing (ADR 0051), from the Console's runner to
 /// a fake server's block and data endpoint, through the store the view uses:

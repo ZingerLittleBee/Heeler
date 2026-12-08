@@ -1,5 +1,9 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 extension AgentComposerKeyboardPresentation {
     @MainActor static var toolsDockReleasesFocus: Bool {

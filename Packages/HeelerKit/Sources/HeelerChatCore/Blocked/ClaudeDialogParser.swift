@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Reads Claude Code's permission, plan, question and folder-trust dialogs
 /// from a visible-screen read.

@@ -1,5 +1,8 @@
 import Foundation
 import os
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
 
 /// Why a Rex screen read is no screen (ADR 0055). Chat never answers a prompt
 /// it could not read, so each of these fails the whole read.

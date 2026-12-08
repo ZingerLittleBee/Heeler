@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// The control connection's messages as written and read, against shapes Rex
 /// 0.1.0-preview.14 (API revision 12) was seen to use. Ids, labels and tokens

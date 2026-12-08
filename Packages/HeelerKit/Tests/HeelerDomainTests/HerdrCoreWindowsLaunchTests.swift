@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// New Agent, New Terminal and New Workspace on a native Windows core Host,
 /// through `ConsoleStore` and the real `HerdrCoreSSHTransport`, with the exec and

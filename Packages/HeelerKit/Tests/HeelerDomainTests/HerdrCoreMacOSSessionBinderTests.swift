@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Binding on a macOS core Host from what the macOS reads show (ADR 0034). The rows
 /// are `host-evidence/macos/vm-26.5.json`, a throwaway macOS 26.5 VM with no sign-in

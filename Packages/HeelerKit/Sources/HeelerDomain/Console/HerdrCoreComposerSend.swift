@@ -1,4 +1,7 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// Where a herdr-core Send types: the Attach the user is viewing, or for Chat a
 /// viewer of its own (ADR 0035).

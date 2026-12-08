@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Whether Grok Build's screen, read just before a send, shows the session
 /// Chat follows. herdr follows `/new`, `/clear` and a message sent from the

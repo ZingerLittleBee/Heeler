@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct AgentSessionSettings: Equatable, Sendable {
     package var model: String?

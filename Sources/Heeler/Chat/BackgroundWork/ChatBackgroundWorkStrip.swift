@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
 
 /// What runs beside the conversation, over the Composer: an Antigravity CLI
 /// Swarm's row when the Agent runs one, then Chat's Background Work

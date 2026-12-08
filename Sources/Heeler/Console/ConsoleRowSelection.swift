@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// How the Console's sidebar lists show the row on stage beside them.
 ///

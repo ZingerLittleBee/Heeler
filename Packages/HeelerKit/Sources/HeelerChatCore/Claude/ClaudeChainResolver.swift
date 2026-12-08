@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// The records of the conversation's current branch, ready to project.
 package struct ClaudeChain: Sendable, Equatable {

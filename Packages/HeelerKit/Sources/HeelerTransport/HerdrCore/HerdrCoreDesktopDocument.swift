@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// The spaces and tabs the Herdr desktop app keeps in the core document
 /// `herdr-app`, in the order it shows them. Heeler only reads this document:

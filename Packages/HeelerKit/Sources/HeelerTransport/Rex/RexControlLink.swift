@@ -1,5 +1,6 @@
 import Foundation
 import HeelerSSH
+import HeelerCore
 
 /// How a control link ended. A new link always needs a fresh inventory:
 /// events sent while no link was open are lost, even when the client resumes.

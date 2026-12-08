@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 struct HostUpdatesBadgeOverlay: View {
     @Environment(HostUpdatesStore.self) private var hostUpdates: HostUpdatesStore?

@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// The framed transport over a scripted locator exec and a fake core socket:
 /// which outcome the Host reads, and that nothing but the locator and one

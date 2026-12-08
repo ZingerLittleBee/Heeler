@@ -1,5 +1,8 @@
 import BackgroundTasks
 import Foundation
+import HeelerCore
+import HeelerTransport
+import HeelerDomain
 
 /// Keeps the Usage widgets current while Heeler is closed. An app refresh
 /// task reads each stale Host over a connection of its own, publishes the

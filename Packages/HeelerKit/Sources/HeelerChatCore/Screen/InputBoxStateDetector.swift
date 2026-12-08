@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// What the Agent's input box shows in a visible-screen read.
 ///

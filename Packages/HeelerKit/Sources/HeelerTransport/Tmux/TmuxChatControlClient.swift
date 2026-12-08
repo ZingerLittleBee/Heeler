@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import HeelerCore
 
 package actor TmuxChatControlClient {
     package static let idleTimeout: Duration = .seconds(120)

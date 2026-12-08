@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// Owns one cross-media Composer staging workflow. Prepared local files belong
 /// to this store; completed Host files intentionally outlive it (ADR 0005).

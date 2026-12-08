@@ -1,4 +1,5 @@
 import Foundation
+import HeelerChatCore
 
 extension AgyBackgroundTaskStop.Transcript {
     package init(chat: AgentChatStore, awaitsRecord: @escaping @MainActor () -> Bool) {

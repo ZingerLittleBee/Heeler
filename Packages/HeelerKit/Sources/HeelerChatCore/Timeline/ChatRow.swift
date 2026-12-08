@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import HeelerCore
 
 /// One row's identity in the Chat timeline.
 package enum ChatRowID: Hashable, Sendable {

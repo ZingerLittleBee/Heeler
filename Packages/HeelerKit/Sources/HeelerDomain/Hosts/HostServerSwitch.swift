@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Turns a Host's Servers on and off (ADR 0047): the catalog's part, and the
 /// host key trust beside it, which lives outside the catalog and which every

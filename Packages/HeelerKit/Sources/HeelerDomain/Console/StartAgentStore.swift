@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// One Host in a launch sheet's Host picker: the Host's name alone, and the
 /// Servers it offers there (ADR 0047).

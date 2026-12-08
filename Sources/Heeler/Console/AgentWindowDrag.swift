@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// Lets a Console row be dragged out as a new window on iPad: the row vends
 /// its Agent's user activity, and dropping it at the screen edge asks the

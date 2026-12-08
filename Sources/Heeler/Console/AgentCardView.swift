@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// The shared Agent Row Layout leads each card, after the Agent's program
 /// mark inside a ring that shows its status; Heeler Pin follows Row 1, and

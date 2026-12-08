@@ -1,5 +1,8 @@
 import Charts
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// The Usage tab's daily chart: programs stacked, the last one at the
 /// bottom (Codex below Claude Code). Touch and hold to read a day; the

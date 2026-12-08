@@ -1,5 +1,6 @@
 import Foundation
 import HeelerSSH
+import HeelerCore
 
 // Conversions between the package's SFTP types and the app's transport-neutral
 // ones, so Chat code never imports the SSH library (ADR 0011).

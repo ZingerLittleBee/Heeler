@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerChatCore
 
 /// One Host file open in Files. Text is read in place, a megabyte at a time;
 /// anything else is copied to this device first, because the system's

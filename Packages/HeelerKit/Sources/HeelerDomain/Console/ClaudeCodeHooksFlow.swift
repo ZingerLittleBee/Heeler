@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerChatCore
 
 /// Host detail's Claude Code hooks on a tmux Host (ADR 0046): each configuration
 /// root, the default one and each Claude Code Account's (ADR 0037), whether its

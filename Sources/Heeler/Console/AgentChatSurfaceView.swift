@@ -1,5 +1,10 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
+import HeelerDomain
 
 /// Agent detail's Chat surface (ADR 0024): the Agent's conversation, read
 /// from the transcript its own program writes, in place of the terminal.

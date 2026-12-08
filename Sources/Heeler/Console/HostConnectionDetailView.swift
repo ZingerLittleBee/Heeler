@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 
 /// The sheet a failing Host opens instead of expanding.

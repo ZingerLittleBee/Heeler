@@ -1,5 +1,8 @@
 import Foundation
 import Synchronization
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// Chat's own size-less Attach to one tmux Pane (ADR 0045).
 ///

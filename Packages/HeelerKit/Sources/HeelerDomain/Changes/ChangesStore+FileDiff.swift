@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// Owns file presentation without making a file read part of list refresh.
 @MainActor

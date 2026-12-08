@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum AgentUsageHostHelperNeed: Error, Equatable, Sendable {
     case notInstalled

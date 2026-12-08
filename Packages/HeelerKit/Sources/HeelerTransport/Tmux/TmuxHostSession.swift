@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import HeelerCore
 
 /// One element of a tmux Host session's update stream, in the order it happened.
 package enum TmuxHostSessionUpdate: Sendable, Equatable {

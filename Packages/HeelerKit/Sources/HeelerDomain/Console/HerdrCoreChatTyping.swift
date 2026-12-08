@@ -1,5 +1,8 @@
 import Foundation
 import Synchronization
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 enum HerdrCoreSendLeaseContext {
     final class Lease: Sendable {

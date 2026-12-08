@@ -4,6 +4,7 @@ import Observation
 import UIKit
 #endif
 import UniformTypeIdentifiers
+import HeelerCore
 
 package typealias AttachmentStageProgressHandler = @Sendable (AttachmentStageProgress) async -> Void
 package typealias ImageStager =

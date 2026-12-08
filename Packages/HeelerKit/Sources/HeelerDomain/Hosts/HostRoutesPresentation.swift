@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 extension TransportError {
     /// Whether this is a failure of one Server on a Host that was reached

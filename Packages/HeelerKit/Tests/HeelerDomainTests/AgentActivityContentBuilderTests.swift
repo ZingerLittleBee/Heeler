@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Sort, cap, and trim tests use deliberately fake pane ids (`w:p-work`,
 /// `w:p%02d` → `w:p00`) as opaque sort keys. Those values are not live herdr

@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// The widest the conversation gets on a regular-width screen; the
 /// Composer and cards share it.

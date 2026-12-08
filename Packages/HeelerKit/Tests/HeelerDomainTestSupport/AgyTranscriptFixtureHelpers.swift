@@ -5,6 +5,7 @@ import HeelerChatCore
 import HeelerChatCoreTestSupport
 #endif
 import Testing
+import HeelerExtensionCore
 
 package enum AgyTranscriptFixtureHelpers {
     package static func step(

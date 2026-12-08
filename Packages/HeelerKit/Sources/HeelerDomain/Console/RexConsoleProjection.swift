@@ -1,4 +1,8 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 enum RexFreshForegroundContext {
     struct Reading: Sendable {

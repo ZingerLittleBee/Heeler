@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Why Chat cannot show a conversation from the Host. Each case has its own
 /// explanation; none of them is an error the user caused.

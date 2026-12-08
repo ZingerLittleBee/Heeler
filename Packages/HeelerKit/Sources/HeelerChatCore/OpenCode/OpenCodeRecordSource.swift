@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Follows one OpenCode session through queries of OpenCode's own database
 /// on the Host (ADR 0025), handing the reducer the lines `OpenCodeProbe`

@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// A `heeler.chat` label against what a check of the Agent's process finds
 /// (ADR 0034), for each program whose exact evidence can be missing.

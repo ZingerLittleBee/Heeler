@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// What a Rex server's inventory reads as, and how events and answers keep it
 /// current in order: no answer undoes a newer event or answer, a burst of

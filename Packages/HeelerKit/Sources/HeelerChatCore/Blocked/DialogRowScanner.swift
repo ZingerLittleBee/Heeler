@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// A row that opens a numbered option, read from its text: an optional
 /// pointer, the number, a period and a blank. Claude draws `❯ 1. Yes` and

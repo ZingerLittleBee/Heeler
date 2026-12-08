@@ -3,6 +3,7 @@ import Testing
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
+import HeelerExtensionCore
 
 /// The deep-link and suppression decisions (#74) as pure functions: kid →
 /// Host resolution through the Notification Key records established at

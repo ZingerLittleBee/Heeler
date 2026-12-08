@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 @MainActor
 final class WhatsNewResumeAction {

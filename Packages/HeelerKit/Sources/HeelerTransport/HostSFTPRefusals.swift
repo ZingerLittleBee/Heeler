@@ -1,6 +1,7 @@
 import Foundation
 import HeelerSSH
 import Synchronization
+import HeelerCore
 
 /// Whether one Host's SSH server has refused the SFTP subsystem.
 ///

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// The files a Pi or Oh My Pi edit changed, from its result's `details`.
 ///

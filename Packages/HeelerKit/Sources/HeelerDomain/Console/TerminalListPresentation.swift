@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// The Console's bottom tabs (#316). Hosts is Host management, the screen
 /// the toolbar's Hosts button used to present, and Settings the sheet its

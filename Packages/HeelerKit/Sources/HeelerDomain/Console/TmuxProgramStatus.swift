@@ -1,4 +1,5 @@
 import Foundation
+import HeelerTransport
 
 /// A tmux Pane's Program Status as its `@heeler-status` option holds it
 /// (ADR 0046): OSC 7501's words joined by `:`, then the Pane's two counts. Only

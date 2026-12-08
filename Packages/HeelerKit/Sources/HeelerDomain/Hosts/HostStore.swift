@@ -1,6 +1,8 @@
 import Foundation
 import OSLog
 import Observation
+import HeelerExtensionCore
+import HeelerCore
 #if canImport(UIKit)
 import UIKit
 #endif

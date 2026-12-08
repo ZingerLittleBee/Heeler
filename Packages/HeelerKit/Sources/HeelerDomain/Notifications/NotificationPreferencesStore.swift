@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// Scoped borrow of a Host's live connection for Notification Registration
 /// work (#75). The Console already keeps one SSH connection per Host;

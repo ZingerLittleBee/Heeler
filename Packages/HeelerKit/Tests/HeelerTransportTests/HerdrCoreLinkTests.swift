@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 private let helloResult: JSONValue = .object([
     "generation": .number(1), "version": .string("0.1.13"),

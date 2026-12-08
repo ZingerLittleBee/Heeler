@@ -1,4 +1,7 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// A conversation the user could confirm as the one an Agent is in (ADR 0034).
 package struct ChatSessionCandidate: Identifiable, Equatable, Sendable {

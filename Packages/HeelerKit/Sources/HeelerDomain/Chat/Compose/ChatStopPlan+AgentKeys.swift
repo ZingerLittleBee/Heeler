@@ -1,4 +1,5 @@
 import Foundation
+import HeelerChatCore
 
 extension ChatStopPlan {
     @MainActor package func composerInterrupt(

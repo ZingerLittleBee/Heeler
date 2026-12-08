@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerChatCore
 
 /// Chat's `/` menu above the Composer's text: the commands and skills a
 /// leading `/` matches. Tapping one completes it in the draft and sends

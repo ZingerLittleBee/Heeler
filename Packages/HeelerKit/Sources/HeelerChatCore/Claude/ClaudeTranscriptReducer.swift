@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// The Claude Code adapter: folds transcript lines into an index and projects
 /// the conversation's current branch on demand.

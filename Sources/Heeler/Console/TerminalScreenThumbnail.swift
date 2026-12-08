@@ -1,6 +1,7 @@
 import SwiftUI
 import Synchronization
 import UIKit
+import HeelerCore
 
 struct TerminalScreenColors: Equatable, Hashable, Sendable {
     let background: Color

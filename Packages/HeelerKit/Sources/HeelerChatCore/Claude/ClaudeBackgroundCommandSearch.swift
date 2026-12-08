@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum ClaudeTaskOutputEnd: Equatable, Sendable {
     case open

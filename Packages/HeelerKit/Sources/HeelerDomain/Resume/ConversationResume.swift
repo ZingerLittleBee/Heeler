@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 package enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
     case claude

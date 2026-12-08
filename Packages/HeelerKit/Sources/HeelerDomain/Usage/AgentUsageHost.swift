@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// A Host as Usage reads it. The Servers of one Host read the same Transcripts
 /// under the same account, so a reading added up for each of them would count

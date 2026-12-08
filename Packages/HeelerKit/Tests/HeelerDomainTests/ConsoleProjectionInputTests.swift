@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// A projection other than herdr-core supplies Composer Send, or declines it.
 /// `ConsoleStore` must take that answer instead of testing the projection's type.

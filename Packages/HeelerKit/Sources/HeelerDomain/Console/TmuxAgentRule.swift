@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerTransport
 
 /// Which tmux Pane is an Agent (ADR 0045). A Pane is one while a known agent
 /// program holds its foreground, read as `HerdrCoreAgentRule` reads a

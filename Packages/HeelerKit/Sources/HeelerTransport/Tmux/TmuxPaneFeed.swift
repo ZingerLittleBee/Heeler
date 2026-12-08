@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// What one Attach makes of its control client's events (ADR 0045): the
 /// bytes for a terminal that shows only its Pane, and the commands that get

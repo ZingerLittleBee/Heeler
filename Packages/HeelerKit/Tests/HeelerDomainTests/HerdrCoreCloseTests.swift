@@ -11,6 +11,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Close on a core Host, through `ConsoleStore` and a scripted core: each
 /// affected Terminal gets one `terminal.kill`, sent as a mutation and never again

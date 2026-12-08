@@ -3,6 +3,7 @@ import Testing
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
+import HeelerExtensionCore
 
 /// The shared seen-mark vectors (ADR 0033): the app writes each file byte for byte,
 /// and the Helper's tests parse the same ones.

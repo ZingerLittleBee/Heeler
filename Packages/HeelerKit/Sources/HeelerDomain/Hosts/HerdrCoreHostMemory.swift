@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerTransport
 
 /// What this device remembers of each herdr-core Host: the core it last spoke
 /// to, the kernel a locator last found, the directory it first saw each Terminal launched in, which decides that

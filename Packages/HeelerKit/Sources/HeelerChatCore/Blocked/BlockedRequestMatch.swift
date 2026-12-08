@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import HeelerCore
 
 /// Finds the transcript's request behind a dialog on screen. The screen
 /// decides what a card offers; the request fills in what a narrow or tall

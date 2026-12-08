@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// How the Agent that gets a Hand Off is asked to use it.
 package enum HandOffMode: String, CaseIterable, Identifiable, Sendable {

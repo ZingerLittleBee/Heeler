@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerTransport
 
 /// A Server one look at a Host found: which one, and whether it answers now.
 package struct FoundServer: Hashable, Codable, Identifiable, Sendable {

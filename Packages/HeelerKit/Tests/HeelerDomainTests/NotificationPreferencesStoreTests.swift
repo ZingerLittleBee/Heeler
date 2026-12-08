@@ -10,6 +10,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// `NotificationTransportProvider` double: hands each Host's scripted (or
 /// real, in the e2e suite) Transport to the operation. Hosts without one are

@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// The skill's full document, fetched on demand when "View Content" is
 /// chosen from a row's long-press menu. Presented by the screen (the

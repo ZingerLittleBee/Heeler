@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerTransport
 
 /// One core Host's Host Helper as Host detail and the install sheet show it.
 /// Each read and action runs over a connection of its own, like the plugin's:

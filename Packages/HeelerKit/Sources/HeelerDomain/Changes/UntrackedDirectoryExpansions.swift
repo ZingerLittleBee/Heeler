@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// Which untracked directories are expanded, and what their listing returned.
 /// A successful Changes read drops every listing still in flight. Collapsing

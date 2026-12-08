@@ -1,6 +1,7 @@
 import AVFoundation
 import SwiftUI
 import UIKit
+import HeelerCore
 
 struct WhatsNewMediaView: View {
     static let aspectRatio: CGFloat = 4 / 3

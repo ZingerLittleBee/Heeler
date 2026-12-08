@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import HeelerCore
 
 package extension AmpPluginLocation {
     private static let previousSize = 8078

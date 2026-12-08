@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 struct ChatSwarmListView<ItemID: Hashable & Sendable, Payload: Sendable, RowContent: View>: UIViewControllerRepresentable {
     let state: ChatSwarmListState<ItemID, Payload>

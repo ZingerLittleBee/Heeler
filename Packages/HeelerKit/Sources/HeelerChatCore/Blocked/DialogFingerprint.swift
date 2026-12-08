@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import HeelerCore
 
 /// Identifies a dialog by what it asks, not by where the user is in it.
 ///

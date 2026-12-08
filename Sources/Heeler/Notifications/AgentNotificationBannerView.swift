@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// The in-app Agent Notification banner (#77): a thin top overlay rendering
 /// the push copy. Every decision — when to show, suppress, and dismiss —

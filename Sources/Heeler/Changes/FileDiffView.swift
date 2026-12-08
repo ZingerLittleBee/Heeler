@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// One file's lazy read. Pulling and retrying belong to this file, not the
 /// Checkout's list, and leaving cancels every read owned by the presentation.

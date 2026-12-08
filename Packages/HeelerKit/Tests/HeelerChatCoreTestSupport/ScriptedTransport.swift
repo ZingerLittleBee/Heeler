@@ -3,6 +3,7 @@ import Testing
 
 import HeelerCore
 import HeelerChatCore
+import HeelerExtensionCore
 #if canImport(HeelerCoreTestSupport)
 import HeelerCoreTestSupport
 #endif

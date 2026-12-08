@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// The per-Host Notification Registration ceremony (#72, ADR 0008): mint or
 /// reuse the Host's Notification Key, then write this device's entry into

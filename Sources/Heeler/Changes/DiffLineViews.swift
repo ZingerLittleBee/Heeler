@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// One line beside its gutter: the line numbers on the gutter's wash, the
 /// sign, and the code on the line's wash. A unified row shows both numbers;

@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
 
 /// An assistant message's Markdown, one block at a time: paragraphs and
 /// headings as text, list items after their markers, quotes with a bar,

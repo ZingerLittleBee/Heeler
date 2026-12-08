@@ -1,6 +1,7 @@
 import Foundation
 
 import HeelerCore
+import HeelerExtensionCore
 
 /// The shared notification session v1 vectors from `plugin/test-vectors/`,
 /// the single source of truth for how a registration entry's `session`

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerChatCore
 
 /// The pictures image rows show under their titles (ADR 0024). A file is
 /// read only while a row shows it, one file at a time over Chat's own Host

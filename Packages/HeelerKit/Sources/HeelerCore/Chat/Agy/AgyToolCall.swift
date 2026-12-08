@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// One Antigravity CLI tool call, gathered from its planner response, its
 /// result and, for a command sent to the background, the system message

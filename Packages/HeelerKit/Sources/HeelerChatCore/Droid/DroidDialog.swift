@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Each answer belongs to one live process on one instance of its terminal server.
 package struct DroidDialogTarget: Equatable, Sendable {

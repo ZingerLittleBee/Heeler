@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 extension AgentChatStore {
     package func inspectDroidTask(_ item: ChatBackgroundWorkItem, session: String, stop: Bool) async -> String {

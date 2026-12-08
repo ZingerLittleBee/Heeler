@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum AgentTerminalDisplayTitle {
     package static func title(for agent: ConsoleAgent) -> String {

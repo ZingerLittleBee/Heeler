@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// An untracked directory and, once expanded, the files inside it. Child
 /// rows are the same file row as the rest of the list. A nested repository

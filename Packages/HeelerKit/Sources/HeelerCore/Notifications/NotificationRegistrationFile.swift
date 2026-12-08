@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// Why Notification Registration failed. A closed taxonomy so the UI can
 /// distinguish "install the plugin on this Host" from "the write broke"

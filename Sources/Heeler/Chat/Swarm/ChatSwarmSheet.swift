@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// Sheet presentation for the 3-tab Swarm console: standard form sizing on
 /// regular width (never re-measuring scroll geometry on every frame) and

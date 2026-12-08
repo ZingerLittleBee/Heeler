@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// The Appearance pane inside the Keys keyboard: font, text size, and theme.
 ///

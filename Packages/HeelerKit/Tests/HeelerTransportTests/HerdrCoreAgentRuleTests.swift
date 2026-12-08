@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// The Agent rule (ADR 0032) from the shared vector the Helper's Node side reads
 /// too: each case is a core Terminal record and the Agent it holds.

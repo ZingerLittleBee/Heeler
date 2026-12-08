@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package extension DevinSession {
     static func target(root: String, members: [String], facts: [String: HostProcessReader.Facts],

@@ -11,6 +11,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Console state store (#8) against scripted transports: snapshot-then-delta
 /// sync, Blocked-first sorting, membership resyncs, and snippets — protocol

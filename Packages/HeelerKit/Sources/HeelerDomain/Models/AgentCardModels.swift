@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 package struct AgentCardPresentation: Equatable, Sendable {
     package let rows: [[RenderedToken]]

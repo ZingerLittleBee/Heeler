@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import HeelerExtensionCore
 
 package enum RSAKeyStoreError: Error, Equatable {
     case storedKeyCorrupt

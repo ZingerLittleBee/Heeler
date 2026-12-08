@@ -4,6 +4,7 @@ import Observation
 import UIKit
 #endif
 import UserNotifications
+import HeelerCore
 
 /// Which APNs environment this build's device tokens belong to — the `env`
 /// field of the Notification Registration file contract. Debug builds run

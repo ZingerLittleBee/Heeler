@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
 import UserNotifications
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
+import HeelerDomain
 
     /// The only entry point for deterministic product screenshots. The
     /// entire implementation is excluded from device and Release builds.

@@ -5,6 +5,7 @@ import Testing
 @testable import HeelerChatCore
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
+import HeelerExtensionCore
 
 /// What leaves for a Rex terminal of the bytes Heeler's view writes (ADR
 /// 0051): the emulator's answers to queries never; keys, text and mouse

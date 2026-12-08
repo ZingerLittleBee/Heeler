@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Binding Codex, Grok Build, OpenCode and Antigravity CLI from what a Host shows
 /// (ADR 0034). The

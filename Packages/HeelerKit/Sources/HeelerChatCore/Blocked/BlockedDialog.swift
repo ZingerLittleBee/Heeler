@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Which prompt a parsed dialog is. The kind fixes the anchors the parser
 /// matched and the actions a card may plan; a prompt the parsers do not

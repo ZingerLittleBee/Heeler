@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import HeelerCore
 
 /// Chat's on-device cache: one JSON document per conversation under
 /// `Caches/HeelerChatCache/v1/<host-id>/`, written with complete file

@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import HeelerSSH
+import HeelerCore
 
 /// The production pairing ceremony client (ADR 0007): a dedicated one-shot
 /// SSH client beside Transport. Two short-lived connections perform Bootstrap

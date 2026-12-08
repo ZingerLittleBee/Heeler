@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// Lists what a core Agent's conversation could be, when nothing on the Host says
 /// (ADR 0034). The user reads a candidate's conversation before choosing it, which

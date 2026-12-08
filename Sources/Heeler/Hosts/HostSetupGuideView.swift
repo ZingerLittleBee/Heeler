@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 enum HostSetupGuideAction: Equatable {
     case scanToPair

@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Dedicated sheet for adding a `step-ca` or `Manual` Certificate Profile.
 /// Uses an Apple Mail-style optimistic flow: `step-ca` starts with just CA URL + optional Name,

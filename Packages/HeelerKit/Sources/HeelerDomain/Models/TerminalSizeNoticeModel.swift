@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import HeelerCore
 
 package struct TerminalSizeNotice: Equatable {
     package enum Phase: Equatable {

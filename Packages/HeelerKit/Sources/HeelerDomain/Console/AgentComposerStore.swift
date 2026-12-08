@@ -1,6 +1,10 @@
 import Foundation
 import Observation
 import os
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// Local draft operations shared by the plain-text Composer, Snippet and Skill
 /// insertion, file path insertion, and staged image attachments.

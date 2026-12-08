@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// What the user last chose or launched, so the new-agent sheet opens on it
 /// (#12, #601): launching several agents on the same Host and into the same

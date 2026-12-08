@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerDomain
 
 /// Settings › Voice Input, and the sheet the Composer's mic opens before
 /// setup. The service, its key, the Keywords, and the Prompt change only on

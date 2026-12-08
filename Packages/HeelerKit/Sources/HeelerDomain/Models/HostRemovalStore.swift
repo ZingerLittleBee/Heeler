@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 package struct HostRemovalRequest: Equatable {
     package let hosts: [Host]

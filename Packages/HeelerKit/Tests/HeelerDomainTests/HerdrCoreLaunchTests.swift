@@ -10,6 +10,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// New Agent and New Terminal on a core Host, through `ConsoleStore` and the
 /// form stores over the scripted core transport: the exact `terminal.run`

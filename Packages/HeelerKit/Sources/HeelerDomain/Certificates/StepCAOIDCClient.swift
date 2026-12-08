@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Injectable interactive browser auth session so OIDC flows can be unit-tested without UIKit.
 @MainActor

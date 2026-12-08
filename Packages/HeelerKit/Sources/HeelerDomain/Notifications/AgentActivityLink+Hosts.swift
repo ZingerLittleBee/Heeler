@@ -1,4 +1,7 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
 
 extension AgentActivityLink.Target {
     /// The Agent this link opens among the saved `hosts`, or nil for the

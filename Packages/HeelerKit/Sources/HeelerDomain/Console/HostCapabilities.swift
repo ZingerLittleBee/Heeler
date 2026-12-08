@@ -1,5 +1,8 @@
 /// What the Herdr desktop app on a core Host can name right now (ADR 0032). None
 /// at all while the app cannot be reached or the capability is off.
+import HeelerCore
+import HeelerTransport
+
 package struct HerdrAppNaming: Equatable, Sendable {
     /// The Workspaces it shows, by Workspace id. A derived Workspace, or a space
     /// it has not adopted yet, is not one of them.

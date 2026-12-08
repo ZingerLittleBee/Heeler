@@ -4,6 +4,7 @@ import Synchronization
 import HeelerCore
 import HeelerChatCore
 import HeelerTransport
+import HeelerExtensionCore
 #if canImport(HeelerCoreTestSupport)
 import HeelerCoreTestSupport
 #endif

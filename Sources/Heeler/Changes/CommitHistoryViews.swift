@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 struct CommitHistoryList: View {
     let store: ChangesStore

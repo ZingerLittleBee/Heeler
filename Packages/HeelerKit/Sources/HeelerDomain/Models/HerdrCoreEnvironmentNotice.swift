@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct HerdrCoreEnvironmentNotice: Equatable, Sendable {
     package struct Variable: Equatable, Identifiable, Sendable {

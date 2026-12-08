@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import HeelerCore
 
 /// One block of an assistant message's Markdown, in reading order: a
 /// paragraph, a heading, a list item, a code block and so on.

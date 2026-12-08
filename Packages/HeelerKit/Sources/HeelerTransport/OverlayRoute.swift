@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import HeelerCore
 
 package struct OverlayStream: Sendable {
     package let descriptor: Int32

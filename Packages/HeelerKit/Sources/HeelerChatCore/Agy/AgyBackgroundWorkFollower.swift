@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Follows SFTP side files of an Antigravity CLI conversation's running
 /// Background Work (`agy:task:*` task logs and `agy:subagent:*` transcripts)

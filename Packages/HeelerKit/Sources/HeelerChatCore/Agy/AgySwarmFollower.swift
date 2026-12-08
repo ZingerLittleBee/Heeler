@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Follows SFTP side files of an Antigravity CLI native Swarm
 /// (`brain/<id>/.system_generated/swarm/members.json`, `board.jsonl`,

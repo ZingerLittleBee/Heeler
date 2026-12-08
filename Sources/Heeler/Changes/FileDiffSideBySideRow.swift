@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// One side-by-side pair. Both cells stretch to the taller side. VoiceOver
 /// reads the row as one element: the removed line, then the added line.

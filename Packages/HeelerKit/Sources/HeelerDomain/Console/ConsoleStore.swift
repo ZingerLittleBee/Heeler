@@ -1,6 +1,10 @@
 import Foundation
 import Observation
 import Synchronization
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// The Console aggregate: reconciles the Host catalog and publishes one
 /// Agent list with Pin and status-priority ordering across every Server Kind. Each ConsoleHostProjection

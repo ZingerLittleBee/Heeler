@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// The generation-1 herdr-core API is JSON-RPC, not the Herdr TUI wire
 /// protocol. These are its envelope, for the link and the typed records.

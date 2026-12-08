@@ -1,5 +1,6 @@
 import Foundation
 import UniformTypeIdentifiers
+import HeelerCore
 
 package enum ComposerDropItem: Equatable, Sendable {
     case text(String)

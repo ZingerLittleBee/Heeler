@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerTransport
+import HeelerDomain
 
 @main
 struct HeelerApp: App {

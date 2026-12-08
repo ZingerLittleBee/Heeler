@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 struct WhatsNewChatResumeTip: View {
     static let maximumWidth: CGFloat = 380

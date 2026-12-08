@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerChatCore
 
 /// One Agent's Composer, the staging its picks and drops upload through, and
 /// the keys queue Chat presses its program's keys in.

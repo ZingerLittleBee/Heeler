@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// What the Helper needs of an SSH connection. Real SSH is `HeelerSSHTransport`;
 /// tests script the Host.

@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// The Snippets pane inside the Keys keyboard: a single scrolling column, one
 /// Snippet per row.

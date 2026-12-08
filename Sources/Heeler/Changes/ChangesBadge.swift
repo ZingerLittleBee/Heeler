@@ -1,6 +1,8 @@
 import Foundation
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// An Agents list row's glance at its Agent's Checkout Changes: the line
 /// totals of the latest read, the same numbers the Changes header shows for

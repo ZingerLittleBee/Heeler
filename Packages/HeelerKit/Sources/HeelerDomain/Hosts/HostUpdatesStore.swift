@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerTransport
 
 /// Which of the Hosts' Plugins and Helpers this app carries a newer version
 /// of, and the updates that bring them up (ADR 0048).

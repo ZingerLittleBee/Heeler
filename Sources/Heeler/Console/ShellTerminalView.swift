@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Local Agent Detail destination for one ordinary herdr shell terminal.
 /// Ghostty owns direct keyboard input, output, scrollback and resize. There is

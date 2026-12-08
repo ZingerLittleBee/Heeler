@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// The lines of a change, exactly as they go away and come.
 struct HarnessConfigChangeLines: View {

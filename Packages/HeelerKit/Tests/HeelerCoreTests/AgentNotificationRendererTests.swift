@@ -4,6 +4,7 @@ import UserNotifications
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
+import HeelerExtensionCore
 
 /// The service extension's whole job as a pure function: pick the right
 /// Notification Key by the envelope's kid, decrypt, and rewrite the alert to

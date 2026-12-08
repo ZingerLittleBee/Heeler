@@ -1,4 +1,5 @@
 import UIKit
+import HeelerChatCore
 
 /// The zoomable sheet a row's thumbnail opens. A long press previews it
 /// and becomes the sheet when committed.

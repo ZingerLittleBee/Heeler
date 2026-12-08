@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Where a core's Terminals land (ADR 0032), from the Terminals, the desktop
 /// app's document, first-seen directories and checkout roots. Expected names

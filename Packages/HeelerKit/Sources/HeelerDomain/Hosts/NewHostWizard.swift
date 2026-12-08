@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// Adding a Host (ADR 0047): connect, trust its key, choose which of its
 /// Servers to turn on. Nothing reaches the catalog before the last step, so a

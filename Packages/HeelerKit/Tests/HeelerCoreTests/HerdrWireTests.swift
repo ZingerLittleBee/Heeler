@@ -3,6 +3,7 @@ import Testing
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
+import HeelerExtensionCore
 
 // Pure wire-format tests: no sshd, no sockets. Response fixtures mirror
 // herdr 0.7.5 (protocol 17) server responses.

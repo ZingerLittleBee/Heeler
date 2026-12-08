@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Factory delivers asynchronous results as hidden model context. Accept only
 /// the protocol header. Command output and a child report are opaque payloads.

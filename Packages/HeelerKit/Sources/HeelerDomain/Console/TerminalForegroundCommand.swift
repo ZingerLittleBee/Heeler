@@ -1,4 +1,5 @@
 import Foundation
+import HeelerTransport
 
 package enum TerminalForegroundCommand {
     private static let maximumLength = 160

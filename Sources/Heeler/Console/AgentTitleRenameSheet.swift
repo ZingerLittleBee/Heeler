@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerDomain
 
 struct AgentTitleRenameSheet: View {
     @State private var store: AgentTitleRenameStore

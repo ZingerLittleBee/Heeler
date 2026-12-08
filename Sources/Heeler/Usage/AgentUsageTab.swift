@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// The Usage tab on an iPhone, and in an iPad window too narrow for a
 /// sidebar.

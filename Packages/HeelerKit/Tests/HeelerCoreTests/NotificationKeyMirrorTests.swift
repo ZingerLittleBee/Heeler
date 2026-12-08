@@ -3,6 +3,7 @@ import Testing
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
+import HeelerExtensionCore
 
 /// The app-group Notification Key mirror: the Live Activity widget's
 /// fallback when the Keychain is unreachable in its locked rendering

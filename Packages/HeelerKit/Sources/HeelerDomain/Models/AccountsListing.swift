@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum AccountsListing {
     package static func footer(for kind: SupportedAgentKind, variable: String?) -> String {

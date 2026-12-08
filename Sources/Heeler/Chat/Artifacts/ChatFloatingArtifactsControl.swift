@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 struct ChatFloatingArtifactsControl: View {
     let chat: AgentChatStore?

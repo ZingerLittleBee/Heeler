@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// A live terminal on a fake core's framed link, checked byte for byte against
 /// frames captured from herdr-core 0.1.13.

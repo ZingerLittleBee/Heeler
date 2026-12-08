@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// The Agents list's Changes totals, read by the list itself: one store per
 /// Agent, made when its row first shows and kept while the Agent is in the

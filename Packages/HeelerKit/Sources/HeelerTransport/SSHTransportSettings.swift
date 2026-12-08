@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// How to reach one Host, authenticate against it, and find its herdr socket.
 package struct SSHTransportSettings: Sendable {

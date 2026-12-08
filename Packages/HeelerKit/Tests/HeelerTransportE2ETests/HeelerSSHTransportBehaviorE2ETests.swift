@@ -8,6 +8,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 @Suite(
     "HeelerSSH Transport behavior e2e",

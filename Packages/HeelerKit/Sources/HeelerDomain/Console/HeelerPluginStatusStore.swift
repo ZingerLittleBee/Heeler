@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// Each Host's Heeler plugin, read on demand over the Console's existing
 /// connection so Settings can say which features the Host's plugin lacks.

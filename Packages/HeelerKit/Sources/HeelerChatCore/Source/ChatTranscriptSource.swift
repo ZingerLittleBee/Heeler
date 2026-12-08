@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// What a conversation engine follows: a transcript file on the Host, which
 /// `TranscriptFollower` reads, or a program's store read by query (ADR 0025).

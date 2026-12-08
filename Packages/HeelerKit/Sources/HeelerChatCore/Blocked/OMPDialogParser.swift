@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Reads Oh My Pi's dialog panels from a visible-screen read.
 ///

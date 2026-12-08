@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Decodes relay-assembled `content-state` bytes with the exact decoder
 /// ActivityKit uses (default `JSONDecoder`), proving a pushed update cannot

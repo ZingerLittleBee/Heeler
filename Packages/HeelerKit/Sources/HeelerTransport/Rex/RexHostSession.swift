@@ -1,6 +1,8 @@
 import Foundation
 import HeelerSSH
 import Synchronization
+import HeelerExtensionCore
+import HeelerCore
 
 /// One element of a Rex Host session's update stream, in the order it happened.
 package enum RexHostSessionUpdate: Sendable, Equatable {

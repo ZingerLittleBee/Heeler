@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// A Host as the GitHub tab lists it: one machine, whichever of its Servers
 /// is connected. gh is the machine's, not a Server's (ADR 0065).

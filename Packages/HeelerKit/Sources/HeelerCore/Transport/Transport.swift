@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// The app-side abstraction that executes herdr API requests over SSH.
 /// UI code talks to Transport, never to SSH primitives (ADR 0011).

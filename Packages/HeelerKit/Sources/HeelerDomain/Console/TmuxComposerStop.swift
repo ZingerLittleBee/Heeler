@@ -1,4 +1,8 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// The tmux name of one herdr key, read back from the bytes the terminal view
 /// would send for it (`TerminalKeyEncoder`, then `TmuxKeyReader`).

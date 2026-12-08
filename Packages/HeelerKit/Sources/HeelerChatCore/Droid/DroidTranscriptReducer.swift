@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Factory's v2 session file wraps Anthropic-style content blocks in message
 /// records. Tool replies have the user role too. Only a visible user message

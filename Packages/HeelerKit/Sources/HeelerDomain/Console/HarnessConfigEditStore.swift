@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerChatCore
 
 /// The harness edits this device applied, per Host, for undoing them. It goes with
 /// the Host and outlives its core and its Host Helper, since the edit is in the

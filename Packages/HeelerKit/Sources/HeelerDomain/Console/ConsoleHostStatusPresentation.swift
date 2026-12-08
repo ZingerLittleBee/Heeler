@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// One Console list row for a Host's connection or snapshot condition.
 ///

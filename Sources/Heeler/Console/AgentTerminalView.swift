@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// Stable in-process seam for exercising Agent-detail behavior without relying
 /// on hosted SwiftUI accessibility. iOS 26 does not materialize those elements

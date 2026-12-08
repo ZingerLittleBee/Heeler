@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerDomain
 
 /// How a Host's connection reads at a glance, shared by the Hosts list and
 /// the Console's Host headers so one state never wears two looks. Wherever

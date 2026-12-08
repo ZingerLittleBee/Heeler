@@ -1,4 +1,8 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// The Agent holding a Rex block's foreground, read afresh: its process id and
 /// kind. Rex names no start time, so a process that took the same id under the

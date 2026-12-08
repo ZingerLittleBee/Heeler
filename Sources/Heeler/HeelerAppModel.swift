@@ -1,6 +1,10 @@
 import Observation
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// The stores every window shares, and the app-wide wiring between them.
 ///

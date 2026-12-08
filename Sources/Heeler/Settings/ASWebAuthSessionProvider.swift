@@ -1,5 +1,6 @@
 import AuthenticationServices
 import UIKit
+import HeelerDomain
 
 /// Production `ASWebAuthenticationSession` wrapper with strong retention, task cancellation
 /// support, single-resume guard, and friendly error mapping.

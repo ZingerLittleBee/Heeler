@@ -1,5 +1,6 @@
 import Foundation
 import HeelerSSH
+import HeelerCore
 
 /// The byte-stream boundary of herdr's non-PTY terminal controller.
 package protocol WindowsTerminalExecChannel: Sendable {

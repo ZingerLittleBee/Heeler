@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum AgentListFieldsCopy {
     package static let noHosts = String(localized: "Add a Host to configure its Agent rows.")

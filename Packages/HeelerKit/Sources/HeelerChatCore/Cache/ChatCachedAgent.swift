@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// A saved Chat entry point, not a claim that its Agent is still running.
 /// Only identity, conversation binding and display context survive relaunch.

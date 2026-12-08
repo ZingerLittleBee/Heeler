@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Chat's Send, Stop and Blocked answers on a core Host (ADR 0035), from the Composer
 /// and the stores down: the real Console, Host session and link, with the core

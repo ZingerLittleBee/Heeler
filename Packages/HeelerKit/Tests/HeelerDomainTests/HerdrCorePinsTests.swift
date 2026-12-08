@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// A core Agent's Pin through `ConsoleStore`, on a device whose defaults outlive
 /// each launch. herdr-core never reuses an address, so unlike a Herdr TUI Pin

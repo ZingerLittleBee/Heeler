@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Notification and Usage files on a herdr-core or tmux Host, rooted at the Host
 /// Helper's directory and never at the plugin's configuration directory (ADRs

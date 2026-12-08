@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// The new-agent sheet (#12, User Story 8): pick a Host and a launch target
 /// (an existing Workspace or a new one at a remote directory), type an

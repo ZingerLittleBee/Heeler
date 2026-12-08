@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// The diff's colours. Green additions and red removals follow GitHub. With
 /// Differentiate Without Color on, the diff switches to Heeler's blue and

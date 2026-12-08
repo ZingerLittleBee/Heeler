@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 package enum ChatShellCommandSender {
     package static let shellModePollInterval: Duration = .milliseconds(100)

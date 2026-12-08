@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
 
 struct AmpPluginInstallSheet: View {
     struct Request: Identifiable {

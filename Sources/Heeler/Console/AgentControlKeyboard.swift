@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Both pages live inside the tools dock's measured system-keyboard footprint.
 /// Page changes never update the keyboard inset or recreate the Composer.

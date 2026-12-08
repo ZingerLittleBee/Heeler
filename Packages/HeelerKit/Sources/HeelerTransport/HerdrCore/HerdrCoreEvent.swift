@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// A Terminal's OSC 7501 report, in the program's own words.
 package struct HerdrCoreTerminalStatus: Decodable, Equatable, Sendable {

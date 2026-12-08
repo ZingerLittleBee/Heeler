@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Picks one field for one side of a row slot and saves it at once. On a Host
 /// following a plugin every side offers herdr fields, Heeler fields, and custom

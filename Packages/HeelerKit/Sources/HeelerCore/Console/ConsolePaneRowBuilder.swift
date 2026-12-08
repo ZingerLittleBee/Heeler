@@ -1,6 +1,8 @@
 /// Builds the Console's rows from one Host's inventory, in the snapshot shape
 /// every Server Kind fills (ADR 0032). Where the inventory lists an id twice,
 /// its first entry wins.
+import HeelerExtensionCore
+
 package struct ConsolePaneRowBuilder {
     package let host: Host
     package let inventory: SessionSnapshot

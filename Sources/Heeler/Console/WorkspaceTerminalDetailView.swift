@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Both terminal entry points share the same lazy connection and renderer.
 struct WorkspaceTerminalDetailView: View {

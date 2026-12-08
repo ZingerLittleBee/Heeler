@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// Which password prompt a Shell Terminal offers to fill, from what its
 /// viewport shows.

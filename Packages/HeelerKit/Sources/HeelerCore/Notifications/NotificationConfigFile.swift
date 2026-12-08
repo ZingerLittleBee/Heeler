@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// The plugin-side `notify.json` config file (`plugin/README.md`) as this app
 /// reads and rewrites it. The app owns exactly one field — `relay_url`, the
