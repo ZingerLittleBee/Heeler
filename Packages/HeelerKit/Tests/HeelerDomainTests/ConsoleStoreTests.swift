@@ -4221,6 +4221,53 @@ struct ConsoleStoreTests {
         }
         #expect(await transport.changesReadRequests.count == 1)
     }
+
+    @Test func hostRemovalClearsEntireHostRuntimeStateAtomically() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(
+                agents: [.fixture(paneID: "w1:p1", workspaceID: "w1")],
+                workspaces: [.fixture(workspaceID: "w1", label: "Proj")]
+            )
+        )
+        let store = makeStore(transports: [host.id: transport])
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("host runtime state populated") {
+            guard let state = store.hostRuntimeStates[host.id] else { return false }
+            return state.status == .connected
+                && state.snapshotPhase == .ready
+                && state.workspaces?.map(\.id) == ["w1"]
+                && state.capabilities != nil
+                && state.connectionGeneration != nil
+        }
+
+        let removedGate = store.gitExecGate(for: host.id)
+        store.setHosts([])
+
+        #expect(store.hostRuntimeStates[host.id] == nil)
+        #expect(store.hostStatuses[host.id] == nil)
+        #expect(store.hostStandingFailures[host.id] == nil)
+        #expect(store.hostLatencies[host.id] == nil)
+        #expect(!store.hostsCheckingConnection.contains(host.id))
+        #expect(store.hostRouteIDs[host.id] == nil)
+        #expect(store.hostSyncErrors[host.id] == nil)
+        #expect(store.hostCoreEnvironmentNotices[host.id] == nil)
+        #expect(store.hostConnectionGenerations[host.id] == nil)
+        #expect(!store.hostsAwaitingSnapshot.contains(host.id))
+        #expect(!store.hostsAwaitingFreshSnapshot.contains(host.id))
+        #expect(store.workspacesByHost[host.id] == nil)
+        #expect(store.workspaceFallbackDirectories[host.id] == nil)
+        #expect(store.hostPlatforms[host.id] == nil)
+        #expect(store.hostDesktopAppNaming[host.id] == nil)
+        #expect(store.hostCoreKernels[host.id] == nil)
+        #expect(store.hostCores[host.id] == nil)
+        #expect(store.hostCapabilities[host.id] == nil)
+        #expect(!store.recoveryGraceHostIDs.contains(host.id))
+        #expect(store.savedWorkspaceStructures[host.id] == nil)
+        #expect(store.gitExecGate(for: host.id) !== removedGate)
+    }
 }
 
 /// Hands out scripted transports in order, one per `connect`, so tests can
