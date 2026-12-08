@@ -1130,7 +1130,7 @@ package final class ConsoleListPresentationStore {
                         children.append(section(child))
                     }
                     if freezeSections {
-                        for item in [tree[0]] + children where frozenWorkspaceRanks[item.id] == nil {
+                        for item in children where frozenWorkspaceRanks[item.id] == nil {
                             frozenWorkspaceRanks[item.id] = nextFrozenWorkspaceRank
                             nextFrozenWorkspaceRank += 1
                         }
@@ -1177,6 +1177,12 @@ package final class ConsoleListPresentationStore {
 
         let orderedTrees: [[ConsoleWorkspaceSection]]
         if freezeSections {
+            for tree in canonicalTrees {
+                if let top = tree.first, frozenWorkspaceRanks[top.id] == nil {
+                    frozenWorkspaceRanks[top.id] = nextFrozenWorkspaceRank
+                    nextFrozenWorkspaceRank += 1
+                }
+            }
             let sortedTrees = canonicalTrees.sorted { lhs, rhs in
                 let lhsRank = lhs.first.flatMap { frozenWorkspaceRanks[$0.id] } ?? Int.max
                 let rhsRank = rhs.first.flatMap { frozenWorkspaceRanks[$0.id] } ?? Int.max

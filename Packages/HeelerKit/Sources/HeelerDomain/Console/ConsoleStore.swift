@@ -705,12 +705,15 @@ package final class ConsoleStore {
 
     private func activate(revalidating: Bool) async {
         await enqueueLifecycleTransition { [self] in
+            let wasActive = isActive
             isActive = true
             for store in chatStores.values { store.resume() }
             let projections = Array(self.projections.values)
             let suspendedIDs = projections.compactMap { $0.status == .suspended ? $0.host.id : nil }
             if !suspendedIDs.isEmpty {
                 foregroundResumingHostIDs.formUnion(suspendedIDs)
+            }
+            if !projections.isEmpty, !wasActive || !suspendedIDs.isEmpty {
                 rebuild()
             }
             await withTaskGroup(of: Void.self) { group in
@@ -4662,6 +4665,10 @@ package final class ConsoleStore {
             task.cancel()
         }
         recoveryGraceTasks.removeAll()
+        for id in recoveryGraceExpiredHosts {
+            retainedLiveAgentsByHost.removeValue(forKey: id)
+            initialConnectGraceExpiredHosts.insert(id)
+        }
         recoveryGraceExpiredHosts.removeAll()
         for task in initialConnectGraceTasks.values {
             task.cancel()
@@ -4756,7 +4763,11 @@ package final class ConsoleStore {
             let status = hostStatuses[hostID] ?? projection.status
             if status == .connected {
                 initialConnectGraceTasks.removeValue(forKey: hostID)?.cancel()
-                initialConnectGraceExpiredHosts.remove(hostID)
+                if !projection.isAwaitingSnapshot && projection.panesAwaitingForeground.isEmpty {
+                    initialConnectGraceExpiredHosts.remove(hostID)
+                } else if recoveryGraceExpiredHosts.contains(hostID) {
+                    initialConnectGraceExpiredHosts.insert(hostID)
+                }
             } else if isWithinRecoveryGrace(for: hostID) {
                 initialConnectGraceTasks.removeValue(forKey: hostID)?.cancel()
             } else if status == .connecting,
@@ -4781,8 +4792,13 @@ package final class ConsoleStore {
                 }
             } else {
                 initialConnectGraceTasks.removeValue(forKey: hostID)?.cancel()
-                if let status, status != .suspended || isActive {
-                    initialConnectGraceExpiredHosts.insert(hostID)
+                if let status {
+                    let isPaused = status == .suspended
+                        && (!isActive || networkPausedHostIDs.contains(hostID)
+                            || foregroundResumingHostIDs.contains(hostID))
+                    if !isPaused {
+                        initialConnectGraceExpiredHosts.insert(hostID)
+                    }
                 }
             }
         }
@@ -4801,7 +4817,10 @@ package final class ConsoleStore {
 
     private func isAnchoredSavedHost(_ projection: any ConsoleHostProjection) -> Bool {
         let hostID = projection.host.id
-        if isConnectedAwaitingInventory(projection) { return true }
+        if isConnectedAwaitingInventory(projection) {
+            return !initialConnectGraceExpiredHosts.contains(hostID)
+                && !recoveryGraceExpiredHosts.contains(hostID)
+        }
         guard (hostStatuses[hostID] ?? projection.status) == .connecting,
             hostStandingFailures[hostID] == nil,
             !initialConnectGraceExpiredHosts.contains(hostID),
