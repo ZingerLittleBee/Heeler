@@ -145,6 +145,8 @@ package final actor ScriptedTransport: Transport {
     private var agentPromptFailures: [any Error] = []
     private var nextAgentPromptGate: ScriptedTransportCallGate?
     private var missingPaneIDs: Set<String> = []
+    private var refusedSubscriptions: [EventSubscription] = []
+    private var nextSubscriptionFailure: TransportError?
     private var nextStreamID: UInt64 = 0
     private var liveStreamID: UInt64?
     private var eventContinuation: AsyncThrowingStream<HerdrEvent, any Error>.Continuation?
@@ -616,6 +618,19 @@ package final actor ScriptedTransport: Transport {
         missingPaneIDs = paneIDs
     }
 
+    /// Scripts entries the Host refuses for a reason other than a missing
+    /// pane, such as a kind its protocol does not know. An
+    /// `events.subscribe` that carries one fails whole with `invalid_request`.
+    package func setRefusedSubscriptions(_ subscriptions: [EventSubscription]) {
+        refusedSubscriptions = subscriptions
+    }
+
+    /// Fails the next `events.subscribe` at the link, without an answer from
+    /// the Host.
+    package func failNextSubscription(with failure: TransportError) {
+        nextSubscriptionFailure = failure
+    }
+
     // MARK: Transport
 
     package func ping() async throws -> ServerInfo {
@@ -817,8 +832,15 @@ package final actor ScriptedTransport: Transport {
         let gate = nextSubscriptionGate
         nextSubscriptionGate = nil
         await gate?.waitUntilOpen()
+        if let failure = nextSubscriptionFailure {
+            nextSubscriptionFailure = nil
+            throw failure
+        }
         if let missing = subscriptions.firstMissingPane(in: missingPaneIDs) {
             throw HerdrAPIError(code: "pane_not_found", message: "pane \(missing) not found")
+        }
+        if subscriptions.contains(where: refusedSubscriptions.contains) {
+            throw HerdrAPIError(code: "invalid_request", message: "unknown subscription")
         }
         nextStreamID += 1
         let streamID = nextStreamID

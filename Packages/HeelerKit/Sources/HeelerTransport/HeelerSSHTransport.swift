@@ -464,6 +464,9 @@ package actor HeelerSSHTransport: Transport {
     private let cachedHostHelperLayout = SharedAsyncOperation<HostHelperLayout>(cachesSuccess: true)
     private var usageLimitsOnlySupported: Bool?
     private var seededEnvironment: RemoteHostEnvironment?
+    /// What earlier connections to this Host read from it (nil for fixtures
+    /// that build a Transport from a bare connection).
+    private let rememberedFacts: RememberedHostFacts?
     private var heelerPluginFetchTask: Task<HeelerPluginInstallation?, any Error>?
     private var heelerPluginCacheGeneration: UInt64 = 0
     private var hostHelperProbeTask: (nonce: String, task: Task<GitExecResult, any Error>)?
@@ -822,6 +825,7 @@ package actor HeelerSSHTransport: Transport {
         readsChatFilesOnWindows = false
         servesRexHost = false
         sftpRefusal = HostSFTPRefusal()
+        rememberedFacts = nil
         let admission = SSHChannelAdmission()
         channelAdmission = admission
         Task { [weak self] in
@@ -854,6 +858,7 @@ package actor HeelerSSHTransport: Transport {
             settings.serverKind == .herdrTUI || settings.serverKind == .herdrCore || settings.serverKind == .rex
         servesRexHost = settings.serverKind == .rex
         sftpRefusal = settings.sftpRefusal ?? HostSFTPRefusal()
+        rememberedFacts = settings.rememberedFacts
         let admission = SSHChannelAdmission()
         channelAdmission = admission
         Task { [weak self] in
@@ -2515,9 +2520,38 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
+    /// The plugin list decides which plugin's directory this is, and only
+    /// herdr knows where that directory is now, so both probes run on every
+    /// connection. For the plugin id an earlier connection found, the
+    /// config-dir probe starts beside the list instead of after it.
     private func resolveNotificationConfigDirectory() async throws -> String {
+        let rememberedID = rememberedFacts?.pluginID
+        async let rememberedIDDirectory = notificationConfigDirectoryIfProbed(pluginID: rememberedID)
         let listOutput = try await runNotificationPluginProbe(command: pluginListCommand)
-        let pluginID = try installedNotificationPluginID(in: listOutput)
+        let pluginID: String
+        do {
+            pluginID = try installedNotificationPluginID(in: listOutput)
+        } catch NotificationRegistrationError.pluginNotInstalled {
+            // The list answered and names no enabled Heeler plugin, so the
+            // next connection has no config dir to ask for beside it.
+            if let rememberedID { rememberedFacts?.forget(pluginID: rememberedID) }
+            throw NotificationRegistrationError.pluginNotInstalled
+        }
+        rememberedFacts?.remember(pluginID: pluginID)
+        if pluginID == rememberedID, let directory = await rememberedIDDirectory {
+            return directory
+        }
+        return try await probeNotificationConfigDirectory(pluginID: pluginID)
+    }
+
+    /// The config-dir probe's answer for `pluginID`, or nil without an id or
+    /// on any failure, which the probe after the list then reports.
+    private func notificationConfigDirectoryIfProbed(pluginID: String?) async -> String? {
+        guard let pluginID else { return nil }
+        return try? await probeNotificationConfigDirectory(pluginID: pluginID)
+    }
+
+    private func probeNotificationConfigDirectory(pluginID: String) async throws -> String {
         var configDirCommand = notificationConfigDirCommand
         if herdrLauncher != nil {
             // The launcher's paths follow the body's single token and may
@@ -3670,7 +3704,7 @@ package actor HeelerSSHTransport: Transport {
         timeout: Duration? = nil,
         priority: SSHChannelAdmission.Priority = .normal
     ) async throws -> R {
-        try await withColdStartWake {
+        try await withColdStartWake { rememberedHome in
             try await self.performRequest(
                 method: method,
                 params: params,
@@ -3678,7 +3712,8 @@ package actor HeelerSSHTransport: Transport {
                 beforeDispatch: beforeDispatch,
                 onDispatched: onDispatched,
                 timeout: timeout,
-                priority: priority)
+                priority: priority,
+                rememberedHome: rememberedHome)
         }
     }
 
@@ -3689,7 +3724,8 @@ package actor HeelerSSHTransport: Transport {
         beforeDispatch: (@Sendable () async throws -> Void)? = nil,
         onDispatched: (@Sendable () async -> Void)? = nil,
         timeout: Duration? = nil,
-        priority: SSHChannelAdmission.Priority = .normal
+        priority: SSHChannelAdmission.Priority = .normal,
+        rememberedHome: String?
     ) async throws -> R {
         guard connected else {
             throw TransportError.sshUnreachable(
@@ -3704,8 +3740,8 @@ package actor HeelerSSHTransport: Transport {
             method: method,
             params: params)
         let responseLine = try await withRequestDeadline(timeout: timeout) {
-            let environment = try await self.apiEnvironment()
-            let socketPath = try await self.resolvedSocketPath()
+            let environment = try await self.apiEnvironment(rememberedHome: rememberedHome)
+            let socketPath = try environment.socketPath(for: self.socketLocation)
             if environment.isWindows {
                 try await self.checkWindowsBridge()
                 return try await self.channelAdmission.withChannel(.ordinarySession, priority: effectivePriority) {
@@ -3780,22 +3816,37 @@ package actor HeelerSSHTransport: Transport {
             requestID: requestID)
     }
 
+    /// Runs `operation` once with the home an earlier connection read, if
+    /// this connection has read none and its socket is home-relative, and
+    /// confirms that home when it succeeds; then wakes a stopped server. The
+    /// operation builds its socket path from exactly the home it is given.
     private func withColdStartWake<T: Sendable>(
-        _ operation: @escaping @Sendable () async throws -> T
+        _ operation: @escaping @Sendable (_ rememberedHome: String?) async throws -> T
     ) async throws -> T {
-        let erased = try await withColdStartWakeErased {
-            ErasedSendable(try await operation())
+        let erased = try await withColdStartWakeErased { rememberedHome in
+            ErasedSendable(try await operation(rememberedHome))
         }
         return try erased.unwrap(as: T.self)
     }
 
     @inline(never)
     private func withColdStartWakeErased(
-        _ operation: @escaping @Sendable () async throws -> ErasedSendable
+        _ operation: @escaping @Sendable (_ rememberedHome: String?) async throws -> ErasedSendable
     ) async throws -> ErasedSendable {
+        let remembered = await rememberedHome()
         do {
-            return try await operation()
-        } catch TransportError.streamLocalOpenFailed(let path) {
+            let result = try await operation(remembered?.path)
+            if let remembered { await confirmRememberedHome(remembered) }
+            return result
+        } catch {
+            // A socket missing under a remembered home may only mean the home
+            // moved: read it again before waking anything at the old path.
+            if let remembered, Self.missesSocket(error),
+                try await rememberedHomeMoved(from: remembered)
+            {
+                return try await withColdStartWakeErased(operation)
+            }
+            guard case TransportError.streamLocalOpenFailed(let path) = error else { throw error }
             do {
                 try await wakeServer(socketPath: path)
             } catch TransportError.cancelled {
@@ -3805,7 +3856,7 @@ package actor HeelerSSHTransport: Transport {
             } catch {
                 throw TransportError.streamLocalOpenFailed(path: path)
             }
-            return try await operation()
+            return try await operation(nil)
         }
     }
 
@@ -3854,12 +3905,17 @@ package actor HeelerSSHTransport: Transport {
 
     /// A pre-resolved Unix endpoint never needed HOME. Preserve that contract
     /// while native Windows endpoints still discover their platform once.
-    private func apiEnvironment() async throws -> RemoteHostEnvironment {
+    /// `rememberedHome` comes only from `withColdStartWake`, which confirms
+    /// it or reads the home again, so only its operations start from one.
+    private func apiEnvironment(rememberedHome: String? = nil) async throws -> RemoteHostEnvironment {
         if case .absolutePath(let path) = socketLocation,
             path.hasPrefix("/"),
             connection.serverIdentification?.contains("Windows") != true
         {
             return .posix(home: "/")
+        }
+        if let rememberedHome {
+            return .posix(home: rememberedHome)
         }
         let environment = try await remoteEnvironment()
         if environment.isWindows { try refuseHerdrEndpointOnWindows() }
@@ -3877,6 +3933,37 @@ package actor HeelerSSHTransport: Transport {
 
     package nonisolated var isLikelyNativeWindows: Bool {
         connection.serverIdentification?.contains("Windows") == true
+    }
+
+    private static func missesSocket(_ error: any Error) -> Bool {
+        switch error {
+        case TransportError.socketNotFound, TransportError.streamLocalOpenFailed: true
+        default: false
+        }
+    }
+
+    /// The socket answered under the remembered home, so it is this
+    /// connection's home for every reader, as if it had been probed.
+    private func confirmRememberedHome(_ home: RememberedHostFacts.RememberedHome) async {
+        guard await rememberedHome()?.path == home.path else { return }
+        seededEnvironment = .posix(home: home.path)
+    }
+
+    /// Reads the Host's environment again in place of a remembered home whose
+    /// socket was missing, and says whether the answer differs.
+    private func rememberedHomeMoved(from remembered: RememberedHostFacts.RememberedHome) async throws -> Bool {
+        rememberedFacts?.forget(remembered)
+        return try await remoteEnvironment() != .posix(home: remembered.path)
+    }
+
+    /// The home an earlier connection read, while this one has read none and
+    /// its socket path is built from HOME.
+    private func rememberedHome() async -> RememberedHostFacts.RememberedHome? {
+        if case .absolutePath = socketLocation { return nil }
+        guard seededEnvironment == nil, await environment.cachedValue == nil, !isWindowsHost,
+            let home = rememberedFacts?.rememberedHome, RemoteShellPath.isQuotableAbsolute(home.path)
+        else { return nil }
+        return home
     }
 
     package func seedPOSIXHome(_ home: String) {
@@ -3907,6 +3994,7 @@ package actor HeelerSSHTransport: Transport {
                             prefix: Self.homeOutputPrefix),
                         RemoteShellPath.isQuotableAbsolute(home)
                     {
+                        self.rememberedFacts?.remember(home: home)
                         return .posix(home: home)
                     }
                 }
@@ -4582,10 +4670,11 @@ package actor HeelerSSHTransport: Transport {
         do {
             let lease = try await channelAdmission.acquire(.events)
             admissionLease = lease
-            let (stream, readerID) = try await withColdStartWake {
+            let (stream, readerID) = try await withColdStartWake { rememberedHome in
                 try await self.openEventsChannel(
                     subscriptions,
-                    admissionLease: lease)
+                    admissionLease: lease,
+                    rememberedHome: rememberedHome)
             }
             if endedEventsReaders.remove(readerID) != nil {
                 eventsChannelState = .idle
@@ -4602,17 +4691,18 @@ package actor HeelerSSHTransport: Transport {
 
     private func openEventsChannel(
         _ subscriptions: [EventSubscription],
-        admissionLease: SSHChannelAdmissionLease
+        admissionLease: SSHChannelAdmissionLease,
+        rememberedHome: String?
     ) async throws -> (HerdrEventStream, readerID: UInt64) {
         guard connected else {
             throw TransportError.sshUnreachable(detail: String(localized: "The SSH connection is closed."))
         }
-        let socketPath = try await resolvedSocketPath()
+        let environment = try await apiEnvironment(rememberedHome: rememberedHome)
+        let socketPath = try environment.socketPath(for: socketLocation)
         let requestID = UUID().uuidString
         let requestLine = try HerdrWire.subscribeRequestLine(
             id: requestID,
             subscriptions: subscriptions)
-        let environment = try await apiEnvironment()
         let channel: any HeelerSSHAPIChannel
         do {
             if environment.isWindows {
