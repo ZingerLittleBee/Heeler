@@ -44,6 +44,25 @@ package struct HostRuntimeState {
         }
     }
 
+    /// What the Host last reported of its Agent kinds and Templates, so New
+    /// Agent opens on it while it asks again. It lives as long as the
+    /// projection, so it outlives a connection replaced on a return from the
+    /// background. A memory warning drops its answers, and a Host that dropped what
+    /// detection told it (`agentDetectionRevision`) no longer offers its kinds.
+    package struct AgentDetection: Sendable {
+        /// Nil until the Host has answered for its kinds.
+        package var kinds: [SupportedAgentKind]?
+        /// The projection's `agentDetectionRevision` when the kinds landed.
+        package var revision: UInt64 = 0
+        package var templates: [AgentTemplate] = []
+        /// Which ask each answer came from, so that one asked earlier never
+        /// replaces one asked later, on the same connection or an older one.
+        package var kindsAsk: UInt64 = 0
+        package var templatesAsk: UInt64 = 0
+
+        package init() {}
+    }
+
     package var projection: any ConsoleHostProjection
     package var status: EventsSessionStatus?
     package var standingFailure: TransportError?
@@ -65,6 +84,7 @@ package struct HostRuntimeState {
     package var savedWorkspaceStructure: [ChatCachedWorkspace]?
     package var platformGeneration: UInt64?
     package var agyModelsCache: CachedAgyModels?
+    package var agentDetection: AgentDetection?
     package var accountDirectoriesRevision: UInt64 = 0
     package var gitExecGate: GitExecGate
 
