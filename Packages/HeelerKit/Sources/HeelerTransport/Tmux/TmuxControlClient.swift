@@ -48,7 +48,7 @@ package actor TmuxControlClient {
         case run(UInt64)
         case sequence(UInt64)
         case dropped(skipFollowingOnError: Int)
-        case setup(forRun: UInt64)
+        case setup(forRun: UInt64, skipFollowingOnError: Int)
     }
 
     private struct PendingSequence {
@@ -128,18 +128,17 @@ package actor TmuxControlClient {
     package var isWriting: Bool { writer != nil }
 
     package func send(_ command: TmuxControlCommand, tag: UInt64) throws {
+        precondition(command.replies == 1)
         if let end { throw Ended(end: end) }
         waiters.append(.tagged(tag))
-        enqueueLine(QueuedLine(data: Self.line(command), writeWaiterID: nil))
+        enqueueLine(QueuedLine(data: Self.line([command]), writeWaiterID: nil))
     }
 
-    package func post(_ command: TmuxControlCommand, replies: Int = 1) throws {
+    package func post(after setup: [TmuxControlCommand] = [], _ command: TmuxControlCommand) throws {
         if let end { throw Ended(end: end) }
-        let count = max(replies, 1)
-        for remaining in stride(from: count - 1, through: 0, by: -1) {
-            waiters.append(.dropped(skipFollowingOnError: remaining))
-        }
-        enqueueLine(QueuedLine(data: Self.line(command), writeWaiterID: nil))
+        let commands = setup + [command]
+        waiters.append(contentsOf: Self.replyWaiters(for: commands) { .dropped(skipFollowingOnError: $0) })
+        enqueueLine(QueuedLine(data: Self.line(commands), writeWaiterID: nil))
     }
 
     package func flushWrites() async throws {
@@ -181,26 +180,15 @@ package actor TmuxControlClient {
     }
 
     package func run(
+        after setup: [TmuxControlCommand] = [],
         _ command: TmuxControlCommand,
         timeout: Duration,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onSent: (@Sendable () -> Void)? = nil
     ) async throws -> TmuxControlReply {
-        try await enqueueAndRun(
-            line: Self.line(command), hasSetup: false,
-            timeout: timeout, sleep: sleep, onSent: onSent)
-    }
-
-    package func run(
-        after setup: TmuxControlCommand,
-        _ command: TmuxControlCommand,
-        timeout: Duration,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        onSent: (@Sendable () -> Void)? = nil
-    ) async throws -> TmuxControlReply {
-        try await enqueueAndRun(
-            line: Data((setup.line + " ; " + command.line + "\n").utf8),
-            hasSetup: true,
+        precondition(command.replies == 1)
+        return try await enqueueAndRun(
+            setup: setup, command: command,
             timeout: timeout, sleep: sleep, onSent: onSent)
     }
 
@@ -210,6 +198,7 @@ package actor TmuxControlClient {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onSent: (@Sendable () -> Void)? = nil
     ) async throws -> [TmuxControlReply] {
+        precondition(commands.allSatisfy { $0.replies == 1 })
         guard !commands.isEmpty else { return [] }
         if let end { throw Ended(end: end) }
         try Task.checkCancellation()
@@ -220,7 +209,7 @@ package actor TmuxControlClient {
         }
         var payload = Data()
         for command in commands {
-            payload.append(Self.line(command))
+            payload.append(Self.line([command]))
         }
         enqueueLine(QueuedLine(data: payload, writeWaiterID: nil))
         onSent?()
@@ -247,8 +236,8 @@ package actor TmuxControlClient {
     }
 
     private func enqueueAndRun(
-        line: Data,
-        hasSetup: Bool,
+        setup: [TmuxControlCommand],
+        command: TmuxControlCommand,
         timeout: Duration,
         sleep: @escaping @Sendable (Duration) async throws -> Void,
         onSent: (@Sendable () -> Void)?
@@ -257,9 +246,9 @@ package actor TmuxControlClient {
         try Task.checkCancellation()
         nextRun += 1
         let id = nextRun
-        if hasSetup { waiters.append(.setup(forRun: id)) }
+        waiters.append(contentsOf: Self.replyWaiters(for: setup) { .setup(forRun: id, skipFollowingOnError: $0) })
         waiters.append(.run(id))
-        enqueueLine(QueuedLine(data: line, writeWaiterID: nil))
+        enqueueLine(QueuedLine(data: Self.line(setup + [command]), writeWaiterID: nil))
         onSent?()
         let timer = Task { [weak self] in
             try await sleep(timeout)
@@ -316,8 +305,22 @@ package actor TmuxControlClient {
         for waiter in waiting { waiter.resume() }
     }
 
-    private static func line(_ command: TmuxControlCommand) -> Data {
-        Data((command.line + "\n").utf8)
+    private static func line(_ commands: [TmuxControlCommand]) -> Data {
+        Data((commands.map(\.line).joined(separator: " ; ") + "\n").utf8)
+    }
+
+    private static func replyWaiters(
+        for commands: [TmuxControlCommand], ownReply: (_ skipFollowingOnError: Int) -> Waiter
+    ) -> [Waiter] {
+        var following = commands.reduce(0) { $0 + $1.replies }
+        var waiters: [Waiter] = []
+        for command in commands {
+            following -= command.replies
+            waiters.append(ownReply(command.replies - 1 + following))
+            waiters.append(
+                contentsOf: repeatElement(Waiter.dropped(skipFollowingOnError: 0), count: command.replies - 1))
+        }
+        return waiters
     }
 
     private func stopWaiting(_ id: UInt64, with error: any Error) {
@@ -443,8 +446,9 @@ package actor TmuxControlClient {
                 if !reply.succeeded, skipFollowingOnError > 0 {
                     dropWaiters(skipFollowingOnError)
                 }
-            case .setup(let runID):
+            case .setup(let runID, let skipFollowingOnError):
                 if !reply.succeeded {
+                    dropWaiters(skipFollowingOnError)
                     if waitersHead < waiters.count, case .run(let nextID) = waiters[waitersHead], nextID == runID {
                         _ = popWaiter()
                     }

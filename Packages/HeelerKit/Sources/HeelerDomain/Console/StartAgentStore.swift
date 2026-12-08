@@ -331,12 +331,36 @@ package final class StartAgentStore {
         serversForSelectedHost.contains { redialingServers[$0.id] != nil }
     }
 
-    package func recheckUnavailableServers() async {
-        let ids = serversForSelectedHost.filter { serverAvailability($0).offersRetry }.map(\.id)
-        let checks = ids.map { id in Task { await self.retryServer(id) } }
-        for check in checks {
-            await check.value
+    package func recheckSelectedServerIfUnavailable() async {
+        guard !selectedServerAvailability.isReady else { return }
+        await recheckUnavailableServers()
+    }
+
+    @discardableResult
+    package func beginRecheckUnavailableServers() -> Task<Void, Never>? {
+        let targets = serversForSelectedHost.filter {
+            serverAvailability($0).offersRetry && redialingServers[$0.id] == nil
         }
+        guard !targets.isEmpty else { return nil }
+        for target in targets {
+            redialingServers[target.id] = serverAvailability(target)
+        }
+        let ids = targets.map(\.id)
+        return Task {
+            let dials = ids.map { id in
+                Task {
+                    await self.redialServer(id)
+                    self.redialingServers[id] = nil
+                }
+            }
+            for dial in dials {
+                await dial.value
+            }
+        }
+    }
+
+    package func recheckUnavailableServers() async {
+        await beginRecheckUnavailableServers()?.value
     }
 
     package func retryServer(_ id: Host.ID) async {

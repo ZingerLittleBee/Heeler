@@ -29,6 +29,22 @@ package struct TmuxStatusReport: Equatable, Sendable {
     }
 }
 
+package enum TmuxInterruptReporter: Equatable, Sendable {
+    case program
+    case heeler
+    case nobody
+}
+
+extension ChatProgram {
+    package var tmuxInterruptReporter: TmuxInterruptReporter {
+        switch self {
+        case .claude: .heeler
+        case .codex, .pi, .omp, .agy, .droid, .opencode, .grok: .program
+        case .devin, .amp: .nobody
+        }
+    }
+}
+
 package struct TmuxProgramStatus: Equatable, Sendable {
     /// OSC 7501's `state`, nil for a status that was cleared or never set.
     package var state: String?

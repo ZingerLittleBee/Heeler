@@ -25,7 +25,7 @@ struct TmuxPaneFeedTests {
         TmuxControlReply(number: 1, fromClient: true, succeeded: succeeded, lines: lines.map { Data($0.utf8) })
     }
 
-    private let modes = "%3 @2 20 4 0 1 0 1 0 0 0 0 3 0 0 0 0 0 0 0 0 1 0 0"
+    private let modes = "%3 @2 20 4 0 1 0 1 0 0 0 0 3 0 0 0 0 0 0 0 0 1 0 0 0"
     private let screen = ["top", "", "", ""]
 
     /// The commands among `actions`, by line, with their tags.
@@ -50,13 +50,13 @@ struct TmuxPaneFeedTests {
     /// Answers a paint's commands, with `between` arriving after its first reply.
     private func answer(
         _ commands: [(line: String, tag: UInt64)], into feed: inout TmuxPaneFeed,
-        between: [TmuxControlClient.Event] = [], screen: [String]? = nil
+        between: [TmuxControlClient.Event] = [], screen: [String]? = nil, modesLine: String? = nil
     ) -> [TmuxPaneFeed.Action] {
         var actions: [TmuxPaneFeed.Action] = []
         for (index, command) in commands.enumerated() {
             let lines: [String] =
                 if command.line.hasPrefix("display-message") {
-                    [modes]
+                    [modesLine ?? modes]
                 } else if command.line.contains("-a -q") {
                     []
                 } else if command.line.contains("-S") {
@@ -146,6 +146,34 @@ struct TmuxPaneFeedTests {
         for command in commands.dropFirst() { _ = feed.receive(.replied(tag: command.tag, reply())) }
         let again = feed.receive(.replied(tag: check[0].tag, reply(["$1 @2 0", "$7 @2 1"])))
         #expect(sent(again).map(\.line) == TmuxPanePaint.commands(pane: pane, includingHistory: false).map(\.line))
+    }
+
+    @Test func aPaintInATmuxModeKeepsBracketedPasteOnUnlessItWasTurnedOff() throws {
+        let inMode = "%3 @2 20 4 0 1 0 1 0 0 0 0 3 0 0 0 0 0 0 0 0 1 0 0 2"
+        let enabled = "%3 @2 20 4 0 1 0 1 0 0 0 0 3 0 0 0 0 0 0 0 0 1 0 1 0"
+        func painted(bracketedPaste: Bool) throws -> Data {
+            var modes = try #require(TmuxPaneModes(Data(inMode.utf8)))
+            modes.bracketedPaste = bracketedPaste
+            return TmuxPanePaint.bytes(
+                modes: modes, history: nil, screen: screen.map { Data($0.utf8) }, normalScreen: [], viewRows: 4)
+        }
+
+        var unknown = feed()
+        let first = answer(sent(unknown.start()), into: &unknown, modesLine: inMode)
+        #expect(written(first) == [try painted(bracketedPaste: true)])
+
+        var turnedOn = feed()
+        _ = answer(sent(turnedOn.start()), into: &turnedOn, modesLine: enabled)
+        let keptOn = answer(sent(turnedOn.repaint()), into: &turnedOn, modesLine: inMode)
+        #expect(written(keptOn) == [try painted(bracketedPaste: true)])
+
+        var turnedOff = feed()
+        _ = answer(sent(turnedOff.start()), into: &turnedOff)
+        let keptOff = answer(sent(turnedOff.repaint()), into: &turnedOff, modesLine: inMode)
+        #expect(written(keptOff) == [try painted(bracketedPaste: false)])
+        _ = turnedOff.receive(output("\u{1B}[?2004h"))
+        let turnedOnInTheMode = answer(sent(turnedOff.repaint()), into: &turnedOff, modesLine: inMode)
+        #expect(written(turnedOnInTheMode) == [try painted(bracketedPaste: true)])
     }
 
     // MARK: Pause

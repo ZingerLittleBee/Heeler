@@ -5,8 +5,7 @@ import Foundation
 /// presses `Enter` once, all through that Attach's control client, only while
 /// the same known Agent process still leads the Pane's foreground before and
 /// after the paste, its `@heeler-status` does not read Blocked, and bracketed
-/// paste is on (`#{bracket_paste_flag}` from tmux 3.7, or assumed for a known
-/// Agent before 3.7 until this Attach saw DECSET 2004 turned off).
+/// paste is on.
 ///
 /// One Send runs at a time per Agent, and a control-client step that gets no
 /// answer is never sent again: the next Send waits for the Host to answer a

@@ -530,7 +530,7 @@ struct TmuxChatTypingTests {
 
     // MARK: Chat Stop
 
-    @Test func chatStopRunsProgramPlanThroughChatsOwnAttachAndWritesIdle() async throws {
+    @Test func chatStopRunsProgramPlanThroughChatsOwnAttachAndWritesIdleOnlyForClaudeCode() async throws {
         // 1. Claude Code Stop while Blocked sends Escape, writes idle, clears @heeler-ask, closes Attach.
         do {
             let claude = try await Fixture(state: "blocked", turn: 3, blocked: 2)
@@ -544,7 +544,7 @@ struct TmuxChatTypingTests {
             claude.finish()
         }
 
-        // 2. OpenCode Stop sends two Escapes on running turn and advances turn; refuses while Blocked.
+        // 2. OpenCode Stop sends two Escapes on running turn; refuses while Blocked.
         do {
             let opencode = try await Fixture(
                 command: "opencode", app: "opencode", state: "working", turn: 0, blocked: 0, height: 41,
@@ -556,7 +556,7 @@ struct TmuxChatTypingTests {
                     ["send-keys", "-t", "%0", "Escape"],
                     ["send-keys", "-t", "%0", "Escape"],
                 ])
-            #expect(await opencode.tmux.status(of: "%0") == "state=idle:app=opencode:turn=1:blocked=0")
+            #expect(await opencode.tmux.status(of: "%0") == "state=working:app=opencode:turn=0:blocked=0")
             #expect(await opencode.tmux.openControlClients == 0)
 
             await opencode.tmux.setPanes([
@@ -584,7 +584,7 @@ struct TmuxChatTypingTests {
             let outcome = await grok.chatStop(program: .grok, activity: .working).perform()
             #expect(outcome == .sent)
             #expect(await grok.sendWords() == [["send-keys", "-t", "%0", "C-c"]])
-            #expect(await grok.tmux.status(of: "%0") == "state=idle:app=grok-build:turn=0:blocked=0")
+            #expect(await grok.tmux.status(of: "%0") == "state=working:app=grok-build:turn=0:blocked=0")
             #expect(await grok.tmux.openControlClients == 0)
             grok.finish()
         }
@@ -705,6 +705,31 @@ struct TmuxChatTypingTests {
             #expect(await fixture.tmux.openControlClients == 0)
             fixture.finish()
         }
+    }
+
+    @Test(arguments: [1, 2])
+    func chatSendReachesAPaneInATmuxModeByLeavingTheModeFirst(modes: Int) async throws {
+        let fixture = try await Fixture()
+        for _ in 0..<modes { await fixture.tmux.enterMode(of: "%0") }
+
+        #expect(await fixture.sendChat("hello") == .submittedViaAttach)
+        #expect(await !fixture.tmux.isInMode("%0"))
+        #expect(await fixture.tmux.inputInMode.isEmpty)
+        #expect((await fixture.sendWords()).map(\.first) == ["set-buffer", "paste-buffer", "send-keys"])
+        fixture.finish()
+    }
+
+    @Test func chatKeysReachAPaneInATmuxModeByLeavingTheModeFirst() async throws {
+        let fixture = try await Fixture(
+            state: "blocked", turn: 5, blocked: 3, height: 41, screen: "claude-42-c8-phone-question-previews")
+        await fixture.tmux.setKeyMode("Ext 1", of: "%0")
+        await fixture.tmux.enterMode(of: "%0")
+
+        #expect(await fixture.agentKeys().deliver(["shift+enter"]) == .sent)
+        #expect(await fixture.sendWords().contains(["send-keys", "-t", "%0", "S-Enter"]))
+        #expect(await !fixture.tmux.isInMode("%0"))
+        #expect(await fixture.tmux.inputInMode.isEmpty)
+        fixture.finish()
     }
 
     @Test func toolsKeyboardAndKeyPadRecordOnlyBlockedClaudeEscapeAndWriteNothingForUnknownEnter() async throws {
@@ -929,6 +954,7 @@ struct TmuxChatTypingTests {
         let outcome = await stopping.value
         #expect(outcome == .sentLeavingWork("sleep 40 still runs."))
         #expect(!session.agentKeys.isRunningQueuedWork)
+        #expect(await fixture.tmux.status(of: "%0") == "state=working:app=antigravity:turn=2:blocked=1")
 
         // When AgyStopGuard refuses (bash mode with a command typed), Stop sends no Esc and runs no follow-through.
         let controlCountBefore = await fixture.tmux.controlCommands.count
