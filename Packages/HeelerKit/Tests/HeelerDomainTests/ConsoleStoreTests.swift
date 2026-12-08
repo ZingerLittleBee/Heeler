@@ -3875,12 +3875,10 @@ struct ConsoleStoreTests {
         // `isConnected` flips false, so the reconnect must replace the
         // Transport instead of resubscribing on it.
         try await first.close()
-        try await waitUntil("the replacement transport should connect") {
+        try await waitUntil("the replacement transport should connect and advance the projected generation") {
             let resubscribed = await second.capturedSubscriptions.isEmpty == false
-            return resubscribed && store.hostStatuses[host.id] == .connected
-        }
-        try await waitUntil("the projected generation should advance") {
-            store.hostConnectionGenerations[host.id] == 1
+            return resubscribed && store.hostConnectionGenerations[host.id] == 1
+                && store.hostStatuses[host.id] == .connected
         }
 
         store.setHosts([])
