@@ -58,6 +58,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Return to the **Agents** or **Terminals** list on an iPhone after closing an Agent, removing a saved Chat, closing a Terminal, or tapping **Back to Agents** on a gone Agent, instead of staying on a pushed **No Agent Selected** screen.
 - Open **Chat** again for Agents on Linux Hosts that have Perl. The script Heeler runs there to read an Agent's environment, open files and arguments failed to compile, so **Chat** showed **Can't Tell the Conversation** instead of the Agent's conversation. (#1101; PR #1118)
 - Keep a repository's linked worktrees in its **By Workspace** card when no Agent runs in the main checkout. The card stays under the main checkout's Workspace while it is open, and under the repository's name when it is not. (#1109; PR #1117)
 - Discover Agents installed in `~/.local/bin` or Homebrew paths across **Herdr Core**, **Tmux**, and **Rex** Hosts by running discovery and launches in a login-interactive shell (`-lic`).
