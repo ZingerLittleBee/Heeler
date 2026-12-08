@@ -232,7 +232,10 @@ struct WorkspaceTerminalDetailView: View {
                     // screen showed: its last frame stands in while the pool
                     // opens the one that replaces it (#446).
                     if let frame = entry?.store.reopeningFrame {
-                        TerminalLastFrameCover(frame: frame, background: themePalette.background)
+                        TerminalLastFrameCover(
+                            frame: frame, background: themePalette.background,
+                            status: String(localized: "Reconnecting…"),
+                            foreground: themePalette.foreground)
                     } else {
                         HostLinkStatus(
                             link: .opening,

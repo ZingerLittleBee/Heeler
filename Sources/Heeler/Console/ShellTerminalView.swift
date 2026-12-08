@@ -328,10 +328,13 @@ struct ShellTerminalView: View {
             .portPreviewLinks(portPreview) { hideKeyboard() }
             .id(store.terminalID)
             // Right over the terminal it stands in for, under everything
-            // else: the header still says what is happening (#446).
+            // else. The header draws no status without a title, so the
+            // picture says what is happening itself (#446).
             .overlay {
                 if let frame = store.lastFrame {
-                    TerminalLastFrameCover(frame: frame, background: themePalette.background)
+                    TerminalLastFrameCover(
+                        frame: frame, background: themePalette.background,
+                        status: connectionRecoveryTitle, foreground: themePalette.foreground)
                 }
             }
             // Over the output, above the input row; the status dialog, the
@@ -820,7 +823,7 @@ struct ShellTerminalView: View {
             return String(localized: "Reconnecting…")
         }
         // The last frame stands in for the terminal a foreground return is
-        // rebuilding: the small header status says so in place of the full
+        // rebuilding: the picture's small status says so in place of the full
         // connecting card, which the title being set keeps away (#446).
         if store.lastFrame != nil { return String(localized: "Reconnecting…") }
         return nil

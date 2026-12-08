@@ -7,11 +7,15 @@ import UIKit
 ///
 /// Drained of colour and dimmed, so it never reads as live output or live
 /// Agent status, and it takes every touch, so nothing reaches a terminal
-/// that is not there yet. It speaks for nothing to VoiceOver: the header's
-/// "Reconnecting…" says what is happening.
+/// that is not there yet. The picture speaks for nothing to VoiceOver; what
+/// is happening is said by the header's "Reconnecting…" on an Agent detail,
+/// and by `status` where no header says it, as on a Shell Terminal.
 struct TerminalLastFrameCover: View {
     let frame: TerminalLastFrame
     let background: Color
+    /// Said over the picture, for a screen whose header shows no status.
+    var status: String?
+    var foreground: Color = .primary
 
     var body: some View {
         background
@@ -23,6 +27,22 @@ struct TerminalLastFrameCover: View {
             .clipped()
             .contentShape(Rectangle())
             .accessibilityHidden(true)
+            .overlay(alignment: .top) {
+                if let status {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(status)
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(foreground)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .headerGlass(in: Capsule(), opacity: 1)
+                    .padding(.top, 8)
+                    .accessibilityElement(children: .combine)
+                }
+            }
     }
 }
 
