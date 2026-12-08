@@ -68,6 +68,7 @@ const pairingId = values["pairing-id"];
 const home = process.env.HOME;
 if (!stateDir || !pairingId || !home) {
   err("unknown_pairing", "pair-accept requires --state-dir, --pairing-id, and HOME");
+  process.exit(1);
 }
 
 let pending = null;
