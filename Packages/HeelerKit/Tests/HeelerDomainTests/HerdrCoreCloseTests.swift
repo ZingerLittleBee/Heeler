@@ -80,7 +80,7 @@ struct HerdrCoreCloseTests {
             subscribeResults: [
                 .object(["seq": .number(1), "terminals": .array(terminals), "channel": .number(1)])
             ])
-        let defaults = UserDefaults(suiteName: "core-close-\(UUID().uuidString)") ?? .standard
+        let defaults = InMemoryUserDefaults()
         let store = ConsoleStore(
             pins: PinnedAgentsStore(defaults: defaults),
             makeSession: { _, subscriptions in

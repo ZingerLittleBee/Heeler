@@ -446,7 +446,7 @@ struct RexChatTests {
             Data("{\"type\":\"user\"}\n".utf8), at: "/home/dev/.claude/projects/-home-dev-app/\(Self.first).jsonl")
         let connection = ScriptedRexHost(
             control: [.server(server)], files: files, processes: { try await table.read($0) })
-        let defaults = try #require(UserDefaults(suiteName: "rex-chat-picks-\(UUID().uuidString)"))
+        let defaults = InMemoryUserDefaults()
         let rig = rig(connection, memory: HerdrCoreHostMemory(defaults: defaults))
         defer { rig.projection.end() }
         try await waitForClaude(rig)

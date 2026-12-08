@@ -198,9 +198,7 @@ struct HostServerDiscoveryStoreTests {
     // MARK: Across launches
 
     @Test func whatWasFoundAndShownSurvivesARelaunch() async throws {
-        let suiteName = "HostServerDiscoveryStoreTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = InMemoryUserDefaults()
         let studio = machine(record())
         let other = machine(record(address: "build.example"))
         let found = try await scan(tmux: ["default", "work"], coreRuns: false)
@@ -225,9 +223,7 @@ struct HostServerDiscoveryStoreTests {
     /// what it found on every Host (ADR 0049), and this build gets each Rex
     /// Server back on its Host, last as a look lists it.
     @Test func aRexServerIsKeptWhereABuildBeforeRexDoesNotRead() async throws {
-        let suiteName = "HostServerDiscoveryStoreTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = InMemoryUserDefaults()
         let studio = machine(record())
         let other = machine(record(address: "build.example"))
         let rex = HostServerKey(kind: .rex, name: "")

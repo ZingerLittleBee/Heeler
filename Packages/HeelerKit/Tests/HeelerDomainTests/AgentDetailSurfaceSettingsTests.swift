@@ -14,22 +14,14 @@ import HeelerExtensionCore
 @MainActor
 @Suite("Agent detail surface settings")
 struct AgentDetailSurfaceSettingsTests {
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-agent-detail-surface-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
-    }
-
-    @Test func defaultsToTheTerminal() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+    @Test func defaultsToTheTerminal() {
+        let defaults = InMemoryUserDefaults()
 
         #expect(AgentDetailSurfaceSettings(defaults: defaults).preferred == .terminal)
     }
 
-    @Test func chosenSurfaceIsRememberedAcrossLaunches() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+    @Test func chosenSurfaceIsRememberedAcrossLaunches() {
+        let defaults = InMemoryUserDefaults()
         let settings = AgentDetailSurfaceSettings(defaults: defaults)
 
         settings.select(.chat)
@@ -42,17 +34,15 @@ struct AgentDetailSurfaceSettingsTests {
         #expect(AgentDetailSurfaceSettings(defaults: defaults).preferred == .terminal)
     }
 
-    @Test func unknownStoredSurfaceFallsBackToTheTerminal() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+    @Test func unknownStoredSurfaceFallsBackToTheTerminal() {
+        let defaults = InMemoryUserDefaults()
         defaults.set("timeline", forKey: "agent.detail-surface")
 
         #expect(AgentDetailSurfaceSettings(defaults: defaults).preferred == .terminal)
     }
 
-    @Test func reselectingTheCurrentSurfaceWritesNothing() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+    @Test func reselectingTheCurrentSurfaceWritesNothing() {
+        let defaults = InMemoryUserDefaults()
         let settings = AgentDetailSurfaceSettings(defaults: defaults)
 
         settings.select(.terminal)

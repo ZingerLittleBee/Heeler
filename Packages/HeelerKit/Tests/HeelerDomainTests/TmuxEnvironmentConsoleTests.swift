@@ -18,12 +18,7 @@ import HeelerDomainTestSupport
 struct TmuxEnvironmentConsoleTests {
     private let host = Host(
         address: "mac.example", username: "dev", serverKind: .tmux, tmuxPaths: ScriptedTmuxHost.paths())
-    private let suiteName = "tmux-environment-\(UUID().uuidString)"
     private let secret = "secret-child-token"
-
-    private func device() throws -> UserDefaults {
-        try #require(UserDefaults(suiteName: suiteName))
-    }
 
     private func launch(on defaults: UserDefaults, over tmux: ScriptedTmuxHost) async throws -> ConsoleStore {
         let store = ConsoleStore(
@@ -93,7 +88,7 @@ struct TmuxEnvironmentConsoleTests {
             ], session: "$0")
         await tmux.setSessionEnvironment(
             ["TMUX=/secret/tmux", "PI_PROGRAM_STATUS=0"], session: "$9")
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         defer { store.setHosts([]) }
 
         try await waitUntil("the notice") { store.hostCoreEnvironmentNotices[self.host.id] != nil }
@@ -128,7 +123,7 @@ struct TmuxEnvironmentConsoleTests {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make(session: 0, sessionName: "main")])
         await tmux.setGlobalEnvironment(["TMUX=\(secret)", "CLAUDE_CONFIG_DIR=/secret/claude"])
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         defer { store.setHosts([]) }
         try await waitUntil("the notice") { store.hostCoreEnvironmentNotices[self.host.id] != nil }
 
@@ -142,7 +137,7 @@ struct TmuxEnvironmentConsoleTests {
         await tmux.setPanes([.make(session: 0, sessionName: "main")])
         await tmux.setGlobalEnvironment(["TMUX=\(secret)", "CODEX_HOME=/secret/codex"])
         await tmux.failShowEnvironment(true)
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         defer { store.setHosts([]) }
 
         try await waitUntil("the failed ask") {

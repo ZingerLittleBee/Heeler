@@ -110,7 +110,7 @@ struct HerdrCoreWorktreesTests {
                 },
                 makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
                 coreHostMemory: HerdrCoreHostMemory(
-                    defaults: UserDefaults(suiteName: "core-worktrees-\(UUID().uuidString)") ?? .standard),
+                    defaults: InMemoryUserDefaults()),
                 // Rename asks the platform as each connection lands; this follows the asks
                 // a Composer and New Agent make.
                 herdrAppRename: false)

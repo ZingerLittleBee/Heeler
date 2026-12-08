@@ -9,10 +9,7 @@ import HeelerCoreTestSupport
 struct NotificationRelaySettingsTests {
     /// A throwaway defaults domain per test, so persistence is real but isolated.
     private func makeDefaults() -> UserDefaults {
-        let name = "relay-settings-test-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        return defaults
+        InMemoryUserDefaults()
     }
 
     @Test func emptyByDefaultMeansNoCustomURL() {

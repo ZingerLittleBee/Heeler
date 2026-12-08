@@ -346,9 +346,7 @@ struct AgentNotificationDetailTests {
     }
 
     @Test func preferenceIsOffByDefaultAndPerHost() throws {
-        let suite = "heeler.tests.detailed-alerts.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let preferences = AgentNotificationDetailPreferences(defaults: defaults)
         let host = UUID()
         let other = UUID()

@@ -165,6 +165,7 @@
 		51803F50134BE71348095DA5 /* HerdrCoreEnvironmentSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 528102CE857A3E15E5C215F8 /* HerdrCoreEnvironmentSection.swift */; };
 		5270DA45F2FFCFE3FE497923 /* VoiceInputSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50C35405DA6BC65FF0B922B4 /* VoiceInputSettingsView.swift */; };
 		529A33DD861882A86316682C /* ChatSwarmLiveBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14D568BA3A9D538D8DC66E21 /* ChatSwarmLiveBar.swift */; };
+		52D2B8D3C3D676D9B2919F4A /* InMemoryUserDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A8080ACC6A9702D83BC93F /* InMemoryUserDefaults.swift */; };
 		52DA3EE628ED9DCD3AF5B9A8 /* AgentChatSurfacePresentationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23957B355B002D03564CC9A3 /* AgentChatSurfacePresentationModel.swift */; };
 		52FC198F621B959F60DC2E35 /* EmptyStateActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F5FAB0336A265FA08AFD9DD /* EmptyStateActions.swift */; };
 		5309A5A444A7764FD940E2AA /* resume-conversation.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = FF2636E054EB44C6D3731431 /* resume-conversation.mp4 */; };
@@ -363,6 +364,7 @@
 		D0111C9F872CFF202B2ECC84 /* OverlayNetworkRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 853C6AFB195E11F668EE49CC /* OverlayNetworkRuntime.swift */; };
 		D03045542B2150B4C56673D4 /* OverlayPeerChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 502E98A1C2D32E741092EA92 /* OverlayPeerChoice.swift */; };
 		D08663BD250210835FE7ED49 /* PhotosPickerImageSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A3BD235B5209892137FCAF9 /* PhotosPickerImageSelection.swift */; };
+		D0D36249D4869AD97DC42158 /* InMemoryUserDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A8080ACC6A9702D83BC93F /* InMemoryUserDefaults.swift */; };
 		D0FB5DB03D5D3AA5A0BF3FB4 /* PushRegistrationDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCAD9C0DC0AD89A8595293D /* PushRegistrationDelegate.swift */; };
 		D12F370697DD2D4D5F687B40 /* FakePairingConnector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26B335DB0EFFAADB16F9134D /* FakePairingConnector.swift */; };
 		D2C8B4BB049F55D8E787C28F /* RexChatRig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20CF2EF3001C59D97853841C /* RexChatRig.swift */; };
@@ -848,6 +850,7 @@
 		C73651B04E7933DB8E85ADD4 /* VoiceInputRequestOptionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceInputRequestOptionsView.swift; sourceTree = "<group>"; };
 		C73FDBDD1511161541878E55 /* RexTerminalAttachLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexTerminalAttachLiveTests.swift; sourceTree = "<group>"; };
 		C74A32020C9520EB5629B071 /* ConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleView.swift; sourceTree = "<group>"; };
+		C7A8080ACC6A9702D83BC93F /* InMemoryUserDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InMemoryUserDefaults.swift; sourceTree = "<group>"; };
 		C82C6169E59B0000AA3FF5CC /* RenameSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenameSheetView.swift; sourceTree = "<group>"; };
 		C8FBCA93BDB6CF12041AAC9D /* HeelerLiveTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HeelerLiveTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C90B11BF4D2B2C45635B5EFE /* TerminalThemeSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalThemeSettings.swift; sourceTree = "<group>"; };
@@ -1158,6 +1161,7 @@
 				D1745D47211FC3F6504CE656 /* HeelerCoreTestResources.swift */,
 				555487848EA898AC7DAC5B4A /* HerdrCoreVectorFile.swift */,
 				A6A81899A15EAF7A00836503 /* InMemorySecretStore.swift */,
+				C7A8080ACC6A9702D83BC93F /* InMemoryUserDefaults.swift */,
 				164D4898915CA24FC4C6D78C /* JSONValueLiterals.swift */,
 				5C93958D2CCE93A5EF6DF639 /* LiveActivityVectorFile.swift */,
 				0A14993FD00ADA8B67972799 /* NotificationSessionVectorFile.swift */,
@@ -2210,6 +2214,7 @@
 				070C3935BD5C41C1EAEA2B0C /* DroidChatLiveTests.swift in Sources */,
 				1B9C534AEF7D5F4D517A9A1A /* DroidDialogLiveTests.swift in Sources */,
 				FFDE2BA6FD361C1D61744E07 /* HeelerLiveTestsCoreExport.swift in Sources */,
+				D0D36249D4869AD97DC42158 /* InMemoryUserDefaults.swift in Sources */,
 				914CE91C0722469000EC2B47 /* LiveChatBackendLab.swift in Sources */,
 				049685286E242BA7E266DCC1 /* RealSSHFixture.swift in Sources */,
 				A53450D708FB706F6BF5DE55 /* RexChatTypingLiveTests.swift in Sources */,
@@ -2566,6 +2571,7 @@
 				4B419772CD87A582FCC618C1 /* InMemoryHostFiles.swift in Sources */,
 				A14DD5711B0E979FB3BC7413 /* InMemoryRecordSource.swift in Sources */,
 				FBDF42490C6172A556338E1E /* InMemorySecretStore.swift in Sources */,
+				52D2B8D3C3D676D9B2919F4A /* InMemoryUserDefaults.swift in Sources */,
 				BC12C7F8C351EB9F2A60ACF6 /* JSONValueLiterals.swift in Sources */,
 				29BCAD9E51F92125461CC37F /* LicenseNoticeTests.swift in Sources */,
 				782810A52ADD896FAE63FE21 /* LinuxHostFixture.swift in Sources */,

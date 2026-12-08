@@ -272,7 +272,7 @@ struct HerdrCoreDesktopAppNamingTests {
                     }
                 },
                 awaitAgentVisible: { await store.waitForAgent($0) },
-                recents: RecentLaunchStore(defaults: UserDefaults(suiteName: "naming-\(UUID())") ?? .standard),
+                recents: RecentLaunchStore(defaults: InMemoryUserDefaults()),
                 offersDesktopAppNames: { store.capabilities(for: $0).namesNewWorkspaces })
         }
 

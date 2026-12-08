@@ -98,12 +98,6 @@ struct RexHostCatalogTests {
     private static let tmuxKey = "tmuxHosts"
     private static let coreKey = "herdrCoreHosts"
 
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-rex-hosts-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
-    }
-
     private func persistedHostIDs(in defaults: UserDefaults, key: String) throws -> [UUID] {
         let data = try #require(defaults.data(forKey: key))
         let catalog = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -137,8 +131,7 @@ struct RexHostCatalogTests {
     private var socket: RexSocket? { RexSocket(path: "/run/user/1000/rex/server.sock") }
 
     @Test func confirmingRexMovesTheHostToItsOwnCatalogWithItsSocket() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = makeStore(defaults, secrets: secrets)
         let host = unconfirmedHost(session: "work")
@@ -163,8 +156,7 @@ struct RexHostCatalogTests {
     /// A socket looked up for a Rex Host that stored none is kept in its own
     /// catalog; a Host that holds one keeps it.
     @Test func aLookedUpSocketIsKeptOnlyByARexHostWithoutOne() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = makeStore(defaults, secrets: secrets)
         var lost = rexHost()
@@ -197,8 +189,7 @@ struct RexHostCatalogTests {
     /// What a build before Rex Hosts reads: the shared catalog, herdr-core's and
     /// tmux's. None of them ever names a Rex Host.
     @Test func noCatalogAnOlderBuildReadsNamesARexHost() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = makeStore(defaults, secrets: InMemorySecretStore())
         let tui = Host.fixture(name: "TUI")
         let core = coreHost()
@@ -222,8 +213,7 @@ struct RexHostCatalogTests {
     }
 
     @Test func theMergedOrderOfFourCatalogsSurvivesAReload() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = makeStore(defaults, secrets: secrets)
         let first = Host.fixture(name: "First")
@@ -248,8 +238,7 @@ struct RexHostCatalogTests {
     /// A build that knows tmux and not Rex rewrites the other catalogs with an
     /// order that lacks every Rex Host, and never touches Rex's.
     @Test func rexHostsSurviveAnOlderBuildsWrites() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = makeStore(defaults, secrets: secrets)
         let tui = Host.fixture(name: "TUI")
@@ -275,8 +264,7 @@ struct RexHostCatalogTests {
     /// What a build before Rex Hosts saved loads as it was: every Host listed,
     /// nothing out of sight, and no Rex catalog written until a Rex Host is.
     @Test func aCatalogSavedBeforeRexHostsLoadsAsItWas() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let tui = Host.fixture(name: "TUI")
         let core = coreHost()
@@ -309,8 +297,7 @@ struct RexHostCatalogTests {
     }
 
     @Test func aHostInTheSharedAndTheRexCatalogLoadsAsRex() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = makeStore(defaults, secrets: secrets)
         let tui = Host.fixture(name: "TUI")
@@ -330,8 +317,7 @@ struct RexHostCatalogTests {
     }
 
     @Test func anUnreadableRexCatalogLeavesTheOtherHostsAlone() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let tui = Host.fixture(name: "TUI")
         let tmux = tmuxHost()
@@ -360,8 +346,7 @@ struct RexHostCatalogTests {
     /// A Rex Host this build cannot read, such as one with an authentication
     /// method from a later build, stays hidden and survives writes.
     @Test func anUnreadableRexHostIsKeptOutOfSight() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let future = UUID()
         let rex = rexHost()
@@ -385,8 +370,7 @@ struct RexHostCatalogTests {
     /// Turning Rex on for a Host writes its record to Rex's own catalog, with
     /// the socket the look found, and leaves the shared one as it was.
     @Test func turningRexOnKeepsItsRecordInItsOwnCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = makeStore(defaults, secrets: secrets)
         let tui = Host(name: "Studio", address: "studio.example", username: "dev")
@@ -408,8 +392,7 @@ struct RexHostCatalogTests {
     /// build wrote, is the Rex Server of the Host its connection matches: it
     /// is on, so a look that finds Rex there shows it neither twice nor new.
     @Test func aRexHostSavedBeforeHostsListedServersIsAServerOfItsMachine() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let tuiID = UUID()
         let rexID = UUID()
         let path = "/Users/dev/Library/Application Support/rex/server.sock"

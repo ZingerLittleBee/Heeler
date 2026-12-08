@@ -31,24 +31,19 @@ struct KnownHostsStoreTests {
         #expect(await store.fingerprint(host: "b.example", port: 22) == nil)
     }
 
-    @Test func userDefaultsStorePersistsAcrossInstances() async throws {
-        let suiteName = "hm-known-hosts-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let original = try #require(UserDefaultsKnownHostsStore(suiteName: suiteName))
+    @Test func userDefaultsStorePersistsAcrossInstances() async {
+        nonisolated(unsafe) let defaults = InMemoryUserDefaults()
+        let original = UserDefaultsKnownHostsStore(defaults: defaults)
         await original.setFingerprint(fingerprint, host: "a.example", port: 22)
 
-        let reloaded = try #require(UserDefaultsKnownHostsStore(suiteName: suiteName))
+        let reloaded = UserDefaultsKnownHostsStore(defaults: defaults)
         #expect(await reloaded.fingerprint(host: "a.example", port: 22) == fingerprint)
         #expect(await reloaded.fingerprint(host: "a.example", port: 2222) == nil)
     }
 
-    @Test func userDefaultsStoreOverwritesAChangedFingerprint() async throws {
-        let suiteName = "hm-known-hosts-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let store = try #require(UserDefaultsKnownHostsStore(suiteName: suiteName))
+    @Test func userDefaultsStoreOverwritesAChangedFingerprint() async {
+        nonisolated(unsafe) let defaults = InMemoryUserDefaults()
+        let store = UserDefaultsKnownHostsStore(defaults: defaults)
 
         await store.setFingerprint(fingerprint, host: "a.example", port: 22)
         await store.setFingerprint(otherFingerprint, host: "a.example", port: 22)
@@ -72,18 +67,16 @@ struct KnownHostsStoreTests {
                 host: "a.example", port: 22, algorithm: "ecdsa-sha2-nistp256") == ecdsa)
     }
 
-    @Test func persistentStoreRetainsMultipleAlgorithmsAcrossInstances() async throws {
-        let suiteName = "hm-known-hosts-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let original = try #require(UserDefaultsKnownHostsStore(suiteName: suiteName))
+    @Test func persistentStoreRetainsMultipleAlgorithmsAcrossInstances() async {
+        nonisolated(unsafe) let defaults = InMemoryUserDefaults()
+        let original = UserDefaultsKnownHostsStore(defaults: defaults)
         let ed25519 = fingerprint(algorithm: "ssh-ed25519", marker: "ed")
         let ecdsa = fingerprint(algorithm: "ecdsa-sha2-nistp256", marker: "ec")
 
         await original.setFingerprint(ed25519, host: "a.example", port: 22)
         await original.setFingerprint(ecdsa, host: "a.example", port: 22)
 
-        let reloaded = try #require(UserDefaultsKnownHostsStore(suiteName: suiteName))
+        let reloaded = UserDefaultsKnownHostsStore(defaults: defaults)
         #expect(
             await reloaded.fingerprint(
                 host: "a.example", port: 22, algorithm: "ssh-ed25519") == ed25519)
@@ -92,11 +85,9 @@ struct KnownHostsStoreTests {
                 host: "a.example", port: 22, algorithm: "ecdsa-sha2-nistp256") == ecdsa)
     }
 
-    @Test func concurrentPersistentWritesDoNotLoseOtherHosts() async throws {
-        let suiteName = "hm-known-hosts-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let store = try #require(UserDefaultsKnownHostsStore(suiteName: suiteName))
+    @Test func concurrentPersistentWritesDoNotLoseOtherHosts() async {
+        nonisolated(unsafe) let defaults = InMemoryUserDefaults()
+        let store = UserDefaultsKnownHostsStore(defaults: defaults)
 
         await withTaskGroup(of: Void.self) { group in
             for index in 0..<50 {

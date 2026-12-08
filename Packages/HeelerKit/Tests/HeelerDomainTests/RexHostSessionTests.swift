@@ -694,9 +694,7 @@ struct RexHostSessionTests {
         }
         let host = Host(address: "rex.example", username: "dev", serverKind: .rex, rexSocket: RexSocket(path: Self.path))
         let rexSession = session(Dialer([ScriptedRexHost(control: [.server(server)])]))
-        let suite = "rex-rename-tab-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let projection = RexConsoleProjection(
             host: host, session: rexSession, memory: HerdrCoreHostMemory(defaults: defaults),
             pins: PinnedAgentsStore(), onChange: {})
@@ -912,9 +910,7 @@ struct RexHostSessionTests {
         welcome.serverRevision = 24
         let host = Host(address: "rex.example", username: "dev", serverKind: .rex, rexSocket: RexSocket(path: Self.path))
         let rexSession = session(Dialer([ScriptedRexHost(control: [.server(server, welcome: welcome)])]))
-        let suite = "rex-move-pane-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let projection = RexConsoleProjection(
             host: host, session: rexSession, memory: HerdrCoreHostMemory(defaults: defaults),
             pins: PinnedAgentsStore(), onChange: {})

@@ -18,8 +18,7 @@ import HeelerDomainTestSupport
 struct StartAgentDetectionCacheTests {
     private let hostA = Host.fixture(address: "a.example")
     private let hostB = Host.fixture(address: "b.example")
-    private let recents = RecentLaunchStore(
-        defaults: UserDefaults(suiteName: "detection-\(UUID())") ?? .standard)
+    private let recents = RecentLaunchStore(defaults: InMemoryUserDefaults())
 
     /// A Host's detection, with the memory `ConsoleStore` keeps of it: an ask
     /// that succeeds is remembered, as the Console remembers it.
@@ -536,8 +535,7 @@ struct ConsoleAgentDetectionCacheTests {
     private func connected(_ transports: [Host: [ScriptedTransport]]) async throws -> ConsoleStore {
         let queues = Dictionary(
             uniqueKeysWithValues: transports.map { ($0.key.id, Transports($0.value)) })
-        let pins = PinnedAgentsStore(
-            defaults: UserDefaults(suiteName: "detection-pins-\(UUID())") ?? .standard)
+        let pins = PinnedAgentsStore(defaults: InMemoryUserDefaults())
         let store = ConsoleStore(snapshotRetryDelay: .milliseconds(10), pins: pins) { host, subscriptions in
             EventsSession(
                 subscriptions: subscriptions,
@@ -679,8 +677,7 @@ struct ConsoleAgentDetectionCacheTests {
         await second.setAvailableAgentKinds([.codex, .gemini], gate: gate)
         let store = try await connected([host: [first, second]])
         defer { store.setHosts([]) }
-        let recents = RecentLaunchStore(
-            defaults: UserDefaults(suiteName: "detection-\(UUID())") ?? .standard)
+        let recents = RecentLaunchStore(defaults: InMemoryUserDefaults())
         func form() -> StartAgentStore {
             StartAgentStore(
                 hosts: [host],

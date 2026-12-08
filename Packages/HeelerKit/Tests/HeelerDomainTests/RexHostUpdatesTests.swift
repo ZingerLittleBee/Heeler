@@ -72,7 +72,7 @@ struct RexHostUpdatesTests {
                     return HostUpdatesStore.HelperOutcome(readBack: helper)
                 },
                 sleep: { _ in }),
-            defaults: UserDefaults(suiteName: "RexHostUpdatesTests.\(UUID())") ?? .standard,
+            defaults: InMemoryUserDefaults(),
             bundledPlugin: Self.bundled, bundledHelper: Self.bundled)
     }
 

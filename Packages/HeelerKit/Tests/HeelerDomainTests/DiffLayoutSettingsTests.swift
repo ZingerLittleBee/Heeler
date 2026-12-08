@@ -13,15 +13,8 @@ import HeelerDomainTestSupport
 @MainActor
 @Suite("Diff layout settings")
 struct DiffLayoutSettingsTests {
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-diff-layout-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
-    }
-
-    @Test func defaultsToUnified() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+    @Test func defaultsToUnified() {
+        let defaults = InMemoryUserDefaults()
 
         let settings = DiffLayoutSettings(defaults: defaults, offersSideBySide: true)
 
@@ -30,9 +23,8 @@ struct DiffLayoutSettingsTests {
         #expect(!DiffLayoutSettings(defaults: defaults, offersSideBySide: false).offersSideBySide)
     }
 
-    @Test func selectionPersistsAcrossInstances() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+    @Test func selectionPersistsAcrossInstances() {
+        let defaults = InMemoryUserDefaults()
         let settings = DiffLayoutSettings(defaults: defaults, offersSideBySide: true)
 
         settings.select(.sideBySide)
@@ -48,9 +40,8 @@ struct DiffLayoutSettingsTests {
         #expect(DiffLayoutSettings(defaults: defaults, offersSideBySide: true).layout == .unified)
     }
 
-    @Test func unknownStoredValueFallsBackToUnified() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+    @Test func unknownStoredValueFallsBackToUnified() {
+        let defaults = InMemoryUserDefaults()
         defaults.set("columns", forKey: "changes.diff-layout")
 
         #expect(DiffLayoutSettings(defaults: defaults, offersSideBySide: true).layout == .unified)

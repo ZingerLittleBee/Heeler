@@ -122,7 +122,7 @@ struct HerdrCoreWindowsComposerTests {
                 },
                 coreStopClock: sleeping,
                 coreHostMemory: HerdrCoreHostMemory(
-                    defaults: UserDefaults(suiteName: "core-windows-composer-\(UUID().uuidString)") ?? .standard),
+                    defaults: InMemoryUserDefaults()),
                 coreSendClock: sleeping)
             self.console = console
             let host = host
