@@ -223,14 +223,55 @@ struct ConsoleTabBarBridge: UIViewRepresentable {
 }
 
 struct ConsoleDetailDepartureProbe: UIViewControllerRepresentable {
+    let tab: ConsoleTab
+    let request: Request
     let onLeaveForList: () -> Void
 
+    @MainActor
+    final class Request {
+        fileprivate var probes: [ConsoleTab: WeakProbe] = [:]
+
+        func popToList(
+            in tab: ConsoleTab,
+            animated: Bool,
+            onComplete: @escaping @MainActor () -> Void
+        ) -> Bool {
+            guard let probe = probes[tab]?.value,
+                let navigation = probe.navigationController,
+                navigation.viewIfLoaded?.window != nil,
+                navigation.viewControllers.count > 1,
+                let popped = navigation.popToRootViewController(animated: animated),
+                !popped.isEmpty
+            else { return false }
+            if let coordinator = navigation.transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { context in
+                    guard !context.isCancelled else { return }
+                    onComplete()
+                }
+            } else {
+                onComplete()
+            }
+            return true
+        }
+    }
+
+    fileprivate struct WeakProbe {
+        weak var value: ProbeController?
+    }
+
     func makeUIViewController(context: Context) -> ProbeController {
-        ProbeController(onLeaveForList: onLeaveForList)
+        let controller = ProbeController(onLeaveForList: onLeaveForList)
+        request.probes[tab] = WeakProbe(value: controller)
+        return controller
     }
 
     func updateUIViewController(_ controller: ProbeController, context: Context) {
         controller.onLeaveForList = onLeaveForList
+        request.probes[tab] = WeakProbe(value: controller)
+    }
+
+    static func dismantleUIViewController(_ controller: ProbeController, coordinator: ()) {
+        controller.onLeaveForList = {}
     }
 
     final class ProbeController: UIViewController {
