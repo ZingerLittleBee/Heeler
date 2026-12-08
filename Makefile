@@ -31,7 +31,7 @@ IOS_WATCH_DEBOUNCE ?= 1s
 DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
 DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
 
-.PHONY: help generate resolve build test test-app test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
+.PHONY: help generate resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
 
 # Command-line DERIVED overrides remain supported for either platform.
 test-app test-directory-browser-ui sim build-sim sim-id: DERIVED = $(DERIVED_SIMULATOR)
@@ -118,6 +118,28 @@ test-ci-macos-session-weak:
 
 test-ci-macos-transport:
 	HEELER_CI_LANE=macos-transport scripts/run-ci-ios-tests.sh
+
+COMMA := ,
+OVERLAY_DERIVED ?= $(DERIVED_SIMULATOR)-overlay
+OVERLAY_SKIP_LIVE_TESTS := \
+	-skip-testing:HeelerOverlayTests/EasyTierMultiLiveTests \
+	-skip-testing:HeelerOverlayTests/TailscaleLiveTests \
+	-skip-testing:HeelerOverlayTests/TailscaleTwoTailnetLiveTests \
+	-skip-testing:HeelerOverlayTests/ZeroTierLiveTests \
+	-skip-testing:HeelerOverlayTests/ZeroTierDupIPTests
+
+test-overlay-unit: ## Run non-live HeelerOverlay unit tests on an iOS Simulator
+	cd Packages/HeelerOverlay && xcodebuild test -scheme HeelerOverlay \
+		-destination '$(if $(SIMULATOR_UDID),platform=iOS Simulator$(COMMA)id=$(SIMULATOR_UDID),$(SIM_DESTINATION))' \
+		-derivedDataPath '$(CURDIR)/$(OVERLAY_DERIVED)' \
+		-clonedSourcePackagesDirPath '$(CURDIR)/.ci/overlay-source-packages' \
+		-collect-test-diagnostics never COMPILER_INDEX_STORE_ENABLE=NO \
+		$(OVERLAY_SKIP_LIVE_TESTS)
+
+test-ci-overlay-unit:
+	$(MAKE) test-overlay-unit \
+		OVERLAY_DERIVED='.ci/overlay-derived' \
+		SIM_DESTINATION='$(if $(HEELER_CI_SIMULATOR_OS),platform=iOS Simulator$(COMMA)name=$(SIM)$(COMMA)OS=$(HEELER_CI_SIMULATOR_OS),$(SIM_DESTINATION))'
 
 test-ci-ios-simulator:
 	HEELER_CI_LANE=ios-simulator \
