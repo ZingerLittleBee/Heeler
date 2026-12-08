@@ -22,9 +22,10 @@ Done when the maintainer has picked the scenes.
 
 ## 2. Stage the content
 
-Work under `build/promo-media/<feature>/` (ignored): finished clips and posters
-at the top, and in `source/` the raw takes, tap logs, edit lists and the
-staging and take scripts, so a later session can recut or retake.
+Work under `build/promo-media/<feature>/` (ignored) in the main checkout, the
+first path of `git worktree list`, where every earlier promo is: finished clips
+and posters at the top, and in `source/` the raw takes, tap logs, edit lists and
+the staging and take scripts, so a later session can recut or retake.
 
 Set up the simulator, rig and driver as steps 1 to 3 of "Record the media" in
 [the whats-new skill](../whats-new/SKILL.md) describe, with the driver's folder at
