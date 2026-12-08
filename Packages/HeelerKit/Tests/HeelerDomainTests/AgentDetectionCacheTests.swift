@@ -961,10 +961,12 @@ struct RexAgentDetectionCacheTests {
 
         let held = Task { try? await store.availableAgentKinds(on: host.id) }
         await gate.waitForEntry()
+        let projection = try #require(store.hostRuntimeStates[host.id]?.projection)
+        let revision = projection.agentDetectionRevision
         await first.close(.goingAway)
         try await until("the link to the same server") {
-            await connection.servers.count == 2
-                && store.hostStatuses[host.id] == .connected && !store.hostsAwaitingSnapshot.contains(host.id)
+            await connection.servers.count == 2 && projection.agentDetectionRevision != revision
+                && projection.status == .connected && !projection.isAwaitingSnapshot
         }
         await gate.open()
 

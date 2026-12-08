@@ -408,6 +408,12 @@ struct RexChatScreenTests {
         func args(_ index: Int) -> JSONValue? {
             asked.withLock { $0[index].payload["args"] }
         }
+
+        func args(of name: String) -> JSONValue? {
+            asked.withLock { asked in
+                asked.first { $0.method.split(separator: ".").last.map(String.init) == name }?.payload["args"]
+            }
+        }
     }
 
     private static let size: JSONValue = ["columns": 40, "rows": 4, "owner": .null]
@@ -422,8 +428,9 @@ struct RexChatScreenTests {
         let reading = try await RexChatScreen.read(on: block.requests)
         #expect(reading.screen.rows.map(\.text) == ["red bold", "tab     stop", "blue      ", ""])
         #expect(reading.kittyKeyboardFlags == 1)
-        #expect(block.names == ["size", "format", "size"])
-        #expect(block.args(1) == [
+        #expect(Set(block.names.prefix(2)) == ["size", "format"])
+        #expect(block.names.dropFirst(2) == ["size"])
+        #expect(block.args(of: "format") == [
             "format": "vt", "unwrap": false, "max_bytes": .number(Double(RexChatScreen.firstPageBytes)),
             "extra_kitty_keyboard": true,
         ])
@@ -444,7 +451,8 @@ struct RexChatScreenTests {
         ])
         let reading = try await RexChatScreen.read(on: block.requests)
         #expect(reading.screen.rows.map(\.text) == ["red bold", "tab     stop", "blue      ", ""])
-        #expect(block.names == ["size", "format", "blob_read", "blob_read", "size"])
+        #expect(Set(block.names.prefix(2)) == ["size", "format"])
+        #expect(block.names.dropFirst(2) == ["blob_read", "blob_read", "size"])
         let first = RexChatScreen.tailBytes[0]
         let second = RexChatScreen.tailBytes[1]
         #expect(block.args(2) == [
