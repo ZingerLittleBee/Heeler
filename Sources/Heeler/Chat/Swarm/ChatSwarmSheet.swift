@@ -18,6 +18,7 @@ private struct ChatSwarmSheetPresentationModifier: ViewModifier {
         case .inheritedSheet:
             content
                 .presentationDetents([.fraction(0.6), .large], selection: $detent)
+                .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.6)))
                 .presentationDragIndicator(.visible)
         }
     }
