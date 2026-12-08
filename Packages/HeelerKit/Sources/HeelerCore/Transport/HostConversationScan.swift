@@ -122,7 +122,7 @@ package enum HostConversationScan {
                     case .amp: root
                     }
                 calls.append("printf 'P \(program.rawValue) \(index)\\n'")
-                calls.append("\(program.rawValue) \(quoted(target))")
+                calls.append("scan_\(program.rawValue) \(quoted(target))")
                 calls.append("printf 'E \(program.rawValue) \(index)\\n'")
             }
         }
@@ -154,7 +154,7 @@ package enum HostConversationScan {
             u() {
                 if [ -e "$1" ] && { [ ! -r "$1" ] || [ ! -x "$1" ]; }; then printf 'U\n'; fi
             }
-            claude() {
+            scan_claude() {
                 u "$1"
                 find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | head -n \#(request.transcriptLimit) | while read -r m z p; do
                     case $m in ''|*[!0-9]*) continue ;; esac
@@ -172,7 +172,7 @@ package enum HostConversationScan {
                     } | awk -v m="$M" -v lim=\#(longStringBytes) -v cap=\#(metadataLineBytes) "$CA"
                 done
             }
-            codex() {
+            scan_codex() {
                 u "$1/sessions"
                 find -L "$1/sessions/" -mindepth 4 -maxdepth 4 -type f -name 'rollout-*.jsonl' -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | {
                     n=0
@@ -210,7 +210,7 @@ package enum HostConversationScan {
                     fi
                 }
             }
-            agy() {
+            scan_agy() {
                 u "$1/conversations"
                 find "$1/conversations/" -mindepth 1 -maxdepth 1 -type f \( -name '\#(uuidGlob).db' -o -name '\#(uuidGlob).db-wal' \) -mtime -\#(days) -exec stat -L $SF "$FM" {} + | awk "$AM" | sort -rn | head -n \#(request.headBudget) | while read -r m i; do
                     case $m in ''|*[!0-9]*) continue ;; esac
@@ -235,7 +235,7 @@ package enum HostConversationScan {
                     fi
                 done
             }
-            pi() {
+            scan_pi() {
                 u "$1"
                 find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '*\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | head -n \#(request.transcriptLimit) | while read -r m z p; do
                     case $m in ''|*[!0-9]*) continue ;; esac
@@ -243,10 +243,10 @@ package enum HostConversationScan {
                     head -c \#(request.piHeadBytes) "$p" | head -n 2 | awk -v lim=\#(longStringBytes) "$PH"
                 done
             }
-            omp() {
-                pi "$1"
+            scan_omp() {
+                scan_pi "$1"
             }
-            grok() {
+            scan_grok() {
                 u "$1"
                 find -L "$1/" -mindepth 3 -maxdepth 3 -type f -name summary.json -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | head -n \#(request.headBudget) | while read -r m z p; do
                     case $m in ''|*[!0-9]*) continue ;; esac
@@ -257,7 +257,7 @@ package enum HostConversationScan {
                     tr '\n' ' ' < "$p" | awk -v lim=\#(longStringBytes) "$PH"
                 done
             }
-            droid() {
+            scan_droid() {
                 u "$1"
                 find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | {
                     n=0
@@ -274,12 +274,12 @@ package enum HostConversationScan {
                     done
                 }
             }
-            amp() {
+            scan_amp() {
                 f=$1/device-id.json
                 [ -f "$f" ] || return 0
                 i=$(sed -n 's/.*"installationID"[^"]*"\([A-Za-z0-9._-]*\)".*/\1/p' "$f" | head -n 1)
                 if [ -z "$i" ]; then printf 'Z 2\n'; return 0; fi
-                a=$(unset -f amp; PATH="$XP:$PATH"; command -v amp) || a=
+                a=$(PATH="$XP:$PATH"; command -v amp) || a=
                 case $a in /*) ;; *) printf 'Z 127\n'; return 0 ;; esac
                 t=$(mktemp -d) || { printf 'Z 1\n'; return 0; }
                 PATH="$XP:$PATH" "$a" threads list --json --limit \#(request.transcriptLimit) --installation-id "$i" </dev/null >"$t/o" 2>"$t/e" &
