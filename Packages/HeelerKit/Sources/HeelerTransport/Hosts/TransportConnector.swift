@@ -143,14 +143,16 @@ extension SSHTransportSettings {
     /// Network, if it names one; the route itself fails the dial when that
     /// network has since been removed. The race runs only while no connection
     /// to the Host stands: `routeLeases` keeps the route they hold (ADR 0058).
-    /// `sftpRefusals` keeps the Host's refusal of SFTP past one connection.
+    /// `sftpRefusals` keeps the Host's refusal of SFTP past one connection,
+    /// and `rememberedFacts` what earlier connections read from the Host.
     package init(
         host: HeelerCore.Host,
         credentials: SSHCredentials,
         hostKeyPolicy: HostKeyPolicy,
         overlays: any OverlayRouteResolver = OverlayRouteDefaults.current(),
         routeLeases: HostRouteLeases = .shared,
-        sftpRefusals: HostSFTPRefusals = .shared
+        sftpRefusals: HostSFTPRefusals = .shared,
+        rememberedFacts: RememberedHostFactsRegistry = .shared
     ) {
         self.init(
             host: host,
@@ -158,7 +160,8 @@ extension SSHTransportSettings {
             hostKeyPolicy: hostKeyPolicy,
             overlayRoute: { overlays.route(for: $0) },
             routeLeases: routeLeases,
-            sftpRefusals: sftpRefusals)
+            sftpRefusals: sftpRefusals,
+            rememberedFacts: rememberedFacts)
     }
 
     package init(
@@ -167,7 +170,8 @@ extension SSHTransportSettings {
         hostKeyPolicy: HostKeyPolicy,
         overlayRoute: (UUID) -> OverlayRoute,
         routeLeases: HostRouteLeases = .shared,
-        sftpRefusals: HostSFTPRefusals = .shared
+        sftpRefusals: HostSFTPRefusals = .shared,
+        rememberedFacts: RememberedHostFactsRegistry = .shared
     ) {
         self.init(
             routes: host.routes.map { route in
@@ -191,6 +195,7 @@ extension SSHTransportSettings {
             socket: host.socketLocation)
         routeLease = HostRouteLease(host: HostMachine.Connection(host), leases: routeLeases)
         sftpRefusal = sftpRefusals.refusal(for: HostMachine.Connection(host))
+        self.rememberedFacts = rememberedFacts.facts(for: host)
         serverKind = host.serverKind
         coreSessionName = HerdrCoreSessionName.normalized(host.sessionName)
         tmuxSocketName = host.tmuxSocketName

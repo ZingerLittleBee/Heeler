@@ -1078,7 +1078,7 @@ package struct Agent: Sendable, Equatable {
 /// Where the herdr API socket lives on a Host. Home-relative locations are
 /// resolved against the remote home directory, which the Transport resolves
 /// over exec once per Host and caches.
-package enum HerdrSocketLocation: Sendable, Equatable {
+package enum HerdrSocketLocation: Sendable, Hashable {
     /// The default herdr session: `~/.config/herdr/herdr.sock`.
     case defaultSession
     /// A named session: `~/.config/herdr/sessions/<name>/herdr.sock`.
