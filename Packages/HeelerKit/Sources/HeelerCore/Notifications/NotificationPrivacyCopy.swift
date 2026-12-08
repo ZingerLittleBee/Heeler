@@ -17,6 +17,9 @@ package enum NotificationPrivacyCopy {
     package static let summary =
         String(localized: "Agent Notifications travel through a push relay: your Host encrypts each notification and the relay forwards it to Apple without ever holding the key to read it.")
 
+    package static let everyHost =
+        String(localized: "Heeler turns notifications on for every Host you add: it copies this device's push token and a Notification Key to each one over SSH. Turn a Host off in Settings → Notifications → Hosts, and Heeler removes them from it the next time it connects.")
+
     /// What the relay can see — the fields that cross it in the clear.
     package static let relaySeesTitle = String(localized: "What the push relay sees")
     package static let relaySees: [String] = [
@@ -56,7 +59,7 @@ package enum NotificationPrivacyCopy {
     package static let liveActivityFooter =
         String(localized: "The Lock Screen shows aggregate status counts and update timing. Agent, Host, and task details stay encrypted.")
 
-    /// Per-Host Detailed Alerts toggle footer (#428). The extra names are
+    /// Detailed Alerts toggle footer (#428). The extra names are
     /// decrypted on this device and shown in the alert, including on the
     /// Lock Screen when iOS shows previews there.
     package static let detailedAlertsFooter =
@@ -65,5 +68,5 @@ package enum NotificationPrivacyCopy {
     /// Shown under the Live Activity toggle when the system-wide permission
     /// is off. Mirrors the Agent Notifications denied-state wording.
     package static let liveActivityDisabledHint =
-        String(localized: "Live Activities are turned off for Heeler. Enable them in Settings to show this Host on the Lock Screen.")
+        String(localized: "Live Activities are turned off for Heeler. Enable them in Settings to show your Hosts on the Lock Screen.")
 }

@@ -164,7 +164,7 @@ Chat 会把草稿和已暂存的附件保留在你准备它们时所在的对话
 | Amp | 在 macOS 和 Linux 上，在正在运行的 Amp 终端中打开 Chat。如果出现 **Install on This Host** 或 **Update on This Host**，请确认。在该终端中按 **Ctrl+O**，搜索 **reload**，然后选择 **plugins › reload**。你在 Amp 中切换线程时，Chat 会跟随，并在当前线程中发送。附加文件、运行命令或回答请求，请使用 **Show Agent Terminal**。 |
 | 其他 Agent | Rex Host 上暂不提供 Chat，会以其终端打开。在 Windows 上，Codex、Antigravity CLI、Amp、OpenCode、Droid 和 Devin CLI 也是如此。 |
 
-- **Can't Tell the Conversation：** 当 Chat 无法证实 Agent 显示的是哪个对话时，会这样提示并提供 **Check Again**。对于提供 **Choose a Conversation** 的程序，轻点它，预览一个对话后轻点 **Use This Conversation**。Heeler 会在当前设备上为这个终端记住这个选择，直到该 Agent 退出或 Rex 重启。Chat 确认仍是同一个 Agent 和对话占据终端后，会把你的消息和卡片作答发送到这个对话。如果你从 Chat 发送的消息没有出现在所选对话中，Heeler 会放弃这个选择并重新询问。**Stop** 仍需要 Heeler 自行识别出的对话，因此所选对话的这一轮请在终端中停止。对于 Pi 和 Oh My Pi，请改为[添加 Heeler 的扩展](#pi-与-oh-my-pi)。
+- **Can't Tell the Conversation：** 当 Chat 无法证实 Agent 显示的是哪个对话时，会这样提示并提供 **Check Again**；如果仍在显示已保存的消息，它会在输入框上方用一行提示，轻点这一行即可看到这些按钮。对于提供 **Choose a Conversation** 的程序，轻点它，预览一个对话后轻点 **Use This Conversation**。Heeler 会在当前设备上为这个终端记住这个选择，直到该 Agent 退出或 Rex 重启。Chat 确认仍是同一个 Agent 和对话占据终端后，会把你的消息和卡片作答发送到这个对话。如果你从 Chat 发送的消息没有出现在所选对话中，Heeler 会放弃这个选择并重新询问。**Stop** 仍需要 Heeler 自行识别出的对话，因此所选对话的这一轮请在终端中停止。对于 Pi 和 Oh My Pi，请改为[添加 Heeler 的扩展](#pi-与-oh-my-pi)。
 - **后台读取：** 在 macOS 和 Linux 上，Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时历史已经读好，该 Agent 也会保留一份[已保存的 Chat](chat.md#host-离线时)。只有当 Heeler 能确定 Agent 处于哪个对话，或你选择过对话时，它才会读取；OpenCode、Amp 和 Devin CLI 只在其 Chat 打开时读取。
 - **Send：** **Send** 会先确认仍是同一个 Agent 占据终端、它不处于 **Blocked**，并且接受粘贴，然后粘贴你的消息并按下 Enter。终端下方的 Composer 也以同样方式发送。如果 Rex 没有回应，Heeler 绝不会重新发送该消息；请先查看终端。
 - **Stop 和 Blocked 提示取决于 Agent 的状态：** 当 Agent 显示 **Working** 且消息为空时，**Stop** 会检查已绑定的对话及其当前记录的一轮，然后使用该程序的停止键。Agent 显示 **Blocked** 时会出现带按钮的卡片。对于 Heeler 无法识别的提示，卡片会显示该提示，为每个带编号的选项提供按钮，并提供可按的键；没有提示的 **Blocked** 屏幕只显示这些键（[Waiting for Input](chat-troubleshooting.md#waiting-for-input)）。不向 Rex 上报状态的 Agent 显示为 **Unknown**：既没有 **Stop**，也没有卡片，请在它的终端中停止或作答。Claude Code 的回合已经结束、但它放到后台的命令还在运行时，显示为 **Done** 或 **Idle**，你可以直接发送下一条消息；**Stop** 不会结束这条后台命令，请在终端中结束它。
@@ -194,11 +194,11 @@ Pi 和 Oh My Pi 通过 Heeler 的扩展告诉 Chat 自己正处于哪个对话�
 - **[Usage](usage.md)**（Token Usage、Usage Limits，以及主屏幕和锁定屏幕小组件）；
 - **Pi 与 Oh My Pi 的 Chat：** 在它们的扩展文件夹中放入 [Heeler 的扩展](#pi-与-oh-my-pi)，让 Chat 在每个 Agent 一启动时就跟上它的对话。
 
-在 **Hosts** 中打开该 Host，轻点它的 **Rex** Server，轻点 **Host Helper**，查看 **Files This Writes**，轻点 **Install**，然后在 **Settings > Notifications** 下开启该 Host，步骤和状态表与[连接 Herdr Core](herdr-core.md#host-helper) 相同。Rex 需要 Host Helper 0.5.14 或更新版本：如果 Host 上已有为另一个 Server 安装的旧版 Helper，请先更新它。Helper 会连接正在运行的 Rex 服务端，绝不会自行启动；没有服务端运行时，它会等待。原生 Windows 没有 Host Helper。
+在 **Hosts** 中打开该 Host，轻点它的 **Rex** Server，轻点 **Host Helper**，查看 **Files This Writes**，轻点 **Install**，然后在 **Settings > Notifications > Hosts** 下确认该 Host 已开启，步骤和状态表与[连接 Herdr Core](herdr-core.md#host-helper) 相同。Rex 需要 Host Helper 0.5.14 或更新版本：如果 Host 上已有为另一个 Server 安装的旧版 Helper，请先更新它。Helper 会连接正在运行的 Rex 服务端，绝不会自行启动；没有服务端运行时，它会等待。原生 Windows 没有 Host Helper。
 
 ## 前台提醒
 
-在 **Settings → Notifications → Rex In-App Banners** 中，为当前设备开启一个已识别的 macOS 或 Linux Rex Server。Host 暂时断开时，Heeler 会保留这个选择。提醒包括 Blocked 和 Error；开启 **Include Done** 可在一轮对话完成时提醒。轻点横幅即可打开对应的 Agent。在这里关闭该 Server，即可停止这些提醒，不会修改它的配置。这些横幅只在 Heeler 打开时显示，不需要 Host Helper。
+Heeler 打开时，在 **Settings > Notifications > Hosts** 中已开启的、已识别的 macOS 或 Linux Rex Host，会在 Agent 进入 Blocked 或报告 Error 时显示横幅；**Notify Me When** 下的 **Done** 打开时，完成一轮对话也会显示。这些横幅不需要 Host Helper：没有 Helper 时，该 Host 显示 **Only while Heeler is open**。轻点横幅即可打开对应的 Agent。在那里关闭该 Host 即可停止这些横幅，不会修改它的配置。
 
 关闭 Heeler 后的通知，以及收不到通知时该检查什么，参见[接收 Agent 通知与 Live Activity](notifications.md)。
 

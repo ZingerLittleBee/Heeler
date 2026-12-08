@@ -146,7 +146,7 @@ In **Chat**, you can read conversations, send messages, stop a turn, and answer 
 | Amp | On macOS and Linux, install Heeler's Amp plugin from Chat and reload plugins in Amp (**Ctrl+O** → **plugins › reload**). Chat reads and sends in the active thread; use the terminal for attachments, commands, and approvals. |
 | OpenCode | Opens on macOS and Linux. Binds when Heeler started it or with Heeler's OpenCode plugin (offered from Chat). Otherwise use **Choose a Conversation**. |
 
-- **Can't Tell the Conversation:** When Chat cannot prove the conversation, it shows **Can't Tell the Conversation** with the fix and **Check Again**. On macOS and Linux, tap **Choose a Conversation**, preview a conversation, and tap **Use This Conversation**.
+- **Can't Tell the Conversation:** When Chat cannot prove the conversation, it shows **Can't Tell the Conversation** with the fix and **Check Again**. While Chat still shows saved messages, tap the **Can't Tell the Conversation** row above the message field for them. On macOS and Linux, tap **Choose a Conversation**, preview a conversation, and tap **Use This Conversation**.
 - **Stop:** While Chat shows the Agent's turn, **Stop** first checks that the same turn is still running in that conversation, including one you chose. A Codex conversation you chose is the exception, because Codex can run a side chat's turn in the same terminal, so stop it in the terminal. If the terminal has moved to another conversation or the turn has ended, Stop presses nothing and says it couldn't verify the active turn. Check the conversation, or stop the Agent in its terminal.
 - **Read in the background:** On macOS and Linux, Heeler reads each Agent's conversation in the background after it connects, so Chat opens with the history already read and the Agent keeps a [saved Chat](chat.md#when-the-host-is-offline). It reads a conversation only when it can tell which one the Terminal is in, or you chose one, and reads OpenCode, Amp, and Devin CLI only while their Chat is open.
 - **Pi and Oh My Pi on Windows:** In Chat, tap **Add Heeler's Extension…** to review `.pi\agent\extensions`, `.omp\agent\extensions`, and Oh My Pi profile folders, tap **Add to … Folders** to write `heeler-session.js`, and restart the Agent.
@@ -196,16 +196,15 @@ macOS may notify that `node` can run in the background and list it under Login I
 
 ### 3. Turn on notifications
 
-1. Go to **Settings > Notifications**. If **Enable Notifications** appears, tap it, tap **Continue**, and allow notifications when iOS asks.
-2. Under **Hosts**, turn on the Host's switch. Tap the Host for **Done Notifications** and **Live Activity**.
+1. Go to **Settings > Notifications** and turn on **Agent Notifications**. The first time, tap **Continue** and allow notifications when iOS asks.
+2. Choose **Done** and **Live Activity** on the same page. They apply to every Host.
+3. Tap **Hosts** and check that the Host's switch is on. Every Host you add starts on.
 
-| Notifications | The Host's page |
-| --- | --- |
-| <a href="images/herdr-core/notifications-hosts.png"><img src="images/herdr-core/notifications-hosts.png" width="260" alt="Notifications with the Host under Hosts, its switch on and Blocked, Done · Live Activity below its name"></a> | <a href="images/herdr-core/notifications-host.png"><img src="images/herdr-core/notifications-host.png" width="260" alt="The Host's notification page with Notifications, Done Notifications, and Live Activity on, and a Host Helper row showing its version"></a> |
+<a href="images/herdr-core/notifications.png"><img src="images/herdr-core/notifications.png" width="260" alt="Notifications with Agent Notifications, Done, and Live Activity on, and Hosts reading 1 of 1"></a>
 
-**It worked if** the switch stays on and the Host's row shows no **Host Helper:** note. **Blocked**, **Error**, and **Done** then reach this device with Heeler closed, and a tap opens the Agent.
+**It worked if** the line under the Host's name reads **Herdr Core** and **Needs Setup** doesn't list the Host. **Blocked**, **Error**, and **Done** then reach this device with Heeler closed, and a tap opens the Agent.
 
-When a **Host Helper:** note shows, tap the Host, then **Host Helper**, and fix that status using the table above.
+When **Needs Setup** lists the Host, tap it to open the Host Helper, and fix that status using the table above.
 
 For what each notification means, the Live Activity, and what to check when none arrive, see [Get Agent Notifications and Live Activity](notifications.md).
 
