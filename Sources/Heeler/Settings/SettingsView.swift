@@ -227,12 +227,14 @@ struct SettingsView: View {
                     NotificationSettingsView(
                         pushRegistration: pushRegistration,
                         notificationPreferences: notificationPreferences,
+                        choices: notificationPreferences.choices ?? NotificationChoices(),
                         relaySettings: relaySettings,
                         liveActivities: liveActivities,
                         pluginStatuses: console.pluginStatuses,
                         refreshPluginStatuses: { [console] in
                             await console.refreshPluginStatuses(for: $0)
                         },
+                        openHost: { onHostAdded($0) },
                         openHostHelper: openHostHelper)
                 } label: {
                     Label("Notifications", systemImage: "bell.badge")

@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: November 3, 2026._
+_Last updated: December 8, 2026._
 
 Heeler is a native iOS console for [herdr](https://herdr.dev). It connects to
 machines you control ("Hosts") over SSH. Heeler has no user accounts,
@@ -224,7 +224,7 @@ do not receive the Notification Key used to decrypt that envelope.
 
 The herdr plugin also puts the Agent's tab label and launch directory in the
 Agent Notification envelope, with the Host user's home shortened to `~`. Heeler shows them only when the user turns on Detailed Alerts
-for that Host. The setting is stored on the device and is off by default.
+in Settings › Notifications. The setting is stored on the device and is off by default.
 
 If a notification cannot be decrypted, Heeler shows a generic fallback instead
 of displaying unverified content.
@@ -257,6 +257,10 @@ Agent Notifications and Live Activities are optional.
 
 - You can decline or revoke notification and Live Activity permissions in iOS
   Settings.
+- While Agent Notifications is on, Heeler registers this device on every Host
+  you add. Turning a Host off in Settings › Notifications › Hosts, or turning
+  Agent Notifications off, removes this device's Notification Registration from
+  that Host the next time Heeler connects to it.
 - Removing a Host's Notification Registration deletes this device's token and
   Notification Key from that Host, then removes the local per-Host Notification
   Key record.
