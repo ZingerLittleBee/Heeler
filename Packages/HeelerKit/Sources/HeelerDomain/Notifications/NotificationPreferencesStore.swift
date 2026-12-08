@@ -94,9 +94,9 @@ package final class NotificationPreferencesStore {
     /// How a core Host's Helper reads on its Host page, from its last read. Nil
     /// on a read that failed, and on any other Host.
     private var helperPresentations: [Host.ID: HostHelperPresentation] = [:]
-    /// What a core Host last confirmed, held for its banner gate while it is read
-    /// again. Reads repeat with the connection and a Helper's takes seconds; Herdr
-    /// TUI's gate still fails closed for its read.
+    /// What a Host last confirmed, held for its banner gate while it is read
+    /// again. Reads repeat with the connection, and over a remote link any
+    /// Host's takes seconds: a Helper's, and Herdr TUI's plugin files alike.
     private var settingsDuringReRead: [Host.ID: HostSettings] = [:]
     /// What each Host last settled on, shown while it is read again so Settings
     /// keeps its rows steady. Display only: no gate reads it.
@@ -440,9 +440,7 @@ package final class NotificationPreferencesStore {
         operations[host.id] = operation
         activeRefreshTokens[host.id] = token
         if states[host.id] != .loading {
-            settingsDuringReRead[host.id] =
-                host.serverKind.usesHostHelper
-                ? confirmedSettings(for: host.id) : nil
+            settingsDuringReRead[host.id] = confirmedSettings(for: host.id)
             settledBeforeReRead[host.id] = states[host.id]
         }
         states[host.id] = .loading
@@ -583,8 +581,8 @@ package final class NotificationPreferencesStore {
     /// The gate the in-app banner reads (#77): the Host's confirmed notify
     /// flags, or nil when this device is not registered or the Host's truth
     /// is unknown (unreachable, still loading, never refreshed) — in which
-    /// case the banner fails closed, matching the plugin's semantics. A core
-    /// Host being read again keeps what it last confirmed until the read settles.
+    /// case the banner fails closed, matching the plugin's semantics. A Host
+    /// being read again keeps what it last confirmed until the read settles.
     package func confirmedTriggers(for hostID: Host.ID) -> NotificationTriggerPreferences? {
         let held = states[hostID] == .loading ? settingsDuringReRead[hostID] : nil
         guard let settings = confirmedSettings(for: hostID) ?? held, settings.isRegistered else { return nil }
