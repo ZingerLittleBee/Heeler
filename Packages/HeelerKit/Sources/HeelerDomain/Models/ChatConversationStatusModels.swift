@@ -200,62 +200,6 @@ extension ChatUnavailableReason {
 
     private static let unbrokenNoExtensions = "\u{2011}\u{2011}no\u{2011}extensions"
 
-    package func bannerText(showingSavedMessages: Bool) -> String {
-        let saved = showingSavedMessages
-        return switch self {
-        case .amp(let problem): problem.explanation
-        case .noSession, .droidSessionUnconfirmed:
-            String(localized: "Waiting for the Agent to report its conversation.")
-        case .noConversationYet(let program):
-            saved
-                ? String(
-                    localized: "Waiting for \(program.chatName) to start the conversation. Showing saved messages.",
-                    comment: "Chat's banner over messages saved earlier: the program's name")
-                : String(
-                    localized: "Waiting for \(program.chatName) to start the conversation.",
-                    comment: "Chat's banner: the program's name")
-        case .awaitingFirstMessage(let program):
-            String(localized: "\(program.chatName) saves this conversation after its first reply.")
-        case .unidentifiedSession, .unsupportedSession:
-            saved
-                ? String(localized: "Chat can't follow this conversation now. Showing saved messages.")
-                : String(localized: "Chat can't follow this conversation now.")
-        case .notFound:
-            saved
-                ? String(localized: "The transcript isn't on the Host any more. Showing saved messages.")
-                : String(localized: "Heeler hasn't found this conversation's transcript yet.")
-        case .mismatched:
-            saved
-                ? String(localized: "The transcript under this session's name holds another conversation. Showing saved messages.")
-                : String(localized: "The transcript under this session's name holds another conversation.")
-        case .compressed, .unsupportedFormat:
-            saved
-                ? String(localized: "Chat can't read this transcript now. Showing saved messages.")
-                : String(localized: "Chat can't read this transcript now.")
-        case .sessionStore(let program, _):
-            saved
-                ? String(localized: "Chat can't read this conversation from \(program.chatName)'s database now. Showing saved messages.")
-                : String(localized: "Chat can't read this conversation from \(program.chatName)'s database now.")
-        case .startScreen(let program):
-            String(localized: "\(program.chatName) is on its home screen.")
-        case .cannotTellSession, .multipleSessions, .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows,
-            .extensionNotLoaded, .cannotTellSessionOnRex:
-            saved
-                ? String(localized: "Chat can't tell which conversation this Agent is in now. Showing saved messages.")
-                : String(localized: "Chat can't tell which conversation this Agent is in now.")
-        case .transcriptOff:
-            saved
-                ? String(localized: "This Agent isn't saving a transcript. Showing saved messages.")
-                : String(localized: "This Agent isn't saving a transcript.")
-        case .codexSharedDaemon:
-            saved
-                ? String(localized: "Codex runs on its shared background server, so Chat can't tell this conversation. Showing saved messages.")
-                : String(localized: "Codex runs on its shared background server, so Chat can't tell this conversation.")
-        case .codexReportedElsewhere:
-            String(localized: "Herdr reported another terminal's Codex conversation.")
-        }
-    }
-
     package var offersOpenCodePluginEdit: Bool {
         self == .cannotTellSession(.opencode)
     }
@@ -287,18 +231,6 @@ extension ChatUnavailableReason {
         case .awaitingFirstMessage, .noConversationYet, .noSession(.agy): true
         default: false
         }
-    }
-
-    package var isWaiting: Bool {
-        switch self {
-        case .noSession, .noConversationYet, .awaitingFirstMessage, .droidSessionUnconfirmed: true
-        default: false
-        }
-    }
-
-    package var showsOverTimeline: Bool {
-        guard case .awaitingFirstMessage(let program) = self else { return true }
-        return program.writesNewConversationWithFirstReply
     }
 }
 
@@ -435,128 +367,58 @@ package enum ChatSurfacePresentation: Equatable {
     }
 }
 
-package enum ChatBannerLine: Equatable, Identifiable {
+package enum ChatStatusLine: Equatable {
     case notConnected(showingSavedMessages: Bool)
     case readFailure(TransportError)
     case readTimedOut(showingSavedMessages: Bool)
-    case unavailable(ChatUnavailableReason, showingSavedMessages: Bool)
-    case launch(ChatLaunchNotice)
-    case departure(ChatAgentDeparture)
 
-    package var id: String {
-        switch self {
-        case .departure: "departure"
-        case .notConnected: "host"
-        case .readFailure, .readTimedOut: "read"
-        case .unavailable: "unavailable"
-        case .launch: "launch"
-        }
-    }
-
-    package static func lines(
+    package static func current(
         hostStatus: EventsSessionStatus?, conversation: ChatConversationSnapshot?, hasPendingEchoes: Bool,
-        launchNotice: ChatLaunchNotice? = nil, departure: ChatAgentDeparture? = nil
-    ) -> [ChatBannerLine] {
+        departure: ChatAgentDeparture? = nil
+    ) -> ChatStatusLine? {
         let showingSaved = conversation?.transcript.entries.isEmpty == false
         switch hostStatus {
         case .connected?: break
-        case .connecting?, .reconnecting?: return []
-        default: return [.notConnected(showingSavedMessages: showingSaved)]
+        case .connecting?, .reconnecting?: return nil
+        default: return .notConnected(showingSavedMessages: showingSaved)
         }
-        guard let conversation else { return [] }
-        var lines: [ChatBannerLine] = []
+        guard let conversation else { return nil }
         if conversation.readFailure == .hostFileTimedOut {
             let placeholder = ChatSurfacePresentation(
                 conversation: conversation, hasPendingEchoes: hasPendingEchoes, isHostConnected: true,
                 departure: departure)
-            if placeholder != .readTimedOut { lines.append(.readTimedOut(showingSavedMessages: showingSaved)) }
-        } else if let failure = conversation.readFailure {
-            lines.append(.readFailure(failure))
+            return placeholder == .readTimedOut ? nil : .readTimedOut(showingSavedMessages: showingSaved)
         }
-        if let departure {
-            if conversation.showsTimeline(hasPendingEchoes: hasPendingEchoes) { lines.append(.departure(departure)) }
-            return lines
-        }
-        if case .unavailable(let reason) = conversation.phase, reason.showsOverTimeline,
-            conversation.showsTimeline(hasPendingEchoes: hasPendingEchoes)
-        {
-            lines.append(
-                .unavailable(reason, showingSavedMessages: !conversation.transcript.entries.isEmpty))
-        }
-        if let launchNotice {
-            switch conversation.phase {
-            case .following, .locating: lines.append(.launch(launchNotice))
-            case .unavailable:
-                if conversation.showsTimeline(hasPendingEchoes: hasPendingEchoes) {
-                    lines.append(.launch(launchNotice))
-                }
-            }
-        }
-        return lines
+        return conversation.readFailure.map { .readFailure($0) }
     }
 
-    package var text: String {
+    package var explanation: String? {
         switch self {
-        case .notConnected(let showingSavedMessages):
-            showingSavedMessages
-                ? String(localized: "Not connected. Showing saved messages.")
-                : String(localized: "Not connected.")
+        case .notConnected:
+            nil
         case .readFailure(let failure):
             String(localized: "Couldn't read the conversation. \(failure.presentation.explanation)")
         case .readTimedOut(let showingSavedMessages):
             showingSavedMessages
                 ? String(localized: "The Host is slow to answer. Showing saved messages.")
                 : String(localized: "The Host is slow to answer.")
-        case .unavailable(let reason, let showingSavedMessages):
-            reason.bannerText(showingSavedMessages: showingSavedMessages)
-        case .launch(.codexSharedServer):
-            String(localized: "This may be another terminal's conversation.")
-        case .departure(.restarting):
-            String(localized: "Restarting… \(ChatAgentDeparture.restarting.explanation)")
-        case .departure(.ended):
-            String(localized: "The Agent ended. \(ChatAgentDeparture.ended.explanation)")
-        case .departure(.leftCore(let message)):
-            String(localized: "The Agent ended. \(message)")
-        case .departure(.shell):
-            String(localized: "The Agent is gone. \(ChatAgentDeparture.shell.explanation)")
         }
     }
 
-    package var systemImage: String {
-        switch self {
-        case .notConnected: "wifi.slash"
-        case .readFailure: "exclamationmark.triangle"
-        case .readTimedOut: "clock.arrow.circlepath"
-        case .unavailable(let reason, _): reason.systemImage
-        case .launch: "exclamationmark.bubble"
-        case .departure(let departure): departure.systemImage
-        }
-    }
-
-    package var showsProgress: Bool {
-        switch self {
-        case .unavailable(let reason, _): reason.isWaiting
-        case .departure(let departure): departure == .restarting
-        case .notConnected, .readFailure, .readTimedOut, .launch: false
-        }
-    }
-
-    package var titleStatus: ChatTitleStatus? {
+    package var titleStatus: ChatTitleStatus {
         switch self {
         case .notConnected(let showingSavedMessages):
             ChatTitleStatus(
-                title: String(localized: "Not Connected"), systemImage: systemImage,
+                title: String(localized: "Not Connected"), systemImage: "wifi.slash",
                 detail: showingSavedMessages ? String(localized: "Showing saved messages") : nil)
         case .readFailure(let failure) where failure.isLinkFailure:
             ChatTitleStatus(title: String(localized: "Updating session…"))
         case .readFailure(let failure):
             ChatTitleStatus(
-                title: String(localized: "Read Failed"), systemImage: systemImage,
+                title: String(localized: "Read Failed"), systemImage: "exclamationmark.triangle",
                 detail: failure.presentation.summary)
         case .readTimedOut:
             ChatTitleStatus(title: String(localized: "Host is slow…"))
-        case .unavailable, .launch, .departure:
-            nil
         }
     }
 }

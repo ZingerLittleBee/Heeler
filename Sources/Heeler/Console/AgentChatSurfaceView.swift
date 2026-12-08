@@ -23,7 +23,6 @@ struct AgentChatSurfaceView: View {
     private let isOnStage: () -> Bool
     private let onSwitch: (ConsoleAgent.ID) -> Void
     private let onClosed: () -> Void
-    private let openTerminal: () -> Void
     private let showChanges: (() -> Void)?
     /// Opens Files over this screen; nil hides the menu entry.
     private let showFiles: (() -> Void)?
@@ -42,8 +41,6 @@ struct AgentChatSurfaceView: View {
     @State private var stageExit: Task<Void, Never>?
     @State private var floatingControls = ChatFloatingControlsState()
     @State private var entriesMemo = ChatTimelineEntriesMemo()
-    /// The banners' height over the timeline's top edge.
-    @State private var bannerHeight: CGFloat = 0
     @State private var pinnedPromptHeight: CGFloat = 0
     @State private var messageJumpRequest: ChatTimelineRowJumpRequest?
     /// Where the Composer and what sits on it begin, in the global space,
@@ -154,7 +151,6 @@ struct AgentChatSurfaceView: View {
         isOnStage: @escaping () -> Bool,
         onSwitch: @escaping (ConsoleAgent.ID) -> Void,
         onClosed: @escaping () -> Void,
-        openTerminal: @escaping () -> Void,
         showChanges: (() -> Void)?,
         showFiles: (() -> Void)? = nil,
         workspaceDrawer: WorkspaceTerminalDrawer?,
@@ -171,7 +167,6 @@ struct AgentChatSurfaceView: View {
         self.isOnStage = isOnStage
         self.onSwitch = onSwitch
         self.onClosed = onClosed
-        self.openTerminal = openTerminal
         self.showChanges = showChanges
         self.showFiles = showFiles
         self.workspaceDrawer = workspaceDrawer
@@ -537,22 +532,20 @@ struct AgentChatSurfaceView: View {
         if let title = console.connectionRecoveryTitle(for: agent.hostID) {
             return AgentDetailHeaderStatus(title: title)
         }
-        for line in statusLines {
-            guard let status = line.titleStatus else { continue }
-            var header = AgentDetailHeaderStatus(
-                title: status.title, systemImage: status.systemImage, detail: status.detail.map { .text($0) })
-            switch line {
-            case .readFailure:
-                header.recovery = .init(explanation: line.text, actionTitle: String(localized: "Retry"))
-            case .readTimedOut:
-                header.detail = .retryCountdown(nextAttempt: chat?.timeoutRetry?.nextAttempt)
-                header.recovery = .init(explanation: line.text, actionTitle: String(localized: "Retry Now"))
-            case .notConnected, .unavailable, .launch, .departure:
-                break
-            }
-            return header
+        guard let line = statusLine else { return nil }
+        let status = line.titleStatus
+        var header = AgentDetailHeaderStatus(
+            title: status.title, systemImage: status.systemImage, detail: status.detail.map { .text($0) })
+        switch line {
+        case .readFailure:
+            header.recovery = line.explanation.map { .init(explanation: $0, actionTitle: String(localized: "Retry")) }
+        case .readTimedOut:
+            header.detail = .retryCountdown(nextAttempt: chat?.timeoutRetry?.nextAttempt)
+            header.recovery = line.explanation.map { .init(explanation: $0, actionTitle: String(localized: "Retry Now")) }
+        case .notConnected:
+            break
         }
-        return nil
+        return header
     }
 
     private var showsChatInput: Bool {
@@ -589,6 +582,9 @@ struct AgentChatSurfaceView: View {
         // Above the staging bar, which stays next to the Composer it feeds.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             backgroundWorkStrip
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            droidRevisionEditor
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerStagingStatusBar(staging: session.staging)
@@ -756,9 +752,9 @@ struct AgentChatSurfaceView: View {
         return max(0, WorkspaceTerminalDrawer.contentClearance - ChatTimelineMetrics.horizontalPadding)
     }
 
-    /// The timeline runs edge to edge: under the status bar, the back
-    /// header and the banners over its top, and under the Composer and the
-    /// home indicator below. At rest its rows sit between them.
+    /// The timeline runs edge to edge: under the status bar and the back
+    /// header over its top, and under the Composer and the home indicator
+    /// below. At rest its rows sit between them.
     private var conversation: some View {
         ZStack(alignment: .top) {
             ChatTimelineView(
@@ -771,7 +767,7 @@ struct AgentChatSurfaceView: View {
                 isHoldingTopJump: isHoldingTopJump,
                 followRequest: followRequest,
                 collapseRequest: collapseRequest,
-                topObstruction: topInset + headerObstruction + bannerHeight,
+                topObstruction: topInset + headerObstruction,
                 bottomEdge: bottomEdge,
                 collapseControlClearance: collapseControlHeight,
                 jumpControlClearance: AgentDetailHeader.controlSize,
@@ -800,35 +796,30 @@ struct AgentChatSurfaceView: View {
                 // The scroll view reaches under the Composer, whose glass
                 // shows what passes beneath: a placeholder taller than the
                 // room the keyboard leaves ran under it. It still passes
-                // under the header and banners above.
+                // under the header above.
                 .mask(alignment: .bottom) {
-                    Rectangle().padding(.top, -(topInset + headerObstruction + bannerHeight))
+                    Rectangle().padding(.top, -(topInset + headerObstruction))
                 }
-                .padding(.top, headerObstruction + bannerHeight)
+                .padding(.top, headerObstruction)
             }
             ChatScrollEdgeEffect(
                 controls: floatingControls,
                 showsTimeline: presentation == .timeline,
                 height: topInset + headerObstruction,
-                solid: topInset,
-                bandTop: topInset + headerObstruction + bannerHeight)
+                solid: topInset)
                 .padding(.top, -topInset)
-            VStack(spacing: 0) {
-                banners
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
-                ChatPinnedPromptOverlay(
-                    controls: floatingControls,
-                    showsTimeline: presentation == .timeline,
-                    trailingReserve: edgeHandleReserve,
-                    textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
-                    font: chatFont,
-                    jump: { id in
-                        messageJumpRequest = ChatTimelineRowJumpRequest(
-                            token: (messageJumpRequest?.token ?? 0) + 1, rowID: id)
-                    })
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedPromptHeight = $0 }
-            }
-            .padding(.top, headerObstruction)
+            ChatPinnedPromptOverlay(
+                controls: floatingControls,
+                showsTimeline: presentation == .timeline,
+                trailingReserve: edgeHandleReserve,
+                textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
+                font: chatFont,
+                jump: { id in
+                    messageJumpRequest = ChatTimelineRowJumpRequest(
+                        token: (messageJumpRequest?.token ?? 0) + 1, rowID: id)
+                })
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedPromptHeight = $0 }
+                .padding(.top, headerObstruction)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { edge in
@@ -878,18 +869,6 @@ struct AgentChatSurfaceView: View {
         return certProfileStore.actionableIssue(forProfileID: console.certificateProfileID(for: agent.hostID))
     }
 
-    private var showsFullScreenCertificateUnavailable: Bool {
-        guard actionableCertificateIssueForAgent != nil else { return false }
-        switch presentation {
-        case .awaitingHost, .disconnected, .empty:
-            return true
-        case .unavailable(let reason) where reason.isAwaitingFirstMessage:
-            return true
-        default:
-            return false
-        }
-    }
-
     private func chatCertificateUnavailableView(_ certIssue: ActionableSSHCertificateIssue) -> some View {
         SSHCertificateUnavailableView(
             issue: certIssue,
@@ -920,17 +899,22 @@ struct AgentChatSurfaceView: View {
                 ChatLocatingView()
             }
         case .departed(let departure):
-            ContentUnavailableView {
-                Label(departure.title, systemImage: departure.systemImage)
-            } description: {
-                Text(departure.explanation)
-            } actions: {
-                Button(action: { showAgentTerminal() }) {
-                    Text(AgentDetailSurface.terminal.showTitle)
+            if let certIssue = actionableCertificateIssueForAgent {
+                chatCertificateUnavailableView(certIssue)
+                    .accessibilityIdentifier("chat.departed")
+            } else {
+                ContentUnavailableView {
+                    Label(departure.title, systemImage: departure.systemImage)
+                } description: {
+                    Text(departure.explanation)
+                } actions: {
+                    Button(action: { showAgentTerminal() }) {
+                        Text(AgentDetailSurface.terminal.showTitle)
+                    }
+                    .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
                 }
-                .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
+                .accessibilityIdentifier("chat.departed")
             }
-            .accessibilityIdentifier("chat.departed")
         case .locating:
             ChatLocatingView()
         case .readTimedOut:
@@ -970,33 +954,38 @@ struct AgentChatSurfaceView: View {
                 ChatEmptyConversationView(description: reason.explanation)
             }
         case .unavailable(let reason):
-            ChatUnavailableView(
-                reason: reason, launchNotice: chat?.launchNotice, isChecking: checkAgain != nil,
-                retry: { startCheckAgain() },
-                showAgentTerminal: { showAgentTerminal() },
-                chooseConversation: offersCandidates ? { isChoosingConversation = true } : nil,
-                reviewEdit: openCodeEditAction,
-                addExtension: { extensionFlow = console.heelersExtensionFlow(for: agent.id, keepingTo: session.corePin) },
-                installDroidHook: console.capabilities(for: agent.hostID).offersDroidChatHook ? { showsDroidHook = true } : nil,
-                installAmp: {
-                    if let place = chat?.ampConnection?.location {
-                        ampInstall = .init(place: place, updating: reason == .amp(.update))
-                    }
-                },
-                droidStartupStep: chat?.blocked.droidStartupStep)
-            .sheet(item: $extensionFlow) { flow in
-                HeelersExtensionSheet(flow: flow)
-            }
-            .sheet(isPresented: $showsDroidHook) {
-                DroidHookSheet(host: agent.hostName) { action in
-                    try await console.configureDroidChatHook(action, on: agent.hostID, keepingTo: session.corePin)
+            if let certIssue = actionableCertificateIssueForAgent {
+                chatCertificateUnavailableView(certIssue)
+            } else {
+                ChatUnavailableView(
+                    reason: reason, launchNotice: chat?.launchNotice, isChecking: checkAgain != nil,
+                    retry: { startCheckAgain() },
+                    showAgentTerminal: { showAgentTerminal() },
+                    chooseConversation: offersCandidates ? { isChoosingConversation = true } : nil,
+                    reviewEdit: openCodeEditAction,
+                    addExtension: { extensionFlow = console.heelersExtensionFlow(for: agent.id, keepingTo: session.corePin) },
+                    installDroidHook: console.capabilities(for: agent.hostID).offersDroidChatHook ? { showsDroidHook = true } : nil,
+                    installAmp: {
+                        if let place = chat?.ampConnection?.location {
+                            ampInstall = .init(place: place, updating: reason == .amp(.update))
+                        }
+                    },
+                    droidStartupStep: chat?.blocked.droidStartupStep,
+                    droidHooksDisabled: chat?.blocked.droidHooksDisabled ?? false)
+                .sheet(item: $extensionFlow) { flow in
+                    HeelersExtensionSheet(flow: flow)
                 }
-            }
-            .sheet(item: $ampInstall) { request in
-                if let connection = chat?.ampConnection {
-                    AmpPluginInstallSheet(host: agent.hostName, account: hosts.first { $0.id == agent.hostID }?.username,
-                                          place: request.place, updating: request.updating, connection: connection,
-                                          installed: { chat?.retry() })
+                .sheet(isPresented: $showsDroidHook) {
+                    DroidHookSheet(host: agent.hostName) { action in
+                        try await console.configureDroidChatHook(action, on: agent.hostID, keepingTo: session.corePin)
+                    }
+                }
+                .sheet(item: $ampInstall) { request in
+                    if let connection = chat?.ampConnection {
+                        AmpPluginInstallSheet(host: agent.hostName, account: hosts.first { $0.id == agent.hostID }?.username,
+                                              place: request.place, updating: request.updating, connection: connection,
+                                              installed: { chat?.retry() })
+                    }
                 }
             }
         case .disconnected:
@@ -1033,177 +1022,12 @@ struct AgentChatSurfaceView: View {
         (chat?.offersCandidates ?? false) && !console.hasLeftCore(session.corePin, on: agent.hostID)
     }
 
-    private var explainsDroidStartup: Bool {
-        switch presentation {
-        case .unavailable(.droidSessionUnconfirmed): true
-        case .unavailable(.cannotTellSession(.droid)): chat?.blocked.droidStartupStep != nil
-        default: false
-        }
-    }
-
-    /// Always present, so its measured height drops to zero with the last
-    /// banner.
-    private var banners: some View {
-        let banners = bannerContent
-        return VStack(spacing: 6) {
-            if let chat, let revision = chat.blocked.droidRevision, revision.session == chat.composerSessionID {
-                @Bindable var draft = revision
-                VStack(alignment: .leading) {
-                    TextField(program == .devin ? String(localized: "Plan feedback") : String(localized: "Spec feedback"), text: $draft.text, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
-                    if let notice = revision.notice { Text(verbatim: notice).font(.caption) }
-                    Button("Send Feedback") {
-                        Task {
-                            if await composer.sendDroidRevision(revision, policy: sendPolicy, readScreen: readAgentScreen),
-                               chat.blocked.droidRevision === revision { chat.blocked.droidRevision = nil }
-                        }
-                    }
-                    .disabled(revision.text.isEmpty || revision.isSending || revision.outcomeUnknown)
-                }
-                .padding(.horizontal, 12)
-            }
-            if let reason = chat?.blocked.droidStartupGuidance, chat?.droidSessionID == nil, !explainsDroidStartup {
-                Button(action: openTerminal) {
-                    Label {
-                        Text(verbatim: agent.hostName + " · " + agent.agent.paneID + "\n" + reason)
-                            .font(.caption).multilineTextAlignment(.leading)
-                    } icon: { Image(systemName: "terminal") }
-                }
-                .padding(.horizontal, 12)
-            }
-            ForEach(banners) { @Sendable banner in
-                MainActorContent {
-                    ChatBanner(
-                        systemImage: banner.systemImage, text: banner.text,
-                        showsProgress: banner.showsProgress, actionTitle: banner.actionTitle,
-                        action: banner.action, secondaryActionTitle: banner.secondaryActionTitle,
-                        secondaryAction: banner.secondaryAction, dismiss: banner.dismiss)
-                }
-            }
-        }
-        .chatContentColumn()
-        .padding(.top, banners.isEmpty ? 0 : 6)
-        .padding(.bottom, banners.isEmpty ? 0 : 2)
-    }
-
-    /// Main-actor isolated, and so Sendable for `banners`' `@Sendable`
-    /// rows, like `AgentDetailHeaderAction` (#471).
-    @MainActor
-    private struct Banner: Identifiable {
-        let id: String
-        let systemImage: String
-        let text: String
-        var showsProgress = false
-        var actionTitle: String?
-        var action: (() -> Void)?
-        var secondaryActionTitle: String?
-        var secondaryAction: (() -> Void)?
-        var dismiss: (() -> Void)?
-    }
-
-    private func certificateRenewalBanner(for issue: ActionableSSHCertificateIssue, id: String) -> Banner {
-        let sourceID = "chat.banner.\(agent.hostID.uuidString)"
-        let isBusy = certRenewal.isRenewing && certRenewal.renewingSourceID == sourceID
-        return Banner(
-            id: id,
-            systemImage: "key.fill",
-            text: certRenewal.errorMessage ?? issue.headline,
-            showsProgress: isBusy,
-            actionTitle: issue.buttonTitle(isBusy: isBusy),
-            action: { certRenewal.startRenewal(for: issue.profile, sourceID: sourceID) })
-    }
-
-    private var statusLines: [ChatBannerLine] {
-        ChatBannerLine.lines(
+    private var statusLine: ChatStatusLine? {
+        ChatStatusLine.current(
             hostStatus: console.hostStatuses[agent.hostID], conversation: chat?.conversation,
             hasPendingEchoes: !pendingEchoes.isEmpty || !(chat?.shellCommands.isEmpty ?? true),
-            launchNotice: chat?.visibleLaunchNotice,
             departure: chatDeparture
         )
-    }
-
-    private var bannerContent: [Banner] {
-        let certIssue = actionableCertificateIssueForAgent
-        let suppressesNotConnectedBanner = showsFullScreenCertificateUnavailable
-        var emittedCertificateBanner = false
-        var banners: [Banner] = statusLines.compactMap { line in
-            var banner = Banner(
-                id: line.id, systemImage: line.systemImage, text: line.text, showsProgress: line.showsProgress)
-            switch line {
-            case .notConnected:
-                guard let certIssue, !suppressesNotConnectedBanner else { return nil }
-                emittedCertificateBanner = true
-                return certificateRenewalBanner(for: certIssue, id: line.id)
-            case .readFailure, .readTimedOut:
-                return nil
-            case .unavailable(let reason, _):
-                if offersCandidates {
-                    banner.actionTitle = ChatCandidatePickerView.title
-                    banner.action = { isChoosingConversation = true }
-                } else if !reason.isWaiting {
-                    banner.actionTitle = AgentDetailSurface.terminal.showTitle
-                    banner.action = { showAgentTerminal() }
-                }
-                if reason.offersOpenCodePluginEdit, let openCodeEditAction {
-                    banner.secondaryActionTitle = OpenCodePluginEdit.offerTitle
-                    banner.secondaryAction = openCodeEditAction
-                }
-            case .departure:
-                banner.actionTitle = AgentDetailSurface.terminal.showTitle
-                banner.action = { showAgentTerminal() }
-            // The terminal shows nothing wrong, so the guide says what
-            // is happening and how to fix it.
-            case .launch(let notice):
-                if let guide = notice.guideURL {
-                    banner.actionTitle = String(localized: "Read More")
-                    banner.action = { openURL(guide) }
-                }
-                banner.dismiss = {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                        chat?.dismissLaunchNotice()
-                    }
-                }
-            }
-            return banner
-        }
-        // Saved Chats stay on `.timeline` even while the Host is `.connecting` or `.reconnecting`,
-        // where `ChatBannerLine.lines` emits no `.notConnected` line.
-        if let certIssue, !emittedCertificateBanner, !suppressesNotConnectedBanner, presentation == .timeline {
-            banners.insert(certificateRenewalBanner(for: certIssue, id: "cert-offline"), at: 0)
-        }
-        if chat?.ampConnection?.isReadOnly == true, chat?.displayedAmpBinding != nil {
-            banners.append(Banner(id: "rex-amp-read-only", systemImage: "eye", text: AmpChatProblem.readOnly.explanation,
-                actionTitle: AgentDetailSurface.terminal.showTitle, action: { showAgentTerminal() }))
-        }
-        if let chat, let left = chat.leftConversation, let banner = switchBanner(left, chat: chat) {
-            banners.append(banner)
-        }
-        return banners
-    }
-
-    private func switchBanner(_ left: ChatLeftConversation, chat: AgentChatStore) -> Banner? {
-        let current = chat.currentConversationID
-        let arrived = current?.caseInsensitiveCompare(left.targetID) == .orderedSame
-        let leaving = current == nil || current?.caseInsensitiveCompare(left.left.sessionID ?? "") == .orderedSame
-        guard arrived || leaving else { return nil }
-        if !arrived, left.isUnconfirmed {
-            return Banner(
-                id: "conversation-switch", systemImage: "exclamationmark.bubble",
-                text: String(localized: "Chat couldn't confirm the switch. Check the terminal."),
-                actionTitle: AgentDetailSurface.terminal.showTitle, action: { showAgentTerminal() },
-                dismiss: { chat.dismissLeftConversation() })
-        }
-        let text: String
-        if arrived {
-            text = left.left.title.map { String(localized: "Left “\($0)”") }
-                ?? String(localized: "Left the previous conversation")
-        } else {
-            text = left.targetTitle.map { String(localized: "Switching to “\($0)”…") }
-                ?? String(localized: "Switching conversations…")
-        }
-        return Banner(
-            id: "conversation-switch", systemImage: "arrow.left.arrow.right", text: text, showsProgress: !arrived,
-            dismiss: { chat.dismissLeftConversation() })
     }
 
     // MARK: Conversation
@@ -2548,14 +2372,11 @@ struct AgentChatSurfaceView: View {
                     verifying: ComposerWriteVerification(session: writeCheck, droid: nil))
             }
         }
-        let leaving = ChatLeftConversation.Side(sessionID: chat.currentConversationID, title: choice.leftTitle)
         let outcome = await runner.run(to: choice.candidate.sessionID)
         switch outcome {
         case .switched:
             console.leaveResume(agent.id)
-            await chat.followSwitch(
-                to: choice.candidate, in: choice.list, leaving: leaving, targetTitle: choice.title,
-                keepingTo: session.corePin)
+            await chat.followSwitch(to: choice.candidate, in: choice.list, keepingTo: session.corePin)
         case .unanswered:
             overrides.lastSwitchHasNoAnswer = true
             UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -3175,6 +2996,33 @@ struct AgentChatSurfaceView: View {
     private func cardImageOpener(_ actions: ChatTimelineActions) -> ChatImageOpener? {
         guard actions.offersFiles, let previewFile = actions.previewFile else { return nil }
         return ChatImageOpener { path, title in previewFile(path, title) }
+    }
+
+    private var droidRevisionEditor: some View {
+        VStack(spacing: 0) {
+            if let chat, let revision = chat.blocked.droidRevision, revision.session == chat.composerSessionID {
+                @Bindable var draft = revision
+                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                VStack(alignment: .leading) {
+                    TextField(program == .devin ? String(localized: "Plan feedback") : String(localized: "Spec feedback"), text: $draft.text, axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                    if let notice = revision.notice { Text(verbatim: notice).font(.caption) }
+                    Button("Send Feedback") {
+                        Task {
+                            if await composer.sendDroidRevision(revision, policy: sendPolicy, readScreen: readAgentScreen),
+                               chat.blocked.droidRevision === revision { chat.blocked.droidRevision = nil }
+                        }
+                    }
+                    .disabled(revision.text.isEmpty || revision.isSending || revision.outcomeUnknown)
+                }
+                .padding(12)
+                .themeGlass(in: shape, theme: themeColors)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: Background Work
@@ -3836,7 +3684,6 @@ private struct ChatScrollEdgeEffect: View {
     let showsTimeline: Bool
     let height: CGFloat
     let solid: CGFloat
-    let bandTop: CGFloat
     /// How much of the material shows at full strength: rows stay visible
     /// through it, softened rather than hidden.
     var strength: Double = 0.6
@@ -3850,7 +3697,7 @@ private struct ChatScrollEdgeEffect: View {
                 VStack(spacing: 0) {
                     Rectangle()
                         .fill(.black.opacity(strength))
-                        .frame(height: reachesBand ? bandTop : min(solid, height))
+                        .frame(height: reachesBand ? height : min(solid, height))
                     LinearGradient(
                         colors: [.black.opacity(strength), .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: reachesBand ? 0 : max(0, height - solid))
@@ -3858,7 +3705,7 @@ private struct ChatScrollEdgeEffect: View {
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: reachesBand)
             }
-            .frame(height: max(height, bandTop), alignment: .top)
+            .frame(height: height, alignment: .top)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

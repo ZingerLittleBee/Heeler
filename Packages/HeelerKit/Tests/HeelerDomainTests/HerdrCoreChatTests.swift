@@ -1145,32 +1145,17 @@ struct HerdrCoreChatTests {
     }
 
     @Test(arguments: [ChatAgentDeparture.restarting, .ended, .shell])
-    func aDepartureIsSaidOverAConversation(_ departure: ChatAgentDeparture) {
+    func aDepartureKeepsAConversationShown(_ departure: ChatAgentDeparture) {
         var conversation = ChatConversationSnapshot()
         conversation.transcript.entries = [
             ChatEntry(id: ChatEntryID("e0"), sourceOffset: 0, content: .assistant(ChatAssistantMessage(text: "said")))
         ]
         conversation.phase = .unavailable(.cannotTellSession(.claude))
 
-        let lines = ChatBannerLine.lines(
-            hostStatus: .connected, conversation: conversation, hasPendingEchoes: false, departure: departure)
-
-        #expect(lines == [.departure(departure)])
         #expect(
             ChatSurfacePresentation(
                 conversation: conversation, hasPendingEchoes: false, isHostConnected: true, departure: departure)
                 == .timeline)
-    }
-
-    @Test func aDepartureSaysWhatBecameOfTheAgent() {
-        #expect(
-            ChatBannerLine.departure(.restarting).text
-                == "Restarting… The program was lost. A new shell takes its place in a moment.")
-        #expect(
-            ChatBannerLine.departure(.ended).text == "The Agent ended. Its program exited, so it will not come back.")
-        #expect(
-            ChatBannerLine.departure(.shell).text
-                == "The Agent is gone. A shell runs in its Terminal now. Chat comes back with the next Agent it can read there.")
     }
 
     @Test(arguments: [ChatAgentDeparture.restarting, .ended, .shell])
@@ -1184,10 +1169,6 @@ struct HerdrCoreChatTests {
                 ChatSurfacePresentation(
                     conversation: conversation, hasPendingEchoes: false, isHostConnected: true, departure: departure)
                     == .departed(departure))
-            #expect(
-                ChatBannerLine.lines(
-                    hostStatus: .connected, conversation: conversation, hasPendingEchoes: false, departure: departure)
-                    .isEmpty)
         }
     }
 

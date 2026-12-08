@@ -262,7 +262,6 @@ package final class ConsoleStore {
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
     package let rowLayouts: AgentRowLayoutStore
-    @ObservationIgnored package let dismissedLaunchNotices: ChatLaunchNoticeDismissalStore
     @ObservationIgnored package let followRecords: ChatFollowRecordStore
     @ObservationIgnored private var checkedFollowRecords: Set<ConsoleAgent.ID> = []
     @ObservationIgnored private var restoredSwitchHolds: [ConsoleAgent.ID: ChatSwitchHold] = [:]
@@ -415,7 +414,6 @@ package final class ConsoleStore {
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
-        dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(),
         followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
         chatCache: any ChatTranscriptCache = VolatileChatTranscriptCache(),
         hostFileCache: HostFileCache = HostFileCache(
@@ -499,7 +497,6 @@ package final class ConsoleStore {
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
         self.rowLayouts = rowLayouts
-        self.dismissedLaunchNotices = dismissedLaunchNotices
         self.followRecords = followRecords
         self.makeSession = makeSession
         self.connectCore = connectCore
@@ -565,7 +562,6 @@ package final class ConsoleStore {
             pendingTitleRenames.retainHosts(retainedHosts)
             if !retainedHosts.isEmpty || hasSeenCatalogHosts {
                 unsentText.retainHosts(retainedHosts)
-                dismissedLaunchNotices.retainHosts(retainedHosts)
                 followRecords.retainHosts(retainedHosts)
                 retainedHostsToSweep = retainedHosts
             }
@@ -611,7 +607,6 @@ package final class ConsoleStore {
             foregroundResumingHostIDs.remove(id)
             clearRecoveryGrace(for: id)
             if incoming[id] == nil {
-                dismissedLaunchNotices.removeHost(id)
                 followRecords.removeHost(id)
             }
             sidebarSnapshots.invalidate(id)
@@ -653,7 +648,6 @@ package final class ConsoleStore {
 
     /// Removes on-device caches owned by a Host explicitly removed by the user.
     package func forgetRemovedHost(_ hostID: Host.ID) async {
-        dismissedLaunchNotices.removeHost(hostID)
         followRecords.removeHost(hostID)
         let previous = chatCacheRetention
         let task = Task { [chatCache, hostFileCache] in
@@ -1747,7 +1741,6 @@ package final class ConsoleStore {
         }
         if program.pinsComposerToSession {
             source.screen.hostName = host.name
-            source.screen.herdrReportsDroidSession = host.serverKind == .herdrTUI
             source.screen.droidTarget = { [weak self] in
                 guard let live = await self?.projections[hostID] else { return nil }
                 return try await live.chatInputTarget(paneID: paneID, program: program)
@@ -1895,7 +1888,7 @@ package final class ConsoleStore {
             ?? agent.agent
         let store = AgentChatStore(
             agentID: agent.id, agent: rawAgent, program: program, source: source,
-            dismissedLaunchNotices: dismissedLaunchNotices, timing: chatTiming, now: chatNow)
+            timing: chatTiming, now: chatNow)
         let agentID = agent.id
         store.blocked.unsentAnswers = unsentText.text(of: agentID)
         store.blocked.onRecoverUnsentAnswer = { [weak self] text in
@@ -3593,7 +3586,7 @@ package final class ConsoleStore {
         requestHostPlatforms(targetProjections)
         // A configured Host without a session update is awaiting its first
         // activation, not gone. Publish that pending connection to every
-        // surface, including the list and saved Chat banners. Removed Hosts
+        // surface, including the list and Chat's title. Removed Hosts
         // have no projection; explicit ended and suspended states stay intact.
         let previousStatuses = hostStatuses
         var nextStatuses: [Host.ID: EventsSessionStatus] = [:]
@@ -3692,17 +3685,6 @@ package final class ConsoleStore {
             current.lazy.filter(\.isAwaitingSnapshot).map(\.host.id))
         if hostsAwaitingSnapshot != nextAwaitingSnapshot {
             hostsAwaitingSnapshot = nextAwaitingSnapshot
-        }
-        if !dismissedLaunchNotices.isEmpty {
-            for projection in targetProjections {
-                let hostID = projection.host.id
-                guard hostStatuses[hostID] == .connected,
-                    !hostsAwaitingSnapshot.contains(hostID),
-                    dismissedLaunchNotices.hasEntries(for: hostID)
-                else { continue }
-                let liveTerminalIDs = Set(projection.agentsByPane.values.map(\.agent.terminalID))
-                dismissedLaunchNotices.retainTerminals(hostID: hostID, terminalIDs: liveTerminalIDs)
-            }
         }
         reconcileFollowRecords(targetProjections)
         let nextAwaitingForeground = Set(

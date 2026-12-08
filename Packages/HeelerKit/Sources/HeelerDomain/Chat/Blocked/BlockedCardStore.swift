@@ -120,8 +120,8 @@ package final class BlockedCardStore {
     package func keepTypedAnswer(_ text: String, field: Int, on card: BlockedCard) {
         unsentAnswers?.keepAnswer(text, to: card.dialog.fingerprint.value, field: field)
     }
-    package private(set) var droidStartupGuidance: String?
     package private(set) var droidStartupStep: String?
+    package private(set) var droidHooksDisabled = false
     package private(set) var progress: Progress = .ready
     /// Why the last action sent nothing or stopped part way.
     package private(set) var notice: String?
@@ -410,7 +410,7 @@ package final class BlockedCardStore {
         consecutiveCleanIdleReads = 0
         let readUnknown = readsUnknownTrust
         self.awaitingSession = awaitingSession
-        if !awaitingSession { droidStartupGuidance = nil; droidStartupStep = nil }
+        if !awaitingSession { droidStartupStep = nil; droidHooksDisabled = false }
         if !readsScreen, progress != .acting { clear(recoveringUnsentAnswers: activity != .unknown) }
         noteUnknownTrust(wasRead: readUnknown)
         updateWatching()
@@ -1516,31 +1516,16 @@ package final class BlockedCardStore {
 
     private func observe() async -> DialogObservation? {
         guard let screen = try? await io.readScreen() else {
-            if program == .devin, awaitingSession {
-                droidStartupGuidance = String(localized: "Chat could not read this terminal. Open it to check whether Devin has started.")
-            }
-            if program == .droid, awaitingSession {
-                droidStartupGuidance = String(localized: "Chat could not read this terminal. Reopen it to check whether Droid has started.")
-                droidStartupStep = nil
-            }
+            if program == .droid, awaitingSession { droidStartupStep = nil; droidHooksDisabled = false }
             return nil
         }
-        if program == .devin, awaitingSession {
-            droidStartupGuidance = DevinInputBox.guidance(screen) ?? String(localized: "Open this terminal to finish Devin startup. Chat needs the foreground client’s local session lock.")
-        }
         if program == .droid, awaitingSession {
-            let rows = screen.rows.map(\.trimmedText)
-            let hint = DroidInputBox.terminalGuidance(rows)
-            droidStartupStep = DroidInputBox.startupGuidance(rows)
-            droidStartupGuidance = hint ?? (DroidInputBox.read(screen).isSendable
-                ? (io.herdrReportsDroidSession
-                    ? String(localized: "Open this Agent’s terminal and check that Herdr’s Droid integration reports the running session.")
-                    : String(localized: "Droid is ready, but its session has not been reported. Check the Droid hook on this Host and resume the session."))
-                : String(localized: "Finish Droid startup in this terminal. Chat is waiting for its session."))
-        }
-        if program == .droid, awaitingSession, DroidInputBox.read(screen).isSendable,
-           let target = try? await io.droidTarget?(), target.userHooksDisabled {
-            droidStartupGuidance = String(localized: "Factory hooks are disabled in this account’s settings. Enable hooks and resume Droid in this terminal.")
+            droidStartupStep = DroidInputBox.startupGuidance(screen.rows.map(\.trimmedText))
+            if DroidInputBox.read(screen).isSendable, let target = try? await io.droidTarget?() {
+                droidHooksDisabled = target.userHooksDisabled
+            } else {
+                droidHooksDisabled = false
+            }
         }
         let observation = DialogObservation(
             screen: screen, program: program, activity: activity, resolvedToolUseIDs: resolvedToolUseIDs)
@@ -1564,7 +1549,6 @@ package final class BlockedCardStore {
                         reason: String(localized: "Open this Agent’s terminal to review the complete patch and answer.")))
                 }
             }
-            if [.devinWorkspaceTrust, .droidWorkspaceTrust].contains(dialog.kind) { droidStartupGuidance = nil }
         }
         guard readsIdleTrust || readsUnknownTrust || readsWorkingTrust else { return observation }
         switch observation.result.dialog?.kind {

@@ -2,7 +2,7 @@ import Foundation
 
 /// Why Chat may not show the conversation open in the Agent's terminal, read
 /// from how its program was launched rather than from the conversation.
-package enum ChatLaunchNotice: String, Codable, Equatable, Sendable {
+package enum ChatLaunchNotice: Equatable, Sendable {
     /// Codex runs on its shared background server, whose hooks carry the
     /// environment of whichever terminal started that server. herdr's
     /// integration can then report this Agent's conversation to another
@@ -25,10 +25,6 @@ package enum ChatLaunchNotice: String, Codable, Equatable, Sendable {
         String(localized: "If Codex says the conversation is open in another app, run codex app\u{2011}server daemon stop, which also ends any other Codex on that server, then resume again.")
 
     /// The user guide's section for the notice.
-    package var guideURL: URL? {
-        guideURL()
-    }
-
     package func guideURL(localization: String = Bundle.main.preferredLocalizations.first ?? "en") -> URL? {
         switch self {
         case .codexSharedServer:
@@ -47,161 +43,6 @@ package struct CodexThreadHold: Equatable, Sendable {
     ) {
         self.threads = threads
         self.launchesOnSharedServer = launchesOnSharedServer
-    }
-}
-
-/// Remembers which live Agent terminal instances have had their launch notice
-/// banner dismissed, so the banner stays hidden across app restarts while the
-/// same terminal keeps running, and drops entries once the notice clears, the
-/// terminal disappears, or the Host is removed.
-@MainActor
-package final class ChatLaunchNoticeDismissalStore {
-    package struct Entry: Codable, Equatable, Sendable {
-        package let hostID: Host.ID
-        package let terminalID: String
-        package let notice: ChatLaunchNotice
-
-        package init(
-            hostID: Host.ID,
-            terminalID: String,
-            notice: ChatLaunchNotice
-        ) {
-            self.hostID = hostID
-            self.terminalID = terminalID
-            self.notice = notice
-        }
-    }
-
-    private struct Key: Hashable {
-        let hostID: Host.ID
-        let terminalID: String
-    }
-
-    package static let defaultsKey = "chat.dismissed-launch-notices"
-    package static let maxEntries = 64
-
-    private nonisolated(unsafe) let defaults: UserDefaults?
-    private var isLoaded = false
-    private var pendingRetainedHosts: Set<Host.ID>?
-    private var entries: [Entry] = []
-    private var noticeByTerminal: [Key: ChatLaunchNotice] = [:]
-    private var countByHost: [Host.ID: Int] = [:]
-
-    package init(defaults: UserDefaults? = .standard) {
-        self.defaults = defaults
-    }
-
-    private func ensureLoaded() {
-        guard !isLoaded else { return }
-        isLoaded = true
-        if let defaults,
-            let data = defaults.data(forKey: Self.defaultsKey),
-            let decoded = try? JSONDecoder().decode([Entry].self, from: data)
-        {
-            entries = Array(decoded.prefix(Self.maxEntries))
-        } else {
-            entries = []
-        }
-        if let retainedHosts = pendingRetainedHosts {
-            pendingRetainedHosts = nil
-            if entries.contains(where: { !retainedHosts.contains($0.hostID) }) {
-                entries.removeAll { !retainedHosts.contains($0.hostID) }
-                persist()
-            }
-        }
-        rebuildIndexes()
-    }
-
-    package var isEmpty: Bool {
-        if !isLoaded, defaults?.object(forKey: Self.defaultsKey) == nil {
-            isLoaded = true
-            pendingRetainedHosts = nil
-            return true
-        }
-        ensureLoaded()
-        return entries.isEmpty
-    }
-
-    package func hasEntries(for hostID: Host.ID) -> Bool {
-        ensureLoaded()
-        return (countByHost[hostID] ?? 0) > 0
-    }
-
-    package func dismissedNotice(hostID: Host.ID, terminalID: String) -> ChatLaunchNotice? {
-        ensureLoaded()
-        return noticeByTerminal[Key(hostID: hostID, terminalID: terminalID)]
-    }
-
-    package func dismiss(_ notice: ChatLaunchNotice, hostID: Host.ID, terminalID: String) {
-        ensureLoaded()
-        let key = Key(hostID: hostID, terminalID: terminalID)
-        if noticeByTerminal[key] == notice { return }
-        entries.removeAll { $0.hostID == hostID && $0.terminalID == terminalID }
-        entries.insert(Entry(hostID: hostID, terminalID: terminalID, notice: notice), at: 0)
-        if entries.count > Self.maxEntries {
-            entries.removeLast(entries.count - Self.maxEntries)
-        }
-        rebuildIndexes()
-        persist()
-    }
-
-    package func clear(hostID: Host.ID, terminalID: String) {
-        ensureLoaded()
-        guard noticeByTerminal[Key(hostID: hostID, terminalID: terminalID)] != nil else { return }
-        entries.removeAll { $0.hostID == hostID && $0.terminalID == terminalID }
-        rebuildIndexes()
-        persist()
-    }
-
-    package func removeHost(_ hostID: Host.ID) {
-        guard hasEntries(for: hostID) else { return }
-        entries.removeAll { $0.hostID == hostID }
-        rebuildIndexes()
-        persist()
-    }
-
-    package func retainHosts(_ hostIDs: Set<Host.ID>) {
-        guard isLoaded else {
-            pendingRetainedHosts = hostIDs
-            return
-        }
-        guard entries.contains(where: { !hostIDs.contains($0.hostID) }) else { return }
-        entries.removeAll { !hostIDs.contains($0.hostID) }
-        rebuildIndexes()
-        persist()
-    }
-
-    package func retainTerminals(hostID: Host.ID, terminalIDs: Set<String>) {
-        guard hasEntries(for: hostID),
-            entries.contains(where: { $0.hostID == hostID && !terminalIDs.contains($0.terminalID) })
-        else { return }
-        entries.removeAll { $0.hostID == hostID && !terminalIDs.contains($0.terminalID) }
-        rebuildIndexes()
-        persist()
-    }
-
-    private func rebuildIndexes() {
-        var notices: [Key: ChatLaunchNotice] = [:]
-        var counts: [Host.ID: Int] = [:]
-        for entry in entries {
-            let key = Key(hostID: entry.hostID, terminalID: entry.terminalID)
-            if notices[key] == nil {
-                notices[key] = entry.notice
-                counts[entry.hostID, default: 0] += 1
-            }
-        }
-        noticeByTerminal = notices
-        countByHost = counts
-    }
-
-    private func persist() {
-        guard let defaults else { return }
-        if entries.isEmpty {
-            defaults.removeObject(forKey: Self.defaultsKey)
-            return
-        }
-        guard let data = try? JSONEncoder().encode(entries) else { return }
-        defaults.set(data, forKey: Self.defaultsKey)
     }
 }
 

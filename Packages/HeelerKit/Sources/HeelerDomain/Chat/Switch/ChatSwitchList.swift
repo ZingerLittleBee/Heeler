@@ -118,37 +118,7 @@ package struct ChatSwitchHold: Equatable, Sendable {
     }
 }
 
-package struct ChatLeftConversation: Equatable, Sendable {
+package enum ChatSwitchFollow {
     package static let followChecks: [Duration] = [.seconds(1), .seconds(3), .seconds(6), .seconds(12)]
     package static let confirmWithin = followChecks.reduce(Duration.zero, +)
-
-    package struct Side: Equatable, Sendable {
-        package let sessionID: String?
-        package let title: String?
-
-        package init(
-            sessionID: String?,
-            title: String?
-        ) {
-            self.sessionID = sessionID
-            self.title = title
-        }
-    }
-
-    package let left: Side
-    package let targetID: String
-    package let targetTitle: String?
-    package var isUnconfirmed = false
-
-    package init(
-        left: Side,
-        targetID: String,
-        targetTitle: String?,
-        isUnconfirmed: Bool = false
-    ) {
-        self.left = left
-        self.targetID = targetID
-        self.targetTitle = targetTitle
-        self.isUnconfirmed = isUnconfirmed
-    }
 }

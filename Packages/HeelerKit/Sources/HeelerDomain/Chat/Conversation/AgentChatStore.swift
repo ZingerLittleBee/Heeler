@@ -477,37 +477,19 @@ package final class AgentChatStore {
     /// terminal, read from how the program was launched. It describes the
     /// process, so it outlives a change of conversation.
     package private(set) var launchNotice: ChatLaunchNotice?
-    /// A launch notice the user dismissed from the banner over the
-    /// conversation. Cleared once the notice itself goes away or the pane's
-    /// Agent changes, so a later launch on the shared server warns again.
-    package private(set) var dismissedLaunchNotice: ChatLaunchNotice?
     /// Whether a read of the launch has finished, so a missing notice
     /// means none rather than not known yet.
     package private(set) var hasCheckedLaunch = false
-
-    /// The launch notice to show in Chat's banner over the conversation, or
-    /// nil when none applies or the user dismissed it.
-    package var visibleLaunchNotice: ChatLaunchNotice? {
-        launchNotice == dismissedLaunchNotice ? nil : launchNotice
-    }
-
-    /// Hides the current launch notice's banner until the notice clears and
-    /// returns or the pane's Agent changes.
-    package func dismissLaunchNotice() {
-        guard let launchNotice else { return }
-        dismissedLaunchNotice = launchNotice
-        dismissedLaunchNotices.dismiss(launchNotice, hostID: source.hostID, terminalID: agent.terminalID)
-    }
     /// The candidate list the user asked for.
     package private(set) var candidates = ChatCandidatesState.notAsked
     /// Where the user's confirmation of a candidate stands.
     package private(set) var pickConfirmation = ChatPickConfirmation.none
     package private(set) var switchListing = ChatSwitchListing.notAsked
-    package private(set) var leftConversation: ChatLeftConversation?
     @ObservationIgnored package private(set) var switchHold: ChatSwitchHold?
     @ObservationIgnored private var hasReportedSession = false
     @ObservationIgnored private var switchFollowTask: Task<Void, Never>?
     @ObservationIgnored private var switchConfirmTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingSwitchTarget: String?
     /// From `retry()` until a turn of the loop that began after it ends,
     /// so Check Again shows the look it asked for.
     package private(set) var isRetrying = false
@@ -735,7 +717,6 @@ package final class AgentChatStore {
     @ObservationIgnored private var inFlightEvidenceRead: InFlightEvidenceRead?
     /// Where this Agent's images are kept, as `source.fileCache` allows.
     @ObservationIgnored private let keptFiles: ChatImagePreviewReader.Kept?
-    @ObservationIgnored private let dismissedLaunchNotices: ChatLaunchNoticeDismissalStore
     /// The pane as a Blocked card types into it: on a herdr-core Host, each
     /// step only while the process read last still holds the terminal.
     package var screenIO: BlockedScreenIO { source.screen }
@@ -1033,7 +1014,6 @@ package final class AgentChatStore {
         agent: Agent,
         program: ChatProgram,
         source: AgentChatSource,
-        dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(defaults: nil),
         timing: Timing = Timing(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -1042,9 +1022,6 @@ package final class AgentChatStore {
         self.program = program
         self.source = source
         self.processIdentityCache = ProcessIdentityCache(serverInstance: source.coreScope)
-        self.dismissedLaunchNotices = dismissedLaunchNotices
-        self.dismissedLaunchNotice = dismissedLaunchNotices.dismissedNotice(
-            hostID: source.hostID, terminalID: agent.terminalID)
         let keptFiles = source.fileCache.map {
             ChatImagePreviewReader.Kept(cache: $0, hostID: source.hostID, opener: agent.terminalID)
         }
@@ -1794,17 +1771,11 @@ package final class AgentChatStore {
         let identityChanged = !sameIdentity(agent, next)
         if identityChanged {
             processIdentityCache.invalidateAll()
-            let previousTerminalID = agent.terminalID
-            if previousTerminalID != next.terminalID {
-                dismissedLaunchNotices.clear(hostID: source.hostID, terminalID: previousTerminalID)
-            }
             forgetStaleSession()
             forgetSwitch()
             codexReportCheck = nil
             hasReportedSession = false
             evidenceReason = nil
-            dismissedLaunchNotice = dismissedLaunchNotices.dismissedNotice(
-                hostID: source.hostID, terminalID: next.terminalID)
             agyScreenCheckUnavailable = false
             needsAgyScreenCheck = true
             sessionEvidenceMayHaveChanged()
@@ -2929,15 +2900,21 @@ package final class AgentChatStore {
     }
 
     /// Due while Chat shows the conversation, after anything that may mean
-    /// the program was started again, and every session recheck while an
-    /// undismissed notice shows, so it clears once the user restarts the
+    /// the program was started again, and every session recheck while the
+    /// placeholder shows a notice, so it clears once the user restarts the
     /// program, or after a failed read.
     private var launchCheckIsDue: Bool {
         guard program.mayShareSessionServer, isVisible, source.processInfo != nil, !launchCheckUnavailable else {
             return false
         }
         if needsLaunchCheck { return true }
-        guard visibleLaunchNotice != nil || launchCheckFailed, let lastLaunchCheck else { return false }
+        let showsNotice: Bool
+        if case .unavailable(let reason) = conversation.phase {
+            showsNotice = reason.launchNotice(launchNotice) != nil
+        } else {
+            showsNotice = false
+        }
+        guard showsNotice || launchCheckFailed, let lastLaunchCheck else { return false }
         return now().timeIntervalSince(lastLaunchCheck) >= timing.sessionRecheck
     }
 
@@ -2956,7 +2933,6 @@ package final class AgentChatStore {
             if case .hostFeatureUnavailable? = error as? TransportError {
                 launchCheckUnavailable = true
                 launchNotice = nil
-                clearDismissedLaunchNotice()
             } else {
                 launchCheckFailed = true
             }
@@ -2978,7 +2954,6 @@ package final class AgentChatStore {
         guard !Task.isCancelled else { return }
         launchCheckFailed = false
         if launchNotice != notice { launchNotice = notice }
-        if dismissedLaunchNotice != notice { clearDismissedLaunchNotice() }
         hasCheckedLaunch = true
     }
 
@@ -3043,12 +3018,6 @@ package final class AgentChatStore {
         followReference()
     }
 
-    private func clearDismissedLaunchNotice() {
-        guard dismissedLaunchNotice != nil else { return }
-        dismissedLaunchNotice = nil
-        dismissedLaunchNotices.clear(hostID: source.hostID, terminalID: agent.terminalID)
-    }
-
     private func sameIdentity(_ lhs: Agent, _ rhs: Agent) -> Bool {
         lhs.terminalID == rhs.terminalID && lhs.workspaceID == rhs.workspaceID
             && lhs.tabID == rhs.tabID && lhs.kind == rhs.kind && lhs.paneID == rhs.paneID
@@ -3090,20 +3059,17 @@ package final class AgentChatStore {
     }
 
     package func followSwitch(
-        to candidate: ChatSessionCandidate, in list: ChatSwitchList, leaving left: ChatLeftConversation.Side,
-        targetTitle: String?, keepingTo pin: TerminalCorePin? = nil
+        to candidate: ChatSessionCandidate, in list: ChatSwitchList, keepingTo pin: TerminalCorePin? = nil
     ) async {
         let target = ConversationReference(program: program, sessionID: candidate.conversationID)
-        leftConversation = ChatLeftConversation(left: left, targetID: candidate.sessionID, targetTitle: targetTitle)
+        pendingSwitchTarget = candidate.sessionID
         switchListing = .notAsked
         switchConfirmTask?.cancel()
         switchConfirmTask = Task { [weak self] in
-            try? await Task.sleep(for: ChatLeftConversation.confirmWithin)
-            guard !Task.isCancelled, let self, var shown = self.leftConversation, shown.targetID == candidate.sessionID,
-                self.currentConversationID?.caseInsensitiveCompare(candidate.sessionID) != .orderedSame
-            else { return }
-            shown.isUnconfirmed = true
-            self.leftConversation = shown
+            try? await Task.sleep(for: ChatSwitchFollow.confirmWithin)
+            guard !Task.isCancelled, let self, self.pendingSwitchTarget == candidate.sessionID else { return }
+            self.pendingSwitchTarget = nil
+            guard self.currentConversationID?.caseInsensitiveCompare(candidate.sessionID) != .orderedSame else { return }
             self.releaseUnconfirmedHold(on: target)
         }
         guard source.sessionEvidence != nil else {
@@ -3122,7 +3088,7 @@ package final class AgentChatStore {
         sessionEvidenceMayHaveChanged()
         switchFollowTask?.cancel()
         switchFollowTask = Task { [weak self] in
-            for delay in ChatLeftConversation.followChecks {
+            for delay in ChatSwitchFollow.followChecks {
                 try? await Task.sleep(for: delay)
                 guard !Task.isCancelled, let self, self.currentConversationID != candidate.sessionID else { return }
                 self.sessionEvidenceMayHaveChanged()
@@ -3149,7 +3115,7 @@ package final class AgentChatStore {
     }
 
     package func restoreSwitchHold(_ hold: ChatSwitchHold) {
-        guard source.sessionEvidence == nil, switchHold == nil, leftConversation == nil, !hasEnded else { return }
+        guard source.sessionEvidence == nil, switchHold == nil, pendingSwitchTarget == nil, !hasEnded else { return }
         switchHold = hold
         needsCodexHoldCheck = true
         adopt(resolveReported(agent.agentSession))
@@ -3166,15 +3132,9 @@ package final class AgentChatStore {
         }
     }
 
-    package func dismissLeftConversation() {
-        leftConversation = nil
-        switchConfirmTask?.cancel()
-        switchConfirmTask = nil
-    }
-
     private func forgetSwitch() {
         switchHold = nil
-        leftConversation = nil
+        pendingSwitchTarget = nil
         switchFollowTask?.cancel()
         switchFollowTask = nil
         switchConfirmTask?.cancel()
