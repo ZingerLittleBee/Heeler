@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import HeelerCore
 
 /// Identifies one conversation's cached entries: the Host, the herdr session
 /// on it, and the program's own session id.

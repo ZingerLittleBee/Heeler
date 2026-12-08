@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import HeelerCore
 
 /// What the timeline is built from.
 package struct ChatTimelineInput: Equatable, Sendable {

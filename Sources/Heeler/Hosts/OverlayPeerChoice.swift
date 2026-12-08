@@ -1,6 +1,7 @@
 import Foundation
 import HeelerOverlay
 import Observation
+import HeelerCore
 
 /// One peer of an Overlay Network offered as a Host (or Jump Host) address.
 /// Only Tailscale and EasyTier report overlay addresses for their peers;

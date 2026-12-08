@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// Program-reported account windows, kept separate from the Host's token totals.
 struct AgentUsageLimitsView: View {

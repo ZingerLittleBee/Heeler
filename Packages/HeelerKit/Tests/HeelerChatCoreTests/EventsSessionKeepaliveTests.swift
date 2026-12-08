@@ -5,6 +5,7 @@ import Testing
 @testable import HeelerChatCore
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
+import HeelerExtensionCore
 
 /// The events session's application-level keepalive (#18): the herdr ping is
 /// the authoritative health check, so an idle stream keeps generating one, an

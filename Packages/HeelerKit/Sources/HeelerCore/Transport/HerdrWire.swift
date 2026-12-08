@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// herdr's NDJSON wire format: request `{"id","method","params"}` + "\n",
 /// success `{"id","result"}`, failure `{"id","error":{"code","message"}}`.

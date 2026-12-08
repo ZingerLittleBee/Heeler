@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// What a Rex terminal's view is told to do, in order.
 package enum RexTerminalInstruction: Sendable, Equatable {

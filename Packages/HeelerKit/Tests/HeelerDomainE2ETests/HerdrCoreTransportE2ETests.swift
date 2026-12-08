@@ -2,6 +2,7 @@ import Foundation
 import HeelerSSH
 import Testing
 
+import HeelerExtensionCore
 import HeelerCore
 import HeelerChatCore
 import HeelerTransport

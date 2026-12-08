@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 
 import HeelerCore
+import HeelerExtensionCore
 
 /// SecretStore stand-in for tests that must not touch the real Keychain.
 package final class InMemorySecretStore: SecretStore {

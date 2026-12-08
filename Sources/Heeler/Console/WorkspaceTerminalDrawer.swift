@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// Workspace navigation docked to the terminal's trailing edge: a slim handle
 /// that costs the output neither width nor height. The rail and strip it

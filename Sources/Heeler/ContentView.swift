@@ -1,6 +1,9 @@
 import Observation
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// One window's root: the Console (#8), with Host management (#14) behind it.
 ///

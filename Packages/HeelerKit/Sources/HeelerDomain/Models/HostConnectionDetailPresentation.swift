@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct HostConnectionDetailPresentation: Equatable {
     package let hostID: Host.ID

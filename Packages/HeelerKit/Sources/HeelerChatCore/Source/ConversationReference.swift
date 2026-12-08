@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// The conversation an Agent's herdr session record names: which program
 /// wrote it and the session id its transcript is filed under.

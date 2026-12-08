@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// The Agent detail screen's close-pane action (#13, User Story 9): closing a
 /// Pane is destructive — a Done agent must not be destroyed by a stray tap —

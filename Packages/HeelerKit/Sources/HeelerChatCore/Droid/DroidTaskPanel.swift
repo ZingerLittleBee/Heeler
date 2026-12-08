@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum DroidTaskPanel {
     package struct Process: Equatable {

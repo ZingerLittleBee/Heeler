@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct MissingAgentPresentation: Equatable {
     package enum Cause: Hashable {

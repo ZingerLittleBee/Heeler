@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Finds an Antigravity CLI conversation's transcript,
 /// `brain/<id>/.system_generated/logs/transcript_full.jsonl` under

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// The structure of an Antigravity CLI screen (1.5.3): the input box between
 /// two full-width rules, the footer under it, and what agy draws under the

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Everything the Attach surface and the Keys keyboard need to know about how
 /// a terminal should look and what the user can send into it. Bundled into one

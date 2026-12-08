@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package actor HostProcessReadCache {
     package static let immutableFactTTL: Duration = .seconds(15)

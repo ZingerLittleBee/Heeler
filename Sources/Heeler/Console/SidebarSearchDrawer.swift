@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerDomain
 
 extension View {
     /// Points an iPad sidebar's navigation bar at the list on show, and

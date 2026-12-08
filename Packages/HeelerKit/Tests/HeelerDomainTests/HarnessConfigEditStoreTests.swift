@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// The Grok Build offer through the Console: which Agents have it, and the walk from
 /// the file read to the user's word and the undo, on a scripted core Host.

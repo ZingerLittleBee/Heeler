@@ -34,7 +34,7 @@ let package = Package(
         ),
         .target(
             name: "HeelerChatCore",
-            dependencies: ["HeelerCore"],
+            dependencies: ["HeelerExtensionCore", "HeelerCore"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
@@ -42,6 +42,7 @@ let package = Package(
         .target(
             name: "HeelerTransport",
             dependencies: [
+                "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
                 .product(name: "HeelerSSH", package: "HeelerSSH"),
@@ -53,6 +54,7 @@ let package = Package(
         .target(
             name: "HeelerDomain",
             dependencies: [
+                "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
                 "HeelerTransport",
@@ -63,7 +65,7 @@ let package = Package(
         ),
         .target(
             name: "HeelerCoreTestSupport",
-            dependencies: ["HeelerCore"],
+            dependencies: ["HeelerExtensionCore", "HeelerCore"],
             path: "Tests/HeelerCoreTestSupport",
             swiftSettings: [
                 .swiftLanguageMode(.v6),
@@ -71,7 +73,7 @@ let package = Package(
         ),
         .target(
             name: "HeelerChatCoreTestSupport",
-            dependencies: ["HeelerCore", "HeelerChatCore", "HeelerCoreTestSupport"],
+            dependencies: ["HeelerExtensionCore", "HeelerCore", "HeelerChatCore", "HeelerCoreTestSupport"],
             path: "Tests/HeelerChatCoreTestSupport",
             swiftSettings: [
                 .swiftLanguageMode(.v6),
@@ -80,6 +82,7 @@ let package = Package(
         .target(
             name: "HeelerTransportTestSupport",
             dependencies: [
+                "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
                 "HeelerTransport",
@@ -95,6 +98,7 @@ let package = Package(
         .target(
             name: "HeelerDomainTestSupport",
             dependencies: [
+                "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
                 "HeelerTransport",
@@ -110,14 +114,14 @@ let package = Package(
         ),
         .testTarget(
             name: "HeelerCoreTests",
-            dependencies: ["HeelerCore", "HeelerCoreTestSupport"],
+            dependencies: ["HeelerExtensionCore", "HeelerCore", "HeelerCoreTestSupport"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
         ),
         .testTarget(
             name: "HeelerChatCoreTests",
-            dependencies: ["HeelerCore", "HeelerChatCore", "HeelerCoreTestSupport", "HeelerChatCoreTestSupport"],
+            dependencies: ["HeelerExtensionCore", "HeelerCore", "HeelerChatCore", "HeelerCoreTestSupport", "HeelerChatCoreTestSupport"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
@@ -125,6 +129,7 @@ let package = Package(
         .testTarget(
             name: "HeelerTransportTests",
             dependencies: [
+                "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
                 "HeelerTransport",
@@ -140,6 +145,7 @@ let package = Package(
         .testTarget(
             name: "HeelerTransportE2ETests",
             dependencies: [
+                "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
                 "HeelerTransport",
@@ -155,6 +161,7 @@ let package = Package(
         .testTarget(
             name: "HeelerDomainTests",
             dependencies: [
+                "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
                 "HeelerTransport",
@@ -171,6 +178,7 @@ let package = Package(
         .testTarget(
             name: "HeelerDomainE2ETests",
             dependencies: [
+                "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
                 "HeelerTransport",

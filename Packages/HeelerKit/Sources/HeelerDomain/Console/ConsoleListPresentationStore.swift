@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
 
 /// The Console Agent-list presentations. Flat remains the default so
 /// introducing grouped-list support does not change the existing surface

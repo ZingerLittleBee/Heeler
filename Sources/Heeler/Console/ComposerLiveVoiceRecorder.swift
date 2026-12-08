@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerDomain
 
 /// Streaming Voice Input in the Composer's input place (ADR 0043): what the
 /// recognizer hears, then the microphone's level and time, Stop, and Send. Stop

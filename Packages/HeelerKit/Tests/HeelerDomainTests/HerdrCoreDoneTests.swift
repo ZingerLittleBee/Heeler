@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Done per device on a core Host (ADR 0033), through `ConsoleStore` over the
 /// scripted core transport: what the Agents list reads as a real event log arrives.

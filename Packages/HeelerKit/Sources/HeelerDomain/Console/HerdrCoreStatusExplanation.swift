@@ -1,4 +1,7 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
 
 /// Why a core or tmux Agent reads Unknown, from what its Terminal or Pane
 /// reported and never from its screen (ADRs 0034 and 0046).

@@ -8,6 +8,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 @Suite("tmux organization")
 struct TmuxOrganizationTests {

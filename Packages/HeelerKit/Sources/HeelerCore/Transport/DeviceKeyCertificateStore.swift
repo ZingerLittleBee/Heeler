@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// Stores optional OpenSSH user certificates bound to `DeviceKeyStore`'s
 /// Ed25519 key in Keychain, isolated per `SSHCertificateProfile.id`.

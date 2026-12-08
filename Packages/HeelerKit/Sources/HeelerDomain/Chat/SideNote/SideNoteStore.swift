@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerChatCore
 
 @MainActor
 @Observable

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum CoreStartOffer: Equatable, Sendable {
     case start

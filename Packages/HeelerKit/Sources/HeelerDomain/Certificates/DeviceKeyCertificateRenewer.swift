@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum DeviceKeyCertificateRenewalError: LocalizedError, Equatable, Sendable {
     case invalidCAURL

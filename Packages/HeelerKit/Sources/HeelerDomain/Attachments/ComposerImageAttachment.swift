@@ -2,6 +2,7 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 import ImageIO
+import HeelerCore
 
 /// One image or video attached to the Composer's draft, displayed as a compact
 /// pill above the text input while it prepares, uploads, awaits retry, or

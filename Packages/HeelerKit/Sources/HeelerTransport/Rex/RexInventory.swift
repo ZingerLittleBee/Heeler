@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// The Rex server a control link reached: the process that answered, and the
 /// server Heeler follows through it. Another instance is another server, and

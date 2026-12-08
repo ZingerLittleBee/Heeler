@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerDomain
 
 /// Problems with saving, shown at the end of both Agent List Fields screens
 /// as cards on the page's own surface. An unreadable catalog is announced

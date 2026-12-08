@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// After `/new` leaves a conversation for OpenCode's home screen, herdr
 /// keeps reporting it (ADR 0025). Its Chat watches for that screen, and

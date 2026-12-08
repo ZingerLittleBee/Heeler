@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 @Suite struct HerdrCoreEventCursorTests {
     private let vectors = HerdrCoreVectorFile.shared

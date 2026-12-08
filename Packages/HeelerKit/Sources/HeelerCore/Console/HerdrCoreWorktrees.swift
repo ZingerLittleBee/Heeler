@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// Where a core Host's Worktree goes and what git is asked, as the Herdr desktop
 /// app's worktree mod does it, so both clients share one checkout (ADR 0032).

@@ -2,6 +2,9 @@ import Foundation
 import HeelerOverlay
 import OSLog
 import Synchronization
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
 
 extension OverlayError {
     fileprivate var isDialFailure: Bool {

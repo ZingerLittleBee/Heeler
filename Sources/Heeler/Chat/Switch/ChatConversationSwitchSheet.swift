@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 struct ChatSwitchRequest: Identifiable, Equatable {
     let id = UUID()

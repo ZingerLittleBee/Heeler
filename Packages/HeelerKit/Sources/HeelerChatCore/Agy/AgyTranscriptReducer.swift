@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// Reads an Antigravity CLI conversation's `transcript_full.jsonl`, one line
 /// per finished step (agy 1.5.3).

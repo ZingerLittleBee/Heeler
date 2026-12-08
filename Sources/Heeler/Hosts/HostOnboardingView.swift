@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerTransport
+import HeelerDomain
 
 /// One Server's page (#14, ADR 0047): the preflight checklist with fix-it
 /// hints, plus the TOFU fingerprint confirmation. Checks run automatically

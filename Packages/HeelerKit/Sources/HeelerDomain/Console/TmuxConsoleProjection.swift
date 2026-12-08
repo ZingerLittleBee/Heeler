@@ -1,4 +1,8 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// A tmux Host's share of the Console (ADRs 0044 and 0045): its connection,
 /// the server that answers on its socket, and what that server lists. A

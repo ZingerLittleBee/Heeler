@@ -1,5 +1,7 @@
 import Foundation
 import Synchronization
+import HeelerExtensionCore
+import HeelerCore
 
 /// What an open Rex terminal hears of its block and its connection (ADR 0051).
 package enum RexTerminalSignal: Sendable, Equatable {

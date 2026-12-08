@@ -1,4 +1,7 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// Where a herdr-core Send types: the Attach the user is viewing, or for Chat a
 /// viewer of its own (ADR 0035).
@@ -187,6 +190,7 @@ package final class HerdrCoreComposerSend: CheckedComposerSend {
 
         let seat: any HerdrCoreTypingSeat
         var usedLeasedViewer = false
+        var leasedOpenedForHolder: (pid: Int, program: HerdrCoreAgentRule.Program)?
         if let viewed {
             seat = viewed
         } else {
@@ -194,10 +198,11 @@ package final class HerdrCoreComposerSend: CheckedComposerSend {
             if let candidate = HerdrCoreSendLeaseContext.takeViewer(
                 for: address, coreID: projection.inventoryCore)
             {
-                if candidate.isAlive {
-                    leased = candidate
+                if candidate.viewer.isAlive {
+                    leased = candidate.viewer
+                    leasedOpenedForHolder = candidate.openedForHolder
                 } else {
-                    candidate.leave()
+                    candidate.viewer.leave()
                 }
             }
             if let leased {
@@ -214,6 +219,13 @@ package final class HerdrCoreComposerSend: CheckedComposerSend {
             }
         }
         defer { seat.leave() }
+
+        if let openedHolder = leasedOpenedForHolder,
+            openedHolder.pid != held.foreground.pid
+                || openedHolder.program != HerdrCoreAgentRule.program(of: held.record)
+        {
+            return .refused(.inputNotReady(Self.holderChangedWhileOpening))
+        }
 
         if viewed == nil, !usedLeasedViewer, let change = await changeWhileViewerOpened(from: held, in: projection) {
             return change

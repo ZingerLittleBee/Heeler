@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Files: a sheet over an Agent that browses its Host's folders, one page a
 /// folder, starting in the Agent's directory. Read-only; a file opens in a

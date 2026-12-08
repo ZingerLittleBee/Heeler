@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerChatCore
 
 /// What became of keys queued with `deliver`.
 package enum ChatKeyDelivery: Equatable, Sendable {

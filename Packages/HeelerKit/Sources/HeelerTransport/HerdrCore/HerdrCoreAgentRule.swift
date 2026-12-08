@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// The Agent a herdr-core Terminal holds right now.
 package struct HerdrCoreAgent: Equatable, Sendable {

@@ -3,6 +3,8 @@ import Observation
 import SwiftUI
 import Synchronization
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Remote terminal output is untrusted. Only ordinary web links cross from
 /// Ghostty into the system URL opener; local files and executable schemes do not.

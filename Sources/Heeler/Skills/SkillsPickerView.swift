@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// The explicit Skill picker, presented as a sheet from the Composer's More
 /// menu. It reads the same `SkillsPaneStore` as the tools keyboard's Skills

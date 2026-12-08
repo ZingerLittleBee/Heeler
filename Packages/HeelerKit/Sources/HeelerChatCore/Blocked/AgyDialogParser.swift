@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Reads Antigravity CLI's dialogs from a visible-screen read (agy 1.5.3).
 ///

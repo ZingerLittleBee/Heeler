@@ -1,5 +1,7 @@
 import CoreGraphics
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 package struct AgentKindMark: Equatable, Sendable {
     package let label: String

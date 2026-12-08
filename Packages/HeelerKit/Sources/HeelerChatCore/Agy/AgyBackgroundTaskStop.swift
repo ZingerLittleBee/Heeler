@@ -1,5 +1,6 @@
 import Foundation
 import os
+import HeelerCore
 
 /// What Chat's Stop presses in Antigravity CLI after its Esc, for the
 /// commands the stopped turn sent to the background (ADR 0024). agy 1.5.3

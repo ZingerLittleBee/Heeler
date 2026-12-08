@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// Host detail's Claude Code hooks on a tmux Host (ADR 0046): each
 /// configuration root, and the change that adds or removes Heeler's hooks,

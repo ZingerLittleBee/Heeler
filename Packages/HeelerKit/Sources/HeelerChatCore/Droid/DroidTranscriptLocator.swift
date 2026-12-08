@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Droid files sessions under ~/.factory/sessions/<project>/<uuid>.jsonl.
 /// A resumed session may still be filed under its original project.

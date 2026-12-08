@@ -554,8 +554,7 @@ the version under test.
     herdr-core 0.1.16, Windows PowerShell 5.1.26100.9711 with PSReadLine 2.0.0
     dropped the paste: that sequence ran nothing, with the profile, with
     `-NoProfile`, and with the 0x03 32 ms after the paste, while the same paste and
-    Enter ran it. Earlier rounds on
-    the same machine are in `docs/agents/herdr-compatibility.md`. PowerShell 7 has not
+    Enter ran it. PowerShell 7 has not
     been run. If yours drops it too, Send can say it is gone once you decide that in
     ADR 0035. If it keeps it, ADR 0035 needs your decision before Send ships on
     Windows.
@@ -641,14 +640,13 @@ Code's `.key` files.
     profile submitted two Sends from Chat, before and after a turn, and without a
     profile one, with no such notice. Stop and a Blocked card were not run on Oh My Pi
     or Grok Build.
-33. Record each program that passed as a versioned observation in
-    `docs/agents/herdr-compatibility.md`, here, and by adding it to
+33. Record each program that passed as a versioned observation here and by adding it to
     `HostCapabilities.confirmedWindowsCoreChatPrograms`. One that fails stays off, with
     its observation saying why.
 34. Stop the core. In your desktop session run `$env:CLAUDECODE='1'; $env:HERDR_CHECK='1'`,
     then start the core there. Host detail shows **Core Environment** naming both, with
     no value. Start the core from a clean window and it goes. If nothing appears,
-    record that here and in `docs/agents/herdr-compatibility.md`, since a read that
+    record that here, since a read that
     failed also shows nothing. Pointing the Host's Session at a throwaway session for
     this clears that Host's Pins: a new core drops them, and they did not come back
     when the Session was set back. Note your Pins first.
@@ -688,8 +686,8 @@ Code's `.key` files.
     that printed a line and called `Set-Location`, where all five Preflight checks
     were green, and with one that only called `Set-Location`, where Preflight was not
     run. Under that silent profile scp worked by an absolute path, but a relative one
-    resolved from the profile's folder. Record the result in
-    `docs/agents/herdr-compatibility.md`.
+    resolved from the profile's folder. Record the result under
+    [herdr-core Host results](#herdr-core-host-results).
 36. Tear down. Some effects of these steps land in the account's own files and
     outlast the run:
     - Claude Code started under your account runs its 30-day cleanup and rotates

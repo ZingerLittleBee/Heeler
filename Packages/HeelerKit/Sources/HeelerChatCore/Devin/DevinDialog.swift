@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Devin CLI 3000.15.14. A chooser must own the last nonblank row and show
 /// exactly one focus. Scrollback and partially visible choices cannot act.

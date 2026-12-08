@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// One question's answer in a question form, held until every question has
 /// one.

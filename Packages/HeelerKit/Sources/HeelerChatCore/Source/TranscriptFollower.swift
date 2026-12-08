@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Follows one transcript file on the Host: opens at its tail, reads what the
 /// Agent appends, pages backwards on request, and notices when the file was

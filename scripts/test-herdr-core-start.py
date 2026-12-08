@@ -10,7 +10,6 @@ Needs swiftc; uses only Python's standard library.
 """
 
 import json
-import os
 import shutil
 import subprocess
 import sys

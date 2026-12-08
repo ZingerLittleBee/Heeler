@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Heeler's Claude Code hooks for tmux status (ADR 0046): the entries Host detail
 /// adds to a configuration root's `settings.json` on the user's word, and that an

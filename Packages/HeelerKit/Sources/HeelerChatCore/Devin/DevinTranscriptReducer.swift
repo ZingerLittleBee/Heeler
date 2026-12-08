@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct DevinTranscriptReducer: ChatTranscriptReducer {
     package static let revision = 2

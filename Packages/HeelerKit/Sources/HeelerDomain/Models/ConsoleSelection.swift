@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum ConsoleSelection: Hashable {
     case agent(ConsoleAgent.ID)

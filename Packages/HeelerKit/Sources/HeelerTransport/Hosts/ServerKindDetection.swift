@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// The SSH connection a detection runs over: one bounded exec, then close.
 package protocol ServerKindDetectionConnection: Sendable {

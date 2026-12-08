@@ -437,7 +437,7 @@ class RexConnection {
     this.#sessions.delete(sessionID);
     this.#sessionOrder = this.#sessionOrder.filter((id) => id !== sessionID);
     const prefix = `${rexPaneID(sessionID, "")}`;
-    for (const paneID of [...this.#details.keys()]) {
+    for (const paneID of Array.from(this.#details.keys())) {
       if (paneID.startsWith(prefix)) this.#details.delete(paneID);
     }
   }
@@ -484,7 +484,7 @@ class RexConnection {
         this.#sessions.set(id, { id, label: optionalText(entry?.label) ?? "", windows: [], detached: [] });
       }
     }
-    for (const id of [...this.#sessions.keys()]) {
+    for (const id of Array.from(this.#sessions.keys())) {
       if (!wanted.has(id)) this.#forgetSession(id);
     }
     this.#sessionOrder = nextOrder;
@@ -529,7 +529,7 @@ class RexConnection {
 
     const currentBlockIDs = new Set([...placedIDs, ...detached.map((block) => block.blockID)]);
     const prefix = rexPaneID(sessionID, "");
-    for (const paneID of [...this.#details.keys()]) {
+    for (const paneID of Array.from(this.#details.keys())) {
       if (!paneID.startsWith(prefix)) continue;
       let blockFound = false;
       for (const blockID of currentBlockIDs) {

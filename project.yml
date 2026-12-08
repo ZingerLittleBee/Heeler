@@ -166,6 +166,8 @@ targets:
           LD_EXPORT_SYMBOLS: NO
     dependencies:
       - package: HeelerKit
+        product: HeelerExtensionCore
+      - package: HeelerKit
         product: HeelerCore
       - package: HeelerKit
         product: HeelerChatCore
@@ -353,6 +355,8 @@ targets:
     dependencies:
       - target: Heeler
       - package: HeelerKit
+        product: HeelerExtensionCore
+      - package: HeelerKit
         product: HeelerCore
       - package: HeelerKit
         product: HeelerChatCore
@@ -380,6 +384,8 @@ targets:
         ENABLE_TESTABILITY: NO
     dependencies:
       - target: Heeler
+      - package: HeelerKit
+        product: HeelerExtensionCore
       - package: HeelerKit
         product: HeelerCore
       - package: HeelerKit

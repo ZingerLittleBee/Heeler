@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// The framed transport over a scripted locator exec and a fake core socket:
 /// which outcome the Host reads, and that nothing but the locator and one
@@ -119,7 +120,14 @@ import HeelerTransportTestSupport
         #expect(outcome == .started)
         #expect(await host.log == ["locator", "start"])
         let script = try #require(await host.scripts.last)
-        #expect(script == #""$SHELL" -lic 'HC_SESSION='\''work team'\'' exec '\''/home/me/.local/bin/herdr-core'\'' server start'"#)
+        #expect(script == #"""
+        __heeler_core_start='unset __heeler_core_start; HC_SESSION='\''work team'\'' exec '\''/home/me/.local/bin/herdr-core'\'' server start'
+        export __heeler_core_start
+        "${SHELL:-/bin/sh}" -lic 'exec /bin/sh -c "$__heeler_core_start"' </dev/null 2>/dev/null \
+            || "${SHELL:-/bin/sh}" -lc 'exec /bin/sh -c "$__heeler_core_start"' </dev/null 2>/dev/null \
+            || /bin/sh -c "$__heeler_core_start" </dev/null
+
+        """#)
     }
 
     @Test func startReadsTheOutcomeOfTheExec() async throws {

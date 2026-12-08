@@ -1,4 +1,7 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
 
 /// Launch opt-in is a menu hint, not Claude Code's runtime permission policy.
 /// Policies can revoke bypass after launch; only the live footer confirms a switch.

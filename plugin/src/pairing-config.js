@@ -30,9 +30,9 @@ export const DEFAULT_SSH_PORT = 22;
  *   launcher: string | null, launcherWarning: string | null}}
  */
 export function readPairingConfig(configDir) {
-  const fallback = (warning = null) => ({
+  const fallback = (warning = "") => ({
     sshPort: DEFAULT_SSH_PORT,
-    warning,
+    warning: warning || null,
     addresses: [],
     addressesWarning: null,
     launcher: null,

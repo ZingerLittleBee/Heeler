@@ -21,7 +21,7 @@ TEST_FLAGS ?=
 TEST_SELECTOR ?=
 TEST_XCTESTRUN ?=
 export TEST_FLAGS TEST_SELECTOR TEST_XCTESTRUN TOOL_TESTS
-export VERSION BUILD TAG DRY_RUN YES
+export VERSION BUILD TAG DRY_RUN YES SKIP_CI_CHECK
 export ADHOC_DIR ADHOC_URL ADHOC_UDID ADHOC_IPA ADHOC_PUBLISH_URL
 BUILD_FLAGS ?=
 IOS_WATCH_DEBOUNCE ?= 1s
@@ -30,8 +30,9 @@ IOS_WATCH_DEBOUNCE ?= 1s
 # `make install DEVICE=<udid>` or `make install-ipad DEVICE_IPAD=<udid>`.
 DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
 DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
+RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,$(if $(shell command -v uvx 2>/dev/null),uvx ruff,ruff))
 
-.PHONY: help generate resolve build test test-app test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
+.PHONY: help generate resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
 
 # Command-line DERIVED overrides remain supported for either platform.
 test-app test-directory-browser-ui sim build-sim sim-id: DERIVED = $(DERIVED_SIMULATOR)
@@ -119,6 +120,28 @@ test-ci-macos-session-weak:
 test-ci-macos-transport:
 	HEELER_CI_LANE=macos-transport scripts/run-ci-ios-tests.sh
 
+COMMA := ,
+OVERLAY_DERIVED ?= $(DERIVED_SIMULATOR)-overlay
+OVERLAY_SKIP_LIVE_TESTS := \
+	-skip-testing:HeelerOverlayTests/EasyTierMultiLiveTests \
+	-skip-testing:HeelerOverlayTests/TailscaleLiveTests \
+	-skip-testing:HeelerOverlayTests/TailscaleTwoTailnetLiveTests \
+	-skip-testing:HeelerOverlayTests/ZeroTierLiveTests \
+	-skip-testing:HeelerOverlayTests/ZeroTierDupIPTests
+
+test-overlay-unit: ## Run non-live HeelerOverlay unit tests on an iOS Simulator
+	cd Packages/HeelerOverlay && xcodebuild test -scheme HeelerOverlay \
+		-destination '$(if $(SIMULATOR_UDID),platform=iOS Simulator$(COMMA)id=$(SIMULATOR_UDID),$(SIM_DESTINATION))' \
+		-derivedDataPath '$(CURDIR)/$(OVERLAY_DERIVED)' \
+		-clonedSourcePackagesDirPath '$(CURDIR)/.ci/overlay-source-packages' \
+		-collect-test-diagnostics never COMPILER_INDEX_STORE_ENABLE=NO \
+		$(OVERLAY_SKIP_LIVE_TESTS)
+
+test-ci-overlay-unit:
+	$(MAKE) test-overlay-unit \
+		OVERLAY_DERIVED='.ci/overlay-derived' \
+		SIM_DESTINATION='$(if $(HEELER_CI_SIMULATOR_OS),platform=iOS Simulator$(COMMA)name=$(SIM)$(COMMA)OS=$(HEELER_CI_SIMULATOR_OS),$(SIM_DESTINATION))'
+
 test-ci-ios-simulator:
 	HEELER_CI_LANE=ios-simulator \
 		HEELER_CI_SIMULATOR_UDID='$(or $(SIMULATOR_UDID),$(HEELER_CI_SIMULATOR_UDID))' \
@@ -135,6 +158,12 @@ check-test-membership: ## Check that the committed project compiles every app te
 
 check-invariants: ## Check Swift safety, layer boundaries, exact pins, and target membership
 	python3 scripts/check-swift-invariants.py
+
+check-lint: ## Check Python scripts with ruff and JS/TS packages with oxlint and tsc
+	$(RUFF) check scripts/
+	npm --prefix plugin run check
+	npm --prefix relay run check
+	pnpm --dir adhoc-host run check
 
 test-tools: check-agent-docs check-test-membership check-invariants ## Test agent tooling, or run the named TOOL_TESTS sequentially
 	python3 scripts/run-tool-tests.py
@@ -240,7 +269,7 @@ test-adhoc: ## Verify Ad Hoc packaging, publishing and download service
 	python3 scripts/test-adhoc-publish.py
 	node --test adhoc-host/test/*.test.mjs
 
-testflight: ## Cut and push a build tag; CI uploads (VERSION=X.Y.Z DRY_RUN=1 YES=1)
+testflight: ## Cut and push a build tag; CI uploads (VERSION=X.Y.Z DRY_RUN=1 YES=1 SKIP_CI_CHECK=1)
 	@python3 scripts/testflight.py cut
 
 testflight-retry: ## Resume the original candidate run safely (TAG=builds/X.Y.Z/N)

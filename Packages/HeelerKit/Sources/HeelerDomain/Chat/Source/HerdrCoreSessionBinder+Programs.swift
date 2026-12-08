@@ -1,4 +1,7 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 /// The evidence ADR 0034 names for Codex, Grok Build, OpenCode and Antigravity
 /// CLI. None of it

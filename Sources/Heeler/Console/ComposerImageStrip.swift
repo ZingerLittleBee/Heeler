@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerDomain
 
 /// Option C inline attachment strip above the Composer's text input: compact
 /// 42pt horizontal pills with a 34×34 thumbnail, two-line metadata/progress,

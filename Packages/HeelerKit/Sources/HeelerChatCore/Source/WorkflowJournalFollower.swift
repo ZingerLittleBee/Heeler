@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Follows a Workflow's journal on the Host from its first byte, so every
 /// agent the run started is read, however long ago it started.

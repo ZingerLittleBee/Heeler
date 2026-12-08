@@ -1,5 +1,6 @@
 import HeelerOverlay
 import SwiftUI
+import HeelerCore
 
 /// "Choose from Tailnet…": the peers of the Host's Overlay Network, so a
 /// Host (or its Jump Host) can be picked instead of typing its overlay

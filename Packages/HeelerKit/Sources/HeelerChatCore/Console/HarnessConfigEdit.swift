@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import HeelerCore
 
 /// A harness configuration file changes only when the user accepts that one
 /// change, shown exactly, and every such change can be undone (ADR 0033). This is

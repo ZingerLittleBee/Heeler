@@ -7091,6 +7091,28 @@
         }
       }
     },
+    "A Host with several Servers notifies from each of them." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複数のサーバーがあるホストは、それぞれのサーバーから通知します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多个服务器的主机会从每个服务器发送通知。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多個伺服器的主機會從每個伺服器傳送通知。"
+          }
+        }
+      }
+    },
     "A Host’s Claude Code, Codex, or Antigravity Usage Limits and when they reset." : {
       "localizations" : {
         "zh-Hans" : {
@@ -11223,6 +11245,28 @@
         }
       }
     },
+    "Allow Notifications" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知を許可"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許通知"
+          }
+        }
+      }
+    },
     "Allow Tool" : {
       "localizations" : {
         "ja" : {
@@ -11371,6 +11415,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已存在：%@"
+          }
+        }
+      }
+    },
+    "Always" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "常に"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "始终"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "永遠"
           }
         }
       }
@@ -12489,6 +12555,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "會套用到下一個遠端按鍵；再點一次即可取消"
+          }
+        }
+      }
+    },
+    "Applies when connected" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続時に適用"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接后生效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線後生效"
           }
         }
       }
@@ -14516,25 +14604,24 @@
         }
       }
     },
-    "Blocked · Live Activity" : {
-      "comment" : "What notifies on a Host: an Agent status, then the Live Activity",
+    "Blocked or Error" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "対応待ち · ライブアクティビティ"
+            "value" : "対応待ちまたはエラー"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "待处理 · 实时活动"
+            "value" : "待处理或错误"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "待處理 · 即時動態"
+            "value" : "待處理或錯誤"
           }
         }
       }
@@ -14557,52 +14644,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待處理 — 等待輸入"
-          }
-        }
-      }
-    },
-    "Blocked, Done" : {
-      "comment" : "What notifies on a Host: Agent statuses",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "対応待ち、完了"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待处理、已完成"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待處理、已完成"
-          }
-        }
-      }
-    },
-    "Blocked, Done · Live Activity" : {
-      "comment" : "What notifies on a Host: Agent statuses, then the Live Activity",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "対応待ち、完了 · ライブアクティビティ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待处理、已完成 · 实时活动"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待處理、已完成 · 即時動態"
           }
         }
       }
@@ -15842,6 +15883,28 @@
         }
       }
     },
+    "Captured Data" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "収集済みデータ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已采集的数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已擷取的資料"
+          }
+        }
+      }
+    },
     "Certificate Corrupted" : {
       "localizations" : {
         "ja" : {
@@ -17046,50 +17109,6 @@
         }
       }
     },
-    "Checking notification status" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通知の状態を確認中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在检查通知状态"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在檢查通知狀態"
-          }
-        }
-      }
-    },
-    "Checking this Host" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このホストを確認中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在检查此主机"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在檢查此主機"
-          }
-        }
-      }
-    },
     "Checking…" : {
       "localizations" : {
         "ja" : {
@@ -18202,6 +18221,28 @@
         }
       }
     },
+    "Clear Diagnostics" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診断データを消去"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除诊断数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除診斷資料"
+          }
+        }
+      }
+    },
     "Clear Downloaded Files" : {
       "localizations" : {
         "ja" : {
@@ -18286,6 +18327,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除已儲存的憑證？"
+          }
+        }
+      }
+    },
+    "Clear diagnostics?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診断データを消去しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要清除诊断数据吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要清除診斷資料嗎？"
           }
         }
       }
@@ -25536,6 +25599,28 @@
         }
       }
     },
+    "Diagnostics stay on this device and are never uploaded automatically. SSH events redact hostnames, IP addresses, usernames, paths, commands, and credentials before they are stored." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診断データはこのデバイス内にのみ保存され、自動でアップロードされることはありません。SSH イベントは保存前にホスト名、IP アドレス、ユーザー名、パス、コマンド、認証情報を秘匿化します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "诊断数据仅保留在此设备上，绝不会自动上传。SSH 事件在存储前会自动脱敏主机名、IP 地址、用户名、路径、命令和凭据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診斷資料僅保留在此裝置上，絕不會自動上傳。SSH 事件在儲存前會先遮蔽主機名稱、IP 位址、使用者名稱、路徑、指令與憑證。"
+          }
+        }
+      }
+    },
     "Dialog More Options" : {
       "comment" : "Row on a Blocked card that shows the dialog's other answers, not more settings",
       "extractionState" : "extracted_with_value",
@@ -26181,28 +26266,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完成編輯路由"
-          }
-        }
-      }
-    },
-    "Done Notifications" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完了通知"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已完成通知"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完成通知"
           }
         }
       }
@@ -27225,28 +27288,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "开启相机扫描"
-          }
-        }
-      }
-    },
-    "Enable Notifications" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通知をオンにする"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启通知"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "啟用通知"
           }
         }
       }
@@ -28500,6 +28541,28 @@
         }
       }
     },
+    "Every Host you add is turned on. Heeler applies changes to each Host the next time it connects." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "追加したホストはすべてオンになります。変更は、各ホストに次に接続したときに反映されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你添加的每台主机都会开启。更改会在每台主机下次连接时生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你加入的每台主機都會開啟。變更會在每台主機下次連線時生效。"
+          }
+        }
+      }
+    },
     "Every built-in field is already in this row." : {
       "localizations" : {
         "ja" : {
@@ -29169,6 +29232,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "說明原因"
+          }
+        }
+      }
+    },
+    "Export Diagnostics" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診断データを書き出す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出诊断数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出診斷資料"
+          }
+        }
+      }
+    },
+    "Exports a single redacted JSON report containing app version details, recent SSH failure diagnostics, and saved MetricKit reports." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリのバージョン詳細、最近の SSH 失敗診断、保存済みの MetricKit レポートを含む、秘匿化済みの単一 JSON レポートを書き出します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出单份已脱敏的 JSON 报告，包含 App 版本详情、最近的 SSH 故障诊断以及已保存的 MetricKit 报告。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出單一已遮蔽的 JSON 報告，包含 App 版本詳細資訊、近期的 SSH 失敗診斷與已儲存的 MetricKit 報告。"
           }
         }
       }
@@ -33494,6 +33601,28 @@
         }
       }
     },
+    "Heeler Diagnostics" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 診断データ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 诊断数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 診斷資料"
+          }
+        }
+      }
+    },
     "Heeler Plugin" : {
       "localizations" : {
         "ja" : {
@@ -36309,6 +36438,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 連線時會嘗試所有路由，主機上的所有伺服器都使用第一個能連上的路由。經由此裝置自身網路的路由會先啟動；之後這類路由一旦可用，Heeler 會切換過去。"
+          }
+        }
+      }
+    },
+    "Heeler turns notifications on for every Host you add: it copies this device's push token and a Notification Key to each one over SSH. Turn a Host off in Settings → Notifications → Hosts, and Heeler removes them from it the next time it connects." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler は追加したすべてのホストで通知をオンにします。このデバイスのプッシュトークンと通知鍵を、SSH 経由で各ホストにコピーします。「設定」→「通知」→「ホスト」でホストをオフにすると、次に接続したときに Heeler がそれらをホストから削除します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 会为你添加的每台主机开启通知：通过 SSH 把此设备的推送 Token 和通知密钥复制到每台主机。在“设置”→“通知”→“主机”中关闭某台主机后，Heeler 会在它下次连接时从中删除这些内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 會為你加入的每台主機開啟通知：透過 SSH 將此裝置的推播 Token 和通知金鑰複製到每台主機。在「設定」→「通知」→「主機」中關閉某台主機後，Heeler 會在它下次連線時從中刪除這些內容。"
           }
         }
       }
@@ -40697,16 +40848,6 @@
         }
       }
     },
-    "Include Done" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "包括已完成"
-          }
-        }
-      }
-    },
     "Includes unpriced tokens" : {
       "localizations" : {
         "ja" : {
@@ -43980,24 +44121,24 @@
         }
       }
     },
-    "Live Activities are turned off for Heeler. Enable them in Settings to show this Host on the Lock Screen." : {
+    "Live Activities are turned off for Heeler. Enable them in Settings to show your Hosts on the Lock Screen." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler のライブアクティビティがオフです。設定で有効にすると、このホストをロック画面に表示できます。"
+            "value" : "Heeler のライブアクティビティがオフです。設定で有効にすると、ホストをロック画面に表示できます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler 的“实时活动”已关闭。请在“设置”中启用，以在锁定屏幕上显示此主机。"
+            "value" : "Heeler 的“实时活动”已关闭。请在“设置”中启用，以在锁定屏幕上显示你的主机。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heeler 的即時動態已關閉。請在「設定」中啟用，才能在鎖定畫面顯示此主機。"
+            "value" : "Heeler 的即時動態已關閉。請在「設定」中啟用，才能在鎖定畫面顯示你的主機。"
           }
         }
       }
@@ -44042,28 +44183,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 在背景時要更新即時動態，可能需要 %@ 以上版本的外掛；此主機目前是 %@。"
-          }
-        }
-      }
-    },
-    "Live Activity: %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ライブアクティビティ: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "实时活动：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "即時動態：%@"
           }
         }
       }
@@ -44584,6 +44703,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本地網路"
+          }
+        }
+      }
+    },
+    "Local Storage" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルストレージ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地存储"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機儲存空間"
           }
         }
       }
@@ -45446,6 +45587,28 @@
         }
       }
     },
+    "MetricKit Reports" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetricKit レポート"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetricKit 报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MetricKit 報告"
+          }
+        }
+      }
+    },
     "Milestones" : {
       "localizations" : {
         "ja" : {
@@ -46254,6 +46417,28 @@
         }
       }
     },
+    "Needs Setup" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定が必要"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要設定"
+          }
+        }
+      }
+    },
     "Needs Their Review" : {
       "localizations" : {
         "ja" : {
@@ -46316,6 +46501,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需關注"
+          }
+        }
+      }
+    },
+    "Needs setup" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定が必要"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要設定"
           }
         }
       }
@@ -46961,6 +47168,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "較新的訊息"
+          }
+        }
+      }
+    },
+    "Newest first. Keeps up to the last 500 events in memory for this session." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しい順。このセッションのメモリ内に最新 500 件のイベントまで保持します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按最新排序。在本次会话的内存中最多保留最近 500 条事件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新的在前。在這次工作階段的記憶體中最多保留最近 500 筆事件。"
+          }
+        }
+      }
+    },
+    "Newest first. Showing up to 25 of the last 500 events (%llu earlier evicted)." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しい順。最新 500 件のイベントのうち最大 25 件を表示しています（古い %llu 件は破棄済み）。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按最新排序。显示最近 500 条事件中的最多 25 条（更早的 %llu 条已淘汰）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新的在前。顯示最近 500 筆事件中的最多 25 筆（已移除更早的 %llu 筆）。"
           }
         }
       }
@@ -48133,6 +48384,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未儲存 SSH 憑證。請到「設定」›「SSH 身分」取得憑證，或將此主機改回使用裝置金鑰。"
+          }
+        }
+      }
+    },
+    "No SSH events recorded in this session." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このセッションで記録された SSH イベントはありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次会话尚未记录 SSH 事件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這次工作階段尚未記錄 SSH 事件。"
           }
         }
       }
@@ -51111,6 +51384,36 @@
         }
       }
     },
+    "Notification Hosts summary" : {
+      "comment" : "Notifications: Hosts that notify, then all Hosts",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld / %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld / %2$lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld / %2$lld"
+          }
+        }
+      }
+    },
     "Notification Privacy" : {
       "localizations" : {
         "ja" : {
@@ -51177,28 +51480,6 @@
         }
       }
     },
-    "Notifications for %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ の通知"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 的通知"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 的通知"
-          }
-        }
-      }
-    },
     "Notifications from your other Herdr sessions on this Host may reach this device until the plugin is %@ or newer; this Host has %@." : {
       "localizations" : {
         "en" : {
@@ -51223,6 +51504,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在外掛更新到 %@ 以上版本之前，此主機上你其他 Herdr 工作階段的通知可能也會傳到這部裝置；此主機目前是 %@。"
+          }
+        }
+      }
+    },
+    "Notify Me When" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知するタイミング"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何时通知我"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何時通知我"
           }
         }
       }
@@ -52136,6 +52439,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只有 Yes 與 No 這兩列可以附上備註。"
+          }
+        }
+      }
+    },
+    "Only while Heeler is open" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler を開いているときのみ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在 Heeler 打开时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅在 Heeler 開啟時"
           }
         }
       }
@@ -58319,28 +58644,6 @@
         }
       }
     },
-    "Privacy" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プライバシー"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐私"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隱私"
-          }
-        }
-      }
-    },
     "Privacy Policy" : {
       "localizations" : {
         "ja" : {
@@ -58758,6 +59061,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下拉可重試。"
+          }
+        }
+      }
+    },
+    "Push Relay" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Push Relay"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推送中继"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推播中繼"
           }
         }
       }
@@ -60101,28 +60426,6 @@
         }
       }
     },
-    "Ready to configure Host notifications" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストの通知を設定できます"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已准备好配置主机通知"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可設定主機通知"
-          }
-        }
-      }
-    },
     "Reasoning" : {
       "comment" : "Title of a reasoning row with no duration",
       "localizations" : {
@@ -60262,6 +60565,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "近期事件"
+          }
+        }
+      }
+    },
+    "Recent SSH Events" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近の SSH イベント"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 SSH 事件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "近期 SSH 事件"
           }
         }
       }
@@ -61530,6 +61855,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已移除：%@，無換行"
+          }
+        }
+      }
+    },
+    "Removes captured SSH events and local MetricKit reports from this device." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "収集済みの SSH イベントとローカルの MetricKit レポートをこのデバイスから削除します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从此设备移除已采集的 SSH 事件和本地 MetricKit 报告。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從此裝置移除已擷取的 SSH 事件與本機 MetricKit 報告。"
           }
         }
       }
@@ -63554,16 +63901,6 @@
         }
       }
     },
-    "Rex In-App Banners" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rex App 内横幅"
-          }
-        }
-      }
-    },
     "Rex and Heeler did not agree on the connection's protocol. If this keeps happening, check the Rex version on the Host." : {
       "localizations" : {
         "zh-Hans" : {
@@ -65020,6 +65357,28 @@
         }
       }
     },
+    "SSH Events" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH イベント"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 事件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 事件"
+          }
+        }
+      }
+    },
     "SSH Host" : {
       "localizations" : {
         "zh-Hans" : {
@@ -65354,28 +65713,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "與另一個帳號使用相同目錄"
-          }
-        }
-      }
-    },
-    "Sandbox" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サンドボックス"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沙盒"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沙盒"
           }
         }
       }
@@ -94666,16 +95003,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的主機何時以及多常傳送通知請求。"
-          }
-        }
-      }
-    },
-    "While Heeler is open, show a banner when an Agent is blocked or reports an error." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Heeler 打开时，当 Agent 待处理或报告错误时显示横幅。"
           }
         }
       }

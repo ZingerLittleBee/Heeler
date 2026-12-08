@@ -1,117 +1,150 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
-/// Notification settings: push registration, per-Host delivery preferences,
-/// the privacy disclosure, and the self-builder relay override. Pushed from
-/// the settings root, which owns the NavigationStack.
 struct NotificationSettingsView: View {
     let pushRegistration: PushRegistrationStore
     let notificationPreferences: NotificationPreferencesStore
+    let choices: NotificationChoices
     @Bindable var relaySettings: NotificationRelaySettings
     let liveActivities: HostLiveActivityCoordinator
     let pluginStatuses: HeelerPluginStatusStore
     let refreshPluginStatuses: @MainActor ([Host.ID]) async -> Void
-    /// Opens a core Host's page in Hosts with its Host Helper sheet up; nil
-    /// leaves the Host pages without that row.
+    var openHost: (@MainActor (Host.ID) -> Void)? = nil
     var openHostHelper: (@MainActor (Host.ID) -> Void)? = nil
     @Environment(\.openURL) private var openURL
     @State private var isShowingExplainer = false
+    @State private var explainerContinued = false
 
     var body: some View {
         Form {
             Section {
-                notificationRow
-            } header: {
-                Text("Agent Notifications")
+                Toggle("Agent Notifications", isOn: switchBinding)
+                    .accessibilityIdentifier("settings.notifications.switch")
+                if choices.isOn {
+                    deviceRow
+                }
             } footer: {
                 Text("Get notified when an Agent is waiting for your input or finishes.")
             }
 
-            // Per-Host preferences (#75): registration on/off plus the
-            // separate Done flag, once this device holds a push token. One
-            // steady row per Host; its page has the rest.
-            if pushRegistration.deviceToken != nil, !notificationPreferences.hosts.isEmpty {
-                Section("Hosts") {
-                    ForEach(notificationPreferences.hosts) { @Sendable host in
-                        MainActorContent { HostNotificationRow(model: settings(for: host)) }
-                    }
+            if choices.isOn {
+                Section("Notify Me When") {
+                    LabeledContent("Blocked or Error", value: String(localized: "Always"))
+                    Toggle("Done", isOn: Binding(get: { choices.done }, set: { choices.setDone($0) }))
+                        .accessibilityIdentifier("settings.notifications.done")
                 }
-            }
 
-            if !notificationPreferences.rexBannerHosts.isEmpty {
                 Section {
-                    ForEach(notificationPreferences.rexBannerHosts) { @Sendable host in
-                        MainActorContent { rexBannerToggles(for: host) }
+                    Toggle(
+                        "Live Activity",
+                        isOn: Binding(get: { choices.liveActivity }, set: { choices.setLiveActivity($0) }))
+                        .accessibilityIdentifier("settings.notifications.liveActivity")
+                    if offersDetailedAlerts {
+                        Toggle(
+                            "Detailed Alerts",
+                            isOn: Binding(get: { choices.detailedAlerts }, set: { choices.setDetailedAlerts($0) }))
+                            .accessibilityIdentifier("settings.notifications.detailedAlerts")
                     }
-                } header: {
-                    Text("Rex In-App Banners")
                 } footer: {
-                    Text("While Heeler is open, show a banner when an Agent is blocked or reports an error.")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(NotificationPrivacyCopy.liveActivityFooter)
+                        if choices.liveActivity, !liveActivities.areActivitiesEnabled {
+                            Text(NotificationPrivacyCopy.liveActivityDisabledHint)
+                        }
+                        if offersDetailedAlerts {
+                            Text(NotificationPrivacyCopy.detailedAlertsFooter)
+                        }
+                    }
+                }
+
+                Section {
+                    NavigationLink {
+                        NotificationHostsView(
+                            notificationPreferences: notificationPreferences,
+                            choices: choices,
+                            pluginStatuses: pluginStatuses,
+                            refreshPluginStatuses: refreshPluginStatuses,
+                            openHost: openHost,
+                            openHostHelper: openHostHelper)
+                    } label: {
+                        LabeledContent("Hosts", value: hostsSummary)
+                    }
+                    .accessibilityIdentifier("settings.notifications.hosts")
+                } footer: {
+                    Text("Every Host you add is turned on. Heeler applies changes to each Host the next time it connects.")
                 }
             }
 
-            // The persistent privacy disclosure (#76): the same story as
-            // the pre-permission explainer, reachable any time, linking to
-            // PRIVACY.md.
-            privacySection
-
-            // Custom Push Relay base URL (#76): only meaningful to a
-            // self-builder; empty leaves every Host's plugin config alone.
-            // Last on purpose — it is the one section most users never touch.
-            customRelaySection
+            Section {
+                NavigationLink {
+                    NotificationPrivacyDetailView()
+                } label: {
+                    Label("How notifications stay private", systemImage: "lock.shield")
+                }
+                NavigationLink {
+                    NotificationRelaySettingsView(relaySettings: relaySettings)
+                } label: {
+                    LabeledContent(
+                        "Push Relay",
+                        value: relaySettings.rawValue.trimmingCharacters(in: .whitespaces).isEmpty
+                            ? String(localized: "Default") : String(localized: "Custom"))
+                }
+            }
         }
         .readableColumnPage()
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
         .task { await notificationPreferences.refresh() }
-        .task { await refreshPluginStatuses(notificationPreferences.hosts.map(\.id)) }
-        // The user can finish push bootstrap on this very screen; the
-        // per-Host rows appear the moment the token lands.
         .onChange(of: pushRegistration.deviceToken) { _, token in
             guard token != nil else { return }
             Task { await notificationPreferences.refresh() }
         }
-        // The disclosure gate (#76): the iOS permission prompt only fires
-        // after the user reads the explainer and taps Continue.
-        .sheet(isPresented: $isShowingExplainer) {
+        .sheet(
+            isPresented: $isShowingExplainer,
+            onDismiss: {
+                if !explainerContinued, pushRegistration.state == .needsPermission {
+                    choices.setOn(false)
+                }
+            }
+        ) {
             NotificationExplainerSheet {
+                explainerContinued = true
                 Task { await pushRegistration.enable() }
             }
         }
     }
 
+    private var switchBinding: Binding<Bool> {
+        Binding(
+            get: { choices.isOn },
+            set: { on in
+                choices.setOn(on)
+                if on, pushRegistration.state == .needsPermission {
+                    askPermission()
+                }
+            })
+    }
+
+    private func askPermission() {
+        explainerContinued = false
+        isShowingExplainer = true
+    }
+
     @ViewBuilder
-    private var notificationRow: some View {
+    private var deviceRow: some View {
         switch pushRegistration.state {
-        case .unknown:
-            HStack {
-                Text("Checking notification status")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                ProgressView()
-            }
+        case .unknown, .registered:
+            EmptyView()
         case .needsPermission:
-            Button("Enable Notifications") {
-                isShowingExplainer = true
-            }
+            Button("Allow Notifications", action: askPermission)
         case .waitingForToken:
             HStack {
                 Text("Registering with Apple")
                 Spacer()
                 ProgressView()
-            }
-        case .registered(let token):
-            HStack {
-                Text("Ready to configure Host notifications")
-                Spacer()
-                if token.environment == .sandbox {
-                    Text("Sandbox")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                    .accessibilityHidden(true)
             }
         case .denied:
             VStack(alignment: .leading, spacing: 6) {
@@ -133,68 +166,220 @@ struct NotificationSettingsView: View {
         }
     }
 
-    private func settings(for host: Host) -> HostNotificationSettings {
-        HostNotificationSettings(
-            host: host, preferences: notificationPreferences, liveActivities: liveActivities,
-            pluginStatuses: pluginStatuses, openHostHelper: openHostHelper)
+    private var offersDetailedAlerts: Bool {
+        notificationPreferences.hosts.contains { $0.serverKind == .herdrTUI }
     }
 
-    @ViewBuilder
-    private func rexBannerToggles(for host: Host) -> some View {
-        let triggers = notificationPreferences.rexBannerTriggers(for: host.id)
-        Toggle(host.displayName, isOn: Binding(
-            get: { triggers != nil },
-            set: { notificationPreferences.setRexBannersEnabled($0, for: host.id) }))
-            .accessibilityIdentifier("settings.notifications.rexBanners.\(host.id.uuidString)")
-        if let triggers {
-            Toggle("Include Done", isOn: Binding(
-                get: { triggers.done },
-                set: { notificationPreferences.setRexDoneEnabled($0, for: host.id) }))
-                .accessibilityIdentifier("settings.notifications.rexDone.\(host.id.uuidString)")
-        }
+    private var hostsSummary: String {
+        let machines = HostMachine.grouped(notificationPreferences.hosts)
+        let on = machines.filter { machine in machine.members.contains { choices.isIncluded($0.id) } }.count
+        return String(
+            localized: "Notification Hosts summary",
+            defaultValue: "\(on) of \(machines.count)",
+            comment: "Notifications: Hosts that notify, then all Hosts")
     }
+}
 
-    @ViewBuilder
-    private var privacySection: some View {
-        Section {
-            NavigationLink {
-                NotificationPrivacyDetailView()
-            } label: {
-                Label("How notifications stay private", systemImage: "lock.shield")
+struct NotificationHostsView: View {
+    let notificationPreferences: NotificationPreferencesStore
+    let choices: NotificationChoices
+    let pluginStatuses: HeelerPluginStatusStore
+    let refreshPluginStatuses: @MainActor ([Host.ID]) async -> Void
+    var openHost: (@MainActor (Host.ID) -> Void)?
+    var openHostHelper: (@MainActor (Host.ID) -> Void)?
+    @State private var hasAppeared = false
+
+    var body: some View {
+        let rows = NotificationHostRows(
+            preferences: notificationPreferences, choices: choices, pluginStatuses: pluginStatuses)
+        Form {
+            Section {
+                ForEach(rows.machines) { row in
+                    Toggle(isOn: Binding(
+                        get: { row.isOn },
+                        set: { choices.setIncluded($0, for: row.memberIDs) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.name)
+                                .lineLimit(1)
+                            HStack(spacing: 4) {
+                                if row.needsAttention {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                        .imageScale(.small)
+                                        .accessibilityHidden(true)
+                                }
+                                Text(row.detail)
+                                    .lineLimit(1)
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.notifications.machine.\(row.id)")
+                }
+            } footer: {
+                Text("A Host with several Servers notifies from each of them.")
             }
-        } header: {
-            Text("Privacy")
-        } footer: {
-            Text(NotificationPrivacyCopy.summary)
+
+            if !rows.setup.isEmpty {
+                Section("Needs Setup") {
+                    ForEach(rows.setup) { item in
+                        Button {
+                            if item.opensHostHelper, let openHostHelper {
+                                openHostHelper(item.hostID)
+                            } else {
+                                openHost?(item.hostID)
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title)
+                                    .foregroundStyle(Color.primary)
+                                Text(item.message)
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.secondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .accessibilityIdentifier("settings.notifications.setup.\(item.hostID.uuidString)")
+                    }
+                }
+            }
+        }
+        .readableColumnPage()
+        .navigationTitle("Hosts")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if hasAppeared {
+                await notificationPreferences.refresh()
+            }
+            hasAppeared = true
+            await refreshPluginStatuses(notificationPreferences.hosts.map(\.id))
         }
     }
+}
 
-    @ViewBuilder
-    private var customRelaySection: some View {
-        Section {
-            TextField(
-                NotificationRelayEndpoint.productionBaseURLString,
-                text: $relaySettings.rawValue)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .textContentType(.URL)
-            if relaySettings.hasInvalidEntry {
-                Text("Enter a valid HTTP or HTTPS URL.")
+@MainActor
+struct NotificationHostRows {
+    struct Machine: Identifiable {
+        let id: String
+        let name: String
+        let memberIDs: [Host.ID]
+        let isOn: Bool
+        let detail: String
+        let needsAttention: Bool
+    }
+
+    struct Setup: Identifiable {
+        var id: String { "\(hostID.uuidString)-\(message)" }
+        let hostID: Host.ID
+        let title: String
+        let message: String
+        let opensHostHelper: Bool
+    }
+
+    let machines: [Machine]
+    let setup: [Setup]
+
+    init(
+        preferences: NotificationPreferencesStore, choices: NotificationChoices, pluginStatuses: HeelerPluginStatusStore
+    ) {
+        var machines: [Machine] = []
+        var setup: [Setup] = []
+        let rexBannerIDs = Set(preferences.rexBannerHosts.map(\.id))
+        for machine in HostMachine.grouped(preferences.hosts) {
+            let servers = machine.servers
+            let isOn = machine.members.contains { choices.isIncluded($0.id) }
+            let wanted = isOn ? servers.filter { choices.isIncluded($0.id) } : []
+            var issues: [Setup] = []
+            for server in wanted {
+                let title = "\(machine.name) · \(Self.label(of: server))"
+                let note =
+                    preferences.setupIssues[server.id]
+                    ?? preferences.helperRequirement(for: server.id)
+                    ?? Self.pluginNote(for: server, statuses: pluginStatuses, liveActivity: choices.liveActivity)
+                if let note {
+                    issues.append(
+                        Setup(
+                            hostID: server.id, title: title, message: note,
+                            opensHostHelper: server.serverKind.usesHostHelper))
+                }
+            }
+            let delivering = wanted.filter { preferences.isKnownRegistered($0.id) }
+            let inAppOnly = wanted.contains {
+                rexBannerIDs.contains($0.id) && preferences.setupIssues[$0.id] != nil
+            }
+            let detail: String =
+                if !isOn {
+                    String(localized: "Off")
+                } else if !delivering.isEmpty {
+                    delivering.map(Self.label(of:)).formatted(.list(type: .and))
+                } else if inAppOnly {
+                    String(localized: "Only while Heeler is open")
+                } else if !issues.isEmpty {
+                    String(localized: "Needs setup")
+                } else {
+                    String(localized: "Applies when connected")
+                }
+            machines.append(
+                Machine(
+                    id: machine.members.first?.id.uuidString ?? machine.name,
+                    name: machine.name,
+                    memberIDs: machine.members.map(\.id),
+                    isOn: isOn,
+                    detail: detail,
+                    needsAttention: !issues.isEmpty))
+            setup.append(contentsOf: issues)
+        }
+        self.machines = machines
+        self.setup = setup
+    }
+
+    private static func label(of server: Host) -> String {
+        server.serverKey?.badgeLabel ?? server.serverKind.displayName
+    }
+
+    private static func pluginNote(
+        for server: Host, statuses: HeelerPluginStatusStore, liveActivity: Bool
+    ) -> String? {
+        guard server.serverKind == .herdrTUI else { return nil }
+        return statuses.status(for: server.id)?.notificationRequirements(liveActivityEnabled: liveActivity).first?.note
+    }
+}
+
+struct NotificationRelaySettingsView: View {
+    @Bindable var relaySettings: NotificationRelaySettings
+
+    var body: some View {
+        Form {
+            Section {
+                TextField(
+                    NotificationRelayEndpoint.productionBaseURLString,
+                    text: $relaySettings.rawValue)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                if relaySettings.hasInvalidEntry {
+                    Text("Enter a valid HTTP or HTTPS URL.")
+                        .font(.caption)
+                        .foregroundStyle(.errorInk)
+                } else if relaySettings.hasInsecureHTTPEntry {
+                    Text(
+                        String(localized: "HTTP exposes the device token and notification metadata. Use HTTPS except for local development.")
+                    )
                     .font(.caption)
-                    .foregroundStyle(.errorInk)
-            } else if relaySettings.hasInsecureHTTPEntry {
+                    .foregroundStyle(.orange)
+                }
+            } header: {
+                Text("Custom Push Relay")
+            } footer: {
                 Text(
-                    String(localized: "HTTP exposes the device token and notification metadata. Use HTTPS except for local development.")
-                )
-                .font(.caption)
-                .foregroundStyle(.orange)
+                    "Leave blank to use \(NotificationRelayEndpoint.productionBaseURLString). \(NotificationPrivacyCopy.customRelayCaveat)")
             }
-        } header: {
-            Text("Custom Push Relay")
-        } footer: {
-            Text(
-                "Leave blank to use \(NotificationRelayEndpoint.productionBaseURLString). \(NotificationPrivacyCopy.customRelayCaveat)")
         }
+        .readableColumnPage()
+        .navigationTitle("Push Relay")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

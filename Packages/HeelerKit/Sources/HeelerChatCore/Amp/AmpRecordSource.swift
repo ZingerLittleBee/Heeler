@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Positions are Amp's absolute message indexes in the full thread. Every
 /// adjacent page overlaps by ID so an append or a rewrite cannot shift the window.

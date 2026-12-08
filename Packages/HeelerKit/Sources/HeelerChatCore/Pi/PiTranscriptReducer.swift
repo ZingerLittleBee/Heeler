@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 /// Pi/OMP v2-v3 JSONL is an append-only tree. Replay the latest selected
 /// leaf's ancestry, including invisible extension/state entries. File order

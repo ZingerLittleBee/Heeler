@@ -9,10 +9,18 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "lint": "oxlint --deny-warnings src helper test",
+    "typecheck": "tsc -p tsconfig.wire.json",
+    "check": "npm run lint && npm run typecheck"
   },
   "dependencies": {
     "qrcode": "^1.5.4",
     "smol-toml": "^1.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "oxlint": "1.95.0",
+    "typescript": "^5.9.3"
   }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerDomain
 
 /// On Device's language and its speech model. The language applies on Save;
 /// the model downloads at once, since a recording cannot wait for it.

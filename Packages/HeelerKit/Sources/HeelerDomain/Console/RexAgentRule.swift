@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerTransport
 
 /// Which Rex terminal is an Agent, and its Agent Status (ADR 0054). A terminal
 /// is one while a known agent program holds its foreground, read as

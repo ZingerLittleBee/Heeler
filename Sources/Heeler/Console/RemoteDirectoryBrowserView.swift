@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Browses remote folders and selects a Workspace draft, or an Account's
 /// directory. Starting the Agent remains a separate action on the

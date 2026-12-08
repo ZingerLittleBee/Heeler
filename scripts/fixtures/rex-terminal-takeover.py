@@ -153,7 +153,7 @@ def prepare(root, rex, pi, bash):
                                "heeler-lab-swap-" + side, "--", "/usr/bin/env", "HOME=" + str(home), "HISTFILE=/dev/null",
                                "OBSERVE=" + str(root / (side + ".readline")), bash, "--noprofile", "--rcfile", str(rc), "-i"))
         peer = {"side": side, "session": row["session_id"], "block": row["initial_windows"][0]["block_ids"][0]}
-        wait("The new Bash did not display its prompt", lambda: "heeler-lab-shell>" in lab.capture(peer))
+        wait("The new Bash did not display its prompt", lambda peer=peer: "heeler-lab-shell>" in lab.capture(peer))
         peer["shellPID"] = lab.foreground(peer)["pid"]
         config[side] = peer
     lab.keys(config["peer"], config["peerText"])

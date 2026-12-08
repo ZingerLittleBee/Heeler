@@ -240,7 +240,7 @@ const POWERSHELL_QUOTES = new Set(["'", "‘", "’", "‚", "‛"]);
 /** The desktop app's `powershell_line` read back: each word quoted, a quote inside one doubled. */
 function powerShellWords(line) {
   if (!line.startsWith("& ")) return null;
-  const characters = [...line.slice(2)];
+  const characters = Array.from(line.slice(2));
   const words = [];
   let index = 0;
   while (index < characters.length) {

@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Host detail (ADR 0047): the Servers found on a Host, each switched on or
 /// off, then how the Host is reached. A Server that is on leads to its own

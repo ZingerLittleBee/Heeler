@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 extension HostConsoleProjection: AmpChatProjection {
     package func verifiedForegroundPID(in pane: String) async throws -> Int? {

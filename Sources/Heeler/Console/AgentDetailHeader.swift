@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Controls over an Agent or terminal. On a horizontal screen separate glass
 /// pieces float over the terminal: Back at the leading end, the Agent's title

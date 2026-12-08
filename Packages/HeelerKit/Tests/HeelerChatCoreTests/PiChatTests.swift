@@ -5,6 +5,7 @@ import Testing
 @testable import HeelerChatCore
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
+import HeelerExtensionCore
 
 @Suite("Pi Chat", .timeLimit(.minutes(1)))
 struct PiChatTests {

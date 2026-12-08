@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Reads OpenCode's permission and question prompts from a visible-screen
 /// read.

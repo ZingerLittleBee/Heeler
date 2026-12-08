@@ -1,5 +1,6 @@
 import Foundation
 import os
+import HeelerCore
 
 /// Turns the current branch into Chat entries
 /// (docs/research/claude-code-transcript-format.md, "One API message across

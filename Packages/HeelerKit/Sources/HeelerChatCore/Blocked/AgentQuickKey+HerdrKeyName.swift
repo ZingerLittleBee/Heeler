@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package extension AgentQuickKey {
     /// The key's name for `agent.send_keys`, nil for keys herdr cannot

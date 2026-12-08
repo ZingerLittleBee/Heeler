@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Reads a Grok Build session's `updates.jsonl`, which Grok appends one ACP
 /// update per line as the session runs.

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// One Rex terminal block's output for one view (ADR 0051): a data link, the
 /// stream scanner, and the paint engine, run together. `next` hands out the

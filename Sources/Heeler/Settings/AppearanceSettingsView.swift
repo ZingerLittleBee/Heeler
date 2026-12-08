@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Settings › Appearance: the theme, which terminals, Chat and the app all
 /// wear, then the terminal's and Chat's own font and text size, each surface

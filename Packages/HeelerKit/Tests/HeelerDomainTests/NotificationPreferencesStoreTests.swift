@@ -10,6 +10,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// `NotificationTransportProvider` double: hands each Host's scripted (or
 /// real, in the e2e suite) Transport to the operation. Hosts without one are
@@ -24,7 +25,7 @@ struct NotificationPreferencesStoreTests {
     private let secrets = InMemorySecretStore()
     private var keys: NotificationKeyStore { NotificationKeyStore(secrets: secrets) }
 
-    @Test func rexBannersAreDeviceLocalAndOptInPerHostWithoutAPushToken() throws {
+    @Test func rexBannersFollowTheNotificationChoicesWithoutAPushToken() throws {
         let rex = Host(name: "Rex", address: "rex.example", username: "dev", serverKind: .rex)
         let other = Host(name: "Other", address: "other.example", username: "dev", serverKind: .rex)
         let unknown = Host(name: "Unknown", address: "unknown.example", username: "dev", serverKind: .rex)
@@ -37,29 +38,28 @@ struct NotificationPreferencesStoreTests {
         let suite = "heeler-lab-banner-" + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        func open() -> NotificationPreferencesStore {
+        func open() -> (NotificationPreferencesStore, NotificationChoices) {
+            let choices = NotificationChoices(defaults: defaults)
             let preferences = NotificationPreferencesStore(
-                transports: ScriptedTransportProvider(transports: [:]), deviceToken: { nil }, rexBannerDefaults: defaults)
+                transports: ScriptedTransportProvider(transports: [:]), deviceToken: { nil }, choices: choices)
             preferences.setHosts(catalog, rexKernels: kernels)
-            return preferences
+            return (preferences, choices)
         }
-        let preferences = open()
+        let (preferences, choices) = open()
         #expect(preferences.rexBannerHosts == [rex, other])
         #expect(preferences.rexBannerTriggers(for: rex.id) == nil)
-        preferences.setRexBannersEnabled(true, for: rex.id)
-        #expect(preferences.rexBannerTriggers(for: rex.id) == NotificationTriggerPreferences(blocked: true, done: false))
+        choices.setOn(true)
+        #expect(preferences.rexBannerTriggers(for: rex.id) == NotificationTriggerPreferences(blocked: true, done: true))
         #expect(preferences.confirmedTriggers(for: rex.id) == nil)
-        preferences.setRexDoneEnabled(true, for: rex.id)
-        let restored = open()
-        #expect(restored.rexBannerTriggers(for: rex.id)?.done == true)
+        choices.setDone(false)
+        choices.setIncluded(false, for: [other.id])
+        let (restored, _) = open()
+        #expect(restored.rexBannerTriggers(for: rex.id)?.done == false)
         #expect(restored.rexBannerTriggers(for: other.id) == nil)
         restored.updateRexBannerHosts(catalog, kernels: [:])
         #expect(restored.rexBannerHosts.isEmpty && restored.rexBannerTriggers(for: rex.id) == nil)
         restored.updateRexBannerHosts(catalog, kernels: kernels)
-        #expect(restored.rexBannerTriggers(for: rex.id)?.done == true)
-        restored.updateRexBannerHosts(catalog, kernels: [:])
-        restored.setHosts([other, host])
-        #expect(open().rexBannerTriggers(for: rex.id) == nil)
+        #expect(restored.rexBannerTriggers(for: rex.id)?.done == false)
     }
 
     private func makeStore(

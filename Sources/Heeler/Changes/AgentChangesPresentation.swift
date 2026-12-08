@@ -1,5 +1,7 @@
 import Observation
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Changes pushed over Agent detail. Held in Agent detail's own state, so it
 /// closes with Agent detail (another Agent or terminal selected, the Host

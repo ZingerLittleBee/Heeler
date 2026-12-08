@@ -3,6 +3,7 @@ import Testing
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
+import HeelerExtensionCore
 
 @Suite struct HerdrCoreWireTests {
     @Test func requestsAreJSONRPCAndKeepPromptTextInJSON() throws {

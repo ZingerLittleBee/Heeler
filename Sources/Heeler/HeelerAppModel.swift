@@ -1,6 +1,10 @@
 import Observation
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// The stores every window shares, and the app-wide wiring between them.
 ///
@@ -113,7 +117,8 @@ final class HeelerAppModel {
             transports: console,
             deviceToken: { [weak pushRegistration] in pushRegistration?.deviceToken },
             relayBaseURL: { [weak relaySettings] in relaySettings?.relayURL },
-            ceremony: NotificationRegistrationCeremony(gate: registrationGate), rexBannerDefaults: .standard)
+            ceremony: NotificationRegistrationCeremony(gate: registrationGate),
+            choices: NotificationChoices(defaults: .standard))
         self.notificationPreferences = notificationPreferences
         notificationPreferences.followSeenMarks(of: console)
         let refreshHelperMachine: @MainActor @Sendable (HostMachine.ID, HostHelperReading?) -> Void = {
@@ -284,6 +289,7 @@ final class HeelerAppModel {
         console.setHosts(hostStore.hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
         if isStarted {
             notificationPreferences.setHosts(hostStore.hosts, rexKernels: console.hostCoreKernels)
+            applyNotificationChoices()
             liveActivities.layoutsDidChange()
             hostUpdates.catalogDidChange()
         }
@@ -311,6 +317,7 @@ final class HeelerAppModel {
 
         Task {
             notificationPreferences.setHosts(hostStore.hosts, rexKernels: console.hostCoreKernels)
+            applyNotificationChoices()
             await console.resume()
         }
         // Only a real suspension moves the connections: a backgrounding the
@@ -479,6 +486,7 @@ final class HeelerAppModel {
             }
             console.setHosts(hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
             notificationPreferences.setHosts(hosts, rexKernels: console.hostCoreKernels)
+            applyNotificationChoices()
             liveActivities.layoutsDidChange()
             hostUpdates.catalogDidChange()
         }
@@ -498,6 +506,13 @@ final class HeelerAppModel {
         }
         observe({ console.hostCoreKernels }) { kernels in
             notificationPreferences.updateRexBannerHosts(hostStore.hosts, kernels: kernels)
+        }
+        observeChange({ notificationPreferences.choices?.revision }) { [weak self] _, _ in
+            guard let self, isStarted else { return }
+            applyNotificationChoices()
+            let reachable = hostStore.hosts.map(\.id).filter { console.canReachNotificationFiles($0) }
+            guard !reachable.isEmpty else { return }
+            Task { await notificationPreferences.refresh(reachable) }
         }
         observe({ console.agents }) { [weak self] agents in
             self?.bannerStore.agentsDidChange(agents)
@@ -553,6 +568,35 @@ final class HeelerAppModel {
                 await self.notificationPreferences.refreshForDeviceToken(stillReachable)
             }
         }
+    }
+
+    private func applyNotificationChoices() {
+        guard !hostStore.isCatalogUnavailable, let choices = notificationPreferences.choices else { return }
+        let hosts = hostStore.hosts
+        let detailedAlerts = AgentNotificationDetailPreferences()
+        if !choices.isSettled {
+            let ids = hosts.map(\.id)
+            choices.settle(
+                hosts: hosts,
+                legacy: NotificationChoices.Legacy(
+                    registeredIDs: Set(ids.filter { notificationPreferences.hasNotificationKey(for: $0) }),
+                    rexBannerDone: NotificationPreferencesStore.takeLegacyRexBanners(from: .standard),
+                    liveActivityIDs: Set(ids.filter { liveActivities.isEnabled(for: $0) }),
+                    detailedAlertIDs: Set(ids.filter { detailedAlerts.isEnabled(forHost: $0) })))
+        }
+        choices.noteCatalog(hosts)
+        for host in hosts where host.serverKind.isConfirmed {
+            let wanted = choices.wants(host.id)
+            let liveActivity = wanted && choices.liveActivity
+            if liveActivities.isEnabled(for: host.id) != liveActivity {
+                liveActivities.setEnabled(liveActivity, for: host.id)
+            }
+            let detailed = wanted && choices.detailedAlerts && host.serverKind == .herdrTUI
+            if detailedAlerts.isEnabled(forHost: host.id) != detailed {
+                detailedAlerts.setEnabled(detailed, forHost: host.id)
+            }
+        }
+        notificationPreferences.choicesDidChange()
     }
 
     private static let notificationRegistrationConnectSettleDelay: Duration = .milliseconds(200)

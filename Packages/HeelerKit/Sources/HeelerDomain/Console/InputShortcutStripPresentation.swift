@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import HeelerCore
 
 /// One control on Direct Input's shortcut strip. Views project this; they do
 /// not decide which keys belong on the strip.

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import os
+import HeelerCore
 
 /// One Host's Accounts for every harness (#621): the one place they are
 /// added, renamed and removed. The Host's Account file is the list; Usage,

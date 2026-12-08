@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 extension SupportedAgentKind: Codable {}
 

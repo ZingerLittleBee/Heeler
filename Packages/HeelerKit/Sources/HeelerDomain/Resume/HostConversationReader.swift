@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+import HeelerCore
+import HeelerChatCore
 
 package struct ListedConversation: Identifiable, Hashable, Sendable {
     package var conversation: ResumableConversation

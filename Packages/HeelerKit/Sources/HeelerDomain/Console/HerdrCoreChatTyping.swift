@@ -1,11 +1,15 @@
 import Foundation
 import Synchronization
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 enum HerdrCoreSendLeaseContext {
     final class Lease: Sendable {
         private struct Entry: Sendable {
             let coreID: String?
             let viewer: HerdrCoreChatViewer
+            let openedForHolder: (pid: Int, program: HerdrCoreAgentRule.Program)?
         }
 
         private struct State: Sendable {
@@ -19,19 +23,28 @@ enum HerdrCoreSendLeaseContext {
             state.withLock { $0.closed }
         }
 
-        func store(_ viewer: HerdrCoreChatViewer, for address: String, coreID: String?) {
+        func store(
+            _ viewer: HerdrCoreChatViewer,
+            for address: String,
+            coreID: String?,
+            openedForHolder: (pid: Int, program: HerdrCoreAgentRule.Program)?
+        ) {
             let toLeave = state.withLock { state -> HerdrCoreChatViewer? in
                 if state.closed {
                     return viewer
                 }
                 let existing = state.entries[address]?.viewer
-                state.entries[address] = Entry(coreID: coreID, viewer: viewer)
+                state.entries[address] = Entry(
+                    coreID: coreID, viewer: viewer, openedForHolder: openedForHolder)
                 return existing === viewer ? nil : existing
             }
             toLeave?.leave()
         }
 
-        func take(for address: String, coreID: String?) -> HerdrCoreChatViewer? {
+        func take(
+            for address: String,
+            coreID: String?
+        ) -> (viewer: HerdrCoreChatViewer, openedForHolder: (pid: Int, program: HerdrCoreAgentRule.Program)?)? {
             let taken = state.withLock { state -> Entry? in
                 state.entries.removeValue(forKey: address)
             }
@@ -40,7 +53,7 @@ enum HerdrCoreSendLeaseContext {
                 taken.viewer.leave()
                 return nil
             }
-            return taken.viewer
+            return (taken.viewer, taken.openedForHolder)
         }
 
         func releaseAll() {
@@ -76,7 +89,10 @@ enum HerdrCoreSendLeaseContext {
         try await $activeLease.withValue(nil, operation: operation, isolation: isolation)
     }
 
-    static func takeViewer(for address: String, coreID: String?) -> HerdrCoreChatViewer? {
+    static func takeViewer(
+        for address: String,
+        coreID: String?
+    ) -> (viewer: HerdrCoreChatViewer, openedForHolder: (pid: Int, program: HerdrCoreAgentRule.Program)?)? {
         activeLease?.take(for: address, coreID: coreID)
     }
 }
@@ -254,7 +270,9 @@ package final class HerdrCoreChatTyping: CheckedChatTyping {
                 viewer.leave()
                 throw TransportError.cancelled
             }
-            lease.store(viewer, for: address, coreID: projection.inventoryCore)
+            lease.store(
+                viewer, for: address, coreID: projection.inventoryCore,
+                openedForHolder: holder.map { ($0.pid, $0.program) })
             return screen
         }
         let session = try await open(as: .observe, on: projection)

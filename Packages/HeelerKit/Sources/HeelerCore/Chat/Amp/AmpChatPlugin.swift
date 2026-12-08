@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import HeelerExtensionCore
 
 /// The local Amp CLI's plugin protocol. Each load has a fresh instance and
 /// each focus change advances the revision, even when returning to a thread.

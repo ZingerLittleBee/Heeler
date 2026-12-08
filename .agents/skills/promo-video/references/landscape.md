@@ -49,9 +49,12 @@ text clear of the phone and the feature's part of the screen in frame.
 
 ## 3. Render and review
 
-`render` writes the video without audio. Review the encoded file: tile its
-frames with ffmpeg, one a second over the whole length, then every 0.05 s
-across each card change:
+`render` verifies each drop before encoding and fails if any cut has 10 or more
+pixels differing by more than 24 levels between the frame before the drop and
+the frame after it (`scripts/promo-landscape.py check <spec>` runs that gate
+alone). Move a failing drop to a later still, then render the video without
+audio. Review the encoded file: tile its frames with ffmpeg, one a second over
+the whole length, then every 0.05 s across each card change:
 
 ```sh
 ffmpeg -ss <start> -t 1.4 -i <video> -vf "fps=20,scale=480:-1,tile=4x7" -frames:v 1 <sheet.png>
@@ -59,11 +62,8 @@ ffmpeg -ss <start> -t 1.4 -i <video> -vf "fps=20,scale=480:-1,tile=4x7" -frames:
 
 The video passes when:
 
+- `check` / `render` passes every drop cut (`<10` pixels `>24` levels apart).
 - At each card change the old text is gone before the new text arrives.
 - Every tap marker and every result a card names is in frame.
-- Each drop joins two frames of the same picture. Decode the clip's frame
-  before the drop and the one after it, and count the pixels more than 24
-  levels apart: a clean cut has under ten, a control still settling has
-  hundreds. Move a drop that fails to a later still.
 
 Done when the encoded file passes.

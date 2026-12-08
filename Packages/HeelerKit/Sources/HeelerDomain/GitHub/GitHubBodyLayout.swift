@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 /// A description as the detail lays it out (ADR 0065): Chat's Markdown
 /// blocks, each picture and video GitHub shows where the Markdown puts it,

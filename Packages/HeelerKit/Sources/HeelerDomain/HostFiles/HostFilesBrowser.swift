@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerChatCore
 
 /// One name in a listed Host folder, as Files shows it.
 package struct HostFileEntry: Identifiable, Hashable, Sendable {

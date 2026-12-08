@@ -264,7 +264,7 @@ jobs:
   ios-simulator-tests:
     name: iOS Simulator tests (UI & tmux attach)
     runs-on: xcode-27
-    timeout-minutes: 55
+    timeout-minutes: 65
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       HEELER_CI_SIMULATOR_OS: '27.2'
@@ -280,6 +280,7 @@ jobs:
         with:
           path: |
             .ci/source-packages
+            .ci/overlay-source-packages
             ~/Library/Caches/org.swift.swiftpm
           key: spm-${{ runner.os }}-${{ hashFiles('Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
@@ -341,6 +342,10 @@ jobs:
       - name: Run iOS Simulator tests
         timeout-minutes: 40
         run: make test-ci-ios-simulator
+
+      - name: Run HeelerOverlay unit tests
+        timeout-minutes: 15
+        run: make test-ci-overlay-unit
 
       - name: Upload iOS CI diagnostics
         if: failure()

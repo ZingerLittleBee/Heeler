@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 extension ChatUnavailableReason {
     package var title: String {

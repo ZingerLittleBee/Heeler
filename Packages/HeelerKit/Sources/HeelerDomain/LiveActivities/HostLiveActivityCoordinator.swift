@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerExtensionCore
+import HeelerCore
 
 /// Whether this device's registration lets a Host show a Live Activity. Herdr
 /// TUI's is always open: its activity needs the toggle, key and device token alone.

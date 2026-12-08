@@ -1,4 +1,8 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
 
 extension HerdrCoreSessionHint {
     /// The label a confirmed candidate writes, for the process it was confirmed on.

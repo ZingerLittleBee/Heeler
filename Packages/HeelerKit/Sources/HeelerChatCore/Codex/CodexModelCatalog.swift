@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// One model option offered in the Chat header's Model picker.
 package struct AgentModelChoice: Equatable, Sendable, Identifiable {

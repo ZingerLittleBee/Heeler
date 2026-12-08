@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// The Host file operations Chat reads transcripts through, and the query
 /// it reads OpenCode's session store with (ADR 0025).

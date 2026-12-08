@@ -1,4 +1,7 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
 
 package struct ChatFollowRecord: Codable, Equatable, Sendable {
     package enum Kind: String, Codable, Sendable {

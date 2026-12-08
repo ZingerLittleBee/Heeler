@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum HostOnboardingCoreFollow {
     package enum Reading: Equatable {

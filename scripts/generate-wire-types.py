@@ -33,6 +33,7 @@ regenerating against an unchanged schema is a no-op diff.
 from __future__ import annotations
 
 import argparse
+from typing import NoReturn
 import json
 import re
 import subprocess
@@ -135,7 +136,7 @@ ACRONYMS = {"id": "ID", "ansi": "ANSI", "url": "URL"}
 REF_PATTERN = re.compile(r"^#/schemas/(?P<schema>[a-z_]+)/\$defs/(?P<name>\w+)$")
 
 
-def fail(message: str) -> "sys.NoReturn":
+def fail(message: str) -> NoReturn:
     print(f"generate-wire-types: {message}", file=sys.stderr)
     sys.exit(1)
 

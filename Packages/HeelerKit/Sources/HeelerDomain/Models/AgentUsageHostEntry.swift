@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 @MainActor
 package struct AgentUsageHostEntry: Identifiable {

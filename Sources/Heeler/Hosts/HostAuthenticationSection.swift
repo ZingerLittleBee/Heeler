@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// The Authentication section of a Host form: the method, then the public key
 /// to register on the Host or the password field. Device Key and RSA Key show

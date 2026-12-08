@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 package struct ClaudeStopWithdrawal: Sendable {
     package struct Timing: Sendable {

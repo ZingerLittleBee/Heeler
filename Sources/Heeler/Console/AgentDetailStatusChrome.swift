@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// Shared Agent Status + Tide git item + Checkout totals + Host telemetry
 /// caption used by Composer and Direct Input. One presentation keeps

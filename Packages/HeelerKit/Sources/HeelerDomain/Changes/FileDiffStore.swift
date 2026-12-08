@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// One open file's in-memory patch, independent of the Changes list's reads.
 @MainActor

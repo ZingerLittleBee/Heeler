@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import HeelerCore
 
 /// One element of a tmux Host session's update stream, in the order it happened.
 package enum TmuxHostSessionUpdate: Sendable, Equatable {
@@ -33,11 +34,6 @@ package enum TmuxHostSessionUpdate: Sendable, Equatable {
 package actor TmuxHostSession {
     package typealias Sleep = @Sendable (Duration) async throws -> Void
 
-    private enum Phase {
-        case suspended, active, ended
-    }
-
-    /// Statuses, servers and paths in order. Finishes after `end()`.
     package nonisolated let updates: AsyncStream<TmuxHostSessionUpdate>
     private let updatesContinuation: AsyncStream<TmuxHostSessionUpdate>.Continuation
     /// A signal that `currentLatency` holds a new sample.
@@ -57,56 +53,36 @@ package actor TmuxHostSession {
     private nonisolated let kernelBox = Mutex<String?>(nil)
 
     private let connect: @Sendable (TmuxPaths?) async throws -> any TmuxTransport
-    private let reconnectPolicy: ReconnectPolicy
     private let keepalive: KeepalivePolicy?
-    /// A loop that ran this long was following its server, and its end is news.
     private let settledLoopLife: Duration
     private let leftoverCleanupDelay: Duration
     private let sleep: Sleep
 
-    /// The paths the next connection starts from: the catalog's, then whatever
-    /// a connection resolved since.
     private nonisolated let storedPaths: Mutex<TmuxPaths?>
     private nonisolated let pendingAdoptedPaths = Mutex<TmuxPaths??>(nil)
-    /// Bounded probe deadline after an OS network path change, so a half-open
-    /// dead link drops promptly instead of waiting out the full request timeout.
     package static let networkChangeProbeTimeout: Duration = .seconds(3)
     package static let foregroundRevalidateTimeout: Duration = .seconds(5)
 
-    private var phase: Phase = .suspended
+    private var stateMachine: HostSessionStateMachine
     private var currentTransport: (any TmuxTransport)?
-    private var hasEstablishedConnection = false
-    /// A timed-out ask leaves the connection in doubt, so the next attempt dials.
-    private var transportSuspect = false
-    private var pendingRevalidateTimeout: Duration?
-    private var revalidationRequested = false
-    private var skipNextReconnectDelay = false
     private var liveServer: TmuxServerStatus?
-    /// The loop following the server's inventory, and which start of it this is.
     private var inventoryTask: Task<Void, Never>?
     private var inventoryTransport: (any TmuxTransport)?
     private var inventoryRun: UInt64 = 0
     private var lastInventoryHeartbeat: ContinuousClock.Instant?
-    /// The environment read in flight, and the one that succeeded, so a later
-    /// inventory of the same user sessions does not ask again. A failure leaves
-    /// the success empty, and the next inventory retries.
     private var environmentTask: Task<Void, Never>?
     private var environmentToken: UInt64 = 0
     private var environmentFlight: (server: TmuxServerInstance, sessions: Set<String>)?
     private var environmentRead: (server: TmuxServerInstance, sessions: Set<String>)?
-    /// The server instance whose leftover unattached `@heeler-attach` sessions
-    /// have been checked on this connection, or whose retry budget ran out.
     private static let maxLeftoverCleanupAttempts = 3
     private var leftoverCleanupTask: Task<Void, Never>?
     private var leftoverCleanupToken: UInt64 = 0
     private var leftoverCleanupFlight: TmuxServerInstance?
     private var leftoverCleanupChecked: TmuxServerInstance?
     private var leftoverCleanupFailures: (server: TmuxServerInstance, count: Int)?
-    private var activationGeneration: UInt64 = 0
     private var runTask: Task<Void, Never>?
     private var waitSleep: Task<Void, any Error>?
     private var inFlightAsk: InFlightAsk?
-    private var immediateAskRequested = false
 
     private struct InFlightAsk {
         package let id: UUID
@@ -117,24 +93,16 @@ package actor TmuxHostSession {
         package var boundedByRevalidation: Bool
     }
     private var lifecycleTransition: Task<Void, Never>?
-    /// Attaches waiting for a server to answer on a connection.
     private var attachWaiters: [AttachWaiter] = []
-    /// Why the run stopped for good, for an Attach asked after it did.
-    private var attachFailure: TransportError?
 
     private struct AttachWaiter {
         package let id: UUID
-        /// The activation it was asked in; nil when asked while suspended.
         package let activationGeneration: UInt64?
         package let continuation: CheckedContinuation<AttachTransport, any Error>
     }
 
-    /// What an Attach runs on: the transport, its connection's generation, and
-    /// the server that answered on it.
     package typealias AttachTransport = (transport: any TmuxTransport, generation: UInt64, server: TmuxServerStatus)
 
-    /// `connect` dials the Host with the paths to ask first; `storedPaths` are
-    /// the catalog's.
     package init(
         storedPaths: TmuxPaths?,
         connect: @escaping @Sendable (TmuxPaths?) async throws -> any TmuxTransport,
@@ -146,7 +114,7 @@ package actor TmuxHostSession {
     ) {
         self.storedPaths = Mutex(storedPaths)
         self.connect = connect
-        self.reconnectPolicy = reconnectPolicy
+        self.stateMachine = HostSessionStateMachine(reconnectPolicy: reconnectPolicy)
         self.keepalive = keepalive
         self.settledLoopLife = settledLoopLife
         self.leftoverCleanupDelay = leftoverCleanupDelay
@@ -175,18 +143,13 @@ package actor TmuxHostSession {
     /// network-change revalidation arrives, the deadline applies to that
     /// in-flight ask immediately rather than waiting for the next iteration.
     package func revalidate(timeout: Duration? = nil) async {
-        guard phase == .active, liveServer != nil else { return }
+        guard stateMachine.phase == .active, liveServer != nil else { return }
         let effectiveTimeout = timeout ?? Self.foregroundRevalidateTimeout
         if let current = inFlightAsk {
             armInFlightAskTimeout(effectiveTimeout, id: current.id)
             return
         }
-        revalidationRequested = true
-        if let pending = pendingRevalidateTimeout {
-            pendingRevalidateTimeout = min(pending, effectiveTimeout)
-        } else {
-            pendingRevalidateTimeout = effectiveTimeout
-        }
+        guard stateMachine.requestDeferredRevalidation(timeout: effectiveTimeout) else { return }
         waitSleep?.cancel()
     }
 
@@ -253,12 +216,12 @@ package actor TmuxHostSession {
     }
 
     private func connectionClosed(generation: UInt64) {
-        guard generation == currentConnectionGeneration, currentTransport != nil, !transportSuspect else { return }
-        transportSuspect = true
+        guard currentTransport != nil,
+            stateMachine.markConnectionClosed(connectionGeneration: generation)
+        else { return }
         waitSleep?.cancel()
     }
 
-    /// Attaches waiting for a server, which tests wait on.
     package var attachWaiterCount: Int { attachWaiters.count }
 
     private func awaitAttachTransport() async throws -> AttachTransport {
@@ -268,16 +231,17 @@ package actor TmuxHostSession {
             try await withCheckedThrowingContinuation { continuation in
                 if Task.isCancelled {
                     continuation.resume(throwing: CancellationError())
-                } else if phase == .ended {
+                } else if stateMachine.phase == .ended {
                     continuation.resume(throwing: TransportError.cancelled)
-                } else if phase == .active, let ready = readyAttachTransport {
+                } else if stateMachine.phase == .active, let ready = readyAttachTransport {
                     continuation.resume(returning: ready)
-                } else if phase == .active, let attachFailure {
+                } else if stateMachine.phase == .active, let attachFailure = stateMachine.terminalFailure {
                     continuation.resume(throwing: attachFailure)
                 } else {
                     attachWaiters.append(
                         AttachWaiter(
-                            id: id, activationGeneration: phase == .active ? activationGeneration : nil,
+                            id: id,
+                            activationGeneration: stateMachine.phase == .active ? stateMachine.activationGeneration : nil,
                             continuation: continuation))
                 }
             }
@@ -287,7 +251,7 @@ package actor TmuxHostSession {
     }
 
     private var readyAttachTransport: AttachTransport? {
-        guard let currentTransport, let liveServer, !transportSuspect else { return nil }
+        guard let currentTransport, let liveServer, stateMachine.canUseTransport else { return nil }
         return (currentTransport, currentConnectionGeneration, liveServer)
     }
 
@@ -300,8 +264,9 @@ package actor TmuxHostSession {
         guard let ready = readyAttachTransport else { return }
         let waiters = attachWaiters
         attachWaiters = []
+        let currentActivation = stateMachine.activationGeneration
         for waiter in waiters {
-            if let asked = waiter.activationGeneration, asked != activationGeneration {
+            if let asked = waiter.activationGeneration, asked != currentActivation {
                 waiter.continuation.resume(throwing: TransportError.cancelled)
             } else {
                 waiter.continuation.resume(returning: ready)
@@ -309,8 +274,6 @@ package actor TmuxHostSession {
         }
     }
 
-    /// Those asked in an activation that is going away get nothing from it.
-    /// One asked while suspended waits on for the next activation.
     private func failPinnedAttachWaiters(_ failure: TransportError) {
         let pinned = attachWaiters.filter { $0.activationGeneration != nil }
         attachWaiters.removeAll { $0.activationGeneration != nil }
@@ -324,70 +287,74 @@ package actor TmuxHostSession {
     }
 
     private func activate() {
-        guard phase == .suspended else { return }
-        phase = .active
-        attachFailure = nil
-        immediateAskRequested = false
-        startRun()
-    }
-
-    private func restart() async {
-        guard phase == .active else {
-            activate()
-            return
-        }
-        attachFailure = nil
-        immediateAskRequested = false
-        activationGeneration &+= 1
-        let generation = activationGeneration
-        yieldStatus(.connecting)
-        await windDown(abandon: true)
-        guard phase == .active, activationGeneration == generation else { return }
+        guard case .startRun(let generation, let status) = stateMachine.resume() else { return }
+        yieldStatus(status)
         runTask = Task { await self.run(generation: generation) }
     }
 
+    private func restart() async {
+        switch stateMachine.retry() {
+        case .ignored:
+            return
+        case .startRun(let generation, let status):
+            yieldStatus(status)
+            runTask = Task { await self.run(generation: generation) }
+        case .windDownAndStartRun(let generation, let status, let abandon):
+            yieldStatus(status)
+            await windDown(abandon: abandon)
+            guard stateMachine.isActivationCurrent(generation) else { return }
+            runTask = Task { await self.run(generation: generation) }
+        }
+    }
+
     private func wakeForServer() {
-        guard phase == .active else { return }
-        if attachFailure != nil || runTask == nil {
-            attachFailure = nil
-            immediateAskRequested = false
+        switch stateMachine.wakeForImmediateAttempt() {
+        case .ignored:
+            return
+        case .restartRun(let generation, let status):
             waitSleep?.cancel()
             waitSleep = nil
             runTask?.cancel()
             runTask = nil
-            startRun()
-            return
+            yieldStatus(status)
+            runTask = Task { await self.run(generation: generation) }
+        case .cancelWaitAndRetryNow, .wakeWait:
+            if runTask == nil, stateMachine.phase == .active {
+                guard case .windDownAndStartRun(let generation, let status, _) = stateMachine.retry() else {
+                    return
+                }
+                stateMachine.completeWindDown()
+                waitSleep?.cancel()
+                waitSleep = nil
+                yieldStatus(status)
+                runTask = Task { await self.run(generation: generation) }
+                return
+            }
+            waitSleep?.cancel()
         }
-        immediateAskRequested = true
-        waitSleep?.cancel()
-    }
-
-    private func startRun() {
-        activationGeneration &+= 1
-        let generation = activationGeneration
-        yieldStatus(.connecting)
-        runTask = Task { await self.run(generation: generation) }
     }
 
     private func deactivate() async {
-        guard phase == .active else { return }
-        phase = .suspended
+        guard case .windDown(let status) = stateMachine.suspend() else { return }
         failPinnedAttachWaiters(.cancelled)
         await windDown()
-        yieldStatus(.suspended)
+        yieldStatus(status)
     }
 
     private func stopConnecting() async {
-        guard liveServer == nil else { return }
-        await deactivate()
+        guard case .windDown(let status) = stateMachine.cancelConnecting(hasLiveLink: liveServer != nil) else {
+            return
+        }
+        failPinnedAttachWaiters(.cancelled)
+        await windDown()
+        yieldStatus(status)
     }
 
     private func finish() async {
-        guard phase != .ended else { return }
-        phase = .ended
+        guard case .windDown(let status) = stateMachine.stop() else { return }
         failAttachWaiters(.cancelled)
         await windDown()
-        yieldStatus(.ended)
+        yieldStatus(status)
         updatesContinuation.finish()
         latencyContinuation.finish()
     }
@@ -412,18 +379,14 @@ package actor TmuxHostSession {
         await task.value
     }
 
-    // MARK: The connection
-
     private func run(generation: UInt64) async {
-        defer { if activationGeneration == generation { runTask = nil } }
-        var attempt = 0
+        defer { if stateMachine.activationGeneration == generation { runTask = nil } }
         while activationIsCurrent(generation) {
             let failure: TransportError
             do {
                 let transport = try await ensureTransport(for: generation)
-                immediateAskRequested = false
-                let askTimeout = pendingRevalidateTimeout
-                pendingRevalidateTimeout = nil
+                _ = stateMachine.consumeImmediateAttemptRequest()
+                let askTimeout = stateMachine.takeDeferredRevalidationTimeout()
                 let started = ContinuousClock.now
                 if liveServer == nil, askTimeout == nil, storedPaths.withLock({ $0 != nil }),
                     let bootstrap = try? await transport.bootstrapStoredInventory()
@@ -432,31 +395,35 @@ package actor TmuxHostSession {
                         kernelBox.withLock { $0 = kernel }
                     }
                     guard activationIsCurrent(generation) else { break }
-                    attempt = 0
-                    announce(bootstrap.server, latency: started.duration(to: .now), routeID: transport.routeID)
+                    announce(
+                        bootstrap.server,
+                        generation: generation,
+                        latency: started.duration(to: .now),
+                        routeID: transport.routeID)
                     followInventory(on: transport, generation: generation, bootstrapped: bootstrap)
                     try await waitForNextAsk()
                     continue
                 }
                 let (asked, boundedByRevalidation) = await ask(transport, timeout: askTimeout)
                 if boundedByRevalidation, case .failure(.timedOut) = asked {
-                    skipNextReconnectDelay = true
+                    stateMachine.markSkipNextReconnectDelay(generation: generation)
                 }
                 if let kernel = await transport.hostFacts().kernel {
                     kernelBox.withLock { $0 = kernel }
                 }
                 let resolved = await transport.resolvedPaths()
                 guard activationIsCurrent(generation) else { break }
-                // A tmux that moved is where the next connection must look,
-                // whether or not its server answers.
                 if let resolved, storedPaths.withLock({ $0 != resolved }) {
                     storedPaths.withLock { $0 = resolved }
                     updatesContinuation.yield(.paths(resolved))
                 }
                 switch asked {
                 case .success(let server):
-                    attempt = 0
-                    announce(server, latency: started.duration(to: .now), routeID: transport.routeID)
+                    announce(
+                        server,
+                        generation: generation,
+                        latency: started.duration(to: .now),
+                        routeID: transport.routeID)
                     followInventory(on: transport, generation: generation)
                     try await waitForNextAsk()
                     continue
@@ -467,26 +434,26 @@ package actor TmuxHostSession {
                 guard activationIsCurrent(generation) else { break }
                 failure = Self.transportFailure(error)
             }
-            if failure == .timedOut { transportSuspect = true }
-            guard failure.isRetryable else {
-                attachFailure = failure
-                failAttachWaiters(failure)
-                yieldStatus(.failed(failure))
+            if failure == .timedOut {
+                stateMachine.markTransportSuspect(generation: generation)
+            }
+            if failure.isRetryable, stateMachine.consumeImmediateAttemptRequest() {
+                continue
+            }
+            switch stateMachine.connectFailed(failure, generation: generation) {
+            case .ignored:
                 return
+            case .fail(let terminal):
+                failAttachWaiters(terminal)
+                yieldStatus(.failed(terminal))
+                return
+            case .scheduleBackoff(_, let delay, let token, let status):
+                yieldStatus(status)
+                try? await wait(delay)
+                _ = stateMachine.timerFired(generation: generation, token: token)
+            case .reconnectImmediately(_, let status):
+                yieldStatus(status)
             }
-            if immediateAskRequested {
-                immediateAskRequested = false
-                continue
-            }
-            attempt += 1
-            if skipNextReconnectDelay {
-                skipNextReconnectDelay = false
-                yieldStatus(.reconnecting(attempt: attempt, delay: .zero, failure: failure))
-                continue
-            }
-            let delay = reconnectPolicy.delay(beforeAttempt: attempt)
-            yieldStatus(.reconnecting(attempt: attempt, delay: delay, failure: failure))
-            try? await wait(delay)
         }
     }
 
@@ -557,14 +524,18 @@ package actor TmuxHostSession {
         inFlightAsk = current
     }
 
-    private func announce(_ server: TmuxServerStatus, latency: Duration, routeID: UUID?) {
+    private func announce(_ server: TmuxServerStatus, generation: UInt64, latency: Duration, routeID: UUID?) {
+        guard case .connected(let shouldAnnounce) = stateMachine.connectSucceeded(
+            generation: generation,
+            resetAttempt: true,
+            alwaysAnnounce: false)
+        else { return }
         latencyBox.withLock { $0 = latency }
         routeIDBox.withLock { $0 = routeID }
         let previous = liveServer
         liveServer = server
-        if previous == nil { updatesContinuation.yield(.status(.connected)) }
+        if shouldAnnounce { updatesContinuation.yield(.status(.connected)) }
         if previous != server {
-            // Another server, or other paths to it: the loop that ran is not its.
             stopInventory()
             updatesContinuation.yield(.server(server))
         }
@@ -867,8 +838,7 @@ package actor TmuxHostSession {
     }
 
     private func shouldAskServer(interval: Duration) -> Bool {
-        if revalidationRequested || immediateAskRequested || transportSuspect {
-            revalidationRequested = false
+        if stateMachine.consumeRevalidationOrWakeRequest() {
             return true
         }
         guard inventoryTask != nil else { return true }
@@ -896,7 +866,7 @@ package actor TmuxHostSession {
 
     private func ensureTransport(for generation: UInt64) async throws -> any TmuxTransport {
         if let transport = currentTransport {
-            if !transportSuspect, await transport.isConnected {
+            if !stateMachine.isTransportSuspect, await transport.isConnected {
                 await applyPendingAdoptedPaths(to: transport)
                 return transport
             }
@@ -905,27 +875,21 @@ package actor TmuxHostSession {
         }
         pendingAdoptedPaths.withLock { $0 = nil }
         let transport = try await connect(storedPaths.withLock { $0 })
-        guard activationIsCurrent(generation) else {
+        guard activationIsCurrent(generation),
+            let installedGeneration = stateMachine.markTransportEstablished(generation: generation)
+        else {
             try? await transport.close()
             throw TransportError.cancelled
         }
-        transportSuspect = false
         currentTransport = transport
-        if hasEstablishedConnection {
-            generationBox.withLock { $0 &+= 1 }
-        } else {
-            hasEstablishedConnection = true
-        }
+        generationBox.withLock { $0 = installedGeneration }
         return transport
     }
 
     private func activationIsCurrent(_ generation: UInt64) -> Bool {
-        phase == .active && activationGeneration == generation && !Task.isCancelled
+        stateMachine.isActivationCurrent(generation) && !Task.isCancelled
     }
 
-    /// Ends the activation and closes the connection. The run task is cancelled
-    /// but not awaited, since a stalled SSH operation may ignore cancellation;
-    /// generation checks make any late result harmless.
     private func windDown(abandon: Bool = false) async {
         waitSleep?.cancel()
         waitSleep = nil
@@ -935,9 +899,6 @@ package actor TmuxHostSession {
             ask.operationTask.cancel()
             await ask.gate.resolve(with: .failure(.cancelled))
         }
-        pendingRevalidateTimeout = nil
-        revalidationRequested = false
-        skipNextReconnectDelay = false
         let task = runTask
         runTask = nil
         task?.cancel()
@@ -951,7 +912,7 @@ package actor TmuxHostSession {
                 try? await transport.close()
             }
         }
-        transportSuspect = false
+        stateMachine.completeWindDown()
     }
 
     private static func transportFailure(_ error: any Error) -> TransportError {

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerDomain
 
 /// A wrapping arguments editor with shell-safe text input traits. SwiftUI's
 /// autocorrection modifier does not disable smart dashes or smart quotes, so

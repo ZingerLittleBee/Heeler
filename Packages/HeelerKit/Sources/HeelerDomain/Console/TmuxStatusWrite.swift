@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerTransport
 
 /// Heeler's own write of a tmux Pane's `@heeler-status` (ADR 0046): the next
 /// value continues the counts the Pane already holds, and it lands only while

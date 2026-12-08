@@ -1,4 +1,7 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
 
 /// Fills the Console's snapshot shape from a Rex server's inventory (ADR 0050).
 /// A session is a Workspace, a window a Tab and a terminal block a Pane, named

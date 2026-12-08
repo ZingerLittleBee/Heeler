@@ -8,6 +8,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// A control link against a fake Rex server shaped after Rex
 /// 0.1.0-preview.14 (API revision 12): the hello, requests matched to

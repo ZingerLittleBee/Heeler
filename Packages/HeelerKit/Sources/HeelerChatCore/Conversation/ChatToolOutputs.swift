@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Tool output read again for expanded rows, laid over the entries it
 /// belongs to. Held in memory only, like the previews it extends.

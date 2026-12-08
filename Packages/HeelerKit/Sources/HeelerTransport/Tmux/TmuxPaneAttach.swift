@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import HeelerCore
 
 /// One Attach on a tmux Pane (ADR 0045): a control client in a session of
 /// Heeler's own, whose events `TmuxPaneFeed` turns into the bytes of a

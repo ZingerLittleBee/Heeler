@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerExtensionCore
 
 /// Where Voice Input turns speech into text: this device, a built-in
 /// service, or the user's own.

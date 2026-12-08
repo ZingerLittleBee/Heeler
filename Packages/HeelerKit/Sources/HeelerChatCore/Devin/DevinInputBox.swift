@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum DevinInputBox {
     private static let placeholder = "Ask Devin to build features, fix bugs, or work on your code"

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// The device's Launch Presets (#622), in the order the user keeps them.
 /// Saved as JSON in the user defaults; a preset this app cannot read is

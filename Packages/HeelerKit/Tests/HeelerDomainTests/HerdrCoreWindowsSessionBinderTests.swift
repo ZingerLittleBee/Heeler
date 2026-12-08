@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// The binder on native Windows, through the real Windows read's command and parser
 /// over the tree #586 recorded: `powershell.exe` as the foreground, the Agent its

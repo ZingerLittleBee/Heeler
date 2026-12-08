@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// One Host's tightest Usage Limits window for one program, or for one of
 /// its Claude Code Accounts, as a chip.

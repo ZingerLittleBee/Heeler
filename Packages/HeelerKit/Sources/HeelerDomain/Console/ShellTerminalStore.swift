@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 package typealias ShellTerminalCreator =
     @Sendable (ShellTerminalCreationRequest) async throws -> ShellTerminalIdentity

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Reads Grok Build's cards (1.0.62). A card takes the composer's place:
 /// rows behind a `┃` bar on a lighter background, each option a row

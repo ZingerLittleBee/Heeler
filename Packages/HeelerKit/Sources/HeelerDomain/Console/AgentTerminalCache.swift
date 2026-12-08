@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Agent attaches share the Host's bounded LRU retention budget with shells.
 /// Entries are lazy: listing or constructing a detail never opens a PTY.

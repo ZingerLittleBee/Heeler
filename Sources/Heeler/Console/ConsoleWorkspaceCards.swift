@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// The Agents list's By Workspace cards: an inset grouped list, one section
 /// per card, as the Terminals list's By Workspace cards. The list keeps the

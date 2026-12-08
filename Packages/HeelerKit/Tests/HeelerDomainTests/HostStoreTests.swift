@@ -10,6 +10,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 @Suite("Host model")
 struct HostTests {
@@ -243,6 +244,91 @@ struct HostTests {
     /// `/<padding>/herdr/herdr.sock`: the default session's layout.
     private static func layoutSocket(padding: String) -> String {
         "/\(padding)/herdr/herdr.sock"
+    }
+
+    @Test func authConfigEliminatesCertificateOnNonDeviceKeyMethods() throws {
+        var host = Host(
+            username: "dev",
+            authConfig: .deviceKey(certificateProfileID: "corp-ca"),
+            serverConfig: .herdrTUI(),
+            routes: [HostRoute(address: "box.example")]
+        )
+        #expect(host.authConfig == .deviceKey(certificateProfileID: "corp-ca"))
+        #expect(host.certificateProfileID == "corp-ca")
+
+        host.authMethod = .password
+        #expect(host.authConfig == .password)
+        #expect(host.certificateProfileID == nil)
+
+        host.certificateProfileID = "ignored"
+        #expect(host.authConfig == .password)
+        #expect(host.certificateProfileID == nil)
+
+        let raw = try #require(
+            JSONSerialization.jsonObject(with: try JSONEncoder().encode(host)) as? [String: Any])
+        #expect(raw["authMethod"] as? String == "password")
+        #expect(raw["certificateProfileID"] == nil)
+    }
+
+    @Test func serverConfigDropsForeignBackendStateOnKindTransition() throws {
+        let paths = try #require(TmuxPaths(executable: "/usr/bin/tmux", socket: "/tmp/tmux-501/work"))
+        let socket = try #require(RexSocket(path: "/tmp/rex/server.sock"))
+        let endpoint = try #require(
+            HerdrEndpoint(socketPath: Self.endpointSocket, executablePath: Self.endpointLauncher))
+
+        var host = Host(
+            username: "dev",
+            authConfig: .deviceKey(),
+            serverConfig: .tmux(socketName: "work", paths: paths),
+            routes: [HostRoute(address: "box.example")]
+        )
+        #expect(host.tmuxPaths == paths)
+        #expect(host.rexSocket == nil)
+        #expect(host.herdrEndpoint == nil)
+
+        host.serverKind = .rex
+        #expect(host.serverConfig == .rex(socket: nil))
+        #expect(host.tmuxPaths == nil)
+        #expect(host.sessionName == "")
+
+        host.rexSocket = socket
+        #expect(host.serverConfig == .rex(socket: socket))
+
+        host.herdrEndpoint = endpoint
+        #expect(host.serverConfig == .herdrTUI(sessionName: "", endpoint: endpoint))
+        #expect(host.rexSocket == nil)
+    }
+
+    @Test func jumpHostRejectsBlankAddressAndPreservesLegacyRouteEncoding() throws {
+        #expect(HostRoute.JumpHost(address: "   ", port: 2022, username: "ops") == nil)
+
+        var route = HostRoute(
+            address: "127.0.0.1",
+            port: 2222,
+            jumpAddress: "  ",
+            jumpPort: 2022,
+            jumpUsername: "ghost"
+        )
+        #expect(route.jumpHost == nil)
+        #expect(!route.usesJumpHost)
+        #expect(route.isDirect)
+        #expect(route.jumpAddress == "")
+        #expect(route.jumpPort == 22)
+        #expect(route.jumpUsername == "")
+
+        route.jumpAddress = "bastion.example"
+        route.jumpPort = 2220
+        route.jumpUsername = "ops"
+        #expect(route.jumpHost == HostRoute.JumpHost(address: "bastion.example", port: 2220, username: "ops"))
+
+        let encoded = try JSONEncoder().encode(route)
+        let raw = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(raw["jumpAddress"] as? String == "bastion.example")
+        #expect(raw["jumpPort"] as? Int == 2220)
+        #expect(raw["jumpUsername"] as? String == "ops")
+
+        let decoded = try JSONDecoder().decode(HostRoute.self, from: encoded)
+        #expect(decoded == route)
     }
 }
 

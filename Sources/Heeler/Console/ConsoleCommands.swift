@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 struct ConsoleCommands: Commands {
     @FocusedValue(\.consoleCommandTarget) private var target

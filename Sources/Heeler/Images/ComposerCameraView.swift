@@ -2,6 +2,7 @@ import AVFoundation
 import ImageIO
 import SwiftUI
 import UIKit
+import HeelerCore
 
 @MainActor
 @Observable

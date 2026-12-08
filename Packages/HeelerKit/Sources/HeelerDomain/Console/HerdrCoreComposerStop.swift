@@ -1,4 +1,6 @@
 import Foundation
+import HeelerCore
+import HeelerChatCore
 
 /// The terminal Composer's Stop on a herdr-core Agent (ADR 0035): one
 /// `terminal.interrupt`, in which the core presses the Terminal's own stop key,

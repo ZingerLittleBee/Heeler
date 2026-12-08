@@ -10,6 +10,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Taking a Rex terminal's size for the view and giving it back (ADR 0053),
 /// from the store the view uses to a fake server's block: shown means

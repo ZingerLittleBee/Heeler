@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package protocol AmpLocationCache: Sendable {
     func lookupAmpLocation(

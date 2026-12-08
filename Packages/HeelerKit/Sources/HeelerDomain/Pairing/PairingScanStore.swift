@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerTransport
 
 /// User-facing outcome of a failed pairing attempt, classified per ceremony
 /// step (ADR 0007) so the copy says whether to rescan, fix the network, or

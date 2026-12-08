@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 extension ChangesStore {
     package func pathReference(for file: ChangedFile) -> String? {

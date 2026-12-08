@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// A Host header's short readiness and the tone of the badge on its server
 /// glyph (`HostStatusGlyph`). VoiceOver reads the text; the Agents list's

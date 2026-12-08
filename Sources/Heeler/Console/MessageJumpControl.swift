@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// Where the remote viewport sits relative to the jumpable history, as far
 /// as the app can tell. The jump loop is open — nothing reports the remote

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Reads Antigravity CLI's input box from a screen (agy 1.5.3), in agy's
 /// colors or under `NO_COLOR` (`AgyScreen`). Only an empty box with nothing

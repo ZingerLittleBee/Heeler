@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 struct ChatFileChangesList: View {
     let changes: ChatFileChanges

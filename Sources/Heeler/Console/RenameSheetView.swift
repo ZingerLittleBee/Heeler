@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// The rename sheet (#98), shared by the Agent and workspace rename actions:
 /// one text field with the validation and clear-semantics copy the

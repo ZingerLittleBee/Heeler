@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// A terminal screen leaving for an Agent's screen with its keyboard up: a
 /// Shell Terminal for an Agent its shell started, and an Agent's terminal for

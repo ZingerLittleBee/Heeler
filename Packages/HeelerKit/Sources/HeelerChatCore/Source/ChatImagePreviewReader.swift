@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import HeelerCore
 
 
 /// A Host file as its status reported it: a file written again at the same

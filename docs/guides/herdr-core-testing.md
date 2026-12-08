@@ -362,7 +362,7 @@ The 2026-11-04 recheck above, with no Host Helper, started Grok Build, Oh My Pi 
 
 ### Chat on a Mac
 
-On a Mac Host with signed-in harnesses and the Host Helper installed as a LaunchAgent. Temporarily turn on each program in `HostCapabilities.confirmedMacOSCoreChatPrograms` that has not passed yet. A program that passes joins that list; Linux keeps its own, `confirmedLinuxCoreChatPrograms`. The Antigravity CLI row also runs on a Linux core Host, where a pass adds agy to Linux's list, as the 2026-11-09 run below did. Record each result as a versioned observation in `docs/agents/herdr-compatibility.md`.
+On a Mac Host with signed-in harnesses and the Host Helper installed as a LaunchAgent. Temporarily turn on each program in `HostCapabilities.confirmedMacOSCoreChatPrograms` that has not passed yet. A program that passes joins that list; Linux keeps its own, `confirmedLinuxCoreChatPrograms`. The Antigravity CLI row also runs on a Linux core Host, where a pass adds agy to Linux's list, as the 2026-11-09 run below did. Record each result as a versioned observation below.
 
 The run of 2026-11-02, on macOS 27.0.1 with herdr-core 0.1.13, Claude Code 2.1.316, codex-cli 0.165.0, Grok Build 1.0.70, Pi 1.4.0 and Oh My Pi 18.12.3, passed the Claude Code, SIP on, Codex, Pi and Grok Build rows, Oh My Pi with the extension, and Moved on under zsh (herdr compatibility). OpenCode 2.0.32 from New Agent could only be chosen and 2.1 or later was not run, so it stays off on macOS. It stays in `macOSExactCoreChatPrograms`, since no read failed and Heeler's plugin label bound it exactly in the same run.
 

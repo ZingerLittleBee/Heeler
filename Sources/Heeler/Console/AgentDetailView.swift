@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// The default Agent detail surface. Ghostty renders the live Attach stream.
 /// Composer owns authored delivery by default; Direct Input (ADR 0016) is an

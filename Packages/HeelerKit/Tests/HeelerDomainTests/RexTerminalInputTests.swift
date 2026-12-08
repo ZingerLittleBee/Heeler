@@ -10,6 +10,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Input to a Rex terminal (ADR 0052), from the controller the view writes
 /// through to a fake server's block: one request at a time and in order, typed

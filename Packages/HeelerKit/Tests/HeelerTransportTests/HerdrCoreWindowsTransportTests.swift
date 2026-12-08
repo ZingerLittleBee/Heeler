@@ -8,6 +8,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// The real framed transport and link on a native Windows Host, with the probe's
 /// exec scripted and a fake core socket behind the exec channel and the bootstrap

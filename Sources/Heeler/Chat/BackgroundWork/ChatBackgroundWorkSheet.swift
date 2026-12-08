@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Everything Chat lists as Background Work, opened from the strip over
 /// the Composer: running work, work no read vouches for, then what finished

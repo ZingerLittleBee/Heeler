@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// Retains lazily opened shell PTYs across destination changes, sharing
 /// the Host-wide three-terminal budget with retained Agent Attach.

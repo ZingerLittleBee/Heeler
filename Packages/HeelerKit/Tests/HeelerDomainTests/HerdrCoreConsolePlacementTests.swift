@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Desktop spaces and tabs in the Console, through `ConsoleStore` over the
 /// scripted core transport. Placement follows `doc` and `labels` events without

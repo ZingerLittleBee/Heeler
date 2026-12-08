@@ -1,4 +1,5 @@
 import UIKit
+import HeelerExtensionCore
 
 extension AgentStatus {
     /// The one status palette in the app, in two roles: `tintUIColor` is the

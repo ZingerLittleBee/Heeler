@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Pushed destinations under Settings › About.
 ///
@@ -73,6 +75,17 @@ enum SettingsSSHIdentityDestination: String, Sendable {
     }
 }
 
+enum SettingsDiagnosticsDestination: String, Sendable {
+    case diagnostics = "settings.diagnostics"
+
+    var destinationTypeName: String { String(reflecting: DiagnosticsSettingsView.self) }
+
+    @MainActor
+    func destinationView() -> DiagnosticsSettingsView {
+        DiagnosticsSettingsView()
+    }
+}
+
 /// The Settings tab's root, on iPad a sheet's, or with both GitHub and Usage
 /// on a page the Hosts tab pushes: a shallow menu into Agent fields,
 /// notifications and appearance (theme, terminal and Chat).
@@ -110,6 +123,7 @@ struct SettingsView: View {
     static let agentListDestination = SettingsAgentListDestination.fields
     static let overlayNetworksDestination = SettingsOverlayNetworksDestination.networks
     static let sshIdentityDestination = SettingsSSHIdentityDestination.sshIdentity
+    static let diagnosticsDestination = SettingsDiagnosticsDestination.diagnostics
 
     static let repositoryURL = URL(string: "https://github.com/ZingerLittleBee/Heeler")
     static let documentationURL = URL(string: "https://docs.heelerapp.com")
@@ -213,12 +227,14 @@ struct SettingsView: View {
                     NotificationSettingsView(
                         pushRegistration: pushRegistration,
                         notificationPreferences: notificationPreferences,
+                        choices: notificationPreferences.choices ?? NotificationChoices(),
                         relaySettings: relaySettings,
                         liveActivities: liveActivities,
                         pluginStatuses: console.pluginStatuses,
                         refreshPluginStatuses: { [console] in
                             await console.refreshPluginStatuses(for: $0)
                         },
+                        openHost: { onHostAdded($0) },
                         openHostHelper: openHostHelper)
                 } label: {
                     Label("Notifications", systemImage: "bell.badge")
@@ -306,6 +322,15 @@ struct SettingsView: View {
                 cache: console.chatCache, alsoClearing: [console.hostFileCache],
                 didClear: { chatCacheClears += 1 })
             HostFileCacheSettingsSection(cache: console.hostFileCache, remeasuring: chatCacheClears)
+
+            Section {
+                NavigationLink {
+                    Self.diagnosticsDestination.destinationView()
+                } label: {
+                    Label("Diagnostics", systemImage: "stethoscope")
+                }
+                .accessibilityIdentifier(Self.diagnosticsDestination.rawValue)
+            }
 
             Section {
                 if let whatsNew, !whatsNew.hasUnseen {

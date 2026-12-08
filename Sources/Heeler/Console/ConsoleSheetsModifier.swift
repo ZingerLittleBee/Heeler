@@ -1,6 +1,8 @@
 import GameController
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 struct ConsoleConnectionDetailRequest: Identifiable, Equatable {
     let id: Host.ID

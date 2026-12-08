@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// Read-only snapshots borrowed from the Console's existing connections.
 /// A request identity also protects against removal/re-addition of a Host

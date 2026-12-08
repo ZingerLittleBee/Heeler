@@ -1,4 +1,5 @@
 import UserNotifications
+import HeelerExtensionCore
 
 /// The Notification Service Extension shell (ADR 0008). iOS hands every
 /// `mutable-content` push through here before display; all real work — kid

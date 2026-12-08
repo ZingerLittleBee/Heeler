@@ -16,7 +16,7 @@ A notification names the Workspace and the Agent, such as **Heeler · Claude**, 
 
 - **Changes only.** A status has to hold for about five seconds before the Host sends it, so a status that flickers sends nothing, and the same status is not sent twice in a row. An Agent that is already Blocked when you turn notifications on notifies the next time it becomes Blocked.
 - **While Heeler is open,** iOS shows no notification for it. Heeler shows its own banner at the top of the screen instead, except for the Agent you are looking at.
-- **Done is optional.** Each Host has a **Done Notifications** switch. Blocked can't be turned off on its own; turn the Host off instead.
+- **Done is optional.** Turn off **Done** under **Notify Me When** in **Settings > Notifications** to get only Blocked and Error, from every Host. Blocked and Error can't be turned off on their own; turn the Host off instead.
 
 ## Live Activity
 
@@ -39,16 +39,16 @@ On iPhone, a Live Activity keeps one Host's Agents on the Lock Screen and in the
 
 - **Agents need a status.** On Herdr Core, Tmux, and Rex, an Agent that reads **Unknown** has reported no status, so it sends nothing. Tap **Unknown** to see what that program needs.
 - **Tmux.** Claude Code reports its status through [Heeler's hooks](tmux.md#claude-code-hooks), which Agents started from **New Agent** get automatically. The Host Helper reads Codex, Grok Build, OpenCode, Oh My Pi, and Antigravity CLI, and installs Heeler's extension for Pi and Oh My Pi.
-- **Rex without the Host Helper.** **Rex In-App Banners** still show Blocked and Error, and Done if you choose, while Heeler is open. See [Foreground alerts](rex.md#foreground-alerts).
+- **Rex without the Host Helper.** A Rex Host that is on still shows Blocked and Error, and Done if you chose it, as banners while Heeler is open. Under **Hosts**, it reads **Only while Heeler is open**. See [Foreground alerts](rex.md#foreground-alerts).
 - **Native Windows.** Herdr TUI on Windows has no notification registration, and Herdr Core and Rex on Windows have no Host Helper, so Windows Hosts get no notifications, in-app banners, or Live Activity.
 
 ## How notifications stay private
 
-- When you turn a Host on, Heeler creates a Notification Key for that Host on your device, keeps it in the Keychain, and copies it to the Host over SSH along with your device's Apple push token.
+- Every Host you add is on unless you turn it off. For each Host that is on, Heeler creates a Notification Key on your device, keeps it in the Keychain, and copies it to the Host over SSH along with your device's Apple push token.
 - The Host encrypts each notification with that key and sends it to Heeler's push relay, which forwards it to Apple's push service (APNs). The relay never receives the key, so it can't read the project, task, Agent, or Host names inside. Your device decrypts the notification before showing it.
 - The relay has no accounts, database, or message history. It sees your device's push token, the encrypted notification, your Host's IP address, and when and how often the Host sends. For a Live Activity, the relay and Apple also see the number of Working, Blocked, and Done Agents and the update's timing, which iOS needs to show it.
 - A notification your device can't decrypt shows **Agent update** instead of its content.
-- Turning a Host off deletes this device's token and key from that Host.
+- Turning a Host off, or turning off **Agent Notifications**, deletes this device's token and key from that Host as soon as Heeler reaches it.
 
 In Heeler, **Settings > Notifications > How notifications stay private** lists what the relay sees and what it can't. The [privacy policy](../../PRIVACY.md#agent-notifications-and-the-push-relay) has the details.
 
@@ -65,47 +65,49 @@ In Heeler, **Settings > Notifications > How notifications stay private** lists w
 - **Herdr Core, Tmux, or Rex:** Install the Host Helper from the Server's page in Heeler, as [Connect Herdr Core](herdr-core.md#host-helper), [Connect Tmux](tmux.md#host-helper), or [Connect Rex](rex.md#host-helper) describes. It needs Node.js 20 or newer, and `systemd` on Linux.
 - **Tmux and Claude Code you start yourself:** Also add [Claude Code hooks](tmux.md#claude-code-hooks), so those Agents report a status.
 
-### 2. Allow notifications on this device
+### 2. Turn on notifications on this device
 
-1. In Heeler, go to **Settings > Notifications** and tap **Enable Notifications**.
+1. In Heeler, go to **Settings > Notifications** and turn on **Agent Notifications**.
 2. Read what the push relay sees, tap **Continue**, and allow notifications when iOS asks.
+3. Under **Notify Me When**, choose whether **Done** notifies too. **Blocked or Error** always does. Turn on **Live Activity** for the Lock Screen.
 
-**It worked if** the row reads **Ready to configure Host notifications** with a check mark, and a **Hosts** section appears below it.
+**It worked if** the switch stays on with no message below it, and **Hosts** reads how many Hosts are on, such as **3 of 4**.
 
-### 3. Turn on each Host
+These settings apply to every Host. Each iPhone or iPad keeps its own.
 
-The Host must be connected, because Heeler writes the setting to the Host over SSH.
+### 3. Check your Hosts
 
-1. Under **Hosts** in **Settings > Notifications**, turn on the Host's switch. A Host with more than one Server lists each Server on its own row.
-2. Tap the Host to turn off **Done Notifications** or to turn on **Live Activity**, which starts off.
+Every Host you add is on. Heeler writes the setting to each Host over SSH the next time it connects, so open Heeler and let your Hosts connect.
 
-**It worked if** the switch stays on and the line under the Host's name lists what is on, such as **Blocked, Done · Live Activity**, with no orange note.
+1. In **Settings > Notifications**, tap **Hosts**. Each machine has one switch, whatever Servers it runs.
+2. Turn off a Host you don't want notifications from.
+3. If **Needs Setup** lists a Host, tap it and do what it says, such as installing the Host Helper.
 
-Each iPhone or iPad turns on its Hosts for itself.
+**It worked if** the line under the Host's name lists the Servers that notify, such as **Herdr TUI and Rex**, with no orange mark.
 
 ## Troubleshooting
 
-**Settings > Notifications** shows what each Host holds for this device. Heeler checks the iOS permission each time you return to it and reads each Host again when it connects, so open Heeler and let the Host connect before you check.
+**Settings > Notifications > Hosts** shows what each Host held for this device the last time it connected. Heeler checks the iOS permission each time you return to it and reads each Host again when it connects, so open Heeler and let the Host connect before you check.
 
 | What you see | What to do |
 | --- | --- |
 | **Notifications are turned off for Heeler.** | Tap **Open Heeler Settings** and allow notifications. |
-| No **Hosts** section | It appears once Apple has registered this device. If the row stays on **Registering with Apple**, check the device's internet connection. After **Could not register for push notifications.**, tap **Try Again**. |
-| **The Host is not connected.** or **The Host did not answer in time.** | Open the Host from **Hosts** and wait for it to connect, then come back and tap **Check Again** on the Host's page. A Host that has never connected can't be turned on. |
-| **The Heeler plugin is missing or turned off on this Host.** | Install the plugin with the command above, or turn it on from the **Herdr TUI** Server's page, then tap **Check Again**. |
-| A **Host Helper:** note | Tap the Host, then **Host Helper** (on Rex, open the Host in **Hosts**, tap its **Rex** Server, then **Host Helper**), and fix the status with the [Host Helper status table](herdr-core.md#2-install-the-helper). |
+| **Registering with Apple** doesn't go away | Check the device's internet connection. After **Could not register for push notifications.**, tap **Try Again**. |
+| **Applies when connected** under a Host | Heeler hasn't reached the Host since you changed a setting. Open the Host from **Hosts** and let it connect. |
+| **The Heeler plugin is missing or turned off on this Host.** | Install the plugin with the command above, or turn it on from the **Herdr TUI** Server's page, then open **Settings > Notifications > Hosts** again. |
+| A Host under **Needs Setup** names the Host Helper | Tap it to open the Host Helper, and fix the status with the [Host Helper status table](herdr-core.md#2-install-the-helper). |
 | Notifications stopped after the Mac restarted (Herdr Core, Tmux, or Rex) | Open Heeler and let the Host connect. After a restart, the Host Helper runs again once Heeler reads it. |
 | Notifications stop after you log out of Linux | The Host Helper reads **Linger Off**. Tap **Turn On Linger**. |
 | Nothing from Herdr TUI after the Host restarted | The plugin runs inside Herdr, so start Herdr again. |
 | No banner while Heeler is open | Heeler shows no banner for the Agent on screen. Other Agents get Heeler's own banner instead of an iOS notification. |
 | Notifications arrive silently or only in Notification Center | Check **Settings > Notifications > Heeler** in iOS, including sounds and Scheduled Summary. Heeler's notifications don't break through a Focus, so allow Heeler in any Focus you use. |
-| Only Blocked notifications arrive | Turn on **Done Notifications** on the Host's page. |
+| Only Blocked notifications arrive | Turn on **Done** under **Notify Me When**. |
 | An Agent reads **Unknown** | It reports no status, so it sends nothing. On Herdr Core, Tmux, and Rex, tap **Unknown** to see what it needs. |
 | No notification for an Agent that was already Blocked | Only a change notifies. The next time it becomes Blocked, it notifies. |
-| The Host's switch reads **Off** again | A Host that no longer holds an entry for this device reads **Off**, which can happen after you reinstall Heeler or restore it onto a new device. Turn it on again. With two Hosts in Heeler for the same machine and Server, only the one turned on last stays on: keep one Host and give it [another route](host-routes.md#add-a-route) instead. |
-| No Live Activity | Turn on **Live Activity** on the Host's page and allow Live Activities for Heeler in iOS Settings. A line starting **Live Activity:** under the switches says why none is showing. One starts only while Heeler is open, once the Host has a Working, Blocked, or Done Agent. |
+| Two Hosts in Heeler for the same machine and Server | Only one of them can hold this device's entry. Keep one Host and give it [another route](host-routes.md#add-a-route) instead. |
+| No Live Activity | Turn on **Live Activity** in **Settings > Notifications** and allow Live Activities for Heeler in iOS Settings. One starts only while Heeler is open, once a Host that is on has a Working, Blocked, or Done Agent. |
 | **Agent update** with no details | This device couldn't decrypt it, usually because it no longer holds that Host's Notification Key, as after removing the Host while it was offline. Connect a Host on that machine: when Heeler reads it, it removes this device's entries it can't decrypt. |
-| A **Custom Push Relay** is set | Clear it, since App Store and TestFlight builds receive notifications only through Heeler's relay. Then turn the Host off and on. |
+| **Push Relay** reads **Custom** | Tap it and clear the address, since App Store and TestFlight builds receive notifications only through Heeler's relay. Then turn **Agent Notifications** off and on. |
 | A Windows Host | Notifications aren't available there yet. See [Where notifications come from](#where-notifications-come-from). |
 
-After you remove the Host Helper and install it again, turn the Host back on under **Settings > Notifications** ([Update the Host Helper by hand](updates.md#update-the-host-helper-by-hand)).
+After you remove the Host Helper and install it again, Heeler registers this device on the Host again the next time it connects ([Update the Host Helper by hand](updates.md#update-the-host-helper-by-hand)).

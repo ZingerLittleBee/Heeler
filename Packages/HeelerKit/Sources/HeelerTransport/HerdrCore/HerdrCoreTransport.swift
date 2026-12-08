@@ -1,5 +1,7 @@
 import Foundation
 import Synchronization
+import HeelerExtensionCore
+import HeelerCore
 
 /// What a herdr-core Host offers the app, beside and never through the Herdr
 /// TUI `Transport` (ADR 0031). Connecting never starts a core: a Host with

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Whether Chat's Stop may press Ctrl+C in Grok Build (ADR 0024), decided
 /// on one fresh screen read and herdr's status. Ctrl+C cancels a running

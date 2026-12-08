@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// The Composer's Chat route: the same draft and `agent.prompt` delivery,
 /// under a policy that refuses rather than typing into the terminal.

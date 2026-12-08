@@ -1,5 +1,6 @@
 import Foundation
 import HeelerCore
+import HeelerExtensionCore
 
 package extension SessionSnapshot {
     static func fixture(

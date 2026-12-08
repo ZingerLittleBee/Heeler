@@ -1,4 +1,7 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
 
 /// Why Chat may not show the conversation open in the Agent's terminal, read
 /// from how its program was launched rather than from the conversation.

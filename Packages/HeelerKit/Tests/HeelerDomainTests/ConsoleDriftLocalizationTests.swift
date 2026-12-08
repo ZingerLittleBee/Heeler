@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Console copy that is shown keeps its logic on tokens and enums, and
 /// words each variant as one whole phrase, so a translation never has to

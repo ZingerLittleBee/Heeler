@@ -5,6 +5,7 @@ import Testing
 @testable import HeelerChatCore
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
+import HeelerExtensionCore
 
 @Suite("Notification registration ceremony")
 struct NotificationRegistrationCeremonyTests {

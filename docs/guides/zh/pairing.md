@@ -94,7 +94,7 @@ herdr plugin action invoke heeler.pair
 - 如果这台机器已经在 **Hosts** 中，且用户名和地址都相同，再次配对不会新增条目：最后一步会说明这一点，并在该 Host 上打开你勾选的 Server。地址不同时会新增一个条目，在不再需要的条目上向左轻扫并轻点 **Remove**。
 - 再次配对还能修复提示 **The host key changed** 的 Host（例如机器重装之后），或丢失了这台设备密钥的 Host。主机密钥变了时最后一步会说明，完成后 Heeler 信任新 Pairing Code 里的密钥并重新连接该 Host。
 - 没有勾选的 Server，或之后才启动的 Server，可以在 Host 页面上用开关打开。
-- 如需在 iPhone 或 iPad 上收到 Agent 等待处理（**Blocked**）或任务完成（**Done**）的通知，请前往 **Settings > Notifications**，依次轻点 **Enable Notifications** 和 **Continue**，并在 iOS 询问时允许通知。然后在 **Hosts** 下打开该 Host 的开关。[接收 Agent 通知与 Live Activity](notifications.md) 介绍了每种通知的含义，以及收不到通知时该检查什么。
+- 如需在 iPhone 或 iPad 上收到 Agent 等待处理（**Blocked**）或任务完成（**Done**）的通知，请前往 **Settings > Notifications**，打开 **Agent Notifications**，轻点 **Continue**，并在 iOS 询问时允许通知。你添加的每台 Host 都默认开启，可在 **Hosts** 下确认。[接收 Agent 通知与 Live Activity](notifications.md) 介绍了每种通知的含义，以及收不到通知时该检查什么。
 
 ## 配对没有 Herdr 的机器
 

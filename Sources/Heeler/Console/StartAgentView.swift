@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 import UIKit
 
 /// The new-agent sheet (#12, User Story 8): pick a Host and a launch target

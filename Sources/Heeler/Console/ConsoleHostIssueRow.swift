@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// One Host condition as a row in its Host's section, shared by the Agents
 /// and Terminals lists so a Host reads the same in both. The header above

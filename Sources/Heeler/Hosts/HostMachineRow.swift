@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// One Hosts list row (ADR 0047, ADR 0058): a Host, read from the Servers that
 /// are on. While any Server is connected, the Host is connected; otherwise the

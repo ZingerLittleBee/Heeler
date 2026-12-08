@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import os
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
 
 extension AgentUsageHostHelperNeed {
     package var exclusion: AgentUsageExclusion {

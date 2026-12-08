@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct ChatArtifactDirectoryFollower: Sendable {
     package struct Limits: Sendable, Equatable {

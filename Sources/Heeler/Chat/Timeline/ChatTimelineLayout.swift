@@ -1,4 +1,6 @@
 import UIKit
+import HeelerCore
+import HeelerChatCore
 
 /// The Chat timeline's single column of rows, full width but for
 /// `trailingReserve`.

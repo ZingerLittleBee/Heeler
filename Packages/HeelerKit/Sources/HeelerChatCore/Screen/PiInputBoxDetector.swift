@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Positively recognizes the stock Pi rule editor above its footer and OMP's
 /// box/band composers. Custom extension editors, completion lists, Vim

@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// "+4 −8" in the diff's inks, or "Binary". A side with no lines is left
 /// out, and a change without line changes shows nothing.

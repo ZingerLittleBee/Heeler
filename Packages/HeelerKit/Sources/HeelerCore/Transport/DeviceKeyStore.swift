@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Synchronization
+import HeelerExtensionCore
 
 package enum DeviceKeyStoreError: Error, Equatable {
     case storedKeyCorrupt

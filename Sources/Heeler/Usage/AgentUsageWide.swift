@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// The breakdown as a table, for an iPad's wide layout: rank, name, Host,
 /// estimated API cost and tokens.

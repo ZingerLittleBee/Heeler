@@ -54,11 +54,14 @@ struct RexChatTypingTests {
         #expect(await rig.written() == ["\u{1B}"])
         let terminal = RexInventoryWire.terminalMethod("")
         let methods = await rig.server.requests.dropFirst(before).map(\.method).filter { $0.hasPrefix(terminal) }
-        #expect(methods == [
-            RexInventoryWire.terminalMethod("process"), RexInventoryWire.terminalMethod("format"),
-            RexInventoryWire.terminalMethod("blob_read"), RexInventoryWire.terminalMethod("modes"),
-            RexInventoryWire.terminalMethod("process"), RexChatRig.write,
-        ])
+        #expect(methods.count == 5)
+        #expect(
+            Array(methods.prefix(3)).sorted() == [
+                RexInventoryWire.terminalMethod("process"),
+                RexInventoryWire.terminalMethod("format"),
+                RexInventoryWire.terminalMethod("modes"),
+            ].sorted())
+        #expect(Array(methods.suffix(2)) == [RexInventoryWire.terminalMethod("process"), RexChatRig.write])
         await rig.tookNothing()
     }
 
@@ -74,6 +77,7 @@ struct RexChatTypingTests {
 
         try await rig.projection.sendAgentKeys(["esc", "esc"], to: RexChatRig.paneID)
         block.update { $0.kittyFlags = 0 }
+        _ = try await rig.projection.readAgentScreen(RexChatRig.paneID)
         try await rig.projection.sendAgentKeys(["up"], to: RexChatRig.paneID)
 
         #expect(await rig.written() == ["\u{1B}[27u\u{1B}[27u", "\u{1B}OA"])

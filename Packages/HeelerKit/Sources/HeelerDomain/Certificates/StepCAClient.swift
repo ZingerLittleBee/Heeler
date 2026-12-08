@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import HeelerCore
 
 /// Injectable HTTP transport so `StepCAClient` and `StepCAOIDCClient` are 100% unit-testable.
 package protocol StepCAHTTPTransport: Sendable {

@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// What a detail's surfaces call to show a port preview over it. The detail
 /// puts one in the environment. It is a reference that stays the same for

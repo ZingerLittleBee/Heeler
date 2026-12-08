@@ -2,6 +2,7 @@ import Testing
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
+import HeelerExtensionCore
 
 @Suite("Terminal title glyphs")
 struct TerminalTitleGlyphsTests {

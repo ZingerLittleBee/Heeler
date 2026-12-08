@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Composer Send on a core Host (ADR 0035), from the Composer down: the real
 /// Console, Attach store, Host session and link, with the core scripted and time

@@ -1,6 +1,8 @@
 import CoreGraphics
 import Foundation
 import Observation
+import HeelerCore
+import HeelerChatCore
 
 
 

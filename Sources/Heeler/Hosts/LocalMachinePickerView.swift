@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// "Find on Local Network": Bonjour `_ssh._tcp` machines. Picking one
 /// resolves it to an IP address and port.

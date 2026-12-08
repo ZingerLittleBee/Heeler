@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerTransport
+import HeelerDomain
 
 @main
 struct HeelerApp: App {
@@ -13,6 +16,10 @@ struct HeelerApp: App {
         OverlayRouteDefaults.register(OverlayNetworkRuntime.shared)
         GitHubStore.registerClearLayoutCache { GitHubBodyView.clearLayoutCache() }
         guard !Self.isRunningTests else { return }
+        SSHDiagnosticsBridge.install()
+        #if canImport(MetricKit)
+            MetricKitDiagnosticsSubscriber.shared.start()
+        #endif
         PerfTrace.startIfEnabled()
         Task.detached(priority: .background) {
             try? await Task.sleep(for: .seconds(2))

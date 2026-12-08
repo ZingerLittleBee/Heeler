@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Agent Status and Done per device on a tmux Host (ADR 0046), through
 /// `ConsoleStore` and the real tmux transport over a scripted Host: what the

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// One tmux control-mode client on one exec (ADR 0045). Commands go out a
 /// line each in the order they were sent; tmux replies in that order, so the

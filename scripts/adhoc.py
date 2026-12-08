@@ -55,7 +55,7 @@ def base_url(value: str) -> str:
             or parsed.password is not None or parsed.query or parsed.fragment):
         raise AdHocError("ADHOC_URL must be an HTTPS directory URL without credentials, query or fragment")
     # Validate the port even though urlsplit otherwise accepts malformed ports.
-    parsed.port
+    _ = parsed.port
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path.rstrip("/") + "/", "", ""))
 
 
@@ -74,8 +74,8 @@ def check_profile(target, profile: dict) -> tuple[set[str], dt.datetime]:
     expires = profile.get("ExpirationDate")
     if not isinstance(expires, dt.datetime):
         raise AdHocError(f"{label}: provisioning profile has no expiration date")
-    expires = expires.replace(tzinfo=dt.timezone.utc)
-    if expires <= dt.datetime.now(dt.timezone.utc):
+    expires = expires.replace(tzinfo=dt.UTC)
+    if expires <= dt.datetime.now(dt.UTC):
         raise AdHocError(f"{label}: provisioning profile has expired")
     return {device.upper() for device in devices}, expires
 
@@ -201,7 +201,7 @@ def build(url: str, udid: str, dry_run: bool) -> None:
         return
     parent = ROOT / "build/adhoc"
     parent.mkdir(parents=True, exist_ok=True)
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ-")
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ-")
     directory = Path(tempfile.mkdtemp(prefix=stamp, dir=parent))
     print(f"Build directory: {directory}", flush=True)
     archive = directory / "Heeler.xcarchive"

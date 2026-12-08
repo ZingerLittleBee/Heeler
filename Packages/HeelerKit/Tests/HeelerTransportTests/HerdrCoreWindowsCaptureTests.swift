@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 /// Replays the scrubbed capture from a native Windows core, taken from a Mac over an
 /// SSH exec of `herdr-core connect`. The description and each source say which hex

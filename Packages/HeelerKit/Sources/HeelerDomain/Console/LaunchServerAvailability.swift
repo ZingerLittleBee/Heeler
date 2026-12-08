@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct LaunchServerAvailability: Equatable, Sendable {
     package enum Readiness: Equatable, Sendable {

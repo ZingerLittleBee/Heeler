@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct ClaudeArtifactBackscan: Sendable {
     package struct Limits: Sendable, Equatable {

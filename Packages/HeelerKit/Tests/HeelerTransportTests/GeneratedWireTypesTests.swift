@@ -7,6 +7,7 @@ import Testing
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
+import HeelerExtensionCore
 
 // Round-trip tests for the schema-generated wire types (#7). Response
 // fixtures mirror herdr 0.7.5 (protocol 17) responses, trimmed to

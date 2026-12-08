@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// The accounting rule (#325) is one rule with three entry kinds; these rows
 /// are session files, and the expectation is the figure omp's own bar renders

@@ -4,6 +4,7 @@ import QuartzCore
 import UIKit
 #endif
 import os
+import HeelerExtensionCore
 
 /// An opt-in trace for hunting dropped frames.
 ///

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// The files a Grok Build edit or write changes, from the ACP diff items in
 /// its records' `content`: `{type: diff, path, oldText, newText, _meta}`.

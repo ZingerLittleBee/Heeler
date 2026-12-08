@@ -196,16 +196,15 @@ macOS may notify that `node` can run in the background and list it under Login I
 
 ### 3. Turn on notifications
 
-1. Go to **Settings > Notifications**. If **Enable Notifications** appears, tap it, tap **Continue**, and allow notifications when iOS asks.
-2. Under **Hosts**, turn on the Host's switch. Tap the Host for **Done Notifications** and **Live Activity**.
+1. Go to **Settings > Notifications** and turn on **Agent Notifications**. The first time, tap **Continue** and allow notifications when iOS asks.
+2. Choose **Done** and **Live Activity** on the same page. They apply to every Host.
+3. Tap **Hosts** and check that the Host's switch is on. Every Host you add starts on.
 
-| Notifications | The Host's page |
-| --- | --- |
-| <a href="images/herdr-core/notifications-hosts.png"><img src="images/herdr-core/notifications-hosts.png" width="260" alt="Notifications with the Host under Hosts, its switch on and Blocked, Done · Live Activity below its name"></a> | <a href="images/herdr-core/notifications-host.png"><img src="images/herdr-core/notifications-host.png" width="260" alt="The Host's notification page with Notifications, Done Notifications, and Live Activity on, and a Host Helper row showing its version"></a> |
+<a href="images/herdr-core/notifications.png"><img src="images/herdr-core/notifications.png" width="260" alt="Notifications with Agent Notifications, Done, and Live Activity on, and Hosts reading 1 of 1"></a>
 
-**It worked if** the switch stays on and the Host's row shows no **Host Helper:** note. **Blocked**, **Error**, and **Done** then reach this device with Heeler closed, and a tap opens the Agent.
+**It worked if** the line under the Host's name reads **Herdr Core** and **Needs Setup** doesn't list the Host. **Blocked**, **Error**, and **Done** then reach this device with Heeler closed, and a tap opens the Agent.
 
-When a **Host Helper:** note shows, tap the Host, then **Host Helper**, and fix that status using the table above.
+When **Needs Setup** lists the Host, tap it to open the Host Helper, and fix that status using the table above.
 
 For what each notification means, the Live Activity, and what to check when none arrive, see [Get Agent Notifications and Live Activity](notifications.md).
 

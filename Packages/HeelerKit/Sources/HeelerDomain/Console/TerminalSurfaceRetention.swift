@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 @MainActor
 package protocol RetainedTerminalSurface: AnyObject {

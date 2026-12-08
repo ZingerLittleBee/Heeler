@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// The program that writes the transcript a Chat reads. Each one gets its own
 /// adapter: the files share nothing beyond being JSON Lines, and herdr, not

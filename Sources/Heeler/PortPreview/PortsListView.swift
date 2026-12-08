@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// Ports: what programs on the Host listen on, and a field for an address the
 /// list does not have. Choosing either opens it in the preview.

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// The Server backend an Agent runs under, as the `backend` row field renders it.
 package enum AgentBackend: String, Codable, Hashable, Sendable, CaseIterable {

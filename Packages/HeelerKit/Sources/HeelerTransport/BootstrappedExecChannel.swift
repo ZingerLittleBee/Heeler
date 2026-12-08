@@ -1,5 +1,6 @@
 import Foundation
 import HeelerSSH
+import HeelerCore
 
 /// Removes the account shell's startup output before a Windows JSON stream.
 /// NoProfile applies to our child PowerShell, not sshd's outer DefaultShell.

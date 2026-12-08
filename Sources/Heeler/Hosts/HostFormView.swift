@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Edit Host: its name, account, Routes and authentication. A save reaches
 /// every record of the Host, one for each Server that is on (ADR 0047); its

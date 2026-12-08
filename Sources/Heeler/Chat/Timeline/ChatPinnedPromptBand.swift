@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerChatCore
 
 struct ChatPinnedPrompt: Equatable {
     enum Content: Equatable {

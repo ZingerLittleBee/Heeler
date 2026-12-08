@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Reads Codex's approval overlays, question views and folder-trust screen
 /// from a visible-screen read.

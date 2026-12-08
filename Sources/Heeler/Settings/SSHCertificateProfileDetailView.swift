@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Detail screen for a single Certificate Profile (`.stepCA` or `.manual`).
 struct SSHCertificateProfileDetailView: View {

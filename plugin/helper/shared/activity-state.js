@@ -32,13 +32,13 @@ export function shortHostName(hostname = os.hostname()) {
  * @returns {Record<string, string>}
  */
 export function eligibleStatusMap(agents) {
-  const map = {};
+  const entries = [];
   for (const agent of Array.isArray(agents) ? agents : []) {
     const parsed = parseEligible(agent);
     if (parsed === null) continue;
-    map[parsed.pane] = parsed.status;
+    entries.push([parsed.pane, parsed.status]);
   }
-  return map;
+  return Object.fromEntries(entries);
 }
 
 export function sameStatusMap(left, right) {
@@ -79,10 +79,6 @@ export function parsePinnedPaneIds(value) {
   return ids;
 }
 
-/**
- * @param {{agents: object[], hostName: string, pinnedPaneIds?: unknown, workspaceLabels?: Map<string, string>}} input
- * @returns {{counts: {working: number, blocked: number, done: number}, plaintextObject: object}}
- */
 export function buildActivityState({
   agents,
   hostName,

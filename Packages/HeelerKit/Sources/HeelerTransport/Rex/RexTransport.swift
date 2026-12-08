@@ -1,5 +1,7 @@
 import Foundation
 import HeelerSSH
+import HeelerCore
+import HeelerChatCore
 
 /// A connected Rex Host (ADR 0049): one SSH connection, and on it a control
 /// link to the Rex server's socket. Everything Heeler asks of the server goes

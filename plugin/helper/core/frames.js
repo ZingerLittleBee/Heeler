@@ -52,21 +52,21 @@ export class FrameDecoder {
   #chunks = [];
   #length = 0;
   #needed = HEADER_LENGTH;
-  #refusal = null;
+  #refusal;
 
   get bufferedByteCount() {
     return this.#length;
   }
 
   append(bytes) {
-    if (this.#refusal !== null) return;
+    if (this.#refusal !== undefined) return;
     this.#chunks.push(bytes);
     this.#length += bytes.length;
   }
 
   /** The next complete frame of a known kind, or null until more bytes arrive. */
   next() {
-    if (this.#refusal !== null) throw this.#refusal;
+    if (this.#refusal !== undefined) throw this.#refusal;
     while (this.#length >= this.#needed) {
       const buffered = this.#chunks.length === 1 ? this.#chunks[0] : Buffer.concat(this.#chunks);
       const length = buffered.readUInt32LE(5);

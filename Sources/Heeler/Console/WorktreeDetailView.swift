@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerCore
 
 struct WorktreeDetailView: View {
     @State private var store: WorktreeDetailStore

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// A terminal Pane joined with its Host, Workspace and Tab from the current
 /// session snapshot. Includes Agent panes so each surface can choose its scope.

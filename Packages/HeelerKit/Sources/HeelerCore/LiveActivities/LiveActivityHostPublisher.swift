@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 @MainActor
 package final class LiveActivityHostPublisher {

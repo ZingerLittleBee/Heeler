@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Settings › Agents & Accounts (#621, #622): the one place to keep Launch
 /// Presets and each Host's Accounts for every harness. New Agent offers the

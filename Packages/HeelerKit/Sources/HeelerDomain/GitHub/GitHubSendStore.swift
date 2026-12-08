@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerCore
 
 /// What Send to Agent asks the Agent to do with a pull request or an issue.
 package enum GitHubSendMode: String, Identifiable, Sendable {

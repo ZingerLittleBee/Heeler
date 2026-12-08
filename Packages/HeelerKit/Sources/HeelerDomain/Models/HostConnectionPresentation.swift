@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package struct HostConnectionPresentation: Equatable {
     package let title: String

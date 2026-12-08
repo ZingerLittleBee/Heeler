@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
 import UserNotifications
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
+import HeelerDomain
 
     /// The only entry point for deterministic product screenshots. The
     /// entire implementation is excluded from device and Release builds.
@@ -146,9 +150,6 @@ import UserNotifications
                 await console.resume()
                 if DemoScreenshotMode.showsPluginStates {
                     await notificationPreferences.refresh()
-                    for host in DemoScreenshotFixture.pluginStateHosts {
-                        await notificationPreferences.setNotificationsEnabled(true, for: host)
-                    }
                 }
             }
         }
@@ -193,12 +194,21 @@ import UserNotifications
             }
             let relaySettings = NotificationRelaySettings(defaults: defaults)
             let notificationRouter = AgentNotificationRouter()
+            let notificationChoices = NotificationChoices()
+            if showsPluginStates {
+                notificationChoices.setOn(true)
+                notificationChoices.setLiveActivity(true)
+                let shown = Set(DemoScreenshotFixture.pluginStateHosts.map(\.id))
+                notificationChoices.setIncluded(
+                    false, for: DemoScreenshotFixture.hosts.map(\.id).filter { !shown.contains($0) })
+            }
             let notificationPreferences = NotificationPreferencesStore(
                 transports: console,
                 deviceToken: { showsPluginStates ? pushRegistration.deviceToken : nil },
                 relayBaseURL: { nil },
                 ceremony: NotificationRegistrationCeremony(
-                    keys: NotificationKeyStore(secrets: VolatileSecretStore(), mirror: nil)))
+                    keys: NotificationKeyStore(secrets: VolatileSecretStore(), mirror: nil)),
+                choices: notificationChoices)
             let liveActivityPreferences = LiveActivityPreferences(defaults: defaults)
             for id in DemoScreenshotFixture.pluginStateLiveActivityHostIDs {
                 liveActivityPreferences.setEnabled(true, for: id)

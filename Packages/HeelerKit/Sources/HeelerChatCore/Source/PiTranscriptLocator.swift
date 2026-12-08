@@ -1,4 +1,6 @@
 import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
 package enum PiTranscriptUnavailable: Error, Equatable, Sendable {
     case notFound(searchedAll: Bool)

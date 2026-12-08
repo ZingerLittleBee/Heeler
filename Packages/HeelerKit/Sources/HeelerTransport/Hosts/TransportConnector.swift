@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// Opens a connected Transport for the given settings: the seam between UI
 /// stores and real SSH. Production is `SSHTransportConnector`; tests inject

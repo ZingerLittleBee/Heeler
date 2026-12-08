@@ -56,12 +56,9 @@ struct RexComposerSendTests {
             .filter { $0.hasPrefix(terminal) || $0 == "block.event" }
         let modes = RexInventoryWire.terminalMethod("modes")
         let format = RexInventoryWire.terminalMethod("format")
-        let blobRead = RexInventoryWire.terminalMethod("blob_read")
         let pasteIndex = try #require(methods.firstIndex(of: "block.event"))
-        // Pre-lane and in-lane reads run concurrently before the paste, then
-        // a fresh process read confirms the holder before Enter.
         let beforePaste = Array(methods[..<pasteIndex])
-        #expect(beforePaste.sorted() == [process, format, blobRead, modes, process, modes].sorted())
+        #expect(beforePaste.sorted() == [process, format, modes, process, modes].sorted())
         #expect(Array(methods[pasteIndex...]) == ["block.event", process, RexChatRig.write])
         await rig.tookNothing()
     }

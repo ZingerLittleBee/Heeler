@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
 
 struct DroidHookSheet: View {
     let host: String

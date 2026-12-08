@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// Where Move to Workspace puts a Pane. herdr can also move one into an
 /// existing Tab beside a Pane there; Heeler never asks for that, since it

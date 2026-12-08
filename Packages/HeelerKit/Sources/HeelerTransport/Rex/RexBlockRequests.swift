@@ -1,5 +1,7 @@
 import Foundation
 import Synchronization
+import HeelerExtensionCore
+import HeelerCore
 
 /// The order input to one Rex block leaves this side in (ADR 0052): Rex may
 /// apply requests out of order while several are out, so an open terminal

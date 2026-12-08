@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import HeelerCore
+import HeelerChatCore
 
 /// Chat's answer to herdr's Blocked (ADR 0024): the dialog on the Agent's
 /// screen as a native card, answered with keys.

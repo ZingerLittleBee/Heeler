@@ -9,6 +9,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// The desktop-app control on the real framed transport, with the exec scripted:
 /// how `herdr-app status` reads, and that `do` runs once whatever comes of it.

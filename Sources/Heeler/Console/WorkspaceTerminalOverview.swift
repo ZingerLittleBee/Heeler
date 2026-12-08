@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 enum TerminalOverviewPick {
     case terminal(ConsoleTerminal)

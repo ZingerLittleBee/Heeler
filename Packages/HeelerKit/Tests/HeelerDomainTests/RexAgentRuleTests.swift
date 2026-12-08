@@ -8,6 +8,7 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 /// Which Rex terminal is an Agent and the status it reads (ADR 0054): the
 /// foreground read by the rule every kind uses, from what Rex gives of it, and

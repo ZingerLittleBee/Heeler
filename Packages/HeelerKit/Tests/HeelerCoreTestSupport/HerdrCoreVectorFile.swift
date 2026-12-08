@@ -1,6 +1,7 @@
 import Foundation
 
 import HeelerCore
+import HeelerExtensionCore
 
 /// The shared herdr-core frame vectors from `plugin/test-vectors/`, bundled
 /// into the test target as a resource. Captured from a fixture core; every case

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 /// The core each detail in one window keeps to, past the views that show it.
 ///

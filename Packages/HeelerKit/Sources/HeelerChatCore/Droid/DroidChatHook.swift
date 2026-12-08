@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import HeelerCore
 
 package enum DroidChatHook: CommandHookSettings {
     package typealias Action = DroidChatHookAction
