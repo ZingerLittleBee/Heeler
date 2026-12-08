@@ -3874,7 +3874,14 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the first transport should connect") {
-            store.hostStatuses[host.id] == .connected
+            let subscribedToPane =
+                await first.capturedSubscriptions.last?.contains {
+                    if case .pane(_, paneID: "w1:p1") = $0 { true } else { false }
+                } == true
+            return store.hostStatuses[host.id] == .connected
+                && store.isHostReadyForInput(host.id)
+                && store.agents.count == 1
+                && subscribedToPane
         }
         #expect(store.hostConnectionGenerations[host.id] == 0)
 
