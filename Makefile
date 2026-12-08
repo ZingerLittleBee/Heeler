@@ -30,8 +30,9 @@ IOS_WATCH_DEBOUNCE ?= 1s
 # `make install DEVICE=<udid>` or `make install-ipad DEVICE_IPAD=<udid>`.
 DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
 DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
+RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,$(if $(shell command -v uvx 2>/dev/null),uvx ruff,ruff))
 
-.PHONY: help generate resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
+.PHONY: help generate resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
 
 # Command-line DERIVED overrides remain supported for either platform.
 test-app test-directory-browser-ui sim build-sim sim-id: DERIVED = $(DERIVED_SIMULATOR)
@@ -157,6 +158,12 @@ check-test-membership: ## Check that the committed project compiles every app te
 
 check-invariants: ## Check Swift safety, layer boundaries, exact pins, and target membership
 	python3 scripts/check-swift-invariants.py
+
+check-lint: ## Check Python scripts with ruff and JS/TS packages with oxlint and tsc
+	$(RUFF) check scripts/
+	npm --prefix plugin run check
+	npm --prefix relay run check
+	pnpm --dir adhoc-host run check
 
 test-tools: check-agent-docs check-test-membership check-invariants ## Test agent tooling, or run the named TOOL_TESTS sequentially
 	python3 scripts/run-tool-tests.py
