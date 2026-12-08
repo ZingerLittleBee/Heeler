@@ -4743,6 +4743,11 @@ package final class ConsoleStore {
             && !projection.panesAwaitingForeground.isEmpty
     }
 
+    private func isConnectedAwaitingInventory(_ projection: any ConsoleHostProjection) -> Bool {
+        (hostStatuses[projection.host.id] ?? projection.status) == .connected
+            && (projection.isAwaitingSnapshot || !projection.panesAwaitingForeground.isEmpty)
+    }
+
     private func showsSavedChats(for projection: any ConsoleHostProjection) -> Bool {
         let awaitingSnapshot = projection.status != .connected || projection.isAwaitingSnapshot
         let awaitingForegrounds = isAwaitingAgentForegrounds(for: projection)
@@ -4785,7 +4790,10 @@ package final class ConsoleStore {
                 savedSortBuckets[agentID] = bucket
             }
             let hostReadiness = readiness(of: projection.host)
-            if isRecoveringHost(projection), let retained = retainedLiveAgentsByHost[hostID], !retained.isEmpty {
+            if isConnectedAwaitingInventory(projection),
+                let retained = retainedLiveAgentsByHost[hostID],
+                !retained.isEmpty
+            {
                 let retainedStatusByID = Dictionary(uniqueKeysWithValues: retained.map { ($0.id, $0.agent.status) })
                 let preserved = saved.map { entry -> ConsoleAgent in
                     guard let status = retainedStatusByID[entry.id] else { return entry }
@@ -4794,7 +4802,7 @@ package final class ConsoleStore {
                     return copy
                 }
                 recoveringSavedPairs.append(contentsOf: preserved.map { ($0, hostReadiness) })
-            } else if isRecoveringHost(projection) {
+            } else if isConnectedAwaitingInventory(projection) {
                 recoveringSavedPairs.append(contentsOf: saved.map { ($0, hostReadiness) })
             } else {
                 offlineSavedPairs.append(contentsOf: saved.map { ($0, hostReadiness) })
