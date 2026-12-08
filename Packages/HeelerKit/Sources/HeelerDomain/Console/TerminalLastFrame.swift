@@ -90,6 +90,14 @@ package final class TerminalLastFrameKeeper {
         show(frame, replacing: surface)
     }
 
+    /// `surface`, a pipeline the picture was carried to, ended before it
+    /// drew: the picture no longer stands for anything that is coming. A
+    /// picture of the pipeline the user saw stays, for the teardown handover.
+    func forgetCarried(of surface: TerminalSurfaceID) {
+        guard let kept, kept.carried, kept.surface == surface else { return }
+        self.kept = nil
+    }
+
     /// A return finds `surface`, a pipeline the picture was carried to, still
     /// on its way: the picture stands in for it, as a handed one does.
     func showKept(over surface: TerminalSurfaceID) {

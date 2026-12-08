@@ -243,6 +243,7 @@ package final class AgentAttachStore {
     private func recoveryPipelineDidFinish(_ pipelineID: TerminalSurfaceID) {
         guard terminalRecoveryOwner == nil, terminal.surfaceID == pipelineID else { return }
         lastFrames.drop()
+        if lifecycleState == .active { lastFrames.forgetCarried(of: pipelineID) }
     }
 
     #if DEBUG

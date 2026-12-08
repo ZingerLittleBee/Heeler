@@ -409,6 +409,7 @@ package final class ShellTerminalStore {
     private func pipelineDidFinish(_ pipelineID: TerminalSurfaceID) {
         guard !isReplacing, terminal.surfaceID == pipelineID else { return }
         lastFrames.drop()
+        if lifecycleState == .active { lastFrames.forgetCarried(of: pipelineID) }
     }
 
     /// Input reaches the terminal only once it speaks for itself: while the

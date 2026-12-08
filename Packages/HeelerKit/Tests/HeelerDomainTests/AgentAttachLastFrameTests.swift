@@ -669,4 +669,28 @@ struct AgentAttachLastFrameTests {
 
         #expect(store.takeLastFrame() == nil)
     }
+
+    @Test func aRedialPipelineThatEndedDropsTheKeptFrame() async throws {
+        let transport = ScriptedTransport()
+        let generation = Box<UInt64>(1)
+        let store = makeStore(transport: transport, generation: generation)
+        try await goLive(store, transport)
+        let seen = store.terminalID
+        store.keepLastFrame(try frame())
+        generation.value = 2
+        store.transportGenerationDidChange(2)
+        try await waitUntil("the redial pipeline") { store.terminalID != seen }
+        store.viewDidResize(cols: 80, rows: 24)
+        try await waitUntil("the redial attach opens") { await transport.attachRequests.count == 2 }
+        try await waitUntil("the redial session opens") { await transport.hasLiveAttachSession }
+
+        await transport.endAttachFromRemote()
+        try await waitUntil("the redial attach ends") {
+            if case .ended = store.terminalStatus { return true }
+            return false
+        }
+        await store.leaveForTerminalHandoff().value
+
+        #expect(store.takeLastFrame() == nil)
+    }
 }

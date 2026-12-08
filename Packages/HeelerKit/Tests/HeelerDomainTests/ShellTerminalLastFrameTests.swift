@@ -449,4 +449,28 @@ struct ShellTerminalLastFrameTests {
 
         #expect(store.takeLastFrame() == nil)
     }
+
+    @Test func aRedialPipelineThatEndedDropsTheKeptFrame() async throws {
+        let transport = ScriptedTransport()
+        let store = makeStore(transport: transport)
+        try await goLive(store, transport)
+        let seen = store.terminalID
+        store.keepLastFrame(try frame())
+        store.transportGenerationDidChange(2)
+        try await waitUntil("the redial pipeline") { store.terminalID != seen }
+        store.viewDidResize(cols: 80, rows: 24)
+        try await waitUntil("the redial attach opens") { await transport.attachRequests.count == 2 }
+        try await waitUntil("the redial session opens") { await transport.hasLiveAttachSession }
+
+        // The pipeline the picture was carried to ended before it drew: the
+        // picture no longer stands for anything that is coming.
+        await transport.endAttachFromRemote()
+        try await waitUntil("the redial attach ends") {
+            if case .ended = store.terminalStatus { return true }
+            return false
+        }
+        await store.leave().value
+
+        #expect(store.takeLastFrame() == nil)
+    }
 }
