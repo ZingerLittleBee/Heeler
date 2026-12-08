@@ -647,7 +647,11 @@ extension ConsoleView {
                                 if horizontalSizeClass == .regular {
                                     NavigationBarTopReader { detailBar = $0 }
                                 } else {
-                                    ConsoleDetailDepartureProbe { detailWillLeaveForList(in: tab) }
+                                    ConsoleDetailDepartureProbe(
+                                        tab: tab,
+                                        request: detailDeparture,
+                                        onLeaveForList: { detailWillLeaveForList(in: tab) }
+                                    )
                                         .frame(width: 0, height: 0)
                                         .allowsHitTesting(false)
                                         .accessibilityHidden(true)
@@ -993,8 +997,8 @@ extension ConsoleView {
     func detail(in tab: ConsoleTab) -> some View {
         if let id = notificationRouter.path.last {
             if let receipt = matchingRemovedWorktreeReceipt(for: id) {
-                removedWorktreeSurface(receipt)
-            } else if let agent = console.detailAgent(for: id) {
+                removedWorktreeSurface(receipt, in: tab)
+            } else if let agent = console.detailAgent(for: id) ?? compactPop.closingAgent(for: id) {
                 ConsoleAgentDetailHost(
                     agent: agent,
                     deps: deps,
@@ -1005,14 +1009,16 @@ extension ConsoleView {
                     sceneRouting: sceneRouting,
                     shellRoute: shellRoute(over: id),
                     onSwitch: { selectAgent($0) },
-                    onClosed: { clearSelection() },
+                    onClosed: { leaveDetail(in: tab, closingAgent: agent) },
                     onSelectTerminal: { selectTerminal($0) },
                     onChangesDidClose: { changesDidClose(in: tab) })
             } else {
                 let presentation = MissingAgentPresentation(
                     agentID: id, console: console, hosts: hosts)
                 missingAgentSurface(
-                    presentation, isRestoring: console.isRestoringSavedChats(on: id.hostID))
+                    presentation,
+                    isRestoring: console.isRestoringSavedChats(on: id.hostID),
+                    in: tab)
             }
         } else if let selectedTerminal {
             ConsoleTerminalDetailHost(
@@ -1023,7 +1029,7 @@ extension ConsoleView {
                 currentTab: { currentTab },
                 onSelectAgent: { selectAgent($0) },
                 onSelectTerminal: { openTerminal($0, from: tab) },
-                onBack: { clearSelection() })
+                onBack: { leaveDetail(in: tab) })
         } else {
             ConsoleEmptyDetailView(
                 presentation: ConsoleEmptyDetailPresentation(
@@ -1060,7 +1066,8 @@ extension ConsoleView {
     }
 
     func removedWorktreeSurface(
-        _ receipt: WorktreeRemovalReceipt
+        _ receipt: WorktreeRemovalReceipt,
+        in tab: ConsoleTab
     ) -> some View {
         ContentUnavailableView {
             Label("Worktree Removed", systemImage: "checkmark.circle")
@@ -1069,7 +1076,7 @@ extension ConsoleView {
                 "The checkout at \(receipt.request.identity.checkoutPath) was removed and its workspace was closed. No branch was deleted."
             )
         } actions: {
-            Button("Back to Console") { notificationRouter.path = [] }
+            Button("Back to Console") { leaveDetail(in: tab) }
                 .buttonStyle(.borderedProminent)
                 .hoverEffect(.highlight)
         }
@@ -1077,14 +1084,16 @@ extension ConsoleView {
 
     @ViewBuilder
     func missingAgentSurface(
-        _ presentation: MissingAgentPresentation, isRestoring: Bool
+        _ presentation: MissingAgentPresentation,
+        isRestoring: Bool,
+        in tab: ConsoleTab
     ) -> some View {
         let isCertBlocked = !isRestoring
             && (presentation.cause == .hostFailed || presentation.cause == .hostReconnecting)
             && SSHCertificateProfileStore.shared.actionableIssue(
                 forProfileID: presentation.certificateProfileID) != nil
         if isCertBlocked {
-            MissingAgentUnavailableView(presentation: presentation) { clearSelection() }
+            MissingAgentUnavailableView(presentation: presentation) { leaveDetail(in: tab) }
         } else if isRestoring || presentation.renderingMode == .progress {
             MissingAgentProgressView(
                 presentation: presentation,
@@ -1092,7 +1101,7 @@ extension ConsoleView {
                 appearance: themeAppearance,
                 showsStatus: !isRestoring)
         } else {
-            MissingAgentUnavailableView(presentation: presentation) { clearSelection() }
+            MissingAgentUnavailableView(presentation: presentation) { leaveDetail(in: tab) }
         }
     }
 }

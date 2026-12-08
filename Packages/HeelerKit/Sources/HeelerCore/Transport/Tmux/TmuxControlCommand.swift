@@ -12,6 +12,15 @@ package struct TmuxControlCommand: Equatable, Sendable {
         self.words = words
     }
 
+    package static func leavingMode(of pane: String) -> TmuxControlCommand {
+        TmuxControlCommand(
+            [
+                "if-shell", "-F", "-t", pane, "#{pane_in_mode}",
+                TmuxControlCommand(["copy-mode", "-q", "-t", pane]).line,
+                TmuxControlCommand(["display-message", "-p", ""]).line,
+            ])
+    }
+
     /// The line without its newline. It never holds one: every control
     /// character in a word is written as an escape.
     package var line: String {

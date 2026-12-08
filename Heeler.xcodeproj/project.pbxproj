@@ -22,6 +22,7 @@
 		095DE02E6C3FB7496B8A76F7 /* WireFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1714B269F6C9D0BACA209AF /* WireFixtures.swift */; };
 		09C7B75B4780E79E3221E9C4 /* TerminalAgentSwitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8509C4FD5C50A0D7AFEC1A /* TerminalAgentSwitcher.swift */; };
 		0A59065950BEA65DB1C05243 /* HeelerSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 6B0C40F1407743FF92CC9242 /* HeelerSSH */; };
+		0A606EC74E387CB0244C17E2 /* SeededFuzzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0D072406E6D5C5AA57F76E2 /* SeededFuzzer.swift */; };
 		0A6FF2E2D4F5CFF465D41F7C /* HeelerOverlay in Frameworks */ = {isa = PBXBuildFile; productRef = 91A9C5576393F944C6406F2C /* HeelerOverlay */; };
 		0B45804585BD82EEE10FC7E7 /* ChatTextSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FB458B40FE973747F51430F /* ChatTextSelection.swift */; };
 		0CA75907397EA525E9E7D742 /* ShellTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 819E36D9E9AE398B986ECACC /* ShellTerminalView.swift */; };
@@ -894,6 +895,7 @@
 		DF03F1F5BE224B01F279BE10 /* UIColorMix.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIColorMix.swift; sourceTree = "<group>"; };
 		DF5D81EC4B173EEEF297F400 /* ScreenFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenFixture.swift; sourceTree = "<group>"; };
 		E0CF924A5A56449015AB3AAE /* AgentDetailHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailHeader.swift; sourceTree = "<group>"; };
+		E0D072406E6D5C5AA57F76E2 /* SeededFuzzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeededFuzzer.swift; sourceTree = "<group>"; };
 		E0D337C054FB9D9E5814193E /* AgentMarks.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = AgentMarks.xcassets; sourceTree = "<group>"; };
 		E24C0B60FDE0AD3D3ABD13E4 /* AgentListFieldsAddFieldSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentListFieldsAddFieldSheet.swift; sourceTree = "<group>"; };
 		E358F8FCF35FCD51358D1D06 /* AgyModelSwitchLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgyModelSwitchLiveTests.swift; sourceTree = "<group>"; };
@@ -1162,6 +1164,7 @@
 				CB9E61902F5C33B6136EDF73 /* PairingCodeVectorFile.swift */,
 				10CDCE3218E3EB9F336BC697 /* PollBudget.swift */,
 				DF5D81EC4B173EEEF297F400 /* ScreenFixture.swift */,
+				E0D072406E6D5C5AA57F76E2 /* SeededFuzzer.swift */,
 				FDDEF16E06B7DD163A682168 /* ShellWord.swift */,
 				7214946E608D3F16E49ABC3B /* SidebarLayoutVectorFile.swift */,
 				C4BC374C594A92B523AF220D /* TmuxInputVectorFile.swift */,
@@ -2591,6 +2594,7 @@
 				B2E20FBEA7684162A53E0ADF /* ScriptedRexHost.swift in Sources */,
 				191B150C7E2B0B2CC52931B7 /* ScriptedTmuxHost.swift in Sources */,
 				E4B62FB8DE7C9D7A9ECA293D /* ScriptedTransport.swift in Sources */,
+				0A606EC74E387CB0244C17E2 /* SeededFuzzer.swift in Sources */,
 				86D405A218C9437C9FDB4C52 /* SharedChatTestFixtures.swift in Sources */,
 				19708CED7649D79E0F77D6B4 /* ShellWord.swift in Sources */,
 				C741030ACD5D4002EE27D279 /* SidebarLayoutVectorFile.swift in Sources */,

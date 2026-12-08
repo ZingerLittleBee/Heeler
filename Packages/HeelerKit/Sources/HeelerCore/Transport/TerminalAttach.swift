@@ -980,6 +980,7 @@ package final class TerminalAttachInputQueue: Sendable {
     package func pump(
         coalesceKeystrokes: Bool = false,
         write: (Data) async throws -> Void,
+        scroll: ((Data) async throws -> Void)? = nil,
         resize: (Int, Int) async throws -> Void
     ) async throws {
         defer { stopPumping() }
@@ -1014,7 +1015,11 @@ package final class TerminalAttachInputQueue: Sendable {
                 }
             case .input(.scroll(let data)):
                 do {
-                    try await write(data)
+                    if let scroll {
+                        try await scroll(data)
+                    } else {
+                        try await write(data)
+                    }
                 } catch TerminalAttachInputError.notSent {
                     continue
                 }

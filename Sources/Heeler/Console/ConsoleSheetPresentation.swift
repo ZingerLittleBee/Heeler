@@ -106,10 +106,12 @@ struct ConsoleStatusSheetPresentationModifier: ViewModifier {
             if let detent {
                 content
                     .presentationDetents([.fraction(0.6), .large], selection: detent)
+                    .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.6)))
                     .presentationDragIndicator(.visible)
             } else {
                 content
                     .presentationDetents([.fraction(0.6), .large])
+                    .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.6)))
                     .presentationDragIndicator(.visible)
             }
         }

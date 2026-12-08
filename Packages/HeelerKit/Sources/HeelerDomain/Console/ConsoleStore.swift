@@ -265,6 +265,7 @@ package final class ConsoleStore {
     package private(set) var chatDisplayAgents: [ConsoleAgent] = []
     @ObservationIgnored package private(set) var chatDisplayAgentsRevision: UInt64 = 0
     package private(set) var savedChatEntries: [ConsoleAgent.ID: HostReadiness] = [:]
+    package private(set) var offlineSavedAgentIDs: Set<ConsoleAgent.ID> = []
 
     package var recoveryGraceHostIDs: Set<Host.ID> {
         access(keyPath: \.recoveryGraceHostIDs)
@@ -687,9 +688,12 @@ package final class ConsoleStore {
     @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
     @ObservationIgnored private var foregroundResumingHostIDs: Set<Host.ID> = []
     @ObservationIgnored private let weakNetworkGracePeriod: Duration
+    @ObservationIgnored private let initialConnectGracePeriod: Duration
     @ObservationIgnored private var retainedLiveAgentsByHost: [Host.ID: [ConsoleAgent]] = [:]
     @ObservationIgnored private var recoveryGraceTasks: [Host.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var recoveryGraceExpiredHosts: Set<Host.ID> = []
+    @ObservationIgnored private var initialConnectGraceTasks: [Host.ID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var initialConnectGraceExpiredHosts: Set<Host.ID> = []
     @ObservationIgnored private var chatSessionEventRevisions: [ConsoleAgent.ID: UInt64] = [:]
     @ObservationIgnored private var terminalSnapshotRevisions: [Host.ID: UInt64] = [:]
     @ObservationIgnored private var terminalTransportGenerations: [Host.ID: UInt64] = [:]
@@ -767,9 +771,11 @@ package final class ConsoleStore {
         coreWindowsChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedWindowsCoreChatPrograms,
         chatTiming: AgentChatStore.Timing = AgentChatStore.Timing(),
         chatNow: @escaping @Sendable () -> Date = { Date() },
-        weakNetworkGracePeriod: Duration = .seconds(15)
+        weakNetworkGracePeriod: Duration = .seconds(15),
+        initialConnectGracePeriod: Duration = .seconds(3)
     ) {
         self.weakNetworkGracePeriod = weakNetworkGracePeriod
+        self.initialConnectGracePeriod = initialConnectGracePeriod
         self.coreLinuxChatPrograms = coreLinuxChatPrograms
         self.coreMacOSChatPrograms = coreMacOSChatPrograms
         self.coreWindowsChatPrograms = coreWindowsChatPrograms
@@ -1011,12 +1017,15 @@ package final class ConsoleStore {
 
     private func activate(revalidating: Bool) async {
         await enqueueLifecycleTransition { [self] in
+            let wasActive = isActive
             isActive = true
             for store in chatStores.values { store.resume() }
             let projections = Array(self.hostStates.values.map(\.projection))
             let suspendedIDs = projections.compactMap { $0.status == .suspended ? $0.host.id : nil }
             if !suspendedIDs.isEmpty {
                 foregroundResumingHostIDs.formUnion(suspendedIDs)
+            }
+            if !projections.isEmpty, !wasActive || !suspendedIDs.isEmpty {
                 rebuild()
             }
             await withTaskGroup(of: Void.self) { group in
@@ -4874,6 +4883,7 @@ package final class ConsoleStore {
         if listedAgentIDs != listed { listedAgentIDs = listed }
         closingAgentIDs.formIntersection(listed)
         reconcileRecoveryGrace(liveAgents: nextAgents)
+        reconcileInitialConnectGrace()
         rebuildChatDisplayAgents()
     }
 
@@ -4965,6 +4975,8 @@ package final class ConsoleStore {
     private func clearRecoveryGrace(for hostID: Host.ID) {
         recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
         recoveryGraceExpiredHosts.remove(hostID)
+        initialConnectGraceTasks.removeValue(forKey: hostID)?.cancel()
+        initialConnectGraceExpiredHosts.remove(hostID)
         retainedLiveAgentsByHost.removeValue(forKey: hostID)
         _ = updateHostField(\.isInRecoveryGrace, for: hostID, to: false, notifying: \.recoveryGraceHostIDs)
     }
@@ -4974,7 +4986,15 @@ package final class ConsoleStore {
             task.cancel()
         }
         recoveryGraceTasks.removeAll()
+        for id in recoveryGraceExpiredHosts {
+            retainedLiveAgentsByHost.removeValue(forKey: id)
+            initialConnectGraceExpiredHosts.insert(id)
+        }
         recoveryGraceExpiredHosts.removeAll()
+        for task in initialConnectGraceTasks.values {
+            task.cancel()
+        }
+        initialConnectGraceTasks.removeAll()
     }
 
     private func isRecoveringHost(_ projection: any ConsoleHostProjection) -> Bool {
@@ -5056,6 +5076,53 @@ package final class ConsoleStore {
         _ = updateHostBoolFacet(\.isInRecoveryGrace, notifying: \.recoveryGraceHostIDs, from: nextGraceHosts)
     }
 
+    private func reconcileInitialConnectGrace() {
+        for projection in hostStates.values.map(\.projection) {
+            let hostID = projection.host.id
+            let status = hostStatuses[hostID] ?? projection.status
+            if status == .connected {
+                initialConnectGraceTasks.removeValue(forKey: hostID)?.cancel()
+                if !projection.isAwaitingSnapshot && projection.panesAwaitingForeground.isEmpty {
+                    initialConnectGraceExpiredHosts.remove(hostID)
+                } else if recoveryGraceExpiredHosts.contains(hostID) {
+                    initialConnectGraceExpiredHosts.insert(hostID)
+                }
+            } else if isWithinRecoveryGrace(for: hostID) {
+                initialConnectGraceTasks.removeValue(forKey: hostID)?.cancel()
+            } else if status == .connecting,
+                hostStandingFailures[hostID] == nil,
+                !recoveryGraceExpiredHosts.contains(hostID)
+            {
+                if !initialConnectGraceExpiredHosts.contains(hostID) {
+                    if !isActive {
+                        initialConnectGraceTasks.removeValue(forKey: hostID)?.cancel()
+                    } else if initialConnectGracePeriod <= .zero {
+                        initialConnectGraceExpiredHosts.insert(hostID)
+                    } else if initialConnectGraceTasks[hostID] == nil {
+                        let delay = initialConnectGracePeriod
+                        initialConnectGraceTasks[hostID] = Task { [weak self] in
+                            try? await Task.sleep(for: delay)
+                            guard !Task.isCancelled, let self else { return }
+                            self.initialConnectGraceTasks[hostID] = nil
+                            self.initialConnectGraceExpiredHosts.insert(hostID)
+                            self.rebuildAgentOrder()
+                        }
+                    }
+                }
+            } else {
+                initialConnectGraceTasks.removeValue(forKey: hostID)?.cancel()
+                if let status {
+                    let isPaused = status == .suspended
+                        && (!isActive || networkPausedHostIDs.contains(hostID)
+                            || foregroundResumingHostIDs.contains(hostID))
+                    if !isPaused {
+                        initialConnectGraceExpiredHosts.insert(hostID)
+                    }
+                }
+            }
+        }
+    }
+
     private func isAwaitingAgentForegrounds(for projection: any ConsoleHostProjection) -> Bool {
         projection.status == .connected
             && !projection.isAwaitingSnapshot
@@ -5067,6 +5134,19 @@ package final class ConsoleStore {
             && (projection.isAwaitingSnapshot || !projection.panesAwaitingForeground.isEmpty)
     }
 
+    private func isAnchoredSavedHost(_ projection: any ConsoleHostProjection) -> Bool {
+        let hostID = projection.host.id
+        if isConnectedAwaitingInventory(projection) {
+            return !initialConnectGraceExpiredHosts.contains(hostID)
+                && !recoveryGraceExpiredHosts.contains(hostID)
+        }
+        guard (hostStatuses[hostID] ?? projection.status) == .connecting,
+            hostStandingFailures[hostID] == nil,
+            !initialConnectGraceExpiredHosts.contains(hostID),
+            !recoveryGraceExpiredHosts.contains(hostID)
+        else { return false }
+        return true
+    }
     private func showsSavedChats(for projection: any ConsoleHostProjection) -> Bool {
         let awaitingSnapshot = projection.status != .connected || projection.isAwaitingSnapshot
         let awaitingForegrounds = isAwaitingAgentForegrounds(for: projection)
@@ -5109,7 +5189,7 @@ package final class ConsoleStore {
                 savedSortBuckets[agentID] = bucket
             }
             let hostReadiness = readiness(of: projection.host)
-            if isConnectedAwaitingInventory(projection),
+            if isAnchoredSavedHost(projection),
                 let retained = retainedLiveAgentsByHost[hostID],
                 !retained.isEmpty
             {
@@ -5121,7 +5201,7 @@ package final class ConsoleStore {
                     return copy
                 }
                 recoveringSavedPairs.append(contentsOf: preserved.map { ($0, hostReadiness) })
-            } else if isConnectedAwaitingInventory(projection) {
+            } else if isAnchoredSavedHost(projection) {
                 recoveringSavedPairs.append(contentsOf: saved.map { ($0, hostReadiness) })
             } else {
                 offlineSavedPairs.append(contentsOf: saved.map { ($0, hostReadiness) })
@@ -5130,9 +5210,11 @@ package final class ConsoleStore {
         let allSavedPairs = recoveringSavedPairs + offlineSavedPairs
         let nextDisplay: [ConsoleAgent]
         let nextSavedEntries: [ConsoleAgent.ID: HostReadiness]
+        let nextOfflineSavedIDs: Set<ConsoleAgent.ID>
         if inGraceAgents.isEmpty && allSavedPairs.isEmpty {
             nextDisplay = agents
             nextSavedEntries = [:]
+            nextOfflineSavedIDs = []
         } else {
             let serverOrder = catalogServerOrder()
             let anchoredUnsorted = agents + inGraceAgents + recoveringSavedPairs.map(\.agent)
@@ -5159,12 +5241,14 @@ package final class ConsoleStore {
             nextSavedEntries = Dictionary(allSavedPairs.map { ($0.agent.id, $0.readiness) }) {
                 first, _ in first
             }
+            nextOfflineSavedIDs = Set(offlineSavedPairs.map(\.agent.id))
         }
         if chatDisplayAgents != nextDisplay {
             chatDisplayAgents = nextDisplay
             chatDisplayAgentsRevision &+= 1
         }
         if savedChatEntries != nextSavedEntries { savedChatEntries = nextSavedEntries }
+        if offlineSavedAgentIDs != nextOfflineSavedIDs { offlineSavedAgentIDs = nextOfflineSavedIDs }
         var nextStructures: [Host.ID: [ChatCachedWorkspace]?] = [:]
         for projection in hostStates.values.map(\.projection)
         where showsSavedChats(for: projection) || projection.isAwaitingCheckouts {

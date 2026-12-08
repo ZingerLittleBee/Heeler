@@ -418,6 +418,13 @@ struct TmuxControlCommandTests {
                 == #"x "it's \"a\" \$HOME \~ \\ \033[1m\n\177中""#)
     }
 
+    @Test func leavingAModeIsATestOfThePane() {
+        #expect(
+            ScriptedTmuxHost.words(of: TmuxControlCommand.leavingMode(of: "%0").line) == [
+                "if-shell", "-F", "-t", "%0", "#{pane_in_mode}", #"copy-mode -q -t "%0""#, #"display-message -p """#,
+            ])
+    }
+
     @Test func aLineNeverHoldsANewline() {
         let line = TmuxControlCommand(["a\nb", "\r"]).line
         #expect(!line.contains { $0.isNewline })

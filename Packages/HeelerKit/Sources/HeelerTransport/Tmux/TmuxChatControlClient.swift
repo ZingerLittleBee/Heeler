@@ -4,6 +4,7 @@ import HeelerCore
 
 package actor TmuxChatControlClient {
     package static let idleTimeout: Duration = .seconds(120)
+    package static let bracketedPasteProbeFormat = "#{pane_id} #{bracket_paste_flag} #{pane_in_mode}"
     private static let closeTimeout: Duration = .seconds(2)
 
     private struct ActiveSession: Sendable {
@@ -124,7 +125,7 @@ package actor TmuxChatControlClient {
             }
         }
 
-        let probeCommand = TmuxControlCommand(["display-message", "-p", "-t", pane, "#{pane_id} #{bracket_paste_flag}"])
+        let probeCommand = TmuxControlCommand(["display-message", "-p", "-t", pane, Self.bracketedPasteProbeFormat])
         var (session, wasWarm) = try await acquireSession(paths: paths, expectedInstance: expectedInstance)
         let reply: TmuxControlReply
         do {
@@ -166,20 +167,21 @@ package actor TmuxChatControlClient {
             },
             sendKey: { name, sleep in
                 let outcome = await Self.runSendCommand(
-                    ["send-keys", "-t", pane, name], on: client, sleep: sleep)
+                    ["send-keys", "-t", pane, name], leavingModeOf: pane, on: client, sleep: sleep)
                 if outcome == .left { activity?() }
                 return outcome
             },
             sendText: { text, sleep in
                 guard !text.isEmpty else { return .left }
                 let outcome = await Self.runSendCommand(
-                    ["send-keys", "-l", "-t", pane, "--", text], on: client, sleep: sleep)
+                    ["send-keys", "-l", "-t", pane, "--", text], leavingModeOf: pane, on: client, sleep: sleep)
                 if outcome == .left { activity?() }
                 return outcome
             },
             sendHexByte: { byte, sleep in
                 let outcome = await Self.runSendCommand(
-                    ["send-keys", "-H", "-t", pane, String(format: "%02x", byte)], on: client, sleep: sleep)
+                    ["send-keys", "-H", "-t", pane, String(format: "%02x", byte)], leavingModeOf: pane, on: client,
+                    sleep: sleep)
                 if outcome == .left { activity?() }
                 return outcome
             },
@@ -450,7 +452,8 @@ package actor TmuxChatControlClient {
         guard let line = reply.lines.first else { return .unreportedAndNotTurnedOff }
         let text = String(decoding: line, as: UTF8.self)
         let fields = text.split(separator: " ", omittingEmptySubsequences: false)
-        if fields.count == 2, fields[0] == pane {
+        if fields.count == 3, fields[0] == pane {
+            guard !TmuxPaneModes.isInMode(String(fields[2])) else { return .unreportedAndNotTurnedOff }
             switch fields[1] {
             case "1": return .enabled
             case "0": return .disabled
@@ -520,6 +523,7 @@ package actor TmuxChatControlClient {
         let sent = Mutex(false)
         let reply: PasteReply
         do {
+            try await leaveMode(of: pane, on: client)
             let pasted = try await client.run(
                 after: TmuxControlCommand(["set-buffer", "-b", bufferName, "--", text]),
                 TmuxControlCommand(["paste-buffer", "-p", "-r", "-d", "-b", bufferName, "-t", pane]),
@@ -576,14 +580,20 @@ package actor TmuxChatControlClient {
         }
     }
 
+    private static func leaveMode(of pane: String, on client: TmuxControlClient) async throws {
+        try await client.post(.leavingMode(of: pane), replies: 2)
+    }
+
     private static func runSendCommand(
         _ words: [String],
+        leavingModeOf pane: String? = nil,
         on client: TmuxControlClient,
         sleep: @escaping TmuxAttachSend.Sleep
     ) async -> TmuxSendWriteOutcome {
         guard await client.end == nil else { return .notLeft }
         let sent = Mutex(false)
         do {
+            if let pane { try await leaveMode(of: pane, on: client) }
             let succeeded = try await client.run(
                 TmuxControlCommand(words),
                 timeout: TmuxPaneAttach.answerTimeout,
@@ -605,6 +615,7 @@ package actor TmuxChatControlClient {
         guard key.isExtended else { return true }
         guard await client.end == nil else { return nil }
         do {
+            try await leaveMode(of: pane, on: client)
             let reply = try await client.run(
                 TmuxControlCommand(["display-message", "-p", "-t", pane, TmuxKey.paneKeyModeFormat]),
                 timeout: TmuxPaneAttach.answerTimeout,

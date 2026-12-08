@@ -166,6 +166,23 @@ struct TmuxComposerSendTests {
         await fixture.finish()
     }
 
+    @Test(arguments: [1, 2])
+    func sendsToAPaneInAModeByLeavingTheModeFirst(modes: Int) async throws {
+        let fixture = try await Fixture()
+        for _ in 0..<modes { await fixture.tmux.enterMode(of: "%0") }
+        try await fixture.live()
+        await fixture.tmux.clearLog()
+
+        fixture.composer.replaceDraft(with: "line 1\nline 2")
+        let result = await fixture.composer.send(policy: fixture.policy)
+
+        #expect(result == .submittedViaAttach)
+        #expect(await !fixture.tmux.isInMode("%0"))
+        #expect(await fixture.tmux.inputInMode.isEmpty)
+        #expect((await fixture.sendWords()).map(\.first) == ["set-buffer", "paste-buffer", "send-keys"])
+        await fixture.finish()
+    }
+
     @Test func opensAttachForSendWhenNoneIsLiveAndFailsWhenItDoesNotConnectInTime() async throws {
         let fixture = try await Fixture()
         try await fixture.live()

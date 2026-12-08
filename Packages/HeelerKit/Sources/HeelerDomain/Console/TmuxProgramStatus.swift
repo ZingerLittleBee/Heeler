@@ -30,6 +30,15 @@ package struct TmuxStatusReport: Equatable, Sendable {
     }
 }
 
+extension ChatProgram {
+    package var heelerWritesIdleAfterTmuxStop: Bool {
+        switch self {
+        case .claude: true
+        case .codex, .pi, .omp, .agy, .droid, .opencode, .grok, .devin, .amp: false
+        }
+    }
+}
+
 package struct TmuxProgramStatus: Equatable, Sendable {
     /// OSC 7501's `state`, nil for a status that was cleared or never set.
     package var state: String?

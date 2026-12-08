@@ -404,9 +404,21 @@ final class CompactPop {
     struct Leaving {
         let tab: ConsoleTab
         let detail: ConsoleSelection
+        let closingAgent: ConsoleAgent?
+
+        init(tab: ConsoleTab, detail: ConsoleSelection, closingAgent: ConsoleAgent? = nil) {
+            self.tab = tab
+            self.detail = detail
+            self.closingAgent = closingAgent
+        }
     }
 
     var leaving: Leaving?
+
+    func closingAgent(for id: ConsoleAgent.ID) -> ConsoleAgent? {
+        guard let agent = leaving?.closingAgent, agent.id == id else { return nil }
+        return agent
+    }
 }
 
 
