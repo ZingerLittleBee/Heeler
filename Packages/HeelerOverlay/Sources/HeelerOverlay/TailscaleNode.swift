@@ -2,6 +2,12 @@ import CTailscale
 import Darwin
 import Foundation
 
+enum TailscaleWaitReadyOutcome: Sendable, Equatable {
+    case ready(TailscaleStatus.BackendState?)
+    case timedOut
+    case closed
+}
+
 /// One tsnet node (libtailscale) per configured tailnet, running Tailscale's
 /// userspace network stack in-process. Each node keeps its own state
 /// directory, so separate tailnets stay separate.
@@ -11,6 +17,7 @@ import Foundation
 /// reads go through tsnet's LocalAPI.
 actor TailscaleNode: OverlayNode {
     nonisolated let kind = OverlayKind.tailscale
+    nonisolated var supportsSuspendWake: Bool { true }
     private let configuration: TailscaleConfiguration
     private let native: any TailscaleNative
 
@@ -18,24 +25,31 @@ actor TailscaleNode: OverlayNode {
     private var handle: Int32?
     private var lastStatus: OverlayNodeStatus = .stopped
     private var startGeneration = 0
+    private var lifecycleEpoch: UInt64 = 0
     /// Starts in progress; a cancelled one closes the server only when it
     /// was the last.
     private var startWaiters = 0
     /// Whether the current server has been online, so it may carry streams.
     private var cameOnline = false
+    private var isSuspended = false
     /// When the current server first came online.
     private var onlineSince: ContinuousClock.Instant?
     private var cachedStatus: TailscaleStatus?
     private var needsRouteRefresh = false
     private var creation: Task<Result<Int32, OverlayError>, Never>?
+    private var wakeTask: Task<Bool, Never>?
     /// The last server creation or close. Each new one waits for it, so
     /// two tsnet servers never run on the same state directory: a start
     /// that follows a stop only creates its server once the old one closed.
     private var lifecycleTail: Task<Void, Never>?
 
     private static let statusPollInterval: Duration = .milliseconds(250)
+    private static let fastPollInterval: Duration = .milliseconds(50)
     /// How long after coming online the network map may still lack peers.
     private let networkMapSettle: Duration
+
+    private let dialQueue = DispatchQueue(
+        label: "dev.bybee.heeler.overlay.tailscale.dial", qos: .userInitiated, attributes: .concurrent)
 
     init(
         configuration: TailscaleConfiguration,
@@ -77,37 +91,85 @@ actor TailscaleNode: OverlayNode {
 
     private func startUntilOnline(timeout: Duration) async throws -> TailscaleStatus {
         let deadline = OverlayDeadline(after: timeout)
+        if isSuspended {
+            _ = await wake(defaultInterface: nil, networkChanged: false)
+        }
         let generation = startGeneration
         let handle = try await ensureHandle()
         guard !Task.isCancelled else { throw OverlayError.cancelled }
 
         while true {
-            if let status = await readStatus(handle) {
+            if let outcome = try await waitForReady(handle, deadline: deadline) {
                 guard generation == startGeneration, self.handle == handle else {
                     throw OverlayError.cancelled
                 }
-                switch status.progress {
-                case .online(let addresses):
-                    lastStatus = .online(addresses: addresses)
-                    cachedStatus = status
-                    needsRouteRefresh = false
-                    cameOnline = true
-                    if onlineSince == nil { onlineSince = .now }
-                    return status
-                case .needsLogin(let url):
-                    lastStatus = .needsLogin(url)
-                    throw OverlayError.loginRequired(url)
-                case .failed(let message):
-                    lastStatus = status.nodeStatus
-                    throw OverlayError.startFailed(message)
-                case .waiting:
-                    lastStatus = .starting
+                switch outcome {
+                case .timedOut:
+                    throw OverlayError.timedOut
+                case .closed:
+                    throw OverlayError.startFailed("Tailscale stopped unexpectedly.")
+                case .ready:
+                    if let status = await readStatus(handle, includePeers: true) {
+                        guard generation == startGeneration, self.handle == handle else {
+                            throw OverlayError.cancelled
+                        }
+                        if let resolved = try handleProgress(status) {
+                            return resolved
+                        }
+                    }
+                    try await deadline.pause(Self.fastPollInterval)
+                    guard generation == startGeneration, self.handle == handle else {
+                        throw OverlayError.cancelled
+                    }
+                }
+            } else {
+                if let status = await readStatus(handle, includePeers: true) {
+                    guard generation == startGeneration, self.handle == handle else {
+                        throw OverlayError.cancelled
+                    }
+                    if let resolved = try handleProgress(status) {
+                        return resolved
+                    }
+                }
+                try await deadline.pause(Self.statusPollInterval)
+                guard generation == startGeneration, self.handle == handle else {
+                    throw OverlayError.cancelled
                 }
             }
-            try await deadline.pause(Self.statusPollInterval)
-            guard generation == startGeneration, self.handle == handle else {
-                throw OverlayError.cancelled
-            }
+        }
+    }
+
+    private func handleProgress(_ status: TailscaleStatus) throws -> TailscaleStatus? {
+        switch status.progress {
+        case .online(let addresses):
+            lastStatus = .online(addresses: addresses)
+            cachedStatus = status
+            needsRouteRefresh = false
+            cameOnline = true
+            if onlineSince == nil { onlineSince = .now }
+            return status
+        case .needsLogin(let url):
+            lastStatus = .needsLogin(url)
+            throw OverlayError.loginRequired(url)
+        case .failed(let message):
+            lastStatus = status.nodeStatus
+            throw OverlayError.startFailed(message)
+        case .waiting:
+            lastStatus = .starting
+            return nil
+        }
+    }
+
+    private func waitForReady(_ handle: Int32, deadline: OverlayDeadline) async throws -> TailscaleWaitReadyOutcome? {
+        let remaining = deadline.remaining
+        guard remaining > .zero else { throw OverlayError.timedOut }
+        let timeoutMilliseconds = UInt32(clamping: max(1, remaining.milliseconds))
+        let native = native
+        return try await BlockingCall.run(
+            on: dialQueue,
+            timeout: remaining
+        ) { () -> TailscaleWaitReadyOutcome? in
+            native.waitReady(handle, timeoutMilliseconds: timeoutMilliseconds)
         }
     }
 
@@ -117,8 +179,11 @@ actor TailscaleNode: OverlayNode {
             throw OverlayError.invalidDestination("A Tailscale dial needs a host and a port.")
         }
         let deadline = OverlayDeadline(after: timeout)
+        if isSuspended {
+            _ = await wake(defaultInterface: nil, networkChanged: false)
+        }
         let activeHandle: Int32
-        if let currentHandle = self.handle, cameOnline {
+        if let currentHandle = self.handle, cameOnline, !isSuspended {
             activeHandle = currentHandle
             if let ip = OverlayAddress.ipLiteral(trimmedHost) {
                 if let cached = cachedStatus, cached.canRoute(to: ip) == true {
@@ -127,7 +192,7 @@ actor TailscaleNode: OverlayNode {
                         Task { await self.refreshCachedStatus(currentHandle) }
                     }
                 } else {
-                    let fresh = await readStatus(currentHandle)
+                    let fresh = await readStatus(currentHandle, includePeers: true)
                     guard self.handle == currentHandle else { throw OverlayError.cancelled }
                     if let fresh {
                         cachedStatus = fresh
@@ -150,15 +215,17 @@ actor TailscaleNode: OverlayNode {
         guard self.handle == activeHandle else { throw OverlayError.cancelled }
 
         let address = OverlayAddress.hostPort(host: trimmedHost, port: port)
+        let remaining = deadline.remaining
+        let timeoutMilliseconds = UInt32(clamping: max(1, remaining.milliseconds))
         let native = native
         let result = try await BlockingCall.run(
-            name: "tailscale.dial",
-            timeout: deadline.remaining,
+            on: dialQueue,
+            timeout: remaining,
             abandon: { result in
                 if case .success(let descriptor) = result { Darwin.close(descriptor) }
             }
         ) { () -> Result<Int32, OverlayError> in
-            native.dial(activeHandle, address: address)
+            native.dial(activeHandle, address: address, timeoutMilliseconds: timeoutMilliseconds)
         }
         switch result {
         case .success(let descriptor):
@@ -180,8 +247,8 @@ actor TailscaleNode: OverlayNode {
             guard let onlineSince, ContinuousClock.now - onlineSince < networkMapSettle else {
                 throw OverlayError.dialFailed("\(ip) is not on this tailnet.")
             }
-            try await deadline.pause(Self.statusPollInterval)
-            current = await readStatus(handle)
+            try await deadline.pause(Self.fastPollInterval)
+            current = await readStatus(handle, includePeers: true)
             if let current, self.handle == handle {
                 cachedStatus = current
             }
@@ -190,10 +257,69 @@ actor TailscaleNode: OverlayNode {
 
     func status() async -> OverlayNodeStatus {
         guard let handle else { return lastStatus }
-        if let status = await readStatus(handle), self.handle == handle {
+        guard !isSuspended else { return .stopped }
+        if let status = await readStatus(handle, includePeers: false), self.handle == handle {
             lastStatus = status.nodeStatus
         }
         return lastStatus
+    }
+
+    func suspend() async {
+        guard let handle, cameOnline else {
+            await stop()
+            return
+        }
+        lifecycleEpoch &+= 1
+        let epoch = lifecycleEpoch
+        let generation = startGeneration
+        wakeTask = nil
+        isSuspended = true
+        needsRouteRefresh = true
+        let native = native
+        let suspended = await BlockingCall.run(on: statusQueue) {
+            native.suspend(handle)
+        }
+        guard generation == startGeneration, self.handle == handle, lifecycleEpoch == epoch else { return }
+        if !suspended {
+            await stop()
+        }
+    }
+
+    func wake(defaultInterface: String?, networkChanged: Bool) async -> Bool {
+        guard let handle, cameOnline else { return false }
+        if !isSuspended, !networkChanged {
+            return true
+        }
+        if !networkChanged, let existing = wakeTask {
+            return await existing.value
+        }
+        lifecycleEpoch &+= 1
+        let epoch = lifecycleEpoch
+        let generation = startGeneration
+        let native = native
+        let task = Task {
+            await BlockingCall.run(on: self.statusQueue) {
+                native.wake(handle, defaultInterface: defaultInterface, networkChanged: networkChanged)
+            }
+        }
+        wakeTask = task
+        let woke = await task.value
+        if wakeTask == task { wakeTask = nil }
+        guard generation == startGeneration, self.handle == handle else { return false }
+        if lifecycleEpoch != epoch {
+            if let newer = wakeTask {
+                return await newer.value
+            }
+            return !isSuspended
+        }
+        if woke {
+            isSuspended = false
+            needsRouteRefresh = true
+            Task { await self.refreshCachedStatus(handle) }
+            return true
+        }
+        await stop()
+        return false
     }
 
     func stop() async {
@@ -204,8 +330,10 @@ actor TailscaleNode: OverlayNode {
     /// the returned task finishes once it is closed. nil when none exists.
     private func beginStop() -> Task<Void, Never>? {
         startGeneration += 1
+        lifecycleEpoch &+= 1
         lastStatus = .stopped
         cameOnline = false
+        isSuspended = false
         onlineSince = nil
         cachedStatus = nil
         needsRouteRefresh = false
@@ -229,14 +357,15 @@ actor TailscaleNode: OverlayNode {
             return nil
         }
         creation = nil
+        wakeTask = nil
         return closing
     }
 
     /// The running node's view of itself and its peers; empty while no
     /// server exists. Never creates one.
     func details() async -> OverlayNodeDetails {
-        guard let handle else { return OverlayNodeDetails() }
-        guard let status = await readStatus(handle), self.handle == handle else {
+        guard let handle, !isSuspended else { return OverlayNodeDetails() }
+        guard let status = await readStatus(handle, includePeers: true), self.handle == handle else {
             return OverlayNodeDetails()
         }
         cachedStatus = status
@@ -347,17 +476,17 @@ actor TailscaleNode: OverlayNode {
         label: "dev.bybee.heeler.overlay.tailscale.status", qos: .userInitiated)
 
     private func refreshCachedStatus(_ handle: Int32) async {
-        guard self.handle == handle else { return }
-        guard let status = await readStatus(handle), self.handle == handle else { return }
+        guard self.handle == handle, !isSuspended else { return }
+        guard let status = await readStatus(handle, includePeers: true), self.handle == handle else { return }
         cachedStatus = status
         lastStatus = status.nodeStatus
         needsRouteRefresh = false
     }
 
-    private func readStatus(_ handle: Int32) async -> TailscaleStatus? {
+    private func readStatus(_ handle: Int32, includePeers: Bool = true) async -> TailscaleStatus? {
         let native = native
         return await BlockingCall.run(on: statusQueue) { () -> TailscaleStatus? in
-            native.status(handle)
+            native.status(handle, includePeers: includePeers)
         }
     }
 }
@@ -368,10 +497,37 @@ protocol TailscaleNative: Sendable {
     func createAndStart(_ configuration: TailscaleConfiguration) -> Result<Int32, OverlayError>
     func close(_ handle: Int32)
     func status(_ handle: Int32) -> TailscaleStatus?
+    func status(_ handle: Int32, includePeers: Bool) -> TailscaleStatus?
     func dial(_ handle: Int32, address: String) -> Result<Int32, OverlayError>
+    func dial(_ handle: Int32, address: String, timeoutMilliseconds: UInt32) -> Result<Int32, OverlayError>
     /// Signs the node on `configuration`'s state directory out and empties
     /// that directory; no other server may be running on it.
     func logout(_ configuration: TailscaleConfiguration, timeoutMilliseconds: Int32) -> Result<Void, OverlayError>
+    func suspend(_ handle: Int32) -> Bool
+    func wake(_ handle: Int32, defaultInterface: String?, networkChanged: Bool) -> Bool
+    func waitReady(_ handle: Int32, timeoutMilliseconds: UInt32) -> TailscaleWaitReadyOutcome?
+}
+
+extension TailscaleNative {
+    func status(_ handle: Int32, includePeers: Bool) -> TailscaleStatus? {
+        status(handle)
+    }
+
+    func dial(_ handle: Int32, address: String, timeoutMilliseconds: UInt32) -> Result<Int32, OverlayError> {
+        dial(handle, address: address)
+    }
+
+    func suspend(_ handle: Int32) -> Bool {
+        false
+    }
+
+    func wake(_ handle: Int32, defaultInterface: String?, networkChanged: Bool) -> Bool {
+        false
+    }
+
+    func waitReady(_ handle: Int32, timeoutMilliseconds: UInt32) -> TailscaleWaitReadyOutcome? {
+        nil
+    }
 }
 
 struct LiveTailscaleNative: TailscaleNative {
@@ -443,8 +599,12 @@ struct LiveTailscaleNative: TailscaleNative {
     }
 
     func status(_ handle: Int32) -> TailscaleStatus? {
+        status(handle, includePeers: true)
+    }
+
+    func status(_ handle: Int32, includePeers: Bool) -> TailscaleStatus? {
         var json: UnsafeMutablePointer<CChar>?
-        let status = tailscale_status_json(handle, &json)
+        let status = heeler_tailscale_status_json_ex(handle, includePeers ? 1 : 0, &json)
         defer { free(json) }
         guard status == 0, let json else { return nil }
         let data = Data(bytes: json, count: strlen(json))
@@ -459,6 +619,54 @@ struct LiveTailscaleNative: TailscaleNative {
             return .failure(.dialFailed(Self.errorMessage(handle, status: status)))
         }
         return .success(connection)
+    }
+
+    func dial(_ handle: Int32, address: String, timeoutMilliseconds: UInt32) -> Result<Int32, OverlayError> {
+        var connection: Int32 = -1
+        let status = heeler_tailscale_dial_timeout(handle, "tcp", address, timeoutMilliseconds, &connection)
+        guard status == 0, connection >= 0 else {
+            if connection >= 0 { Darwin.close(connection) }
+            if status == ETIMEDOUT { return .failure(.timedOut) }
+            return .failure(.dialFailed(Self.errorMessage(handle, status: status)))
+        }
+        return .success(connection)
+    }
+
+    func suspend(_ handle: Int32) -> Bool {
+        heeler_tailscale_suspend(handle) == 0
+    }
+
+    func wake(_ handle: Int32, defaultInterface: String?, networkChanged: Bool) -> Bool {
+        let changed: Int32 = networkChanged ? 1 : 0
+        let status: Int32
+        if let defaultInterface, !defaultInterface.isEmpty {
+            status = defaultInterface.withCString { pointer in
+                heeler_tailscale_wake(handle, pointer, changed)
+            }
+        } else {
+            status = heeler_tailscale_wake(handle, nil, changed)
+        }
+        return status == 0
+    }
+
+    func waitReady(_ handle: Int32, timeoutMilliseconds: UInt32) -> TailscaleWaitReadyOutcome? {
+        var buffer = [CChar](repeating: 0, count: 64)
+        let status = buffer.withUnsafeMutableBufferPointer { pointer -> Int32 in
+            guard let base = pointer.baseAddress else { return -1 }
+            return heeler_tailscale_wait_ready(handle, timeoutMilliseconds, base, pointer.count)
+        }
+        if status == ETIMEDOUT {
+            return .timedOut
+        }
+        if status == 0 {
+            let stateText = buffer.withUnsafeBufferPointer { pointer -> String in
+                guard let base = pointer.baseAddress else { return "" }
+                return String(cString: base)
+            }
+            let state = stateText.isEmpty ? nil : TailscaleStatus.BackendState(stateText)
+            return .ready(state)
+        }
+        return .closed
     }
 
     func logout(_ configuration: TailscaleConfiguration, timeoutMilliseconds: Int32) -> Result<Void, OverlayError> {

@@ -472,8 +472,22 @@ final class OverlayNetworkStore {
         await runtime.suspend()
     }
 
-    func handleNetworkPathChange() async {
-        await runtime.handleNetworkPathChange()
+    func handleNetworkPathChange(defaultInterface: String? = nil) async {
+        await runtime.handleNetworkPathChange(defaultInterface: defaultInterface)
+    }
+
+    func wakeForForeground(defaultInterface: String?) {
+        let runtime = runtime
+        Task {
+            await runtime.wakeForForeground(defaultInterface: defaultInterface)
+        }
+    }
+
+    func handleMemoryWarning() {
+        let runtime = runtime
+        Task {
+            await runtime.handleMemoryWarning()
+        }
     }
 
     func prewarmForLaunch(hosts: [Host]) {
