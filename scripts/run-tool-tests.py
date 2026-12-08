@@ -55,6 +55,10 @@ COMMANDS: list[tuple[str, list[str]]] = [
     ("test-simulator-ui", [PY, "scripts/test-simulator-ui.py"]),
     ("test-native-test-lifecycle", [PY, "scripts/test-native-test-lifecycle.py"]),
     ("test-format-release-notes", [PY, "scripts/test-format-release-notes.py"]),
+    ("test-credit-reporters", [PY, "scripts/test-credit-reporters.py"]),
+    ("test-promo-landscape", [PY, "scripts/test-promo-landscape.py"]),
+    ("test-whats-new-media", [PY, "scripts/test-whats-new-media.py"]),
+    ("check-whats-new-media", [PY, "scripts/whats-new-media.py", "--check-catalog"]),
 ]
 
 
