@@ -20,18 +20,12 @@ struct VoiceInputSessionTests {
         let transcriber: ScriptedTranscriber
         let live: FakeLiveTranscriber
         let settings: VoiceInputSettings
-        let defaults: UserDefaults
-        let suite: String
 
         func makeStore(holdGate: ScriptedTransportCallGate? = nil) -> AgentComposerStore {
             let voice = ComposerVoiceInput(sleep: { _ in await holdGate?.waitUntilOpen() })
             return AgentComposerStore(target: "w1:p1", voice: voice) { _ in
                 throw TransportError.cancelled
             }
-        }
-
-        func tearDown() {
-            defaults.removePersistentDomain(forName: suite)
         }
     }
 
@@ -40,9 +34,7 @@ struct VoiceInputSessionTests {
         results: [Result<String, VoiceTranscriptionError>] = [],
         sockets: FakeVoiceWebSocketConnector = FakeVoiceWebSocketConnector([])
     ) throws -> Fixture {
-        let suite = "hm-voice-session-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let settings = VoiceInputSettings(defaults: defaults, secrets: InMemorySecretStore())
+        let settings = VoiceInputSettings(defaults: InMemoryUserDefaults(), secrets: InMemorySecretStore())
         if ready {
             try settings.save(service: .preset(.openAI), custom: .init(), apiKey: "sk-test", consented: true)
         }
@@ -69,7 +61,7 @@ struct VoiceInputSessionTests {
             sleep: { _ in try await Task.sleep(for: .milliseconds(1)) })
         return Fixture(
             session: session, recorder: recorder, transcriber: transcriber, live: live,
-            settings: settings, defaults: defaults, suite: suite)
+            settings: settings)
     }
 
     private func makeVolcengineFixture(
@@ -92,7 +84,6 @@ struct VoiceInputSessionTests {
 
     @Test func onDeviceTextShowsInTheRecorderAndLandsOnceOnStop() async throws {
         let fixture = try makeOnDeviceFixture()
-        defer { fixture.tearDown() }
         let hold = ScriptedTransportCallGate()
         let store = fixture.makeStore(holdGate: hold)
         store.applyEditorDraft("fix. Then commit", selection: NSRange(location: 4, length: 0))
@@ -128,7 +119,6 @@ struct VoiceInputSessionTests {
 
     @Test func sendLandsTheTextThenSendsTheDraftThroughTheSurfaceItWasTappedOn() async throws {
         let fixture = try makeOnDeviceFixture()
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
         let chat = ComposerDeliveryPolicy(
             route: .chat, insertsIntoAttachWhenBlocked: false, outgoingText: { $0 },
@@ -159,7 +149,6 @@ struct VoiceInputSessionTests {
             VolcengineServerFrame.result("先把分支同步一下。", sequence: 2, isLast: true)
         ])
         let (fixture, connector) = try makeVolcengineFixture([stream, batch])
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         fixture.session.toggle(store.voice)
@@ -187,7 +176,6 @@ struct VoiceInputSessionTests {
             VolcengineServerFrame.result("同步分支。", sequence: 2, isLast: true)
         ])
         let (fixture, connector) = try makeVolcengineFixture([stream, batch])
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         fixture.session.toggle(store.voice)
@@ -204,7 +192,6 @@ struct VoiceInputSessionTests {
             answering: [VolcengineServerFrame.acknowledgement],
             answerLast: .failure(VoiceTranscriptionError.network("lost")))
         let (fixture, connector) = try makeVolcengineFixture([stream])
-        defer { fixture.tearDown() }
         fixture.recorder.nextRecording = VoiceRecording(audio: VoicePCM.wav(Data()), duration: 0)
         let store = fixture.makeStore()
 
@@ -218,7 +205,6 @@ struct VoiceInputSessionTests {
 
     @Test func anEmptySettledTextWithdrawsWhatWasStillBeingRevised() async throws {
         let fixture = try makeOnDeviceFixture()
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         fixture.session.toggle(store.voice)
@@ -236,7 +222,6 @@ struct VoiceInputSessionTests {
             VolcengineServerFrame.result("运行测试。", sequence: 2, isLast: true)
         ])
         let (fixture, connector) = try makeVolcengineFixture([batch], mode: .batch)
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         fixture.session.toggle(store.voice)
@@ -250,7 +235,6 @@ struct VoiceInputSessionTests {
 
     @Test func aStreamThatCannotConnectFailsBeforeRecording() async throws {
         let (fixture, _) = try makeVolcengineFixture([])
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         fixture.session.toggle(store.voice)
@@ -262,7 +246,6 @@ struct VoiceInputSessionTests {
 
     @Test func stopBeforeRecordingBeginsDropsTheStart() async throws {
         let fixture = try makeOnDeviceFixture()
-        defer { fixture.tearDown() }
         let gate = ScriptedTransportCallGate()
         fixture.recorder.permissionGate = gate
         let store = fixture.makeStore()
@@ -279,7 +262,6 @@ struct VoiceInputSessionTests {
 
     @Test func aMissingModelDownloadsInPlaceThenRecords() async throws {
         let fixture = try makeOnDeviceFixture()
-        defer { fixture.tearDown() }
         fixture.live.startError = .modelNotInstalled
         let download = ScriptedTransportCallGate()
         fixture.live.downloadGate = download
@@ -303,7 +285,6 @@ struct VoiceInputSessionTests {
 
     @Test func stoppingBeforeAnythingIsHeardEndsWithoutANotice() async throws {
         let fixture = try makeOnDeviceFixture()
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
         store.applyEditorDraft("keep", selection: NSRange(location: 4, length: 0))
 
@@ -322,7 +303,6 @@ struct VoiceInputSessionTests {
 
     @Test func settlingThatFailsKeepsWhatWasHeard() async throws {
         let fixture = try makeOnDeviceFixture()
-        defer { fixture.tearDown() }
         fixture.live.finishError = DeviceVoiceTranscriberError.failed
         let store = fixture.makeStore()
 
@@ -336,7 +316,6 @@ struct VoiceInputSessionTests {
 
     @Test func theMicOpensSetupBeforeAServiceIsSavedAndRecordsNothing() throws {
         let fixture = try makeFixture(ready: false)
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         #expect(fixture.session.toggle(store.voice) == .needsSetup)
@@ -346,7 +325,6 @@ struct VoiceInputSessionTests {
 
     @Test func aRecordingLandsOnceAtTheCaretWhileSendWaitsForIt() async throws {
         let fixture = try makeFixture(results: [.success("and add a test")])
-        defer { fixture.tearDown() }
         let upload = ScriptedTransportCallGate()
         await fixture.transcriber.gate(using: upload)
         let hold = ScriptedTransportCallGate()
@@ -382,7 +360,6 @@ struct VoiceInputSessionTests {
 
     @Test func textWaitsUntilTheInputMethodFinishesComposing() async throws {
         let fixture = try makeFixture(results: [.success("把测试跑一下")])
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
         store.applyEditorDraft("请ce", selection: NSRange(location: 3, length: 0))
         store.setEditorComposing(true)
@@ -402,7 +379,6 @@ struct VoiceInputSessionTests {
 
     @Test func aFailedUploadKeepsTheRecordingForRetry() async throws {
         let fixture = try makeFixture(results: [.failure(.network("offline")), .success("retry worked")])
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         try await record(store, with: fixture)
@@ -421,7 +397,6 @@ struct VoiceInputSessionTests {
 
     @Test func aRejectedKeyPointsToVoiceInputSettings() async throws {
         let fixture = try makeFixture(results: [.failure(.unauthorized("Incorrect API key provided."))])
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         try await record(store, with: fixture)
@@ -435,7 +410,6 @@ struct VoiceInputSessionTests {
 
     @Test func aDeniedMicrophoneSaysWhereToTurnItOn() async throws {
         let fixture = try makeFixture()
-        defer { fixture.tearDown() }
         fixture.recorder.permission = false
         let store = fixture.makeStore()
 
@@ -447,7 +421,6 @@ struct VoiceInputSessionTests {
 
     @Test func aRecordingStoppedAtOnceIsNotSentAndEndsWithoutANotice() async throws {
         let fixture = try makeFixture(results: [.success("never")])
-        defer { fixture.tearDown() }
         fixture.recorder.nextRecording = VoiceRecording(audio: Data("tap".utf8), duration: 0.2)
         let store = fixture.makeStore()
 
@@ -459,7 +432,6 @@ struct VoiceInputSessionTests {
 
     @Test func aRecordingTheServiceHearsNothingInEndsWithoutANotice() async throws {
         let fixture = try makeFixture(results: [.failure(.emptyTranscript)])
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         try await record(store, with: fixture)
@@ -471,7 +443,6 @@ struct VoiceInputSessionTests {
 
     @Test func theLastDetailLeavingDropsTextStillOnItsWay() async throws {
         let fixture = try makeFixture(results: [.success("too late")])
-        defer { fixture.tearDown() }
         let upload = ScriptedTransportCallGate()
         await fixture.transcriber.gate(using: upload)
         let store = fixture.makeStore()
@@ -491,7 +462,6 @@ struct VoiceInputSessionTests {
 
     @Test func aCancelDuringTheMicrophoneRequestNeverStartsRecording() async throws {
         let fixture = try makeFixture()
-        defer { fixture.tearDown() }
         let permission = ScriptedTransportCallGate()
         fixture.recorder.permissionGate = permission
         let store = fixture.makeStore()
@@ -511,7 +481,6 @@ struct VoiceInputSessionTests {
 
     @Test func aSecondTapWhileTheTextIsOnItsWayKeepsIt() async throws {
         let fixture = try makeFixture(results: [.success("keep this")])
-        defer { fixture.tearDown() }
         let upload = ScriptedTransportCallGate()
         await fixture.transcriber.gate(using: upload)
         let store = fixture.makeStore()
@@ -526,7 +495,6 @@ struct VoiceInputSessionTests {
 
     @Test func theBarFollowsTheMicrophoneOnlyWhileRecording() async throws {
         let fixture = try makeFixture(results: [.success("done")])
-        defer { fixture.tearDown() }
         let upload = ScriptedTransportCallGate()
         await fixture.transcriber.gate(using: upload)
         let store = fixture.makeStore()
@@ -559,7 +527,6 @@ struct VoiceInputSessionTests {
 
     @Test func anotherComposersMicStopsTheFirstIntoItsOwnDraft() async throws {
         let fixture = try makeFixture(results: [.success("for the first Agent")])
-        defer { fixture.tearDown() }
         let first = fixture.makeStore()
         let second = fixture.makeStore()
 
@@ -575,7 +542,6 @@ struct VoiceInputSessionTests {
 
     @Test func leavingTheScreenOrTheSystemEndingARecordingSendsWhatWasHeard() async throws {
         let fixture = try makeFixture(results: [.success("left"), .success("ended")])
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         fixture.session.toggle(store.voice)
@@ -591,7 +557,6 @@ struct VoiceInputSessionTests {
 
     @Test func savedKeywordsAndPromptGoWithTheRecording() async throws {
         let fixture = try makeFixture(results: [.success("done")])
-        defer { fixture.tearDown() }
         fixture.settings.setKeywords(from: "herdr, Heeler")
         fixture.settings.setPrompt("Instructions to a coding agent")
         let store = fixture.makeStore()
@@ -605,7 +570,6 @@ struct VoiceInputSessionTests {
 
     @Test func eachRecordingTakesTheMicrophoneChoiceAtItsStart() async throws {
         let fixture = try makeFixture(results: [.success("one"), .success("two")])
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         try await record(store, with: fixture)
@@ -618,7 +582,6 @@ struct VoiceInputSessionTests {
 
     @Test func directInputCancelsTheRecording() async throws {
         let fixture = try makeFixture()
-        defer { fixture.tearDown() }
         let store = fixture.makeStore()
 
         fixture.session.toggle(store.voice)

@@ -7,15 +7,8 @@ import HeelerCoreTestSupport
 @MainActor
 @Suite("Snippet store")
 struct SnippetStoreTests {
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-snippets-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
-    }
-
     @Test func addPersistsAcrossInstances() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
 
         let store = SnippetStore(defaults: defaults)
         try store.add(Snippet.make(title: "Tests", body: "make test"))
@@ -27,8 +20,7 @@ struct SnippetStoreTests {
     }
 
     @Test func updateReplacesInPlaceAndKeepsOrder() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
 
         let store = SnippetStore(defaults: defaults)
         let first = try Snippet.make(title: "One", body: "one")
@@ -41,8 +33,7 @@ struct SnippetStoreTests {
     }
 
     @Test func updatingAnUnknownSnippetFails() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
 
         let store = SnippetStore(defaults: defaults)
         #expect(throws: SnippetStoreError.unknownSnippet) {
@@ -51,8 +42,7 @@ struct SnippetStoreTests {
     }
 
     @Test func removeDropsOnlyTheAddressedSnippet() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
 
         let store = SnippetStore(defaults: defaults)
         let doomed = try Snippet.make(title: "", body: "doomed")
@@ -66,8 +56,7 @@ struct SnippetStoreTests {
     }
 
     @Test func manualOrderSurvivesAReload() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
 
         let store = SnippetStore(defaults: defaults)
         for body in ["a", "b", "c"] {
@@ -81,8 +70,7 @@ struct SnippetStoreTests {
     }
 
     @Test func searchMatchesTitleAndBodyCaseInsensitively() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
 
         let store = SnippetStore(defaults: defaults)
         try store.add(Snippet.make(title: "Review", body: "have a look"))
@@ -95,8 +83,7 @@ struct SnippetStoreTests {
     }
 
     @Test func unreadableCatalogRefusesWritesRatherThanOverwriting() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
 
         let corrupt = Data("not json".utf8)
         defaults.set(corrupt, forKey: "snippets")

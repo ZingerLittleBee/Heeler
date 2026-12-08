@@ -35,10 +35,7 @@ struct NewTerminalStoreTests {
     }
 
     private func makeRecents() -> RecentLaunchStore {
-        let name = "new-terminal-recents-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        return RecentLaunchStore(defaults: defaults)
+        RecentLaunchStore(defaults: InMemoryUserDefaults())
     }
 
     private func makeStore(

@@ -7,15 +7,8 @@ import HeelerCoreTestSupport
 @MainActor
 @Suite("Pinned agents store")
 struct PinnedAgentsStoreTests {
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-pins-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
-    }
-
     @Test func togglePersistsAcrossInstances() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let hostID = UUID()
 
         let store = PinnedAgentsStore(defaults: defaults)
@@ -31,8 +24,7 @@ struct PinnedAgentsStoreTests {
     }
 
     @Test func togglePinsThenUnpins() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let hostID = UUID()
         let store = PinnedAgentsStore(defaults: defaults)
 
@@ -50,8 +42,7 @@ struct PinnedAgentsStoreTests {
     }
 
     @Test func rePinMovesTheEntryToMostRecent() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let hostID = UUID()
         let store = PinnedAgentsStore(defaults: defaults)
 
@@ -68,8 +59,7 @@ struct PinnedAgentsStoreTests {
     }
 
     @Test func pinsAreIsolatedPerHost() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let hostA = UUID()
         let hostB = UUID()
         let store = PinnedAgentsStore(defaults: defaults)
@@ -88,8 +78,7 @@ struct PinnedAgentsStoreTests {
     }
 
     @Test func retainingDropsOnlyThatHostsOtherPinsAndKeepsTheOrder() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = PinnedAgentsStore(defaults: defaults)
         let hostA = UUID()
         let hostB = UUID()
@@ -109,8 +98,7 @@ struct PinnedAgentsStoreTests {
 
     /// Every snapshot asks, and the Live Activity rebuilds on a revision.
     @Test func retainingWhatIsAllStillThereChangesNothing() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = PinnedAgentsStore(defaults: defaults)
         let hostID = UUID()
         store.togglePin(hostID: hostID, paneID: "t1")
@@ -124,8 +112,7 @@ struct PinnedAgentsStoreTests {
     }
 
     @Test func removingAHostsPinsLeavesOtherHosts() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = PinnedAgentsStore(defaults: defaults)
         let hostA = UUID()
         let hostB = UUID()
@@ -145,8 +132,7 @@ struct PinnedAgentsStoreTests {
     }
 
     @Test func malformedDataStartsEmptyWithoutCrashing() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         defaults.set(Data("not json".utf8), forKey: "pinned-agents")
 
         let store = PinnedAgentsStore(defaults: defaults)
@@ -159,8 +145,7 @@ struct PinnedAgentsStoreTests {
     }
 
     @Test func unknownVersionStartsEmptyWithoutCrashing() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let hostID = UUID()
         let blob: [String: Any] = [
             "version": 99,
@@ -177,8 +162,7 @@ struct PinnedAgentsStoreTests {
     }
 
     @Test func danglingEntriesAreRetainedUntilUnpinned() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let hostID = UUID()
         let store = PinnedAgentsStore(defaults: defaults)
         store.togglePin(hostID: hostID, paneID: "gone:pane")
@@ -192,8 +176,7 @@ struct PinnedAgentsStoreTests {
     }
 
     @Test func rankLookupUpdatesContiguouslyAcrossRemoveAndRetain() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let hostA = UUID()
         let hostB = UUID()
         let store = PinnedAgentsStore(defaults: defaults)

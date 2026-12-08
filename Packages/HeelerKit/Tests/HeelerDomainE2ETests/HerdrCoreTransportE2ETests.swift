@@ -447,7 +447,7 @@ struct HerdrCoreTransportE2ETests {
                 HerdrCoreHostSession(connect: { try await fixture.connectCore() }, keepalive: nil)
             },
             coreHostMemory: HerdrCoreHostMemory(
-                defaults: UserDefaults(suiteName: "core-send-\(UUID())") ?? .standard))
+                defaults: InMemoryUserDefaults()))
         store.setHosts([host])
         await store.resume()
         defer { store.setHosts([]) }
@@ -599,7 +599,7 @@ struct HerdrCoreTransportE2ETests {
             },
             coreHostMemory: HerdrCoreHostMemory())
         let presentation = TerminalListPresentationStore(
-            defaults: UserDefaults(suiteName: "core-\(UUID())") ?? .standard)
+            defaults: InMemoryUserDefaults())
         func cards() -> [String] {
             presentation.projection(hosts: [host], console: store).workspaces()
                 .map { "\($0.title): \($0.terminals.map(\.paneID).joined(separator: " "))" }

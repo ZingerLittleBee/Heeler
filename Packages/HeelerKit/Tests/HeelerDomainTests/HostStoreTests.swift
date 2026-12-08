@@ -335,12 +335,6 @@ struct HostTests {
 @MainActor
 @Suite("Host store")
 struct HostStoreTests {
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-hosts-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
-    }
-
     private func persistedHost(
         id: UUID, in defaults: UserDefaults
     ) throws -> [String: Any] {
@@ -410,8 +404,7 @@ struct HostStoreTests {
     }
 
     @Test func aManuallyAddedHostIsSavedUnconfirmedInTheSharedCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         var draft = HostDraft()
         draft.address = "new.example"
@@ -428,8 +421,7 @@ struct HostStoreTests {
     }
 
     @Test func aHostConfirmsOnceAndASecondConfirmationThrows() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let tui = unconfirmedHost(session: "work")
@@ -462,8 +454,7 @@ struct HostStoreTests {
     }
 
     @Test func aHostWithoutTheKeyIsAlreadyConfirmed() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let id = UUID()
         writeOlderBuildCatalog([(id, "Old")], to: defaults)
 
@@ -486,9 +477,7 @@ struct HostStoreTests {
     }
 
     @Test func confirmingCoreWritesItsCatalogBeforeRemovingTheSharedEntry() throws {
-        let suite = "host-store-writes-\(UUID().uuidString)"
-        let defaults = try #require(CatalogWriteRecorder(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = CatalogWriteRecorder()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = unconfirmedHost(session: "work")
         try store.add(host)
@@ -501,8 +490,7 @@ struct HostStoreTests {
         #expect(try persistedHostIDs(in: defaults, key: Self.coreKey) == [host.id])
 
         // The device as the first write left it: both catalogs name the Host.
-        let (interrupted, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let interrupted = InMemoryUserDefaults()
         interrupted.set(defaults.sharedAtFirstWrite, forKey: "hosts")
         interrupted.set(defaults.coreAtFirstWrite, forKey: Self.coreKey)
         #expect(try persistedHostIDs(in: interrupted) == [host.id])
@@ -516,8 +504,7 @@ struct HostStoreTests {
     }
 
     @Test func confirmingCoreKeepsTheHostsPlaceInTheList() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let first = Host.fixture(name: "First")
@@ -533,8 +520,7 @@ struct HostStoreTests {
 
     @Test(arguments: ["a/b", "a\\b", "a:b", ".", "..", "a|b", "a\tb"])
     func confirmingCoreRefusesASessionNameHCRefuses(_ name: String) throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = unconfirmedHost(session: name)
         try store.add(host)
@@ -581,8 +567,7 @@ struct HostStoreTests {
     /// on a session name herdr refuses, so the shared entry keeps such a name
     /// where that build does not look.
     @Test func aSharedEntryOnlyEverNamesASessionOlderBuildsAccept() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let refused = unconfirmedHost(session: "desktop session")
         let accepted = unconfirmedHost(session: "work")
@@ -617,8 +602,7 @@ struct HostStoreTests {
     }
 
     @Test func coreHostsNeverEnterTheSharedCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let tui = Host.fixture(name: "TUI")
         var core = coreHost()
@@ -640,8 +624,7 @@ struct HostStoreTests {
     }
 
     @Test func aHerdrTUIUserNeverGetsACoreCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         var host = Host.fixture(name: "TUI")
 
@@ -659,8 +642,7 @@ struct HostStoreTests {
     /// Each edit rewrites only the catalog that holds its Host, so a future
     /// entry the other catalog preserves is not disturbed by it.
     @Test func editsWriteTheCatalogThatHoldsTheHost() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         var tui = Host.fixture(name: "TUI")
@@ -694,8 +676,7 @@ struct HostStoreTests {
     /// A build before Server Kinds can only rewrite the shared catalog: it
     /// drops the key from what it read, keeps its own Hosts, and adds new ones.
     @Test func coreHostsSurviveAnOlderBuildsCatalogWrite() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let tui = Host.fixture(name: "TUI")
@@ -717,8 +698,7 @@ struct HostStoreTests {
     }
 
     @Test func aHostInBothCatalogsLoadsAsCore() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let core = coreHost()
         let tui = Host.fixture(name: "TUI")
@@ -740,8 +720,7 @@ struct HostStoreTests {
     }
 
     @Test func theMergedOrderSurvivesAReload() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         // Each on its own machine: records at one address are one Host and
@@ -768,8 +747,7 @@ struct HostStoreTests {
     /// Ids the order lacks follow in the shared catalog's order: an older
     /// build reordered nothing, but it added and removed Hosts behind it.
     @Test func idsTheOrderLacksFollowInTheSharedCatalogsOrder() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let removedByOlderBuild = Host.fixture(name: "Removed")
@@ -784,8 +762,7 @@ struct HostStoreTests {
     }
 
     @Test func aHostWithoutAKindInTheSharedCatalogLoadsAsHerdrTUI() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let id = UUID()
         writeOlderBuildCatalog([(id, "Old")], to: defaults)
 
@@ -796,8 +773,7 @@ struct HostStoreTests {
     }
 
     @Test func aHostWithAnEndpointStaysHerdrTUIInTheSharedCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let endpoint = try #require(HerdrEndpoint(
             socketPath: "/srv/app/herdr/herdr.sock", executablePath: "/srv/app/bin/herdr"))
@@ -814,8 +790,7 @@ struct HostStoreTests {
     }
 
     @Test func unknownKindInTheCoreCatalogSkipsOnlyThatHostAndSurvivesCatalogEdits() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let known = coreHost(name: "Known")
         let futureID = UUID()
@@ -853,8 +828,7 @@ struct HostStoreTests {
         "not-json", #"{"version":2,"hosts":[]}"#, #"[{"authMethod":"deviceKey"}]"#,
     ])
     func anUnreadableCoreCatalogLeavesHerdrTUIHostsAloneAndIsNeverWritten(_ corrupt: String) throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let tui = Host.fixture(name: "TUI")
         let waiting = Host(address: "new.example", username: "dev", serverKind: .unconfirmed)
@@ -891,8 +865,7 @@ struct HostStoreTests {
     }
 
     @Test func anUnreadableSharedCatalogStillHidesEveryHost() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         try HostStore(defaults: defaults, secrets: secrets).add(coreHost())
         let core = defaults.data(forKey: Self.coreKey)
@@ -909,16 +882,14 @@ struct HostStoreTests {
     // MARK: Which Hosts device memory may be swept against
 
     @Test func aCatalogOfOnlyReadableHostsKeepsNothingOutOfSight() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         try store.add(coreHost())
         #expect(store.hostsOutOfSight == [])
     }
 
     @Test func aHostThisBuildCannotReadIsOutOfSightNotGone() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let futureCore = UUID()
         let futureShared = UUID()
         func catalog(_ id: UUID) -> Data {
@@ -940,8 +911,7 @@ struct HostStoreTests {
 
     @Test func aCatalogThatCannotBeReadSaysNothingOfWhichHostsExist() throws {
         for key in ["hosts", Self.coreKey] {
-            let (defaults, cleanup) = try makeDefaults()
-            defer { cleanup() }
+            let defaults = InMemoryUserDefaults()
             defaults.set(Data("not-json".utf8), forKey: key)
             let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
             #expect(store.hostsOutOfSight == nil, "\(key)")
@@ -949,8 +919,7 @@ struct HostStoreTests {
     }
 
     @Test func aVanishedSharedCatalogAfterPriorSaveIsUnreadableAndRefusesAdd() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         try HostStore(defaults: defaults, secrets: secrets).add(Host.fixture(name: "Saved"))
         defaults.removeObject(forKey: "hosts")
@@ -968,8 +937,7 @@ struct HostStoreTests {
     }
 
     @Test func aVanishedKindOnlyCatalogAfterPriorSaveIsUnreadableAndRefusesAdd() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         try HostStore(defaults: defaults, secrets: secrets).add(coreHost())
         defaults.removeObject(forKey: Self.coreKey)
@@ -987,8 +955,7 @@ struct HostStoreTests {
     }
 
     @Test func removingTheLastHostStillReloadsAsAnEmptyWritableCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let first = Host.fixture(name: "Only")
         let initial = HostStore(defaults: defaults, secrets: secrets)
@@ -1005,8 +972,7 @@ struct HostStoreTests {
     }
 
     @Test func addRefusesToOverwriteAPersistedCatalogThatWasAbsentAtLaunch() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         // Store initializes while defaults appear completely empty.
         let emptyAtLaunch = HostStore(defaults: defaults, secrets: secrets)
@@ -1014,8 +980,7 @@ struct HostStoreTests {
         #expect(emptyAtLaunch.hosts.isEmpty)
 
         // The real catalog becomes visible in defaults later.
-        let (seededDefaults, cleanupSeeded) = try makeDefaults()
-        defer { cleanupSeeded() }
+        let seededDefaults = InMemoryUserDefaults()
         let saved = Host.fixture(name: "Original")
         try HostStore(defaults: seededDefaults, secrets: InMemorySecretStore()).add(saved)
         let savedBytes = try #require(seededDefaults.data(forKey: "hosts"))
@@ -1032,8 +997,7 @@ struct HostStoreTests {
     }
 
     @Test func loadingDefersWhileProtectedDataIsUnavailableAndReloadsOnceAvailable() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let saved = Host.fixture(name: "Saved")
         try HostStore(defaults: defaults, secrets: secrets).add(saved)
@@ -1066,8 +1030,7 @@ struct HostStoreTests {
     }
 
     @Test func addPersistsAcrossInstances() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let host = Host.fixture(name: "Workbox")
 
@@ -1078,8 +1041,7 @@ struct HostStoreTests {
     }
 
     @Test func legacyCatalogMissingNewFieldsMigratesWithDefaults() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let id = UUID()
         let legacy = """
             [{"id":"\(id.uuidString)","name":"Old","address":"old.example","port":22,
@@ -1097,8 +1059,7 @@ struct HostStoreTests {
     }
 
     @Test func legacyCatalogMigrationPreservesAnUnknownAuthHost() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let knownID = UUID()
         let unknownID = UUID()
         let legacy = Data("""
@@ -1122,8 +1083,7 @@ struct HostStoreTests {
     }
 
     @Test func unknownKindSkipsOnlyThatHostAndSurvivesCatalogEdits() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let known = Host.fixture(name: "Known")
         let futureID = UUID()
         let knownJSON = String(decoding: try JSONEncoder().encode(known), as: UTF8.self)
@@ -1154,8 +1114,7 @@ struct HostStoreTests {
 
     @Test(arguments: [ServerKind.herdrTUI, .herdrCore])
     func updateRefusesAServerKindChange(_ kind: ServerKind) throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = Host(
             name: "Desktop", address: "box.example", username: "dev", authMethod: .password,
@@ -1193,8 +1152,7 @@ struct HostStoreTests {
     }
 
     @Test func unknownAuthMethodSkipsOnlyThatHost() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let firstID = UUID()
         let unknownID = UUID()
         let secondID = UUID()
@@ -1239,8 +1197,7 @@ struct HostStoreTests {
     }
 
     @Test func endpointHostRoundTripsThroughTheStore() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let endpoint = try #require(
             HerdrEndpoint(
@@ -1268,8 +1225,7 @@ struct HostStoreTests {
     /// Loading a legacy Host leaves its bytes alone; a later save migrates
     /// its route without inventing a Herdr Endpoint.
     @Test func savingALegacyHostAddsRoutesButNoEndpoint() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let id = UUID()
         let catalog = Data("""
             {"version":1,"hosts":[
@@ -1301,8 +1257,7 @@ struct HostStoreTests {
     /// authentication method does, instead of connecting that Host to the
     /// user's own herdr; the raw entry survives later writes.
     @Test func unreadableEndpointSkipsOnlyThatHost() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let firstID = UUID()
         let unreadableID = UUID()
         let wrongTypeID = UUID()
@@ -1345,8 +1300,7 @@ struct HostStoreTests {
     }
 
     @Test func malformedKnownAuthHostStillMakesTheCatalogUnreadable() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let catalog = Data("""
             {"version":1,"hosts":[
               {"id":"\(UUID().uuidString)","name":"Broken","address":"broken.example",
@@ -1363,8 +1317,7 @@ struct HostStoreTests {
     }
 
     @Test func corruptCatalogCannotBeSilentlyOverwritten() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let corrupt = Data("not-json".utf8)
         defaults.set(corrupt, forKey: "hosts")
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
@@ -1376,8 +1329,7 @@ struct HostStoreTests {
     }
 
     @Test func updateReplacesTheStoredHost() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         var host = Host.fixture()
         try store.add(host)
@@ -1389,8 +1341,7 @@ struct HostStoreTests {
     }
 
     @Test func updateUnknownHostThrows() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
 
         #expect(throws: HostStoreError.unknownHost) {
@@ -1399,8 +1350,7 @@ struct HostStoreTests {
     }
 
     @Test func removeDeletesHostAndItsPassword() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let host = Host.fixture(authMethod: .password)
@@ -1414,8 +1364,7 @@ struct HostStoreTests {
 
     /// Every platform's cleanup found these left behind (#587).
     @Test func confirmedRemovalForgetsTheHostsRecordsOnceItLeftTheCatalog() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = Host.fixture(name: "Workbox")
         try store.add(host)
@@ -1437,10 +1386,8 @@ struct HostStoreTests {
     /// Only the removed Host's own trust goes. An endpoint's, as a Jump Host
     /// shared with another Host keeps, stays, and so does another Host's.
     @Test func forgettingAHostDropsOnlyItsOwnTrustAndRecentWorkspace() async throws {
-        let suiteName = "hm-known-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let knownHosts = try #require(UserDefaultsKnownHostsStore(suiteName: suiteName))
+        nonisolated(unsafe) let defaults = InMemoryUserDefaults()
+        let knownHosts = UserDefaultsKnownHostsStore(defaults: defaults)
         let removed = UUID()
         let other = UUID()
         let key = HostKeyFingerprint(publicKeyBlob: Data("key".utf8))
@@ -1490,8 +1437,7 @@ struct HostStoreTests {
 
     /// Removing a Host that never opted in wrote an empty list (#587).
     @Test func turningOffAHostThatWasNeverOnWritesNothing() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let preferences = LiveActivityPreferences(defaults: defaults)
         let host = UUID()
 
@@ -1506,8 +1452,7 @@ struct HostStoreTests {
     }
 
     @Test func removalRequestRequiresExplicitConfirmation() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let host = Host.fixture(name: "Workbox", authMethod: .password)
@@ -1536,8 +1481,7 @@ struct HostStoreTests {
     }
 
     @Test func confirmedRemovalReportsEachHostOnceItLeavesTheCatalog() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let first = Host.fixture(name: "One")
         let second = Host.fixture(name: "Two")
@@ -1561,8 +1505,7 @@ struct HostStoreTests {
     /// Console connection ends with it), and its key goes before the catalog
     /// entry, so a key that cannot be deleted keeps the Host.
     @Test func confirmedRemovalRevokesThenForgetsTheKeyThenLeavesTheCatalog() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = Host.fixture(name: "Workbox")
         try store.add(host)
@@ -1597,8 +1540,7 @@ struct HostStoreTests {
     }
 
     @Test func aKeyThatCannotBeDeletedKeepsTheHost() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = Host.fixture(authMethod: .password)
         try store.add(host, password: "hunter2")
@@ -1621,8 +1563,7 @@ struct HostStoreTests {
     /// Another window finished removing the Host while this removal waited
     /// on the Host: it is gone, which is what was asked for.
     @Test func aHostAlreadyGoneFromTheCatalogCountsAsRemoved() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = Host.fixture()
         try store.add(host)
@@ -1641,8 +1582,7 @@ struct HostStoreTests {
     }
 
     @Test func aHostBeingRemovedCannotBeRequestedAgain() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = Host.fixture()
         try store.add(host)
@@ -1665,8 +1605,7 @@ struct HostStoreTests {
     /// the Host, neither repeats the removal nor ends it early.
     @Test(.timeLimit(.minutes(1)))
     func aSecondConfirmationOfAHostBeingRemovedDoesNothing() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = Host.fixture()
         try store.add(host)
@@ -1713,8 +1652,7 @@ struct HostStoreTests {
     func removalCopyNamesTheNotificationKeyAndAnUnreachableHost(
         _ state: (connected: Bool, keyed: Bool, deletesKey: Bool, warns: Bool)
     ) throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = Host.fixture(name: "Workbox")
         try store.add(host)
@@ -1737,8 +1675,7 @@ struct HostStoreTests {
     }
 
     @Test func passwordRoundTripsThroughTheSecretStore() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = Host.fixture(authMethod: .password)
 
@@ -1751,8 +1688,7 @@ struct HostStoreTests {
     }
 
     @Test func editKeepingPasswordFieldEmptyPreservesTheStoredPassword() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         var host = Host.fixture(authMethod: .password)
         try store.add(host, password: "hunter2")
@@ -1764,8 +1700,7 @@ struct HostStoreTests {
     }
 
     @Test func switchingToDeviceKeyDeletesTheStoredPassword() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         var host = Host.fixture(authMethod: .password)
         try store.add(host, password: "hunter2")
@@ -1777,8 +1712,7 @@ struct HostStoreTests {
     }
 
     @Test func switchingToRSAKeyDeletesTheStoredPassword() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         var host = Host.fixture(authMethod: .password)
         try store.add(host, password: "hunter2")
@@ -1790,8 +1724,7 @@ struct HostStoreTests {
     }
 
     @Test func removalFailureStaysVisibleAndKeepsTheHost() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = RemovalFailingSecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let host = Host.fixture(authMethod: .password)
@@ -1878,7 +1811,8 @@ private final class RemovalFailingSecretStore: SecretStore {
 
 /// Notes which catalog each write touched, and both catalogs as the first write
 /// left them.
-private final class CatalogWriteRecorder: UserDefaults {
+/// Used only by the main-actor catalog write test.
+private final class CatalogWriteRecorder: InMemoryUserDefaults, @unchecked Sendable {
     private(set) var writes: [String] = []
     private(set) var sharedAtFirstWrite: Data?
     private(set) var coreAtFirstWrite: Data?

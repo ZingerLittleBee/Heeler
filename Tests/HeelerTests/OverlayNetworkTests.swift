@@ -212,19 +212,12 @@ struct HostOverlayNetworkTests {
 @MainActor
 @Suite("Overlay Network store")
 struct OverlayNetworkStoreTests {
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suite = "overlay-network-store-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        return (defaults, { defaults.removePersistentDomain(forName: suite) })
-    }
-
     private func makeRuntime(_ factory: FakeNodeFactory = FakeNodeFactory()) -> OverlayNetworkRuntime {
         OverlayNetworkRuntime(secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make)
     }
 
     @Test func networksAndSecretsPersistAcrossInstances() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = VolatileSecretStore()
         let store = OverlayNetworkStore(defaults: defaults, secrets: secrets, runtime: makeRuntime())
         let easyTier = OverlayNetwork(
@@ -242,8 +235,7 @@ struct OverlayNetworkStoreTests {
     }
 
     @Test func updateWithoutASecretKeepsTheStoredOne() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = VolatileSecretStore()
         let store = OverlayNetworkStore(defaults: defaults, secrets: secrets, runtime: makeRuntime())
         try store.add(tailnet, secret: "tskey-auth-1")
@@ -259,8 +251,7 @@ struct OverlayNetworkStoreTests {
     }
 
     @Test func unknownKindIsHiddenButSurvivesWrites() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let futureID = UUID()
         let stored = """
             {"version":1,"networks":[
@@ -283,8 +274,7 @@ struct OverlayNetworkStoreTests {
     }
 
     @Test func removalDeletesSecretsAndTheLastZeroTierTakesTheIdentity() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = VolatileSecretStore()
         let store = OverlayNetworkStore(defaults: defaults, secrets: secrets, runtime: makeRuntime())
         let first = OverlayNetwork(name: "A", settings: .zerotier(networkID: "8056c2e21c000001"))
@@ -333,12 +323,6 @@ struct OverlayNetworkSignInTests {
         stateRoot: URL = temporaryStateRoot()
     ) -> OverlayNetworkRuntime {
         OverlayNetworkRuntime(secrets: secrets, stateRoot: stateRoot, makeNode: factory.make)
-    }
-
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suite = "overlay-network-sign-in-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        return (defaults, { defaults.removePersistentDomain(forName: suite) })
     }
 
     @Test func firstSignInReturnsTheLoginAndLaterReconnectUsesTheSavedSession() async throws {
@@ -966,9 +950,7 @@ struct OverlayNetworkConfigServerTests {
 
     @MainActor
     @Test func theStoreKeepsTheURLInTheKeychainAndResetsTheMachineID() async throws {
-        let suite = "overlay-network-store-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let secrets = VolatileSecretStore()
         let factory = FakeNodeFactory()
         let runtime = OverlayNetworkRuntime(

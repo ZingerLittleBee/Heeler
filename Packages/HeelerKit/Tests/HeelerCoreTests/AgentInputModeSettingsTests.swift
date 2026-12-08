@@ -7,15 +7,8 @@ import HeelerCoreTestSupport
 @MainActor
 @Suite("Agent input mode settings")
 struct AgentInputModeSettingsTests {
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-agent-input-mode-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
-    }
-
-    @Test func defaultsToComposer() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+    @Test func defaultsToComposer() {
+        let defaults = InMemoryUserDefaults()
 
         let settings = AgentInputModeSettings(defaults: defaults)
 
@@ -23,9 +16,8 @@ struct AgentInputModeSettingsTests {
         #expect(!settings.isDirect)
     }
 
-    @Test func selectionPersistsAcrossStoreInstances() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+    @Test func selectionPersistsAcrossStoreInstances() {
+        let defaults = InMemoryUserDefaults()
         let settings = AgentInputModeSettings(defaults: defaults)
 
         settings.select(.direct)
@@ -34,9 +26,8 @@ struct AgentInputModeSettingsTests {
         #expect(AgentInputModeSettings(defaults: defaults).isDirect)
     }
 
-    @Test func unknownStoredOptionFallsBackToComposer() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+    @Test func unknownStoredOptionFallsBackToComposer() {
+        let defaults = InMemoryUserDefaults()
         defaults.set("keys-mode", forKey: "agent-input-mode")
 
         #expect(AgentInputModeSettings(defaults: defaults).mode == .composer)

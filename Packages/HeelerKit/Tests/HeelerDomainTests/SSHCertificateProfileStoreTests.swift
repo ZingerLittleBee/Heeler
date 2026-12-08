@@ -13,13 +13,6 @@ import HeelerDomainTestSupport
 
 @Suite("SSH certificate profile store, mixed-host invariants, and connection failure routing")
 struct SSHCertificateProfileStoreTests {
-    private func makeIsolatedDefaults() -> (UserDefaults, String) {
-        let suite = "dev.bybee.heeler.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return (defaults, suite)
-    }
-
     private func makeHost(
         id: UUID = UUID(),
         address: String = "10.0.0.10",
@@ -35,7 +28,7 @@ struct SSHCertificateProfileStoreTests {
     }
 
     @Test @MainActor func unassignedHostsDefaultToNilAndHostStorePropagatesAcrossServers() throws {
-        let (defaults, _) = makeIsolatedDefaults()
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let provider = HostCredentialsProvider(
             deviceKeys: DeviceKeyStore(secrets: secrets),
@@ -80,7 +73,7 @@ struct SSHCertificateProfileStoreTests {
     }
 
     @Test @MainActor func credentialsProviderIsolatesMixedPlainKeyAndCAHostsAndFailsClosed() throws {
-        let (defaults, suiteName) = makeIsolatedDefaults()
+        nonisolated(unsafe) let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let deviceKeys = DeviceKeyStore(secrets: secrets)
         let certStore = DeviceKeyCertificateStore(secrets: secrets)
@@ -91,8 +84,8 @@ struct SSHCertificateProfileStoreTests {
             deviceCertificates: certStore,
             secrets: secrets,
             now: { now },
-            allProfileIDsLookup: { SSHCertificateProfileStore.readAllProfileIDs(defaults: UserDefaults(suiteName: suiteName)!) },
-            profileNameLookup: { SSHCertificateProfileStore.readProfileDisplayName(for: $0, defaults: UserDefaults(suiteName: suiteName)!) })
+            allProfileIDsLookup: { SSHCertificateProfileStore.readAllProfileIDs(defaults: defaults) },
+            profileNameLookup: { SSHCertificateProfileStore.readProfileDisplayName(for: $0, defaults: defaults) })
         let profileStore = SSHCertificateProfileStore(defaults: defaults, credentials: provider)
 
         let ca = SSHCertificateProfile(name: "Work CA", kind: .stepCA, caURL: "https://ca.example.com")
@@ -145,7 +138,7 @@ struct SSHCertificateProfileStoreTests {
     }
 
     @Test @MainActor func resilientStoreDecodesUnknownKindsWithoutWipingProfiles() throws {
-        let (defaults, _) = makeIsolatedDefaults()
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let provider = HostCredentialsProvider(
             deviceKeys: DeviceKeyStore(secrets: secrets),
@@ -266,7 +259,7 @@ struct SSHCertificateProfileStoreTests {
         provider: HostCredentialsProvider,
         store: SSHCertificateProfileStore
     ) {
-        let (defaults, _) = makeIsolatedDefaults()
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let provider = HostCredentialsProvider(
             deviceKeys: DeviceKeyStore(secrets: secrets),

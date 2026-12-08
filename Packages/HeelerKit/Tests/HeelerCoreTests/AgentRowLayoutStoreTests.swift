@@ -7,15 +7,8 @@ import HeelerCoreTestSupport
 @MainActor
 @Suite("Agent row layout store")
 struct AgentRowLayoutStoreTests {
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-agent-row-layout-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
-    }
-
     @Test func hostLayoutsPersistWithoutCrossHostChanges() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let first = UUID(), second = UUID(), third = UUID()
         let custom = AgentRowLayout(rows: [[.init(.terminalTitle, fg: HexColor("#abc"), bold: false)]],
                                     rowGap: 2, rowsByAgent: ["claude": [[.init(.custom("pin_icon"))]]])
@@ -36,8 +29,7 @@ struct AgentRowLayoutStoreTests {
     }
 
     @Test func batchWritesAreAtomicAndNilRestoresInheritance() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let host = UUID(), other = UUID()
         let custom = AgentRowLayout(rows: [[.init(.pane)]])
         let plugin = AgentRowLayoutSnapshot(layout: AgentRowLayout(rows: [[.init(.agent)]]))
@@ -57,8 +49,7 @@ struct AgentRowLayoutStoreTests {
     }
 
     @Test func legacyGlobalLayoutIsIgnoredAndDroppedOnNextWrite() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let host = UUID()
         let custom = AgentRowLayout(rows: [[.init(.pane)]])
         let plugin = AgentRowLayoutSnapshot(layout: AgentRowLayout(rows: [[.init(.agent)]]))
@@ -76,8 +67,7 @@ struct AgentRowLayoutStoreTests {
     }
 
     @Test func unreadableOrFutureCatalogRefusesWritesAndRetainsBytes() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         for json in ["not json", #"{"version":2,"hostLayouts":[]}"#,
                      #"{"version":1,"hostLayouts":["\#(UUID().uuidString)",{"rows":"nope"}]}"#,
                      #"{"version":1,"hostLayouts":["\#(UUID().uuidString)",{"rows":[],"row_gap":-1}]}"#] {
@@ -96,8 +86,7 @@ struct AgentRowLayoutStoreTests {
     }
 
     @Test func invalidEditsDoNotChangeMemoryOrPersistedCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = AgentRowLayoutStore(defaults: defaults)
         let host = UUID()
         try store.setLayout(.heelerDefault, for: host)
@@ -115,8 +104,7 @@ struct AgentRowLayoutStoreTests {
     /// knew herdr's `machine` field (#320). Names this build does not know
     /// and invalid colors drop individually; everything else survives.
     @Test func unknownFieldNamesDropOnLoadAndByTheNextWrite() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let host = try #require(UUID(uuidString: "F75B1706-8EAC-4641-AC08-1F9FF038A1F1"))
         let captured = ##"{"hostLayouts":["F75B1706-8EAC-4641-AC08-1F9FF038A1F1",{"rows":[[{"token":"terminal_title_stripped","fg":"#6c7086","dim":false}],[{"token":"$pin_icon"},{"token":"workspace","fg":"#45475a","dim":false},{"token":"agent"}],[{"token":"machine"},{"token":"tab","fg":"nothex"}]],"row_gap":0,"rows_by_agent":{"claude":[[{"token":"future"},{"token":"pane"}]]}}],"version":1}"##
         defaults.set(Data(captured.utf8), forKey: "agent-row-layouts")
@@ -137,8 +125,7 @@ struct AgentRowLayoutStoreTests {
     }
 
     @Test func resetDiscardsOnlyAnUnreadableCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let host = UUID()
         let readable = AgentRowLayoutStore(defaults: defaults)
         try readable.setLayout(.heelerDefault, for: host)

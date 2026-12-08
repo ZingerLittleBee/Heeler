@@ -113,6 +113,10 @@ package actor UserDefaultsKnownHostsStore: KnownHostsStore {
         self.defaults = defaults
     }
 
+    package init(defaults: UserDefaults) {
+        self.defaults = defaults
+    }
+
     package nonisolated func fingerprintsSync(host: String, port: Int) -> [HostKeyFingerprint]? {
         let stored = storedValues()
         let prefix = InMemoryKnownHostsStore.algorithmKeyPrefix(host: host, port: port)

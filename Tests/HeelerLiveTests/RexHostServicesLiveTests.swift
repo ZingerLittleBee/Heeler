@@ -72,9 +72,7 @@ struct RexHostServicesLiveTests {
     @Test(arguments: [ServerKind.herdrTUI, .rex])
     func theGitHubTabReadsFixtureListsAndAnIssueThroughGH(_ kind: ServerKind) async throws {
         let fixture = try Fixture.load("HEELER_REX_GITHUB_LAB")
-        let name = "heeler-lab-github-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = InMemoryUserDefaults()
         let (host, console) = try fixture.connect(kind, defaults: defaults)
         defer { console.setHosts([]) }
         await console.resume()
@@ -121,9 +119,7 @@ struct RexHostServicesLiveTests {
             $0.contains("heeler-lab-") && $0.hasPrefix("/") && !$0.split(separator: "/").contains("..")
         })
         try #require(sourcePane != peerPane && sourceMarker != peerMarker && !sourceMarker.isEmpty && !peerMarker.isEmpty)
-        let name = "heeler-lab-handoff-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = InMemoryUserDefaults()
         let (host, console) = try fixture.connect(kind, defaults: defaults)
         defer { console.setHosts([]) }
         await console.resume()
@@ -147,7 +143,8 @@ struct RexHostServicesLiveTests {
         let recipient = console.composerSession(for: target)
         sourceComposer.replaceDraft(with: "Local source draft")
         recipient.composer.replaceDraft(with: "Keep this recipient draft")
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("heeler-lab-handoff-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let sheet = HandOffStore(source: source, read: { try await console.handOffSource(for: source) },
                                  deliver: { try await console.deliverHandOff($0, message: $1, to: $2) }, directory: directory)
@@ -189,8 +186,7 @@ struct RexHostServicesLiveTests {
             try JSONEncoder().encode(record).write(to: evidence, options: .atomic)
         }
         try checkpoint()
-        let defaults = try #require(UserDefaults(suiteName: marker))
-        defer { defaults.removePersistentDomain(forName: marker) }
+        let defaults = InMemoryUserDefaults()
         let (host, console) = try fixture.connect(.herdrTUI, defaults: defaults)
         defer { console.setHosts([]) }
         await console.resume()
@@ -300,9 +296,7 @@ extension RexHostServicesLiveTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HEELER_REX_GITHUB_WRITE_LAB"] != nil))
     func aCommentOnThePrivateEnterpriseIssueIsPostedOnceAndReadBack() async throws {
         let fixture = try Fixture.load("HEELER_REX_GITHUB_WRITE_LAB")
-        let name = "heeler-lab-github-write-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = InMemoryUserDefaults()
         let (host, console) = try fixture.connect(.rex, defaults: defaults)
         defer { console.setHosts([]) }
         await console.resume()
@@ -372,9 +366,7 @@ extension RexHostServicesLiveTests {
 
     private func exercisePrivatePull(approve: Bool) async throws {
         let fixture = try Fixture.load("HEELER_PRIVATE_GITHUB_PULL_LAB")
-        let suite = "heeler-lab-private-pull-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let (host, console) = try fixture.connect(.rex, defaults: defaults)
         defer { console.setHosts([]) }
         await console.resume()
@@ -527,9 +519,7 @@ struct RexOpenCodeHistoryLiveTests {
         let marker = try #require(fixture.sourceMarker)
         let peerMarker = try #require(fixture.peerMarker)
         try #require(pane != peer && id != peerID && marker != peerMarker)
-        let suite = "heeler-lab-opencode-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let (host, console) = try fixture.connect(.rex, defaults: defaults)
         defer { console.setHosts([]) }
         await console.resume()
@@ -634,9 +624,7 @@ struct RexAmpChatLiveTests {
         let firstMarker = try #require(fixture.sourceMarker)
         let peerMarker = try #require(fixture.peerMarker)
         try #require(pane != peer && firstMarker != peerMarker && steps.firstThread != steps.peerThread)
-        let suite = "heeler-lab-amp-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let (host, console) = try fixture.connect(.rex, defaults: defaults)
         defer { console.setHosts([]) }
         await console.resume()
@@ -727,9 +715,7 @@ struct HerdrForegroundChatLiveTests {
         let firstMarker = try #require(fixture.sourceMarker), peerMarker = try #require(fixture.peerMarker)
         try #require(firstPane != peerPane && firstFile != peerFile && firstMarker != peerMarker)
         try #require([firstFile, peerFile].allSatisfy { $0.contains("heeler-lab-") && RemoteFilePath.isAcceptable($0) })
-        let name = "heeler-lab-tui-chat-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = InMemoryUserDefaults()
         let (host, console) = try fixture.connect(.herdrTUI, defaults: defaults)
         defer { console.setHosts([]) }
         await console.resume()

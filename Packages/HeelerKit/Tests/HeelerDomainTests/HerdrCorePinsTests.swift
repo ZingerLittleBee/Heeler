@@ -19,7 +19,6 @@ import HeelerExtensionCore
 struct HerdrCorePinsTests {
     private let host = Host(address: "box.example", username: "dev", serverKind: .herdrCore)
     private let otherHost = Host(address: "other.example", username: "dev", serverKind: .herdrCore)
-    private let suiteName = "core-pins-\(UUID().uuidString)"
 
     private static func agent(
         _ address: String, state: String = "working", terminalState: String = "live", keep: Bool = false
@@ -50,10 +49,6 @@ struct HerdrCorePinsTests {
                 "terminal": .string(terminal), "data": data,
             ]),
         ]))) ?? Data()
-    }
-
-    private func device() throws -> UserDefaults {
-        try #require(UserDefaults(suiteName: suiteName))
     }
 
     /// One launch of the app: everything it remembers is read back from `defaults`.
@@ -110,7 +105,7 @@ struct HerdrCorePinsTests {
     // MARK: Pinning
 
     @Test func aPinnedCoreAgentFloatsToTheTopAndStaysThereAcrossARelaunch() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let firstResult = Self.subscribeResult([Self.agent("t1"), Self.agent("t2", state: "idle")])
         let store = try await launch(
             on: defaults, [host.id: ScriptedCoreTransport(subscribeResults: [firstResult])])
@@ -131,7 +126,7 @@ struct HerdrCorePinsTests {
     // MARK: A Terminal removed
 
     @Test func aRemovedEventDropsThatTerminalsPinAndLeavesTheHostsOthers() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let transport = ScriptedCoreTransport(subscribeResults: [
             Self.subscribeResult([Self.agent("t1"), Self.agent("t2"), Self.agent("t3")])
         ])
@@ -151,7 +146,7 @@ struct HerdrCorePinsTests {
     // MARK: Snapshots from the same core
 
     @Test func aFreshSnapshotDropsAPinWhoseAddressItLacksAndKeepsOneItHas() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let transport = ScriptedCoreTransport(subscribeResults: [
             Self.subscribeResult([Self.agent("t1"), Self.agent("t2"), Self.agent("t3")]),
             Self.subscribeResult(sequence: 9, [Self.agent("t2"), Self.agent("t3"), Self.agent("t9")]),
@@ -170,7 +165,7 @@ struct HerdrCorePinsTests {
     }
 
     @Test func aMissedSnapshotDropsAPinWhoseAddressItLacks() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let transport = ScriptedCoreTransport(subscribeResults: [
             Self.subscribeResult([Self.agent("t1"), Self.agent("t2")])
         ])
@@ -190,7 +185,7 @@ struct HerdrCorePinsTests {
     }
 
     @Test func aTerminalRemovedWhileTheAppWasClosedLosesItsPinAtTheNextLaunch() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let store = try await launch(
             on: defaults,
             [host.id: ScriptedCoreTransport(subscribeResults: [
@@ -213,7 +208,7 @@ struct HerdrCorePinsTests {
 
     /// The core still knows it: only `removed` or a snapshot without it ends the Pin.
     @Test func aFinishedTerminalStillInTheSnapshotKeepsItsPin() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let transport = ScriptedCoreTransport(subscribeResults: [
             Self.subscribeResult([Self.agent("t1"), Self.agent("t2")]),
             Self.subscribeResult(
@@ -234,7 +229,7 @@ struct HerdrCorePinsTests {
     // MARK: A core restart
 
     @Test func aCoreRestartWithTheSameIDKeepsEveryPin() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let transport = ScriptedCoreTransport(subscribeResults: [
             Self.subscribeResult([Self.agent("t1", keep: true), Self.agent("t2", keep: true)]),
             // A restarted core's sequence starts below the old one's.
@@ -267,7 +262,7 @@ struct HerdrCorePinsTests {
     /// The new core's addresses start over, so its Terminals can have the same
     /// addresses as the Pins it must not inherit.
     @Test func anotherCoreIDDropsAllOfThatHostsPinsAndLeavesOtherHosts() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let wiped = ScriptedCoreTransport(coreID: "c1", subscribeResults: [
             Self.subscribeResult([Self.agent("t1"), Self.agent("t2")]),
             Self.subscribeResult(sequence: 1, [Self.agent("t1"), Self.agent("t2"), Self.agent("t9")]),
@@ -293,7 +288,7 @@ struct HerdrCorePinsTests {
     }
 
     @Test func aCoreWipedWhileTheAppWasClosedLosesThePinsAtTheNextLaunch() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let terminals = Self.subscribeResult([Self.agent("t1")])
         let store = try await launch(
             on: defaults, [host.id: ScriptedCoreTransport(coreID: "c1", subscribeResults: [terminals])])
@@ -311,7 +306,7 @@ struct HerdrCorePinsTests {
     /// With no core remembered, nothing says this one is another. Its snapshot
     /// still rules on each address.
     @Test func theFirstCoreRememberedForAHostIsNoOtherCore() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let earlier = PinnedAgentsStore(defaults: defaults)
         earlier.togglePin(hostID: host.id, paneID: "t1")
         earlier.togglePin(hostID: host.id, paneID: "t2")
@@ -330,7 +325,7 @@ struct HerdrCorePinsTests {
 
     /// Its pane ids return after a herdr restart, so its Pins are never pruned.
     @Test func aHerdrTUISnapshotMissingAPinnedPaneKeepsThePin() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let tuiHost = Host.fixture()
         let transport = ScriptedTransport(
             snapshot: .fixture(agents: [.fixture(paneID: "w1:p1"), .fixture(paneID: "w1:p2")]))

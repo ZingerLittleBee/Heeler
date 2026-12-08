@@ -245,7 +245,7 @@ private func makeRig(
         workspaceLabel: "Proj", repositoryCheckout: nil)
     projection.agentsByPane = [agent.agent.paneID: agent]
     let installed = InstalledProjection(projection)
-    let defaults = UserDefaults(suiteName: "projection-input-\(UUID().uuidString)") ?? .standard
+    let defaults = InMemoryUserDefaults()
     let store = ConsoleStore(
         pins: PinnedAgentsStore(defaults: defaults),
         makeProjection: { host in

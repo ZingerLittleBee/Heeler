@@ -77,9 +77,7 @@ struct RexRecoveryLiveTests {
             try await RexSSHTransport.connect(over: HeelerSSHTransport.connect(settings: settings),
                                               socket: stored, resuming: previous)
         }
-        let suite = "heeler-lab-recovery-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let pins = PinnedAgentsStore(defaults: defaults)
         let projection = RexConsoleProjection(host: host, session: session, memory: .init(defaults: defaults),
                                               pins: pins, onChange: {})

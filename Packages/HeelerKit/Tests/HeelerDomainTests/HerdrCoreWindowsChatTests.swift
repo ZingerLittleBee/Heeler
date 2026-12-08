@@ -124,7 +124,7 @@ struct HerdrCoreWindowsChatTests {
                         keepalive: nil)
                 },
                 coreHostMemory: HerdrCoreHostMemory(
-                    defaults: UserDefaults(suiteName: "core-windows-chat-\(UUID().uuidString)") ?? .standard),
+                    defaults: InMemoryUserDefaults()),
                 coreSendClock: sleeping,
                 coreWindowsChatPrograms: offered ?? HostCapabilities.confirmedWindowsCoreChatPrograms,
                 chatTiming: timing)
@@ -646,7 +646,7 @@ struct HerdrCoreWindowsChatTests {
                     keepalive: nil)
             },
             coreHostMemory: HerdrCoreHostMemory(
-                defaults: UserDefaults(suiteName: "core-windows-platform-\(UUID().uuidString)") ?? .standard),
+                defaults: InMemoryUserDefaults()),
             herdrAppRename: false,
             coreWindowsChatPrograms: Self.candidates)
         console.setHosts([host])

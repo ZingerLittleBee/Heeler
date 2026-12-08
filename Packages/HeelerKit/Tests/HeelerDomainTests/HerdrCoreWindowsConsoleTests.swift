@@ -45,7 +45,7 @@ struct HerdrCoreWindowsConsoleTests {
             },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
             coreHostMemory: HerdrCoreHostMemory(
-                defaults: UserDefaults(suiteName: "core-windows-\(UUID().uuidString)") ?? .standard))
+                defaults: InMemoryUserDefaults()))
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the first snapshot") { !store.hostsAwaitingSnapshot.contains(host.id) }
@@ -75,7 +75,7 @@ struct HerdrCoreWindowsConsoleTests {
             },
             coreHostMemory: memory
                 ?? HerdrCoreHostMemory(
-                    defaults: UserDefaults(suiteName: "core-windows-\(UUID().uuidString)") ?? .standard),
+                    defaults: InMemoryUserDefaults()),
             // Rename asks the platform as each connection lands; this follows the asks
             // a Composer and New Agent make.
             herdrAppRename: false)
@@ -414,7 +414,7 @@ struct HerdrCoreWindowsConsoleTests {
 
     /// A relaunch knows before the Host answers, or whether it answers at all.
     @Test func aWindowsHostOnceLocatedHidesWhatWindowsLacksWhileItCannotBeReached() async throws {
-        let defaults = try #require(UserDefaults(suiteName: "core-windows-\(UUID().uuidString)"))
+        let defaults = InMemoryUserDefaults()
         let scripted = ScriptedCoreHost(
             windowsLocator: ScriptedCoreHost.windowsLocatorLines(pipe: false), channel: .core(.init()))
         let first = storeOnScripted(scripted, memory: HerdrCoreHostMemory(defaults: defaults))
@@ -440,7 +440,7 @@ struct HerdrCoreWindowsConsoleTests {
 
     /// Another core on the machine is still that machine.
     @Test func aHostsKernelOutlivesItsCore() throws {
-        let defaults = try #require(UserDefaults(suiteName: "core-windows-\(UUID().uuidString)"))
+        let defaults = InMemoryUserDefaults()
         let memory = HerdrCoreHostMemory(defaults: defaults)
         memory.noteCore("c1", for: host.id)
         memory.noteKernel(HerdrCoreLocator.windowsKernel, for: host.id)
@@ -450,7 +450,7 @@ struct HerdrCoreWindowsConsoleTests {
 
     /// The machine behind a Host's address can change.
     @Test func aRememberedKernelGivesWayToTheOneTheLocatorFinds() async throws {
-        let defaults = try #require(UserDefaults(suiteName: "core-windows-\(UUID().uuidString)"))
+        let defaults = InMemoryUserDefaults()
         let memory = HerdrCoreHostMemory(defaults: defaults)
         memory.noteKernel(HerdrCoreLocator.windowsKernel, for: host.id)
         let scripted = ScriptedCoreHost(

@@ -77,7 +77,7 @@ struct TmuxChatTypingTests {
                         keepalive: nil)
                 },
                 coreHostMemory: HerdrCoreHostMemory(
-                    defaults: UserDefaults(suiteName: "tmux-chat-typing-\(UUID().uuidString)") ?? .standard),
+                    defaults: InMemoryUserDefaults()),
                 coreSendClock: BlockedCardClock(now: clock.clock.now, sleep: clock.parkedSleep(for:)))
             self.console = console
             console.setHosts([host])

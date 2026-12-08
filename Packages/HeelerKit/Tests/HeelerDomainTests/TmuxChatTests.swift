@@ -119,8 +119,7 @@ struct TmuxChatTests {
             } else {
                 self.tmux = existingTmux ?? ScriptedTmuxHost(kernel: kernel, virtualFiles: files)
             }
-            let suiteName = "TmuxChatTests.\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+            let defaults = InMemoryUserDefaults()
             pins = PinnedAgentsStore(defaults: defaults)
             var timing = AgentChatStore.Timing()
             if steppedByTheTest {

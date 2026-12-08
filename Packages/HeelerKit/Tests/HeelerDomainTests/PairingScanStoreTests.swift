@@ -44,7 +44,6 @@ struct PairingScanStoreTests {
         let connector: FakePairingConnector
         let catalog: HostStore
         let knownHosts: InMemoryKnownHostsStore
-        let cleanup: () -> Void
     }
 
     private func makeEnv(
@@ -52,9 +51,8 @@ struct PairingScanStoreTests {
         now: Date = insideTTL,
         credentials: HostCredentialsProvider? = nil,
         corruptCatalog: Bool = false
-    ) throws -> Env {
-        let suiteName = "hm-pairing-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
+    ) -> Env {
+        let defaults = InMemoryUserDefaults()
         if corruptCatalog {
             defaults.set(Data("not a catalog".utf8), forKey: "hosts")
         }
@@ -71,8 +69,7 @@ struct PairingScanStoreTests {
                     secrets: InMemorySecretStore()),
             now: { now })
         return Env(
-            store: store, connector: connector, catalog: catalog, knownHosts: knownHosts,
-            cleanup: { defaults.removePersistentDomain(forName: suiteName) })
+            store: store, connector: connector, catalog: catalog, knownHosts: knownHosts)
     }
 
     /// Polls until `condition` holds, yielding the main actor so the store's
@@ -92,8 +89,7 @@ struct PairingScanStoreTests {
     // MARK: Scanning (the parse step)
 
     @Test func parsesAScannedPairingCode() throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
 
         env.store.submit(scannedCode: Self.configOnlyCode)
 
@@ -106,8 +102,7 @@ struct PairingScanStoreTests {
     /// string through `submit(scannedCode:)`, including a trailing newline
     /// that `pbcopy` / manual selection commonly add.
     @Test func aPastedPairingCodeUsesTheSameParsePathAsAScan() throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
 
         env.store.submit(scannedCode: Self.configOnlyCode + "\n")
 
@@ -117,8 +112,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func aPastedMalformedCodeShowsTheExistingParseError() throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
 
         env.store.submit(scannedCode: "  not-a-pairing-code  ")
 
@@ -127,8 +121,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func foreignQRCodesAskForAPairingCode() throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
 
         env.store.submit(scannedCode: "https://example.com/some-other-qr")
 
@@ -137,8 +130,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func unsupportedVersionsNameTheVersionAndAskForAnUpdate() throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
 
         env.store.submit(scannedCode: "HERDR-PAIR:4:eyJhZGRycyI6WyIxOTIuMTY4LjEuNDIiXX0")
 
@@ -149,8 +141,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func corruptCodesAskForRegeneration() throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
 
         env.store.submit(scannedCode: "HERDR-PAIR:1:!!!corrupt!!!")
 
@@ -159,8 +150,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func aGoodScanClearsAnEarlierFailure() throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
         env.store.submit(scannedCode: "HERDR-PAIR:1:!!!corrupt!!!")
 
         env.store.submit(scannedCode: Self.configOnlyCode)
@@ -170,8 +160,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func furtherScansAreIgnoredOnceACodeParsed() throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
         env.store.submit(scannedCode: Self.configOnlyCode)
         let first = try #require(env.store.pairingCode)
 
@@ -182,8 +171,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func rescanReturnsToAFreshScanningState() throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
         env.store.submit(scannedCode: Self.configOnlyCode)
 
         env.store.rescan()
@@ -193,8 +181,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func rescanAfterACeremonyFailureClearsTheFailure() async throws {
-        let env = try makeEnv(outcomes: [.fails(.bootstrapRejected)])
-        defer { env.cleanup() }
+        let env = makeEnv(outcomes: [.fails(.bootstrapRejected)])
         env.store.submit(scannedCode: Self.bootstrapVector.code)
         await env.store.pair()
         #expect(env.store.failure != nil)
@@ -215,8 +202,7 @@ struct PairingScanStoreTests {
         let answered = PairingResult(
             address: "100.101.102.103", port: 2222, username: "grace",
             hostKeyFingerprint: HostKeyFingerprint(publicKeyBlob: Data("host-public-key".utf8)))
-        let env = try makeEnv(outcomes: [.succeeds(answered)])
-        defer { env.cleanup() }
+        let env = makeEnv(outcomes: [.succeeds(answered)])
         env.store.submit(scannedCode: multiple.code)
 
         await env.store.pair()
@@ -233,8 +219,7 @@ struct PairingScanStoreTests {
         let secrets = InMemorySecretStore()
         let credentials = HostCredentialsProvider(
             deviceKeys: DeviceKeyStore(secrets: secrets), secrets: secrets)
-        let env = try makeEnv(credentials: credentials)
-        defer { env.cleanup() }
+        let env = makeEnv(credentials: credentials)
         env.store.submit(scannedCode: Self.bootstrapVector.code)
 
         await env.store.pair()
@@ -258,8 +243,7 @@ struct PairingScanStoreTests {
 
     /// `heeler-pair` runs outside herdr, so its code vouches for no Server.
     @Test func aMachineCodeVouchesForNoServer() async throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
         env.store.submit(scannedCode: Self.machineVector.code)
 
         await env.store.pair()
@@ -273,8 +257,7 @@ struct PairingScanStoreTests {
     /// The ceremony result names no endpoint, so the Host must take it from
     /// the scanned version 2 code (ADR 0023).
     @Test func aVersion2CodePairsIntoAHostWithItsHerdrEndpoint() async throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
         env.store.submit(scannedCode: Self.endpointVector.code)
         let scanned = try PairingCode.decode(Self.endpointVector.code)
         let expected = try #require(scanned.endpoint)
@@ -295,8 +278,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func aCodeWithAHerdrEndpointAddsAHerdrTUIHost() async throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
         env.store.submit(scannedCode: Self.endpointVector.code)
 
         await env.store.pair()
@@ -308,8 +290,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func aPairedHostIsAlreadyConfirmed() async throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
         env.store.submit(scannedCode: Self.endpointVector.code)
 
         await env.store.pair()
@@ -323,8 +304,7 @@ struct PairingScanStoreTests {
 
     @Test func pairingAgainAfterSuccessIsIgnored() async throws {
         for code in [Self.bootstrapVector.code, Self.endpointVector.code] {
-            let env = try makeEnv()
-            defer { env.cleanup() }
+            let env = makeEnv()
             env.store.submit(scannedCode: code)
             await env.store.pair()
 
@@ -335,8 +315,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func theMachineIsHandedOnOnlyAfterTheVerifiedReconnect() async throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
         await env.connector.hold()
         env.store.submit(scannedCode: Self.bootstrapVector.code)
 
@@ -354,8 +333,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func aHostWithAHerdrEndpointIsPersistedOnlyAfterTheVerifiedReconnect() async throws {
-        let env = try makeEnv()
-        defer { env.cleanup() }
+        let env = makeEnv()
         await env.connector.hold()
         env.store.submit(scannedCode: Self.endpointVector.code)
 
@@ -390,8 +368,7 @@ struct PairingScanStoreTests {
         .verificationFailed(detail: "x"),
     ])
     func everyStepFailureLeavesNoHostResidue(error: PairingCeremonyError) async throws {
-        let env = try makeEnv(outcomes: [.fails(error)])
-        defer { env.cleanup() }
+        let env = makeEnv(outcomes: [.fails(error)])
         env.store.submit(scannedCode: Self.bootstrapVector.code)
 
         await env.store.pair()
@@ -422,8 +399,7 @@ struct PairingScanStoreTests {
     func failureCopyGuidesRecoveryPerStep(
         error: PairingCeremonyError, canRetry: Bool, phrase: String
     ) async throws {
-        let env = try makeEnv(outcomes: [.fails(error)])
-        defer { env.cleanup() }
+        let env = makeEnv(outcomes: [.fails(error)])
         env.store.submit(scannedCode: Self.bootstrapVector.code)
 
         await env.store.pair()
@@ -443,8 +419,7 @@ struct PairingScanStoreTests {
         .enrollmentUnanswered,
     ])
     func aMachineCodeFailureNamesHeelerPair(error: PairingCeremonyError) async throws {
-        let env = try makeEnv(outcomes: [.fails(error)])
-        defer { env.cleanup() }
+        let env = makeEnv(outcomes: [.fails(error)])
         env.store.submit(scannedCode: Self.machineVector.code)
 
         await env.store.pair()
@@ -456,8 +431,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func expiredCodeIsReportedWithoutConnecting() async throws {
-        let env = try makeEnv(now: Date(timeIntervalSince1970: 1_753_305_601))
-        defer { env.cleanup() }
+        let env = makeEnv(now: Date(timeIntervalSince1970: 1_753_305_601))
         env.store.submit(scannedCode: Self.bootstrapVector.code)
 
         await env.store.pair()
@@ -471,11 +445,10 @@ struct PairingScanStoreTests {
     }
 
     @Test func transientFailureRetriesWithTheSameCodeWithoutRescanning() async throws {
-        let env = try makeEnv(outcomes: [
+        let env = makeEnv(outcomes: [
             .fails(.hostUnreachable(detail: "no route")),
             .succeeds(Self.pairedResult),
         ])
-        defer { env.cleanup() }
         env.store.submit(scannedCode: Self.bootstrapVector.code)
 
         await env.store.pair()
@@ -491,11 +464,10 @@ struct PairingScanStoreTests {
     }
 
     @Test func verifyFailureRetriesWithoutTheBootstrapKey() async throws {
-        let env = try makeEnv(outcomes: [
+        let env = makeEnv(outcomes: [
             .fails(.verificationFailed(detail: "timeout")),
             .succeeds(Self.pairedResult),
         ])
-        defer { env.cleanup() }
         env.store.submit(scannedCode: Self.bootstrapVector.code)
 
         await env.store.pair()
@@ -518,11 +490,10 @@ struct PairingScanStoreTests {
     /// code was shown must survive it, or a retried machine code would vouch
     /// for a Herdr TUI that `heeler-pair` never saw.
     @Test func verifyRetryKeepsWhereTheCodeWasShown() async throws {
-        let env = try makeEnv(outcomes: [
+        let env = makeEnv(outcomes: [
             .fails(.verificationFailed(detail: "timeout")),
             .succeeds(Self.pairedResult),
         ])
-        defer { env.cleanup() }
         env.store.submit(scannedCode: Self.machineVector.code)
 
         await env.store.pair()
@@ -537,11 +508,10 @@ struct PairingScanStoreTests {
     /// Endpoint must survive it, or the retried Host would silently target
     /// the default socket.
     @Test func verifyRetryKeepsTheHerdrEndpoint() async throws {
-        let env = try makeEnv(outcomes: [
+        let env = makeEnv(outcomes: [
             .fails(.verificationFailed(detail: "timeout")),
             .succeeds(Self.pairedResult),
         ])
-        defer { env.cleanup() }
         env.store.submit(scannedCode: Self.endpointVector.code)
         let scanned = try PairingCode.decode(Self.endpointVector.code)
         let expected = try #require(scanned.endpoint)
@@ -560,11 +530,10 @@ struct PairingScanStoreTests {
     }
 
     @Test func secondVerifyFailureAfterEnrollmentKeepsTheEnrolledCopy() async throws {
-        let env = try makeEnv(outcomes: [
+        let env = makeEnv(outcomes: [
             .fails(.verificationFailed(detail: "timeout")),
             .fails(.verificationFailed(detail: "still no route")),
         ])
-        defer { env.cleanup() }
         env.store.submit(scannedCode: Self.bootstrapVector.code)
 
         await env.store.pair()
@@ -589,8 +558,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func configOnlyVerifyFailurePointsAtManualAuthorization() async throws {
-        let env = try makeEnv(outcomes: [.fails(.verificationFailed(detail: "auth failed"))])
-        defer { env.cleanup() }
+        let env = makeEnv(outcomes: [.fails(.verificationFailed(detail: "auth failed"))])
         env.store.submit(scannedCode: Self.configOnlyCode)
 
         await env.store.pair()
@@ -604,10 +572,9 @@ struct PairingScanStoreTests {
         let account = "device-ed25519-private-key"
         let secrets = InMemorySecretStore()
         try secrets.write(Data("not-an-ed25519-key".utf8), account: account)
-        let env = try makeEnv(
+        let env = makeEnv(
             credentials: HostCredentialsProvider(
                 deviceKeys: DeviceKeyStore(secrets: secrets, account: account), secrets: secrets))
-        defer { env.cleanup() }
         env.store.submit(scannedCode: Self.bootstrapVector.code)
 
         await env.store.pair()
@@ -620,8 +587,7 @@ struct PairingScanStoreTests {
     }
 
     @Test func unwritableCatalogSurfacesTheSaveFailureAndPinsNothing() async throws {
-        let env = try makeEnv(corruptCatalog: true)
-        defer { env.cleanup() }
+        let env = makeEnv(corruptCatalog: true)
         env.store.submit(scannedCode: Self.endpointVector.code)
 
         await env.store.pair()

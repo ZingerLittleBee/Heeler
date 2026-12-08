@@ -41,12 +41,6 @@ struct ConsoleAgentSearchTests {
             paneLabel: paneLabel)
     }
 
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-console-agent-search-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
-    }
-
     @Test func emptyQueryMatchesEveryAgent() {
         let host = Host.fixture(name: "studio")
         let agent = makeAgent(host: host, paneID: "w1:p1")
@@ -101,8 +95,7 @@ struct ConsoleAgentSearchTests {
     }
 
     @Test func searchComposesWithHostFilter() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = ConsoleListPresentationStore(defaults: defaults)
         let hostA = Host.fixture(name: "studio", address: "studio.example")
         let hostB = Host.fixture(name: "laptop", address: "laptop.example")
@@ -129,8 +122,7 @@ struct ConsoleAgentSearchTests {
     }
 
     @Test func groupedModeHidesEmptySectionsOnlyWhileSearching() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = ConsoleListPresentationStore(defaults: defaults)
         let hostA = Host.fixture(name: "studio", address: "studio.example")
         let hostB = Host.fixture(name: "laptop", address: "laptop.example")
@@ -156,8 +148,7 @@ struct ConsoleAgentSearchTests {
     /// A Host with a problem leaves a search it has no match for, as a
     /// nominal one does: its status row would only bury the matches.
     @Test func hostsWithProblemsAndNoMatchLeaveWhileSearching() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = ConsoleListPresentationStore(defaults: defaults)
         let hostA = Host.fixture(name: "studio", address: "studio.example")
         let hostB = Host.fixture(name: "laptop", address: "laptop.example")
@@ -176,8 +167,7 @@ struct ConsoleAgentSearchTests {
     }
 
     @Test func searchOpensACollapsedHostWithAMatch() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = ConsoleListPresentationStore(defaults: defaults)
         let host = Host.fixture(name: "studio")
         let agents = [makeAgent(host: host, paneID: "w1:p1", title: "Alpha work")]
@@ -193,8 +183,7 @@ struct ConsoleAgentSearchTests {
     /// list while searching, so an idle catalog does not fill with empty
     /// sections.
     @Test func nominalHostSectionsLeaveWhileSearching() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = ConsoleListPresentationStore(defaults: defaults)
         let hostA = Host.fixture(name: "studio", address: "studio.example")
         let hostB = Host.fixture(name: "laptop", address: "laptop.example")

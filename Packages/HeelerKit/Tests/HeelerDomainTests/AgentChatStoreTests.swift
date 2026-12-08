@@ -1475,9 +1475,7 @@ struct AgentChatStoreTests {
     }
 
     @Test func dismissingTheLaunchNoticePersistsForTheSameTerminalAndClearsWhenResolved() async {
-        let suiteName = "AgentChatStoreTests.launchNotice.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = InMemoryUserDefaults()
 
         let firstStore = ChatLaunchNoticeDismissalStore(defaults: defaults)
         let (first, _) = await Self.launched(["codex"], terminalID: "term-persist", dismissedLaunchNotices: firstStore)
@@ -1515,9 +1513,7 @@ struct AgentChatStoreTests {
     }
 
     @Test func launchNoticeDismissalStorePrunesRemovedHostsTerminalsAndCapsEntries() {
-        let suiteName = "AgentChatStoreTests.launchNoticePrune.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = InMemoryUserDefaults()
 
         let hostA = UUID()
         let hostB = UUID()
