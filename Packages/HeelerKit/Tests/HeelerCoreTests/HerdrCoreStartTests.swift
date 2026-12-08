@@ -43,39 +43,53 @@ import HeelerCoreTestSupport
 
     // MARK: The command
 
+    private func innerCommandWords(of script: String) throws -> [String] {
+        let lines = script.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let firstLine = try #require(lines.first)
+        let assignment = try shellWords(firstLine)
+        #expect(assignment.count == 1)
+        let assigned = try #require(assignment.first)
+        #expect(assigned.hasPrefix("__heeler_core_start="))
+        return try shellWords(String(assigned.dropFirst("__heeler_core_start=".count)))
+    }
+
     @Test func theProbedPathRunsServerStartThroughTheInteractiveLoginShell() throws {
         #expect(
-            try script() == #""$SHELL" -lic 'HC_SESSION='\''work'\'' exec '\''/home/me/.local/bin/herdr-core'\'' server start'"#
+            try script() == #"""
+            __heeler_core_start='unset __heeler_core_start; HC_SESSION='\''work'\'' exec '\''/home/me/.local/bin/herdr-core'\'' server start'
+            export __heeler_core_start
+            "${SHELL:-/bin/sh}" -lic 'exec /bin/sh -c "$__heeler_core_start"' </dev/null 2>/dev/null \
+                || "${SHELL:-/bin/sh}" -lc 'exec /bin/sh -c "$__heeler_core_start"' </dev/null 2>/dev/null \
+                || /bin/sh -c "$__heeler_core_start" </dev/null
+
+            """#
         )
     }
 
-    /// One word to the shell that reads the script, and the session as one word
-    /// to the login shell that reads that word, so the assignment comes after
-    /// the startup files have run.
     @Test func everySessionNameHCAcceptsSurvivesBothQuotingLayers() throws {
         let extra = ["it's", "a b", "a  b", "''", "$(id)", "`id`", "$HOME", "a!b", "-x", "~", "a;b", "東京"]
         let vectors = try SessionNameVectors.load().cases.compactMap { vector in
             vector.normalized.map { (vector.raw, $0) }
         }
         for (raw, normalized) in vectors + extra.map({ ($0, $0) }) {
-            let outer = try shellWords(script(session: raw))
-            #expect(outer.count == 3, "\(raw)")
-            #expect(outer.prefix(2) == ["$SHELL", "-lic"], "\(raw)")
-            let inner = try shellWords(try #require(outer.last))
+            let rendered = try script(session: raw)
+            #expect(rendered.contains(#""${SHELL:-/bin/sh}" -lic 'exec /bin/sh -c "$__heeler_core_start"'"#), "\(raw)")
+            let inner = try innerCommandWords(of: rendered)
             #expect(
-                inner == ["HC_SESSION=\(normalized)", "exec", Self.path, "server", "start"], "\(raw)")
+                inner == ["unset", "__heeler_core_start;", "HC_SESSION=\(normalized)", "exec", Self.path, "server", "start"],
+                "\(raw)")
         }
     }
 
     @Test func aBlankSessionStartsTheDefaultOneByName() throws {
-        let inner = try shellWords(try #require(try shellWords(script(session: "  ")).last))
-        #expect(inner.first == "HC_SESSION=default")
+        let inner = try innerCommandWords(of: try script(session: "  "))
+        #expect(inner.contains("HC_SESSION=default"))
     }
 
     @Test func aPathThatNeedsQuotingSurvivesBothLayers() throws {
         let path = "/home/o'neil smith/.local/bin/herdr-core"
-        let inner = try shellWords(try #require(try shellWords(script(path: path)).last))
-        #expect(inner == ["HC_SESSION=work", "exec", path, "server", "start"])
+        let inner = try innerCommandWords(of: try script(path: path))
+        #expect(inner == ["unset", "__heeler_core_start;", "HC_SESSION=work", "exec", path, "server", "start"])
     }
 
     @Test func aSessionNameHCRefusesBuildsNoCommand() throws {

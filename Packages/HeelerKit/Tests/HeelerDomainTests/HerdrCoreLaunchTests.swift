@@ -219,7 +219,7 @@ struct HerdrCoreLaunchTests {
         let params = try await fixture.launch(kind)
 
         let argv = Self.strings(params["argv"])
-        #expect(Array(argv.prefix(4)) == [Self.zsh, "-ic", Self.posixBody, Self.zsh])
+        #expect(Array(argv.prefix(4)) == [Self.zsh, "-lic", Self.posixBody, Self.zsh])
         #expect(argv[4] == executable)
         #expect(params["keep"] == .bool(true))
         #expect(params["name"]?.stringValue == kind.rawValue)
@@ -254,7 +254,7 @@ struct HerdrCoreLaunchTests {
 
         #expect(
             Self.strings(params["argv"])
-                == [Self.fish, "-ic", Self.fishBody, "fish", "codex", "--no-daemon"])
+                == [Self.fish, "-lic", Self.fishBody, "fish", "codex", "--no-daemon"])
         #expect(params["keep"] == .bool(true))
     }
 
@@ -447,7 +447,8 @@ struct HerdrCoreLaunchTests {
         #expect(form.agentDiscoveryState == .loaded)
         #expect(form.availableAgentKinds == [.claude, .cursor, .opencode])
         let script = try #require(await fixture.transport.discoveryScripts.first)
-        #expect(script.hasPrefix("'\(Self.zsh)' -ic '"))
+        #expect(script.contains("'\(Self.zsh)' -lic 'exec /bin/sh -c \"$__heeler_agent_discovery\"'"))
+        #expect(script.contains("'\(Self.zsh)' -lc 'exec /bin/sh -c \"$__heeler_agent_discovery\"'"))
         #expect(script.contains("opencode"))
         #expect(script.contains("--version"))
 

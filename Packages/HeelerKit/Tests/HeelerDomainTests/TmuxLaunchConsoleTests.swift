@@ -99,8 +99,8 @@ struct TmuxLaunchConsoleTests {
         #expect(script.contains("new-window -d -t"))
         #expect(script.contains("-N -S"))
         #expect(script.contains("--session-id"))
-        #expect(script.contains("'/bin/zsh' -ic"))
-        #expect(!script.contains("\"$SHELL\" -lic"))
+        #expect(script.contains("'/bin/zsh' -lic"))
+        #expect(!script.contains("\"${SHELL:-/bin/sh}\" -lic"))
         store.setHosts([])
     }
 
@@ -263,7 +263,7 @@ struct TmuxLaunchConsoleTests {
             NewWorkspaceSpec(directory: "/work"), tabLabel: nil, on: host.id)
 
         let script = try #require(await commandScripts(tmux).last)
-        #expect(script.contains("\"$SHELL\" -lic"))
+        #expect(script.contains("\"${SHELL:-/bin/sh}\" -lic"))
         #expect(script.contains("new-session -d"))
         #expect(!script.contains("-N"))
         #expect(!script.contains("-E"))

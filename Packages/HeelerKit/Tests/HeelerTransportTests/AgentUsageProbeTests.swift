@@ -47,7 +47,13 @@ struct AgentUsageProbeTests {
             claudeLimits: false, codexLimits: false, nonce: "test", launcher: nil)
         let text = String(decoding: disabled, as: UTF8.self)
         #expect(text.contains("if grep -q 'no-codex-limits' '/plugins/heeler/src/usage-query.js'"))
-        #expect(text.contains("--tz 'UTC' --no-codex-limits"))
+        #expect(text.contains(#"extra="$extra --no-codex-limits""#))
+        #expect(text.contains("--tz 'UTC'$extra"))
+        let direct = try AgentUsageProbe.script(
+            pluginRoot: "/plugins/heeler", timeZone: "UTC",
+            claudeLimits: false, codexLimits: false, nonce: "test", launcher: nil,
+            supportsNoCodexLimits: true)
+        #expect(String(decoding: direct, as: UTF8.self).contains("--tz 'UTC' --no-codex-limits"))
     }
 
     @Test("usage rejects identifiers Foundation cannot resolve or the plugin would refuse",

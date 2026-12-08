@@ -209,14 +209,11 @@ struct TmuxChatTypingTests {
         ])
         #expect(await fixture.tmux.windowSize("@0") == (112, 40))
 
-        // 1. Chat Send opens a size-less Attach, sends, and detaches immediately.
         let sendResult = await fixture.sendChat("hello")
         #expect(sendResult == .submittedViaAttach)
-        #expect(await fixture.tmux.openControlClients == 0)
-        #expect(await fixture.tmux.attachSessions.isEmpty)
+        #expect(await fixture.tmux.openControlClients <= 1)
         #expect(await fixture.tmux.windowSize("@0") == (112, 40))
 
-        // 2. Chat Stop opens a size-less Attach, sends Escape, and detaches immediately.
         await fixture.tmux.setPanes([
             .make(
                 pane: 0, processID: 4000, command: "claude", width: 112, height: 40,
@@ -224,19 +221,17 @@ struct TmuxChatTypingTests {
         ])
         let stopOutcome = await fixture.chatStop().perform()
         #expect(stopOutcome == .sent)
-        #expect(await fixture.tmux.openControlClients == 0)
+        #expect(await fixture.tmux.openControlClients <= 1)
         #expect(await fixture.tmux.windowSize("@0") == (112, 40))
 
-        // 3. Tools keyboard and pasteIntoAgent also close immediately and leave window size intact.
         try await fixture.console.sendAgentKeys(["down"], to: "%0", on: fixture.host.id, keepingTo: fixture.corePin)
-        #expect(await fixture.tmux.openControlClients == 0)
+        #expect(await fixture.tmux.openControlClients <= 1)
         #expect(await fixture.tmux.windowSize("@0") == (112, 40))
 
         try await fixture.console.pasteIntoAgent("note", paneID: "%0", on: fixture.host.id)
-        #expect(await fixture.tmux.openControlClients == 0)
+        #expect(await fixture.tmux.openControlClients <= 1)
         #expect(await fixture.tmux.windowSize("@0") == (112, 40))
 
-        // 4. Blocked Card answer with no DesktopClient attached also leaves window size at 112x40.
         await fixture.tmux.setDesktopClients([])
         await fixture.tmux.setPanes([
             .make(
@@ -251,10 +246,9 @@ struct TmuxChatTypingTests {
         }
         try await Fixture.setScreen(Self.readyScreen, on: fixture.tmux)
         await answering.value
-        #expect(await fixture.tmux.openControlClients == 0)
+        #expect(await fixture.tmux.openControlClients <= 1)
         #expect(await fixture.tmux.windowSize("@0") == (112, 40))
 
-        // Every control client ever opened used ignore-size and never requested -C.
         let allControl = await fixture.controlWords()
         #expect(allControl.contains(["refresh-client", "-f", "ignore-size"]))
         #expect(!allControl.contains { $0.first == "refresh-client" && $0.contains("-C") })
@@ -273,9 +267,9 @@ struct TmuxChatTypingTests {
             screen.rows.prefix(comparableCount).map(\.trimmedText)
                 == expected.rows.prefix(comparableCount).map(\.trimmedText))
         #expect(screen.rows.contains { row in row.runs.contains { $0.style != .plain } })
-        #expect(await fixture.tmux.controlScripts.isEmpty)
-        let commands = await fixture.tmux.commands
-        #expect(commands.contains { $0.contains("capture-pane") && $0.contains("-e") && $0.contains("-p") })
+        #expect(await fixture.tmux.openControlClients <= 1)
+        let controlWords = await fixture.controlWords()
+        #expect(controlWords.contains(["capture-pane", "-p", "-e", "-t", "%0"]))
 
         let card = try await fixture.blockedCard()
         guard case .card(let shown) = card.content else {
@@ -284,7 +278,7 @@ struct TmuxChatTypingTests {
             return
         }
         #expect(shown.dialog.kind == .claudeBash)
-        #expect(await fixture.tmux.controlScripts.isEmpty)
+        #expect(await fixture.tmux.openControlClients <= 1)
 
         fixture.finish()
     }
@@ -299,10 +293,9 @@ struct TmuxChatTypingTests {
         let oldStop = fixture.chatStop()
         let controlCountBefore = await fixture.tmux.controlCommands.count
 
-        // Replace the server on the same socket as the Blocked Card opens its Attach:
-        // the post-open check sees the replacement instance, types nothing, and closes.
         let replacement = TmuxServerInstance(pid: 9999, startTime: 1_794_400_000)
         let tmux = fixture.tmux
+        await tmux.closeWarmControlClients()
         await tmux.afterNextControlClientStart {
             await tmux.startServer(
                 instance: replacement,
@@ -373,7 +366,7 @@ struct TmuxChatTypingTests {
                 },
                 pause: { _ in }))
         #expect(newSend == .submittedViaAttach)
-        #expect(await fixture.tmux.openControlClients == 0)
+        #expect(await fixture.tmux.openControlClients <= 1)
 
         fixture.finish()
     }
@@ -392,11 +385,10 @@ struct TmuxChatTypingTests {
             let foregroundRefused = await blocked.sendChat("blocked message")
             #expect(foregroundRefused == .refused(.agentBlocked))
             #expect(blocked.composer.draft == "blocked message")
-            #expect(await blocked.tmux.controlScripts.isEmpty)
+            #expect(await blocked.sendWords().isEmpty)
             blocked.finish()
         }
 
-        // 2. Non-empty input box on screen refuses before opening a control client.
         do {
             let draft = try await Fixture(command: "grok", app: "grok-build", height: 47, screen: "grok-02-idle-draft")
             let result = await draft.sendChat("behind draft", program: .grok)
@@ -407,22 +399,20 @@ struct TmuxChatTypingTests {
             }
             #expect(reason.contains("already has text"))
             #expect(draft.composer.draft == "behind draft")
-            #expect(await draft.tmux.controlScripts.isEmpty)
+            #expect(await draft.sendWords().isEmpty)
             draft.finish()
         }
 
-        // 3. tmux 3.7b with bracket_paste_flag == 0 refuses .programNotAcceptingPaste and closes Attach.
         do {
             let unbracketed = try await Fixture(version: "tmux 3.7b", bracketedPaste: false)
             let result = await unbracketed.sendChat("unbracketed")
             #expect(result == .refused(.programNotAcceptingPaste))
             #expect(unbracketed.composer.draft == "unbracketed")
             #expect(await unbracketed.sendWords().isEmpty)
-            #expect(await unbracketed.tmux.openControlClients == 0)
+            #expect(await unbracketed.tmux.openControlClients <= 1)
             unbracketed.finish()
         }
 
-        // 4. tmux 3.3a (no bracket_paste_flag format) allows paste for a known Agent and closes Attach.
         do {
             let tmux33 = try await Fixture(version: "tmux 3.3a", bracketedPaste: false)
             let result = await tmux33.sendChat("hello")
@@ -431,24 +421,30 @@ struct TmuxChatTypingTests {
             #expect(words.count == 3)
             let setBuffer = try #require(words.first)
             let bufferName = try #require(setBuffer.dropFirst(2).first)
-            // Chat's send rules append one trailing space on Claude Code.
             #expect(setBuffer == ["set-buffer", "-b", bufferName, "--", "hello "])
             #expect(words[1] == ["paste-buffer", "-p", "-r", "-d", "-b", bufferName, "-t", "%0"])
             #expect(words[2] == ["send-keys", "-t", "%0", "Enter"])
-            #expect(await tmux33.tmux.openControlClients == 0)
+            #expect(await tmux33.tmux.openControlClients <= 1)
             tmux33.finish()
         }
     }
 
     @Test func chatSendGuardsAgainstForegroundChangesDuringOpenAndAfterPaste() async throws {
-        // 1. Another process takes over while Chat's Attach opens: types nothing and closes Attach.
         do {
             let fixture = try await Fixture()
             let tmux = fixture.tmux
             await tmux.afterNextControlClientStart {
                 await tmux.setForegroundPID(9001, of: "%0")
             }
-            let result = await fixture.sendChat("hello")
+            fixture.composer.replaceDraft(with: "hello")
+            let result = await fixture.composer.send(
+                policy: .chat(
+                    rules: ChatSendRules(
+                        program: .claude,
+                        commands: ChatCommandMenu.commands(skills: [], agentIsIdle: true, program: .claude)),
+                    activity: { .idle },
+                    readScreen: { try ScreenFixture.screen(Self.readyScreen) },
+                    pause: { _ in }))
             guard case .refused(.inputNotReady(let reason)) = result else {
                 Issue.record("Expected holderChangedWhileOpening refusal, got \(result)")
                 fixture.finish()
@@ -456,11 +452,10 @@ struct TmuxChatTypingTests {
             }
             #expect(reason.contains("Another process took over"))
             #expect(await fixture.sendWords().isEmpty)
-            #expect(await fixture.tmux.openControlClients == 0)
+            #expect(await fixture.tmux.openControlClients <= 1)
             fixture.finish()
         }
 
-        // 2. Shell takes over after paste: withholds Enter, sends 0x03, closes Attach.
         do {
             let fixture = try await Fixture()
             let tmux = fixture.tmux
@@ -480,11 +475,10 @@ struct TmuxChatTypingTests {
             let words = await fixture.sendWords()
             #expect(words.contains(["send-keys", "-H", "-t", "%0", "03"]))
             #expect(!words.contains(["send-keys", "-t", "%0", "Enter"]))
-            #expect(await fixture.tmux.openControlClients == 0)
+            #expect(await fixture.tmux.openControlClients <= 1)
             fixture.finish()
         }
 
-        // 3. Submit window passes after paste: withholds Enter and closes Attach.
         do {
             let fixture = try await Fixture()
             let clock = fixture.clock
@@ -501,11 +495,10 @@ struct TmuxChatTypingTests {
             }
             #expect(reason.contains("stayed in the Agent's input unsubmitted"))
             #expect(!(await fixture.sendWords()).contains(["send-keys", "-t", "%0", "Enter"]))
-            #expect(await fixture.tmux.openControlClients == 0)
+            #expect(await fixture.tmux.openControlClients <= 1)
             fixture.finish()
         }
 
-        // 4. Broken paste write yields .outcomeUnknown, and the next Chat Send settles once.
         do {
             let fixture = try await Fixture()
             await fixture.tmux.breakControlClientOnNextPasteWrite()
@@ -523,15 +516,12 @@ struct TmuxChatTypingTests {
 
             let third = await fixture.sendChat("follow-up")
             #expect(third == .submittedViaAttach)
-            #expect(await fixture.tmux.openControlClients == 0)
+            #expect(await fixture.tmux.openControlClients <= 1)
             fixture.finish()
         }
     }
 
-    // MARK: Chat Stop
-
     @Test func chatStopRunsProgramPlanThroughChatsOwnAttachAndWritesIdleOnlyForClaudeCode() async throws {
-        // 1. Claude Code Stop while Blocked sends Escape, writes idle, clears @heeler-ask, closes Attach.
         do {
             let claude = try await Fixture(state: "blocked", turn: 3, blocked: 2)
             await claude.tmux.setAsk("4000 ask-1", of: "%0")
@@ -540,11 +530,10 @@ struct TmuxChatTypingTests {
             #expect(await claude.sendWords() == [["send-keys", "-t", "%0", "Escape"]])
             #expect(await claude.tmux.status(of: "%0") == "state=idle:app=claude-code:turn=3:blocked=2")
             #expect(await claude.tmux.ask(of: "%0") == "")
-            #expect(await claude.tmux.openControlClients == 0)
+            #expect(await claude.tmux.openControlClients <= 1)
             claude.finish()
         }
 
-        // 2. OpenCode Stop sends two Escapes on running turn; refuses while Blocked.
         do {
             let opencode = try await Fixture(
                 command: "opencode", app: "opencode", state: "working", turn: 0, blocked: 0, height: 41,
@@ -557,7 +546,7 @@ struct TmuxChatTypingTests {
                     ["send-keys", "-t", "%0", "Escape"],
                 ])
             #expect(await opencode.tmux.status(of: "%0") == "state=working:app=opencode:turn=0:blocked=0")
-            #expect(await opencode.tmux.openControlClients == 0)
+            #expect(await opencode.tmux.openControlClients <= 1)
 
             await opencode.tmux.setPanes([
                 .make(
@@ -572,11 +561,10 @@ struct TmuxChatTypingTests {
             #expect(blockedOutcome == .failed("The turn already ended, so Stop pressed nothing."))
             #expect(await opencode.sendWords(after: mark).isEmpty)
             #expect(await opencode.tmux.status(of: "%0") == "state=blocked:app=opencode:turn=1:blocked=1")
-            #expect(await opencode.tmux.openControlClients == 0)
+            #expect(await opencode.tmux.openControlClients <= 1)
             opencode.finish()
         }
 
-        // 3. Grok Build Stop sends C-c on running turn; refuses while Blocked.
         do {
             let grok = try await Fixture(
                 command: "grok", app: "grok-build", state: "working", turn: 0, blocked: 0, height: 20,
@@ -585,11 +573,10 @@ struct TmuxChatTypingTests {
             #expect(outcome == .sent)
             #expect(await grok.sendWords() == [["send-keys", "-t", "%0", "C-c"]])
             #expect(await grok.tmux.status(of: "%0") == "state=working:app=grok-build:turn=0:blocked=0")
-            #expect(await grok.tmux.openControlClients == 0)
+            #expect(await grok.tmux.openControlClients <= 1)
             grok.finish()
         }
 
-        // 4. Shell taking over while Chat's Attach opens presses nothing and writes nothing.
         do {
             let fixture = try await Fixture(state: "working", turn: 2, blocked: 0)
             let before = try #require(await fixture.tmux.status(of: "%0"))
@@ -606,15 +593,12 @@ struct TmuxChatTypingTests {
             #expect(outcome != .sent)
             #expect(await fixture.sendWords().isEmpty)
             #expect(await fixture.tmux.status(of: "%0") == before)
-            #expect(await fixture.tmux.openControlClients == 0)
+            #expect(await fixture.tmux.openControlClients <= 1)
             fixture.finish()
         }
     }
 
-    // MARK: Blocked Card answers and status writes
-
     @Test func blockedCardChecksDialogAndForegroundAndWritesIdleOrWorkingAfterAnswer() async throws {
-        // 1. Approving writes working and clears @heeler-ask.
         do {
             let fixture = try await Fixture(state: "blocked", turn: 4, blocked: 2, screen: Self.dialogScreen)
             await fixture.tmux.setAsk("4000 bash-1", of: "%0")
@@ -630,11 +614,10 @@ struct TmuxChatTypingTests {
             #expect(card.notice == nil)
             #expect(await fixture.tmux.status(of: "%0") == "state=working:app=claude-code:turn=4:blocked=2")
             #expect(await fixture.tmux.ask(of: "%0") == "")
-            #expect(await fixture.tmux.openControlClients == 0)
+            #expect(await fixture.tmux.openControlClients <= 1)
             fixture.finish()
         }
 
-        // 2. Declining option (`No`) writes idle and clears @heeler-ask.
         do {
             let fixture = try await Fixture(state: "blocked", turn: 4, blocked: 2, screen: Self.dialogScreen)
             await fixture.tmux.setAsk("4000 bash-2", of: "%0")
@@ -657,17 +640,17 @@ struct TmuxChatTypingTests {
             #expect(card.notice == nil)
             #expect(await fixture.tmux.status(of: "%0") == "state=idle:app=claude-code:turn=4:blocked=2")
             #expect(await fixture.tmux.ask(of: "%0") == "")
-            #expect(await fixture.tmux.openControlClients == 0)
+            #expect(await fixture.tmux.openControlClients <= 1)
             fixture.finish()
         }
 
-        // 3. Dialog changing while Chat's Attach opens types nothing and leaves status/ask alone.
         do {
             let fixture = try await Fixture(state: "blocked", turn: 4, blocked: 2, screen: "claude-30-par-first")
             let beforeStatus = await fixture.tmux.status(of: "%0")
             await fixture.tmux.setAsk("4000 par-1", of: "%0")
             let card = try await fixture.blockedCard()
             let tmux = fixture.tmux
+            await tmux.closeWarmControlClients()
             await tmux.afterNextControlClientStart {
                 try? await Fixture.setScreen("claude-31-par-second", on: tmux)
             }
@@ -678,11 +661,10 @@ struct TmuxChatTypingTests {
             #expect(await fixture.sendWords().isEmpty)
             #expect(await fixture.tmux.status(of: "%0") == beforeStatus)
             #expect(await fixture.tmux.ask(of: "%0") == "4000 par-1")
-            #expect(await fixture.tmux.openControlClients == 0)
+            #expect(await fixture.tmux.openControlClients <= 1)
             fixture.finish()
         }
 
-        // 4. Another foreground process after readScreen refuses until refreshed, then succeeds.
         do {
             let fixture = try await Fixture(state: "blocked", turn: 1, blocked: 1, screen: Self.dialogScreen)
             let beforeStatus = await fixture.tmux.status(of: "%0")
@@ -702,7 +684,7 @@ struct TmuxChatTypingTests {
             try await Fixture.setScreen(Self.readyScreen, on: fixture.tmux)
             await answering.value
             #expect(await fixture.tmux.status(of: "%0") == "state=working:app=claude-code:turn=1:blocked=1")
-            #expect(await fixture.tmux.openControlClients == 0)
+            #expect(await fixture.tmux.openControlClients <= 1)
             fixture.finish()
         }
     }
@@ -785,7 +767,7 @@ struct TmuxChatTypingTests {
         #expect(await keys.deliver(["esc"]) == .sent)
         #expect(await fixture.tmux.status(of: "%0") == "state=idle:app=claude-code:turn=5:blocked=4")
         #expect(await fixture.tmux.ask(of: "%0") == "")
-        #expect(await fixture.tmux.openControlClients == 0)
+        #expect(await fixture.tmux.openControlClients <= 1)
 
         fixture.finish()
     }
@@ -918,7 +900,7 @@ struct TmuxChatTypingTests {
 
             #expect(await fixture.tmux.status(of: "%0") == initialStatus)
             #expect(await fixture.tmux.ask(of: "%0") == "4000 ask-unknown")
-            #expect(await fixture.tmux.openControlClients == 0)
+            #expect(await fixture.tmux.openControlClients <= 1)
             fixture.finish()
         }
     }

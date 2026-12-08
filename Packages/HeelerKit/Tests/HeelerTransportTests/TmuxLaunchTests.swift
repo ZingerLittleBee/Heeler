@@ -90,7 +90,7 @@ struct TmuxLaunchTests {
                 workspaceID: "$0", cwd: "/work"),
             on: server())
 
-        let expected = "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' claude --resume abc"
+        let expected = "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' claude --resume abc"
         #expect(try namedLaunch(command) == expected)
         #expect(!command.throughLoginShell)
     }
@@ -101,7 +101,7 @@ struct TmuxLaunchTests {
             on: server())
 
         let normalized = try namedLaunch(command).replacing(Self.uuid, with: "UUID")
-        let expected = "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' claude --session-id UUID"
+        let expected = "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' claude --session-id UUID"
         #expect(normalized == expected)
         #expect(text(command).matches(of: Self.uuid).count == 1)
     }
@@ -110,7 +110,7 @@ struct TmuxLaunchTests {
         let command = try TmuxLaunch.agentWindow(
             AgentLaunchRequest(kind: "codex", name: "codex", workspaceID: "$0", cwd: "/work"),
             on: server())
-        #expect(try namedLaunch(command) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' codex --no-daemon")
+        #expect(try namedLaunch(command) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' codex --no-daemon")
     }
 
     @Test func grokBlanksTheMultiplexerVariables() throws {
@@ -118,20 +118,20 @@ struct TmuxLaunchTests {
             AgentLaunchRequest(kind: "grok", name: "grok", workspaceID: "$0", cwd: "/work"),
             on: server())
         let normalized = try namedLaunch(command).replacing(Self.uuid, with: "UUID")
-        #expect(normalized == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'STY=' -e 'TMUX=' -e 'ZELLIJ=' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' grok -s UUID")
+        #expect(normalized == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'STY=' -e 'TMUX=' -e 'ZELLIJ=' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' grok -s UUID")
     }
 
     @Test func openCodeNamesASessionOnlyFromRelease2_1() throws {
         let unnamed = try TmuxLaunch.agentWindow(
             AgentLaunchRequest(kind: "opencode", name: "opencode", workspaceID: "$0", cwd: "/work"),
             on: server())
-        #expect(try namedLaunch(unnamed) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' opencode")
+        #expect(try namedLaunch(unnamed) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' opencode")
 
         let named = try TmuxLaunch.agentWindow(
             AgentLaunchRequest(kind: "opencode", name: "opencode", workspaceID: "$0", cwd: "/work"),
             on: server(openCodeVersion: "opencode v2.2.2"))
         let normalized = try namedLaunch(named).replacing(Self.openCodeID, with: "SES")
-        #expect(normalized == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' opencode -s SES")
+        #expect(normalized == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' opencode -s SES")
         #expect(text(named).matches(of: Self.openCodeID).count == 1)
 
         let continued = try TmuxLaunch.agentWindow(
@@ -150,21 +150,21 @@ struct TmuxLaunchTests {
                 workspaceID: "$0", cwd: "/work",
                 environment: ["FOO": "bar baz", "CLAUDE_CODE_CHILD_SESSION": "keep"]),
             on: server())
-        #expect(try namedLaunch(command) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=keep' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -e 'FOO=bar baz' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' claude --resume abc")
+        #expect(try namedLaunch(command) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=keep' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -e 'FOO=bar baz' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' claude --resume abc")
     }
 
     @Test func antigravityEnablesOsc7501ByDefaultAndRespectsPresetOverride() throws {
         let defaultCommand = try TmuxLaunch.agentWindow(
             AgentLaunchRequest(kind: "agy", name: "agy", workspaceID: "$0", cwd: "/work"),
             on: server())
-        #expect(try namedLaunch(defaultCommand) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'AGY_CLI_OSC7501=on' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' agy")
+        #expect(try namedLaunch(defaultCommand) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'AGY_CLI_OSC7501=on' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' agy")
 
         let presetCommand = try TmuxLaunch.agentWindow(
             AgentLaunchRequest(
                 kind: "agy", name: "agy", workspaceID: "$0", cwd: "/work",
                 environment: ["AGY_CLI_OSC7501": "off"]),
             on: server())
-        #expect(try namedLaunch(presetCommand) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'AGY_CLI_OSC7501=off' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' agy")
+        #expect(try namedLaunch(presetCommand) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'AGY_CLI_OSC7501=off' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' agy")
     }
 
     @Test func aFishShellReplacesItselfWithTheAgent() throws {
@@ -173,7 +173,7 @@ struct TmuxLaunchTests {
                 kind: "claude", name: "claude", arguments: ["--resume", "abc"],
                 workspaceID: "$0", cwd: "/work"),
             on: server(shell: "/usr/local/bin/fish"))
-        #expect(try namedLaunch(command) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/usr/local/bin/fish' -ic 'exec $argv[2..]' fish claude --resume abc")
+        #expect(try namedLaunch(command) == "\"$t\" -N -S \"$s\" new-window -d -t '$0' -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.paneFormat)' -- '/usr/local/bin/fish' -lic 'exec $argv[2..]' fish claude --resume abc")
     }
 
     // MARK: Heeler's Claude Code hooks (ADR 0046)
@@ -195,7 +195,7 @@ struct TmuxLaunchTests {
         let session = try TmuxLaunch.agentSession(
             request, workspace: NewWorkspaceSpec(directory: "/work", label: "work"), on: server(),
             hookSettings: Self.hookSettings)
-        let expected = ["/bin/zsh", "-ic", "exec \"$@\"", "/bin/zsh", "claude", "--settings", Self.hookSettings, "--resume", "abc"]
+        let expected = ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "claude", "--settings", Self.hookSettings, "--resume", "abc"]
         #expect(try program(window) == expected)
         #expect(try program(session) == expected)
         #expect(try program(TmuxLaunch.agentWindow(request, on: server())).contains("--settings") == false)
@@ -206,7 +206,7 @@ struct TmuxLaunchTests {
             AgentLaunchRequest(kind: "claude", name: "claude", workspaceID: "$0", cwd: "/work"),
             on: server(), hookSettings: Self.hookSettings)
         let words = try program(command)
-        #expect(Array(words.prefix(6)) == ["/bin/zsh", "-ic", "exec \"$@\"", "/bin/zsh", "claude", "--session-id"])
+        #expect(Array(words.prefix(6)) == ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "claude", "--session-id"])
         #expect(Array(words.suffix(2)) == ["--settings", Self.hookSettings])
     }
 
@@ -268,7 +268,7 @@ struct TmuxLaunchTests {
                 kind: "claude", name: "claude", arguments: ["--resume", "abc"], cwd: "/ignored"),
             workspace: NewWorkspaceSpec(directory: "/work", label: "work"),
             on: server())
-        #expect(try namedLaunch(command) == "\"$t\" -N -S \"$s\" new-session -d -E -s work -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.sessionFormat)' -- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' claude --resume abc")
+        #expect(try namedLaunch(command) == "\"$t\" -N -S \"$s\" new-session -d -E -s work -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -P -F '#{pid}:#{start_time} #{pane_pid} \(Self.sessionFormat)' -- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' claude --resume abc")
     }
 
     @Test func linuxStartsAServerThroughTheLoginShell() throws {
@@ -280,7 +280,8 @@ struct TmuxLaunchTests {
         s='\''/tmp/heeler-t693/sock'\''
         exec "$t" -S "$s" new-session -d -c '\''/work'\'' -P -F '\''#{pane_id} #{window_id} #{session_id} #{q:session_name} .'\'''
         export __heeler_tmux_start
-        "$SHELL" -lic 'exec /bin/sh -c "$__heeler_tmux_start"'
+        "${SHELL:-/bin/sh}" -lic 'exec /bin/sh -c "$__heeler_tmux_start"' </dev/null \
+            || /bin/sh -c "$__heeler_tmux_start" </dev/null
 
         """#)
     }
@@ -294,9 +295,9 @@ struct TmuxLaunchTests {
         #expect(command.throughLoginShell)
         let body = ScriptedTmuxHost.commandBody(text(command))
         let launch = try #require(ScriptedTmuxHost.namedLaunchLine(in: body))
-        #expect(launch == #""$t" -S "$s" new-session -d -s work -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -P -F '#{pid}:#{start_time} #{pane_pid} #{pane_id} #{window_id} #{session_id} #{q:session_name} .' -- '/bin/zsh' -ic 'exec "$@"' '/bin/zsh' claude --resume abc"#)
+        #expect(launch == #""$t" -S "$s" new-session -d -s work -c '/work' -e 'CLAUDE_CODE_CHILD_SESSION=' -e 'CLAUDE_CODE_SKIP_PROMPT_HISTORY=' -P -F '#{pid}:#{start_time} #{pane_pid} #{pane_id} #{window_id} #{session_id} #{q:session_name} .' -- '/bin/zsh' -lic 'exec "$@"' '/bin/zsh' claude --resume abc"#)
         #expect(body.contains(#""$t" -N -S "$s" if-shell"#))
-        #expect(text(command).contains(#""$SHELL" -lic 'exec /bin/sh -c "$__heeler_tmux_start"'"#))
+        #expect(text(command).contains(#""${SHELL:-/bin/sh}" -lic 'exec /bin/sh -c "$__heeler_tmux_start"' </dev/null"#))
     }
 
     @Test func macOSWithNoServerDoesNotStartOne() {
@@ -351,7 +352,7 @@ struct TmuxLaunchTests {
                 kind: "tool", name: "tool", arguments: ["-x", "--", "-t other"],
                 workspaceID: "$0", cwd: "/work"),
             on: server())
-        #expect(text(command).contains("-- '/bin/zsh' -ic 'exec \"$@\"' '/bin/zsh' tool -x -- '-t other'"))
+        #expect(text(command).contains("-- '/bin/zsh' -lic 'exec \"$@\"' '/bin/zsh' tool -x -- '-t other'"))
     }
 
     @Test func renameAndCloseNameTheirTargets() {
