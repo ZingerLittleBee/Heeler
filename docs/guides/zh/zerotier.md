@@ -1,16 +1,14 @@
-<!-- Translated from docs/guides/zerotier.md at f5dee266 -->
-
 # 通过 ZeroTier 连接 Heeler
 
-本指南介绍如何通过私有 ZeroTier 网络连接运行 Herdr 的 Mac。Mac 上运行 ZeroTier One 应用；Heeler 会直接加入该网络，因此手机上无需安装 ZeroTier 应用或配置系统 VPN。
+本指南介绍如何通过私有 ZeroTier 网络连接你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）。Host 上运行 ZeroTier One；Heeler 会直接加入该网络，因此手机上无需安装 ZeroTier 应用或配置系统 VPN。
 
-你需要使用包含 **Settings > Overlay Networks** 的 Heeler 版本。
+你需要使用包含 **设置 > 叠加网络（Settings > Overlay Networks）** 的 Heeler 版本。
 
 ## 开始之前
 
-- 在 Mac 上完成[准备 Host](overlay-networks.md#准备-host)：开启“远程登录”、启动 Herdr、配置登录方式，并记下 Mac 的 SSH 指纹。
-- 你需要拥有 Mac 的管理员权限，以及一个 ZeroTier Central 账号。
-- 配置期间请保持 Mac 处于唤醒状态。
+- 完成[准备 Host](overlay-networks.md#准备-host)：开启 SSH、启动后端（Herdr TUI、Herdr Core、Tmux 或 Rex）、配置登录方式，并记下 SSH 指纹。（下方步骤以 macOS 为例；Linux 或 Windows 请从 [zerotier.com/download](https://www.zerotier.com/download/) 安装 ZeroTier One 后按相同的加入和授权步骤操作。）
+- 你需要拥有 Host 的管理员权限，以及一个 ZeroTier Central 账号。
+- 配置期间请保持机器处于唤醒状态。
 
 ZeroTier 会显示多种 ID，你只需要用到其中两个：填入 Heeler 网络表单的 16 位 **Network ID**（网络 ID），以及填入 Host 表单的 Mac **Managed IP**（受管 IP，形如 `10.147.17.2`）。
 
@@ -108,5 +106,3 @@ sudo zerotier-cli leave YOUR_NETWORK_ID
 断开或删除网络不会撤销设备授权；如需撤销访问权限，请在 Central 控制台中取消对应设备的授权。
 
 命令与控制台标签已对照 ZeroTier [官方文档](https://docs.zerotier.com/quickstart/)核对（2026-10-09）。
-
-维护者：参见[指南维护记录](../../agents/overlay-network-guides.md)。

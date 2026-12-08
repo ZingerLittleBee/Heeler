@@ -1,5 +1,4 @@
-#if DEBUG && targetEnvironment(simulator)
-    import Foundation
+import Foundation
 
     /// Synthetic JSONL, never copied from a user's conversation. The same
     /// production locator, follower and reducer used over SSH reads these.
@@ -175,4 +174,3 @@
             }
         }
     }
-#endif

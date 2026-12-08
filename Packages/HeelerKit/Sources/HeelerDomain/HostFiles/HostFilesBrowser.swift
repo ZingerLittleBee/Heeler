@@ -130,7 +130,7 @@ package final class HostFolder {
     }
 
     /// Check Again, on a Host whose SSH server refused SFTP: this read asks
-    /// the Host, which costs its connection if it refuses once more (#596).
+    /// the Host (#596).
     package func checkAgain() {
         files.retrySFTP()
         reload()

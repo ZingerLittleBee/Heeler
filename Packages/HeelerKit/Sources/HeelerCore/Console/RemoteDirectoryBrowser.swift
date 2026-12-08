@@ -193,6 +193,10 @@ package final class RemoteDirectoryBrowser: Identifiable {
     }
 
     private static func message(for error: any Error) -> String {
+        if case TransportError.hostFeatureUnavailable(feature: "SFTP") = error {
+            return String(
+                localized: "This Host's SSH server offers no SFTP, which browsing folders needs. Install or turn on SFTP on the Host, then try again.")
+        }
         if let transportError = error as? TransportError {
             return transportError.presentation.message
         }

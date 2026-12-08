@@ -179,14 +179,19 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
                 package let usedPercent: Double?
                 package let resetsAt: String?
                 package let expired: Bool
+                package let group: String?
 
-                package init(id: String, label: String?, durationMinutes: Int?, usedPercent: Double?, resetsAt: String?, expired: Bool) {
+                package init(
+                    id: String, label: String?, durationMinutes: Int?, usedPercent: Double?, resetsAt: String?,
+                    expired: Bool, group: String? = nil
+                ) {
                     self.id = id
                     self.label = label
                     self.durationMinutes = durationMinutes
                     self.usedPercent = usedPercent
                     self.resetsAt = resetsAt
                     self.expired = expired
+                    self.group = group
                 }
             }
 

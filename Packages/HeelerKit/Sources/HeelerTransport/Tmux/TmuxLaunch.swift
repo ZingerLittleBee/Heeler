@@ -582,7 +582,8 @@ package enum TmuxLaunch {
             ? """
             __heeler_tmux_start=\(HerdrCoreLocator.quoted(body))
             export __heeler_tmux_start
-            "$SHELL" -lic 'exec /bin/sh -c "$__heeler_tmux_start"'
+            "${SHELL:-/bin/sh}" -lic 'exec /bin/sh -c "$__heeler_tmux_start"' </dev/null \\
+                || /bin/sh -c "$__heeler_tmux_start" </dev/null
 
             """
             : body + "\n"

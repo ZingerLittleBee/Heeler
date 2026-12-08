@@ -264,19 +264,21 @@ package struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
     /// Position in the snapshot's workspace list, which is herdr's sidebar
     /// order; the Terminals list keeps it, the pickers sort by label.
     package let order: Int
-    /// The snapshot's checkout path, when the workspace reported git
-    /// metadata: the one directory the Workspace itself vouches for.
-    package let checkoutPath: String?
+    package let checkout: RepositoryCheckout?
     package let launchDirectory: String?
 
+    /// The snapshot's checkout path, when the workspace reported git
+    /// metadata: the one directory the Workspace itself vouches for.
+    package var checkoutPath: String? { checkout?.checkoutPath }
+
     package init(
-        id: String, label: String, order: Int = Int.max, checkoutPath: String? = nil,
+        id: String, label: String, order: Int = Int.max, checkout: RepositoryCheckout? = nil,
         launchDirectory: String? = nil
     ) {
         self.id = id
         self.label = label
         self.order = order
-        self.checkoutPath = checkoutPath
+        self.checkout = checkout
         self.launchDirectory = launchDirectory
     }
 }

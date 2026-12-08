@@ -2705,6 +2705,114 @@ struct ConsoleStoreTests {
         #expect(store.pins.isPinned(hostID: host.id, paneID: "w2:p1"))
     }
 
+    @Test(arguments: [
+        (status: AgentStatus.idle, resumeListsConversations: true, expected: AgentCloseRequest.closeAgent(losing: []), asksFirst: false),
+        (status: .done, resumeListsConversations: true, expected: .closeAgent(losing: []), asksFirst: false),
+        (status: .working, resumeListsConversations: true, expected: .closeAgent(losing: .turn), asksFirst: true),
+        (status: .blocked, resumeListsConversations: true, expected: .closeAgent(losing: .turn), asksFirst: true),
+        (status: .idle, resumeListsConversations: false, expected: .closeAgent(losing: .conversation), asksFirst: true),
+        (status: .working, resumeListsConversations: false, expected: .closeAgent(losing: [.turn, .conversation]), asksFirst: true),
+    ])
+    func closeRequestAsksOnlyWhenClosingLosesSomething(
+        _ scenario: (status: AgentStatus, resumeListsConversations: Bool, expected: AgentCloseRequest, asksFirst: Bool)
+    ) async throws {
+        try await withClosingAgent(
+            status: scenario.status, hasSecondTab: true,
+            resumeListsConversations: scenario.resumeListsConversations
+        ) { store, agent in
+            let request = store.closeRequest(for: agent)
+            #expect(request == scenario.expected)
+            #expect(request.asksFirst == scenario.asksFirst)
+        }
+    }
+
+    @Test func closeRequestUsesTheLiveStatusInsteadOfAStaleRow() async throws {
+        try await withClosingAgent(status: .working, hasSecondTab: true) { store, live in
+            var staleAgent = live
+            staleAgent.agent.status = .idle
+
+            let request = store.closeRequest(for: staleAgent)
+            #expect(request == .closeAgent(losing: .turn))
+            #expect(request.asksFirst)
+        }
+    }
+
+    @Test func closeRequestAsksWhenItClosesTheWorkspace() async throws {
+        try await withClosingAgent { store, agent in
+            #expect(agent.tabPaneCount == 1)
+            #expect(agent.workspaceTabCount == 1)
+            #expect(store.closesWorkspaceWithTab(of: agent))
+            let request = store.closeRequest(for: agent)
+            #expect(request == .closeAgent(losing: .workspace))
+            #expect(request.asksFirst)
+        }
+    }
+
+    @Test func closeRequestSkipsConfirmationWhenAnotherPaneKeepsTheTabOpen() async throws {
+        try await withClosingAgent(sharesTab: true) { store, agent in
+            #expect(agent.tabPaneCount == 2)
+            #expect(agent.workspaceTabCount == 1)
+            #expect(!store.closesTab(of: agent))
+            #expect(!store.closesWorkspaceWithTab(of: agent))
+            #expect(!store.closeRequest(for: agent).asksFirst)
+        }
+    }
+
+    @Test func closeRequestUsesTheLiveWorkspaceTabCountInsteadOfAStaleRow() async throws {
+        try await withClosingAgent { store, live in
+            let staleAgent = ConsoleAgent(
+                hostID: live.hostID, hostName: live.hostName, agent: live.agent,
+                workspaceLabel: live.workspaceLabel, repositoryCheckout: live.repositoryCheckout,
+                workspaceTabCount: 2, tabPaneCount: 1)
+
+            #expect(live.workspaceTabCount == 1)
+            #expect(!store.closesWorkspaceWithTab(of: staleAgent))
+            #expect(store.closeRequest(for: staleAgent) == .closeAgent(losing: .workspace))
+        }
+    }
+
+    private func withClosingAgent(
+        status: AgentStatus = .idle, hasSecondTab: Bool = false, sharesTab: Bool = false,
+        resumeListsConversations: Bool = true,
+        check: @MainActor (ConsoleStore, ConsoleAgent) -> Void
+    ) async throws {
+        let host = Host.fixture()
+        var agents: [AgentInfo] = [.fixture(paneID: "w1:p1", status: status)]
+        if sharesTab { agents.append(.fixture(paneID: "w1:p2")) }
+        var tabs = [
+            TabInfo(agentStatus: status, focused: false, label: "1", number: 1,
+                    paneCount: agents.count, tabID: "w1:t1", workspaceID: "w1"),
+        ]
+        if hasSecondTab {
+            tabs.append(
+                TabInfo(agentStatus: .idle, focused: false, label: "2", number: 2,
+                        paneCount: 1, tabID: "w1:t2", workspaceID: "w1"))
+        }
+        let transport = ScriptedTransport(
+            snapshot: SessionSnapshot(
+                agents: agents, layouts: [], panes: [], protocolVersion: 17, tabs: tabs,
+                version: "0.7.5-fake", workspaces: [.fixture(workspaceID: "w1", label: "Proj")]))
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            }, chatAdapter: { _ in resumeListsConversations ? NumberedChatReducer.adapter() : nil })
+        defer { store.setHosts([]) }
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the connected Host lists the Agents") {
+            store.hostStatuses[host.id] == .connected && store.agents.count == agents.count
+        }
+        await store.resolveHostPlatform(host.id)
+        try await waitUntil("the Host platform is known") { store.hostPlatforms[host.id] == .posix }
+
+        let agent = try #require(store.agents.first { $0.agent.paneID == "w1:p1" })
+        check(store, agent)
+    }
+
     @Test func aRemovalRequestedOfflineStaysARemovalWhenTheHostConnects() async throws {
         let host = Host.fixture()
         let session = AgentSessionInfo(

@@ -28,6 +28,10 @@ package enum AgentUsageLimitsCard: Identifiable, Equatable {
         if case .limits(_, _, _, let limits) = self { limits.state == "disabled" } else { false }
     }
 
+    package static func activeReadings(for report: AgentUsageReport) -> [Self] {
+        readings(for: report).filter { !$0.isOff }
+    }
+
     package static func readings(for report: AgentUsageReport) -> [Self] {
         (report.programs ?? []).flatMap { program -> [Self] in
             let whole = Self.limits(

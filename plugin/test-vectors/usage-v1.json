@@ -2941,7 +2941,8 @@
             "usedPercent": 14,
             "resetsAt": "2026-10-23T13:34:56.000Z",
             "expired": false,
-            "label": "Gemini · 5-hour"
+            "label": "Gemini · 5-hour",
+            "group": "Gemini"
           },
           {
             "id": "agy:claude_weekly",
@@ -2949,7 +2950,8 @@
             "usedPercent": 29,
             "resetsAt": null,
             "expired": false,
-            "label": "Claude & GPT · Weekly"
+            "label": "Claude & GPT · Weekly",
+            "group": "Claude & GPT"
           }
         ]
       },
@@ -3435,7 +3437,8 @@
                 "usedPercent": 14,
                 "resetsAt": "2026-10-23T13:34:56.000Z",
                 "expired": false,
-                "label": "Gemini · 5-hour"
+                "label": "Gemini · 5-hour",
+                "group": "Gemini"
               },
               {
                 "id": "agy:claude_weekly",
@@ -3443,7 +3446,8 @@
                 "usedPercent": 29,
                 "resetsAt": null,
                 "expired": false,
-                "label": "Claude & GPT · Weekly"
+                "label": "Claude & GPT · Weekly",
+                "group": "Claude & GPT"
               }
             ]
           }

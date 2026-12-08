@@ -10,7 +10,7 @@ package enum CoreStartOffer: Equatable, Sendable {
         case .start:
             nil
         case .instructions:
-            String(localized: "A core started over SSH would run outside the desktop login session, so Heeler does not start one here. In a terminal on that machine, run:")
+            String(localized: "A core started over SSH would run outside the desktop login session, so Heeler does not start one here. Open the Herdr app on that machine, or for headless installs run in a terminal there:")
         case .windowsInstructions:
             String(localized: "A core started over SSH would run outside your desktop session, so Heeler does not start one here. In a PowerShell window on that machine, not run as administrator, run:")
         }

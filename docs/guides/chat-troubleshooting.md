@@ -4,7 +4,7 @@ Fixes for the problems you are most likely to meet in [Chat](chat.md). Most othe
 
 ## There is no Show Chat
 
-On macOS and Linux Herdr TUI Hosts, Chat opens for Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Amp, and Factory Droid. Amp requires Heeler 0.1.24 or newer. Install Heeler's Amp plugin from Chat and reload it in Amp. The [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat) guides list the programs supported on each Host system, including native Windows for Herdr Core and Rex. **Show Chat** appears after the Host connects.
+On macOS and Linux Herdr TUI Hosts, Chat opens for Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Amp, Factory Droid, and local Devin CLI. On native Windows Herdr TUI Hosts (Heeler 0.1.25+), Chat opens for Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid (see [Windows setup](windows-setup.md#supported-features-and-further-checks)). Amp requires Heeler 0.1.24 or newer; install Heeler's Amp plugin from Chat and reload it in Amp. The [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat) guides list the programs supported on each Host system, including native Windows for Herdr Core and Rex. **Show Chat** appears after the Host connects.
 
 ## Waiting for Conversation
 

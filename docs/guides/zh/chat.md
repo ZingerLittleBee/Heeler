@@ -39,7 +39,7 @@ alias codex='codex --no-daemon'
 
 用了别名后，直接运行 `codex` 和 `codex resume` 即可：Codex 不接受重复两次的 `--no-daemon`。
 
-在 macOS 或 Linux 的 Rex Host 上使用 Antigravity CLI 时，当 Heeler 能把前台进程与其官方对话对应起来，或者不带参数启动的 `agy` 还没有对话时，**Chat** 就会打开。这时请在 Chat 中回答它的文件夹信任提示，再从 Chat 发送首条消息。Heeler 检查期间，你上次在 Chat 中查看的 Agent 会留在 Chat，并显示正在查找对话。如果没有匹配的对话，则显示终端。历史、消息、附件、审批和 **Stop** 请用 Chat，Stop 也会结束这一轮启动的后台命令；命令请打开同一个 Agent 的终端。
+在 macOS 或 Linux 的 Rex Host 上使用 Antigravity CLI 时，当 Heeler 能把前台进程与其官方对话对应起来，或者 `agy` 还没有对话时，**Chat** 就会打开。这时请在 Chat 中回答它的文件夹信任提示，再从 Chat 发送首条消息。Heeler 检查期间，你上次在 Chat 中查看的 Agent 会留在 Chat，并显示正在查找对话。如果没有匹配的对话，则显示终端。历史、消息、附件、审批和 **Stop** 请用 Chat，Stop 也会结束这一轮启动的后台命令；命令请打开同一个 Agent 的终端。
 
 在 macOS 和 Linux 上，Amp 的 Chat 通过 Heeler 的 Amp 插件，在 Herdr TUI、Herdr Core、Tmux 和 Rex Host 上阅读该终端中所选的线程，并向它发送消息。附件、命令和审批请使用终端。参见 [Rex 上的 Amp 设置](rex.md#chat)。
 
@@ -84,8 +84,6 @@ Heeler 会记住你的选择，之后打开的 Agent 都会先显示 Chat，直�
 - **权限。** 作答前请核对路径或完整命令以及作用范围。命令选择器可能提供 Once、Session、Project 和 Always。写入权限可能提供切换到 Accept edits 或 Bypass 模式。屏幕不完整、工具不受支持，或提案带有额外的执行设置时，请在终端中处理。
 - **问题和计划。** 在卡片中回答选择题，或输入 Other 答案。Devin 会进入下一个问题，并提交最后的回答。Plan 模式可能会询问切换到 Accept edits、切换到 Bypass 或拒绝。拒绝后，请通过计划反馈栏发送修改意见。
 - **后台工作。** 为每个上报的 shell 或 subagent 打开任务栏。Chat 会把输出与本会话中的 shell ID 或子 Agent ID 对应起来。父级回复可能先到。Devin 尚未记录退出时，任务保持最后已知的状态。要管理正在进行的工作，请打开终端的任务面板。
-
-[Devin 验收矩阵](../../agents/devin-chat-validation.md)记录了每个后端上分别试过的路径。
 
 ### Droid
 

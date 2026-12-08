@@ -1,9 +1,9 @@
-# Reach a Mac through Cloudflare Tunnel
+# Reach a Host through Cloudflare Tunnel
 
-Cloudflare Tunnel connects the Mac to Cloudflare with an outbound-only
+Cloudflare Tunnel connects your Host (macOS, Linux, or Windows running Herdr TUI, Herdr Core, Tmux, or Rex) to Cloudflare with an outbound-only
 connection, so your router opens no port. A Cloudflare client app on the phone
-then carries Heeler's SSH session over that connection. The Mac still runs
-Remote Login and Herdr, and the Host is set up exactly as in the other guides.
+then carries Heeler's SSH session over that connection. The Host still runs
+OpenSSH and your chosen backend, and the Host is set up exactly as in the other guides.
 
 This is a different route from [Overlay Networks](overlay-networks.md): you add
 nothing under **Settings > Overlay Networks**, and Heeler gains no new network.
@@ -26,9 +26,9 @@ system VPN and keep working next to it.
 - A Cloudflare account with Zero Trust set up, giving you a team name. The
   personal free plan is usually enough; the dashboard says if a feature needs
   another plan.
-- The Mac with [Remote Login and Herdr prepared](overlay-networks.md#prepare-the-host),
-  and its private address, such as `192.168.1.10`. That address is what Heeler
-  will connect to.
+- The Host with [SSH and your backend prepared](overlay-networks.md#prepare-the-host)
+  (or [Windows setup](windows-setup.md) on Windows), and its private address, such as `192.168.1.10`. That address is what Heeler
+  will connect to. (Step 1 below shows the macOS `cloudflared` install; choose Linux or Windows in the Cloudflare dashboard for those platforms.)
 - A current Heeler with Host Routes, and the phone or iPad you will connect from.
 
 ## 1. Connect the Mac to Cloudflare
@@ -141,7 +141,7 @@ connects first. See [multiple routes](host-routes.md).
 | Settings were changed, nothing changed on the phone | Wait ten minutes, then disconnect and reconnect the VPN app. |
 | **Can't Connect** with a timeout, on a phone that is on the Mac's own LAN | iOS may have denied local network access to Heeler. Check **Settings > Privacy & Security > Local Network** on the phone. |
 | SSH login fails | Check the username, Remote Login access, and the key or password. |
-| SSH works, Herdr checks fail | Read the failing check. Usually Herdr isn't installed for this account, or the Server that is on is not the session Herdr runs. |
+| SSH works, backend checks fail | Read the failing check on the Server's page. Usually your backend isn't installed or running for this account, or the wrong session/socket is switched on. |
 | Another device on the LAN can reach services it shouldn't | A CIDR route exposes every address inside it, and by default every enrolled device may use it. Narrow the route to the Mac's `/32`, and add Gateway network policies under **Traffic policies** to allow only the destinations you want. |
 
 ## Appendix: use a VPS instead of a VPN app
@@ -204,5 +204,3 @@ connection opened, and how much traffic passed. In the appendix's setup it also
 terminates the connection from the VPS, exactly as a Jump Host does.
 
 Last checked on 2026-10-23 on a physical iPhone.
-
-Maintainers: see the [guide maintenance record](../agents/overlay-network-guides.md).

@@ -4,15 +4,18 @@ Show a Pairing Code so [Heeler](https://heelerapp.com), the iOS app for
 coding Agents over SSH, can add this machine by scanning it. No address,
 key or fingerprint to type.
 
-Use it on a Mac or Linux machine that runs tmux or herdr-core. A machine that
-runs Herdr TUI can use Heeler's herdr plugin instead; both end the same way.
+Use it on a Mac or Linux machine that runs tmux, herdr-core, or Rex. A machine
+that runs Herdr TUI can use Heeler's herdr plugin instead; both end the same
+way.
 
 ```sh
 npx -y heeler-pair@latest
 ```
 
 1. Run it in a terminal on the machine, as the account Heeler should sign in
-   to. The terminal needs about 30 rows and 60 columns.
+   to. The QR code needs at least 34 rows and 63 columns; in a smaller terminal
+   (such as 80x24), `heeler-pair` shows the pasteable Pairing Code directly and
+   switches to the QR code if you enlarge the window.
 2. Check the addresses your iPhone or iPad can reach, and press Enter.
 3. In Heeler, open **Hosts**, tap **Scan to Pair**, and point the camera at
    the code. Heeler then lists what the machine runs and adds the Servers you
@@ -31,7 +34,7 @@ The full guide is at <https://docs.heelerapp.com/pairing>.
 | Option | Use |
 | --- | --- |
 | `--port <port>` | The port this machine's OpenSSH answers on, when it is not 22. |
-| `--address <address>` | An address your device reaches this machine on that is not one of its own, such as a NAS that forwards a port to a container. Repeat it for more than one. |
+| `--address <address>` | An address your device reaches this machine on that is not one of its own, such as a cloud VM public IP, domain name, or a NAS that forwards a port to a container. Repeat it for more than one. |
 | `--version` | Print the version. |
 | `--help` | Print the options. |
 

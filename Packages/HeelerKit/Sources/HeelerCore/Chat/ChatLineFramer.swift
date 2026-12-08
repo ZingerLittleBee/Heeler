@@ -10,11 +10,13 @@ package struct ChatLine: Equatable, Sendable {
     /// The line's bytes, or only their first `prefixCap` bytes when the line
     /// was longer than the framer keeps whole.
     package let data: Data
+    package let shortenedKeys: Set<String>?
 
-    package init(offset: UInt64, length: Int, data: Data) {
+    package init(offset: UInt64, length: Int, data: Data, shortenedKeys: Set<String>? = nil) {
         self.offset = offset
         self.length = length
         self.data = data
+        self.shortenedKeys = shortenedKeys
     }
 
     package init(offset: UInt64, data: Data) {
@@ -22,7 +24,7 @@ package struct ChatLine: Equatable, Sendable {
     }
 
     /// True when `data` holds only a prefix of the line.
-    package var isTruncated: Bool { data.count < length }
+    package var isTruncated: Bool { shortenedKeys == nil && data.count < length }
 
     /// The offset just past the line's newline.
     package var end: UInt64 { offset + UInt64(length) + 1 }

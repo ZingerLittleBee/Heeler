@@ -5,6 +5,9 @@ package enum AgentUsageLimitsCopy {
     package static func windowName(
         _ window: AgentUsageReport.Program.UsageLimits.Window, program: String
     ) -> String {
+        if let group = group(of: window) {
+            return String(localized: "\(group) · \(nameInGroup(window, program: program))")
+        }
         if let label = window.label, !label.isEmpty { return label }
         if program == "claude" {
             switch window.id {
@@ -13,12 +16,37 @@ package enum AgentUsageLimitsCopy {
             default: break
             }
         }
-        guard let minutes = window.durationMinutes, minutes > 0 else { return String(localized: "Usage window") }
+        return durationName(window.durationMinutes)
+    }
+
+    package static func group(of window: AgentUsageReport.Program.UsageLimits.Window) -> String? {
+        guard let group = window.group, !group.isEmpty else { return nil }
+        return group
+    }
+
+    package static func nameInGroup(
+        _ window: AgentUsageReport.Program.UsageLimits.Window, program: String
+    ) -> String {
+        guard let group = group(of: window) else { return windowName(window, program: program) }
+        if let minutes = window.durationMinutes, minutes > 0 { return durationName(minutes) }
+        let prefix = "\(group) · "
+        if let label = window.label, label.hasPrefix(prefix), label.count > prefix.count {
+            return String(label.dropFirst(prefix.count))
+        }
+        return durationName(nil)
+    }
+
+    private static func durationName(_ minutes: Int?) -> String {
+        guard let minutes, minutes > 0 else { return String(localized: "Usage window") }
         if minutes == 10_080 { return String(localized: "Weekly") }
         if minutes == 1_440 { return String(localized: "Daily") }
         if minutes.isMultiple(of: 1_440) { return String(localized: "\(minutes / 1_440)-day") }
         if minutes.isMultiple(of: 60) { return String(localized: "\(minutes / 60)-hour") }
         return String(localized: "\(minutes)-minute")
+    }
+
+    package static func planName(_ plan: String) -> String {
+        plan.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
     package static func unavailableMessage(

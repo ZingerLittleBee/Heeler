@@ -38,11 +38,11 @@ Claude Code limits are off until you turn them on for each Host. In **Settings >
 
 ## Turn Usage off
 
-If you don't need Usage, turn off **Usage** in **Settings**. The tab and each Host's Usage section go away, Heeler stops reading usage from your Hosts, and Usage widgets clear their figures. Turn it back on at any time.
+If you don't need Usage, turn off **Usage** in **Settings**. The tab and each Host's Usage section go away, Heeler stops reading usage from your Hosts, and Usage widgets clear their figures. Turn it back on at any time. (Note: when both **Usage** and the **GitHub** tab are enabled on iPhone, **Settings** moves to the gear button at the top right of **Hosts**.)
 
 ## Add Claude Code Accounts
 
-If a Host runs more than one Claude Code subscription, each signed in from its own config directory (for example, Agents started with `CLAUDE_CONFIG_DIR=~/.claude-2`), add each directory as an Account so Usage keeps them apart. Accounts need the Heeler plugin 0.8.0 or newer on that Host; the install command above also updates it.
+If a Host runs more than one Claude Code, Codex, or Antigravity CLI subscription, each signed in from its own config directory (for example `CLAUDE_CONFIG_DIR=~/.claude-2` or `CODEX_HOME=~/.codex-2`), add each directory as an Account in **Settings > Agents & Accounts** so Usage and Chat keep them apart. Claude Code Accounts need Heeler plugin 0.8.0+ (or Host Helper), Codex Accounts need plugin 0.9.0+, and Antigravity CLI Accounts need plugin 0.10.0+ (or Host Helper 0.5.8+). Use **Add Accounts for Another Harness** on the Host's Accounts page to add Codex or Antigravity CLI folders.
 
 Every Host starts with the **Default** Account: the directory Claude Code uses when Herdr starts it. Each Account you add gets its own Token Usage, listed under Claude Code. With **Claude Code limits** on, it also gets its own Usage Limits and its own line in the Usage Limits widget.
 

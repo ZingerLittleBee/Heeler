@@ -9,7 +9,7 @@
 
 **在 iPhone 和 iPad 上掌控你自己機器上執行的寫程式 Agent。**
 
-支援 [Herdr TUI](https://herdr.dev)、Herdr 桌面應用程式（Herdr Core）、Tmux 與 Rex。
+支援 [Herdr TUI](https://herdr.dev/tui/)、[Herdr 桌面應用程式](https://herdr.dev/download/)（[Herdr Core](https://herdr.dev/core/)）、Tmux 與 [Rex](https://www.superlogical.com/rex/docs/linux/installation)。
 
 [![GitHub stars](https://img.shields.io/github/stars/ZingerLittleBee/Heeler?style=flat-square&color=E8B923&logo=github&logoColor=white)](https://github.com/ZingerLittleBee/Heeler/stargazers)
 [![CI](https://img.shields.io/github/actions/workflow/status/ZingerLittleBee/Heeler/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/ZingerLittleBee/Heeler/actions/workflows/ci.yml)
@@ -73,7 +73,7 @@ Heeler 是 iPhone 和 iPad 上免費、獨立、開源的 Agent 主控台，也�
 
 | 後端 | 執行平台 | 指南 (English) |
 | --- | --- | --- |
-| [Herdr TUI](https://herdr.dev/docs/install/) | macOS、Linux | [掃碼配對](https://docs.heelerapp.com/pairing) |
+| [Herdr TUI](https://herdr.dev/tui/) | macOS、Linux | [掃碼配對](https://docs.heelerapp.com/pairing) |
 | Herdr TUI 0.9.3 或更新版本 | 原生 Windows | [Windows 設定](https://docs.heelerapp.com/windows-setup) |
 | Herdr 桌面應用程式或 Herdr Core | macOS、Linux、原生 Windows | [連線到 Herdr Core](https://docs.heelerapp.com/herdr-core) |
 | Tmux 3.3 或更新版本 | macOS、Linux | [連線到 Tmux](https://docs.heelerapp.com/tmux) |
@@ -107,7 +107,7 @@ Heeler 只需要 SSH 連線和一個執行中的後端：不需變更伺服器�
 
 在 macOS 與 Linux 主機上，通知、即時動態與用量由 [Heeler 外掛](plugin/README.md)（Herdr TUI）或選用的 Host Helper（Herdr Core、Tmux、Rex）提供。[更新外掛與 Host Helper (English)](https://docs.heelerapp.com/updates)
 
-私密金鑰在裝置上產生，只存放在鑰匙圈。主機金鑰由配對碼固定，或在首次連線時由你核對指紋後確認。傳輸層的設計決策記錄在 [`docs/adr/`](docs/adr)。
+私密金鑰在裝置上產生，只存放在鑰匙圈。主機金鑰由配對碼固定，或在首次連線時由你核對指紋後確認。
 
 ## 從其他應用程式開啟 Agent
 

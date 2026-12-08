@@ -449,7 +449,11 @@ struct TmuxWorktreesTests {
     @Test func aTmuxWorktreeNeedsABranchBeforeItCanStart() async throws {
         let form = StartAgentStore(
             hosts: [host],
-            workspaces: { _ in [ConsoleWorkspace(id: "$0", label: "main", checkoutPath: repo)] },
+            workspaces: { _ in [ConsoleWorkspace(
+                id: "$0", label: "main",
+                checkout: RepositoryCheckout(
+                    repoKey: "\(repo)/.git", repoName: "repo", repoRoot: repo,
+                    checkoutPath: repo, isLinkedWorktree: false))] },
             existingAgentNames: { _ in [] },
             discoverAgentKinds: { _ in [.claude] },
             remoteHome: { _ in "/Users/dev" },

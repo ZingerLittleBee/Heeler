@@ -1,14 +1,14 @@
 # Connect Heeler through ZeroTier
 
-Use this guide to reach the Mac that runs Herdr through a private ZeroTier network. The Mac runs the ZeroTier One app. Heeler joins the network by itself, so the phone needs no ZeroTier app or VPN.
+Use this guide to reach a Host (macOS, Linux, or Windows running Herdr TUI, Herdr Core, Tmux, or Rex) through a private ZeroTier network. The Host runs ZeroTier One; Heeler joins the network by itself, so the phone needs no ZeroTier app or VPN.
 
 You need a Heeler version with **Settings > Overlay Networks**.
 
 ## Before you start
 
-- On the Mac, finish [Prepare the Host](overlay-networks.md#prepare-the-host): Remote Login, Herdr, a sign-in method, and the Mac's SSH fingerprint.
-- You need admin access to the Mac and a ZeroTier Central account.
-- Keep the Mac awake during setup.
+- Finish [Prepare the Host](overlay-networks.md#prepare-the-host): SSH, your chosen backend (Herdr TUI, Herdr Core, Tmux, or Rex), a sign-in method, and the Host's SSH fingerprint. (The step-by-step commands below show macOS; on Linux or Windows, install ZeroTier One from [zerotier.com/download](https://www.zerotier.com/download/) and run the same `zerotier-cli join` / authorization steps.)
+- You need admin access to the Host and a ZeroTier Central account.
+- Keep the machine awake during setup.
 
 ZeroTier shows several IDs. You need two: the 16-digit **network ID** for Heeler's network form, and the Mac's **managed IP** (an address like `10.147.17.2`) for the Host form.
 
@@ -106,5 +106,3 @@ sudo zerotier-cli leave YOUR_NETWORK_ID
 Disconnecting or deleting does not revoke access. To revoke it, deauthorize the device in Central.
 
 Commands and console labels were checked against ZeroTier's [documentation](https://docs.zerotier.com/quickstart/) on 2026-10-09.
-
-Maintainers: see the [guide maintenance record](../agents/overlay-network-guides.md).

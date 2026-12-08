@@ -74,6 +74,7 @@ package struct AgyStep: Sendable {
     package let offset: UInt64
     package let length: Int
     package let isTruncated: Bool
+    package let isShortened: Bool
     package let stepIndex: Int?
     package let kind: Kind
     package let status: Status
@@ -124,7 +125,7 @@ package struct AgyStep: Sendable {
             stepIndex: integer(value["step_index"]), kind: kind(type), status: status(value["status"]?.stringValue),
             createdAt: value["created_at"]?.stringValue.flatMap(date), model: value["model"]?.stringValue,
             content: value["content"]?.stringValue, thinking: value["thinking"]?.stringValue, calls: calls,
-            error: value["error"]?.stringValue, media: media)
+            error: value["error"]?.stringValue, media: media, isShortened: line.shortenedKeys != nil)
     }
 
     private static func kind(_ type: String) -> Kind {
@@ -268,10 +269,11 @@ package struct AgyStep: Sendable {
         return token.isEmpty ? nil : String(token)
     }
 
-    package init(offset: UInt64, length: Int, isTruncated: Bool, stepIndex: Int?, kind: Kind, status: Status, createdAt: Date?, model: String?, content: String?, thinking: String?, calls: [Call], error: String?, media: [Media]) {
+    package init(offset: UInt64, length: Int, isTruncated: Bool, stepIndex: Int?, kind: Kind, status: Status, createdAt: Date?, model: String?, content: String?, thinking: String?, calls: [Call], error: String?, media: [Media], isShortened: Bool = false) {
         self.offset = offset
         self.length = length
         self.isTruncated = isTruncated
+        self.isShortened = isShortened
         self.stepIndex = stepIndex
         self.kind = kind
         self.status = status

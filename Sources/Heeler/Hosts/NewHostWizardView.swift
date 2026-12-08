@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Add Host as three steps in one sheet (ADR 0047): Connect, Trust, Servers.
 /// A step that fails stays where it is with what was typed, and the Host is
@@ -14,11 +15,12 @@ struct NewHostWizardView: View {
     @State private var wizard: NewHostWizard
     @State private var path: [HostRoutePage] = []
     @State private var isFindingLocalMachine = false
-    @State private var isShowingSetupGuide = false
+    @State private var setupGuideBackend: HostSetupBackend?
     @State private var didCopyCommand = false
-    /// The Host saved while a Server could not be turned on: the alert that
-    /// says so closes the sheet.
+    @State private var didCopyDeviceKey = false
+    @State private var isFailureDetailExpanded = false
     @State private var savedMember: Host.ID?
+    @State private var isKeyboardVisible = false
     @FocusState private var focusedField: ConnectField?
     @FocusState private var isPasswordFocused: Bool
     @Environment(\.dismiss) private var dismiss
@@ -67,6 +69,18 @@ struct NewHostWizardView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { leadingButton }
+                    if isKeyboardVisible {
+                        ToolbarItem(placement: .confirmationAction) { keyboardConfirmationButton }
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                    isKeyboardVisible = true
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                    isKeyboardVisible = false
+                }
+                .onChange(of: path) { _, newPath in
+                    if !newPath.isEmpty { dismissKeyboard() }
                 }
                 .navigationDestination(for: HostRoutePage.self) { page in
                     if case .route(let routeID) = page {
@@ -101,16 +115,32 @@ struct NewHostWizardView: View {
             case .servers: serversSections
             }
         }
+        .listSectionSpacing(.compact)
+        .scrollDismissesKeyboard(.interactively)
+        .contentMargins(.top, 4, for: .scrollContent)
         .contentMargins(.bottom, 24, for: .scrollContent)
-        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+        .background(
+            KeyboardDismissTapInstaller(isEnabled: isKeyboardVisible) {
+                dismissKeyboard()
+            }
+        )
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !isKeyboardVisible {
+                actionBar
+            }
+        }
         .localMachinePicker(isPresented: $isFindingLocalMachine) { machine in
             if let routeID = wizard.draft.routes.first?.id {
                 wizard.draft.applyDiscoveredMachine(machine, toRoute: routeID)
             }
         }
-        .sheet(isPresented: $isShowingSetupGuide) {
+        .sheet(item: $setupGuideBackend) { backend in
             NavigationStack {
-                HostSetupGuideView(onClose: { isShowingSetupGuide = false })
+                HostSetupGuideView(
+                    initialBackend: backend,
+                    initialPlatform: wizard.scan?.isNativeWindows == true ? .windows : .macOS,
+                    alreadyConnected: true,
+                    onClose: { setupGuideBackend = nil })
             }
         }
         .alert("Could Not Finish", isPresented: saveFailurePresented) {
@@ -150,31 +180,112 @@ struct NewHostWizardView: View {
         }
     }
 
+    @ViewBuilder
+    private var keyboardConfirmationButton: some View {
+        switch wizard.step {
+        case .connect:
+            Button(wizard.failure != nil ? String(localized: "Try Again") : String(localized: "Connect")) {
+                connect()
+            }
+            .modifier(GlassButtonStyleModifier(prominence: .primary))
+            .disabled(!wizard.canConnect || wizard.isConnecting)
+        case .servers:
+            Button("Save") {
+                dismissKeyboard()
+                finish()
+            }
+            .modifier(GlassButtonStyleModifier(prominence: .primary))
+            .disabled(wizard.isSaving || wizard.isScanningAgain)
+        case .trust:
+            EmptyView()
+        }
+    }
+
     // MARK: Connect
 
     @ViewBuilder
     private var connectSections: some View {
         @Bindable var wizard = wizard
         if let failure = wizard.failure {
+            let failureCopy = HostFailureCopy.make(
+                for: failure,
+                authMethod: wizard.draft.authMethod,
+                usesCertificate: wizard.draft.certificateProfileID != nil,
+                isWizard: true)
             Section {
-                Label {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Couldn't reach \(wizard.address)")
-                            .font(.headline)
-                        Text(failure.message)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(failure.summary)
+                                .font(.headline)
+                            Text(failureCopy.brief)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("hosts.wizard.failure")
+
+                    if let detail = failureCopy.detail {
+                        if isFailureDetailExpanded {
+                            Text(detail)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .transition(.opacity)
+                                .accessibilityIdentifier("hosts.wizard.failure.detail")
+                        }
+                        Button {
+                            withAnimation(.snappy(duration: 0.22)) {
+                                isFailureDetailExpanded.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(isFailureDetailExpanded ? "Hide Details" : "Details")
+                                Image(systemName: isFailureDetailExpanded ? "chevron.up" : "chevron.down")
+                                    .font(.caption.weight(.semibold))
+                            }
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("hosts.wizard.failure.toggleDetails")
                     }
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("hosts.wizard.failure")
-                if let loginURL = failure.overlayLoginURL {
-                    Link(destination: loginURL) {
-                        Label("Open Sign-In Link", systemImage: "person.badge.key")
+                .padding(.vertical, 2)
+
+                if isAuthenticationFailure(failure) {
+                    if wizard.draft.authMethod == .deviceKey, let keyLine = devicePublicKeyLine {
+                        Button {
+                            UIPasteboard.general.string = keyLine
+                            didCopyDeviceKey = true
+                        } label: {
+                            if didCopyDeviceKey {
+                                HStack {
+                                    Text("Copied")
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                        .font(.footnote.weight(.semibold))
+                                }
+                            } else {
+                                Text("Copy Device Key")
+                            }
+                        }
+                        .accessibilityIdentifier("hosts.wizard.failure.copyDeviceKey")
                     }
+                    if wizard.draft.authMethod != .password {
+                        Button("Switch to Password") {
+                            wizard.draft.authMethod = .password
+                            isPasswordFocused = true
+                        }
+                        .accessibilityIdentifier("hosts.wizard.failure.switchToPassword")
+                    }
+                }
+                if let loginURL = failure.overlayLoginURL {
+                    Link("Open Sign-In Link", destination: loginURL)
                 }
             }
         }
@@ -321,23 +432,39 @@ struct NewHostWizardView: View {
             if scan.servers.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("No servers yet")
+                        Text("No servers found yet")
                         Text(lookedForLine(scan))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
                 } header: {
-                    Text("Found on \(wizard.address)")
+                    Text("Servers on \(wizard.address)")
                         .textCase(nil)
                 }
                 Section {
                     ForEach(scan.missing, id: \.kind) { @Sendable missing in
                         MainActorContent {
-                            if missing.kind == .rex {
-                                // The Setup Guide sets up herdr. A Rex named
-                                // missing runs already, under an account this
-                                // one cannot use (ADR 0049).
+                            if let backend = HostSetupBackend(serverKind: missing.kind) {
+                                Button {
+                                    setupGuideBackend = backend
+                                } label: {
+                                    LabeledContent {
+                                        Text("Setup Guide")
+                                            .foregroundStyle(.tint)
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(missing.kind.displayName)
+                                                .foregroundStyle(Color.primary)
+                                            if let note = missing.note {
+                                                Text(note)
+                                                    .font(.footnote)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(missing.kind.displayName)
                                     if let note = missing.note {
@@ -347,25 +474,13 @@ struct NewHostWizardView: View {
                                     }
                                 }
                                 .accessibilityElement(children: .combine)
-                            } else {
-                                Button {
-                                    isShowingSetupGuide = true
-                                } label: {
-                                    LabeledContent {
-                                        Text("Setup Guide")
-                                            .foregroundStyle(.tint)
-                                    } label: {
-                                        Text(missing.kind.displayName)
-                                            .foregroundStyle(Color.primary)
-                                    }
-                                }
                             }
                         }
                     }
                 } header: {
                     Text("Set One Up")
                 } footer: {
-                    Text("Install or start one on the Host, then scan again.")
+                    Text("Install or start a server (Herdr, Tmux, or Rex) on the Host, then scan again.")
                 }
             } else {
                 Section {
@@ -373,7 +488,7 @@ struct NewHostWizardView: View {
                         MainActorContent { serverRow(server) }
                     }
                 } header: {
-                    Text("Found on \(wizard.address)")
+                    Text("Servers on \(wizard.address)")
                         .textCase(nil)
                 } footer: {
                     if let existing = wizard.existing, wizard.replacesTrustedKey {
@@ -383,7 +498,7 @@ struct NewHostWizardView: View {
                         Text("\(existing.name) is already in Heeler. Checked servers are turned on there.")
                     } else {
                         Text(
-                            "Checked servers bring their Agents into Heeler. The rest stay on this Host, switched off.")
+                            "Servers are Herdr, Tmux, or Rex instances on this machine. Checked servers bring their Agents into Heeler; the rest stay switched off.")
                     }
                 }
             }
@@ -518,7 +633,8 @@ struct NewHostWizardView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .modifier(GlassButtonStyleModifier(prominence: .primary))
+        .buttonBorderShape(.capsule)
         .controlSize(.large)
         .disabled(!isEnabled)
         .accessibilityIdentifier("hosts.wizard.primary")
@@ -531,8 +647,25 @@ struct NewHostWizardView: View {
             .accessibilityIdentifier("hosts.wizard.secondary")
     }
 
+    private var devicePublicKeyLine: String? {
+        try? dependencies.credentials.deviceKey().authorizedKeysLine(comment: "heeler")
+    }
+
+    private func isAuthenticationFailure(_ failure: HostServerScanner.Failure) -> Bool {
+        HostFailureCopy.isAuthenticationFailure(failure)
+    }
+
+    private func dismissKeyboard() {
+        focusedField = nil
+        isPasswordFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     private func connect() {
+        dismissKeyboard()
         didCopyCommand = false
+        didCopyDeviceKey = false
+        isFailureDetailExpanded = false
         Task { await wizard.connect() }
     }
 
@@ -561,7 +694,7 @@ private struct NewHostWizardSteps: View {
     var body: some View {
         HStack(spacing: 8) {
             ForEach(NewHostWizard.Step.allCases, id: \.self) { @Sendable [current] step in
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     Capsule()
                         .fill(step.rawValue <= current.rawValue ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
                         .frame(height: 4)
@@ -585,6 +718,200 @@ extension NewHostWizard.Step {
         case .connect: String(localized: "Connect")
         case .trust: String(localized: "Trust")
         case .servers: String(localized: "Servers")
+        }
+    }
+}
+
+struct HostFailureCopy {
+    let brief: String
+    let detail: String?
+
+    static func isAuthenticationFailure(_ failure: HostServerScanner.Failure) -> Bool {
+        failure.summary == TransportError.authenticationFailed.presentation.summary
+    }
+
+    static func make(
+        for failure: HostServerScanner.Failure,
+        authMethod: Host.AuthMethod,
+        usesCertificate: Bool,
+        isWizard: Bool
+    ) -> HostFailureCopy {
+        if isAuthenticationFailure(failure) {
+            switch authMethod {
+            case .deviceKey where !usesCertificate:
+                let detail = isWizard
+                    ? String(
+                        localized: "Add this device's key to ~/.ssh/authorized_keys on the Host (or C:\\ProgramData\\ssh\\administrators_authorized_keys for an Administrator account on Windows), or switch to Password, then tap Try Again.")
+                    : splitMessage(failure.message).detail
+                return HostFailureCopy(
+                    brief: String(localized: "This Host rejected your Device Key."),
+                    detail: detail)
+            case .password:
+                let detail = isWizard
+                    ? String(localized: "Check the username and password, then tap Try Again.")
+                    : splitMessage(failure.message).detail
+                return HostFailureCopy(
+                    brief: String(localized: "The Host rejected the username or password."),
+                    detail: detail)
+            default:
+                break
+            }
+        }
+        return splitMessage(failure.message)
+    }
+
+    static func splitMessage(_ message: String) -> HostFailureCopy {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = trimmed.range(of: ". ") {
+            let first = String(trimmed[..<range.upperBound]).trimmingCharacters(in: .whitespaces)
+            let rest = String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rest.isEmpty {
+                return HostFailureCopy(brief: first, detail: rest)
+            }
+        }
+        if let range = trimmed.range(of: "。") {
+            let first = String(trimmed[..<range.upperBound]).trimmingCharacters(in: .whitespaces)
+            let rest = String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rest.isEmpty {
+                return HostFailureCopy(brief: first, detail: rest)
+            }
+        }
+        if let newline = trimmed.firstIndex(of: "\n") {
+            let first = String(trimmed[..<newline]).trimmingCharacters(in: .whitespaces)
+            let rest = String(trimmed[trimmed.index(after: newline)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !first.isEmpty, !rest.isEmpty {
+                return HostFailureCopy(brief: first, detail: rest)
+            }
+        }
+        return HostFailureCopy(brief: trimmed, detail: nil)
+    }
+}
+
+private struct KeyboardDismissTapInstaller: UIViewRepresentable {
+    let isEnabled: Bool
+    let onDismiss: @MainActor () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isEnabled: isEnabled, onDismiss: onDismiss)
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        let coordinator = context.coordinator
+        view.onAttach = { [weak coordinator] probe in
+            coordinator?.attachIfNeeded(from: probe)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        context.coordinator.isEnabled = isEnabled
+        context.coordinator.onDismiss = onDismiss
+        context.coordinator.attachIfNeeded(from: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class ProbeView: UIView {
+        var onAttach: ((UIView) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        required init?(coder: NSCoder) {
+            nil
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onAttach?(self)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            onAttach?(self)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isEnabled: Bool {
+            didSet {
+                recognizer?.isEnabled = isEnabled
+            }
+        }
+        var onDismiss: @MainActor () -> Void
+        private weak var attachedView: UIView?
+        private var recognizer: UITapGestureRecognizer?
+
+        init(isEnabled: Bool, onDismiss: @escaping @MainActor () -> Void) {
+            self.isEnabled = isEnabled
+            self.onDismiss = onDismiss
+        }
+
+        func attachIfNeeded(from probe: UIView) {
+            guard let targetView = findContainerView(from: probe) else { return }
+            if attachedView === targetView, recognizer != nil {
+                recognizer?.isEnabled = isEnabled
+                return
+            }
+            detach()
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+            tap.delegate = self
+            tap.cancelsTouchesInView = false
+            tap.delaysTouchesBegan = false
+            tap.delaysTouchesEnded = false
+            tap.isEnabled = isEnabled
+            targetView.addGestureRecognizer(tap)
+            attachedView = targetView
+            recognizer = tap
+        }
+
+        func detach() {
+            if let attachedView, let recognizer {
+                attachedView.removeGestureRecognizer(recognizer)
+            }
+            attachedView = nil
+            recognizer = nil
+        }
+
+        private func findContainerView(from probe: UIView) -> UIView? {
+            var responder: UIResponder? = probe
+            while let current = responder, !(current is UIViewController) {
+                responder = current.next
+            }
+            return (responder as? UIViewController)?.view
+        }
+
+        @objc private func handleTap() {
+            onDismiss()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard isEnabled else { return false }
+            var current: UIView? = touch.view
+            while let view = current {
+                if view is UITextField || view is UITextView || view is UITextInput || view is UINavigationBar {
+                    return false
+                }
+                if view === attachedView {
+                    break
+                }
+                current = view.superview
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
         }
     }
 }

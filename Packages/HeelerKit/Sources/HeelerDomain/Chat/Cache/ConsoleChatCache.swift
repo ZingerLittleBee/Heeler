@@ -32,8 +32,8 @@ package final class ConsoleChatCache {
 
     private enum Update {
         case snapshot(
-            [ConsoleAgent], conversationTitles: [ConsoleAgent.ID: String], coreScope: String?,
-            awaitingPaneIDs: Set<String>, preservingWorkspaceStructure: Bool)
+            [ConsoleAgent], workspaces: [ConsoleWorkspace], conversationTitles: [ConsoleAgent.ID: String],
+            coreScope: String?, awaitingPaneIDs: Set<String>, preservingWorkspaceStructure: Bool)
         case confirmation(Agent, ConsoleAgent, conversationTitle: String?, coreScope: String?)
         case removal(paneID: String)
         case branch(CheckoutHead.Branch, checkoutPath: String)
@@ -210,10 +210,11 @@ package final class ConsoleChatCache {
         for update in pendingUpdates.removeValue(forKey: host.id) ?? [] {
             switch update {
             case .snapshot(
-                let agents, let titles, let coreScope, let awaitingPaneIDs, let preservingWorkspaceStructure
+                let agents, let workspaces, let titles, let coreScope, let awaitingPaneIDs,
+                let preservingWorkspaceStructure
             ):
                 observe(
-                    agents, conversationTitles: titles, coreScope: coreScope,
+                    agents, workspaces: workspaces, conversationTitles: titles, coreScope: coreScope,
                     awaitingPaneIDs: awaitingPaneIDs,
                     preservingWorkspaceStructure: preservingWorkspaceStructure, on: host)
             case .confirmation(let fresh, let snapshot, let title, let coreScope):
@@ -230,6 +231,7 @@ package final class ConsoleChatCache {
 
     package func observe(
         _ agents: [ConsoleAgent],
+        workspaces: [ConsoleWorkspace] = [],
         conversationTitles: [ConsoleAgent.ID: String] = [:],
         coreScope: String? = nil,
         awaitingPaneIDs: Set<String> = [],
@@ -240,7 +242,7 @@ package final class ConsoleChatCache {
         if loads[host.id] != nil {
             pendingUpdates[host.id, default: []].append(
                 .snapshot(
-                    agents, conversationTitles: conversationTitles, coreScope: coreScope,
+                    agents, workspaces: workspaces, conversationTitles: conversationTitles, coreScope: coreScope,
                     awaitingPaneIDs: awaitingPaneIDs,
                     preservingWorkspaceStructure: preservingWorkspaceStructure))
             return
@@ -287,12 +289,15 @@ package final class ConsoleChatCache {
         }
         let next = (listed + awaiting).sorted { $0.paneID < $1.paneID }
         let previous = structures[host.id] ?? []
-        var structure = ChatCachedWorkspace.structure(of: agents, keeping: previous)
+        var structure = ChatCachedWorkspace.structure(of: agents, workspaces: workspaces, keeping: previous)
         let listedWorkspaceIDs = Set(structure.map(\.id))
         if preservingWorkspaceStructure {
             let keptWorkspaceIDs = Set(agents.map(\.agent.workspaceID)).union(awaiting.map(\.workspaceID))
+            let openWorkspaceIDs = Set(workspaces.map(\.id))
             structure += previous.filter {
-                keptWorkspaceIDs.contains($0.id) && !listedWorkspaceIDs.contains($0.id)
+                (keptWorkspaceIDs.contains($0.id)
+                    || (!$0.checkout.isLinkedWorktree && openWorkspaceIDs.contains($0.id)))
+                    && !listedWorkspaceIDs.contains($0.id)
             }
         } else {
             let awaitingWorkspaceIDs = Set(awaiting.map(\.workspaceID))

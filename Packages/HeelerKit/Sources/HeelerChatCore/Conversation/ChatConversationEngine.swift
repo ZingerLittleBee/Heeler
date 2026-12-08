@@ -1880,7 +1880,9 @@ package actor ChatConversationEngine {
         guard let reference = tool.output, source != nil else {
             return .failure(.notFollowing)
         }
-        guard reference.length <= ChatToolPreview.maximumFetchBytes else { return .failure(.tooLong) }
+        guard reference.length <= ChatToolPreview.maximumFetchBytes else {
+            return await skimmedOutput(of: tool, at: reference) ?? .failure(.tooLong)
+        }
         do {
             let currentSource: any ChatTranscriptSource
             let activeReducer: any ChatTranscriptReducer
@@ -1938,6 +1940,27 @@ package actor ChatConversationEngine {
         } catch {
             return .failure(
                 .unreadable((error as? TransportError)?.presentation.summary ?? String(localized: "The Host could not be read.")))
+        }
+    }
+
+    private func skimmedOutput(
+        of tool: ChatToolActivity, at reference: ChatOutputReference
+    ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure>? {
+        guard var profile = adapter.limits.skim, let skim = files.skimTranscript, let source, let reducer else {
+            return nil
+        }
+        profile.detailCap = ChatToolPreview.expandedLimits.bytes
+        profile.bulkCap = profile.detailCap
+        let request = HostTranscriptSkim.Request(
+            path: reference.path ?? source.path, start: reference.offset,
+            end: reference.offset + UInt64(reference.length) + 1, profile: profile)
+        do {
+            guard case .lines(let window) = try await skim(request), let line = window.lines.first,
+                line.offset == reference.offset, line.length == reference.length
+            else { return .failure(.gone) }
+            return try await expandedOutput(of: tool, in: line, reducer: reducer)
+        } catch {
+            return nil
         }
     }
 
@@ -2487,6 +2510,9 @@ package actor ChatConversationEngine {
             if let size = follower.knownSize, UInt64(head.count) == size {
                 return nil
             }
+        }
+        if let skimmed = follower.skimmedFirstLine {
+            return ChatLine(offset: 0, data: skimmed)
         }
         guard case .line(let data)? = try await files.firstLine(
             of: follower.path, initialBytes: 64 << 10, limit: 1 << 20)

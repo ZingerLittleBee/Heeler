@@ -343,7 +343,7 @@ A herdr run with its own `XDG_CONFIG_HOME`, such as a per-project instance or
 a profile started by a wrapper script, keeps its socket and this plugin's
 config dir apart from `~/.config/herdr/plugins/config/<id>`. The pairing popup
 detects that from `HERDR_PLUGIN_CONFIG_DIR` and emits a Pairing Code v2 whose `sock` is its
-`HERDR_SOCKET_PATH` ([ADR 0029](../docs/adr/0029-plugin-generates-the-herdr-endpoint-launcher.md)):
+`HERDR_SOCKET_PATH`:
 
 - The herdr must also run with its own `XDG_STATE_HOME`, so its
   `HERDR_PLUGIN_STATE_DIR` is not `~/.local/state/herdr/plugins/<id>` (see the
@@ -805,8 +805,6 @@ Code limits and leaves Token Usage and Codex limits available. On macOS,
 Claude Code's sign-in is in the login keychain, which SSH sessions cannot
 use, so the plugin's `usage-claude-limits` action reads the limits in
 herdr's session. Start herdr from a terminal on the Mac, not over SSH.
-Current terms remain a pre-release check in the
-[design's open questions](../docs/design/agent-usage.md#open-questions).
 
 **Codex limits** is on by default per Host on the device, with a toggle in
 Usage Limits to turn it off (`--no-codex-limits`, Host Helper 0.5.9). Turning
@@ -842,9 +840,7 @@ Heeler suggests directories to add, and counts none until the user adds it:
   `${XDG_CONFIG_HOME:-~/.config}` that hold Claude Code's `.claude.json` or
   `projects/`, from one listing of each per refresh.
 
-Dismissed suggestions stay in the file's `ignored` list. See
-[Accounts](../docs/design/agent-usage.md#accounts) in the design and
-[ADR 0030](../docs/adr/0030-usage-counts-the-accounts-the-user-adds.md).
+Dismissed suggestions stay in the file's `ignored` list.
 
 **Codex Accounts** (plugin 0.9.0) follow the same rules from the file's
 `programs.codex` section. The Default Account is `${CODEX_HOME:-~/.codex}`
@@ -861,9 +857,7 @@ Token Usage covers at most 30 days and only the Transcripts still on the
 Host. The page reports coverage, skipped compressed archives and Transcripts
 it could not read. **Estimated API cost** uses a bundled price table, not
 subscription billing; the page shows its date and any unpriced tokens. Models or service tiers without a
-known price stay unpriced. See the [design](../docs/design/agent-usage.md)
-and [ADR 0028](../docs/adr/0028-plugin-collects-agent-usage-on-the-host.md)
-for collection, cache and privacy boundaries.
+known price stay unpriced.
 
 ### Maintaining the price table
 
@@ -904,11 +898,8 @@ node --test plugin/test/helper-closure.test.js
 ```
 
 Review the shared [usage-v1 vector](test-vectors/usage-v1.json) diff and the
-Swift literal price expectations in
-[AgentUsageTests](../Tests/HeelerTests/AgentUsageTests.swift).
-If fixture costs change, update and run `AgentUsageStoreTests` using
-[the app test lane](../docs/agents/testing.md#focused-app-tests); keep the
-producer, vector and Swift expectations synchronized.
+Swift usage tests. If fixture costs change, update the Swift expectations so
+the producer, vector, and Swift tests stay synchronized.
 
 ## Sidebar layout snapshot (v1)
 
@@ -1149,8 +1140,8 @@ resolves workspace labels best-effort through `herdr workspace list`, and drives
 one Live Activity per Host. Eligible statuses are **Working**,
 **Blocked**, and **Done**; idle and unknown panes are hidden. The encrypted
 details envelope uses the same Notification Key as alerts, sealed under AAD
-`HERDR-ACTIVITY:1` (see `docs/agents/live-activity-contract.md` and
-`test-vectors/live-activity-content-v1.json`).
+`HERDR-ACTIVITY:1` (see
+[live-activity-content-v1.json](test-vectors/live-activity-content-v1.json)).
 
 Anti-noise, in order:
 

@@ -82,8 +82,16 @@ package struct AgentCloseLoss: OptionSet, Sendable {
 
     package static let turn = AgentCloseLoss(rawValue: 1 << 0)
     package static let conversation = AgentCloseLoss(rawValue: 1 << 1)
+    package static let workspace = AgentCloseLoss(rawValue: 1 << 2)
 
-    package var message: String {
+    package func message(workspace label: String?) -> String {
+        let closesWorkspace = contains(.workspace) ? TerminalCloseScope.workspaceMessage(naming: label) : nil
+        let pane = subtracting(.workspace)
+        guard !pane.isEmpty else { return closesWorkspace ?? "" }
+        return [pane.paneMessage, closesWorkspace].compactMap { $0 }.joined(separator: "\n\n")
+    }
+
+    private var paneMessage: String {
         if contains(.turn) {
             return contains(.conversation)
                 ? String(localized: "This closes the pane on the Host and stops the turn in progress. Resume can't bring this conversation back.")
@@ -106,6 +114,7 @@ package struct AgentCloseConfirmation {
     package let title: String
     package let isPresented: Binding<Bool>
     package let request: AgentCloseRequest
+    package let workspace: String?
     package let removeSavedChat: () -> Void
     package let closeAgent: () -> Void
 
@@ -113,12 +122,14 @@ package struct AgentCloseConfirmation {
         title: String,
         isPresented: Binding<Bool>,
         request: AgentCloseRequest,
+        workspace: String? = nil,
         removeSavedChat: @escaping () -> Void,
         closeAgent: @escaping () -> Void
     ) {
         self.title = title
         self.isPresented = isPresented
         self.request = request
+        self.workspace = workspace
         self.removeSavedChat = removeSavedChat
         self.closeAgent = closeAgent
     }
@@ -140,7 +151,7 @@ package struct AgentCloseConfirmation {
     package var message: String {
         switch request {
         case .closeAgent(let loss):
-            loss.message
+            loss.message(workspace: workspace)
         case .removeSavedChat:
             SavedChatRemovalCopy.message(naming: title)
         }

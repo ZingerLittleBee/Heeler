@@ -573,7 +573,9 @@ struct AgentChatSurfaceView: View {
             if let whatsNew, offersConversationSwitch, showsChatInput, presentation == .timeline,
                 !showsBlockedCard
             {
-                WhatsNewChatResumeTip(store: whatsNew, keyboardInset: keyboardInset)
+                WhatsNewChatResumeTip(
+                    store: whatsNew, keyboardInset: keyboardInset,
+                    isInputFocused: composerKeyboardPresentation == .system)
                     .padding(.trailing, edgeHandleReserve)
             }
         }
@@ -3252,6 +3254,7 @@ struct AgentChatSurfaceView: View {
                     title: title,
                     isPresented: $isConfirmingClose,
                     request: closeRequest,
+                    workspace: liveAgent.workspaceLabel,
                     removeSavedChat: { if console.removeSavedChat(liveAgent) { onClosed() } },
                     closeAgent: { Task { await performClose() } })
                 : nil,
@@ -3287,7 +3290,7 @@ struct AgentChatSurfaceView: View {
             currentHeight: keyboardInset.height,
             lastPresentedHeight: keyboardInset.lastPresentedHeight,
             presentation: composerKeyboardPresentation,
-            softwareKeyboardDismissed: keyboardInset.isSoftwareKeyboardDismissed)
+            softwareKeyboardDismissed: keyboardInset.releasesLastPresentedHeight)
     }
 
     private func prepareComposerKeyboardPresentation(
@@ -3309,7 +3312,7 @@ struct AgentChatSurfaceView: View {
 
     /// Chat types only through its Composer, so a raised keyboard is the
     /// software one.
-    private var keyboardIsUp: Bool { keyboardInset.height > 0 }
+    private var keyboardIsUp: Bool { keyboardInset.isKeyboardShown }
 
     /// The terminal takes over in place with the keyboard as Chat leaves it.
     private func showAgentTerminal() {

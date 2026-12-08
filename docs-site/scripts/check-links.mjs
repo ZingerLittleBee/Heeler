@@ -12,7 +12,7 @@
 // Node built-ins only. Exits 1 and lists every failure with its source page.
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve as resolvePath, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -332,6 +332,44 @@ for (const route of ['/chat-troubleshooting', '/zh/chat-troubleshooting']) {
   for (const anchor of ['codex-started-without---no-daemon', 'cant-tell-the-conversation']) {
     if (!pages.get(route)?.ids.has(anchor)) {
       failures.push(`${route}: missing required app deep-link anchor #${anchor}`);
+    }
+  }
+}
+
+const repoRoot = resolvePath(root, '..');
+const markdownLinkPattern = /\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+const htmlRefPattern = /\b(?:href|src)=["']([^"']+)["']/gi;
+const guidesSourceFiles = [
+  ...guides.map((slug) => join(repoRoot, 'docs', 'guides', `${slug}.md`)),
+  ...guides.map((slug) => join(repoRoot, 'docs', 'guides', 'zh', `${slug}.md`)),
+];
+for (const sourceFile of guidesSourceFiles) {
+  if (!existsSync(sourceFile)) {
+    failures.push(`${relative(repoRoot, sourceFile)}: missing source guide file`);
+    continue;
+  }
+  const sourceText = readFileSync(sourceFile, 'utf8');
+  const sourceDir = dirname(sourceFile);
+  const refs = [
+    ...[...sourceText.matchAll(markdownLinkPattern)].map((match) => match[1] ?? ''),
+    ...[...sourceText.matchAll(htmlRefPattern)].map((match) => match[1] ?? ''),
+  ];
+  for (const ref of refs) {
+    if (ref === '' || ref.startsWith('#') || ref.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(ref)) continue;
+    const rawTarget = (ref.split('#')[0] ?? '').split('?')[0] ?? '';
+    if (rawTarget === '') continue;
+    let decodedTarget;
+    try {
+      decodedTarget = decodeURIComponent(rawTarget);
+    } catch {
+      failures.push(`${relative(repoRoot, sourceFile)}: malformed relative link "${ref}"`);
+      continue;
+    }
+    const diskTarget = decodedTarget.startsWith('/')
+      ? resolvePath(repoRoot, decodedTarget.slice(1))
+      : resolvePath(sourceDir, decodedTarget);
+    if (!existsSync(diskTarget)) {
+      failures.push(`${relative(repoRoot, sourceFile)}: broken repo-relative link "${ref}"`);
     }
   }
 }

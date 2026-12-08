@@ -98,10 +98,12 @@ extension ConsoleView {
         } description: {
             Text("Add a machine that runs Herdr, Tmux or Rex to see its Agents and Terminals here.")
         } actions: {
-            EmptyStateActions {
-                EmptyStateButton("Add Host", prominence: .primary) { presentHosts() }
-                EmptyStateButton("Setup Guide") { presentHostSetupGuide() }
-            }
+            NoHostsEmptyActions(
+                onScanToPair: { presentHosts(action: .scanToPair) },
+                onAddManually: { presentHosts(action: .addManually) },
+                onSetupGuide: { presentHostSetupGuide() },
+                onTryDemo: { ui.isTryingDemo = true }
+            )
         }
     }
 
@@ -728,7 +730,7 @@ extension ConsoleView {
                         closeScope(for: agent).actionTitle, systemImage: "trash",
                         role: .destructive
                     ) {
-                        pendingTabClose = currentAgent(agent)
+                        requestTabClose(currentAgent(agent))
                     }
                 }
             } preview: {
@@ -756,7 +758,7 @@ extension ConsoleView {
                     if isSaved {
                         pendingSavedChatRemoval = latest
                     } else {
-                        pendingTabClose = latest
+                        requestTabClose(latest)
                     }
                 } label: {
                     Label(isSaved ? SavedChatRemovalCopy.confirm : String(localized: "Close"), systemImage: "trash")

@@ -617,6 +617,31 @@ struct StartHostPickers: View {
     var isCheckingServers = false
     var onCheckAgain: (() -> Void)? = nil
 
+    var body: some View {
+        Picker("Host", selection: $selectedHost) {
+            if selectedHost == nil {
+                Text("Select a Host").tag(HostMachine.Connection?.none)
+            }
+            ForEach(hosts) { @Sendable host in
+                Text(host.name).tag(HostMachine.Connection?.some(host.id))
+            }
+        }
+        if offersServerChoice {
+            StartServerPicker(
+                servers: servers, selectedServerID: $selectedServerID, serverAvailabilities: serverAvailabilities,
+                isCheckingServers: isCheckingServers, onCheckAgain: onCheckAgain)
+        }
+    }
+}
+
+struct StartServerPicker: View {
+    let servers: [Host]
+    @Binding var selectedServerID: Host.ID?
+    var serverAvailabilities: [Host.ID: LaunchServerAvailability] = [:]
+    var isCheckingServers = false
+    var onCheckAgain: (() -> Void)? = nil
+    var tintsValue = false
+
     private var selectedServerLabel: String {
         servers.first { $0.id == selectedServerID }.map(LaunchHostChoice.serverLabel(for:)) ?? ""
     }
@@ -641,57 +666,47 @@ struct StartHostPickers: View {
     }
 
     var body: some View {
-        Picker("Host", selection: $selectedHost) {
-            if selectedHost == nil {
-                Text("Select a Host").tag(HostMachine.Connection?.none)
-            }
-            ForEach(hosts) { @Sendable host in
-                Text(host.name).tag(HostMachine.Connection?.some(host.id))
-            }
-        }
-        if offersServerChoice {
-            LabeledContent {
-                Menu {
-                    Picker(selection: $selectedServerID) {
-                        serverOptions
-                    } label: {
-                        EmptyView()
-                    }
-                    .pickerStyle(.inline)
-                    if let onCheckAgain {
-                        Button {
-                            onCheckAgain()
-                        } label: {
-                            Label(
-                                isCheckingServers ? "Checking…" : "Check Again",
-                                systemImage: "arrow.clockwise")
-                        }
-                        .disabled(isCheckingServers)
-                        .menuActionDismissBehavior(.disabled)
-                    }
+        LabeledContent {
+            Menu {
+                Picker(selection: $selectedServerID) {
+                    serverOptions
                 } label: {
-                    HStack(spacing: 4) {
-                        Text(selectedServerLabel)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.footnote.weight(.medium))
+                    EmptyView()
+                }
+                .pickerStyle(.inline)
+                if let onCheckAgain {
+                    Button {
+                        onCheckAgain()
+                    } label: {
+                        Label(
+                            isCheckingServers ? "Checking…" : "Check Again",
+                            systemImage: "arrow.clockwise")
                     }
-                    .foregroundStyle(Color(uiColor: .secondaryLabel))
+                    .disabled(isCheckingServers)
+                    .menuActionDismissBehavior(.disabled)
                 }
-                .accessibilityLabel("Server")
-                .accessibilityValue(selectedServerLabel)
             } label: {
-                HStack {
-                    Text("Server")
-                    ProgressView()
-                        .opacity(isCheckingServers ? 1 : 0)
-                        .accessibilityHidden(!isCheckingServers)
+                HStack(spacing: 4) {
+                    Text(selectedServerLabel)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.footnote.weight(.medium))
                 }
+                .foregroundStyle(tintsValue ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(uiColor: .secondaryLabel)))
+            }
+            .accessibilityLabel("Server")
+            .accessibilityValue(selectedServerLabel)
+        } label: {
+            HStack {
+                Text("Server")
+                ProgressView()
+                    .opacity(isCheckingServers ? 1 : 0)
+                    .accessibilityHidden(!isCheckingServers)
             }
         }
     }
 }
 
-private struct ServerDetailsSheet: View {
+struct ServerDetailsSheet: View {
     let message: String
 
     @Environment(\.dismiss) private var dismiss
@@ -819,6 +834,7 @@ struct StartWorkspacePicker: View {
                                 isPresented = false
                                 onSelectDirectory(path)
                             }
+                            .id(ObjectIdentifier(browser))
                         }
                     }
             }

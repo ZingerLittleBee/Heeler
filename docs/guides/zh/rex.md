@@ -1,29 +1,44 @@
-<!-- Translated from docs/guides/rex.md at cb1c2e11 -->
 # 连接 Rex
 
-通过 SSH 将 Heeler 连接到 Mac、Linux 或 Windows Host 上已在运行的 Rex 服务端，在 Rex 继续运行这些终端的同时，在 iPhone 或 iPad 上打开它们。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 Herdr TUI、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
-
-> [!NOTE]
-> Heeler 支持 macOS、Linux 和 Windows 上的 Rex API revision 12 到 24。macOS 和 Linux 上试用过 preview.25，原生 Windows 上试用过 preview.23。可以从控制台打开正在运行的终端和 Agent。请参阅[尚未支持的功能](#尚未支持的功能)与[已知限制](#已知限制)。
+[Rex](https://www.superlogical.com/rex/docs/linux/installation) 是一款跨 macOS、Linux 和 Windows 的终端会话服务端，用于持久运行你的 Shell 与编程 Agent。通过 SSH 将 Heeler 连接到你账户下已在运行的 Rex 服务端，即可在 iPhone 或 iPad 上打开终端、启动新 Agent，并使用原生 [Chat](#chat)。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 Herdr TUI、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
 
 ## 开始之前
 
-- [Heeler](https://apps.apple.com/app/id6797263135) 0.1.21 或更新版本（用于在 macOS 和 Linux 上连接 Rex，支持 API revision 12），0.1.24 或更新版本（支持原生 Windows 上的 Rex、New Terminal 以及 API revision 12 到 19），或 0.1.25 或更新版本（支持 API revision 12 到 24）。
-- Host 上的 Rex 以你通过 SSH 登录的账户运行。Heeler 只连接已在运行的 Rex 服务端，绝不会自行启动。
-- 在 Mac 上开启“远程登录”并记录其 SSH 指纹：[准备 Host](overlay-networks.md#准备-host)。在 Linux 上运行 OpenSSH。在 Windows 上运行 Win32-OpenSSH，并让 `rex.exe` 位于该账户的 PATH 中（WinGet 安装时即如此）；Heeler 通过 Rex 自带的 stdio 桥接连接服务端，那里的 [Chat](#chat) 支持 Claude Code、Grok Build、Pi 和 Oh My Pi。
-- 在 Mac 或 Linux 上，SSH 服务端允许转发到 Unix socket，OpenSSH 默认即允许。如果它的 `sshd_config` 设置了 `AllowStreamLocalForwarding no` 或 `AllowTcpForwarding no`，Heeler 将无法连接 Rex。
+- 推荐安装 [Heeler](https://apps.apple.com/app/id6797263135) 0.1.25 或更新版本（macOS/Linux 基础连接需 0.1.21+，原生 Windows 与 New Terminal 需 0.1.24+）。
+- Host 上已安装并在你用于 SSH 登录的同一账户下运行 Rex（参见下方[安装并启动 Rex](#安装并启动-rex)）。Heeler 只连接已在运行的 Rex 服务端，绝不会自行启动。
+- 在 Host 上开启 SSH：macOS 或 Linux 参见[准备 Host](overlay-networks.md#准备-host)，Windows 参见 [Windows 配置](windows-setup.md#1-启用-ssh)。在 Windows 上需确保 `rex.exe` 位于该账户的 `PATH` 中（WinGet 安装时会自动加入）；Heeler 通过 Rex 自带的 stdio 桥接连接服务端，Windows 上的 [Chat](#chat) 支持 Claude Code、Grok Build、Pi 和 Oh My Pi。
+- 在 macOS 或 Linux 上，SSH 服务端需允许转发到 Unix socket（OpenSSH 默认即允许）。如果 `sshd_config` 设置了 `AllowStreamLocalForwarding no` 或 `AllowTcpForwarding no`，Heeler 将无法连接 Rex。
+- 可选：如果在 macOS 或 Linux 上使用扫码配对（`npx -y heeler-pair@latest`）或 [Host Helper](#host-helper)，需要 [Node.js](https://nodejs.org/) 20 或更新版本。注意 Ubuntu 24.04 和 Debian 12 的 `apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
 - 让 iPhone 或 iPad 能够连通 Host：处于同一局域网下直连、通过 [Overlay Network](overlay-networks.md) 连接，或经由 [Jump Host](vps-jump-host-setup.md) 中转。一个 Host 可以配置[多条路由](host-routes.md)。
+
+## 安装并启动 Rex
+
+按 [Rex 安装指南](https://www.superlogical.com/rex/docs/linux/installation) 为你的平台安装 Rex，然后在自己的用户账户下启动个人 Rex 服务端：
+
+- **Linux：** 安装 Rex 并启动当前用户的个人服务端：
+
+  ```sh
+  curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh
+  rex server install
+  ```
+
+  在容器或无法访问 `systemctl --user` 的非 systemd 环境中，请改用 `rex server start` 直接启动服务端。
+
+  > [!WARNING]
+  > 个人 SSH 登录时**不要**运行 `sudo systemctl enable --now rex.service`。该系统服务以共享的 `rex` 账户运行，会导致你用自己的账户登录时 Heeler 提示 **Socket found, but this account cannot use it**（或 **Rex was not found on this Host**）。请始终以 Heeler 登录所用的同一 SSH 用户运行 `rex server install`（或 `rex server start`）。
+
+- **macOS / Windows：** 从 [Rex 文档](https://www.superlogical.com/rex/docs/linux/installation)（Windows 亦可通过 WinGet）安装 Rex，并在连接前以当前登录账户启动 Rex 应用或运行 `rex server start`。
 
 ## 添加 Host
 
-Heeler 只查找正在运行的服务端。只有当你在 **Terminals** 或 **Agents** 中发起请求时，才会启动终端或 Agent。在 Mac 或 Linux 上它从不运行 `rex` 命令；在 Windows 上，由于 SSH 无法直接访问 Rex 的命名管道，每个连接都会运行 `rex __internal dial-stdio --autostart=false`，即 Rex 自己的命令通过 SSH 使用的桥接，它不会启动服务端。
+Heeler 只查找正在运行的服务端。只有当你在 **终端（Terminals）** 或 **Agent（Agents）** 中发起请求时，才会启动终端或 Agent。在 Mac 或 Linux 上它从不运行 `rex` 命令；在 Windows 上，由于 SSH 无法直接访问 Rex 的命名管道，每个连接都会运行 `rex __internal dial-stdio --autostart=false`，即 Rex 自己的命令通过 SSH 使用的桥接，它不会启动服务端。
 
 ### 1. 连接
 
-1. 在 **Hosts** 中轻点 **+**，列表为空时轻点 **Add Manually**。在 macOS 和 Linux 上也可以改为[扫描配对码](pairing.md#配对没有-herdr-的机器)，这样会跳过本步骤，直接进入[选择 Server](#2-选择-server)；在原生 Windows 上，请手动添加 Host。
-2. 输入 **Address**，并以运行 Rex 的账户作为 SSH **User**。端口、Jump Host 和 Overlay Network 在 **More Options** 中。
-3. 选择 **Device Key**、**RSA Key** 或 **Password**。若选择 **Device Key**，请将公钥行复制到 Host 的 `~/.ssh/authorized_keys` 中。
-4. 轻点 **Connect**，核对 Host 的密钥指纹，然后轻点 **Trust and Continue**。
+1. 在 **主机（Hosts）** 中轻点 **+**，列表为空时轻点 **手动添加（Add Manually）**。在 macOS 和 Linux 上也可以改为[扫描配对码](pairing.md#配对没有-herdr-的机器)，跳过本步骤直接进入[选择 Server](#2-选择-server)；在原生 Windows 上，请手动添加 Host。
+2. 输入 **地址（Address）**，并以运行 Rex 的账户作为 SSH **用户（User）**。端口、Jump Host 和叠加网络在 **更多选项（More Options）** 中。
+3. 选择 **设备密钥（Device Key）**、**RSA 密钥（RSA Key）** 或 **密码（Password）**。若选择 **设备密钥**，在 macOS 或 Linux 上将公钥行复制到 `~/.ssh/authorized_keys`（并执行 `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`）。在 Windows 上请遵循[在 Windows 上配置设备密钥](windows-setup.md#在-windows-上配置设备密钥)（Windows 管理员账户必须写入 `C:\ProgramData\ssh\administrators_authorized_keys`）。
+4. 轻点 **连接（Connect）**，核对 Host 的密钥指纹，然后轻点 **信任并继续（Trust and Continue）**。
 
 | Connect | Trust |
 | --- | --- |
@@ -145,7 +160,7 @@ Chat 会把草稿和已暂存的附件保留在你准备它们时所在的对话
 | Pi | 通过 [Heeler 的扩展](#pi-与-oh-my-pi)绑定，Pi 一启动即可。执行 `/new` 后，Chat 会在发送你的下一条消息前重新检查。 |
 | Oh My Pi | 通过 [Heeler 的扩展](#pi-与-oh-my-pi)绑定，Oh My Pi 一启动即可。没有扩展时，Chat 会在它的首条消息之后跟上对话。执行 `/new` 后，Chat 会在发送你的下一条消息前重新检查。 |
 | OpenCode | 在 macOS 和 Linux 上，通过 Heeler 的 OpenCode 插件（从 Chat 中提供）绑定，插件在 OpenCode 的配置文件夹中记录前台进程的会话。没有插件时，请使用 **Choose a Conversation**。 |
-| Antigravity CLI | 在 macOS 和 Linux 上，不带参数启动的 `agy` 在首条消息之前就会打开 Chat：在 Chat 中回答它的文件夹信任提示，再从 Chat 发送首条消息。其他情况下，要等前台进程持有该对话的独占写锁、且其官方 transcript 可以读取后，Chat 才会打开。在 Chat 中可以阅读历史、发送消息或附件、回答审批，以及 **Stop** 一轮对话并结束它启动的后台命令。命令请在该 Agent 的终端中运行。桌面端切换会话后，Chat 会等待识别出新的对话。 |
+| Antigravity CLI | 在 macOS 和 Linux 上，`agy` 在首条消息之前就会打开 Chat：在 Chat 中回答它的文件夹信任提示，再从 Chat 发送首条消息。其他情况下，要等前台进程持有该对话的独占写锁、且其官方 transcript 可以读取后，Chat 才会打开。在 Chat 中可以阅读历史、发送消息或附件、回答审批，以及 **Stop** 一轮对话并结束它启动的后台命令。命令请在该 Agent 的终端中运行。桌面端切换会话后，Chat 会等待识别出新的对话。 |
 | Amp | 在 macOS 和 Linux 上，在正在运行的 Amp 终端中打开 Chat。如果出现 **Install on This Host** 或 **Update on This Host**，请确认。在该终端中按 **Ctrl+O**，搜索 **reload**，然后选择 **plugins › reload**。你在 Amp 中切换线程时，Chat 会跟随，并在当前线程中发送。附加文件、运行命令或回答请求，请使用 **Show Agent Terminal**。 |
 | 其他 Agent | Rex Host 上暂不提供 Chat，会以其终端打开。在 Windows 上，Codex、Antigravity CLI、Amp、OpenCode、Droid 和 Devin CLI 也是如此。 |
 
@@ -195,13 +210,9 @@ Pi 和 Oh My Pi 通过 Heeler 的扩展告诉 Chat 自己正处于哪个对话�
 
 ## 已知限制
 
-- **支持 Rex API revision 12 到 24：** Heeler 提供 revision 24，并接受 12 及以上的 revision，由 Rex 选择双方都支持的最新 revision。两者没有共同 revision 的 Rex 会被拒绝。**Close** 需要 revision 20 或更新版本，**Move to Workspace** 需要 revision 22 或更新版本。Heeler 基于 Rex 0.1.0-preview.14（revision 12）开发，并在 Rex 0.1.0-preview.23（revision 19）上核对过。Rex 0.1.0-preview.25 最高支持 revision 24。
-- **Linux：** preview.25 的实验环境使用 Debian 12 arm64。[平台证据](../../agents/rex-linux-lab.md)列出了在那里试过的操作和程序。
+- **支持 Rex API revision 12 到 24：** Heeler 提供 revision 24，并接受 12 及以上的 revision，由 Rex 选择双方都支持的最新 revision（包括 Rex 1.0.1，可顺利协商到 revision 24）。两者没有共同 revision 的 Rex 会被拒绝。**Close** 需要 revision 20 或更新版本，**Move to Workspace** 需要 revision 22 或更新版本。
 - **颜色、光标形状和历史记录：** Rex 终端使用它自己的配色，与 Rex 中显示的一致；只有 Rex 保持内置颜色的部分才使用你的 Heeler 主题配色。Rex 不提供终端的光标形状，因此在程序重新设置之前光标保持 Heeler 的形状。全屏程序打开期间，其后方的历史记录要等程序关闭后才会显示。
 - **其他设备的尺寸不会适配屏幕：** 当终端保持着其他设备设定的、比你的屏幕更宽的尺寸时（见 [Sized for another device](#sized-for-another-device)），终端的行会按你的屏幕宽度折行，占满整行宽度的程序可能显示错乱。只要终端屏幕上有比你的屏幕更宽的行，光标、新的输出和你输入的内容也可能落在错误的行上，覆盖之前的文字，直到 **Fit to Screen** 重新绘制。Heeler 不会将其缩小显示，也不会截掉超出的部分。
-- **早期的 preview.14 观察：** Rex 曾在 iOS 模拟器中、针对 macOS 上的 Rex 0.1.0-preview.14 试用，并由测试客户端代替其他设备。除了在 iPhone 上从 Chat 发出的一条消息（见下文），这些都尚未在实体 iPhone 或 iPad 上试用，也尚未在 Rex 应用显示同一终端时试用。
-- **早期的模拟器 Chat 试用：** 在 iOS 模拟器中，Chat 已搭配在 macOS 上的 Rex 中运行的真实 Claude Code、Codex、Pi 和 Oh My Pi 试用：四者都试过阅读对话、**Send** 和 **Stop**，Claude Code 和 Codex 还试过 **Blocked** 提示上的按钮。在 iPhone 上，从 Chat 发出的一条消息送达了在 Rex 中运行的真实 Codex 0.169.0，并得到了回答。那是较早的构建，Codex 的回答里出现链接之后，它拒绝了之后的每一次 Send。Chat 现在能读懂这类链接，但之后还没有在 iPhone 或 iPad 上再试过 Chat。之后在 POSIX 上的试用见[各程序的 Chat 观察](../../agents/rex-chat-parity.md)。
-- **附件证据：** 早期的模拟器试用在 Rex 终端中搭配 Claude Code、Codex、Grok Build、Antigravity CLI、Pi 和 Oh My Pi 暂存过图片，Claude Code 和 Codex 还收到过文本文件。[验收矩阵](../../agents/rex-daily-acceptance.md)区分了已暂存的文件、已提交的消息和实体设备上的检查。
-- **Windows 上的 Chat 逐步检查过：** 针对 Windows 11 上的 Rex 0.1.0-preview.23，Rex 终端中三个真实的 Claude Code 2.1.332 Agent 都被 Chat 在那里运行的进程读取找到，与各自的对话对应上，并通过 SFTP 读取了它们的对话文件。在该账户的 `AppData\Local\Temp` 中通过 SFTP 创建暂存文件夹、写入、重命名并删除文件也都可行。Windows 上的 Chat 和上传尚未在应用中完整试用。
+- **非 systemd 的 Linux 环境：** `rex server install` 需要可用的 `systemctl --user` 总线。在容器或无 `pam_systemd` 的 SSH 会话中，请改用 `rex server start`。可选的 [Host Helper](#host-helper) 在 Linux 上同样需要 `systemd` 并开启 linger。
 
-2026 年 11 月 27 日的实验环境在 macOS 和 Debian 上运行 Rex 0.1.0-preview.25，所用的 Heeler 构建协商到的是 revision 19。更早的 macOS 观察使用的是 revision 12 的 preview.14。[平台与程序证据](../../agents/rex-daily-workflows.md)
+最后核对于 2026-12-07，核对依据为 macOS 和 Linux 上的 Rex 1.0.1（API revision 24）。

@@ -7,7 +7,11 @@ Show a Pairing Code on the machine and scan it in Heeler. The Host is added with
 ## Before you start
 
 - [Heeler](https://apps.apple.com/app/id6797263135) installed on your iPhone or iPad.
-- A Mac or Linux machine that runs [Herdr](https://herdr.dev/docs/install/) 0.7.5 or newer, with [Node.js](https://nodejs.org/) 20 or newer. A machine that runs Herdr Core, Tmux, or Rex without Herdr pairs too, with one command: skip to [Pair a machine without Herdr](#pair-a-machine-without-herdr). Windows Hosts can't pair; add them by hand with [Windows setup](windows-setup.md).
+- A Mac or Linux machine with [Node.js](https://nodejs.org/) 20 or newer. On Ubuntu 24.04 and Debian 12, `sudo apt install nodejs` installs Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
+- **Which pairing command to use:**
+  - If you run **[Herdr TUI](https://herdr.dev/tui/)** (the terminal app, 0.7.5 or newer), follow steps 1–4 below.
+  - If you run the **Herdr desktop app** (Herdr Core), standalone **Herdr Core**, **Tmux**, or **Rex** without Herdr TUI, you only need one command: skip to [Pair a machine without Herdr](#pair-a-machine-without-herdr). (Note: `herdr.dev` defaults to the Herdr desktop app; Herdr TUI is at [herdr.dev/tui/](https://herdr.dev/tui/).)
+  - **Windows** Hosts can't pair by QR code; add them manually with [Windows setup](windows-setup.md).
 - Your iPhone or iPad on the same network as the machine, such as the same Wi-Fi, or connected to the same VPN. Pairing doesn't use the networks in Heeler's **Settings > Overlay Networks**; you can add those afterwards for [use away from home](#use-it-away-from-home).
 - About two minutes: a Pairing Code works once and expires after two minutes.
 
@@ -47,7 +51,7 @@ Herdr downloads and builds the plugin. When the plugin is older than your versio
 
 **Run on: Mac or Linux**
 
-Open Herdr (run `herdr`) as the account Heeler should sign in to, and make its window large: about 40 lines tall and 90 columns wide, so the whole QR code fits. In one of its panes, run:
+Start Herdr TUI first (run `herdr` as the account Heeler should sign in to — running the invoke command before `herdr` is open fails with `no Herdr server is running`), and make its window large: at least 34 lines tall and 63 columns wide (about 40 × 90 recommended) so the whole QR code fits. In one of its panes, run:
 
 ```sh
 herdr plugin action invoke heeler.pair
@@ -84,6 +88,7 @@ The popup shows **Device paired** and the key that was just added. If you didn't
 ## After pairing
 
 - Open **Agents** to see coding Agents across your connected Hosts. Open one to use its terminal or [Chat](chat.md).
+- **Using Chat with Herdr TUI:** Run `herdr integration status` on the Host and install integrations (`herdr integration install claude`, `codex`, etc.) if any do not read `current`. For Codex, start it with `codex --no-daemon` (or add `alias codex='codex --no-daemon'` to your shell profile). See [Chat with an Agent](chat.md#set-up-the-host).
 - The Host is named after your username and its address. To rename it, open it from **Hosts** and tap **Edit**.
 - Heeler signs in with this device's Device Key. To pair another iPhone or iPad, repeat steps 3 and 4 on it.
 - Pairing a machine that is already in **Hosts** under the same user and addresses adds nothing: the last step says so and turns on the Servers you check on that Host. With other addresses it becomes a second entry. Swipe left on the entry you no longer need and tap **Remove**.
@@ -95,15 +100,15 @@ The popup shows **Device paired** and the key that was just added. If you didn't
 
 **Run on: Mac or Linux**
 
-A machine that runs Herdr Core, Tmux, or Rex and no Herdr has no plugin to show the code. Turn on SSH as in [step 1](#1-turn-on-ssh), then run this in a terminal on the machine, as the account Heeler should sign in to. It needs [Node.js](https://nodejs.org/) 20 or newer and a Heeler version after 0.1.20:
+A machine that runs the Herdr desktop app (Herdr Core), standalone Herdr Core, Tmux, or Rex without Herdr TUI has no plugin to show the code. Turn on SSH as in [step 1](#1-turn-on-ssh), then run this in a terminal on the machine (at least 34 lines tall and 63 columns wide), as the account Heeler should sign in to. It needs [Node.js](https://nodejs.org/) 20 or newer (on Ubuntu 24.04 / Debian 12, `apt install nodejs` ships Node 18; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew) and a Heeler version after 0.1.20:
 
 ```sh
 npx -y heeler-pair@latest
 ```
 
-`npx` downloads the command and runs it; nothing stays installed. It shows the same screens as the popup: check the addresses your iPhone or iPad can reach, press Enter, then scan the QR code as in [step 4](#4-scan-it-in-heeler). Heeler lists the Servers it finds on the machine, such as **Herdr Core** and **Tmux**. One that isn't running yet can be turned on later from the Host's page.
+`npx` downloads the command and runs it; nothing stays installed. It shows the same screens as the popup: check the addresses your iPhone or iPad can reach, press Enter, then scan the QR code as in [step 4](#4-scan-it-in-heeler). Heeler lists the Servers it finds on the machine, such as **Herdr Core**, **Tmux**, and **Rex**. One that isn't running yet can be turned on later from the Host's page.
 
-Behind a port mapping, pass the address and port your iPhone or iPad reaches instead of writing `pair.json`:
+Behind a port mapping, NAT, or cloud VM (where interface addresses are private `10.x` / `172.x` IPs your phone cannot reach), pass the public or reachable address and port with `--address` and `--port` instead of writing `pair.json`:
 
 ```sh
 npx -y heeler-pair@latest --port 2222 --address 192.168.1.10

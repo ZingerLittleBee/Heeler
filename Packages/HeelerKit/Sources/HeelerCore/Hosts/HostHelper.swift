@@ -6,7 +6,7 @@ package enum HostHelperCompatibility {
     /// `plugin/helper/version.json` when this app was built. The shared
     /// `plugin/test-vectors/host-helper-version-v1.json` pins both sides, so a
     /// Helper release must update this constant too.
-    package static let bundled = PluginVersion(0, 5, 21)
+    package static let bundled = PluginVersion(0, 5, 23)
     /// The first Helper that sends Agent Notifications.
     package static let firstWithNotifications = PluginVersion(0, 4, 0)
     /// The first Helper that drives a Live Activity through the Push Relay.

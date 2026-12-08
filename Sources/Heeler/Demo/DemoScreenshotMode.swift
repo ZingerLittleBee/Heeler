@@ -1,7 +1,6 @@
-#if DEBUG && targetEnvironment(simulator)
-    import Foundation
-    import SwiftUI
-    import UserNotifications
+import Foundation
+import SwiftUI
+import UserNotifications
 
     /// The only entry point for deterministic product screenshots. The
     /// entire implementation is excluded from device and Release builds.
@@ -36,7 +35,11 @@
         }
 
         static var isEnabled: Bool {
-            isEnabled(arguments: ProcessInfo.processInfo.arguments)
+            #if DEBUG && targetEnvironment(simulator)
+                isEnabled(arguments: ProcessInfo.processInfo.arguments)
+            #else
+                false
+            #endif
         }
 
         static func isEnabled(arguments: [String]) -> Bool {
@@ -49,6 +52,8 @@
     /// Hosts, secrets, settings, notifications, and SSH fully process-local.
     @MainActor
     struct DemoScreenshotRootView: View {
+        let onAddYourHost: (() -> Void)?
+        let onExitDemo: (() -> Void)?
         @State private var hosts: HostStore
         @State private var console: ConsoleStore
         @State private var terminalThemes: TerminalThemeSettings
@@ -68,13 +73,13 @@
         @State private var hostRemoval: HostRemovalDependencies
         @State private var hostUpdates: HostUpdatesStore
         @State private var diffLayout = DiffLayoutSettings(defaults: DemoScreenshotFixture.makeDefaults(), offersSideBySide: UIDevice.current.userInterfaceIdiom == .pad)
-        /// Off, with process-local settings: the mic shows as in the app, and
-        /// nothing reaches the Keychain or a speech service.
         @State private var voiceInput = VoiceInputSession(
             settings: VoiceInputSettings(
                 defaults: DemoScreenshotFixture.makeDefaults(), secrets: VolatileSecretStore()))
 
-        init() {
+        init(onAddYourHost: (() -> Void)? = nil, onExitDemo: (() -> Void)? = nil) {
+            self.onAddYourHost = onAddYourHost
+            self.onExitDemo = onExitDemo
             let composition = DemoScreenshotComposition.make()
             _hosts = State(initialValue: composition.hosts)
             _console = State(initialValue: composition.console)
@@ -123,6 +128,11 @@
                 activity: activity
             )
             .appAppearance(appearance, themes: terminalThemes)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if onExitDemo != nil || onAddYourHost != nil {
+                    DemoModeBanner(onAddYourHost: onAddYourHost, onExitDemo: onExitDemo)
+                }
+            }
             .environment(\.diffLayoutSettings, diffLayout)
             .environment(\.hostOnboardingDependencies, DemoScreenshotFixture.onboardingDependencies)
             .environment(\.hostRemovalDependencies, hostRemoval)
@@ -1540,13 +1550,14 @@
                         "observedAt": timestamp.string(from: now.addingTimeInterval(-90)),
                         "windows": [
                             [
-                                "id": "gemini_5h", "label": "Gemini · 5-hour", "durationMinutes": 300,
+                                "id": "gemini_5h", "label": "Gemini · 5-hour", "group": "Gemini",
+                                "durationMinutes": 300,
                                 "usedPercent": profile.agyPercents.0,
                                 "resetsAt": timestamp.string(from: now.addingTimeInterval(2.5 * 3_600)),
                                 "expired": false,
                             ],
                             [
-                                "id": "claude_weekly", "label": "Claude & GPT · Weekly",
+                                "id": "claude_weekly", "label": "Claude & GPT · Weekly", "group": "Claude & GPT",
                                 "durationMinutes": 10_080,
                                 "usedPercent": profile.agyPercents.1,
                                 "resetsAt": timestamp.string(from: now.addingTimeInterval(5 * 86_400)),
@@ -1941,4 +1952,38 @@
         func requestAuthorization() async throws -> Bool { isAuthorized }
         @MainActor func registerForRemoteNotifications() {}
     }
-#endif
+
+    private struct DemoModeBanner: View {
+        let onAddYourHost: (() -> Void)?
+        let onExitDemo: (() -> Void)?
+
+        var body: some View {
+            HStack(spacing: 10) {
+                Label("Demo Mode", systemImage: "sparkles")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let onAddYourHost {
+                    Button("Add Your Host", action: onAddYourHost)
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.mini)
+                        .accessibilityIdentifier("demo.banner.addHost")
+                }
+                if let onExitDemo {
+                    Button("Exit Demo", action: onExitDemo)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.mini)
+                        .accessibilityIdentifier("demo.banner.exit")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.regularMaterial)
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
+        }
+    }

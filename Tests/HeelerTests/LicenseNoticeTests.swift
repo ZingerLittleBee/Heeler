@@ -108,7 +108,7 @@ struct LicenseNoticeInventoryTests {
 
         let libssh2 = try #require(byID["libssh2"])
         #expect(libssh2.license == "BSD-3-Clause")
-        #expect(libssh2.version == "c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f")
+        #expect(libssh2.version == "e9289599844fac422b8bfa36634737019cf71741")
         #expect(libssh2.text.utf8.count == 1935)
         #expect(libssh2.text.contains("Redistribution and use in source and binary forms"))
         #expect(libssh2.text.contains("Copyright (C) 2015 Microsoft Corp."))
@@ -118,7 +118,7 @@ struct LicenseNoticeInventoryTests {
 
         let openSSL = try #require(byID["OpenSSL"])
         #expect(openSSL.license == "Apache-2.0")
-        #expect(openSSL.version == "3.6.3")
+        #expect(openSSL.version == "3.5.10")
         #expect(openSSL.text.utf8.count == 10175)
         #expect(openSSL.text.contains("Version 2.0, January 2004"))
         #expect(openSSL.text.contains("4. Redistribution."))
