@@ -17,9 +17,6 @@ import HeelerDomainTestSupport
 @Suite("tmux Composer Send", .timeLimit(.minutes(1)))
 struct TmuxComposerSendTests {
     private static let escape = "\u{1B}"
-    private static let leavesMode = [
-        "if-shell", "-F", "-t", "%0", "#{pane_in_mode}", #"copy-mode -q -t "%0""#, #"display-message -p """#,
-    ]
 
     @MainActor
     private struct Fixture {
@@ -162,7 +159,7 @@ struct TmuxComposerSendTests {
         let pasteLines = await fixture.tmux.controlCommands
             .map(ScriptedTmuxHost.commandList(of:))
             .filter { $0.contains { $0.first == "set-buffer" || $0.first == "paste-buffer" } }
-        #expect(pasteLines == [[Self.leavesMode, setBuffer, words[1]]])
+        #expect(pasteLines == [[setBuffer, words[1]]])
         #expect((await fixture.tmux.foregroundScripts).count == 2)
         #expect(await fixture.tmux.buffers.isEmpty)
 
