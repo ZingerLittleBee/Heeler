@@ -61,6 +61,7 @@ Entries reference the pull request that made the change.
 ### Fixed
 
 - Keep **Tmux** multi-pane inventory updates and Host conversation scanning working reliably: fix the Perl slurp scope and POSIX `awk` fallback formatting in the tmux inventory loop, and avoid a macOS `ksh` `amp` shell-function name collision when scanning Amp threads.
+- Stop the previous turn's finished **Background Work** or completed **Steps** strip from briefly flashing above the **Chat** input when you send a new message.
 - Remove the mid-gesture hitch when pulling down partial-height **Swarm**, **Background Work**, **Steps**, and Host status sheets on iPhone by keeping the underlying screen undimmed through the 60% detent so dismissal no longer triggers cascaded dimming trait and layout passes across **Chat**.
 - Keep **Saved** Agents from unreachable or reconnecting Hosts below live Agents from connected Hosts in both **All Agents** and **By Workspace** views instead of sorting them above connected Agents.
 - Return to the **Agents** or **Terminals** list on an iPhone after closing an Agent, removing a saved Chat, closing a Terminal, or tapping **Back to Agents** on a gone Agent, instead of staying on a pushed **No Agent Selected** screen.
