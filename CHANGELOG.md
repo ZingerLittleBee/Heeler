@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Inspect, export, and clear local redacted SSH diagnostics and MetricKit reports in **Settings › Diagnostics**. Diagnostics stay on the device, redact hostnames, IP addresses, usernames, paths, commands, and credentials before storage, and export as a single JSON report.
 - Try Heeler without setting up a Host first: tap **Try Demo** from the empty **Agents** screen to explore sample Agents, **Chat**, **Changes**, **Files**, **GitHub**, and **Usage** in a self-contained **Demo Mode**, with **Add Your Host** and **Exit Demo** in the top banner.
 - Read what a Claude Code teammate or background Subagent is doing in **Chat**: tap its row in **Background Work**, or in the strip over the Composer, to open its own conversation. It reads as a Chat conversation does, with the task the Agent gave it, its steps and tool calls with their full output, and what it wrote, updating while it works. A long conversation opens at its latest messages, and **Load Earlier Messages** at its top brings the ones before. The page only reads, so messages still go through the Agent. (PR #1085)
 - Take photos for a message without leaving Heeler: **Take Photo** in the Composer's **+** menu, and in Direct Input's **More** menu, opens the camera. Take up to 10 photos in a row, with flash, zoom, tap to focus and the front or back camera, then tap **Done** to attach them in order, as **Add Image** does. They go to the Host and are never saved to your photo library. Shown wherever **Add Image** is, on an iPhone or iPad with a camera. (#1079; PR #1084)
@@ -58,6 +59,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep **Tmux** multi-pane inventory updates and Host conversation scanning working reliably: fix the Perl slurp scope and POSIX `awk` fallback formatting in the tmux inventory loop, and avoid a macOS `ksh` `amp` shell-function name collision when scanning Amp threads.
 - Keep **Saved** Agents from unreachable or reconnecting Hosts below live Agents from connected Hosts in the **Agents** list instead of sorting them above connected Idle Agents by cached status and Host name.
 - Open **Chat** again for Agents on Linux Hosts that have Perl. The script Heeler runs there to read an Agent's environment, open files and arguments failed to compile, so **Chat** showed **Can't Tell the Conversation** instead of the Agent's conversation. (#1101; PR #1118)
 - Keep a repository's linked worktrees in its **By Workspace** card when no Agent runs in the main checkout. The card stays under the main checkout's Workspace while it is open, and under the repository's name when it is not. (#1109; PR #1117)
