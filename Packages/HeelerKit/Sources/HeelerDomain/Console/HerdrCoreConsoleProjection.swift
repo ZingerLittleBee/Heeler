@@ -134,6 +134,12 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         [UUID: (address: String, onChange: @MainActor (HerdrCoreProgramChange) -> Void)] = [:]
     /// OpenCode's own words from the last discovery, which decide its `-s`.
     private var openCodeVersion: String?
+    /// Counts the looks for Agents in the order they start, and names the
+    /// one whose version is held, so a look answered late never takes back
+    /// what a later one found. A launch reads the version right after a form
+    /// opens on a remembered list, with no look of its own in between.
+    private var agentLooks: UInt64 = 0
+    private var openCodeVersionLook: UInt64 = 0
     /// Whether Rename and applying a typed name are offered at all (ADR 0032).
     private let herdrAppRename: Bool
     private let chatTypingClock: BlockedCardClock
@@ -958,6 +964,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// Through the user's interactive shell, so it finds what an Agent launched
     /// through that shell would find (ADR 0032).
     package func availableAgentKinds() async throws -> [SupportedAgentKind] {
+        agentLooks &+= 1
+        let look = agentLooks
         let transport = try await session.withTransport { $0 }
         let shell = try await transport.launchShell()
         let nonce = HostProcessReader.makeNonce()
@@ -968,7 +976,10 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         else {
             throw TransportError.malformedResponse(String(localized: "The Host's shell did not finish looking for Agents."))
         }
-        openCodeVersion = installed.openCodeVersion
+        if look > openCodeVersionLook {
+            openCodeVersion = installed.openCodeVersion
+            openCodeVersionLook = look
+        }
         return installed.kinds
     }
 

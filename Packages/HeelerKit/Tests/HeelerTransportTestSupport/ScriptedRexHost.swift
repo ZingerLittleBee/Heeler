@@ -57,6 +57,10 @@ package final actor ScriptedRexHost: RexHostConnection {
     private let processes: ProcessRead?
     private let editFiles: InMemoryHostFiles?
     private let openCodeVersion: String?
+    /// What answers Agent discovery and project reads; nil leaves the Host
+    /// without them.
+    private nonisolated let scriptedProjects: (any RexHostProjects)?
+    package nonisolated var projects: (any RexHostProjects)? { scriptedProjects }
     private var ampExchange: (@Sendable (AmpChatRequest, AmpPluginRecord) async throws -> AmpChatReply)?
     private var ampInstall: (@Sendable (String, Data?) async throws -> Void)?
     package private(set) var ampInstallCalls: [(directory: String, previous: Data?)] = []
@@ -89,8 +93,10 @@ package final actor ScriptedRexHost: RexHostConnection {
         probe: [String]? = nil, socketCheck: String? = nil, control: [Channel] = [], data: [Channel] = [],
         admission: SSHChannelAdmission? = nil, platform: HostPlatform = .posix, closingClosesChannels: Bool = false,
         files: VirtualHostFiles? = nil, processes: ProcessRead? = nil,
-        editFiles: InMemoryHostFiles? = nil, openCodeVersion: String? = nil
+        editFiles: InMemoryHostFiles? = nil, openCodeVersion: String? = nil,
+        projects: (any RexHostProjects)? = nil
     ) {
+        scriptedProjects = projects
         self.probe = probe
         self.socketCheck = socketCheck
         controlChannels = control
