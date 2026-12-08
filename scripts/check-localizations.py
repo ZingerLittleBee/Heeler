@@ -44,6 +44,12 @@ PERMISSION_PROMPT = re.compile(r"NS\w+UsageDescription")
 SPECIFIER = re.compile(
     r"%(?:(\d+)\$)?[-+0#']*\d*(?:\.\d+)?(hh|h|ll|l|q|z|t|j)?([@dDiuUxXoOfFeEgGaAcCsSp])")
 SUBSTITUTION = re.compile(r"%(?:(\d+)\$)?#@(\w+)@")
+FULLWIDTH_LEADING_PUNCT = frozenset("（【「『《〈〔［｛")
+FULLWIDTH_TRAILING_PUNCT = frozenset("、，。：；！？）】」』》〉〕］｝")
+KNOWN_STALE_KEYS = frozenset({
+    "/%@ is not in the menu. Pick a command from the menu, or open the terminal to run it.",
+    "Uploading the Host Helper",
+})
 
 
 def load(path: Path) -> tuple[dict, bool]:
@@ -148,11 +154,92 @@ def specifier_errors(catalog: dict, name: str) -> list[str]:
     return errors
 
 
-def check(root: Path = ROOT, list_language: str | None = None, out=sys.stdout) -> int:
-    """Print what each language covers; return the number of failures."""
+def is_plural_or_substitution(entry: dict) -> bool:
+    for localization in entry.get("localizations", {}).values():
+        if "plural" in localization.get("variations", {}) or localization.get("substitutions"):
+            return True
+    return False
+
+
+def stale_errors(catalog: dict, name: str, allowlist: frozenset[str] = frozenset()) -> list[str]:
+    errors = []
+    for key, entry in sorted(catalog["strings"].items()):
+        if entry.get("extractionState") == "stale" and key not in allowlist:
+            errors.append(f"{name}: stale key {key!r} is unused; remove it")
+    return errors
+
+
+def plural_errors(catalog: dict, name: str, shipped_languages: list[str] | None = None) -> list[str]:
+    targets = shipped_languages if shipped_languages is not None else languages(catalog)
+    errors = []
+    for key, entry in sorted(translatable(catalog).items()):
+        if not is_plural_or_substitution(entry):
+            continue
+        for language in targets:
+            if not is_translated(entry.get("localizations", {}).get(language)):
+                errors.append(
+                    f"{name} {language}: plural/count key {key!r} is not translated; "
+                    "count keys must ship in every language"
+                )
+    return errors
+
+
+def edge_whitespace(text: str) -> tuple[str, str]:
+    leading = text[: len(text) - len(text.lstrip())]
+    trailing = text[len(text.rstrip()) :]
+    return leading, trailing
+
+
+def whitespace_matches(source: str, value: str) -> bool:
+    src_lead, src_trail = edge_whitespace(source)
+    val_lead, val_trail = edge_whitespace(value)
+    lead_ok = val_lead == src_lead or (
+        src_lead == " " and val_lead == "" and bool(value) and value[0] in FULLWIDTH_LEADING_PUNCT
+    )
+    trail_ok = val_trail == src_trail or (
+        src_trail == " " and val_trail == "" and bool(value) and value[-1] in FULLWIDTH_TRAILING_PUNCT
+    )
+    return lead_ok and trail_ok
+
+
+def whitespace_errors(catalog: dict, name: str) -> list[str]:
+    source_language = catalog.get("sourceLanguage", "en")
+    errors = []
+    for key, entry in sorted(translatable(catalog).items()):
+        source = source_text(key, entry, source_language)
+        for language, localization in sorted(entry.get("localizations", {}).items()):
+            if language == source_language:
+                continue
+            for path, unit in leaves(localization):
+                if "/substitutions." in path or unit.get("state") != "translated":
+                    continue
+                value = unit.get("value", "")
+                if not value:
+                    continue
+                if not whitespace_matches(source, value):
+                    errors.append(
+                        f"{name} {language}{path}: leading/trailing whitespace differs for {key!r} => {value!r}"
+                    )
+    return errors
+
+
+def check(
+    root: Path = ROOT,
+    list_language: str | None = None,
+    out=sys.stdout,
+    fail_on_known_stale: bool = False,
+) -> int:
     localizable, _ = load(root / LOCALIZABLE)
     info_plist, _ = load(root / INFO_PLIST)
+    stale_allowlist = frozenset() if fail_on_known_stale else KNOWN_STALE_KEYS
+    all_languages = sorted(set(languages(info_plist)) | set(languages(localizable)))
     errors = specifier_errors(localizable, LOCALIZABLE.name) + specifier_errors(info_plist, INFO_PLIST.name)
+    errors += stale_errors(localizable, LOCALIZABLE.name, allowlist=stale_allowlist)
+    errors += stale_errors(info_plist, INFO_PLIST.name)
+    errors += plural_errors(localizable, LOCALIZABLE.name)
+    errors += plural_errors(info_plist, INFO_PLIST.name, shipped_languages=all_languages)
+    errors += whitespace_errors(localizable, LOCALIZABLE.name)
+    errors += whitespace_errors(info_plist, INFO_PLIST.name)
     errors += extension_catalog_errors(localizable, root)
 
     keys = translatable(localizable)
@@ -169,7 +256,7 @@ def check(root: Path = ROOT, list_language: str | None = None, out=sys.stdout) -
                 print(f"    {key!r}", file=out)
 
     prompts = {key: entry for key, entry in translatable(info_plist).items() if PERMISSION_PROMPT.match(key)}
-    for language in sorted(set(languages(info_plist)) | set(languages(localizable))):
+    for language in all_languages:
         for key, entry in sorted(prompts.items()):
             if not is_translated(entry.get("localizations", {}).get(language)):
                 errors.append(f"{INFO_PLIST.name} {language}: {key} is not translated; "
@@ -193,6 +280,8 @@ def extension_catalog_errors(main_catalog: dict, root: Path) -> list[str]:
             continue
         ext_catalog, _ = load(path)
         errors.extend(specifier_errors(ext_catalog, str(rel_path)))
+        errors.extend(stale_errors(ext_catalog, str(rel_path)))
+        errors.extend(whitespace_errors(ext_catalog, str(rel_path)))
         if ext_catalog.get("sourceLanguage") != main_catalog.get("sourceLanguage"):
             errors.append(f"{rel_path}: sourceLanguage differs from {LOCALIZABLE}")
         if ext_catalog.get("version") != main_catalog.get("version"):
@@ -331,6 +420,8 @@ def main(argv: list[str]) -> int:
                         help="first sync Localizable.xcstrings with this DerivedData's last build")
     parser.add_argument("--sync-extensions", nargs="?", const="", default=None, metavar="DERIVED_DATA",
                         help="sync extension Localizable.xcstrings from the main catalog")
+    parser.add_argument("--strict-stale", action="store_true",
+                        help="fail on all stale keys, including pre-existing allowlisted ones")
     arguments = parser.parse_args(argv)
     if arguments.sync is not None and sync(arguments.sync):
         return 1
@@ -338,7 +429,7 @@ def main(argv: list[str]) -> int:
         derived = Path(arguments.sync_extensions) if arguments.sync_extensions else None
         if sync_extensions(derived_data=derived):
             return 1
-    return 1 if check(list_language=arguments.list) else 0
+    return 1 if check(list_language=arguments.list, fail_on_known_stale=arguments.strict_stale) else 0
 
 
 if __name__ == "__main__":
