@@ -549,7 +549,6 @@ struct AgentDetailView: View {
                             isOnStage: { isVisible() && showsChatSurface && !windowHasEnded },
                             onSwitch: onSwitch,
                             onClosed: onClosed,
-                            openTerminal: { openWorkspaceTerminal() },
                             showChanges: offersChanges ? { changes.open() } : nil,
                             showFiles: offersFiles ? { showFiles() } : nil,
                             workspaceDrawer: drawer,

@@ -28,9 +28,14 @@ struct ChatUnavailableView: View {
     var installDroidHook: (() -> Void)?
     var installAmp: (() -> Void)?
     var droidStartupStep: String?
+    var droidHooksDisabled = false
 
     private var awaitedDroidStep: String? {
         reason == .cannotTellSession(.droid) ? droidStartupStep : nil
+    }
+
+    private var offersDroidHook: Bool {
+        installDroidHook != nil && reason == .cannotTellSession(.droid) && awaitedDroidStep == nil && !droidHooksDisabled
     }
 
     var body: some View {
@@ -41,6 +46,8 @@ struct ChatUnavailableView: View {
         } description: {
             if let awaitedDroidStep {
                 Text(awaitedDroidStep)
+            } else if reason == .cannotTellSession(.droid), droidHooksDisabled {
+                Text("Factory hooks are disabled in this account’s settings. Enable hooks and resume Droid in this terminal.")
             } else if reason == .cannotTellSession(.droid), installDroidHook == nil {
                 Text("Open this Agent’s terminal and check that Herdr’s Droid integration reports the running session.")
             } else {
@@ -77,7 +84,7 @@ struct ChatUnavailableView: View {
     /// Whether a settling action leads the capsule stack as the primary action.
     private var hasSettlingAction: Bool {
         chooseConversation != nil
-            || (installDroidHook != nil && reason == .cannotTellSession(.droid) && awaitedDroidStep == nil)
+            || offersDroidHook
             || (ampInstallTitle != nil && installAmp != nil)
             || (reviewEdit != nil && reason.offersOpenCodePluginEdit)
             || (addExtension != nil && reason.offersHeelersExtension)
@@ -92,7 +99,7 @@ struct ChatUnavailableView: View {
     }
 
     @ViewBuilder private var capsuleActions: some View {
-        if let installDroidHook, reason == .cannotTellSession(.droid), awaitedDroidStep == nil {
+        if let installDroidHook, offersDroidHook {
             Button("Install Droid Hook…", action: installDroidHook)
                 .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
                 .accessibilityIdentifier("chat.droid.install")
@@ -384,85 +391,5 @@ struct ChatEmptyConversationView: View {
             "No Messages Yet", systemImage: "bubble.left.and.bubble.right",
             description: Text(description))
         .accessibilityIdentifier("chat.empty")
-    }
-}
-
-/// One line over the conversation.
-struct ChatBanner: View {
-    let systemImage: String
-    let text: String
-    var showsProgress = false
-    var actionTitle: String?
-    var action: (() -> Void)?
-    /// A second way out. The two go on a row of their own, each its own element.
-    var secondaryActionTitle: String?
-    var secondaryAction: (() -> Void)?
-    /// Hides the banner when the user acknowledges an informational warning.
-    var dismiss: (() -> Void)?
-
-    private var hasSecondaryAction: Bool { secondaryActionTitle != nil && secondaryAction != nil }
-    private var hasDismiss: Bool { dismiss != nil }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                if showsProgress {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: systemImage)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                }
-                Text(text)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !hasSecondaryAction {
-                    primaryAction
-                }
-                if let dismiss {
-                    Button(action: dismiss) {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, -4)
-                    .padding(.vertical, -4)
-                    .accessibilityLabel("Dismiss")
-                    .accessibilityIdentifier("chat.banner.dismiss")
-                }
-            }
-            if hasSecondaryAction {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) { actions }
-                    VStack(alignment: .leading, spacing: 6) { actions }
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.regularMaterial, in: .rect(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: hasSecondaryAction || hasDismiss ? .contain : .combine)
-    }
-
-    @ViewBuilder
-    private var primaryAction: some View {
-        if let actionTitle, let action {
-            Button(actionTitle, action: action)
-                .font(.footnote.weight(.semibold))
-        }
-    }
-
-    @ViewBuilder
-    private var actions: some View {
-        primaryAction
-        if let secondaryActionTitle, let secondaryAction {
-            Button(secondaryActionTitle, action: secondaryAction)
-                .font(.footnote.weight(.semibold))
-        }
     }
 }

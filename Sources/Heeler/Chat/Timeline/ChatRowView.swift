@@ -220,14 +220,7 @@ private struct ChatCommandBubble: View {
         HStack(spacing: 0) {
             Spacer(minLength: 48)
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text(verbatim: prefix)
-                    .font(.caption.monospaced().weight(.bold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(
-                        Color.accentColor.opacity(0.16),
-                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                ChatCommandPrefixBadge(prefix: prefix)
                 Text(verbatim: command)
                     .font(.subheadline.monospaced())
                     .foregroundStyle(.primary)
@@ -245,6 +238,21 @@ private struct ChatCommandBubble: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText)
         }
+    }
+}
+
+struct ChatCommandPrefixBadge: View {
+    let prefix: String
+
+    var body: some View {
+        Text(verbatim: prefix)
+            .font(.caption.monospaced().weight(.bold))
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(
+                Color.accentColor.opacity(0.16),
+                in: RoundedRectangle(cornerRadius: 5, style: .continuous))
     }
 }
 
@@ -308,7 +316,7 @@ private struct ChatUserBubble: View {
             // One element with one label: a label on the stack alone goes
             // to each child, and VoiceOver read the text once per chip.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityLabel(marked: marked))
+            .accessibilityLabel(message.accessibilityLabel(marked: marked))
         }
     }
 
@@ -321,21 +329,24 @@ private struct ChatUserBubble: View {
         return ChatImageLink.marking(message.text, imagePaths: message.imagePaths)
     }
 
+}
+
+extension ChatUserMessage {
     /// "You: text", then what the chips say.
-    private func accessibilityLabel(marked: AttributedString) -> String {
+    func accessibilityLabel(marked: AttributedString) -> String {
         let displayText: String
-        if let command = message.command {
+        if let command {
             let arguments = String(marked.characters)
             displayText = arguments.isEmpty ? "/\(command.name)" : "/\(command.name) \(arguments)"
         } else {
             displayText = String(marked.characters)
         }
-        var parts = [message.sender.map { "@\($0): \(displayText)" } ?? String(localized: "You: \(displayText)")]
-        if message.imageCount > 0 {
-            parts.append(message.imageCount == 1 ? String(localized: "1 image") : String(localized: "\(message.imageCount) images"))
+        var parts = [sender.map { "@\($0): \(displayText)" } ?? String(localized: "You: \(displayText)")]
+        if imageCount > 0 {
+            parts.append(imageCount == 1 ? String(localized: "1 image") : String(localized: "\(imageCount) images"))
         }
-        parts += message.attachmentLabels
-        if message.delivery == .queued { parts.append(ChatUserMessage.queuedLabel) }
+        parts += attachmentLabels
+        if delivery == .queued { parts.append(ChatUserMessage.queuedLabel) }
         return parts.joined(separator: ", ")
     }
 }
