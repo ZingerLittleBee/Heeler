@@ -50,6 +50,7 @@ final class ChatTimelineLayout: UICollectionViewLayout {
 
     private(set) var geometry = ChatTimelineGeometry()
     private var ids: [ChatRowID] = []
+    private(set) var itemsRevision = 0
     private var indexByID: [ChatRowID: Int] = [:]
     private var measured: [ChatRowID: ChatMeasuredHeight] = [:]
     /// Rows above the reader's measured while the list was past its end,
@@ -108,7 +109,9 @@ final class ChatTimelineLayout: UICollectionViewLayout {
         // A row measured in another font is as stale as one in another size.
         let traits = collectionView.traitCollection
         let category = "\(traits.preferredContentSizeCategory.rawValue)|\(traits.chatFont.rawValue)"
-        if ids != self.ids || width != self.width || category != contentSizeCategory {
+        let idsChanged = ids != self.ids
+        if idsChanged || width != self.width || category != contentSizeCategory {
+            if idsChanged { itemsRevision &+= 1 }
             self.ids = ids
             self.width = width
             contentSizeCategory = category

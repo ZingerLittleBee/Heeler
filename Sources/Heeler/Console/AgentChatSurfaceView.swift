@@ -44,6 +44,8 @@ struct AgentChatSurfaceView: View {
     @State private var entriesMemo = ChatTimelineEntriesMemo()
     /// The banners' height over the timeline's top edge.
     @State private var bannerHeight: CGFloat = 0
+    @State private var pinnedPromptHeight: CGFloat = 0
+    @State private var messageJumpRequest: ChatTimelineRowJumpRequest?
     /// Where the Composer and what sits on it begin, in the global space,
     /// and how far it is from there to the screen's bottom.
     @State private var bottomEdge = ChatTimelineBottomEdge()
@@ -775,6 +777,8 @@ struct AgentChatSurfaceView: View {
                 jumpControlClearance: AgentDetailHeader.controlSize,
                 artifactControlClearance: artifactControlHeight,
                 entryJumpRequest: entryJumpRequest,
+                messageJumpRequest: messageJumpRequest,
+                pinnedPromptHeight: pinnedPromptHeight,
                 trailingReserve: edgeHandleReserve,
                 textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
                 font: chatFont,
@@ -802,11 +806,29 @@ struct AgentChatSurfaceView: View {
                 }
                 .padding(.top, headerObstruction + bannerHeight)
             }
-            ChatScrollEdgeEffect(height: topInset + headerObstruction, solid: topInset)
+            ChatScrollEdgeEffect(
+                controls: floatingControls,
+                showsTimeline: presentation == .timeline,
+                height: topInset + headerObstruction,
+                solid: topInset,
+                bandTop: topInset + headerObstruction + bannerHeight)
                 .padding(.top, -topInset)
-            banners
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
-                .padding(.top, headerObstruction)
+            VStack(spacing: 0) {
+                banners
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
+                ChatPinnedPromptOverlay(
+                    controls: floatingControls,
+                    showsTimeline: presentation == .timeline,
+                    trailingReserve: edgeHandleReserve,
+                    textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
+                    font: chatFont,
+                    jump: { id in
+                        messageJumpRequest = ChatTimelineRowJumpRequest(
+                            token: (messageJumpRequest?.token ?? 0) + 1, rowID: id)
+                    })
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedPromptHeight = $0 }
+            }
+            .padding(.top, headerObstruction)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { edge in
@@ -1331,7 +1353,8 @@ struct AgentChatSurfaceView: View {
                 return portPreview.open(link)
             },
             collapseAvailabilityChanged: { floatingControls.canCollapseTrajectory = $0 },
-            previousMessageAvailabilityChanged: { floatingControls.canJumpToPreviousMessage = $0 })
+            previousMessageAvailabilityChanged: { floatingControls.canJumpToPreviousMessage = $0 },
+            pinnedPromptChanged: { floatingControls.pinnedPrompt = $0.flatMap(ChatPinnedPrompt.init(row:)) })
     }
 
     /// What an expanded row whose output was never read says until it can
@@ -3494,6 +3517,25 @@ private final class ChatFloatingControlsState {
     var isFollowing = true
     var canJumpToPreviousMessage = false
     var canCollapseTrajectory = false
+    var pinnedPrompt: ChatPinnedPrompt?
+}
+
+private struct ChatPinnedPromptOverlay: View {
+    let controls: ChatFloatingControlsState
+    let showsTimeline: Bool
+    let trailingReserve: CGFloat
+    let textSize: DynamicTypeSize
+    let font: ChatFontOption
+    let jump: (ChatRowID) -> Void
+
+    var body: some View {
+        ChatPinnedPromptBand(
+            prompt: showsTimeline ? controls.pinnedPrompt : nil,
+            trailingReserve: trailingReserve,
+            textSize: textSize,
+            font: font,
+            jump: jump)
+    }
 }
 
 /// Memoizes marked `ChatEntry` overlays (`BlockedHistory` + `ChatToolOutputs`)
@@ -3790,25 +3832,33 @@ private struct ChatBottomFade: View {
 /// rather than vanish. At full strength for `solid` from the screen's top,
 /// then fading out across the rest of `height`.
 private struct ChatScrollEdgeEffect: View {
+    let controls: ChatFloatingControlsState
+    let showsTimeline: Bool
     let height: CGFloat
     let solid: CGFloat
+    let bandTop: CGFloat
     /// How much of the material shows at full strength: rows stay visible
     /// through it, softened rather than hidden.
     var strength: Double = 0.6
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let reachesBand = showsTimeline && controls.pinnedPrompt != nil
         Rectangle()
             .fill(.ultraThinMaterial)
-            .mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(strength), location: 0),
-                        .init(color: .black.opacity(strength), location: height > 0 ? min(1, max(0, solid / height)) : 1),
-                        .init(color: .clear, location: 1),
-                    ],
-                    startPoint: .top, endPoint: .bottom)
+            .mask(alignment: .top) {
+                VStack(spacing: 0) {
+                    Rectangle()
+                        .fill(.black.opacity(strength))
+                        .frame(height: reachesBand ? bandTop : min(solid, height))
+                    LinearGradient(
+                        colors: [.black.opacity(strength), .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: reachesBand ? 0 : max(0, height - solid))
+                    Spacer(minLength: 0)
+                }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: reachesBand)
             }
-            .frame(height: height)
+            .frame(height: max(height, bandTop), alignment: .top)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
