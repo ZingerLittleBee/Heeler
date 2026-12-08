@@ -141,6 +141,7 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         }
         layout.isFollowing = { [weak self] in self?.latch.isFollowing ?? true }
         layout.disclosureAnchor = { [weak self] in self?.disclosureAnchor }
+        layout.isPastEnd = { [weak self] in self?.isHeldPastEnd ?? false }
         layout.onMeasure = { [weak self] id, measured in
             self?.onMeasure(id, measured)
         }
@@ -183,7 +184,15 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         loadViewIfNeeded()
         guard let dataSource else { return }
 
-        if appliedGeneration == state.generation, isHoldingUpdatesForUserScroll {
+        if ChatFollowLatch.shouldHoldUpdate(
+            isHeldPastEnd: isHeldPastEnd,
+            isHeldPastStart: isHeldPastStart,
+            sameGeneration: appliedGeneration == state.generation,
+            isHoldingTopJump: false,
+            isUserScrolling: latch.isUserScrolling,
+            isTracking: collectionView.isTracking,
+            isDecelerating: collectionView.isDecelerating)
+        {
             heldState = state
             return
         }
@@ -323,6 +332,14 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         return (id, anchor.minY - visibleTop)
     }
 
+    private var isHeldPastEnd: Bool {
+        latch.isUserScrolling && collectionView.contentOffset.y > collectionView.maxOffsetY + 0.5
+    }
+
+    private var isHeldPastStart: Bool {
+        latch.isUserScrolling && collectionView.contentOffset.y < collectionView.minOffsetY - 0.5
+    }
+
     private var isHoldingUpdatesForUserScroll: Bool {
         ChatFollowLatch.shouldHoldUpdate(
             isHeldPastEnd: false,
@@ -335,6 +352,8 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
     }
 
     private func releaseHoldIfBack() {
+        guard !isHeldPastEnd, !isHeldPastStart else { return }
+        layout.applyHeldHeights()
         guard !isHoldingUpdatesForUserScroll, let state = heldState else { return }
         heldState = nil
         apply(state)
@@ -392,6 +411,7 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
             offset: collectionView.contentOffset.y,
             maxOffset: collectionView.maxOffsetY)
         latch.scrolled(isAtEnd: atEnd)
+        releaseHoldIfBack()
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -542,6 +562,7 @@ final class ChatSwarmCollectionLayout<ItemID: Hashable & Sendable>: UICollection
     var rowInfo: (ItemID) -> (seed: ChatRowSeed, extent: ChatRowExtent?, revision: Int)? = { _ in nil }
     var isFollowing: () -> Bool = { true }
     var disclosureAnchor: () -> ItemID? = { nil }
+    var isPastEnd: () -> Bool = { false }
     var onMeasure: ((ItemID, ChatMeasuredHeight) -> Void)?
     var onForgetMeasurements: ((Set<ItemID>) -> Void)?
     var updateAnchor: (id: ItemID, distance: CGFloat)?
@@ -550,6 +571,7 @@ final class ChatSwarmCollectionLayout<ItemID: Hashable & Sendable>: UICollection
     private var ids: [ItemID] = []
     private var indexByID: [ItemID: Int] = [:]
     private var measured: [ItemID: ChatMeasuredHeight] = [:]
+    private var held: [ItemID: CGFloat] = [:]
     private var width: CGFloat = 0
     private var contentSizeCategory = ""
     private var textWidth: CGFloat = 0
@@ -571,6 +593,7 @@ final class ChatSwarmCollectionLayout<ItemID: Hashable & Sendable>: UICollection
 
     func forgetMeasurements(keeping kept: Set<ItemID>) {
         measured = measured.filter { kept.contains($0.key) }
+        held = held.filter { kept.contains($0.key) }
         onForgetMeasurements?(kept)
     }
 
@@ -582,6 +605,7 @@ final class ChatSwarmCollectionLayout<ItemID: Hashable & Sendable>: UICollection
         let traits = collectionView.traitCollection
         let category = traits.preferredContentSizeCategory.rawValue
         if ids != self.ids || width != self.width || category != contentSizeCategory {
+            let metricsChanged = width != self.width || category != contentSizeCategory
             self.ids = ids
             self.width = width
             contentSizeCategory = category
@@ -595,6 +619,11 @@ final class ChatSwarmCollectionLayout<ItemID: Hashable & Sendable>: UICollection
                     for: standard.lineHeight,
                     compatibleWith: traits))
             indexByID = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+            if metricsChanged {
+                held.removeAll()
+            } else {
+                held = held.filter { indexByID[$0.key] != nil }
+            }
             geometry.setHeights(ids.map(estimatedHeight))
         }
         geometry.visibleHeight = 0
@@ -641,7 +670,37 @@ final class ChatSwarmCollectionLayout<ItemID: Hashable & Sendable>: UICollection
             record(preferredAttributes.size.height, at: index)
             return false
         }
+        if isPastEnd(), !isFollowing(), let collectionView, let id = id(at: index),
+            let anchor = stableAnchor(in: collectionView), index < anchor.index
+        {
+            record(preferredAttributes.size.height, at: index)
+            held[id] = held[id] ?? geometry.height(at: index)
+            return false
+        }
         return true
+    }
+
+    func applyHeldHeights() {
+        guard !held.isEmpty, let collectionView else { return }
+        let anchor = isFollowing() ? nil : stableAnchor(in: collectionView)
+        let rows = held.keys
+        held = [:]
+        let context = UICollectionViewLayoutInvalidationContext()
+        var paths: [IndexPath] = []
+        var delta: CGFloat = 0
+        for id in rows {
+            guard let index = indexByID[id] else { continue }
+            delta += geometry.setHeight(estimatedHeight(for: id), at: index)
+            paths.append(IndexPath(item: index, section: 0))
+        }
+        guard !paths.isEmpty else { return }
+        context.invalidateItems(at: paths + collectionView.indexPathsForVisibleItems)
+        context.contentSizeAdjustment = CGSize(width: 0, height: delta)
+        let adjustment = geometry.offsetAdjustment(restoring: anchor)
+        if adjustment != 0 {
+            context.contentOffsetAdjustment = CGPoint(x: 0, y: adjustment)
+        }
+        invalidateLayout(with: context)
     }
 
     override func invalidationContext(
@@ -695,6 +754,7 @@ final class ChatSwarmCollectionLayout<ItemID: Hashable & Sendable>: UICollection
     }
 
     private func estimatedHeight(for id: ItemID) -> CGFloat {
+        if let height = held[id] { return height }
         guard let info = rowInfo(id) else { return ChatRowSeed.system.height }
         return ChatHeightEstimate(
             cached: measured[id],
