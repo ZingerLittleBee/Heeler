@@ -226,6 +226,17 @@ package actor EventsSession {
     package private(set) var droppedUpdateCount = 0
 
     private var subscriptions: [EventSubscription]
+    /// Whether `subscriptions` was installed through `updateSubscriptions`
+    /// rather than given at init. Only an installed set is carried into a new
+    /// connection as a seed: the starting set is the caller's own request,
+    /// and a refusal of it is the Host's answer to the caller.
+    private var subscriptionsWereInstalled = false
+    /// Whether `subscriptions` is an installed set carried from before the
+    /// current connection rather than from a snapshot taken on it. A seed's
+    /// pane-scoped entries and `workspace.reordered` are unproven here, so a
+    /// Host that refuses the seed is asked again without them (see
+    /// `dropSnapshotSubscriptions`).
+    private var subscriptionsAreSeed = false
     private let connect: @Sendable () async throws -> any Transport
     private let keepalive: KeepalivePolicy?
     private let terminalWaiterDidRegister: (@Sendable () -> Void)?
@@ -370,14 +381,20 @@ package actor EventsSession {
     /// path. While suspended or between reconnects the new set simply takes
     /// effect on the next subscribe. No-op when the set is unchanged.
     ///
-    /// Pane-scoped entries survive only as long as the subscription that
-    /// carries them: any disconnect drops them (see `dropSnapshotSubscriptions`),
+    /// The set a connection ends with seeds the next one, so a Host whose
+    /// panes did not change is subscribed once and this call is then a no-op.
+    /// A seed the Host refuses is dropped (see `dropSnapshotSubscriptions`),
     /// so callers must reinstall the set after every `.connected` rather than
     /// assume the last one is still in force.
     package func updateSubscriptions(_ subscriptions: [EventSubscription]) async {
         guard self.subscriptions != subscriptions else { return }
         self.subscriptions = subscriptions
-        guard let stream = liveStream, stateMachine.requestResubscribe() else { return }
+        subscriptionsWereInstalled = true
+        guard let stream = liveStream, stateMachine.requestResubscribe() else {
+            subscriptionsAreSeed = true
+            return
+        }
+        subscriptionsAreSeed = false
         await stream.end()
     }
 
@@ -660,12 +677,21 @@ package actor EventsSession {
                 }
             } catch {
                 guard activationIsCurrent(generation) else { break }
-                let failure = stateMachine.takePendingKeepaliveFailure() ?? Self.transportFailure(error)
+                let subscribeFailure = (error as? SubscribeFailure).map {
+                    Self.transportFailure($0.underlying)
+                }
+                let failure =
+                    stateMachine.takePendingKeepaliveFailure()
+                    ?? subscribeFailure ?? Self.transportFailure(error)
                 if failure == .timedOut {
                     stateMachine.markTransportSuspect(generation: generation)
                 }
-                if Self.namesAMissingPane(failure), dropSnapshotSubscriptions() {
+                let hostRefusedSeed = subscriptionsAreSeed && subscribeFailure.map(Self.isRejection) == true
+                if Self.namesAMissingPane(failure) || hostRefusedSeed, dropSnapshotSubscriptions() {
                     continue
+                }
+                if subscribeFailure != nil {
+                    dropSnapshotSubscriptions()
                 }
                 switch stateMachine.connectFailed(failure, generation: generation) {
                 case .ignored:
@@ -677,13 +703,11 @@ package actor EventsSession {
                     return
                 case .scheduleBackoff(_, let delay, let token, let status):
                     failTransportWaiters(failure)
-                    dropSnapshotSubscriptions()
                     await emitReconnectingAndBackOff(
                         status: status, delay: delay, generation: generation, token: token)
                     continue
                 case .reconnectImmediately(_, let status):
                     failTransportWaiters(failure)
-                    dropSnapshotSubscriptions()
                     yieldUpdate(.status(status))
                     continue
                 }
@@ -744,7 +768,7 @@ package actor EventsSession {
                     effectiveFailure = fallbackFailure
                 }
                 failTransportWaiters(effectiveFailure)
-                dropSnapshotSubscriptions()
+                subscriptionsAreSeed = subscriptionsWereInstalled
                 await emitReconnectingAndBackOff(
                     status: status, delay: delay, generation: generation, token: token)
             case .reconnectImmediately(_, let status):
@@ -755,25 +779,31 @@ package actor EventsSession {
                     effectiveFailure = fallbackFailure
                 }
                 failTransportWaiters(effectiveFailure)
-                dropSnapshotSubscriptions()
+                subscriptionsAreSeed = subscriptionsWereInstalled
                 yieldUpdate(.status(status))
             }
         }
     }
 
     /// Discards snapshot-derived subscriptions, keeping baseline global ones.
-    /// workspace.reordered requires protocol 19; a new connection must prove
-    /// that capability again before it is included alongside its Pane set.
-    /// Returns whether the set actually changed.
+    /// workspace.reordered requires protocol 19, which only a snapshot on the
+    /// current connection proves. Returns whether the set actually changed.
     ///
     /// Pane-scoped entries are derived from a snapshot, and herdr rejects an
     /// entire `events.subscribe` when a single one names a pane that has
-    /// exited (verified against 0.7.5). Keeping them across a disconnect
-    /// would let one dead pane wedge the Host offline permanently, because
-    /// the reconnect loop would resend the same doomed set forever and the
-    /// `.connected` that refreshes it would never arrive. Every `.connected`
-    /// already obliges the consumer to re-snapshot, and that resync
-    /// reinstalls the pane set through `updateSubscriptions`.
+    /// exited (verified against 0.7.5). Resending them after a failure would
+    /// let one dead pane wedge the Host offline permanently, because the
+    /// reconnect loop would resend the same doomed set forever and the
+    /// `.connected` that refreshes it would never arrive.
+    ///
+    /// A set carried into a new connection is therefore offered once. It
+    /// spares the second subscribe and snapshot when the Host's panes did not
+    /// change, which is the usual return from background. Any failure of
+    /// that subscribe drops it: a refusal from the Host is retried at once on
+    /// the same connection, and a link failure takes the ordinary reconnect.
+    /// A dial or ping that fails says nothing about the set and keeps it.
+    /// Every `.connected` already obliges the consumer to re-snapshot, and
+    /// that resync reinstalls the pane set through `updateSubscriptions`.
     @discardableResult
     private func dropSnapshotSubscriptions() -> Bool {
         let globalsOnly = subscriptions.filter { subscription in
@@ -792,6 +822,25 @@ package actor EventsSession {
         return code == "pane_not_found"
     }
 
+    private static func isRejection(_ failure: TransportError) -> Bool {
+        if case .apiRejected = failure { return true }
+        return false
+    }
+
+    /// An `events.subscribe` that failed, as opposed to the dial or ping
+    /// around it, so the run loop knows the subscription set was tried.
+    private struct SubscribeFailure: Error {
+        let underlying: any Error
+    }
+
+    private func subscribe(on transport: any Transport) async throws -> HerdrEventStream {
+        do {
+            return try await transport.subscribeToEvents(subscriptions)
+        } catch {
+            throw SubscribeFailure(underlying: error)
+        }
+    }
+
     private func ensureTransportAndSubscribe(
         for generation: UInt64
     ) async throws -> HerdrEventStream {
@@ -800,12 +849,15 @@ package actor EventsSession {
         }
         if let transport = currentTransport {
             if !stateMachine.isTransportSuspect, await transport.isConnected {
-                return try await transport.subscribeToEvents(subscriptions)
+                return try await subscribe(on: transport)
             }
             cancelConnectionProbe()
             currentTransport = nil
             await transport.abandon()
         }
+        // Whatever installed the set, a new connection has not proven it:
+        // a silent replacement may reach a Host that refuses part of it.
+        subscriptionsAreSeed = subscriptionsWereInstalled
         let transport = try await connect()
         guard activationIsCurrent(generation) else {
             try? await transport.close()
@@ -815,7 +867,7 @@ package actor EventsSession {
         async let latencyProbe = measureLatency(on: transport)
         async let subscribeAttempt: Result<HerdrEventStream, any Error> = {
             do { return .success(try await transport.subscribeToEvents(requestedSubscriptions)) }
-            catch { return .failure(error) }
+            catch { return .failure(SubscribeFailure(underlying: error)) }
         }()
         let latency: Duration
         do {
@@ -824,8 +876,15 @@ package actor EventsSession {
                 throw TransportError.cancelled
             }
         } catch {
-            if case .success(let orphaned) = await subscribeAttempt {
+            switch await subscribeAttempt {
+            case .success(let orphaned):
                 await orphaned.end()
+            case .failure:
+                // The set was tried and failed too; this connection will not
+                // say why, so the next one starts without it.
+                if activationIsCurrent(generation), subscriptions == requestedSubscriptions {
+                    dropSnapshotSubscriptions()
+                }
             }
             try? await transport.close()
             throw error
@@ -853,7 +912,7 @@ package actor EventsSession {
         if case .success(let orphaned) = await subscribeAttempt {
             await orphaned.end()
         }
-        return try await transport.subscribeToEvents(subscriptions)
+        return try await subscribe(on: transport)
     }
 
     private func activationIsCurrent(_ generation: UInt64) -> Bool {
@@ -910,7 +969,7 @@ package actor EventsSession {
         }
         await waitForTerminalIdle()
         lastConnectionActivity = nil
-        dropSnapshotSubscriptions()
+        subscriptionsAreSeed = subscriptionsWereInstalled
         stateMachine.completeWindDown()
     }
 
