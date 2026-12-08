@@ -234,6 +234,74 @@ extension ChatUnavailableReason {
         default: false
         }
     }
+
+    package var isWaiting: Bool {
+        switch self {
+        case .noSession, .noConversationYet, .awaitingFirstMessage, .droidSessionUnconfirmed: true
+        default: false
+        }
+    }
+
+    package var showsOverTimeline: Bool {
+        guard case .awaitingFirstMessage(let program) = self else { return true }
+        return program.writesNewConversationWithFirstReply
+    }
+
+    package func summary(showingSavedMessages: Bool) -> String {
+        let saved = showingSavedMessages
+        return switch self {
+        case .amp(let problem): problem.explanation
+        case .noSession, .droidSessionUnconfirmed:
+            String(localized: "Waiting for the Agent to report its conversation.")
+        case .noConversationYet(let program):
+            saved
+                ? String(
+                    localized: "Waiting for \(program.chatName) to start the conversation. Showing saved messages.",
+                    comment: "Chat's row over messages saved earlier: the program's name")
+                : String(
+                    localized: "Waiting for \(program.chatName) to start the conversation.",
+                    comment: "Chat's row over the conversation: the program's name")
+        case .awaitingFirstMessage(let program):
+            String(localized: "\(program.chatName) saves this conversation after its first reply.")
+        case .unidentifiedSession, .unsupportedSession:
+            saved
+                ? String(localized: "Chat can't follow this conversation now. Showing saved messages.")
+                : String(localized: "Chat can't follow this conversation now.")
+        case .notFound:
+            saved
+                ? String(localized: "The transcript isn't on the Host any more. Showing saved messages.")
+                : String(localized: "Heeler hasn't found this conversation's transcript yet.")
+        case .mismatched:
+            saved
+                ? String(localized: "The transcript under this session's name holds another conversation. Showing saved messages.")
+                : String(localized: "The transcript under this session's name holds another conversation.")
+        case .compressed, .unsupportedFormat:
+            saved
+                ? String(localized: "Chat can't read this transcript now. Showing saved messages.")
+                : String(localized: "Chat can't read this transcript now.")
+        case .sessionStore(let program, _):
+            saved
+                ? String(localized: "Chat can't read this conversation from \(program.chatName)'s database now. Showing saved messages.")
+                : String(localized: "Chat can't read this conversation from \(program.chatName)'s database now.")
+        case .startScreen(let program):
+            String(localized: "\(program.chatName) is on its home screen.")
+        case .cannotTellSession, .multipleSessions, .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows,
+            .extensionNotLoaded, .cannotTellSessionOnRex:
+            saved
+                ? String(localized: "Chat can't tell which conversation this Agent is in now. Showing saved messages.")
+                : String(localized: "Chat can't tell which conversation this Agent is in now.")
+        case .transcriptOff:
+            saved
+                ? String(localized: "This Agent isn't saving a transcript. Showing saved messages.")
+                : String(localized: "This Agent isn't saving a transcript.")
+        case .codexSharedDaemon:
+            saved
+                ? String(localized: "Codex runs on its shared background server, so Chat can't tell this conversation. Showing saved messages.")
+                : String(localized: "Codex runs on its shared background server, so Chat can't tell this conversation.")
+        case .codexReportedElsewhere:
+            String(localized: "Herdr reported another terminal's Codex conversation.")
+        }
+    }
 }
 
 extension ChatTranscriptOffVariable {
@@ -366,6 +434,23 @@ package enum ChatSurfacePresentation: Equatable {
                 checkingLaunch && mayBeNotice && isHostConnected && conversation.readFailure == nil
                 ? .locating : .unavailable(reason)
         }
+    }
+}
+
+package enum ChatTimelineStatus: Equatable, Sendable {
+    case unavailable(ChatUnavailableReason, showingSavedMessages: Bool)
+    case departure(ChatAgentDeparture)
+
+    package static func current(
+        hostStatus: EventsSessionStatus?, conversation: ChatConversationSnapshot?, hasPendingEchoes: Bool,
+        departure: ChatAgentDeparture? = nil
+    ) -> ChatTimelineStatus? {
+        guard case .connected? = hostStatus, let conversation,
+            conversation.showsTimeline(hasPendingEchoes: hasPendingEchoes)
+        else { return nil }
+        if let departure { return .departure(departure) }
+        guard case .unavailable(let reason) = conversation.phase, reason.showsOverTimeline else { return nil }
+        return .unavailable(reason, showingSavedMessages: !conversation.transcript.entries.isEmpty)
     }
 }
 

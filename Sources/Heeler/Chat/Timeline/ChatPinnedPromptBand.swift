@@ -188,6 +188,7 @@ struct ChatPinnedPromptBand: View {
                     Rectangle().fill(.ultraThinMaterial)
                     Color(uiColor: .quaternarySystemFill)
                 }
+                .mask(Rectangle().fill(.black.opacity(0.8)))
             }
             .overlay(alignment: .bottom) { Divider() }
             .contextMenu {
