@@ -100,12 +100,110 @@ packages:
         )
         self.write(
             "Packages/Demo/Package.swift",
-            'let d = Package.Dependency.package(url: "https://example.com/a.git", branch: "main")\n',
+            '// swift-tools-version: 6.0\nlet d = Package.Dependency.package(url: "https://example.com/a.git", branch: "main")\n',
         )
         violations = CHECKER.check_repository(self.root)
         rules = [v.rule for v in violations]
-        self.assertIn("exact-dependency-pins", rules)
-        self.assertGreaterEqual(len(violations), 2)
+        self.assertEqual(rules, ["exact-dependency-pins"] * 3)
+
+    def test_block_comment_marker_in_single_line_string_does_not_blind_scanner(self) -> None:
+        self.write(
+            "Sources/Heeler/Glob.swift",
+            'let glob = "/*"\nlet bang = items.first!\n',
+        )
+        violations = CHECKER.check_repository(self.root)
+        self.assertEqual([(v.rule, v.line) for v in violations], [("no-force-unwrap", 2)])
+
+    def test_block_comment_marker_in_multiline_string_does_not_blind_scanner(self) -> None:
+        self.write(
+            "Sources/Heeler/Multi.swift",
+            'let inlineMulti = """/*"""\n'
+            'let blockMulti = """\n/* bang! */\n"""\n'
+            'let bad = try! run()\n',
+        )
+        violations = CHECKER.check_repository(self.root)
+        self.assertEqual([(v.rule, v.line) for v in violations], [("no-force-unwrap", 5)])
+
+    def test_raw_strings_with_block_comment_markers_and_quotes_do_not_blind_scanner(self) -> None:
+        self.write(
+            "Sources/Heeler/Raw.swift",
+            'let r1 = #".../*...\\"..."#\n'
+            'let r2 = ##"/* "# still raw! "##\n'
+            'let r3 = #""""#\n'
+            'let r4 = #"""\n/*\n"""\n"""#\n'
+            'let bad = val as! Int\n',
+        )
+        violations = CHECKER.check_repository(self.root)
+        self.assertEqual([(v.rule, v.line) for v in violations], [("no-force-unwrap", 8)])
+
+    def test_string_interpolation_with_comments_and_nested_parens(self) -> None:
+        self.write(
+            "Sources/Heeler/Interp.swift",
+            'let ok = "a \\(/* comment */ x) /*"\n'
+            'let ok2 = "\\(outer(inner(1)))!"\n'
+            'let bad1 = "a \\(/* comment */ items.first!) /*"\n'
+            'let bad2 = #"raw \\#(/* comment */ try! work()) /*"#\n'
+            'let after = other.last!\n',
+        )
+        violations = CHECKER.check_repository(self.root)
+        self.assertEqual(
+            [(v.rule, v.line) for v in violations],
+            [("no-force-unwrap", 3), ("no-force-unwrap", 4), ("no-force-unwrap", 5)],
+        )
+
+    def test_line_comments_nested_block_comments_and_extended_regex_literals(self) -> None:
+        self.write(
+            "Sources/Heeler/CommentsAndRegex.swift",
+            '// glob /*\n'
+            '/* outer /* inner */ still comment! */\n'
+            'let re = #/"/*(?!x)/#\n'
+            'let bad = items.first!\n',
+        )
+        violations = CHECKER.check_repository(self.root)
+        self.assertEqual([(v.rule, v.line) for v in violations], [("no-force-unwrap", 4)])
+
+    def test_package_swift6_tools_version_and_v5_language_mode_checks(self) -> None:
+        self.write(
+            "Packages/Good/Package.swift",
+            '// swift-tools-version: 6.2\n'
+            '// .swiftLanguageMode(.v5)\n'
+            'let s = ".swiftLanguageMode(.v5)"\n'
+            'let m = .swiftLanguageMode(.v6)\n',
+        )
+        self.assertEqual(CHECKER.check_repository(self.root), [])
+
+        self.write(
+            "Packages/OldTools/Package.swift",
+            '// swift-tools-version: 5.10\nimport PackageDescription\n',
+        )
+        self.write(
+            "Packages/MissingTools/Package.swift",
+            'import PackageDescription\n',
+        )
+        self.write(
+            "Packages/OptDown/Package.swift",
+            '// swift-tools-version: 6.0\n'
+            'let target = Target.target(\n'
+            '    name: "Legacy",\n'
+            '    swiftSettings: [.swiftLanguageMode(.v5)]\n'
+            ')\n',
+        )
+        self.write(
+            "Packages/PkgOptDown/Package.swift",
+            '// swift-tools-version: 6.2\n'
+            'let package = Package(name: "Legacy", swiftLanguageModes: [.v5])\n',
+        )
+        violations = CHECKER.check_repository(self.root)
+        summary = [(v.rule, v.path.relative_to(self.root.resolve()).as_posix(), v.line) for v in violations]
+        self.assertEqual(
+            summary,
+            [
+                ("swift6-strict-concurrency", "Packages/MissingTools/Package.swift", 1),
+                ("swift6-strict-concurrency", "Packages/OldTools/Package.swift", 1),
+                ("swift6-strict-concurrency", "Packages/OptDown/Package.swift", 4),
+                ("swift6-strict-concurrency", "Packages/PkgOptDown/Package.swift", 2),
+            ],
+        )
 
     def test_new_ui_hosting_in_unit_tests_fails(self) -> None:
         self.write(
