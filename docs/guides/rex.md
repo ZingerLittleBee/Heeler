@@ -194,11 +194,11 @@ Everyday terminal and Chat use do not need the Host Helper. Install it on macOS 
 - **[Usage](usage.md)** (Token Usage, Usage Limits, and Home Screen and Lock Screen widgets);
 - **Pi and Oh My Pi Chat:** [Heeler's extension](#pi-and-oh-my-pi) in their extension folders, so Chat follows each Agent's conversation as soon as it starts.
 
-Open the Host in **Hosts**, tap its **Rex** Server, tap **Host Helper**, review **Files This Writes**, tap **Install**, and turn on the Host under **Settings > Notifications**, following the same steps and status table as [Connect Herdr Core](herdr-core.md#host-helper). Rex needs Host Helper 0.5.14 or newer: when the Host already holds an older Helper for another Server, update it first. The Helper connects to the running Rex server and never starts one; while none runs, it waits. Native Windows has no Host Helper.
+Open the Host in **Hosts**, tap its **Rex** Server, tap **Host Helper**, review **Files This Writes**, tap **Install**, and check that the Host is on under **Settings > Notifications > Hosts**, following the same steps and status table as [Connect Herdr Core](herdr-core.md#host-helper). Rex needs Host Helper 0.5.14 or newer: when the Host already holds an older Helper for another Server, update it first. The Helper connects to the running Rex server and never starts one; while none runs, it waits. Native Windows has no Host Helper.
 
 ## Foreground alerts
 
-In **Settings → Notifications → Rex In-App Banners**, turn on a recognized macOS or Linux Rex Server on this device. Heeler keeps that choice if the Host temporarily disconnects. Blocked and Error are included. Turn on **Include Done** for completed turns. Tap a banner to open its Agent. Switching the Server off here stops these alerts without editing its configuration. These banners show only while Heeler is open and need no Host Helper.
+While Heeler is open, a recognized macOS or Linux Rex Host that is on under **Settings > Notifications > Hosts** shows a banner when an Agent is Blocked or reports an Error, and when it is Done if **Done** is on under **Notify Me When**. These banners need no Host Helper: without one, the Host reads **Only while Heeler is open**. Tap a banner to open its Agent. Turning the Host off there stops them without editing its configuration.
 
 For notifications with Heeler closed and what to check when none arrive, see [Get Agent Notifications and Live Activity](notifications.md).
 

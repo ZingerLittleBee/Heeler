@@ -194,11 +194,11 @@ Pi 和 Oh My Pi 通过 Heeler 的扩展告诉 Chat 自己正处于哪个对话�
 - **[Usage](usage.md)**（Token Usage、Usage Limits，以及主屏幕和锁定屏幕小组件）；
 - **Pi 与 Oh My Pi 的 Chat：** 在它们的扩展文件夹中放入 [Heeler 的扩展](#pi-与-oh-my-pi)，让 Chat 在每个 Agent 一启动时就跟上它的对话。
 
-在 **Hosts** 中打开该 Host，轻点它的 **Rex** Server，轻点 **Host Helper**，查看 **Files This Writes**，轻点 **Install**，然后在 **Settings > Notifications** 下开启该 Host，步骤和状态表与[连接 Herdr Core](herdr-core.md#host-helper) 相同。Rex 需要 Host Helper 0.5.14 或更新版本：如果 Host 上已有为另一个 Server 安装的旧版 Helper，请先更新它。Helper 会连接正在运行的 Rex 服务端，绝不会自行启动；没有服务端运行时，它会等待。原生 Windows 没有 Host Helper。
+在 **Hosts** 中打开该 Host，轻点它的 **Rex** Server，轻点 **Host Helper**，查看 **Files This Writes**，轻点 **Install**，然后在 **Settings > Notifications > Hosts** 下确认该 Host 已开启，步骤和状态表与[连接 Herdr Core](herdr-core.md#host-helper) 相同。Rex 需要 Host Helper 0.5.14 或更新版本：如果 Host 上已有为另一个 Server 安装的旧版 Helper，请先更新它。Helper 会连接正在运行的 Rex 服务端，绝不会自行启动；没有服务端运行时，它会等待。原生 Windows 没有 Host Helper。
 
 ## 前台提醒
 
-在 **Settings → Notifications → Rex In-App Banners** 中，为当前设备开启一个已识别的 macOS 或 Linux Rex Server。Host 暂时断开时，Heeler 会保留这个选择。提醒包括 Blocked 和 Error；开启 **Include Done** 可在一轮对话完成时提醒。轻点横幅即可打开对应的 Agent。在这里关闭该 Server，即可停止这些提醒，不会修改它的配置。这些横幅只在 Heeler 打开时显示，不需要 Host Helper。
+Heeler 打开时，在 **Settings > Notifications > Hosts** 中已开启的、已识别的 macOS 或 Linux Rex Host，会在 Agent 进入 Blocked 或报告 Error 时显示横幅；**Notify Me When** 下的 **Done** 打开时，完成一轮对话也会显示。这些横幅不需要 Host Helper：没有 Helper 时，该 Host 显示 **Only while Heeler is open**。轻点横幅即可打开对应的 Agent。在那里关闭该 Host 即可停止这些横幅，不会修改它的配置。
 
 关闭 Heeler 后的通知，以及收不到通知时该检查什么，参见[接收 Agent 通知与 Live Activity](notifications.md)。
 

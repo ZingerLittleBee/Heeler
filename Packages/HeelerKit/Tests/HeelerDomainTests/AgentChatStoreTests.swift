@@ -26,11 +26,10 @@ struct AgentChatStoreTests {
     }
 
     private static func agent(
-        session: String?, status: AgentStatus = .idle, program: ChatProgram = .claude,
-        terminalID: String = "term-1"
+        session: String?, status: AgentStatus = .idle, program: ChatProgram = .claude
     ) -> Agent {
         Agent(
-            terminalID: terminalID, kind: program.rawValue, title: "", status: status, workspaceID: "w1",
+            terminalID: "term-1", kind: program.rawValue, title: "", status: status, workspaceID: "w1",
             tabID: "t1", paneID: "w1:p1", cwd: cwd, revision: 1,
             agentSession: session.map {
                 AgentSessionInfo(
@@ -116,7 +115,6 @@ struct AgentChatStoreTests {
         ///   - heldStatus: holds a file status the store asks for once armed.
         init(
             session: String?, program: ChatProgram = .claude,
-            terminalID: String = "term-1",
             limits: TranscriptFollower.Limits = TranscriptFollower.Limits(),
             timing: AgentChatStore.Timing = AgentChatStore.Timing(
                 activeInterval: .milliseconds(5), idleInterval: .milliseconds(5)),
@@ -124,11 +122,10 @@ struct AgentChatStoreTests {
             cachedSession: @escaping @Sendable (Agent) async -> AgentSessionInfo? = { _ in nil },
             screen: BlockedScreenIO = .unavailable,
             processInfo: (@Sendable () async throws -> PaneProcessInfo)? = nil,
-            dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(defaults: nil),
             heldStatus: HeldStatus? = nil,
             onRunningBackgroundWorkChanged: (@MainActor @Sendable (Bool) -> Void)? = nil
         ) {
-            let agent = AgentChatStoreTests.agent(session: session, program: program, terminalID: terminalID)
+            let agent = AgentChatStoreTests.agent(session: session, program: program)
             let server = Server(agent)
             let clock = clock
             self.server = server
@@ -152,7 +149,6 @@ struct AgentChatStoreTests {
                     adapter: adapter ?? NumberedChatReducer.adapter(limits: limits, wantsFirstLine: program == .codex),
                     cachedSession: cachedSession, processInfo: processInfo, screen: screen,
                     onRunningBackgroundWorkChanged: onRunningBackgroundWorkChanged),
-                dismissedLaunchNotices: dismissedLaunchNotices,
                 timing: timing, now: { clock.now })
         }
 
@@ -636,16 +632,7 @@ struct AgentChatStoreTests {
         #expect(reason.explanation.contains("report"))
         #expect(!reason.explanation.lowercased().contains("install"))
         #expect(reason.isAwaitingFirstMessage)
-        #expect(reason.isWaiting)
         #expect(!reason.offersRetry)
-    }
-
-    @Test(arguments: [true, false])
-    func aMissingTranscriptBannerClaimsSavedMessagesOnlyWhenThereAreSome(showingSaved: Bool) {
-        let text = ChatUnavailableReason.notFound(searchedAll: true)
-            .bannerText(showingSavedMessages: showingSaved)
-        #expect(text.contains("Showing saved messages") == showingSaved)
-        #expect(text.contains("any more") == showingSaved)
     }
 
     private static func snapshot(
@@ -659,47 +646,29 @@ struct AgentChatStoreTests {
     private static let savedEntry = ChatEntry(
         id: ChatEntryID("e0"), sourceOffset: 0, content: .assistant(ChatAssistantMessage(text: "hello")))
 
-    /// A first prompt sent before Chat finds the transcript: the timeline
-    /// holds only the echo, and nothing is saved.
-    @Test func aBannerOverOnlyASentEchoDoesNotClaimSavedMessages() {
-        let lines = ChatBannerLine.lines(
-            hostStatus: .connected, conversation: Self.snapshot(.unavailable(.notFound(searchedAll: true))),
-            hasPendingEchoes: true)
-        #expect(lines == [.unavailable(.notFound(searchedAll: true), showingSavedMessages: false)])
-        #expect(lines.map(\.text) == ["Heeler hasn't found this conversation's transcript yet."])
-    }
-
-    @Test func aBannerOverKeptEntriesSaysTheyAreSaved() {
-        let lines = ChatBannerLine.lines(
-            hostStatus: .connected,
-            conversation: Self.snapshot(.unavailable(.notFound(searchedAll: true)), entries: [Self.savedEntry]),
-            hasPendingEchoes: false)
-        #expect(lines.map(\.text) == ["The transcript isn't on the Host any more. Showing saved messages."])
-    }
-
     @Test(arguments: [EventsSessionStatus?.none, .suspended])
-    func aNotConnectedBannerClaimsSavedMessagesOnlyWhenThereAreSome(status: EventsSessionStatus?) {
-        let saved = ChatBannerLine.lines(
+    func theNotConnectedTitleClaimsSavedMessagesOnlyWhenThereAreSome(status: EventsSessionStatus?) {
+        let saved = ChatStatusLine.current(
             hostStatus: status, conversation: Self.snapshot(.locating, entries: [Self.savedEntry]),
             hasPendingEchoes: false)
-        #expect(saved.map(\.text) == ["Not connected. Showing saved messages."])
+        #expect(saved == .notConnected(showingSavedMessages: true))
         for conversation in [nil, Self.snapshot(.locating)] {
-            let lines = ChatBannerLine.lines(hostStatus: status, conversation: conversation, hasPendingEchoes: true)
-            #expect(lines.map(\.text) == ["Not connected."])
+            let line = ChatStatusLine.current(hostStatus: status, conversation: conversation, hasPendingEchoes: true)
+            #expect(line == .notConnected(showingSavedMessages: false))
         }
     }
 
     @Test(arguments: [
         EventsSessionStatus.connecting, .reconnecting(attempt: 1, delay: .seconds(1), failure: .timedOut),
     ])
-    func noBannerShowsWhileHostConnectsOrReconnects(status: EventsSessionStatus) {
-        let saved = ChatBannerLine.lines(
+    func noTitleStatusShowsWhileHostConnectsOrReconnects(status: EventsSessionStatus) {
+        let saved = ChatStatusLine.current(
             hostStatus: status, conversation: Self.snapshot(.locating, entries: [Self.savedEntry]),
             hasPendingEchoes: false)
-        #expect(saved.isEmpty)
+        #expect(saved == nil)
         for conversation in [nil, Self.snapshot(.locating)] {
-            let lines = ChatBannerLine.lines(hostStatus: status, conversation: conversation, hasPendingEchoes: true)
-            #expect(lines.isEmpty)
+            let line = ChatStatusLine.current(hostStatus: status, conversation: conversation, hasPendingEchoes: true)
+            #expect(line == nil)
         }
     }
 
@@ -758,24 +727,6 @@ struct AgentChatStoreTests {
         #expect(
             ChatSurfacePresentation(conversation: Self.snapshot(.locating), hasPendingEchoes: true, isHostConnected: false)
                 == .timeline)
-    }
-
-    /// With nothing to show, the unavailable view explains instead.
-    @Test func noUnavailableBannerWithoutATimeline() {
-        let lines = ChatBannerLine.lines(
-            hostStatus: .connected, conversation: Self.snapshot(.unavailable(.mismatched)), hasPendingEchoes: false)
-        #expect(lines.isEmpty)
-    }
-
-    /// A file under the session's name was read and holds another
-    /// conversation, so Heeler did find it: the banner says what the
-    /// unavailable view says, not that nothing was found yet.
-    @Test(arguments: [true, false])
-    func aMismatchedTranscriptBannerSaysItHoldsAnotherConversation(showingSaved: Bool) {
-        let text = ChatUnavailableReason.mismatched.bannerText(showingSavedMessages: showingSaved)
-        #expect(text.hasPrefix(ChatUnavailableReason.mismatched.explanation))
-        #expect(text.contains("Showing saved messages") == showingSaved)
-        #expect(!text.contains("hasn't found"))
     }
 
     @Test func aFailedSessionQueryIsVisibleAndRetryClearsItWithoutReadingFiles() async throws {
@@ -1310,15 +1261,12 @@ struct AgentChatStoreTests {
     private static let controlSocket = "/home/dev/.codex/app-server-control/app-server-control.sock"
 
     private static func launched(
-        _ arguments: [String], session: String? = nil, program: ChatProgram = .codex, serverRuns: Bool = true,
-        terminalID: String = "term-1",
-        dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(defaults: nil)
+        _ arguments: [String], session: String? = nil, program: ChatProgram = .codex, serverRuns: Bool = true
     ) async -> (fixture: Fixture, processes: Processes) {
         let processes = Processes(arguments)
         let fixture = Fixture(
-            session: session, program: program, terminalID: terminalID,
-            processInfo: { try await processes.readSuspending() },
-            dismissedLaunchNotices: dismissedLaunchNotices)
+            session: session, program: program,
+            processInfo: { try await processes.readSuspending() })
         if serverRuns { await fixture.files.write("", at: controlSocket) }
         return (fixture, processes)
     }
@@ -1333,11 +1281,6 @@ struct AgentChatStoreTests {
         #expect(fixture.store.conversation.phase == .unavailable(.noSession(.codex)))
         let reason = ChatUnavailableReason.noSession(.codex)
         #expect(reason.explanation(launchNotice: .codexSharedServer).contains("codex \(ChatLaunchNotice.unbrokenNoDaemon) resume"))
-        // The placeholder says it, so no banner repeats it.
-        let lines = ChatBannerLine.lines(
-            hostStatus: .connected, conversation: fixture.store.conversation, hasPendingEchoes: false,
-            launchNotice: fixture.store.launchNotice)
-        #expect(lines.isEmpty)
     }
 
     /// Waiting for Conversation asks for a prompt, which won't help on the
@@ -1386,170 +1329,6 @@ struct AgentChatStoreTests {
         ChatSurfacePresentation(
             conversation: store.conversation, hasPendingEchoes: false, isHostConnected: true,
             checkingLaunch: store.isCheckingLaunch)
-    }
-
-    @Test func aBoundCodexOnTheSharedServerWarnsOverItsConversation() async {
-        let session = "01a10f87-e025-7fb1-8974-8dd09937767a"
-        let transcript = "/home/dev/.codex/sessions/2026/10/06/rollout-2026-10-06T12-45-25-\(session).jsonl"
-        let (fixture, _) = await Self.launched(["codex", "-m", "gpt-5", "resume", session], session: session)
-        await fixture.files.write(
-            #"{"type":"session_meta","payload":{"id":"\#(session)"}}"# + "\n" + NumberedChatReducer.lines(0..<2),
-            at: transcript)
-        Self.showWithoutLoop(fixture.store)
-        await fixture.store.step()
-
-        #expect(fixture.store.conversation.phase == .following(path: transcript))
-        #expect(fixture.store.launchNotice == .codexSharedServer)
-        #expect(fixture.store.visibleLaunchNotice == .codexSharedServer)
-        let lines = ChatBannerLine.lines(
-            hostStatus: .connected, conversation: fixture.store.conversation, hasPendingEchoes: false,
-            launchNotice: fixture.store.visibleLaunchNotice)
-        #expect(lines == [.launch(.codexSharedServer)])
-        #expect(lines.first?.text == "This may be another terminal's conversation.")
-    }
-
-    @Test func dismissingTheLaunchNoticeHidesTheBannerUntilTheNoticeClearsAndReturns() async {
-        let session = "01a10f87-e025-7fb1-8974-8dd09937767a"
-        let transcript = "/home/dev/.codex/sessions/2026/10/06/rollout-2026-10-06T12-45-25-\(session).jsonl"
-        let (fixture, processes) = await Self.launched(["codex", "resume", session], session: session)
-        await fixture.files.write(
-            #"{"type":"session_meta","payload":{"id":"\#(session)"}}"# + "\n" + NumberedChatReducer.lines(0..<2),
-            at: transcript)
-        Self.showWithoutLoop(fixture.store)
-        await fixture.store.step()
-        #expect(fixture.store.visibleLaunchNotice == .codexSharedServer)
-
-        fixture.store.dismissLaunchNotice()
-        #expect(fixture.store.launchNotice == .codexSharedServer)
-        #expect(fixture.store.visibleLaunchNotice == nil)
-        #expect(
-            ChatBannerLine.lines(
-                hostStatus: .connected, conversation: fixture.store.conversation, hasPendingEchoes: false,
-                launchNotice: fixture.store.visibleLaunchNotice
-            ).isEmpty)
-
-        // Dismissed notices stop periodic rechecks and stay hidden across
-        // explicit rechecks while Codex remains on the shared server.
-        fixture.advance(10)
-        await fixture.store.step()
-        #expect(await processes.reads == 1)
-
-        fixture.store.retry()
-        await fixture.store.step()
-        #expect(await processes.reads == 2)
-        #expect(fixture.store.launchNotice == .codexSharedServer)
-        #expect(fixture.store.visibleLaunchNotice == nil)
-
-        // Restarting Codex with --no-daemon clears both the notice and its
-        // dismissal, so a later shared-server launch warns again.
-        await processes.set(["codex", "--no-daemon", "resume", session])
-        fixture.store.agentDidChange(Self.agent(session: session, status: .working, program: .codex))
-        await fixture.store.step()
-        #expect(fixture.store.launchNotice == nil)
-        #expect(fixture.store.visibleLaunchNotice == nil)
-
-        await processes.set(["codex", "resume", session])
-        fixture.store.agentDidChange(Self.agent(session: session, status: .idle, program: .codex))
-        await fixture.store.step()
-        #expect(fixture.store.launchNotice == .codexSharedServer)
-        #expect(fixture.store.visibleLaunchNotice == .codexSharedServer)
-    }
-
-    @Test func aNewAgentIdentityClearsADismissedLaunchNotice() async {
-        let (fixture, _) = await Self.launched(["codex"])
-        Self.showWithoutLoop(fixture.store)
-        await fixture.store.step()
-        #expect(fixture.store.visibleLaunchNotice == .codexSharedServer)
-
-        fixture.store.dismissLaunchNotice()
-        #expect(fixture.store.visibleLaunchNotice == nil)
-
-        let current = Self.agent(session: nil, status: .idle, program: .codex)
-        let replacement = Agent(
-            terminalID: "term-2", kind: current.kind, title: current.title, status: current.status,
-            workspaceID: current.workspaceID, tabID: current.tabID, paneID: current.paneID,
-            cwd: current.cwd, revision: current.revision + 1, agentSession: current.agentSession)
-        fixture.store.agentDidChange(replacement)
-        await fixture.store.step()
-        #expect(fixture.store.visibleLaunchNotice == .codexSharedServer)
-    }
-
-    @Test func dismissingTheLaunchNoticePersistsForTheSameTerminalAndClearsWhenResolved() async {
-        let suiteName = "AgentChatStoreTests.launchNotice.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let firstStore = ChatLaunchNoticeDismissalStore(defaults: defaults)
-        let (first, _) = await Self.launched(["codex"], terminalID: "term-persist", dismissedLaunchNotices: firstStore)
-        Self.showWithoutLoop(first.store)
-        await first.store.step()
-        #expect(first.store.visibleLaunchNotice == .codexSharedServer)
-
-        first.store.dismissLaunchNotice()
-        #expect(first.store.visibleLaunchNotice == nil)
-
-        // Simulating an app restart: a newly loaded store keeps the same
-        // terminal's banner dismissed, while another terminal still warns.
-        let reloaded = ChatLaunchNoticeDismissalStore(defaults: defaults)
-        let (sameTerminal, sameProcesses) = await Self.launched(
-            ["codex"], terminalID: "term-persist", dismissedLaunchNotices: reloaded)
-        Self.showWithoutLoop(sameTerminal.store)
-        await sameTerminal.store.step()
-        #expect(sameTerminal.store.launchNotice == .codexSharedServer)
-        #expect(sameTerminal.store.visibleLaunchNotice == nil)
-
-        let (otherTerminal, _) = await Self.launched(
-            ["codex"], terminalID: "term-other", dismissedLaunchNotices: reloaded)
-        Self.showWithoutLoop(otherTerminal.store)
-        await otherTerminal.store.step()
-        #expect(otherTerminal.store.visibleLaunchNotice == .codexSharedServer)
-
-        // Restarting the dismissed terminal with --no-daemon clears its
-        // persisted record from UserDefaults as well.
-        await sameProcesses.set(["codex", "--no-daemon"])
-        sameTerminal.store.agentDidChange(
-            Self.agent(session: nil, status: .working, program: .codex, terminalID: "term-persist"))
-        await sameTerminal.store.step()
-        #expect(sameTerminal.store.launchNotice == nil)
-        #expect(defaults.object(forKey: ChatLaunchNoticeDismissalStore.defaultsKey) == nil)
-    }
-
-    @Test func launchNoticeDismissalStorePrunesRemovedHostsTerminalsAndCapsEntries() {
-        let suiteName = "AgentChatStoreTests.launchNoticePrune.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let hostA = UUID()
-        let hostB = UUID()
-        let store = ChatLaunchNoticeDismissalStore(defaults: defaults)
-        store.dismiss(.codexSharedServer, hostID: hostA, terminalID: "a-1")
-        store.dismiss(.codexSharedServer, hostID: hostA, terminalID: "a-2")
-        store.dismiss(.codexSharedServer, hostID: hostB, terminalID: "b-1")
-
-        store.retainTerminals(hostID: hostA, terminalIDs: ["a-2"])
-        #expect(store.dismissedNotice(hostID: hostA, terminalID: "a-1") == nil)
-        #expect(store.dismissedNotice(hostID: hostA, terminalID: "a-2") == .codexSharedServer)
-        #expect(store.dismissedNotice(hostID: hostB, terminalID: "b-1") == .codexSharedServer)
-
-        store.retainHosts([hostA])
-        #expect(!store.hasEntries(for: hostB))
-        #expect(store.dismissedNotice(hostID: hostB, terminalID: "b-1") == nil)
-
-        store.removeHost(hostA)
-        #expect(store.isEmpty)
-        #expect(defaults.object(forKey: ChatLaunchNoticeDismissalStore.defaultsKey) == nil)
-
-        for i in 0..<(ChatLaunchNoticeDismissalStore.maxEntries + 5) {
-            store.dismiss(.codexSharedServer, hostID: hostA, terminalID: "term-\(i)")
-        }
-        let reloaded = ChatLaunchNoticeDismissalStore(defaults: defaults)
-        #expect(reloaded.dismissedNotice(hostID: hostA, terminalID: "term-0") == nil)
-        #expect(reloaded.dismissedNotice(hostID: hostA, terminalID: "term-4") == nil)
-        #expect(reloaded.dismissedNotice(hostID: hostA, terminalID: "term-5") == .codexSharedServer)
-        #expect(
-            reloaded.dismissedNotice(
-                hostID: hostA, terminalID: "term-\(ChatLaunchNoticeDismissalStore.maxEntries + 4)")
-                == .codexSharedServer)
     }
 
     @Test(arguments: [
@@ -1662,28 +1441,6 @@ struct AgentChatStoreTests {
         await fixture.store.step()
         #expect(await processes.reads == 2)
         #expect(fixture.store.launchNotice == .codexSharedServer)
-    }
-
-    /// A placeholder saying why there is no conversation shows none to warn
-    /// about; the search for one, and a timeline, carry the banner.
-    @Test func theLaunchBannerShowsOnlyOverAConversationOrItsSearch() {
-        var missing = ChatConversationSnapshot()
-        missing.phase = .unavailable(.notFound(searchedAll: true))
-        #expect(
-            ChatBannerLine.lines(
-                hostStatus: .connected, conversation: missing, hasPendingEchoes: false,
-                launchNotice: .codexSharedServer
-            ).isEmpty)
-        #expect(
-            ChatBannerLine.lines(
-                hostStatus: .connected, conversation: missing, hasPendingEchoes: true,
-                launchNotice: .codexSharedServer
-            ) == [.unavailable(.notFound(searchedAll: true), showingSavedMessages: false), .launch(.codexSharedServer)])
-        #expect(
-            ChatBannerLine.lines(
-                hostStatus: .connected, conversation: ChatConversationSnapshot(), hasPendingEchoes: false,
-                launchNotice: .codexSharedServer
-            ) == [.launch(.codexSharedServer)])
     }
 
     /// `/clear` typed in the terminal moves an Agent that stays idle to a
@@ -3555,17 +3312,10 @@ struct AgentChatStoreTests {
     @Test(arguments: [ChatProgram.claude, .pi, .omp])
     func aNewConversationSaysWhenItsProgramSavesIt(program: ChatProgram) {
         let reason = ChatUnavailableReason.awaitingFirstMessage(program)
-        let banners = ChatBannerLine.lines(
-            hostStatus: .connected, conversation: Self.snapshot(.unavailable(reason)), hasPendingEchoes: true)
         #expect(reason.title == "No Messages Yet")
         #expect(reason.explanation.hasPrefix("\(program.chatName) saves this conversation "))
         #expect(reason.explanation.contains("first message") == (program == .claude))
         #expect(reason.explanation.contains("first reply") == (program != .claude))
-        if program == .claude {
-            #expect(banners.isEmpty)
-        } else {
-            #expect(banners.map(\.text) == ["\(program.chatName) saves this conversation after its first reply."])
-        }
     }
 
     // MARK: A new Pi or Oh My Pi conversation
@@ -5348,13 +5098,13 @@ struct AgentChatStoreTests {
         #expect(fixture.store.conversation.transcript.entries.count == 2)
     }
 
-    @Test func aLocatingReadFailureShowsRetryBannerWithoutLocatingSpinnerOrFalseEmptyState() {
+    @Test func aLocatingReadFailureOffersRetryInTheTitleWithoutLocatingSpinnerOrFalseEmptyState() {
         let failure = TransportError.hostFileUnreadable(status: 4)
         var locating = Self.snapshot(.locating)
         locating.readFailure = failure
         #expect(
-            ChatBannerLine.lines(hostStatus: .connected, conversation: locating, hasPendingEchoes: false)
-                == [.readFailure(failure)])
+            ChatStatusLine.current(hostStatus: .connected, conversation: locating, hasPendingEchoes: false)
+                == .readFailure(failure))
         let locatingSurface = ChatSurfacePresentation(
             conversation: locating, hasPendingEchoes: false, isHostConnected: true)
         #expect(locatingSurface == .readFailed)
@@ -5386,23 +5136,23 @@ struct AgentChatStoreTests {
                 == .empty)
     }
 
-    @Test func aTimedOutReadTakesTheConversationsPlaceOrABannerOverSavedMessages() {
+    @Test func aTimedOutReadTakesTheConversationsPlaceOrTheTitleOverSavedMessages() {
         for phase: ChatConversationSnapshot.Phase in [.locating, .following(path: "/p.jsonl")] {
             var empty = Self.snapshot(phase)
             empty.readFailure = .hostFileTimedOut
             #expect(
                 ChatSurfacePresentation(conversation: empty, hasPendingEchoes: false, isHostConnected: true)
                     == .readTimedOut)
-            #expect(ChatBannerLine.lines(hostStatus: .connected, conversation: empty, hasPendingEchoes: false).isEmpty)
+            #expect(ChatStatusLine.current(hostStatus: .connected, conversation: empty, hasPendingEchoes: false) == nil)
 
             var saved = Self.snapshot(phase, entries: [Self.savedEntry])
             saved.readFailure = .hostFileTimedOut
             #expect(
                 ChatSurfacePresentation(conversation: saved, hasPendingEchoes: false, isHostConnected: true)
                     == .timeline)
-            let lines = ChatBannerLine.lines(hostStatus: .connected, conversation: saved, hasPendingEchoes: false)
-            #expect(lines == [.readTimedOut(showingSavedMessages: true)])
-            #expect(lines.map(\.text) == ["The Host is slow to answer. Showing saved messages."])
+            let line = ChatStatusLine.current(hostStatus: .connected, conversation: saved, hasPendingEchoes: false)
+            #expect(line == .readTimedOut(showingSavedMessages: true))
+            #expect(line?.explanation == "The Host is slow to answer. Showing saved messages.")
         }
 
         var codexWaiting = Self.snapshot(.unavailable(.noSession(.codex)))
@@ -5412,8 +5162,8 @@ struct AgentChatStoreTests {
                 conversation: codexWaiting, hasPendingEchoes: false, isHostConnected: true, checkingLaunch: true)
                 == .unavailable(.noSession(.codex)))
         #expect(
-            ChatBannerLine.lines(hostStatus: .connected, conversation: codexWaiting, hasPendingEchoes: false)
-                == [.readTimedOut(showingSavedMessages: false)])
+            ChatStatusLine.current(hostStatus: .connected, conversation: codexWaiting, hasPendingEchoes: false)
+                == .readTimedOut(showingSavedMessages: false))
     }
 
     @Test func rebuiltRexChatPoliciesKeepDraftsAndAttachmentsWithTheirConversation() async throws {

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/updates.md at f049b3a5 -->
+<!-- Translated from docs/guides/updates.md at f7de274b -->
 # 更新 Heeler 插件与 Host Helper
 
 新版本的 Heeler 可能带来更新的 Heeler 插件（用于 Herdr TUI Host），或更新的 Host Helper（用于 Herdr Core、Tmux 和 Rex Host）。可以在 Heeler 中更新；如果在 App 中更新一直失败，再手动更新。
@@ -50,7 +50,7 @@ Host Helper 包含在 Heeler App 里，所以没有可以在 Host 上运行的�
 2. 轻点 **Update**；如果该行显示 **Damaged**，则轻点 **Repair**。失败时面板会说明出了什么问题。
 3. 如果仍然失败，轻点 **Remove**，再轻点 **Install**。
 
-**Remove** 还会删除该 Host 的通知注册。重新安装后，请在 **Settings > Notifications** 中重新打开该 Host。
+**Remove** 还会删除该 Host 的通知注册。重新安装后，Heeler 会在这台 Host 下次连接时重新为本设备注册。
 
 Helper 需要 Host 上装有 Node.js 20 或更新版本。**Host Helper** 行各个状态的含义见 [Host Helper](herdr-core.md#host-helper)。
 
