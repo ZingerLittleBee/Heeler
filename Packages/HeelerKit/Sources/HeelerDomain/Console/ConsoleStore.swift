@@ -142,6 +142,7 @@ package final class ConsoleStore {
     /// readiness, so its row reads as saved rather than as an Agent that is
     /// running. Live Agents have no entry.
     package private(set) var savedChatEntries: [ConsoleAgent.ID: HostReadiness] = [:]
+    package private(set) var offlineSavedAgentIDs: Set<ConsoleAgent.ID> = []
     package private(set) var recoveryGraceHostIDs: Set<Host.ID> = []
     /// The Workspace structure each Host's last snapshot reported, for the
     /// Hosts whose rows may be saved Chat entries, so By Workspace groups
@@ -4811,9 +4812,11 @@ package final class ConsoleStore {
         let allSavedPairs = recoveringSavedPairs + offlineSavedPairs
         let nextDisplay: [ConsoleAgent]
         let nextSavedEntries: [ConsoleAgent.ID: HostReadiness]
+        let nextOfflineSavedIDs: Set<ConsoleAgent.ID>
         if inGraceAgents.isEmpty && allSavedPairs.isEmpty {
             nextDisplay = agents
             nextSavedEntries = [:]
+            nextOfflineSavedIDs = []
         } else {
             let serverOrder = catalogServerOrder()
             let anchoredUnsorted = agents + inGraceAgents + recoveringSavedPairs.map(\.agent)
@@ -4840,12 +4843,14 @@ package final class ConsoleStore {
             nextSavedEntries = Dictionary(allSavedPairs.map { ($0.agent.id, $0.readiness) }) {
                 first, _ in first
             }
+            nextOfflineSavedIDs = Set(offlineSavedPairs.map(\.agent.id))
         }
         if chatDisplayAgents != nextDisplay {
             chatDisplayAgents = nextDisplay
             chatDisplayAgentsRevision &+= 1
         }
         if savedChatEntries != nextSavedEntries { savedChatEntries = nextSavedEntries }
+        if offlineSavedAgentIDs != nextOfflineSavedIDs { offlineSavedAgentIDs = nextOfflineSavedIDs }
         var nextStructures: [Host.ID: [ChatCachedWorkspace]] = [:]
         for projection in projections.values
         where showsSavedChats(for: projection) || projection.isAwaitingCheckouts {
