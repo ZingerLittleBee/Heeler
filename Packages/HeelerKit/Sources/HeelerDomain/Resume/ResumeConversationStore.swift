@@ -67,28 +67,42 @@ package final class ResumeConversationStore {
         package let hostID: Host.ID?
         package let programs: [ResumableProgram]
         package let generation: Int
+        /// Moves when the Console replaces the reading Server's entry, so the
+        /// list loads again for the Server as it now is.
+        package let hostEpoch: UInt64
 
         package init(
             hostID: Host.ID?,
             programs: [ResumableProgram],
-            generation: Int
+            generation: Int,
+            hostEpoch: UInt64 = 0
         ) {
             self.hostID = hostID
             self.programs = programs
             self.generation = generation
+            self.hostEpoch = hostEpoch
         }
+    }
+
+    package struct UntitledSearchKey: Hashable {
+        package let hostID: Host.ID?
+        package let untitled: [ListedConversation]
     }
 
     package struct DetailsKey: Hashable {
         package let connection: HostMachine.Connection?
         package let readerHostID: Host.ID?
+        /// Moves when the Console replaces the reading Server's entry.
+        package let readerEpoch: UInt64
 
         package init(
             connection: HostMachine.Connection?,
-            readerHostID: Host.ID?
+            readerHostID: Host.ID?,
+            readerEpoch: UInt64 = 0
         ) {
             self.connection = connection
             self.readerHostID = readerHostID
+            self.readerEpoch = readerEpoch
         }
     }
 
@@ -100,25 +114,39 @@ package final class ResumeConversationStore {
         didSet {
             guard selectedHostConnection != oldValue else { return }
             pickedServerID = nil
-            listings = [:]
             holders = [:]
-            accountNames = [:]
-            readTitles = [:]
-            home = nil
             programFilter = nil
             resumeState = .idle
+            forgetReads()
+            shownReader = currentReader
+            showLastList()
         }
     }
 
     package var searchText = ""
     package var programFilter: ResumableProgram?
-    package private(set) var listings: [ResumableProgram: Listing] = [:]
+    /// What the sheet read through `shownReader`. It shows only while that is
+    /// still the reading Server entry: another reader's rows never show, not
+    /// even before the sheet loads again for the new one.
+    package var listings: [ResumableProgram: Listing] {
+        shownReader == currentReader ? readListings : [:]
+    }
+    private var readListings: [ResumableProgram: Listing] = [:]
     package private(set) var holders: [ResumableConversation.ID: ConsoleAgent] = [:]
     package private(set) var accountNames: [String: String] = [:]
     package private(set) var readTitles: [ResumableConversation.ID: String] = [:]
     package private(set) var isReadingTitles = false
     package private(set) var home: String?
     package private(set) var resumeState: ResumeState = .idle
+    /// Why a program's scan failed while its last list stayed on screen.
+    private var refreshFailures: [ResumableProgram: String] = [:]
+    /// The Server entry the list, titles, home and Account names were read
+    /// through. Two Servers of a Host can read different Account files.
+    private struct Reader: Equatable {
+        let hostID: Host.ID
+        let epoch: UInt64
+    }
+    private var shownReader: Reader?
     private var pickedServerID: Host.ID?
     private var redialingServers: [Host.ID: LaunchServerAvailability] = [:]
     private var loadGeneration = 0
@@ -132,6 +160,77 @@ package final class ResumeConversationStore {
             choices.first { choice in choice.servers.contains { $0.id == id } }
         }
         selectedHostConnection = remembered?.id ?? (choices.count == 1 ? choices.first?.id : nil)
+        showLastList()
+    }
+
+    /// Shows what the reading Server listed the last time the sheet read it,
+    /// before anything is asked of the Host. `load()` then scans behind it.
+    /// The list is kept per Server entry, so another Host's never shows.
+    @discardableResult
+    private func showLastList() -> Bool {
+        showReader(currentReader)
+        guard let hostID = readerHostID, case .reads(let programs) = availability,
+            let last = lastListings(of: programs, on: hostID)
+        else { return false }
+        readListings = readListings.filter { last[$0.key] != nil }
+        for (program, listing) in last {
+            if case .listed(let rows) = listing { show(rows, of: program) } else { readListings[program] = listing }
+        }
+        readTitles.merge(console.resumeLists.titles(on: hostID)) { shown, _ in shown }
+        home = home ?? console.resumeLists.home(on: hostID)
+        if accountNames.isEmpty { accountNames = console.resumeLists.accountNames(on: hostID) }
+        return true
+    }
+
+    /// Whether a read begun through `hostID` at `epoch` may still show: not
+    /// once the sheet reads through another Server, or the Console replaced
+    /// the entry it began on (`ResumeListCache.epoch`).
+    /// When it may, what the sheet shows becomes that entry's.
+    private func isCurrent(_ hostID: Host.ID, _ epoch: UInt64) -> Bool {
+        let reader = Reader(hostID: hostID, epoch: epoch)
+        guard !Task.isCancelled, currentReader == reader else { return false }
+        showReader(reader)
+        return true
+    }
+
+    private var currentReader: Reader? {
+        readerHostID.map { Reader(hostID: $0, epoch: console.resumeLists.epoch(on: $0)) }
+    }
+
+    /// Starts the sheet's reads over when they were made through another
+    /// Server entry than `reader`.
+    private func showReader(_ reader: Reader?) {
+        guard shownReader != reader else { return }
+        shownReader = reader
+        forgetReads()
+    }
+
+    private func forgetReads() {
+        readListings = [:]
+        readTitles = [:]
+        home = nil
+        accountNames = [:]
+        refreshFailures = [:]
+    }
+
+    /// Puts `rows` on screen for `program`. A row that changed since it showed
+    /// may have another title, so the one read for it goes.
+    private func show(_ rows: [ListedConversation], of program: ResumableProgram) {
+        if case .listed(let shown) = readListings[program] {
+            let before = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for row in rows where before[row.id].map({ $0 != row }) ?? false {
+                readTitles[row.id] = nil
+            }
+        }
+        readListings[program] = .listed(rows)
+    }
+
+    /// Nil when the Server's last list has no conversation to show, so a first
+    /// open, and one after an empty list, wait for the scan as before.
+    private func lastListings(of programs: [ResumableProgram], on hostID: Host.ID) -> [ResumableProgram: Listing]? {
+        let last = console.resumeLists.conversations(on: hostID)
+        guard programs.contains(where: { last[$0]?.isEmpty == false }) else { return nil }
+        return Dictionary(uniqueKeysWithValues: programs.map { ($0, last[$0].map(Listing.listed) ?? .loading) })
     }
 
     package var hostChoices: [LaunchHostChoice] { LaunchHostChoice.grouped(hosts) }
@@ -264,21 +363,29 @@ package final class ResumeConversationStore {
             case .reads(let programs): programs
             case .noHost, .serverUnavailable, .notConnected, .checking, .unreadable: []
             }
-        return LoadKey(hostID: readerHostID, programs: programs, generation: loadGeneration)
+        return LoadKey(
+            hostID: readerHostID, programs: programs, generation: loadGeneration,
+            hostEpoch: readerHostID.map { console.resumeLists.epoch(on: $0) } ?? 0)
     }
 
     package func load() async {
         guard let hostID = readerHostID, case .reads(let programs) = availability else {
-            listings = [:]
+            showReader(currentReader)
+            readListings = [:]
             return
         }
-        listings = Dictionary(uniqueKeysWithValues: programs.map { ($0, Listing.loading) })
+        let epoch = console.resumeLists.epoch(on: hostID)
+        let scan = console.resumeLists.beginScan()
+        refreshFailures = [:]
+        if !showLastList() {
+            readListings = Dictionary(uniqueKeysWithValues: programs.map { ($0, Listing.loading) })
+        }
         let reader = HostConversationReader(files: console.chatHostFiles(for: hostID))
         let scanned = await reader.scannedConversations(of: programs)
         for (program, result) in scanned {
-            finish(program, with: result, on: hostID)
+            finish(program, with: result, on: hostID, epoch: epoch, scan: scan)
         }
-        guard !Task.isCancelled, readerHostID == hostID else { return }
+        guard isCurrent(hostID, epoch) else { return }
         await withTaskGroup(of: Void.self) { group in
             for program in programs where scanned[program] == nil {
                 group.addTask { [weak self] in
@@ -288,43 +395,70 @@ package final class ResumeConversationStore {
                     } catch {
                         result = .failure(error)
                     }
-                    await self?.finish(program, with: result, on: hostID)
+                    await self?.finish(program, with: result, on: hostID, epoch: epoch, scan: scan)
                 }
             }
         }
     }
 
     private func finish(
-        _ program: ResumableProgram, with result: Result<[ListedConversation], any Error>, on hostID: Host.ID
+        _ program: ResumableProgram, with result: Result<[ListedConversation], any Error>, on hostID: Host.ID,
+        epoch: UInt64, scan: UInt64
     ) {
-        guard !Task.isCancelled, readerHostID == hostID else { return }
+        guard isCurrent(hostID, epoch) else { return }
+        defer {
+            // The filter bar goes when one program is left, so a filter on a
+            // program that lost its last row would hide the rest for good.
+            if programFilter == program, !programsWithConversations.contains(program) { programFilter = nil }
+        }
         switch result {
-        case .success(let conversations): listings[program] = .listed(conversations)
-        case .failure(let error): listings[program] = .failed(Self.message(for: error))
+        case .success(let conversations):
+            show(conversations, of: program)
+            console.resumeLists.keep(conversations, of: program, on: hostID, epoch: epoch, scan: scan)
+        case .failure(let error):
+            // A scan that fails behind a list already showing leaves the list
+            // and says so beside it.
+            if case .listed = readListings[program] {
+                refreshFailures[program] = Self.message(for: error)
+            } else {
+                readListings[program] = .failed(Self.message(for: error))
+            }
         }
     }
 
     package var detailsKey: DetailsKey {
-        DetailsKey(connection: selectedHostConnection, readerHostID: readerHostID)
+        DetailsKey(
+            connection: selectedHostConnection, readerHostID: readerHostID, readerEpoch: currentReader?.epoch ?? 0)
     }
 
-    package func loadDetails() async {
-        guard let connection = selectedHostConnection else { return }
+    /// The Agents that have a conversation open, on every Server of the Host.
+    private func conversationHolders() async -> [ResumableConversation.ID: ConsoleAgent] {
         var found: [ResumableConversation.ID: ConsoleAgent] = [:]
         for server in serversForSelectedHost {
             for (id, agent) in await console.conversationHolders(on: server.id) where found[id] == nil {
                 found[id] = agent
             }
         }
+        return found
+    }
+
+    package func loadDetails() async {
+        guard let connection = selectedHostConnection else { return }
+        let found = await conversationHolders()
         guard !Task.isCancelled, selectedHostConnection == connection else { return }
         holders = found
         guard let hostID = readerHostID else { return }
+        let epoch = console.resumeLists.epoch(on: hostID)
         let home = try? await console.chatHostFiles(for: hostID).home()
-        guard !Task.isCancelled, readerHostID == hostID else { return }
-        self.home = home
+        guard isCurrent(hostID, epoch) else { return }
+        // A read that fails keeps what the last list showed.
+        if let home {
+            self.home = home
+            console.resumeLists.keep(home: home, on: hostID, epoch: epoch)
+        }
         let accounts = console.hostAccountsStore(for: hostID)
         try? await accounts.load()
-        guard !Task.isCancelled, readerHostID == hostID else { return }
+        guard isCurrent(hostID, epoch) else { return }
         var names: [String: String] = [:]
         for program in ResumableProgram.allCases {
             for account in accounts.file.accounts(for: program.agentKind) {
@@ -332,6 +466,7 @@ package final class ResumeConversationStore {
             }
         }
         accountNames = names
+        console.resumeLists.keep(accountNames: names, on: hostID, epoch: epoch)
     }
 
     package func reload() {
@@ -369,6 +504,7 @@ package final class ResumeConversationStore {
 
     package var failures: [ProgramFailure] {
         ResumableProgram.allCases.compactMap { program in
+            if let message = refreshFailures[program] { return ProgramFailure(program: program, message: message) }
             guard case .failed(let message) = listings[program] else { return nil }
             return ProgramFailure(program: program, message: message)
         }
@@ -416,8 +552,15 @@ package final class ResumeConversationStore {
     }
 
     package func readTitle(of listed: ListedConversation) async {
-        guard listed.conversation.title?.isEmpty != false, readTitles[listed.id] == nil,
-            listed.conversation.program != .amp, let hostID = readerHostID, let host = hosts.first(where: { $0.id == hostID }),
+        guard let hostID = readerHostID else { return }
+        await readTitle(of: listed, on: hostID, epoch: console.resumeLists.epoch(on: hostID))
+    }
+
+    /// `hostID` and `epoch` are the Server entry the title search began on:
+    /// a read that starts after the sheet moved on asks it of no other Host.
+    private func readTitle(of listed: ListedConversation, on hostID: Host.ID, epoch: UInt64) async {
+        guard isCurrent(hostID, epoch), listed.conversation.title?.isEmpty != false, readTitles[listed.id] == nil,
+            listed.conversation.program != .amp, let host = hosts.first(where: { $0.id == hostID }),
             let adapter = console.chatTranscriptAdapter(for: listed.conversation.program.chatProgram)
         else { return }
         let reference = ConversationReference(
@@ -428,33 +571,49 @@ package final class ResumeConversationStore {
             files: console.chatHostFiles(for: hostID), adapter: adapter, transcriptRoot: listed.root,
             directories: listed.conversation.directory.map { [$0] } ?? [], context: ChatProjectionContext(),
             now: { Date() })
-        guard !Task.isCancelled, readerHostID == hostID else { return }
+        guard isCurrent(hostID, epoch) else { return }
+        // A title read for a row that changed meanwhile is that row's no more.
+        guard case .listed(let rows) = readListings[listed.conversation.program], rows.contains(listed) else { return }
         readTitles[listed.id] = title ?? ""
+        if let title, !title.isEmpty { console.resumeLists.keep(title: title, of: listed, on: hostID, epoch: epoch) }
     }
 
     package var searchesUntitled: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isLoading
     }
 
-    package func readUntitledTitles() async {
-        guard searchesUntitled else {
-            isReadingTitles = false
-            return
-        }
-        var pending = ResumableProgram.allCases
+    private var untitledConversations: [ListedConversation] {
+        ResumableProgram.allCases
             .flatMap { program -> [ListedConversation] in
                 guard case .listed(let conversations) = listings[program] else { return [] }
                 return conversations
             }
-            .filter { $0.conversation.title?.isEmpty != false && readTitles[$0.id] == nil }[...]
+            .filter { $0.conversation.title?.isEmpty != false }
+    }
+
+    /// What the title search reads for: nil when there is none to run, and
+    /// otherwise the reading Server and its untitled rows, so rows a scan
+    /// brings behind a list already showing are read too.
+    package var untitledSearchKey: UntitledSearchKey? {
+        guard searchesUntitled else { return nil }
+        return UntitledSearchKey(hostID: readerHostID, untitled: untitledConversations)
+    }
+
+    package func readUntitledTitles() async {
+        guard searchesUntitled, let hostID = readerHostID else {
+            isReadingTitles = false
+            return
+        }
+        let epoch = console.resumeLists.epoch(on: hostID)
+        var pending = untitledConversations.filter { readTitles[$0.id] == nil }[...]
         isReadingTitles = !pending.isEmpty
         await withTaskGroup(of: Void.self) { group in
             for _ in 0..<Self.concurrentTitleReads {
                 guard let listed = pending.popFirst() else { break }
-                group.addTask { await self.readTitle(of: listed) }
+                group.addTask { await self.readTitle(of: listed, on: hostID, epoch: epoch) }
             }
-            while await group.next() != nil, let listed = pending.popFirst() {
-                group.addTask { await self.readTitle(of: listed) }
+            while await group.next() != nil, isCurrent(hostID, epoch), let listed = pending.popFirst() {
+                group.addTask { await self.readTitle(of: listed, on: hostID, epoch: epoch) }
             }
         }
         if !Task.isCancelled { isReadingTitles = false }
@@ -559,6 +718,22 @@ package final class ResumeConversationStore {
         guard let hostID = selectedServerID, launchProblem == nil, !isResuming else { return }
         let kind = listed.conversation.program.agentKind
         resumeState = .resuming(listed.id)
+        // The list can show before the sheet knows which Agents hold its
+        // conversations, and an Agent can open one after. Asking again here
+        // opens that Agent instead of starting a second on the conversation.
+        let open = await conversationHolders()
+        guard resumeState == .resuming(listed.id) else { return }
+        // The Server it was to start on went away meanwhile: let the user
+        // tap Resume again on the one now picked.
+        guard selectedServerID == hostID else {
+            resumeState = .idle
+            return
+        }
+        if let holder = open[listed.id] {
+            holders = open
+            resumeState = .started(holder.id)
+            return
+        }
         do {
             let placement: ResumePlacement
             if listed.conversation.program.keepsDirectory {
@@ -599,5 +774,107 @@ package final class ResumeConversationStore {
         } catch {
             resumeState = .failed(listed.id, StartAgentStore.launchFailureMessage(for: error, starting: kind))
         }
+    }
+}
+
+/// The last Resume list read through each Server entry (`Host.ID`), in
+/// memory only, so the sheet can show it again while it scans. A program holds at most `HostConversationReader.limit`
+/// rows, and a title is kept only while its row is.
+///
+/// A read keeps what it found only for the Host entry it began on: `epoch`
+/// moves when the Console replaces or removes that entry, and every `keep`
+/// names the epoch its read began at.
+@MainActor
+@Observable
+package final class ResumeListCache {
+    private struct HostLists {
+        var conversations: [ResumableProgram: [ListedConversation]] = [:]
+        var titles: [ResumableConversation.ID: String] = [:]
+        var home: String?
+        var accountNames: [String: String] = [:]
+    }
+
+    @ObservationIgnored private var hosts: [Host.ID: HostLists] = [:]
+    private var epochs: [Host.ID: UInt64] = [:]
+    @ObservationIgnored private var lastScan: UInt64 = 0
+    /// The scan each kept list came from. It outlives `removeAll`, so a scan
+    /// older than one already kept stays out after a memory warning too.
+    @ObservationIgnored private var keptScans: [Host.ID: [ResumableProgram: UInt64]] = [:]
+
+    package init() {}
+
+    package func epoch(on hostID: Host.ID) -> UInt64 {
+        epochs[hostID] ?? 0
+    }
+
+    /// Numbers a scan as it starts. Two windows can scan one Host at once,
+    /// and the list kept is the one whose scan started last.
+    package func beginScan() -> UInt64 {
+        lastScan += 1
+        return lastScan
+    }
+
+    package func conversations(on hostID: Host.ID) -> [ResumableProgram: [ListedConversation]] {
+        hosts[hostID]?.conversations ?? [:]
+    }
+
+    package func titles(on hostID: Host.ID) -> [ResumableConversation.ID: String] {
+        hosts[hostID]?.titles ?? [:]
+    }
+
+    package func home(on hostID: Host.ID) -> String? {
+        hosts[hostID]?.home
+    }
+
+    package func accountNames(on hostID: Host.ID) -> [String: String] {
+        hosts[hostID]?.accountNames ?? [:]
+    }
+
+    package func keep(
+        _ conversations: [ListedConversation], of program: ResumableProgram, on hostID: Host.ID, epoch: UInt64,
+        scan: UInt64
+    ) {
+        guard epoch == self.epoch(on: hostID), scan >= keptScans[hostID]?[program] ?? 0 else { return }
+        keptScans[hostID, default: [:]][program] = scan
+        var lists = hosts[hostID] ?? HostLists()
+        // A title read for a row is kept only while the row is as it was read.
+        let before = Set(lists.conversations[program] ?? [])
+        let changed = Set(conversations.filter { !before.contains($0) }.map(\.id))
+        lists.conversations[program] = conversations
+        let listed = Set(lists.conversations.values.joined().map(\.id))
+        lists.titles = lists.titles.filter { listed.contains($0.key) && !changed.contains($0.key) }
+        hosts[hostID] = lists
+    }
+
+    package func keep(home: String, on hostID: Host.ID, epoch: UInt64) {
+        guard epoch == self.epoch(on: hostID) else { return }
+        hosts[hostID, default: HostLists()].home = home
+    }
+
+    package func keep(accountNames: [String: String], on hostID: Host.ID, epoch: UInt64) {
+        guard epoch == self.epoch(on: hostID) else { return }
+        hosts[hostID, default: HostLists()].accountNames = accountNames
+    }
+
+    /// Keeps a title only for the row as it was read: one read for a row that
+    /// another scan has since replaced is not that row's title.
+    package func keep(title: String, of row: ListedConversation, on hostID: Host.ID, epoch: UInt64) {
+        guard epoch == self.epoch(on: hostID),
+            hosts[hostID]?.conversations[row.conversation.program]?.contains(row) == true
+        else { return }
+        hosts[hostID]?.titles[row.id] = title
+    }
+
+    /// The Host's entry was removed or replaced: reads still out for it keep nothing.
+    package func removeHost(_ hostID: Host.ID) {
+        hosts[hostID] = nil
+        keptScans[hostID] = nil
+        epochs[hostID, default: 0] += 1
+    }
+
+    /// A memory warning. The Hosts are who they were, so a scan under way
+    /// may keep its list again.
+    package func removeAll() {
+        hosts.removeAll()
     }
 }

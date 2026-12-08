@@ -214,6 +214,63 @@ packages:
         self.assertEqual(len(violations), 1)
         self.assertEqual(violations[0].rule, "no-ui-hosting-in-unit-tests")
 
+    def test_suite_named_userdefaults_fail_in_app_and_package_tests(self) -> None:
+        fixture = '''let marker = "/*"
+// /* starts a block comment only outside a line comment.
+let a = UserDefaults(suiteName: "group.app")
+let b = UserDefaults.init(suiteName: "nil")
+let c = UserDefaults( // report this line, not the argument line
+    suiteName: /* outer /* inner */ comment */ nilSuite
+)
+final class Defaults: UserDefaults {
+    init() {
+        super.init(suiteName: "test-suite")!
+    }
+}
+let d = UserDefaults(suiteName: nil ?? fallbackSuite)
+let e = UserDefaults(suiteName: #"nil"#)
+'''
+        paths = [
+            self.write("Packages/Demo/Tests/DemoTests/SuiteTests.swift", fixture),
+            self.write("Tests/HeelerTests/Nested/SuiteTests.swift", fixture),
+        ]
+        violations = CHECKER.check_repository(self.root)
+        self.assertEqual(
+            [(v.path, v.line) for v in violations],
+            [(path.resolve(), line) for path in paths for line in (3, 4, 5, 10, 13, 14)],
+        )
+        for violation in violations:
+            self.assertEqual(violation.rule, "no-suite-userdefaults-in-tests")
+            self.assertIn("InMemoryUserDefaults()", violation.message)
+
+    def test_suite_userdefaults_check_allows_nil_non_code_and_production_files(self) -> None:
+        self.write(
+            "Tests/HeelerTests/CleanTests.swift",
+            r'''// UserDefaults(suiteName: "comment")
+/* outer /* inner */ UserDefaults.init(suiteName: "nested comment") */
+let doc = "UserDefaults(suiteName: \"string\")"
+let rawDoc = ##"Example: "UserDefaults(suiteName: "raw")""##
+let multilineDoc = """
+    UserDefaults.init(suiteName: "multiline")
+    """
+let rawMultilineDoc = #"""
+    super.init(suiteName: "raw multiline")
+    """#
+let defaults = UserDefaults(suiteName: nil)
+let explicitDefault = UserDefaults.init(suiteName: // no named suite
+    nil /* still no named suite */)
+let memory = InMemoryUserDefaults()
+''',
+        )
+        self.write(
+            "Packages/Demo/Tests/TestSupport/InMemoryUserDefaults.swift",
+            "class InMemoryUserDefaults: UserDefaults { init() { super.init(suiteName: nil)! } }\n",
+        )
+        production = 'let defaults = UserDefaults(suiteName: "group.app")\n'
+        self.write("Sources/Heeler/App.swift", production)
+        self.write("Packages/Demo/Sources/Demo/AppGroup.swift", production)
+        self.assertEqual(CHECKER.check_repository(self.root), [])
+
     def test_plugin_helper_shared_sync_and_activity_layering_and_symlinks_and_changelog(self) -> None:
         self.write("plugin/src/activity-state.js", 'import { x } from "./activity-envelope.js";\n')
         self.write("plugin/helper/shared/activity-state.js", "export const y = 1;\n")

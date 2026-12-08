@@ -155,6 +155,7 @@ struct HerdrCoreLaunchTests {
                 existingAgentNames: { existingNames.union(store.takenAgentNames(on: $0)) },
                 discoverAgentKinds: { try await store.availableAgentKinds(on: $0) },
                 discoverTemplates: { try await store.availableTemplates(on: $0) },
+                knownAgents: { store.detectedAgents(on: $0) },
                 startTemplate: { try await store.startTemplate($0, on: $1) },
                 remoteHome: { try await store.remoteHomeDirectory(on: $0) },
                 start: { params, destination, hostID in
@@ -169,7 +170,7 @@ struct HerdrCoreLaunchTests {
                 awaitAgentVisible: { await store.waitForAgent($0, timeout: agentWait) },
                 isAgentListed: { id in store.agents.contains { $0.id == id } },
                 programExit: { store.programExit(of: $0) },
-                recents: RecentLaunchStore(defaults: UserDefaults(suiteName: "launch-\(UUID())") ?? .standard))
+                recents: RecentLaunchStore(defaults: InMemoryUserDefaults()))
         }
 
         func finish() {
@@ -390,6 +391,31 @@ struct HerdrCoreLaunchTests {
             #expect(program == ["opencode"])
             #expect(Self.labels(of: params).isEmpty)
         }
+    }
+
+    @Test func aLookAnsweredLateNeverTakesBackTheVersionALaterLookFound() async throws {
+        let fixture = try await Fixture(host: host)
+        defer { fixture.finish() }
+        let store = fixture.store
+        let hostID = host.id
+        let earlierGate = ScriptedTransportCallGate()
+        await fixture.transport.setDiscovery(programs: ["claude"], gate: earlierGate)
+        let earlier = Task { try? await store.availableAgentKinds(on: hostID) }
+        await earlierGate.waitForEntry()
+        let laterGate = ScriptedTransportCallGate()
+        await fixture.transport.setDiscovery(programs: ["opencode"], openCodeVersion: "2.2.2", gate: laterGate)
+        let later = Task { try? await store.availableAgentKinds(on: hostID) }
+        await laterGate.waitForEntry()
+
+        await laterGate.open()
+        #expect(await later.value == [.opencode])
+        await earlierGate.open()
+        #expect(await earlier.value == [.claude])
+
+        #expect(store.detectedAgents(on: hostID)?.kinds == [.opencode])
+        let program = Self.program(of: try await fixture.launch(.opencode))
+        #expect(program.count == 3)
+        #expect(program.dropFirst().first == "-s")
     }
 
     @Test func openCodeWithNoProbedVersionGetsNoID() async throws {
@@ -1448,6 +1474,30 @@ struct HerdrCoreLaunchTests {
         #expect(form.state == .started(ConsoleAgent.ID(hostID: host.id, paneID: "t101")))
     }
 
+    @Test func aSecondOpenWithTheShellStillFailingEndsAsTheFirst() async throws {
+        let fixture = try await Fixture(host: host, shell: nil)
+        defer { fixture.finish() }
+        await fixture.transport.setTemplates([Self.template("reviewer")])
+        let first = fixture.startAgentForm()
+        await first.discoverAgents()
+
+        let known = try #require(fixture.store.detectedAgents(on: host.id))
+        #expect(known.kinds.isEmpty)
+        #expect(known.templates.map(\.name) == ["reviewer"])
+
+        let second = fixture.startAgentForm()
+        await second.discoverAgents()
+        second.selectExistingWorkspace(fixture.derived)
+
+        guard case .failed = second.agentDiscoveryState else {
+            Issue.record("Discovery reads \(second.agentDiscoveryState)")
+            return
+        }
+        #expect(second.agentDiscoveryState == first.agentDiscoveryState)
+        #expect(second.selectedTemplate?.name == "reviewer")
+        #expect(second.canSubmit)
+    }
+
     // MARK: Directory browsing
 
     @Test func thePickersBrowseRemoteDirectoriesThroughTheHostServices() async throws {
@@ -1550,7 +1600,7 @@ struct HerdrCoreTemplateWaitTests {
                 remoteHome: { try await store.remoteHomeDirectory(on: $0) },
                 start: { _, _, _ in throw TransportError.hostFeatureUnavailable(feature: "kinds") },
                 awaitAgentVisible: { await store.waitForAgent($0) },
-                recents: RecentLaunchStore(defaults: UserDefaults(suiteName: "wait-\(UUID())") ?? .standard))
+                recents: RecentLaunchStore(defaults: InMemoryUserDefaults()))
             store.setHosts([host])
             await store.resume()
             let id = host.id

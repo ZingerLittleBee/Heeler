@@ -288,9 +288,7 @@ struct TmuxAttachE2ETests {
     private func exerciseRetentionHandBack(
         _ pane: String, desktop: DesktopClient, on fixture: TmuxSSHFixture
     ) async throws {
-        let suite = "tmux-e2e-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let (store, host) = try console(over: fixture, on: defaults)
         store.setHosts([host])
         await store.resume()
@@ -383,9 +381,7 @@ struct TmuxAttachE2ETests {
     private func exerciseComposerSendAndStop(
         _ pane: String, captureFile: String, on fixture: TmuxSSHFixture
     ) async throws {
-        let suite = "tmux-e2e-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let (store, host) = try console(over: fixture, on: defaults)
         store.setHosts([host])
         await store.resume()
@@ -540,9 +536,7 @@ struct TmuxAttachE2ETests {
     private func cleanLeftoversViaConsole(
         expectingGone gone: String, preserving expected: [String], on fixture: TmuxSSHFixture
     ) async throws {
-        let suite = "tmux-leftover-e2e-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let (store, host) = try console(over: fixture, on: defaults)
         store.setHosts([host])
         await store.resume()

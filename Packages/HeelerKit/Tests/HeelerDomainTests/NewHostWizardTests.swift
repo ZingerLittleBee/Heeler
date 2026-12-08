@@ -466,9 +466,7 @@ struct NewHostWizardTests {
     /// The Host is saved, the Server the catalog would not take is not, and
     /// the user is told which.
     @Test func aServerTheCatalogRefusesStopsThereAndSaysWhy() async throws {
-        let suiteName = "NewHostWizardTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = InMemoryUserDefaults()
         defaults.set(Data("{not json".utf8), forKey: "tmuxHosts")
         let rig = makeRig(catalog: HostStore(defaults: defaults, secrets: InMemorySecretStore()))
         fill(rig.wizard)

@@ -121,12 +121,6 @@ struct TmuxHostCatalogTests {
     private static let tmuxKey = "tmuxHosts"
     private static let coreKey = "herdrCoreHosts"
 
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-tmux-hosts-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
-    }
-
     private func persistedHostIDs(in defaults: UserDefaults, key: String) throws -> [UUID] {
         let data = try #require(defaults.data(forKey: key))
         let catalog = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -156,8 +150,7 @@ struct TmuxHostCatalogTests {
     }
 
     @Test func confirmingTmuxMovesTheHostToItsOwnCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let host = unconfirmedHost()
@@ -189,8 +182,7 @@ struct TmuxHostCatalogTests {
     }
 
     @Test func confirmingTmuxRefusesASocketPath() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = unconfirmedHost(session: "/tmp/tmux-501/default")
         try store.add(host)
@@ -210,8 +202,7 @@ struct TmuxHostCatalogTests {
     /// Neither ever names a tmux Host, so that build can neither show one nor
     /// save it again as another kind.
     @Test func noCatalogAnOlderBuildReadsNamesATmuxHost() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let tui = Host.fixture(name: "TUI")
         let core = coreHost()
@@ -235,8 +226,7 @@ struct TmuxHostCatalogTests {
     }
 
     @Test func aHostThatOnlyRunsHerdrNeverGetsATmuxCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let tui = Host.fixture(name: "TUI")
         let core = coreHost()
@@ -248,9 +238,7 @@ struct TmuxHostCatalogTests {
     }
 
     @Test func confirmingTmuxWritesItsCatalogBeforeRemovingTheSharedEntry() throws {
-        let suite = "tmux-host-store-writes-\(UUID().uuidString)"
-        let defaults = try #require(TmuxCatalogWriteRecorder(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TmuxCatalogWriteRecorder()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = unconfirmedHost()
         try store.add(host)
@@ -261,8 +249,7 @@ struct TmuxHostCatalogTests {
         #expect(defaults.writes == [Self.tmuxKey, "hosts"])
 
         // The device as the first write left it: both catalogs name the Host.
-        let (interrupted, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let interrupted = InMemoryUserDefaults()
         interrupted.set(defaults.sharedAtFirstWrite, forKey: "hosts")
         interrupted.set(defaults.tmuxAtFirstWrite, forKey: Self.tmuxKey)
         #expect(try persistedHostIDs(in: interrupted, key: "hosts") == [host.id])
@@ -274,8 +261,7 @@ struct TmuxHostCatalogTests {
     }
 
     @Test func theMergedOrderOfThreeCatalogsSurvivesAReload() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         // Each on its own machine: records at one address are one Host and
@@ -304,8 +290,7 @@ struct TmuxHostCatalogTests {
     /// A build that knows herdr-core and not tmux rewrites the shared catalog and
     /// herdr-core's, with an order that lacks every tmux Host.
     @Test func tmuxHostsSurviveAnOlderBuildsWrites() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let tui = Host.fixture(name: "TUI")
@@ -330,8 +315,7 @@ struct TmuxHostCatalogTests {
     }
 
     @Test func editsAndPathsWriteOnlyTheTmuxCatalog() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let tui = Host.fixture(name: "TUI")
@@ -366,8 +350,7 @@ struct TmuxHostCatalogTests {
 
     @Test(arguments: [ServerKind.herdrTUI, .herdrCore])
     func aTmuxHostNeverSwitchesKind(_ other: ServerKind) throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let host = tmuxHost()
         try store.add(host)
@@ -379,8 +362,7 @@ struct TmuxHostCatalogTests {
     }
 
     @Test func aHostInTheSharedAndTheTmuxCatalogLoadsAsTmux() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let store = HostStore(defaults: defaults, secrets: secrets)
         let tui = Host.fixture(name: "TUI")
@@ -400,8 +382,7 @@ struct TmuxHostCatalogTests {
     }
 
     @Test func anUnreadableTmuxCatalogLeavesTheOtherHostsAlone() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let secrets = InMemorySecretStore()
         let tui = Host.fixture(name: "TUI")
         let core = coreHost()
@@ -438,7 +419,8 @@ struct TmuxHostCatalogTests {
 
 /// Notes which catalog each write touched, and the shared and tmux catalogs as
 /// the first write left them.
-private final class TmuxCatalogWriteRecorder: UserDefaults {
+/// Used only by the main-actor catalog write test.
+private final class TmuxCatalogWriteRecorder: InMemoryUserDefaults, @unchecked Sendable {
     private(set) var writes: [String] = []
     private(set) var sharedAtFirstWrite: Data?
     private(set) var tmuxAtFirstWrite: Data?

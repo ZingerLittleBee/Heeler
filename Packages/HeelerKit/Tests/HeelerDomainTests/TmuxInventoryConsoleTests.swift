@@ -19,11 +19,6 @@ import HeelerDomainTestSupport
 struct TmuxInventoryConsoleTests {
     private let host = Host(
         address: "mac.example", username: "dev", serverKind: .tmux, tmuxPaths: ScriptedTmuxHost.paths())
-    private let suiteName = "tmux-inventory-\(UUID().uuidString)"
-
-    private func device() throws -> UserDefaults {
-        try #require(UserDefaults(suiteName: suiteName))
-    }
 
     /// One launch of the app: everything it remembers is read back from `defaults`.
     private func launch(
@@ -101,7 +96,7 @@ struct TmuxInventoryConsoleTests {
             .make(session: 0, sessionName: "web", window: 0, windowIndex: 1, windowName: "editor", pane: 0, command: "vim",
                   path: "/srv/web", width: 120, height: 40, arguments: ["vim"]),
         ])
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
 
         #expect(store.hostStatuses[host.id] == .connected)
         // Panes in tmux's order, `%11` before `%10` where its window comes first.
@@ -137,7 +132,7 @@ struct TmuxInventoryConsoleTests {
     @Test func aChangeOnTheServerReachesTheConsole() async throws {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make(windowName: "first")])
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         #expect(panes(store) == ["%0"])
 
         // A new window, then a rename.
@@ -166,7 +161,7 @@ struct TmuxInventoryConsoleTests {
     @Test func aHostIsAwaitedUntilItsServerHasListedItsPanes() async throws {
         let tmux = ScriptedTmuxHost()
         await tmux.failNextLoop(.channelFailed(detail: "no session left"))
-        let store = try await launch(on: try device(), over: tmux, awaitingInventory: false)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux, awaitingInventory: false)
 
         try await waitUntil("the server's answer") {
             store.tmuxServer(on: host.id) != nil && store.hostStatuses[host.id] == .connected
@@ -197,7 +192,7 @@ struct TmuxInventoryConsoleTests {
         listed.append(
             .make(session: 0, sessionName: "side", window: 1, windowIndex: 4, windowName: "shell", pane: 1))
         await tmux.setPanes(listed)
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
 
         // `@1` shows under `side`, the lowest id that lists it, and `@0` under `main`.
         #expect(panes(store) == ["%0", "%7", "%1"])
@@ -216,7 +211,7 @@ struct TmuxInventoryConsoleTests {
                 command: "codex", attachMark: mark, arguments: ["codex"])
         }
         await tmux.setPanes([agent(1, "main", "")])
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         #expect(panes(store) == ["%2"])
 
         // An Attach links the window into a session of Heeler's, with a placeholder
@@ -255,7 +250,7 @@ struct TmuxInventoryConsoleTests {
                 windowID: "@2", width: 80, height: 24, controlMode: true),
         ])
 
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         defer { store.setHosts([]) }
 
         try await waitUntil("the leftover session to end") {
@@ -276,7 +271,7 @@ struct TmuxInventoryConsoleTests {
         ])
         await tmux.failLeftoverCleanups(1, throwing: .channelFailed(detail: "exec dropped"))
 
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         defer { store.setHosts([]) }
 
         try await waitUntil("the failed cleanup attempt") {
@@ -324,7 +319,7 @@ struct TmuxInventoryConsoleTests {
         ])
         await tmux.failLeftoverCleanups(10)
 
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         defer { store.setHosts([]) }
 
         try await waitUntil("attempt 1") {
@@ -371,7 +366,7 @@ struct TmuxInventoryConsoleTests {
             // Arguments the Host could not read leave tmux's own name for the program.
             .make(pane: 6, paneIndex: 6, command: "opencode"),
         ])
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
 
         #expect(panes(store) == ["%0", "%1", "%2", "%3", "%4", "%5", "%6"])
         #expect(store.terminals.map(\.agentKind) == [nil, "claude", "codex", "gemini", "claude", nil, "opencode"])
@@ -386,7 +381,7 @@ struct TmuxInventoryConsoleTests {
             .make(pane: 0, command: "claude", arguments: Self.claude),
             .make(window: 1, windowIndex: 1, pane: 1, command: "codex", arguments: ["codex"]),
         ])
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         #expect(agents(store) == ["%0", "%1"])
 
         // Claude exits to the shell that started it: the pane stays, as a terminal.
@@ -417,7 +412,7 @@ struct TmuxInventoryConsoleTests {
     @Test func aServerThatStopsListsNothingUntilAnotherAnswers() async throws {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make(command: "claude", arguments: Self.claude)])
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         #expect(agents(store) == ["%0"])
         #expect(store.corePin(on: host.id).admits(ScriptedTmuxHost.instance.id))
 
@@ -442,7 +437,7 @@ struct TmuxInventoryConsoleTests {
     @Test func aLoopThatEndsAfterFollowingItsServerHasTheServerAskedAtOnce() async throws {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make()])
-        let store = try await launch(on: try device(), over: tmux, keepalive: nil, settledLoopLife: .zero)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux, keepalive: nil, settledLoopLife: .zero)
         #expect(panes(store) == ["%0"])
 
         await tmux.stopServer()
@@ -458,7 +453,7 @@ struct TmuxInventoryConsoleTests {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make()])
         let store = try await launch(
-            on: try device(), over: tmux, keepalive: nil, settledLoopLife: .seconds(60))
+            on: InMemoryUserDefaults(), over: tmux, keepalive: nil, settledLoopLife: .seconds(60))
         #expect(panes(store) == ["%0"])
 
         await tmux.breakLoops(.channelFailed(detail: "killed"))
@@ -482,7 +477,7 @@ struct TmuxInventoryConsoleTests {
     @Test func aDetailOpenedOnOneInstanceHasLeftItOnceAnotherAnswers() async throws {
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make(command: "claude", arguments: Self.claude)])
-        let store = try await launch(on: try device(), over: tmux)
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         let pin = store.corePin(on: host.id)
         #expect(!store.hasLeftCore(pin, on: host.id))
 
@@ -499,7 +494,7 @@ struct TmuxInventoryConsoleTests {
     // MARK: Pins
 
     @Test func aPinStaysWithItsPaneAcrossARelaunchOnTheSameServer() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([
             .make(pane: 0, command: "claude", arguments: Self.claude),
@@ -518,7 +513,7 @@ struct TmuxInventoryConsoleTests {
     }
 
     @Test func aPinGoesWhenItsPaneCloses() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([
             .make(pane: 0, command: "claude", arguments: Self.claude),
@@ -544,7 +539,7 @@ struct TmuxInventoryConsoleTests {
     }
 
     @Test func aNewServerInstanceDropsTheOldOnesPinsThoughItsPaneIDsRepeat() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make(pane: 0, command: "claude", arguments: Self.claude)])
         let store = try await launch(on: defaults, over: tmux)
@@ -567,7 +562,7 @@ struct TmuxInventoryConsoleTests {
     }
 
     @Test func aServerThatRestartedWhileTheAppWasClosedDropsItsPinsAtTheNextLaunch() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make(pane: 0, command: "claude", arguments: Self.claude)])
         let store = try await launch(on: defaults, over: tmux)
@@ -587,7 +582,7 @@ struct TmuxInventoryConsoleTests {
     }
 
     @Test func removingTheHostForgetsItsServerInstance() async throws {
-        let defaults = try device()
+        let defaults = InMemoryUserDefaults()
         let tmux = ScriptedTmuxHost()
         await tmux.setPanes([.make()])
         let store = try await launch(on: defaults, over: tmux)

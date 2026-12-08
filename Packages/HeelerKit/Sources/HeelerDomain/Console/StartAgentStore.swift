@@ -71,6 +71,17 @@ package final class StartAgentStore {
         case failed(String)
     }
 
+    /// The Agent kinds and Templates a Host reported when it was last asked.
+    package struct DetectedAgents: Equatable, Sendable {
+        package let kinds: [SupportedAgentKind]
+        package let templates: [AgentTemplate]
+
+        package init(kinds: [SupportedAgentKind], templates: [AgentTemplate] = []) {
+            self.kinds = kinds
+            self.templates = templates
+        }
+    }
+
     /// What the form's Agent picker can hold. Choosing a preset jumps the
     /// picker to that preset's harness and selects the preset.
     package enum AgentChoice: Hashable {
@@ -257,13 +268,10 @@ package final class StartAgentStore {
                     recents.rememberHost(selectedHostID)
                 }
                 pickedWorkspaceID = nil
-                availableAgentKinds = []
-                withAutomaticPreset {
-                    selectedAgentKind = nil
-                    selectedPresetID = nil
-                }
-                availableTemplates = []
-                selectedTemplate = nil
+                agentDiscoveryRun &+= 1
+                isRefreshingAgents = false
+                agentRefreshFailed = false
+                clearAgents()
                 agentDiscoveryState = .idle
                 restoreLaunchTarget()
                 newWorkspaceLabel = ""
@@ -386,8 +394,16 @@ package final class StartAgentStore {
     }
 
     package func rediscoverAgentsAfterReconnect() async {
-        guard selectedServerAvailability.isReady, case .failed = agentDiscoveryState else { return }
-        await discoverAgents()
+        guard selectedServerAvailability.isReady else { return }
+        // Lists that show stay, with any pick made in them, while the Host is
+        // asked again: after an ask behind them failed, whether or not it left
+        // its failure over them, and while one is still out, since the link
+        // it went out on may be the one that was replaced.
+        if agentRefreshFailed || isRefreshingAgents, let hostID = discoveryHostID {
+            await refreshAgents(on: hostID)
+        } else if case .failed = agentDiscoveryState {
+            await discoverAgents()
+        }
     }
 
     package var discoveryHostID: Host.ID? {
@@ -454,6 +470,7 @@ package final class StartAgentStore {
     /// remembered Launch Preset when available.
     package var selectedAgentKind: SupportedAgentKind? {
         didSet {
+            if !isChoosingAgent { agentWasPicked = true }
             if selectedAgentKind != nil { selectedTemplate = nil }
             guard selectedAgentKind != oldValue else { return }
             if let selectedPreset, selectedPreset.kind == selectedAgentKind {
@@ -468,6 +485,7 @@ package final class StartAgentStore {
     package var selectedPresetID: LaunchPreset.ID? {
         didSet {
             guard !isApplyingAutomaticPreset else { return }
+            if !isChoosingAgent { agentWasPicked = true }
             if selectedPresetID == nil {
                 if oldValue != nil, let selectedAgentKind {
                     recents.rememberPreset(nil, for: selectedAgentKind)
@@ -513,7 +531,22 @@ package final class StartAgentStore {
     }
     /// The Template selected in place of a kind.
     package var selectedTemplate: AgentTemplate? {
-        didSet { if selectedTemplate != nil { selectedAgentKind = nil } }
+        didSet {
+            if !isChoosingAgent { agentWasPicked = true }
+            if selectedTemplate != nil { selectedAgentKind = nil }
+        }
+    }
+    /// Whether the kind, Launch Preset or Template was picked in the form
+    /// since detection last chose one. A choice detection made is made again
+    /// from each new answer; a pick is kept while the Host still has it.
+    @ObservationIgnored private var agentWasPicked = false
+    @ObservationIgnored private var isChoosingAgent = false
+
+    private func choosingAgent(_ body: () -> Void) {
+        let previous = isChoosingAgent
+        isChoosingAgent = true
+        defer { isChoosingAgent = previous }
+        body()
     }
     /// Either one, as the form's picker holds it. Choosing a preset from the
     /// menu selects both the preset and its harness, so the picker reads back
@@ -628,6 +661,13 @@ package final class StartAgentStore {
     package private(set) var availableAgentKinds: [SupportedAgentKind] = []
     /// The Host's Templates, offered beside the kinds.
     package private(set) var availableTemplates: [AgentTemplate] = []
+    /// Whether the Host is being asked again behind lists that already show.
+    package private(set) var isRefreshingAgents = false
+    /// Whether the last ask behind showing lists failed, so it is made again
+    /// once the Host is back.
+    @ObservationIgnored private var agentRefreshFailed = false
+    /// Counts the asks, so that only the latest one's answer lands.
+    @ObservationIgnored private var agentDiscoveryRun: UInt64 = 0
 
     private let workspacesProvider: (Host.ID) -> [ConsoleWorkspace]
     /// The names already live on a Host, so a generated default never collides
@@ -638,6 +678,9 @@ package final class StartAgentStore {
     private let existingAgentNames: (Host.ID) -> Set<String>
     private let discoverAgentKinds: (Host.ID) async throws -> [SupportedAgentKind]
     private let discoverTemplates: (Host.ID) async throws -> [AgentTemplate]
+    /// What a Host reported the last time it was asked, if it was and a launch
+    /// from that list is still sound: the form opens on it while it asks again.
+    private let knownAgents: (Host.ID) -> DetectedAgents?
     /// Resolves the Host's home directory for a name-only New Workspace
     /// launch; fetched at submit so an unreachable Host never blocks editing.
     private let remoteHome: (Host.ID) async throws -> String
@@ -681,6 +724,7 @@ package final class StartAgentStore {
         existingAgentNames: @escaping (Host.ID) -> Set<String>,
         discoverAgentKinds: @escaping (Host.ID) async throws -> [SupportedAgentKind],
         discoverTemplates: @escaping (Host.ID) async throws -> [AgentTemplate] = { _ in [] },
+        knownAgents: @escaping (Host.ID) -> DetectedAgents? = { _ in nil },
         startTemplate: @escaping (TemplateLaunchRequest, Host.ID) async throws -> Agent = { _, _ in
             throw TransportError.hostFeatureUnavailable(feature: String(localized: "Templates"))
         },
@@ -719,6 +763,7 @@ package final class StartAgentStore {
         self.existingAgentNames = existingAgentNames
         self.discoverAgentKinds = discoverAgentKinds
         self.discoverTemplates = discoverTemplates
+        self.knownAgents = knownAgents
         self.remoteHome = remoteHome
         self.start = start
         self.startTemplate = startTemplate
@@ -1041,14 +1086,31 @@ package final class StartAgentStore {
         state != .starting
     }
 
+    /// Opens on what the Host last reported, when it reported any Agent, and
+    /// asks it again behind that. A Host not asked yet is asked behind the
+    /// spinner.
     package func discoverAgents() async {
-        availableAgentKinds = []
-        withAutomaticPreset {
-            selectedAgentKind = nil
-            selectedPresetID = nil
+        guard let hostID = discoveryHostID, let known = knownAgents(hostID),
+            !known.kinds.isEmpty || !known.templates.isEmpty
+        else {
+            await detectAgentsAgain()
+            return
         }
-        availableTemplates = []
-        selectedTemplate = nil
+        clearAgents()
+        availableTemplates = known.templates
+        availableAgentKinds = known.kinds
+        selectDefaultAgent()
+        agentDiscoveryState = .loaded
+        await refreshAgents(on: hostID)
+    }
+
+    /// Asks the Host behind the spinner, whatever it last reported.
+    package func detectAgentsAgain() async {
+        agentDiscoveryRun &+= 1
+        let run = agentDiscoveryRun
+        isRefreshingAgents = false
+        agentRefreshFailed = false
+        clearAgents()
         guard let hostID = discoveryHostID else {
             agentDiscoveryState = .idle
             return
@@ -1057,27 +1119,111 @@ package final class StartAgentStore {
         // Heeler's own list does not depend on this one, so an ask that fails
         // leaves the form with Heeler's agents.
         let templates = (try? await discoverTemplates(hostID)) ?? []
-        guard !Task.isCancelled, discoveryHostID == hostID else { return }
+        guard isCurrentDiscovery(run, on: hostID) else { return }
         availableTemplates = templates
         do {
             let kinds = try await discoverAgentKinds(hostID)
-            guard !Task.isCancelled, discoveryHostID == hostID else { return }
+            guard isCurrentDiscovery(run, on: hostID) else { return }
             availableAgentKinds = kinds
-            if let remembered = recents.agentKind, kinds.contains(remembered) {
-                selectedAgentKind = remembered
-            } else {
-                selectedAgentKind = kinds.first
-            }
-            if kinds.isEmpty { selectedTemplate = templates.first }
+            selectDefaultAgent()
             agentDiscoveryState = .loaded
         } catch is CancellationError {
-            guard !Task.isCancelled, discoveryHostID == hostID else { return }
+            guard isCurrentDiscovery(run, on: hostID) else { return }
             agentDiscoveryState = .idle
         } catch {
-            guard !Task.isCancelled, discoveryHostID == hostID else { return }
-            selectedTemplate = templates.first
+            guard isCurrentDiscovery(run, on: hostID) else { return }
+            choosingAgent { selectedTemplate = templates.first }
             agentDiscoveryState = .failed(Self.discoveryMessage(for: error))
         }
+    }
+
+    /// Asks the Host again behind the lists that show. An ask that fails
+    /// leaves them as they are: the Host's own notice says when it is away.
+    private func refreshAgents(on hostID: Host.ID) async {
+        agentDiscoveryRun &+= 1
+        let run = agentDiscoveryRun
+        isRefreshingAgents = true
+        agentRefreshFailed = false
+        defer {
+            if run == agentDiscoveryRun { isRefreshingAgents = false }
+        }
+        let asked = try? await discoverTemplates(hostID)
+        guard isCurrentDiscovery(run, on: hostID) else { return }
+        do {
+            let kinds = try await discoverAgentKinds(hostID)
+            // A launch already under way keeps the lists it was made from.
+            guard isCurrentDiscovery(run, on: hostID), state != .starting else { return }
+            availableTemplates = asked ?? availableTemplates
+            availableAgentKinds = kinds
+            keepAgentChoice()
+            agentDiscoveryState = .loaded
+        } catch is CancellationError {
+        } catch {
+            guard isCurrentDiscovery(run, on: hostID) else { return }
+            agentRefreshFailed = true
+            guard state != .starting else { return }
+            // Templates the Host did answer replace the remembered ones.
+            availableTemplates = asked ?? availableTemplates
+            keepAgentChoice()
+            // With no kind showing there is no list for the failure to hide:
+            // this is the Host whose shell fails and whose Templates start
+            // without it, and it ends as an open that waited does.
+            guard availableAgentKinds.isEmpty else { return }
+            agentDiscoveryState = .failed(Self.discoveryMessage(for: error))
+        }
+    }
+
+    private func isCurrentDiscovery(_ run: UInt64, on hostID: Host.ID) -> Bool {
+        !Task.isCancelled && run == agentDiscoveryRun && discoveryHostID == hostID
+    }
+
+    private func clearAgents() {
+        availableAgentKinds = []
+        availableTemplates = []
+        clearAgentChoice()
+    }
+
+    private func clearAgentChoice() {
+        choosingAgent {
+            withAutomaticPreset {
+                selectedAgentKind = nil
+                selectedPresetID = nil
+            }
+            selectedTemplate = nil
+        }
+        agentWasPicked = false
+    }
+
+    /// The kind last started when the Host has it, else its first; a Host with
+    /// no kind starts on its first Template.
+    private func selectDefaultAgent() {
+        choosingAgent {
+            if let remembered = recents.agentKind, availableAgentKinds.contains(remembered) {
+                selectedAgentKind = remembered
+            } else {
+                selectedAgentKind = availableAgentKinds.first
+            }
+            if availableAgentKinds.isEmpty { selectedTemplate = availableTemplates.first }
+        }
+    }
+
+    /// Across a new answer, keeps a pick made in the form while the Host
+    /// still has it. A choice nobody made, and a pick the Host no longer has,
+    /// are chosen again as detection chooses, so an untouched form starts
+    /// what it would have had it waited for this answer.
+    private func keepAgentChoice() {
+        if agentWasPicked {
+            if let picked = selectedTemplate {
+                if let current = availableTemplates.first(where: { $0.id == picked.id }) {
+                    if current != picked { choosingAgent { selectedTemplate = current } }
+                    return
+                }
+            } else if let selectedAgentKind, availableAgentKinds.contains(selectedAgentKind) {
+                return
+            }
+        }
+        clearAgentChoice()
+        selectDefaultAgent()
     }
 
     /// Dispatches the command via `agent.start`. Incomplete forms are ignored;

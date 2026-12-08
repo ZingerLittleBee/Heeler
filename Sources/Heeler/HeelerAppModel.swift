@@ -292,6 +292,7 @@ final class HeelerAppModel {
             applyNotificationChoices()
             liveActivities.layoutsDidChange()
             hostUpdates.catalogDidChange()
+            overlayNetworks.prewarmForLaunch(hosts: hostStore.hosts)
         }
     }
 
@@ -315,6 +316,7 @@ final class HeelerAppModel {
         bannerStore.agentsDidChange(console.agents)
         liveActivities.agentsDidChange(console.agents)
 
+        overlayNetworks.prewarmForLaunch(hosts: hostStore.hosts)
         Task {
             notificationPreferences.setHosts(hostStore.hosts, rexKernels: console.hostCoreKernels)
             applyNotificationChoices()

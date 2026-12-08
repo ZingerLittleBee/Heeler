@@ -476,6 +476,22 @@ final class OverlayNetworkStore {
         await runtime.handleNetworkPathChange()
     }
 
+    func prewarmForLaunch(hosts: [Host]) {
+        let usedNetworkIDs = Set(hosts.flatMap { $0.routes.compactMap(\.overlayNetworkID) })
+        let candidateIDs = networks.compactMap { network -> UUID? in
+            guard network.kind == .tailscale,
+                usedNetworkIDs.contains(network.id),
+                !signedOut.contains(network.id)
+            else { return nil }
+            return network.id
+        }
+        guard !candidateIDs.isEmpty else { return }
+        let runtime = runtime
+        Task {
+            await runtime.prewarm(networkIDs: candidateIDs)
+        }
+    }
+
     /// Brings the network's node up, then records what it reports.
     /// `cancelConnect` (or cancelling the calling task) ends it at once; a
     /// cancelled Connect records no failure.

@@ -25,6 +25,8 @@ actor TailscaleNode: OverlayNode {
     private var cameOnline = false
     /// When the current server first came online.
     private var onlineSince: ContinuousClock.Instant?
+    private var cachedStatus: TailscaleStatus?
+    private var needsRouteRefresh = false
     private var creation: Task<Result<Int32, OverlayError>, Never>?
     /// The last server creation or close. Each new one waits for it, so
     /// two tsnet servers never run on the same state directory: a start
@@ -87,6 +89,8 @@ actor TailscaleNode: OverlayNode {
                 switch status.progress {
                 case .online(let addresses):
                     lastStatus = .online(addresses: addresses)
+                    cachedStatus = status
+                    needsRouteRefresh = false
                     cameOnline = true
                     if onlineSince == nil { onlineSince = .now }
                     return status
@@ -113,12 +117,37 @@ actor TailscaleNode: OverlayNode {
             throw OverlayError.invalidDestination("A Tailscale dial needs a host and a port.")
         }
         let deadline = OverlayDeadline(after: timeout)
-        let status = try await startReturningStatus(timeout: deadline.remaining)
-        guard let handle else { throw OverlayError.cancelled }
-        if let ip = OverlayAddress.ipLiteral(trimmedHost) {
-            try await refuseUnroutable(ip, handle: handle, initialStatus: status, deadline: deadline)
+        let activeHandle: Int32
+        if let currentHandle = self.handle, cameOnline {
+            activeHandle = currentHandle
+            if let ip = OverlayAddress.ipLiteral(trimmedHost) {
+                if let cached = cachedStatus, cached.canRoute(to: ip) == true {
+                    if needsRouteRefresh {
+                        needsRouteRefresh = false
+                        Task { await self.refreshCachedStatus(currentHandle) }
+                    }
+                } else {
+                    let fresh = await readStatus(currentHandle)
+                    guard self.handle == currentHandle else { throw OverlayError.cancelled }
+                    if let fresh {
+                        cachedStatus = fresh
+                        needsRouteRefresh = false
+                        try await refuseUnroutable(ip, handle: currentHandle, initialStatus: fresh, deadline: deadline)
+                    }
+                }
+            } else if needsRouteRefresh {
+                needsRouteRefresh = false
+                Task { await self.refreshCachedStatus(currentHandle) }
+            }
+        } else {
+            let status = try await startReturningStatus(timeout: deadline.remaining)
+            guard let currentHandle = self.handle else { throw OverlayError.cancelled }
+            activeHandle = currentHandle
+            if let ip = OverlayAddress.ipLiteral(trimmedHost) {
+                try await refuseUnroutable(ip, handle: currentHandle, initialStatus: status, deadline: deadline)
+            }
         }
-        guard self.handle == handle else { throw OverlayError.cancelled }
+        guard self.handle == activeHandle else { throw OverlayError.cancelled }
 
         let address = OverlayAddress.hostPort(host: trimmedHost, port: port)
         let native = native
@@ -129,10 +158,15 @@ actor TailscaleNode: OverlayNode {
                 if case .success(let descriptor) = result { Darwin.close(descriptor) }
             }
         ) { () -> Result<Int32, OverlayError> in
-            native.dial(handle, address: address)
+            native.dial(activeHandle, address: address)
         }
-        let descriptor = try result.get()
-        return OverlayDialedStream(descriptor: descriptor, release: {})
+        switch result {
+        case .success(let descriptor):
+            return OverlayDialedStream(descriptor: descriptor, release: {})
+        case .failure(let error):
+            needsRouteRefresh = true
+            throw error
+        }
     }
 
     private func refuseUnroutable(
@@ -148,6 +182,9 @@ actor TailscaleNode: OverlayNode {
             }
             try await deadline.pause(Self.statusPollInterval)
             current = await readStatus(handle)
+            if let current, self.handle == handle {
+                cachedStatus = current
+            }
         }
     }
 
@@ -170,6 +207,8 @@ actor TailscaleNode: OverlayNode {
         lastStatus = .stopped
         cameOnline = false
         onlineSince = nil
+        cachedStatus = nil
+        needsRouteRefresh = false
         let native = native
         let closing: Task<Void, Never>
         if let handle {
@@ -200,6 +239,8 @@ actor TailscaleNode: OverlayNode {
         guard let status = await readStatus(handle), self.handle == handle else {
             return OverlayNodeDetails()
         }
+        cachedStatus = status
+        needsRouteRefresh = false
         return status.details
     }
 
@@ -303,7 +344,15 @@ actor TailscaleNode: OverlayNode {
     /// Status reads are frequent while starting; one serial queue per node
     /// keeps them off the cooperative pool without a thread per read.
     private let statusQueue = DispatchQueue(
-        label: "dev.bybee.heeler.overlay.tailscale.status", qos: .utility)
+        label: "dev.bybee.heeler.overlay.tailscale.status", qos: .userInitiated)
+
+    private func refreshCachedStatus(_ handle: Int32) async {
+        guard self.handle == handle else { return }
+        guard let status = await readStatus(handle), self.handle == handle else { return }
+        cachedStatus = status
+        lastStatus = status.nodeStatus
+        needsRouteRefresh = false
+    }
 
     private func readStatus(_ handle: Int32) async -> TailscaleStatus? {
         let native = native

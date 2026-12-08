@@ -633,9 +633,7 @@ import HeelerExtensionCore
     // MARK: Staying with the Host
 
     @Test func appliedEditsAreRememberedAndGoWithTheHost() throws {
-        let suite = "HarnessConfigEditStoreTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let hostID = Host.ID()
         let edit = HarnessConfigAppliedEdit(
             id: UUID(), editID: GrokBuildProgramStatusEdit.id, harness: "Grok Build", path: Self.config,

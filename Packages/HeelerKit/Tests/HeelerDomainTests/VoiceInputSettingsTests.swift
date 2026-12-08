@@ -16,9 +16,7 @@ import HeelerExtensionCore
 @Suite("Voice Input settings")
 struct VoiceInputSettingsTests {
     private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
-        let suite = "hm-voice-input-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         try body(defaults)
     }
 

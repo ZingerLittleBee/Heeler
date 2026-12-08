@@ -63,9 +63,7 @@ struct ConsoleChatCacheTests {
         defer { console.setHosts([]) }
         console.setHosts([host])
         await console.cachedChats.settled()
-        let suiteName = "hm-console-chat-cache-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = InMemoryUserDefaults()
         let presentation = ConsoleListPresentationStore(defaults: defaults)
 
         let sections = presentation.workspaceSections(hosts: [host], console: console)
@@ -100,9 +98,7 @@ struct ConsoleChatCacheTests {
         await directory.settled()
         directory.observe(live, on: host)
         await directory.settled()
-        let suiteName = "hm-console-chat-cache-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = InMemoryUserDefaults()
         let presentation = ConsoleListPresentationStore(defaults: defaults)
         let liveSections = presentation.workspaceSections(hosts: [host], agents: live)
 
@@ -330,9 +326,7 @@ struct ConsoleChatCacheTests {
         defer { console.setHosts([]) }
         console.setHosts([host])
         await console.cachedChats.settled()
-        let suiteName = "hm-console-chat-cache-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = InMemoryUserDefaults()
         let presentation = ConsoleListPresentationStore(defaults: defaults)
 
         let section = try #require(presentation.sections(hosts: [host], console: console).first)
