@@ -943,10 +943,25 @@ private struct ClaudeDialogReader {
             return
         }
         let reading = readRuns(runs)
+        if let typed = typedFieldEnd(reading), !draft.labelIsInactive, !draft.label.isEmpty {
+            draft.field = .typed(
+                typed.isEmpty
+                    ? draft.label : join(draft.label, typed, after: draft.lastRow, boxColumn: draft.labelColumn))
+            draft.lastRow = row
+            return
+        }
         draft.label = join(draft.label, reading.label, after: draft.lastRow, boxColumn: draft.labelColumn)
         draft.lastRow = row
         if reading.droppedResidue { draft.droppedResidue = true }
         if let detail = reading.detail { draft.detail = detail.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private func typedFieldEnd(_ reading: OptionRowReading) -> String? {
+        guard reading.feedbackLabel == nil, let field = reading.field else { return nil }
+        switch field {
+        case .typed(let text): return text
+        case .placeholder(let text): return text.isEmpty ? "" : nil
+        }
     }
 
     /// Splits an option row's runs into label, inline description and
