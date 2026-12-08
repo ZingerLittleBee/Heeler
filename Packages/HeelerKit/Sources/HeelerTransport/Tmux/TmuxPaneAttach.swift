@@ -62,6 +62,7 @@ package actor TmuxPaneAttach {
     private var outcome: Result<Void, any Error>?
     private var isClosing = false
     private var typed = TmuxInputStream()
+    private let leavingMode: TmuxControlCommand
 
     private static let barrierTag: UInt64 = 0
     private static let initialClientsTag: UInt64 = UInt64.max - 1
@@ -84,6 +85,7 @@ package actor TmuxPaneAttach {
         includingHistory = !request.surfaceHasHistory
         instance = request.coreID
         self.onActivity = onActivity
+        leavingMode = .leavingMode(of: pane)
     }
 
     package static func open(
@@ -114,6 +116,7 @@ package actor TmuxPaneAttach {
                         try await attach.typeBatch(batch, moreQueued: { input.hasQueuedKeystrokes })
                     }
                 },
+                scroll: { try await attach.scroll($0) },
                 resize: { cols, rows in await attach.resize(columns: cols, rows: rows) })
         }
         let tmuxSend = TmuxAttachSend(
@@ -753,11 +756,12 @@ package actor TmuxPaneAttach {
             for input in typed.read(bytes, moreQueued: hasMore) {
                 switch input {
                 case .text(let text):
-                    try await client.post(TmuxControlCommand(["send-keys", "-l", "-t", pane, "--", text]))
+                    try await client.post(
+                        after: [leavingMode], TmuxControlCommand(["send-keys", "-l", "-t", pane, "--", text]))
                     posted = true
                 case .key(let key):
                     guard try await tmuxEncodes(key) else { continue }
-                    try await client.post(TmuxControlCommand(["send-keys", "-t", pane, key.name]))
+                    try await client.post(after: [leavingMode], TmuxControlCommand(["send-keys", "-t", pane, key.name]))
                     posted = true
                 case .paste(let text):
                     try await paste(text)
@@ -768,14 +772,46 @@ package actor TmuxPaneAttach {
             }
         }
         if posted, !isClosing {
-            do {
-                try await client.flushWrites()
-            } catch is CancellationError where isClosing {
+            try await flushPosted()
+        }
+    }
+
+    package func scroll(_ bytes: Data) async throws {
+        var posted = false
+        for input in TmuxKeyReader.keys(in: Array(bytes)).inputs {
+            switch input {
+            case .key(let key) where !key.isExtended:
+                try await client.post(unlessInMode(TmuxControlCommand(["send-keys", "-t", pane, key.name])))
+                posted = true
+            case .reports(let reports):
+                try await sendReports(reports)
+                posted = true
+            case .text, .key, .paste:
+                continue
             }
+        }
+        if posted, !isClosing {
+            try await flushPosted()
+        }
+    }
+
+    private func flushPosted() async throws {
+        do {
+            try await client.flushWrites()
+        } catch is CancellationError where isClosing {
         }
     }
 
     private static let doesNothing = TmuxControlCommand(["display-message", "-p", ""])
+
+    private func unlessInMode(_ command: TmuxControlCommand) -> TmuxControlCommand {
+        TmuxControlCommand(
+            ["if-shell", "-F", "-t", pane, "#{pane_in_mode}", Self.doesNothing.line, command.line], replies: 2)
+    }
+
+    private var keyModeRead: TmuxControlCommand {
+        TmuxControlCommand(["display-message", "-p", "-t", pane, TmuxKey.paneKeyModeFormat])
+    }
 
     private func sendReports(_ reports: [TmuxReport]) async throws {
         let size = feed?.paneSize
@@ -783,9 +819,7 @@ package actor TmuxPaneAttach {
             size.map { report.aimed(columns: $0.columns, rows: $0.rows) } ?? report.bytes
         }
         let sendKeys = TmuxControlCommand(["send-keys", "-H", "-t", pane] + bytes.map { String(format: "%02x", $0) })
-        try await client.post(
-            TmuxControlCommand(["if-shell", "-F", "-t", pane, "#{pane_in_mode}", Self.doesNothing.line, sendKeys.line]),
-            replies: 2)
+        try await client.post(unlessInMode(sendKeys))
     }
 
     private enum PasteReply {
@@ -813,7 +847,7 @@ package actor TmuxPaneAttach {
         let reply: PasteReply
         do {
             let pasted = try await client.run(
-                after: TmuxControlCommand(["set-buffer", "-b", session, "--", text]),
+                after: [leavingMode, TmuxControlCommand(["set-buffer", "-b", session, "--", text])],
                 TmuxControlCommand(["paste-buffer", "-p", "-r", "-d", "-b", session, "-t", pane]),
                 timeout: Self.answerTimeout,
                 sleep: sleep,
@@ -865,7 +899,7 @@ package actor TmuxPaneAttach {
         _ name: String,
         sleep: @escaping @Sendable (Duration) async throws -> Void
     ) async -> TmuxSendWriteOutcome {
-        await runSendCommand(["send-keys", "-t", pane, name], sleep: sleep)
+        await runSendCommand(["send-keys", "-t", pane, name], after: [leavingMode], sleep: sleep)
     }
 
     package func sendText(
@@ -873,7 +907,7 @@ package actor TmuxPaneAttach {
         sleep: @escaping @Sendable (Duration) async throws -> Void
     ) async -> TmuxSendWriteOutcome {
         guard !text.isEmpty else { return .left }
-        return await runSendCommand(["send-keys", "-l", "-t", pane, "--", text], sleep: sleep)
+        return await runSendCommand(["send-keys", "-l", "-t", pane, "--", text], after: [leavingMode], sleep: sleep)
     }
 
     package func canSendKey(
@@ -884,7 +918,7 @@ package actor TmuxPaneAttach {
         guard await client.end == nil else { return nil }
         do {
             let reply = try await client.run(
-                TmuxControlCommand(["display-message", "-p", "-t", pane, TmuxKey.paneKeyModeFormat]),
+                after: [leavingMode], keyModeRead,
                 timeout: Self.answerTimeout,
                 sleep: sleep)
             guard reply.succeeded else { return false }
@@ -921,7 +955,8 @@ package actor TmuxPaneAttach {
         _ byte: UInt8,
         sleep: @escaping @Sendable (Duration) async throws -> Void
     ) async -> TmuxSendWriteOutcome {
-        await runSendCommand(["send-keys", "-H", "-t", pane, String(format: "%02x", byte)], sleep: sleep)
+        await runSendCommand(
+            ["send-keys", "-H", "-t", pane, String(format: "%02x", byte)], after: [leavingMode], sleep: sleep)
     }
 
     package func settleSend(
@@ -932,13 +967,14 @@ package actor TmuxPaneAttach {
 
     private func runSendCommand(
         _ words: [String],
+        after setup: [TmuxControlCommand] = [],
         sleep: @escaping @Sendable (Duration) async throws -> Void
     ) async -> TmuxSendWriteOutcome {
         guard await client.end == nil else { return .notLeft }
         let sent = Mutex(false)
         do {
             let succeeded = try await client.run(
-                TmuxControlCommand(words),
+                after: setup, TmuxControlCommand(words),
                 timeout: Self.answerTimeout,
                 sleep: sleep,
                 onSent: { sent.withLock { $0 = true } }
@@ -956,9 +992,7 @@ package actor TmuxPaneAttach {
         }
         let reply: TmuxControlReply
         do {
-            reply = try await client.run(
-                TmuxControlCommand(["display-message", "-p", "-t", pane, TmuxKey.paneKeyModeFormat]),
-                timeout: Self.answerTimeout)
+            reply = try await client.run(after: [leavingMode], keyModeRead, timeout: Self.answerTimeout)
         } catch TransportError.timedOut {
             return false
         }

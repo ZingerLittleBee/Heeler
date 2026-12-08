@@ -178,6 +178,7 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         windowLayouts[socket] = nil
         desktopClients[socket] = nil
         bracketedPasteFlags[socket] = nil
+        panesInMode[socket] = nil
         paneOutputModes[socket] = nil
         foregroundPIDs[socket] = nil
         await printChanges(on: socket)
@@ -193,6 +194,7 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         windowLayouts[socket] = nil
         desktopClients[socket] = nil
         bracketedPasteFlags[socket] = nil
+        panesInMode[socket] = nil
         paneOutputModes[socket] = nil
         foregroundPIDs[socket] = nil
         await endControlClients(on: socket)
@@ -565,6 +567,8 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
     /// tmux's default `extended-keys off`, unless set.
     private var keyModes: [String: String] = [:]
     private var bracketedPasteFlags: [String: [String: Bool]] = [:]
+    private var panesInMode: [String: [String: Int]] = [:]
+    package private(set) var inputInMode: [[String]] = []
     private var paneOutputModes: [String: [String: TerminalModeTracker]] = [:]
     /// The server's paste buffers, by name, and pastes still to fail.
     package private(set) var buffers: [String: String] = [:]
@@ -698,6 +702,25 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
     package func setBracketedPaste(_ enabled: Bool, of pane: String, on name: String = "default") {
         let socket = Self.socketPath(name, in: loginDirectory)
         bracketedPasteFlags[socket, default: [:]][pane] = enabled
+    }
+
+    package func enterMode(of pane: String, on name: String = "default") {
+        panesInMode[Self.socketPath(name, in: loginDirectory), default: [:]][pane, default: 0] += 1
+    }
+
+    package func isInMode(_ pane: String, on name: String = "default") -> Bool {
+        modes(of: pane, on: Self.socketPath(name, in: loginDirectory)) > 0
+    }
+
+    private func modes(of pane: String, on socket: String) -> Int {
+        panesInMode[socket]?[pane] ?? 0
+    }
+
+    private func bracketPasteFlag(of pane: String, from client: ControlClient) -> String {
+        let reportsFlag =
+            executables[client.executable].flatMap(TmuxVersion.init(versionLine:))?.reportsBracketedPaste ?? true
+        guard reportsFlag else { return "" }
+        return modes(of: pane, on: client.socket) == 0 && bracketedPasteFlags[client.socket]?[pane] == true ? "1" : "0"
     }
 
     /// A buffer of the user's own, which no paste of Heeler's may touch.
@@ -953,7 +976,9 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
             return (block(desktops + controls), [])
         case "display-message" where words.contains(TmuxKey.paneKeyModeFormat):
             let target = words.firstIndex(of: "-t").map { words[$0 + 1] } ?? pane.paneID
-            return (block([keyModes[target] ?? "VT10x"]), [])
+            let mode = keyModes[target] ?? "VT10x"
+            let inMode = modes(of: target, on: client.socket) > 0
+            return (block([inMode && !mode.isEmpty ? "VT10x" : mode]), [])
         case "display-message" where words.contains(TmuxPaneSize.geometryFormat):
             let target = Self.value(of: "-t", in: words) ?? pane.paneID
             guard let found = listed.first(where: { $0.paneID == target }) else {
@@ -963,21 +988,31 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
             return (
                 block(["\(found.windowID) \(winSize.width) \(winSize.height) \(found.width) \(found.height)"]), []
             )
+        case "display-message" where words == ["display-message", "-p", ""]:
+            return (block([""]), [])
+        case "display-message" where words.last == TmuxChatControlClient.bracketedPasteProbeFormat:
+            let target = Self.value(of: "-t", in: words) ?? pane.paneID
+            let depth = modes(of: target, on: client.socket)
+            return (block(["\(target) \(bracketPasteFlag(of: target, from: client)) \(depth)"]), [])
         case "display-message":
             let width = pane.width, height = pane.height
-            let reportsFlag =
-                executables[client.executable].flatMap(TmuxVersion.init(versionLine:))?.reportsBracketedPaste ?? true
-            let bracketFlag: String
-            if reportsFlag {
-                bracketFlag = bracketedPasteFlags[client.socket]?[pane.paneID] == true ? "1" : "0"
-            } else {
-                bracketFlag = ""
-            }
+            let flag = bracketPasteFlag(of: pane.paneID, from: client)
+            let depth = modes(of: pane.paneID, on: client.socket)
             return (
                 block([
-                    "\(pane.paneID) \(client.window ?? "@99") \(width) \(height) 0 0 0 1 0 0 0 0 \(height - 1) 0 0 0 0 0 0 0 0 1 0 \(bracketFlag)"
+                    "\(pane.paneID) \(client.window ?? "@99") \(width) \(height) 0 0 0 1 0 0 0 0 \(height - 1) 0 0 0 0 0 0 0 0 1 0 \(flag) \(depth)"
                 ]), []
             )
+        case "if-shell" where words.count >= 6 && words[1...2] == ["-F", "-t"] && words[4] == "#{pane_in_mode}":
+            let target = words[3]
+            let own = block([])
+            let inMode = modes(of: target, on: client.socket) > 0
+            guard let branch = words.dropFirst(inMode ? 5 : 6).first else { return (own, []) }
+            let (reply, changedWindows) = answer(Self.words(of: branch), from: client, id: id)
+            return (own + reply, changedWindows)
+        case "copy-mode" where words.contains("-q"):
+            panesInMode[client.socket]?[Self.value(of: "-t", in: words) ?? pane.paneID] = nil
+            return (block([]), [])
         case "capture-pane":
             if failingCaptures > 0 {
                 failingCaptures -= 1
@@ -1022,6 +1057,9 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
         case "kill-window", "kill-session", "detach-client":
             return (block([]), [])
         case "send-keys":
+            if modes(of: Self.value(of: "-t", in: words) ?? pane.paneID, on: client.socket) > 0 {
+                inputInMode.append(words)
+            }
             if sendKeysBeforeFailure > 0 {
                 sendKeysBeforeFailure -= 1
                 return (block([]), [])
@@ -1039,6 +1077,9 @@ package actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnectio
             return (block([]), [])
         case "paste-buffer":
             let name = Self.value(of: "-b", in: words) ?? ""
+            if modes(of: Self.value(of: "-t", in: words) ?? pane.paneID, on: client.socket) > 0 {
+                inputInMode.append(words)
+            }
             if failingPastes > 0 {
                 failingPastes -= 1
                 return (block(["can't find pane: \(Self.value(of: "-t", in: words) ?? "")"], succeeded: false), [])

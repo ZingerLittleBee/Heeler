@@ -1,3 +1,4 @@
+<!-- Translated from docs/guides/tmux.md at 019c2763 -->
 # 连接 Tmux
 
 通过 SSH 将 Heeler 连接到你在 Mac 或 Linux Host 上运行的 Tmux 服务端，与 Herdr TUI 和 [Herdr Core](herdr-core.md) 并列使用。每个 Tmux socket 在 Heeler 中都是其 Host 的一个 Server，可在控制台和原生 [Chat](#chat) 中直接使用其中的会话、窗口与编程 Agent。
@@ -109,6 +110,7 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 
 - **窗口尺寸：** 当你在 iPhone 或 iPad 上查看某个 Pane 时，Heeler 会将该窗口调整为适合屏幕的尺寸，并保持在同一窗口已打开的桌面终端范围内。离开该 Pane 后会将窗口尺寸交还给其他客户端，同一会话中的其他窗口则不会被调整尺寸。
 - **滚动与轻点：** 在跟踪鼠标的程序中，拖动即可滚动，**Earlier message** 和 **Newer message** 按钮可在其中逐条跳转，轻点会作为点击传给程序，与 Tmux 的 `mouse` 设置无关。窗格处于 Tmux 复制模式或其他 Tmux 模式时，这些操作都不会传给它；请先在桌面上退出该模式。
+- **复制模式：** 在终端或 **Chat** 中输入、粘贴、**Send**、**Stop** 以及在 **Blocked** 提示上轻点按钮，都会先让窗格退出 Tmux 复制模式或其他 Tmux 模式，因此正在查看该窗格回滚记录的桌面终端会回到实时画面。
 - **Send 与 Stop：** **Send** 在确认同一个 Agent 仍位于窗格前台、未处于 **Blocked** 状态且可接收粘贴后，才会粘贴草稿并按下回车。当状态为 **Working** 或 **Blocked** 且草稿为空时，对所有受支持的 Agent（包括 Grok Build），**Send** 都会变为 **Stop**。
 - **Add：** 在 Composer 中轻点 **Add**，或在 Direct Input 的 **More** 菜单中轻点 **Add Image**、**Paste Image** 或 **Add File**，通过 SFTP 上传图片或文件并插入其路径。
 - **Changes 与 Skills：** 从 Agent 标题栏或 **More** 菜单打开 **Changes** 以查看所在目录未提交的 Git 变更，并在 Composer、Direct Input 或 Chat 中使用 `/` 或 **Skills** 浏览并插入 Host 上的技能。
