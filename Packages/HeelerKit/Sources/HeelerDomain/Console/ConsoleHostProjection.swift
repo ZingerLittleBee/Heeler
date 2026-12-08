@@ -21,6 +21,10 @@ package protocol ConsoleHostProjection: AnyObject, Sendable {
     /// What the connected core inherited, by name only (ADR 0034).
     var leakedEnvironmentNames: Set<String> { get }
     var transportGeneration: UInt64 { get }
+    /// Counts the times the projection dropped what Agent detection told it
+    /// and a launch uses. An answer from before the last drop is no list to
+    /// launch from until the Host is asked again.
+    var agentDetectionRevision: UInt64 { get }
     var isAwaitingSnapshot: Bool { get }
     /// Whether input must wait: unlike `isAwaitingSnapshot`, this also covers a
     /// connection replaced without any non-connected status.
@@ -313,6 +317,9 @@ extension ConsoleHostProjection {
     package var isAwaitingFreshSnapshot: Bool { isAwaitingSnapshot }
 
     package var isCheckingConnection: Bool { false }
+
+    /// Most Hosts keep what detection told them for as long as they are listed.
+    package var agentDetectionRevision: UInt64 { 0 }
 
     package func pauseHealthChecks() async {}
 

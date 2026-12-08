@@ -101,6 +101,14 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     private let memory: HerdrCoreHostMemory
     private let gitGate: GitExecGate
     private var openCodeVersion: String?
+    /// Counts the looks for Agents in the order they start, and names the
+    /// one whose version is held, so a look answered late never takes back
+    /// what a later one found. A launch reads the version right after a form
+    /// opens on a remembered list, with no look of its own in between.
+    private var agentLooks: UInt64 = 0
+    private var openCodeVersionLook: UInt64 = 0
+    /// Counts the times `openCodeVersion` was dropped: see the protocol.
+    package private(set) var agentDetectionRevision: UInt64 = 0
     package private(set) var apiRevision: Int?
     package private(set) var acceptsAgentCommand = false
     private var cachedCommandSchema: (instanceID: String, acceptsAgentCommand: Bool)?
@@ -322,7 +330,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 commandSchemaTask = nil
                 apiRevision = nil
                 acceptsAgentCommand = false
-                openCodeVersion = nil
+                forgetAgentDetection()
                 server = nil
                 invalidateInventory()
             }
@@ -359,7 +367,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             apiRevision = session.currentAPIRevision
             commandSchemaTask?.cancel()
             commandSchemaTask = nil
-            openCodeVersion = nil
+            forgetAgentDetection()
             if let cached = cachedCommandSchema, cached.instanceID == server.instanceID {
                 acceptsAgentCommand = cached.acceptsAgentCommand
             } else {
@@ -407,7 +415,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     private func checkCommandSchema(on expected: RexServerStatus, deferInitialRead: Bool = false) {
         commandSchemaTask?.cancel()
         acceptsAgentCommand = false
-        openCodeVersion = nil
+        forgetAgentDetection()
         commandSchemaTask = Task { [weak self, session] in
             if deferInitialRead {
                 do {
@@ -1236,15 +1244,33 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         return value
     }
 
+    /// The version goes with the server it was read on, and a launch names an
+    /// OpenCode session only when it knows it.
+    private func forgetAgentDetection() {
+        openCodeVersion = nil
+        agentDetectionRevision &+= 1
+    }
+
     package func availableAgentKinds() async throws -> [SupportedAgentKind] {
+        agentLooks &+= 1
+        let look = agentLooks
         if let server {
             await ensureCommandSchema(on: server)
         }
         guard acceptsAgentCommand else { throw Self.unavailable }
+        // An answer read over a link since replaced is none, even when the
+        // new link reached the same server: what it told was dropped with the
+        // link, and is for the ask made on the new one to tell again.
+        let revision = agentDetectionRevision
         let (server, projects) = try await agentDiscoveryConnection()
         let found = try await projects.discoverRexAgents()
-        guard self.server == server else { throw TransportError.rexServerGone }
-        openCodeVersion = found.openCodeVersion
+        guard self.server == server, agentDetectionRevision == revision else {
+            throw TransportError.rexServerGone
+        }
+        if look > openCodeVersionLook {
+            openCodeVersion = found.openCodeVersion
+            openCodeVersionLook = look
+        }
         return found.kinds
     }
 

@@ -59,6 +59,10 @@ private final class HeelerSSHAttachPumpCancellation: Sendable {
     }
 }
 
+/// A tap found the session-file channel being opened by a caller that does
+/// not ask the Host again (`acquireSessionFileClient(forUser:)`).
+private struct SessionFileClientOpenInOtherHands: Error {}
+
 private final class AcquiredSessionFileClientID: Sendable {
     private let storage = Mutex<UInt64?>(nil)
 
@@ -495,6 +499,8 @@ package actor HeelerSSHTransport: Transport {
     private var pooledNotificationFileOperations: Set<UUID> = []
     private var sessionFilePool = SessionFileClientPool<SSHSFTPClient>()
     private var sessionFileClientOpening: Task<Void, any Error>?
+    /// Whether `sessionFileClientOpening` is a tap's open, which asks the Host again.
+    private var sessionFileClientOpeningIsForUser = false
     private var sessionFileClientIdleRelease: Task<Void, Never>?
     private var sessionFileReopenFailureCount = 0
     private var sessionFileReopenNotBefore: ContinuousClock.Instant?
@@ -1182,10 +1188,21 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
+    /// `forUser` is a tap the user waits on. It is admitted at normal
+    /// priority, so it may take the session slot kept from background work;
+    /// Chat's reopen backoff does not hold it back; and a channel it opens
+    /// asks the Host again after a refusal, as `HostSFTPRefusal` reads the
+    /// user asking. It never waits on an open another caller started without
+    /// asking again, which may be queued behind that kept slot or fail on the
+    /// refusal the user is asking past: it throws
+    /// `SessionFileClientOpenInOtherHands` and the caller reads on a channel
+    /// of its own.
     private func acquireSessionFileClient(
-        recordingInto box: AcquiredSessionFileClientID? = nil
+        recordingInto box: AcquiredSessionFileClientID? = nil,
+        forUser: Bool = false
     ) async throws -> (id: UInt64, client: SSHSFTPClient) {
-        let priority = SSHOperationContext.effectivePriority(.background)
+        let ambient = SSHOperationContext.effectivePriority(.background)
+        let priority: SSHChannelAdmission.Priority = forUser && ambient == .background ? .normal : ambient
         let isInteractive = priority == .interactive
         while true {
             try Task.checkCancellation()
@@ -1199,10 +1216,11 @@ package actor HeelerSSHTransport: Transport {
                 return acquired
             }
             if let opening = sessionFileClientOpening {
+                if forUser, !sessionFileClientOpeningIsForUser { throw SessionFileClientOpenInOtherHands() }
                 try await opening.value
                 continue
             }
-            if !isInteractive {
+            if priority == .background {
                 if sessionFilePool.entryCount >= 1 {
                     try await waitForSessionFileDrain()
                     continue
@@ -1216,12 +1234,16 @@ package actor HeelerSSHTransport: Transport {
                 continue
             }
             let opening = Task { () throws -> Void in
-                defer { sessionFileClientOpening = nil }
+                defer {
+                    sessionFileClientOpening = nil
+                    sessionFileClientOpeningIsForUser = false
+                }
                 let lease = try await channelAdmission.acquire(.ordinarySession, priority: priority)
                 let openTimeout = max(requestTimeout, Self.sessionFileOpenReclamationTimeout)
                 let client: SSHSFTPClient
                 do {
-                    client = try await openSFTP(interactive: isInteractive, timeout: openTimeout)
+                    client = try await openSFTP(
+                        askingAgain: forUser, interactive: isInteractive, timeout: openTimeout)
                 } catch {
                     await lease.release()
                     throw error
@@ -1235,6 +1257,7 @@ package actor HeelerSSHTransport: Transport {
                 scheduleSessionFileClientIdleRelease(for: id)
             }
             sessionFileClientOpening = opening
+            sessionFileClientOpeningIsForUser = forUser
             try await opening.value
         }
     }
@@ -1294,9 +1317,10 @@ package actor HeelerSSHTransport: Transport {
     @inline(never)
     private func runOnSessionFileClient(
         recordingIDInto box: AcquiredSessionFileClientID,
+        forUser: Bool = false,
         _ operation: @escaping @Sendable (SSHSFTPClient) async throws -> ErasedSendable
     ) async throws -> ErasedSendable {
-        let (id, client) = try await acquireSessionFileClient(recordingInto: box)
+        let (id, client) = try await acquireSessionFileClient(recordingInto: box, forUser: forUser)
         do {
             let value = try await operation(client)
             await finishSessionFileRead(id: id, retiresChannel: false)
@@ -2341,6 +2365,11 @@ package actor HeelerSSHTransport: Transport {
         await channelAdmission.snapshot().ordinarySession
     }
 
+    /// The held session-file SFTP channel, nil while none is held.
+    package func sessionFileClientIDForTesting() -> UInt64? {
+        sessionFilePool.currentID
+    }
+
     package func oneShotChannelCountForTesting() async -> Int {
         await connection.oneShotRegistryCountForTesting()
     }
@@ -2405,24 +2434,39 @@ package actor HeelerSSHTransport: Transport {
 
     /// Directories-only SFTP listing of one absolute Host filesystem path.
     /// Invalid paths fail before any channel opens.
+    ///
+    /// Each listing is a tap the user waits on. It runs on the held
+    /// session-file channel Chat's reads share rather than opening and closing
+    /// a channel of its own, so going from folder to folder costs one SFTP
+    /// round trip, not a channel open, a subsystem start and a close. A folder
+    /// that is missing or unreadable keeps the channel; a channel-level
+    /// failure condemns it, as for Chat. While another caller is opening that
+    /// channel without asking the Host again, it lists on a channel of its
+    /// own, as it always did (`acquireSessionFileClient(forUser:)`).
     package func listDirectories(at path: String) async throws -> RemoteDirectoryListing {
         guard Self.validatedDirectoryPath(path) != nil else {
             throw TransportError.invalidDirectoryPath(path: path)
         }
+        let timeout = requestTimeout
         do {
-            return try await channelAdmission.withChannel(.ordinarySession) {
-                let sftp = try await self.openSFTP(askingAgain: true)
-                do {
-                    let listing = try await sftp.listDirectories(
-                        at: path,
-                        timeout: self.requestTimeout)
-                    try? await sftp.close(timeout: .seconds(2))
-                    return RemoteDirectoryListing(
-                        directories: listing.entries.map(\.name),
-                        truncated: listing.truncated)
-                } catch {
-                    try? await sftp.close(timeout: .seconds(2))
-                    throw error
+            do {
+                let listed = try await runOnSessionFileClient(
+                    recordingIDInto: AcquiredSessionFileClientID(), forUser: true
+                ) { client in
+                    ErasedSendable(try await Self.directories(at: path, over: client, timeout: timeout))
+                }
+                return try listed.unwrap(as: RemoteDirectoryListing.self)
+            } catch is SessionFileClientOpenInOtherHands {
+                return try await channelAdmission.withChannel(.ordinarySession) {
+                    let sftp = try await self.openSFTP(askingAgain: true)
+                    do {
+                        let listing = try await Self.directories(at: path, over: sftp, timeout: timeout)
+                        try? await sftp.close(timeout: .seconds(2))
+                        return listing
+                    } catch {
+                        try? await sftp.close(timeout: .seconds(2))
+                        throw error
+                    }
                 }
             }
         } catch let error as TransportError {
@@ -2433,6 +2477,13 @@ package actor HeelerSSHTransport: Transport {
             if let failure = Self.directoryListingFailure(for: error, path: path) { throw failure }
             throw await mapOperationError(error)
         }
+    }
+
+    private static func directories(
+        at path: String, over client: SSHSFTPClient, timeout: Duration
+    ) async throws -> RemoteDirectoryListing {
+        let listing = try await client.listDirectories(at: path, timeout: timeout)
+        return RemoteDirectoryListing(directories: listing.entries.map(\.name), truncated: listing.truncated)
     }
 
     private static func directoryListingFailure(for error: any Error, path: String) -> TransportError? {
