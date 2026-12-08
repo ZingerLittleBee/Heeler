@@ -26,6 +26,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Answer a Claude Code question with previews from **Chat** the way you meant. The notes field now names the answer it goes with and points to **Chat about this** for an answer in your own words, a long note no longer stops the card, a note on the first answer no longer reaches Claude with no answer chosen, and a question whose top is off screen no longer offers answer buttons that typed into the note. (#1113; PR #1150)
 - Stop Antigravity CLI **Swarm** worker conversations and the **Board** from snapping to the bottom for a single frame during an upward overscroll bounce by holding offscreen row height adjustments and incoming list updates until the scroll returns within bounds.
 - Keep **Tmux** multi-pane inventory updates and Host conversation scanning working reliably: fix the Perl slurp scope and POSIX `awk` fallback formatting in the tmux inventory loop, and avoid a macOS `ksh` `amp` shell-function name collision when scanning Amp threads.
 - Stop the previous turn's finished **Background Work** or completed **Steps** strip from briefly flashing above the **Chat** input when you send a new message.
