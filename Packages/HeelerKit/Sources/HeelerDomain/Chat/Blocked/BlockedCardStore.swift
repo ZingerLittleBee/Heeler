@@ -1701,7 +1701,7 @@ package final class BlockedCardStore {
         let rows = dialog.rows.clamped(to: screen.rows.indices)
         var numbered: [Int: String] = [:]
         let focused = dialog.focus.focusedOrdinal.flatMap(dialog.option)
-        let focusTakesDigits = focused?.input == nil && focused?.role != .chat
+        let focusTakesDigits = focused?.input == nil && focused?.role != .chat && !dialog.subject.showsPreviews
         for option in dialog.options where focusTakesDigits && option.input == nil {
             if let number = option.number { numbered[number] = option.label }
         }
