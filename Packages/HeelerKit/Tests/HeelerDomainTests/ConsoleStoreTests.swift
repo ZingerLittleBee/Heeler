@@ -24,18 +24,14 @@ struct ConsoleStoreTests {
         initialDelay: .milliseconds(10), multiplier: 2, maxDelay: .milliseconds(50))
 
     /// A store whose session factory routes each Host to its scripted
-    /// transport; unknown Hosts fail the connect. Pins default to an isolated
-    /// suite so leftover `UserDefaults.standard` data cannot reorder the list.
+    /// transport; unknown Hosts fail the connect. Pins use in-memory defaults
+    /// unless supplied, so app preferences cannot reorder the list.
     private func makeStore(
         transports: [Host.ID: ScriptedTransport],
         reconnectPolicy: ReconnectPolicy = Self.fastPolicy,
         pins: PinnedAgentsStore? = nil
     ) -> ConsoleStore {
-        let resolvedPins =
-            pins
-            ?? PinnedAgentsStore(
-                defaults: UserDefaults(suiteName: "hm-console-pins-\(UUID().uuidString)")
-                    ?? .standard)
+        let resolvedPins = pins ?? PinnedAgentsStore(defaults: InMemoryUserDefaults())
         return ConsoleStore(
             snapshotRetryDelay: .milliseconds(10), pins: resolvedPins
         ) { host, subscriptions in
@@ -366,12 +362,6 @@ struct ConsoleStoreTests {
         #expect(store.closesTab(of: alone))
         #expect(!store.closesTab(of: split))
         #expect(!store.closesWorkspaceWithTab(of: split))
-    }
-
-    private func makePinDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suiteName = "hm-console-pins-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
     }
 
     private func waitUntil(
@@ -1326,8 +1316,7 @@ struct ConsoleStoreTests {
         let transport = ScriptedTransport(snapshot: .fixture(agents: []))
         let console = makeStore(transports: [host.id: transport])
         defer { console.setHosts([]) }
-        let (defaults, cleanup) = try makePinDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let hostStore = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         try hostStore.add(host)
         let token = APNSDeviceToken(hex: "0a1b2c3d", environment: .sandbox)
@@ -1545,8 +1534,7 @@ struct ConsoleStoreTests {
     }
 
     @Test func togglePinResortsThePublishedListImmediately() async throws {
-        let (defaults, cleanup) = try makePinDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let pins = PinnedAgentsStore(defaults: defaults)
         let hostA = Host.fixture(name: "alpha", address: "a.example")
         let hostB = Host.fixture(name: "beta", address: "b.example")
@@ -2514,9 +2502,7 @@ struct ConsoleStoreTests {
         let connectGate = ScriptedTransportCallGate()
         let store = ConsoleStore(
             snapshotRetryDelay: .milliseconds(10),
-            pins: PinnedAgentsStore(
-                defaults: UserDefaults(suiteName: "hm-console-pins-\(UUID().uuidString)")
-                    ?? .standard)
+            pins: PinnedAgentsStore(defaults: InMemoryUserDefaults())
         ) { host, subscriptions in
             EventsSession(
                 subscriptions: subscriptions,
@@ -3889,12 +3875,10 @@ struct ConsoleStoreTests {
         // `isConnected` flips false, so the reconnect must replace the
         // Transport instead of resubscribing on it.
         try await first.close()
-        try await waitUntil("the replacement transport should connect") {
+        try await waitUntil("the replacement transport should connect and advance the projected generation") {
             let resubscribed = await second.capturedSubscriptions.isEmpty == false
-            return resubscribed && store.hostStatuses[host.id] == .connected
-        }
-        try await waitUntil("the projected generation should advance") {
-            store.hostConnectionGenerations[host.id] == 1
+            return resubscribed && store.hostConnectionGenerations[host.id] == 1
+                && store.hostStatuses[host.id] == .connected
         }
 
         store.setHosts([])

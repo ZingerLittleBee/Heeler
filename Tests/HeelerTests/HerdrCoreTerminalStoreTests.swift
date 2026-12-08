@@ -49,7 +49,7 @@ struct HerdrCoreTerminalStoreTests {
                     return session
                 },
                 coreHostMemory: HerdrCoreHostMemory(
-                    defaults: UserDefaults(suiteName: "core-terminals-\(UUID().uuidString)") ?? .standard),
+                    defaults: InMemoryUserDefaults()),
                 // Rename asks the platform as each connection lands; this follows the asks
                 // a Composer and New Agent make.
                 herdrAppRename: false)

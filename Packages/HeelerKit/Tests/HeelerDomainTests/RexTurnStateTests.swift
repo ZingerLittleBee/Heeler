@@ -27,10 +27,6 @@ struct RexTurnStateTests {
             follow: link.map { RexStatusFollow(id: $0, finishedTurns: turns) })
     }
 
-    private func suite() throws -> UserDefaults {
-        try #require(UserDefaults(suiteName: "rex-done-\(UUID().uuidString)"))
-    }
-
     /// A done reads Done until this device looks at the Agent, then Idle. The
     /// same done reported again ends nothing while the link heard every report
     /// between, and an idle after it neither; the next finished turn reads
@@ -184,7 +180,7 @@ struct RexTurnStateTests {
     /// terminals the server no longer lists, with another server instance and
     /// with its Host.
     @Test func theMemorySurvivesARelaunchAndGoesWithItsTerminalsAndHost() throws {
-        let defaults = try suite()
+        let defaults = InMemoryUserDefaults()
         let host = UUID()
         let memory = HerdrCoreHostMemory(defaults: defaults)
         memory.noteCore("instance-0001", for: host)

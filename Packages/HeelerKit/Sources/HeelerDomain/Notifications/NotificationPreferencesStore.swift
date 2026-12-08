@@ -95,9 +95,10 @@ package final class NotificationPreferencesStore {
     /// on a read that failed, and on any other Host.
     private var helperPresentations: [Host.ID: HostHelperPresentation] = [:]
     /// What a Host last confirmed, held for its banner gate while it is read
-    /// again. Reads repeat with the connection, and over a remote link any
-    /// Host's takes seconds: a Helper's, and Herdr TUI's plugin files alike.
-    private var settingsDuringReRead: [Host.ID: HostSettings] = [:]
+    /// again or written. Reads repeat with the connection, and over a remote
+    /// link any Host's takes seconds: a Helper's, and Herdr TUI's plugin files
+    /// alike.
+    private var heldSettings: [Host.ID: HostSettings] = [:]
     /// What each Host last settled on, shown while it is read again so Settings
     /// keeps its rows steady. Display only: no gate reads it.
     private var settledBeforeReRead: [Host.ID: HostState] = [:]
@@ -162,7 +163,7 @@ package final class NotificationPreferencesStore {
         helperPresentations = helperPresentations.filter { unchanged.contains($0.key) }
         setupIssues = setupIssues.filter { unchanged.contains($0.key) }
         knownKeys = knownKeys.filter { unchanged.contains($0.key) }
-        settingsDuringReRead = settingsDuringReRead.filter { unchanged.contains($0.key) }
+        heldSettings = heldSettings.filter { unchanged.contains($0.key) }
         settledBeforeReRead = settledBeforeReRead.filter { unchanged.contains($0.key) }
         operations = operations.filter { unchanged.contains($0.key) }
         pendingSeenMarks = pendingSeenMarks.filter { unchanged.contains($0.key) }
@@ -386,7 +387,7 @@ package final class NotificationPreferencesStore {
     }
 
     private func markUnregistered(_ hostID: Host.ID) {
-        settingsDuringReRead[hostID] = nil
+        heldSettings[hostID] = nil
         settledBeforeReRead[hostID] = nil
         settledRefreshTokens[hostID] = nil
         guard confirmedSettings(for: hostID) != nil else { return }
@@ -440,7 +441,7 @@ package final class NotificationPreferencesStore {
         operations[host.id] = operation
         activeRefreshTokens[host.id] = token
         if states[host.id] != .loading {
-            settingsDuringReRead[host.id] = confirmedSettings(for: host.id)
+            heldSettings[host.id] = confirmedSettings(for: host.id)
             settledBeforeReRead[host.id] = states[host.id]
         }
         states[host.id] = .loading
@@ -536,6 +537,7 @@ package final class NotificationPreferencesStore {
         }
         let operationID = UUID()
         operations[host.id] = operationID
+        heldSettings[host.id] = settings
         states[host.id] = .updating(settings)
         defer { writeSeenMarks(for: host.id) }
         do {
@@ -582,11 +584,19 @@ package final class NotificationPreferencesStore {
     /// flags, or nil when this device is not registered or the Host's truth
     /// is unknown (unreachable, still loading, never refreshed) — in which
     /// case the banner fails closed, matching the plugin's semantics. A Host
-    /// being read again keeps what it last confirmed until the read settles.
+    /// being read again or written keeps what it last confirmed until it
+    /// settles, and the user's choices narrow it at once.
     package func confirmedTriggers(for hostID: Host.ID) -> NotificationTriggerPreferences? {
-        let held = states[hostID] == .loading ? settingsDuringReRead[hostID] : nil
+        if let choices, !choices.wants(hostID) { return nil }
+        let held: HostSettings? =
+            switch states[hostID] {
+            case .loading, .updating: heldSettings[hostID]
+            case .idle, .failed, .unavailable, nil: nil
+            }
         guard let settings = confirmedSettings(for: hostID) ?? held, settings.isRegistered else { return nil }
-        return settings.notify
+        guard let choices else { return settings.notify }
+        return NotificationTriggerPreferences(
+            blocked: settings.notify.blocked, done: settings.notify.done && choices.done)
     }
 
     /// Whether a core Host may show a Live Activity: this device's confirmed

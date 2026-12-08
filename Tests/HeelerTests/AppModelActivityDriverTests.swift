@@ -238,14 +238,12 @@ struct AppModelActivityDriverTests {
     }
 
     @Test func protectedDataBecomingAvailableReloadsCatalogWithoutSweepingCaches() async throws {
-        let suite = "app-model-bfu-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
+        let defaults = InMemoryUserDefaults()
         let chatRoot = FileManager.default.temporaryDirectory
             .appending(path: "AppModelBFUChat-\(UUID().uuidString)", directoryHint: .isDirectory)
         let filesRoot = FileManager.default.temporaryDirectory
             .appending(path: "AppModelBFUFiles-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer {
-            defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: chatRoot)
             try? FileManager.default.removeItem(at: filesRoot)
         }

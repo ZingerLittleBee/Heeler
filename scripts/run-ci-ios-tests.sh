@@ -525,6 +525,7 @@ wait_for_tmux_fixture() {
 }
 
 if [[ "$ci_lane" == macos-unit ]]; then
+    export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-16}"
     run_swift_test "HeelerKit macOS unit tests" "$repo_root/Packages/HeelerKit" \
         "$fixture_dir/macos-unit.log" 0 4 \
         --skip "$macos_e2e_target_regex"

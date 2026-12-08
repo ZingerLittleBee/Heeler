@@ -35,6 +35,21 @@ package final class RemoteDirectoryBrowser: Identifiable {
     private var loadTask: Task<Void, Never>?
     private var requestedPath: String?
     private var requestedFallbackToHome = false
+    /// Every listing this browser has read, by path. Going back to a folder
+    /// shows its listing at once while the Host is asked again, so a folder
+    /// made on the Host meanwhile still shows up.
+    private var listings: [String: RemoteDirectoryListing] = [:]
+
+    /// What the browser showed before a remembered listing took its place,
+    /// put back if the Host no longer lists that folder.
+    private struct Screen {
+        let path: String?
+        let directories: [String]
+        let symbolicLinks: Set<String>
+        let truncated: Bool
+        let filter: String
+        let refusal: String?
+    }
 
     package init(
         initialPath: String? = nil,
@@ -128,8 +143,19 @@ package final class RemoteDirectoryBrowser: Identifiable {
         requestedPath = path
         requestedFallbackToHome = fallbackToHome
         errorMessage = nil
-        isLoading = true
-        loadTask = Task { [weak self] in
+        var trace = PerfTrace.beginInterval("directory-browser.load")
+        var before: Screen?
+        if let path, let known = listings[path] {
+            before = Screen(
+                path: currentPath, directories: directories, symbolicLinks: symbolicLinks,
+                truncated: truncated, filter: filter, refusal: refusal)
+            show(known, at: path)
+            PerfTrace.endInterval(trace, "outcome=remembered")
+            trace = PerfTrace.beginInterval("directory-browser.load", "reread=1")
+        } else {
+            isLoading = true
+        }
+        loadTask = Task { [weak self, trace, before] in
             guard let self else { return }
             do {
                 let target: String
@@ -141,6 +167,10 @@ package final class RemoteDirectoryBrowser: Identifiable {
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
+                        // A read the user has left behind may still end in an
+                        // SSH error; it says nothing about the folder.
+                        try Task.checkCancellation()
+                        self.listings[path] = nil
                         guard fallbackToHome, Self.shouldFallBackToHome(after: error) else {
                             throw error
                         }
@@ -159,26 +189,47 @@ package final class RemoteDirectoryBrowser: Identifiable {
                 }
                 try Task.checkCancellation()
                 guard !Task.isCancelled else { return }
-                if self.currentPath != target {
-                    self.filter = ""
-                    self.refusal = nil
-                }
-                self.currentPath = target
-                self.directories = listing.directories
-                self.symbolicLinks = listing.symbolicLinks
-                self.truncated = listing.truncated
-                self.errorMessage = nil
-                self.isLoading = false
+                self.listings[target] = listing
+                self.show(listing, at: target)
+                PerfTrace.endInterval(trace, "outcome=listed")
             } catch is CancellationError {
+                PerfTrace.endInterval(trace, "outcome=cancelled")
                 guard !Task.isCancelled else { return }
                 self.isLoading = false
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else {
+                    PerfTrace.endInterval(trace, "outcome=cancelled")
+                    return
+                }
                 // Keep the prior path, listing and filter until navigation succeeds.
+                if let before { self.restore(before) }
                 self.errorMessage = Self.message(for: error)
                 self.isLoading = false
+                PerfTrace.endInterval(trace, "outcome=failed")
             }
         }
+    }
+
+    private func show(_ listing: RemoteDirectoryListing, at path: String) {
+        if currentPath != path {
+            filter = ""
+            refusal = nil
+        }
+        currentPath = path
+        directories = listing.directories
+        symbolicLinks = listing.symbolicLinks
+        truncated = listing.truncated
+        errorMessage = nil
+        isLoading = false
+    }
+
+    private func restore(_ screen: Screen) {
+        currentPath = screen.path
+        directories = screen.directories
+        symbolicLinks = screen.symbolicLinks
+        truncated = screen.truncated
+        filter = screen.filter
+        refusal = screen.refusal
     }
 
     private static func shouldFallBackToHome(after error: any Error) -> Bool {

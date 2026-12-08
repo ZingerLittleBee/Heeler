@@ -399,6 +399,81 @@ struct HerdrCoreTransportE2ETests {
         }
     }
 
+    @Test("folder browsing keeps one SFTP channel from one folder to the next, through a missing folder")
+    func folderBrowsingKeepsOneSFTPChannel() async throws {
+        try await CoreSSHFixture.with { fixture in
+            let root = "\(fixture.configuration.homePath)/\(fixture.session)-browse"
+            try await fixture.makeDirectory("\(root)/inner/deeper")
+            let transport = try await fixture.connectCore()
+            do {
+                let ssh = try #require(transport.hostServices as? HeelerSSHTransport)
+                #expect(await ssh.ordinarySessionChannelCountForTesting() == 0)
+
+                #expect(try await ssh.listDirectories(at: root).directories == ["inner"])
+                let channel = try #require(await ssh.sessionFileClientIDForTesting())
+                #expect(await ssh.ordinarySessionChannelCountForTesting() == 1)
+
+                #expect(try await ssh.listDirectories(at: "\(root)/inner").directories == ["deeper"])
+                #expect(await ssh.sessionFileClientIDForTesting() == channel)
+
+                // A folder that is gone is the folder's failure, not the channel's.
+                await #expect(throws: TransportError.invalidDirectoryPath(path: "\(root)/gone")) {
+                    try await ssh.listDirectories(at: "\(root)/gone")
+                }
+                #expect(try await ssh.listDirectories(at: root).directories == ["inner"])
+                #expect(await ssh.sessionFileClientIDForTesting() == channel)
+                #expect(await ssh.ordinarySessionChannelCountForTesting() == 1)
+
+                try await transport.close()
+            } catch {
+                try? await transport.close()
+                throw error
+            }
+        }
+    }
+
+    @Test("a folder listing takes the session slot kept for foreground work while Chat's open waits for its own")
+    func folderBrowsingDoesNotWaitBehindABackgroundOpen() async throws {
+        try await CoreSSHFixture.with { fixture in
+            let root = "\(fixture.configuration.homePath)/\(fixture.session)-busy"
+            try await fixture.makeDirectory("\(root)/inner")
+            _ = try await fixture.require("printf hi > " + GitProbe.singleQuoted("\(root)/note.txt"))
+            let transport = try await fixture.connectCore()
+            do {
+                let ssh = try #require(transport.hostServices as? HeelerSSHTransport)
+                let admission = ssh.channelAdmission
+                // Three sessions busy: a background open may not take the fourth.
+                var leases: [SSHChannelAdmissionLease] = []
+                for _ in 0..<3 { leases.append(try await admission.acquire(.ordinarySession, priority: .normal)) }
+                let held = leases
+                let chatRead = Task {
+                    try await ssh.readFileSlice(RemoteFileRange(path: "\(root)/note.txt", offset: 0, maxBytes: 16))
+                }
+                try await eventually { await admission.waitingRequests() == 1 }
+
+                let listing = Task { try await ssh.listDirectories(at: root) }
+                // A listing stuck behind Chat's open would ignore cancellation,
+                // so the watchdog also lets that open through.
+                let deadline = Task {
+                    try await Task.sleep(for: .seconds(15))
+                    Issue.record("The folder listing waited behind Chat's background open")
+                    listing.cancel()
+                    for lease in held { await lease.release() }
+                }
+                let directories = try await listing.value.directories
+                deadline.cancel()
+                #expect(directories == ["inner"])
+
+                for lease in held { await lease.release() }
+                #expect(try await chatRead.value.data == Data("hi".utf8))
+                try await transport.close()
+            } catch {
+                try? await transport.close()
+                throw error
+            }
+        }
+    }
+
     @Test("a Composer Send pastes through the Attach and submits in the program's keyboard mode, and a program that exits before the submit gets nothing")
     func composerPasteThenSubmit() async throws {
         try await CoreSSHFixture.with { fixture in
@@ -447,7 +522,7 @@ struct HerdrCoreTransportE2ETests {
                 HerdrCoreHostSession(connect: { try await fixture.connectCore() }, keepalive: nil)
             },
             coreHostMemory: HerdrCoreHostMemory(
-                defaults: UserDefaults(suiteName: "core-send-\(UUID())") ?? .standard))
+                defaults: InMemoryUserDefaults()))
         store.setHosts([host])
         await store.resume()
         defer { store.setHosts([]) }
@@ -599,7 +674,7 @@ struct HerdrCoreTransportE2ETests {
             },
             coreHostMemory: HerdrCoreHostMemory())
         let presentation = TerminalListPresentationStore(
-            defaults: UserDefaults(suiteName: "core-\(UUID())") ?? .standard)
+            defaults: InMemoryUserDefaults())
         func cards() -> [String] {
             presentation.projection(hosts: [host], console: store).workspaces()
                 .map { "\($0.title): \($0.terminals.map(\.paneID).joined(separator: " "))" }

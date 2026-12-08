@@ -35,9 +35,7 @@ struct NotificationPreferencesStoreTests {
         let catalog = [rex, other, unknown, windows, pipe, host]
         let kernels = [rex.id: HerdrCoreLocator.macOSKernel, other.id: HerdrCoreLocator.linuxKernel,
                        windows.id: HerdrCoreLocator.windowsKernel, pipe.id: HerdrCoreLocator.macOSKernel]
-        let suite = "heeler-lab-banner-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         func open() -> (NotificationPreferencesStore, NotificationChoices) {
             let choices = NotificationChoices(defaults: defaults)
             let preferences = NotificationPreferencesStore(

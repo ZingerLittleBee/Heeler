@@ -288,6 +288,14 @@ package final class ConsoleStore {
     @ObservationIgnored package private(set) var savedWorkspaceStructuresRevision: UInt64 = 0
 
     @ObservationIgnored private var skillsCache: [SkillsCacheKey: [AgentSkill]] = [:]
+    /// Each Server entry's last Resume list. It outlives a reconnect, since
+    /// the sheet scans again behind it, and goes with the entry or a memory
+    /// warning.
+    @ObservationIgnored package let resumeLists = ResumeListCache()
+    /// Counts the asks for a Host's Agent kinds and Templates in the order
+    /// they start (`HostRuntimeState.agentDetection`). Never reset, since an
+    /// ask outlives a memory warning.
+    @ObservationIgnored private var agentDetectionAsks: UInt64 = 0
     private struct AccountDirectoriesCacheKey: Hashable {
         let hostID: Host.ID
         let generation: UInt64
@@ -930,6 +938,7 @@ package final class ConsoleStore {
             agentUsageStores.removeValue(forKey: id)?.invalidate()
             invalidateHostIntegrationCaches(for: id)
             hostAccountsStores.removeValue(forKey: id)
+            resumeLists.removeHost(id)
             widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
             limitsPrewarmTasks.removeValue(forKey: id)?.task.cancel()
             terminalSnapshotRevisions[id] = nil
@@ -1107,8 +1116,13 @@ package final class ConsoleStore {
             store.shedInactiveMemory()
         }
         skillsCache.removeAll()
+        resumeLists.removeAll()
         for id in hostStates.keys {
             hostStates[id]?.agyModelsCache = nil
+            // The ask order stays, so an ask out across the warning that
+            // started before one already answered keeps nothing.
+            hostStates[id]?.agentDetection?.kinds = nil
+            hostStates[id]?.agentDetection?.templates = []
         }
         accountDirectoriesCache.removeAll()
         sessionUsageStores.removeAll()
@@ -1556,11 +1570,57 @@ package final class ConsoleStore {
     }
 
     package func availableAgentKinds(on hostID: Host.ID) async throws -> [SupportedAgentKind] {
-        try await projection(for: hostID).availableAgentKinds()
+        let projection = try projection(for: hostID)
+        agentDetectionAsks &+= 1
+        let ask = agentDetectionAsks
+        let revision = projection.agentDetectionRevision
+        let kinds = try await projection.availableAgentKinds()
+        rememberDetection(on: projection) { detection in
+            // An answer the Host has since dropped its part of is not kept:
+            // the form that asked still has it, and the next open asks again.
+            guard ask > detection.kindsAsk, projection.agentDetectionRevision == revision else { return }
+            detection.kinds = kinds
+            detection.kindsAsk = ask
+            detection.revision = revision
+        }
+        return kinds
     }
 
     package func availableTemplates(on hostID: Host.ID) async throws -> [AgentTemplate] {
-        try await projection(for: hostID).availableTemplates()
+        let projection = try projection(for: hostID)
+        agentDetectionAsks &+= 1
+        let ask = agentDetectionAsks
+        let templates = try await projection.availableTemplates()
+        rememberDetection(on: projection) { detection in
+            guard ask > detection.templatesAsk else { return }
+            detection.templates = templates
+            detection.templatesAsk = ask
+        }
+        return templates
+    }
+
+    /// What `hostID` last answered, on this connection or one before it: its
+    /// Agent kinds, unless it has since dropped what a launch from that list
+    /// needs, and its Templates. Templates alone are an answer, since a Host
+    /// whose shell fails detection still starts them. Nil when neither is.
+    package func detectedAgents(on hostID: Host.ID) -> StartAgentStore.DetectedAgents? {
+        guard let state = hostStates[hostID], let detection = state.agentDetection else { return nil }
+        let kinds = detection.revision == state.projection.agentDetectionRevision ? detection.kinds : nil
+        guard kinds != nil || !detection.templates.isEmpty else { return nil }
+        return StartAgentStore.DetectedAgents(kinds: kinds ?? [], templates: detection.templates)
+    }
+
+    /// Keeps an answer only while the Host that gave it is still listed as it
+    /// was then.
+    private func rememberDetection(
+        on projection: any ConsoleHostProjection,
+        _ update: (inout HostRuntimeState.AgentDetection) -> Void
+    ) {
+        let hostID = projection.host.id
+        guard hostStates[hostID]?.projection === projection else { return }
+        var detection = hostStates[hostID]?.agentDetection ?? HostRuntimeState.AgentDetection()
+        update(&detection)
+        hostStates[hostID]?.agentDetection = detection
     }
 
     @discardableResult

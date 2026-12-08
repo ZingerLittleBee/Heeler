@@ -310,9 +310,7 @@ struct HostServerSwitchTests {
     func aKindWhoseSavedHostsDidNotReadRefusesInWords(
         kind: ServerKind, defaultsKey: String, words: String
     ) async throws {
-        let suiteName = "HostServerSwitchTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = InMemoryUserDefaults()
         defaults.set(Data("{not json".utf8), forKey: defaultsKey)
         let catalog = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         let tui = record()
@@ -378,10 +376,8 @@ struct HostServerSwitchTests {
         let tmux = record(kind: .tmux)
         let elsewhere = record(address: "build.example")
         let catalog = HostStore(volatileHosts: [tui, tmux, elsewhere])
-        let suiteName = "pair-again-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let knownHosts = try #require(UserDefaultsKnownHostsStore(suiteName: suiteName))
+        let defaults = InMemoryUserDefaults()
+        let knownHosts = UserDefaultsKnownHostsStore(defaults: defaults)
         let retired = HostKeyFingerprint(digest: Data("retired-host-key".utf8), algorithm: "ecdsa-sha2-nistp256")
         let pinned = HostKeyFingerprint(digest: Data("pinned-host-key".utf8), algorithm: "ssh-ed25519")
         let paired = UUID()

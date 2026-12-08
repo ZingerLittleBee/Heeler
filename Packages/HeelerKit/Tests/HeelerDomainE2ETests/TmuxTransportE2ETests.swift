@@ -451,9 +451,7 @@ struct TmuxTransportE2ETests {
 
     @MainActor
     private func reachTheConsole(_ fixture: TmuxSSHFixture, claude: String) async throws {
-        let suite = "tmux-e2e-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let (store, host) = try console(over: fixture, on: defaults)
         store.setHosts([host])
         await store.resume()
@@ -502,9 +500,7 @@ struct TmuxTransportE2ETests {
 
     @MainActor
     private func restartUnderTheConsole(_ fixture: TmuxSSHFixture, codex: String) async throws {
-        let suite = "tmux-e2e-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let agentWindow = ["new-window", "-d", "-t", "main:", "-n", "agent", codex, "-u"]
         let (store, host) = try console(over: fixture, on: defaults)
         do {
@@ -717,9 +713,7 @@ struct TmuxTransportE2ETests {
         onScriptResult: (@Sendable (GitExecResult) -> Void)? = nil,
         _ body: (ConsoleStore, Host) async throws -> Void
     ) async throws {
-        let suite = "tmux-e2e-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = InMemoryUserDefaults()
         let (store, host) = try console(over: fixture, on: defaults, onScriptResult: onScriptResult)
         store.setHosts([host])
         await store.resume()

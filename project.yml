@@ -376,6 +376,7 @@ targets:
     sources:
       - Tests/HeelerLiveTests
       - Packages/HeelerKit/Tests/HeelerTransportTestSupport/RealSSHFixture.swift
+      - Packages/HeelerKit/Tests/HeelerCoreTestSupport/InMemoryUserDefaults.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

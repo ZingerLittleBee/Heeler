@@ -239,6 +239,7 @@ package actor ScriptedCoreTransport: HerdrCoreTransport {
     private var shell: String?
     private var discoveredPrograms: [String] = []
     private var openCodeVersionOutput: String?
+    private var nextDiscoveryGate: ScriptedTransportCallGate?
     /// What `opencode --version` prints for a script that searches this PATH.
     private var openCodeVersionByPath: [String: String] = [:]
     private var runFailure: (any Error)?
@@ -481,6 +482,11 @@ package actor ScriptedCoreTransport: HerdrCoreTransport {
             ["welcome from the rc", "", "\(marker)\(nonce)"]
             + discoveredPrograms.map { "agent \($0)" }
             + ["version \(openCodeVersion(searching: body) ?? "")", "", "__HEELER_AGENTS_END_\(nonce)"]
+        // The answer is the one scripted when the ask arrived, however long
+        // its gate holds it.
+        let gate = nextDiscoveryGate
+        nextDiscoveryGate = nil
+        await gate?.waitUntilOpen()
         return GitExecResult(
             stdout: Data((lines.joined(separator: "\n") + "\n").utf8), stderr: Data(), exitStatus: 0)
     }
@@ -572,9 +578,12 @@ package actor ScriptedCoreTransport: HerdrCoreTransport {
 
     /// What discovery finds through the interactive shell: the programs it can
     /// run, and what OpenCode's `--version` prints.
-    package func setDiscovery(programs: [String], openCodeVersion: String? = nil) {
+    package func setDiscovery(
+        programs: [String], openCodeVersion: String? = nil, gate: ScriptedTransportCallGate? = nil
+    ) {
         discoveredPrograms = programs
         openCodeVersionOutput = openCodeVersion
+        nextDiscoveryGate = gate
     }
 
     /// Another OpenCode, found first on this PATH, as one an Agent started with its

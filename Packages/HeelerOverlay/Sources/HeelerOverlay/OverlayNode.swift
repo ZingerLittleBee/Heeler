@@ -77,6 +77,21 @@ public protocol OverlayNode: AnyObject, Sendable {
     /// Never starts the node; empty where an overlay offers none (the
     /// default, see `OverlayDiagnostics`).
     func diagnostics() async -> OverlayDiagnostics
+    var supportsSuspendWake: Bool { get }
+    func suspend() async
+    func wake(defaultInterface: String?, networkChanged: Bool) async -> Bool
+}
+
+public extension OverlayNode {
+    var supportsSuspendWake: Bool { false }
+
+    func suspend() async {
+        await stop()
+    }
+
+    func wake(defaultInterface: String?, networkChanged: Bool) async -> Bool {
+        false
+    }
 }
 
 /// A point-in-time view of a node for display. Every field is optional

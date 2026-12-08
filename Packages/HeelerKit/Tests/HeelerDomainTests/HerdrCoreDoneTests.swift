@@ -86,10 +86,6 @@ struct HerdrCoreDoneTests {
         event("title", terminal, .object(["title": .string(title)]))
     }
 
-    private func suite() throws -> UserDefaults {
-        try #require(UserDefaults(suiteName: "core-done-\(UUID().uuidString)"))
-    }
-
     private func store(
         _ transport: ScriptedCoreTransport, memory: HerdrCoreHostMemory = HerdrCoreHostMemory()
     ) async throws -> ConsoleStore {
@@ -380,7 +376,7 @@ struct HerdrCoreDoneTests {
     // MARK: Host memory
 
     @Test func seenMarksSurviveARelaunchAndAnUnseenTurnStaysDone() async throws {
-        let defaults = try suite()
+        let defaults = InMemoryUserDefaults()
         let first = ScriptedCoreTransport(coreID: "c1", subscribeResults: [
             Self.subscribeResult([
                 Self.claude("t1", state: "working"),
@@ -408,7 +404,7 @@ struct HerdrCoreDoneTests {
     }
 
     @Test func removingTheHostClearsItsSeenMarks() async throws {
-        let defaults = try suite()
+        let defaults = InMemoryUserDefaults()
         let transport = ScriptedCoreTransport(subscribeResults: [
             Self.subscribeResult([Self.claude("t1", state: "done", turn: 1)])
         ])
@@ -423,7 +419,7 @@ struct HerdrCoreDoneTests {
     }
 
     @Test func anotherCoreIDClearsTheOldCoresSeenMarks() async throws {
-        let defaults = try suite()
+        let defaults = InMemoryUserDefaults()
         let first = ScriptedCoreTransport(coreID: "c1", subscribeResults: [
             Self.subscribeResult([Self.claude("t1", state: "done", turn: 1)])
         ])
@@ -443,7 +439,7 @@ struct HerdrCoreDoneTests {
     }
 
     @Test func aRemovedTerminalTakesItsSeenMark() async throws {
-        let memory = HerdrCoreHostMemory(defaults: try suite())
+        let memory = HerdrCoreHostMemory(defaults: InMemoryUserDefaults())
         let transport = ScriptedCoreTransport(subscribeResults: [
             Self.subscribeResult([Self.claude("t1", state: "done", turn: 1)])
         ])
@@ -457,7 +453,7 @@ struct HerdrCoreDoneTests {
     }
 
     @Test func memoryFromBeforeSeenMarksStillReads() throws {
-        let defaults = try suite()
+        let defaults = InMemoryUserDefaults()
         let hostID = host.id
         // A dictionary keyed by UUID encodes as a list of keys and values.
         let older = #"["\#(hostID.uuidString)",{"coreID":"c1","directories":{"t1":"/work/app"}}]"#

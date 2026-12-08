@@ -88,6 +88,7 @@ package final actor ScriptedTransport: Transport {
     package private(set) var agentDiscoveryCount = 0
     private var availableKinds = SupportedAgentKind.allCases
     private var agentDiscoveryFailure: TransportError?
+    private var nextAgentDiscoveryGate: ScriptedTransportCallGate?
     /// Every `pane.close` received, in order; the close-pane flow (#13)
     /// asserts on the pane it targeted (and that the cancel path never
     /// appends here).
@@ -298,10 +299,12 @@ package final actor ScriptedTransport: Transport {
 
     package func setAvailableAgentKinds(
         _ kinds: [SupportedAgentKind],
-        failure: TransportError? = nil
+        failure: TransportError? = nil,
+        gate: ScriptedTransportCallGate? = nil
     ) {
         availableKinds = kinds
         agentDiscoveryFailure = failure
+        nextAgentDiscoveryGate = gate
     }
 
     /// Makes every subsequent `closePane` throw `failure`.
@@ -653,8 +656,15 @@ package final actor ScriptedTransport: Transport {
 
     package func availableAgentKinds() async throws -> [SupportedAgentKind] {
         agentDiscoveryCount += 1
-        if let agentDiscoveryFailure { throw agentDiscoveryFailure }
-        return availableKinds
+        // The answer is the one scripted when the ask arrived, however long
+        // its gate holds it.
+        let kinds = availableKinds
+        let failure = agentDiscoveryFailure
+        let gate = nextAgentDiscoveryGate
+        nextAgentDiscoveryGate = nil
+        await gate?.waitUntilOpen()
+        if let failure { throw failure }
+        return kinds
     }
 
     package func sessionSnapshot() async throws -> SessionSnapshot {

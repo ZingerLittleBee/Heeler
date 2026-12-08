@@ -15,12 +15,6 @@ import HeelerDomainTestSupport
 struct AgentListFieldsEditorTests {
     private let pluginData = Data(##"{"v":1,"sidebar":{"agents":{"row_gap":2,"rows":[[{"token":"workspace","fg":"#abc","bold":false,"dim":true}]],"rows_by_agent":{"claude":[[{"token":"terminal_title_stripped"}]]}}}}"##.utf8)
 
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suite = "sidebar-editor-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        return (defaults, { defaults.removePersistentDomain(forName: suite) })
-    }
-
     /// A connected Host whose plugin snapshot the editor can read and sync.
     private func makeSnapshots(hostID: Host.ID, transport: ScriptedTransport) async
         -> (HerdrSidebarSnapshotStore, AgentListFieldsEditor.Fetch)
@@ -33,8 +27,7 @@ struct AgentListFieldsEditorTests {
     }
 
     @Test func readOnlyUntilEditAndDraftsPersistOnlyOnSave() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let hostID = UUID(), otherID = UUID()
         let transport = ScriptedTransport()
@@ -94,8 +87,7 @@ struct AgentListFieldsEditorTests {
     }
 
     @Test func syncFromPluginFillsTheDraftAndReportsFailures() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let hostID = UUID(), offlineID = UUID()
         let transport = ScriptedTransport()
@@ -136,8 +128,7 @@ struct AgentListFieldsEditorTests {
     }
 
     @Test func staleSyncResultsNeverOverwriteALaterDraftOrEndedSession() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let hostID = UUID()
         let transport = ScriptedTransport()
@@ -170,8 +161,7 @@ struct AgentListFieldsEditorTests {
     }
 
     @Test func throwingWritesHaveVisibleFeedbackAndDoNotPublishPartialChanges() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let hostID = UUID()
         let editor = AgentListFieldsEditor(
@@ -197,8 +187,7 @@ struct AgentListFieldsEditorTests {
     }
 
     @Test func dirtyHostIDsCompareDraftToOptionalSavedLayoutNotEffectiveRows() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let unsavedID = UUID(), savedID = UUID(), otherID = UUID()
         let transport = ScriptedTransport()
@@ -231,8 +220,7 @@ struct AgentListFieldsEditorTests {
     }
 
     @Test func underlyingSourceStaysTruthfulDuringDrafts() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let hostID = UUID(), savedID = UUID(), loadingID = UUID()
         let transport = ScriptedTransport()
@@ -298,8 +286,7 @@ struct AgentListFieldsEditorTests {
     }
 
     @Test func syncCopiesFullLayoutAndKeepsDraftOnFailureWithDistinctCopy() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let snapshot = AgentRowLayoutSnapshot(
             layout: AgentRowLayout(
@@ -358,8 +345,7 @@ struct AgentListFieldsEditorTests {
     }
 
     @Test func successfulSaveDropsAnInFlightSyncResult() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let hostID = UUID()
         let transport = ScriptedTransport()
@@ -406,8 +392,7 @@ struct AgentListFieldsEditorTests {
 
     @Test(arguments: savedCatalogs)
     func savedCatalogFromAnotherBuildDoesNotBlockEdits(label: String, json: String) throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         defaults.set(Data(json.utf8), forKey: "agent-row-layouts")
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let editor = AgentListFieldsEditor(
@@ -420,8 +405,7 @@ struct AgentListFieldsEditorTests {
     }
 
     @Test func resetSavedFieldsClearsAnUnreadableCatalogAndEndsTheSession() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         defaults.set(Data("not json".utf8), forKey: "agent-row-layouts")
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let editor = AgentListFieldsEditor(
@@ -450,8 +434,7 @@ struct AgentListFieldsEditorTests {
 @Suite("Agent List Fields inline editing")
 struct AgentListFieldsInlineEditingTests {
     @Test func syncPreservesDefaultCustomizedAndEmptyThirdRowsAcrossReloads() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let hostID = UUID()
         let snapshot = AgentRowLayoutSnapshot(layout: AgentRowLayout(
@@ -475,8 +458,7 @@ struct AgentListFieldsInlineEditingTests {
     /// herdr has no right side, so Sync from plugin keeps every row's: a
     /// Host following the default right sides still does, and a chosen one stays.
     @Test func syncKeepsEveryRowsRightSideAcrossReloads() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let hostID = UUID()
         let snapshot = AgentRowLayoutSnapshot(layout: AgentRowLayout(
@@ -500,8 +482,7 @@ struct AgentListFieldsInlineEditingTests {
     /// A herdr field the user moved to a right side stays there: Sync
     /// refills the left side without it, so no slot holds it twice.
     @Test func syncLeavesAFieldMovedRightOnTheRightOnly() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let hostID = UUID()
         let snapshot = AgentRowLayoutSnapshot(layout: AgentRowLayout(
@@ -522,8 +503,7 @@ struct AgentListFieldsInlineEditingTests {
     /// every other Host's own in one step and counts the Hosts it changed.
     /// The source keeps where its fields come from.
     @Test func applyToOtherHostsSavesOneHostsFieldsOnEveryOther() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let editor = AgentListFieldsEditor(
             layouts: layouts, snapshots: HerdrSidebarSnapshotStore(), fetch: { _ in nil })
@@ -559,17 +539,10 @@ struct AgentListFieldsInlineEditingTests {
         #expect(defaults.data(forKey: "agent-row-layouts") == Data("not json".utf8))
     }
 
-    private func makeDefaults() throws -> (UserDefaults, cleanup: () -> Void) {
-        let suite = "fields-inline-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        return (defaults, { defaults.removePersistentDomain(forName: suite) })
-    }
-
     /// A field added through the sheet against an unreadable catalog must
     /// not linger as a draft that the rows then display as if saved (#320).
     @Test func inlineEditAgainstAnUnreadableCatalogLeavesNoDraftBehind() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         defaults.set(Data("not json".utf8), forKey: "agent-row-layouts")
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let editor = AgentListFieldsEditor(
@@ -590,8 +563,7 @@ struct AgentListFieldsInlineEditingTests {
     }
 
     @Test func commitValidatesAndPersistsOneChangeWithoutLeavingASessionOpen() throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let editor = AgentListFieldsEditor(
             layouts: layouts, snapshots: HerdrSidebarSnapshotStore(), fetch: { _ in nil })
@@ -626,8 +598,7 @@ struct AgentListFieldsInlineEditingTests {
     }
 
     @Test func replaceWithPluginFieldsSavesAtOnceAndKeepsItsMessage() async throws {
-        let (defaults, cleanup) = try makeDefaults()
-        defer { cleanup() }
+        let defaults = InMemoryUserDefaults()
         let layouts = AgentRowLayoutStore(defaults: defaults)
         let hostID = UUID()
         let saved = AgentRowLayout(rows: [[.init(.pane)]], rowGap: 1)
