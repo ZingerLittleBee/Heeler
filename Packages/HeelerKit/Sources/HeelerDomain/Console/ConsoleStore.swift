@@ -578,6 +578,9 @@ package final class ConsoleStore {
     /// suspend can finish first and leave every Host suspended with nothing
     /// left to re-activate it.
     @ObservationIgnored private var lifecycleTask: Task<Void, Never>?
+    @ObservationIgnored private var suspendingHostIDs: Set<Host.ID> = []
+    @ObservationIgnored private var suspendTeardownWaiters:
+        [UUID: (hostID: Host.ID, continuation: CheckedContinuation<Void, any Error>)] = [:]
     /// Shared with the Console list: a pin toggle must re-sort `agents` in
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
@@ -1081,6 +1084,7 @@ package final class ConsoleStore {
             for store in chatStores.values { store.suspend() }
             for session in composerSessions.values { session.didSuspend() }
             let currentProjections = Array(hostStates.values.map(\.projection))
+            suspendingHostIDs = Set(currentProjections.map { $0.host.id })
             await withTaskGroup(of: Void.self) { group in
                 for projection in currentProjections {
                     group.addTask { await projection.pauseHealthChecks() }
@@ -1092,9 +1096,16 @@ package final class ConsoleStore {
             agyTitles.suspendAll()
             sidebarSnapshots.invalidateAll()
             rebuild()
-            await withTaskGroup(of: Void.self) { group in
+            await withTaskGroup(of: Host.ID.self) { group in
                 for projection in currentProjections {
-                    group.addTask { await projection.suspend() }
+                    let hostID = projection.host.id
+                    group.addTask {
+                        await projection.suspend()
+                        return hostID
+                    }
+                }
+                for await hostID in group {
+                    finishSuspendTeardown(on: hostID)
                 }
             }
             flushScheduledRebuild()
@@ -1336,11 +1347,42 @@ package final class ConsoleStore {
     ) -> TerminalSessionRunner {
         let pin = corePin ?? TerminalCorePin()
         return { [weak self] request, handler in
+            try await self?.waitForSuspendTeardown(on: hostID)
             guard let runner = await self?.liveTerminalRunner(for: hostID) else {
                 throw TransportError.sshUnreachable(
                     detail: String(localized: "The Host is not connected."))
             }
             try await runner(request, handler.keeping(to: pin))
+        }
+    }
+
+    private func waitForSuspendTeardown(on hostID: Host.ID) async throws {
+        while suspendingHostIDs.contains(hostID) {
+            let waiterID = UUID()
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                    if Task.isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                    } else if suspendingHostIDs.contains(hostID) {
+                        suspendTeardownWaiters[waiterID] = (hostID, continuation)
+                    } else {
+                        continuation.resume()
+                    }
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.suspendTeardownWaiters.removeValue(forKey: waiterID)?.continuation
+                        .resume(throwing: CancellationError())
+                }
+            }
+        }
+    }
+
+    private func finishSuspendTeardown(on hostID: Host.ID) {
+        suspendingHostIDs.remove(hostID)
+        for (waiterID, waiter) in suspendTeardownWaiters where waiter.hostID == hostID {
+            suspendTeardownWaiters[waiterID] = nil
+            waiter.continuation.resume()
         }
     }
 
