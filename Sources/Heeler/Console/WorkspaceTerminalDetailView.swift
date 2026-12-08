@@ -228,13 +228,23 @@ struct WorkspaceTerminalDetailView: View {
                 }
             } else {
                 terminalSurface {
-                    HostLinkStatus(
-                        link: .opening,
-                        hostName: console.hostName(for: terminal.hostID),
-                        title: String(localized: "Opening Terminal…"),
-                        detail: nil,
-                        theme: settings.themes.selection(for: themeAppearance),
-                        appearance: themeAppearance)
+                    // The grace period's teardown evicted the terminal this
+                    // screen showed: its last frame stands in while the pool
+                    // opens the one that replaces it (#446).
+                    if let frame = entry?.store.reopeningFrame {
+                        TerminalLastFrameCover(
+                            frame: frame, background: themePalette.background,
+                            status: String(localized: "Reconnecting…"),
+                            foreground: themePalette.foreground)
+                    } else {
+                        HostLinkStatus(
+                            link: .opening,
+                            hostName: console.hostName(for: terminal.hostID),
+                            title: String(localized: "Opening Terminal…"),
+                            detail: nil,
+                            theme: settings.themes.selection(for: themeAppearance),
+                            appearance: themeAppearance)
+                    }
                 }
                 // The keyboard this screen inherits must not drop while
                 // the connection is prepared; see `TerminalKeyboardHolder`.
@@ -399,6 +409,12 @@ struct WorkspaceTerminalDetailView: View {
     private func load() async {
         guard !isMissing, !windowHasEnded else { return }
         failure = nil
+        let previous = entry
+        // A teardown in the background left that store before this return;
+        // one that came after the return left its picture standing already.
+        if activity.lastAbsenceMayHaveSuspended {
+            previous?.store.showLastFrameWhileReopening()
+        }
         if let entry, entry.store.identity != identity {
             console.terminalConnections.release(
                 hostID: terminal.hostID, identity: entry.store.identity, ownerID: ownerID)
@@ -422,6 +438,15 @@ struct WorkspaceTerminalDetailView: View {
                 console.terminalConnections.release(
                     hostID: terminal.hostID, identity: identity, ownerID: ownerID)
                 return
+            }
+            // The grace period's teardown emptied the pool, and with it the
+            // terminal this screen showed; the picture it kept stands in
+            // while the new one attaches (#446).
+            if activity.lastAbsenceMayHaveSuspended, let previous, previous !== selected,
+                previous.store.identity == selected.store.identity,
+                let frame = previous.store.takeLastFrame()
+            {
+                selected.store.showLastFrame(frame)
             }
             entry = selected
         } catch is CancellationError {

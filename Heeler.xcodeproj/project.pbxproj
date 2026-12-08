@@ -240,6 +240,7 @@
 		8034B5827C6A0E0808972749 /* AgentsAndAccountsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7E658C0CDAA863E0EA49AE /* AgentsAndAccountsSettingsView.swift */; };
 		80DE70B307B892D09255DCDE /* HeelerCore in Frameworks */ = {isa = PBXBuildFile; productRef = 930494E7325D3C39B6F4759D /* HeelerCore */; };
 		80E28FB88E27A5A8FA516BAA /* IBMPlexMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 48F025CF6E2C3068BF911290 /* IBMPlexMono-Regular.ttf */; };
+		81A07A243717602EA24AD3E5 /* TerminalLastFrameCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1677F2F2E8A1A86F349906 /* TerminalLastFrameCover.swift */; };
 		81DA9F136FCE696ACD0632DF /* InteractivePopGesture.swift in Sources */ = {isa = PBXBuildFile; fileRef = D46DEE9ECECAF179DB591F32 /* InteractivePopGesture.swift */; };
 		826DE556C7F81007F58F36F5 /* OverlayNetworkFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C89BC31B4F07D5241B092FA /* OverlayNetworkFormView.swift */; };
 		82D2E1E1417F79DDFD5A3BFF /* ComposerVoiceControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 974D58E1400071FFEC11333C /* ComposerVoiceControls.swift */; };
@@ -820,6 +821,7 @@
 		B850B34406603B1EC21E871A /* GenericDialogCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenericDialogCardView.swift; sourceTree = "<group>"; };
 		B8A581B6727F3022144FB848 /* HostRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostRouteTests.swift; sourceTree = "<group>"; };
 		B9B88D8BE1FE537385292162 /* UsageWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageWidgets.swift; sourceTree = "<group>"; };
+		BA1677F2F2E8A1A86F349906 /* TerminalLastFrameCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalLastFrameCover.swift; sourceTree = "<group>"; };
 		BA34B35B5CAE41E2AAC2DF75 /* ReadableColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadableColumn.swift; sourceTree = "<group>"; };
 		BA69E8FFE20260235F09FD28 /* ScriptedHelperHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptedHelperHost.swift; sourceTree = "<group>"; };
 		BB93DAF286ED53839EBB7EF4 /* AgentUsageSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUsageSettingsView.swift; sourceTree = "<group>"; };
@@ -1474,6 +1476,7 @@
 				B671CE47EB462C3933AF4283 /* SidebarSearchDrawer.swift */,
 				6137F891C34AE9E7951804F7 /* SolvingOrbView.swift */,
 				CC2E07D2395573D9EF9DE8B9 /* StartAgentView.swift */,
+				BA1677F2F2E8A1A86F349906 /* TerminalLastFrameCover.swift */,
 				E9F2E0AFE933B0CC1F932006 /* TerminalListView.swift */,
 				5F120FA9DB52451D6F0FDB9A /* TerminalScreenThumbnail.swift */,
 				127861DF541762335A59A03E /* TerminalSizeNotice.swift */,
@@ -2482,6 +2485,7 @@
 				D3373034F3B20022C0886AD6 /* TerminalKeyboardHolder.swift in Sources */,
 				DB28307A5B8386139CA7EDEE /* TerminalKeyboardInset.swift in Sources */,
 				3ABBA2BF9C6B51EF1E0C7314 /* TerminalKeysKeyboard.swift in Sources */,
+				81A07A243717602EA24AD3E5 /* TerminalLastFrameCover.swift in Sources */,
 				0E9BBEF746E06C3A3192B65F /* TerminalListView.swift in Sources */,
 				558112530B864897BAE6900A /* TerminalOrphanSurfaceLayers.swift in Sources */,
 				6E961FBA9CA4C319950281EF /* TerminalScreenThumbnail.swift in Sources */,
