@@ -140,7 +140,7 @@ class Line:
         return image, ImageDraw.Draw(image)
 
     def pieces(self) -> list[tuple[int, int]]:
-        return list(zip(self.cuts[:-1], self.cuts[1:]))
+        return list(zip(self.cuts[:-1], self.cuts[1:], strict=True))
 
 
 def title_line(text: str, font: ImageFont.FreeTypeFont, color: tuple, dim: tuple, tracking: float = 0.0,
@@ -460,9 +460,9 @@ class Composition:
         cards = spec["cards"]
         starts = [self.out(card["in"]) for card in cards]
         self.blocks = [Block(card, icon, start, starts[i + 1] - ENTER_GAP if i + 1 < len(cards) else None)
-                       for i, (card, start) in enumerate(zip(cards, starts))]
+                       for i, (card, start) in enumerate(zip(cards, starts, strict=True))]
         self.fields = [(start, backdrop((W, H), light=(tuple(card["accent"]), LIGHT_CENTER, LIGHT_RADII))
-                        .convert("RGB")) for card, start in zip(cards, starts)]
+                        .convert("RGB")) for card, start in zip(cards, starts, strict=True)]
         self.moves = []
         for card in cards:
             view = card.get("camera")
@@ -478,8 +478,8 @@ class Composition:
                 self.moves.append((self.out(view.get("at", card["in"])), view.get("dur", 0.9), view["zoom"], top,
                                    ease_in_out))
         self.steps = [(start, block.end, tuple(card["accent"]))
-                      for card, start, block in zip(cards, starts, self.blocks) if "kicker" in card]
-        self.closing = next((start for card, start in zip(cards, starts) if card.get("end")), None)
+                      for card, start, block in zip(cards, starts, self.blocks, strict=True) if "kicker" in card]
+        self.closing = next((start for card, start in zip(cards, starts, strict=True) if card.get("end")), None)
         name, version = spec.get("brand", ["Heeler", ""])
         name_line = title_line(name, sans(32, 600), INK, MUTED, by_chars=False)
         version_line = title_line(version, mono(23, "Regular"), MUTED, MUTED, by_chars=False)

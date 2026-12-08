@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import base64
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import os
@@ -184,7 +184,7 @@ def remote_tags() -> dict[str, str]:
     refs = dict(line.split()[::-1] for line in run("git", "ls-remote", "--tags", "origin", "refs/tags/builds/*").splitlines())
     tags = {}
     numbers = set()
-    for ref, sha in refs.items():
+    for ref in refs:
         tag = ref.removeprefix("refs/tags/")
         match = TAG_PATTERN.fullmatch(tag)
         if not match:
@@ -603,7 +603,7 @@ def observe() -> None:
                 raise ReleaseError("Apple build ID changed; reconcile before proceeding")
             record.apple_build_id = build.id
             record.apple_processing_state = build.state
-            record.observed_at = datetime.now(timezone.utc).isoformat()
+            record.observed_at = datetime.now(UTC).isoformat()
             if build.state == "VALID":
                 record.state = "valid"
             elif build.state in ("FAILED", "INVALID"):
@@ -875,7 +875,7 @@ def cut_notes(text: str, version: str) -> str:
         if parts[0].strip() or len(parts) == 1:
             raise ReleaseError("Release notes must use ### category headings")
         seen = set()
-        for category, content in zip(parts[1::2], parts[2::2]):
+        for category, content in zip(parts[1::2], parts[2::2], strict=True):
             if category in seen:
                 raise ReleaseError("Ambiguous duplicate release-note category")
             seen.add(category)

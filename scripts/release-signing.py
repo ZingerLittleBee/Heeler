@@ -150,8 +150,8 @@ def check_profile(target: Target, profile: dict, cert_sha1: str) -> None:
         raise SigningError(f"{where} allows get-task-allow, so it is not an App Store profile")
 
     expiry = profile.get("ExpirationDate")
-    now = datetime.datetime.now(datetime.timezone.utc)
-    if not isinstance(expiry, datetime.datetime) or expiry.replace(tzinfo=datetime.timezone.utc) <= now:
+    now = datetime.datetime.now(datetime.UTC)
+    if not isinstance(expiry, datetime.datetime) or expiry.replace(tzinfo=datetime.UTC) <= now:
         raise SigningError(f"{where} expired on {expiry}")
 
     certs = {hashlib.sha1(der).hexdigest().upper() for der in profile.get("DeveloperCertificates", [])}

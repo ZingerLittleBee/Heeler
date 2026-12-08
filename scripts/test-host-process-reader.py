@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -805,7 +805,7 @@ class MacOSReadTests(ReaderTestCase):
 
         def check(shell: list[str]) -> None:
             start = self.read(shell, pids=[pid], start=True, macOS=True)[pid]["start"]
-            stamp = datetime.strptime(start, "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp()
+            stamp = datetime.strptime(start, "%a %b %d %H:%M:%S %Y").replace(tzinfo=UTC).timestamp()
             self.assertGreaterEqual(stamp, int(before))
             self.assertLessEqual(stamp, after)
         self.for_each_shell(check)

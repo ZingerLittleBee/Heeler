@@ -659,7 +659,7 @@ os.execv({git!r}, [{git!r}, *sys.argv[1:]])
         module = script_module("testflight_jobs")
         workflow = (SCRIPTS.parent / ".github/workflows/release.yml").read_text()
         parts = re.split(r"(?m)^  ([a-z][a-z0-9_-]*):\n", workflow.split("\njobs:\n", 1)[1])[1:]
-        jobs = dict(zip(parts[0::2], parts[1::2]))
+        jobs = dict(zip(parts[0::2], parts[1::2], strict=True))
         self.assertIn(f"    name: {module.CANDIDATE_JOB}\n", jobs.pop("meta"))
         self.assertTrue(jobs)
         for name, body in jobs.items():

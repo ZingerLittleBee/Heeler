@@ -74,7 +74,7 @@ def demangle(names: list[str]) -> dict[str, str]:
         ).stdout.splitlines()
     except (subprocess.CalledProcessError, OSError):
         return {}
-    return dict(zip(mangled, output)) if len(output) == len(mangled) else {}
+    return dict(zip(mangled, output, strict=True)) if len(output) == len(mangled) else {}
 
 
 def split_frame(frame: str) -> tuple[str, str]:

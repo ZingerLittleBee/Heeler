@@ -49,7 +49,6 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -80,7 +79,7 @@ class BackendError(Exception):
 # Pure helpers (unit tested)
 
 
-def validate_sessions(sessions: List[str]) -> List[str]:
+def validate_sessions(sessions: list[str]) -> list[str]:
     if not sessions:
         raise BackendError("At least one session is required")
     seen = set()
@@ -94,7 +93,7 @@ def validate_sessions(sessions: List[str]) -> List[str]:
     return sessions
 
 
-def herdr_session_args(session: str) -> List[str]:
+def herdr_session_args(session: str) -> list[str]:
     """CLI arguments selecting a session; the default session takes none."""
     return [] if session == DEFAULT_SESSION else ["--session", session]
 
@@ -109,12 +108,12 @@ def session_dir(root: Path, session: str) -> Path:
     return base if session == DEFAULT_SESSION else base / "sessions" / session
 
 
-def socket_paths(root: Path, session: str) -> Dict[str, Path]:
+def socket_paths(root: Path, session: str) -> dict[str, Path]:
     directory = session_dir(root, session)
     return {"api": directory / "herdr.sock", "client": directory / "herdr-client.sock"}
 
 
-def check_socket_paths(root: Path, sessions: List[str]) -> None:
+def check_socket_paths(root: Path, sessions: list[str]) -> None:
     """Refuse a root whose herdr sockets would overflow AF_UNIX's path limit."""
     for session in sessions:
         for kind, candidate in socket_paths(root, session).items():
@@ -130,7 +129,7 @@ def isolated_path(root: Path) -> str:
     return ":".join([str(root / "bin"), *SYSTEM_PATH])
 
 
-def isolated_env(root: Path, user: str) -> Dict[str, str]:
+def isolated_env(root: Path, user: str) -> dict[str, str]:
     """The complete environment for every isolated process (nothing inherited)."""
     return {
         "HOME": str(root / "home"),
@@ -210,7 +209,7 @@ def blob_algorithm(blob: bytes) -> str:
     return blob[4:4 + length].decode("ascii")
 
 
-def known_host_entry(host: str, port: int, public_key_line: str) -> Dict[str, str]:
+def known_host_entry(host: str, port: int, public_key_line: str) -> dict[str, str]:
     """One knownHostFingerprints item, as UserDefaultsKnownHostsStore persists it."""
     blob = public_key_blob(public_key_line)
     endpoint = f"{host}:{port}"
@@ -223,7 +222,7 @@ def display_fingerprint(public_key_line: str) -> str:
     return "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
 
 
-def host_entries(port: int, user: str, sessions: List[str]) -> List[Dict[str, object]]:
+def host_entries(port: int, user: str, sessions: list[str]) -> list[dict[str, object]]:
     """Hosts in the app's Codable shape (HostStore wraps them in {version, hosts})."""
     entries = []
     for session in sessions:
@@ -242,7 +241,7 @@ def host_entries(port: int, user: str, sessions: List[str]) -> List[Dict[str, ob
     return entries
 
 
-def relay_status(token: object, gone_tokens: List[str]) -> int:
+def relay_status(token: object, gone_tokens: list[str]) -> int:
     return 410 if isinstance(token, str) and token in gone_tokens else 200
 
 
@@ -258,20 +257,20 @@ class State:
     root: str
     user: str
     herdr: str
-    sessions: List[str]
-    servers: Dict[str, ProcessRecord] = field(default_factory=dict)
-    ssh_port: Optional[int] = None
-    sshd: Optional[ProcessRecord] = None
-    relay_port: Optional[int] = None
-    relay: Optional[ProcessRecord] = None
-    plugin: Optional[str] = None
+    sessions: list[str]
+    servers: dict[str, ProcessRecord] = field(default_factory=dict)
+    ssh_port: int | None = None
+    sshd: ProcessRecord | None = None
+    relay_port: int | None = None
+    relay: ProcessRecord | None = None
+    plugin: str | None = None
     started_at: float = 0.0
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2, sort_keys=True) + "\n"
 
     @classmethod
-    def from_json(cls, text: str) -> "State":
+    def from_json(cls, text: str) -> State:
         raw = json.loads(text)
         record = lambda value: ProcessRecord(**value) if value else None  # noqa: E731
         return cls(
@@ -283,7 +282,7 @@ class State:
             plugin=raw.get("plugin"), started_at=raw.get("started_at", 0.0),
         )
 
-    def records(self) -> List[ProcessRecord]:
+    def records(self) -> list[ProcessRecord]:
         found = list(self.servers.values())
         found += [record for record in (self.sshd, self.relay) if record]
         return found
@@ -311,7 +310,7 @@ def load_state(root: Path) -> State:
         raise BackendError(f"No isolated backend at {root} (no state.json)") from None
 
 
-def process_command(pid: int) -> Optional[str]:
+def process_command(pid: int) -> str | None:
     result = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
                             capture_output=True, text=True, check=False)
     command = result.stdout.strip()
@@ -360,7 +359,7 @@ def port_accepts(port: int) -> bool:
         return False
 
 
-def choose_port(requested: Optional[int], candidates: range, label: str) -> int:
+def choose_port(requested: int | None, candidates: range, label: str) -> int:
     if requested is not None:
         if not port_is_free(requested):
             raise BackendError(f"{label} port {requested} is already in use")
@@ -371,7 +370,7 @@ def choose_port(requested: Optional[int], candidates: range, label: str) -> int:
     raise BackendError(f"No free {label} port in {candidates.start}-{candidates.stop - 1}; pass one explicitly")
 
 
-def spawn(arguments: List[str], *, env: Dict[str, str], cwd: Path, log: Path) -> int:
+def spawn(arguments: list[str], *, env: dict[str, str], cwd: Path, log: Path) -> int:
     with open(log, "ab") as output:
         process = subprocess.Popen(arguments, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
                                    stdout=output, stderr=subprocess.STDOUT,
@@ -379,7 +378,7 @@ def spawn(arguments: List[str], *, env: Dict[str, str], cwd: Path, log: Path) ->
     return process.pid
 
 
-def herdr_command(state: State, session: str, arguments: List[str], *,
+def herdr_command(state: State, session: str, arguments: list[str], *,
                   timeout: float = 30) -> subprocess.CompletedProcess:
     root = Path(state.root)
     return subprocess.run(
@@ -388,15 +387,15 @@ def herdr_command(state: State, session: str, arguments: List[str], *,
         capture_output=True, text=True, timeout=timeout, check=False)
 
 
-def descendants(pids: List[int]) -> List[int]:
+def descendants(pids: list[int]) -> list[int]:
     result = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True,
                             check=False)
-    children: Dict[int, List[int]] = {}
+    children: dict[int, list[int]] = {}
     for line in result.stdout.splitlines():
         parts = line.split()
         if len(parts) == 2:
             children.setdefault(int(parts[1]), []).append(int(parts[0]))
-    found: List[int] = []
+    found: list[int] = []
     pending = list(pids)
     while pending:
         for child in children.get(pending.pop(), []):
@@ -406,7 +405,7 @@ def descendants(pids: List[int]) -> List[int]:
     return found
 
 
-def processes_mentioning(text: str) -> List[str]:
+def processes_mentioning(text: str) -> list[str]:
     """Processes whose command line names `text`, excluding this script's callers."""
     result = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True,
                             text=True, check=False)
@@ -425,7 +424,7 @@ def processes_mentioning(text: str) -> List[str]:
             if text in command and pid not in callers]
 
 
-def resolve_executable(explicit: Optional[str], name: str) -> Optional[str]:
+def resolve_executable(explicit: str | None, name: str) -> str | None:
     candidate = explicit or shutil.which(name)
     if not candidate:
         return None
@@ -464,7 +463,7 @@ def prepare_root(root: Path) -> None:
 # start
 
 
-def read_key_argument(value: str) -> List[str]:
+def read_key_argument(value: str) -> list[str]:
     candidate = Path(value).expanduser()
     text = candidate.read_text() if candidate.is_file() else value
     keys = [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")]
@@ -514,7 +513,7 @@ def start_server(state: State, session: str) -> None:
         raise BackendError(f"workspace create failed in session {session!r}: {created.stderr or created.stdout}")
 
 
-def start_sshd(state: State, port: int, extra_keys: List[str], *,
+def start_sshd(state: State, port: int, extra_keys: list[str], *,
                use_pam: bool = True, log_level: str = "VERBOSE") -> None:
     root = Path(state.root)
     ssh = root / "ssh"
@@ -600,9 +599,9 @@ def command_start(args: argparse.Namespace) -> int:
 # status
 
 
-def status_report(state: State) -> Dict[str, object]:
+def status_report(state: State) -> dict[str, object]:
     root = Path(state.root)
-    report: Dict[str, object] = {"root": state.root, "herdr": state.herdr, "user": state.user}
+    report: dict[str, object] = {"root": state.root, "herdr": state.herdr, "user": state.user}
     report["servers"] = {
         session: {"pid": record.pid, "alive": is_ours(record),
                   "socket": str(socket_paths(root, session)["api"]),
@@ -669,7 +668,7 @@ def print_status(state: State, as_json: bool = False) -> bool:
     return healthy
 
 
-def _alive_flags(report: Dict[str, object]) -> List[bool]:
+def _alive_flags(report: dict[str, object]) -> list[bool]:
     flags = [server["alive"] for server in report["servers"].values()]
     flags += [report[name]["alive"] for name in ("sshd", "relay") if name in report]
     return flags
@@ -723,7 +722,7 @@ def terminate(record: ProcessRecord, label: str) -> None:
         wait_for_exit(record.pid, 3)
 
 
-def stop_processes(state: State) -> List[int]:
+def stop_processes(state: State) -> list[int]:
     """Stop recorded processes and their descendants; return any that survive."""
     tracked = [record.pid for record in state.records() if is_ours(record)]
     children = descendants(tracked)
@@ -881,7 +880,7 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.handler(args)

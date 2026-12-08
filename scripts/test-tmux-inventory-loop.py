@@ -125,7 +125,7 @@ def shells() -> list[str]:
 class Loop:
     """One run of the script, as an exec holds it: its input stays open until `close`."""
 
-    def __init__(self, case: "LoopTestCase", script: bytes, shell: str) -> None:
+    def __init__(self, case: LoopTestCase, script: bytes, shell: str) -> None:
         self.case = case
         self.output = bytearray()
         self.process = subprocess.Popen(

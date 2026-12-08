@@ -10,7 +10,6 @@ build would start. Needs swiftc (agent-tools CI uses the Ubuntu image's,
 whose /bin/sh is dash); uses only Python's standard library.
 """
 
-import os
 import re
 import shutil
 import subprocess
@@ -190,7 +189,7 @@ class ProbeTests(unittest.TestCase):
         self.node(self.home / ".nvm/versions/node/v20.0.0/bin", "20.0.0")
         chosen = self.node(self.home / ".nvm/versions/node/v24.2.0/bin", "24.2.0")
         self.tool(self.home / ".nvm/nvm.sh",
-                  f'nvm() {{ [ "$1 $2" = "which default" ] && echo "$NVM_DIR/versions/node/v24.2.0/bin/node"; }}\n'
+                  'nvm() { [ "$1 $2" = "which default" ] && echo "$NVM_DIR/versions/node/v24.2.0/bin/node"; }\n'
                   'echo nvm noise\n')
         self.assert_found(chosen, "24.2.0")
 

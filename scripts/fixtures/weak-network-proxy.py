@@ -155,7 +155,7 @@ class Connection:
     """One proxied TCP pair, impaired by whichever profile is in force."""
 
     def __init__(self, index: int, client: socket.socket, upstream: socket.socket,
-                 proxy: "Proxy") -> None:
+                 proxy: Proxy) -> None:
         self.index = index
         self.client = client
         self.upstream = upstream
@@ -333,7 +333,7 @@ class Connection:
                 token_started = time.monotonic()
                 consumed = bucket.consume(
                     len(segment), self.stopped,
-                    lambda: self.proxy.current_profile() is not profile)
+                    lambda profile=profile: self.proxy.current_profile() is not profile)
                 metrics["tokenWaitSeconds"] += time.monotonic() - token_started
                 if not consumed:
                     if self.stopped.is_set():

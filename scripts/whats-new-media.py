@@ -335,7 +335,7 @@ def clip(args: argparse.Namespace) -> None:
         total += end - start
 
     def to_out(raw_t: float) -> float | None:
-        for (start, end), out_start in zip(segments, out_starts):
+        for (start, end), out_start in zip(segments, out_starts, strict=True):
             if start <= raw_t <= end:
                 return out_start + raw_t - start
         return None
@@ -416,7 +416,7 @@ def promo(args: argparse.Namespace) -> None:
     plan += [plan[-1]] * int(round(edit.get("hold", 0.0) * PROMO_FPS))
 
     def to_out(raw_t: float) -> float | None:
-        for (start, end, speed), out_start in zip(segments, out_starts):
+        for (start, end, speed), out_start in zip(segments, out_starts, strict=True):
             if start <= raw_t <= end:
                 return out_start + (raw_t - start) / speed
         return None
@@ -477,11 +477,11 @@ def sheet(args: argparse.Namespace) -> None:
     sizes = [frame_size(edit["out"]) for edit in clips]
     width = columns * tw + (columns + 1) * gap
     height = gap + sum(50 + (len(edit.get("labels", [])) + columns - 1) // columns
-                       * (round(fh * tw / fw) + label_height + gap) for edit, (fw, fh) in zip(clips, sizes))
+                       * (round(fh * tw / fw) + label_height + gap) for edit, (fw, fh) in zip(clips, sizes, strict=True))
     contact = Image.new("RGB", (width, height), (24, 24, 24))
     draw = ImageDraw.Draw(contact)
     y = gap
-    for edit, (fw, fh) in zip(clips, sizes):
+    for edit, (fw, fh) in zip(clips, sizes, strict=True):
         th = round(fh * tw / fw)
         draw.text((gap, y + 8), Path(edit["out"]).name, font=heading, fill=(255, 255, 255))
         y += 50

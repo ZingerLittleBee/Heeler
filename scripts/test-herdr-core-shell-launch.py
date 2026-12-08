@@ -9,7 +9,6 @@ swiftc; uses only Python's standard library. Nothing here starts a core.
 """
 
 import json
-import os
 import shutil
 import subprocess
 import sys
