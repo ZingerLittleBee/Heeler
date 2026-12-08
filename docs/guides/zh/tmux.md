@@ -162,7 +162,7 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 | Amp | 在 macOS 和 Linux 上，从 Chat 安装 Heeler 的 Amp 插件，然后在 Amp 中重新加载插件（**Ctrl+O** → **plugins › reload**）。Chat 会在当前线程中阅读和发送；附件、命令和审批请使用终端。 |
 | OpenCode | 支持 macOS 和 Linux。由 Heeler 启动时，或搭配 Heeler 的 OpenCode 插件（从 Chat 中提供）时绑定。否则请使用 **Choose a Conversation**。 |
 
-当 Chat 无法证实某个 Pane 当前显示的是哪个对话时，会显示 **Can't Tell the Conversation** 以及 **Check Again** 和 **Choose a Conversation**。选择对话并轻点 **Use This Conversation** 后，在该 Agent 或 Tmux 服务端结束之前，Heeler 都会为该 Pane 记住这一选择。
+当 Chat 无法证实某个 Pane 当前显示的是哪个对话时，会显示 **Can't Tell the Conversation** 以及 **Check Again** 和 **Choose a Conversation**。如果 Chat 仍在显示已保存的消息，轻点输入框上方的 **Can't Tell the Conversation** 一行即可看到它们。选择对话并轻点 **Use This Conversation** 后，在该 Agent 或 Tmux 服务端结束之前，Heeler 都会为该 Pane 记住这一选择。
 
 当 Chat 显示 Agent 的当前轮次时，**Stop** 会先确认同一轮次仍在该对话中运行，你选择的对话也一样。你选择的 Codex 对话例外：Codex 可能在同一个 Pane 的 side chat 中运行另一轮，请在终端中停止它。如果该 Pane 已切换到另一个对话，或该轮次已经结束，Stop 不会按下任何键，并提示无法确认当前轮次。请检查对话，或在 Agent 的终端中停止它。
 

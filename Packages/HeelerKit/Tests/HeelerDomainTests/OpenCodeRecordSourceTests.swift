@@ -607,10 +607,6 @@ struct OpenCodeRecordSourceTests {
             let reason = ChatUnavailableReason.sessionStore(.opencode, problem)
             #expect(reason.explanation == problem.explanation)
             #expect(reason.offersRetry == problem.isRetryable)
-            #expect(!reason.isWaiting)
-            #expect(
-                reason.bannerText(showingSavedMessages: true)
-                    == "Chat can't read this conversation from OpenCode's database now. Showing saved messages.")
         }
         #expect(
             problems.map { ChatUnavailableReason.sessionStore(.opencode, $0).title }

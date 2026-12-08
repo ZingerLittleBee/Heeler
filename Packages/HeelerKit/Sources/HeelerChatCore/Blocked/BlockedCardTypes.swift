@@ -15,7 +15,6 @@ package struct BlockedScreenIO: Sendable {
 
     package var droidTarget: (@Sendable () async throws -> DroidDialogTarget?)? = nil
     package var hostName: String? = nil
-    package var herdrReportsDroidSession = false
     package var holdsDialogsWhileUnknown = false
     package var checksTrustWithStaleWorkingReport = false
     package var readScreen: @Sendable () async throws -> ANSIScreen
@@ -28,7 +27,6 @@ package struct BlockedScreenIO: Sendable {
     package init(
         droidTarget: (@Sendable () async throws -> DroidDialogTarget?)? = nil,
         hostName: String? = nil,
-        herdrReportsDroidSession: Bool = false,
         holdsDialogsWhileUnknown: Bool = false,
         checksTrustWithStaleWorkingReport: Bool = false,
         readScreen: @escaping @Sendable () async throws -> ANSIScreen,
@@ -40,7 +38,6 @@ package struct BlockedScreenIO: Sendable {
     ) {
         self.droidTarget = droidTarget
         self.hostName = hostName
-        self.herdrReportsDroidSession = herdrReportsDroidSession
         self.holdsDialogsWhileUnknown = holdsDialogsWhileUnknown
         self.checksTrustWithStaleWorkingReport = checksTrustWithStaleWorkingReport
         self.readScreen = readScreen

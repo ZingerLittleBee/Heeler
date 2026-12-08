@@ -49,7 +49,7 @@ The Host Helper comes inside the Heeler app, so there is no command to run on th
 2. Tap **Update**, or **Repair** when the row reads **Damaged**. The sheet says what went wrong when it fails.
 3. If it still fails, tap **Remove**, then **Install**.
 
-**Remove** also deletes that Host's notification registrations. After installing again, turn the Host back on under **Settings > Notifications**.
+**Remove** also deletes that Host's notification registrations. After you install it again, Heeler registers this device on the Host the next time it connects.
 
 The Helper needs Node.js 20 or newer on the Host. For what each status on the **Host Helper** row means, see [Host Helper](herdr-core.md#host-helper).
 

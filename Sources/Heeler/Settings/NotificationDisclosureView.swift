@@ -10,6 +10,8 @@ struct NotificationDisclosureContent: View {
         VStack(alignment: .leading, spacing: 24) {
             Text(NotificationPrivacyCopy.summary)
 
+            Text(NotificationPrivacyCopy.everyHost)
+
             disclosureList(
                 title: NotificationPrivacyCopy.relaySeesTitle,
                 systemImage: "eye",
