@@ -108,11 +108,6 @@ package actor UserDefaultsKnownHostsStore: KnownHostsStore {
         defaults = .standard
     }
 
-    package init?(suiteName: String) {
-        guard let defaults = UserDefaults(suiteName: suiteName) else { return nil }
-        self.defaults = defaults
-    }
-
     package init(defaults: UserDefaults) {
         self.defaults = defaults
     }
