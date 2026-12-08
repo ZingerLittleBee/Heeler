@@ -3714,14 +3714,20 @@ private struct BackgroundWorkInset: View {
     var body: some View {
         let work = chat.backgroundWork
         let transcript = chat.conversation.transcript
-        let showsFinished = work.showsFinishedInStrip(
+        let showsFinishedWork = work.showsFinishedInStrip(
             agentStatus: chat.agent.status,
             isHostConnected: isHostConnected,
-            turns: transcript.turns)
+            turns: transcript.turns,
+            isRetired: chat.isFinishedBackgroundWorkRetiredFromStrip)
+        let showsFinishedSteps = work.showsFinishedInStrip(
+            agentStatus: chat.agent.status,
+            isHostConnected: isHostConnected,
+            turns: transcript.turns,
+            isRetired: chat.isStripStepsRetired)
         let visibleSteps: ChatStepList? = transcript.steps.flatMap { steps in
             steps.showsInStrip(
                 latestPromptOffset: transcript.latestPromptOffset,
-                showsFinished: showsFinished,
+                showsFinished: showsFinishedSteps,
                 hasRunningBackgroundWork: work.hasUnfinished
             ) ? steps : nil
         }
@@ -3730,7 +3736,7 @@ private struct BackgroundWorkInset: View {
             work: work,
             isHostConnected: isHostConnected,
             isCondensed: isCondensed,
-            showsFinishedWork: showsFinished,
+            showsFinishedWork: showsFinishedWork,
             isFolded: isFolded,
             toggleFold: toggleFold,
             open: open,

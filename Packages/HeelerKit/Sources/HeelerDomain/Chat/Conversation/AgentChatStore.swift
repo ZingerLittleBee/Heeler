@@ -434,6 +434,48 @@ package final class AgentChatStore {
     /// The Subagents, Workflows, and background commands the conversation's
     /// program runs beside it, as last read.
     package private(set) var backgroundWork = ChatBackgroundWork()
+    private struct RetiredFinishedWorkKey: Hashable {
+        let id: String
+        let state: ChatBackgroundWorkItem.State
+        let endOffset: UInt64?
+        let endedAt: Date?
+
+        init(_ item: ChatBackgroundWorkItem) {
+            id = item.id
+            state = item.state
+            endOffset = item.endOffset
+            endedAt = item.endedAt
+        }
+    }
+    private var retiredStripWork: Set<RetiredFinishedWorkKey> = []
+    private var retiredStripStepsOffset: UInt64?
+
+    package var isFinishedBackgroundWorkRetiredFromStrip: Bool {
+        if hasAwaitingSendOnClosedTurn { return true }
+        let finished = backgroundWork.rows.filter { !$0.isRunning }
+        guard !finished.isEmpty else { return false }
+        return finished.allSatisfy { retiredStripWork.contains(RetiredFinishedWorkKey($0.item)) }
+    }
+
+    package var isStripStepsRetired: Bool {
+        if hasAwaitingSendOnClosedTurn { return true }
+        guard let steps = conversation.transcript.steps else { return false }
+        return retiredStripStepsOffset == steps.updatedAtOffset
+    }
+
+    private var hasAwaitingSendOnClosedTurn: Bool {
+        let statuses = sendStatuses
+        let latestTurnEnding =
+            conversation.transcript.turns.isEmpty
+            ? conversation.transcript.precedingTurnEnd?.ending
+            : conversation.transcript.turns.last?.ending
+        guard !statuses.isEmpty, latestTurnEnding != nil else { return false }
+        return sends.contains { send in
+            send.generation == conversationGeneration
+                && !send.isOrphan
+                && statuses[send.id] == .awaiting
+        }
+    }
     /// Antigravity CLI's native Swarm (`members.json`, `board.jsonl`, member
     /// transcripts, and narrator `view.json`), as last read.
     package private(set) var agySwarm: AgySwarmSnapshot?
@@ -1227,6 +1269,8 @@ package final class AgentChatStore {
         blocked.end()
         sideNote?.end()
         backgroundWork = ChatBackgroundWork()
+        retiredStripWork.removeAll()
+        retiredStripStepsOffset = nil
         rawAgySwarm = nil
         agySwarm = nil
         artifactRefreshTask?.cancel()
@@ -1838,6 +1882,7 @@ package final class AgentChatStore {
             wake()
         }
         guard statusChanged else { return }
+        reconcileRetiredStripContent()
         let activity = ChatAgentActivity(next.status)
         blocked.update(activity: activity)
         sideNote?.update(activity: activity)
@@ -2105,6 +2150,7 @@ package final class AgentChatStore {
         }
         matchSends()
         if startSendReadBack() { matchSends() }
+        if hasReadLive { refreshBackgroundWork() }
         if deferSecondaryAfterInitialOpen, opened || polled {
             postOpenSaveTask?.cancel()
             let saveEngine = engine
@@ -3350,6 +3396,8 @@ package final class AgentChatStore {
         needsAgyScreenCheck = true
         lastAgyScreenCheck = nil
         backgroundWork = ChatBackgroundWork()
+        retiredStripWork.removeAll()
+        retiredStripStepsOffset = nil
         if isBackgroundWorkRunningForTurns { isBackgroundWorkRunningForTurns = false }
         hasReadLive = false
         notifyRunningBackgroundWorkIfNeeded()
@@ -4136,6 +4184,7 @@ package final class AgentChatStore {
                 staleness: timing.backgroundWorkStaleness)
             : ChatBackgroundWork()
         if next != backgroundWork { backgroundWork = next }
+        reconcileRetiredStripContent()
         let nextSwarm: AgySwarmSnapshot?
         if hasReadLive, var raw = rawAgySwarm {
             let effectiveLive = isLive && isHostConnected
@@ -4163,6 +4212,47 @@ package final class AgentChatStore {
             isBackgroundWorkRunningForTurns = nextRunningForTurns
         }
         notifyRunningBackgroundWorkIfNeeded()
+    }
+
+    private var isForegroundTurnActiveForStrip: Bool {
+        switch agent.status {
+        case .working, .blocked:
+            true
+        case .idle, .done, .error:
+            false
+        default:
+            conversation.transcript.turns.last.map { $0.ending == nil } ?? false
+        }
+    }
+
+    private func reconcileRetiredStripContent() {
+        let finishedKeys = Set(
+            backgroundWork.rows.compactMap { row in
+                row.isRunning ? nil : RetiredFinishedWorkKey(row.item)
+            })
+        var nextRetiredWork = retiredStripWork.intersection(finishedKeys)
+        let steps = conversation.transcript.steps
+        var nextRetiredStepsOffset =
+            steps.flatMap { $0.updatedAtOffset == retiredStripStepsOffset ? retiredStripStepsOffset : nil }
+        if backgroundWork.isLive, !isForegroundTurnActiveForStrip {
+            if !backgroundWork.hasUnfinished {
+                nextRetiredWork.formUnion(finishedKeys)
+            }
+            if let steps,
+                !steps.showsInStrip(
+                    latestPromptOffset: conversation.transcript.latestPromptOffset,
+                    showsFinished: false,
+                    hasRunningBackgroundWork: backgroundWork.hasUnfinished)
+            {
+                nextRetiredStepsOffset = steps.updatedAtOffset
+            }
+        }
+        if nextRetiredWork != retiredStripWork {
+            retiredStripWork = nextRetiredWork
+        }
+        if nextRetiredStepsOffset != retiredStripStepsOffset {
+            retiredStripStepsOffset = nextRetiredStepsOffset
+        }
     }
 
     private func artifactHintMarker(for snapshot: ChatConversationSnapshot) -> UInt64 {
