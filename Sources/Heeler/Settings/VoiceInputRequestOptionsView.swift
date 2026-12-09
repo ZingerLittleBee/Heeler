@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerDomain
 
 struct VoiceInputLanguagesSection: View {
     let preset: VoiceInputPreset

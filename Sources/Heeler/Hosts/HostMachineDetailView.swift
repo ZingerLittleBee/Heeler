@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Host detail (ADR 0047): the Servers found on a Host, each switched on or
 /// off, then how the Host is reached. A Server that is on leads to its own
@@ -32,8 +34,15 @@ struct HostMachineDetailView: View {
     @State private var turningOn: Set<HostServerKey> = []
     @State private var switchFailure: String?
     @State private var isEditing = false
+    @State private var deviceCertificateStatus: DeviceKeyCertificateStore.LoadResult = .missing
+    @State private var profileStore = SSHCertificateProfileStore.shared
+    @State private var renewal = SSHCertificateRenewalController()
+    @State private var certificateTick = Date()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isAddingByName = false
-    @State private var isShowingSetupGuide = false
+    @State private var setupGuideBackend: HostSetupBackend?
+    @State private var didCopyDeviceKey = false
+    @State private var isFailureDetailExpanded = false
     @State private var isConfirmingHostKeyReplacement = false
     /// Updates, opened on the item whose failed row asked why.
     @State private var updatesRequest: HostUpdatesRequest?
@@ -76,7 +85,34 @@ struct HostMachineDetailView: View {
         }
         .onChange(of: catalog.hosts) { follow() }
         // A Host reached another way is another Host to look at.
-        .task(id: connection) { await look() }
+        .sshCertificateRenewalSheets(controller: renewal)
+        .task(id: tracksCertificateExpiry) {
+            guard tracksCertificateExpiry else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled else { return }
+                certificateTick = Date()
+            }
+        }
+        .task(id: connection) {
+            reloadCertificate()
+            if let machine, !isCertificateBlocked(machine) {
+                await look()
+            }
+        }
+        .onChange(of: isEditing) { _, editing in
+            if !editing {
+                reloadCertificate()
+            }
+        }
+        .onChange(of: profileStore.revision) { _, _ in
+            reloadCertificate()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                reloadCertificate()
+            }
+        }
         // The Console never asks about a key, so a dial it stopped at one is
         // answered by a look, which asks (ADR 0058). A key the user just
         // declined is not asked about again until they look themselves.
@@ -114,6 +150,7 @@ struct HostMachineDetailView: View {
 
     private func page(_ machine: HostMachine) -> some View {
         List {
+            expiredCertificateSection(machine)
             serversSection(machine)
             routesSection(machine)
             if let replacement = scanner.pendingHostKeyReplacement {
@@ -145,7 +182,7 @@ struct HostMachineDetailView: View {
         .modifier(
             HostMachineDetailSheets(
                 catalog: catalog, machine: machine, scan: scan, isEditing: $isEditing,
-                isAddingByName: $isAddingByName, isShowingSetupGuide: $isShowingSetupGuide,
+                isAddingByName: $isAddingByName, setupGuideBackend: $setupGuideBackend,
                 turnOn: { turnOn($0) }))
         .modifier(HostUpdatesSheet(store: updates, request: $updatesRequest))
         .alert("Trust this Host?", isPresented: fingerprintAlertPresented, presenting: scanner.pendingFingerprint) { _ in
@@ -228,9 +265,10 @@ struct HostMachineDetailView: View {
 
     private func serversSection(_ machine: HostMachine) -> some View {
         let rows = serverRows(machine)
+        let certBlocked = isCertificateBlocked(machine)
         return Section {
-            if case .failed(let failure) = scanner.phase, !failure.isDeclinedTrust {
-                lookFailureRow(failure)
+            if !certBlocked, case .failed(let failure) = scanner.phase, !failure.isDeclinedTrust {
+                lookFailureRow(failure, machine: machine)
             }
             if rows.isEmpty, scanner.isLooking {
                 Text("Looking for servers…")
@@ -250,14 +288,14 @@ struct HostMachineDetailView: View {
             Button("Add by Name…") { isAddingByName = true }
                 .accessibilityIdentifier("hosts.host.addByName")
         } header: {
-            serversHeader
+            serversHeader(certBlocked: certBlocked)
         } footer: {
             Text(
                 "Heeler shows the Agents, Terminals and notifications of every server that is on. Switching one off changes nothing on \(machine.name). Servers it finds later arrive switched off.")
         }
     }
 
-    private var serversHeader: some View {
+    private func serversHeader(certBlocked: Bool) -> some View {
         HStack {
             Text("Servers")
             if scanner.isLooking {
@@ -266,29 +304,31 @@ struct HostMachineDetailView: View {
                     .padding(.leading, 4)
             }
             Spacer()
-            Group {
-                if scanner.isLooking {
-                    Button(role: .cancel) {
-                        scanner.cancel()
-                    } label: {
-                        Text("Cancel")
-                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                            .contentShape(Rectangle())
+            if !certBlocked {
+                Group {
+                    if scanner.isLooking {
+                        Button(role: .cancel) {
+                            scanner.cancel()
+                        } label: {
+                            Text("Cancel")
+                                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityHint("Stops looking without waiting for the timeout")
+                    } else {
+                        Button {
+                            Task { await look() }
+                        } label: {
+                            Text("Scan Again")
+                                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("hosts.host.scanAgain")
                     }
-                    .accessibilityHint("Stops looking without waiting for the timeout")
-                } else {
-                    Button {
-                        Task { await look() }
-                    } label: {
-                        Text("Scan Again")
-                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("hosts.host.scanAgain")
                 }
+                .font(.subheadline)
+                .textCase(nil)
             }
-            .font(.subheadline)
-            .textCase(nil)
         }
     }
 
@@ -364,23 +404,24 @@ struct HostMachineDetailView: View {
 
     @ViewBuilder
     private func missingRow(_ missing: HostServerScan.Missing) -> some View {
-        if missing.kind == .rex {
-            // The Setup Guide sets up herdr. A Rex named missing runs already,
-            // under an account this one cannot use (ADR 0049).
-            missingLabel(title: missing.kind.displayName, note: missing.note)
-                .accessibilityElement(children: .combine)
-        } else {
+        if let backend = HostSetupBackend(serverKind: missing.kind) {
             Button {
-                isShowingSetupGuide = true
+                setupGuideBackend = backend
             } label: {
                 LabeledContent {
                     Text("Setup Guide")
                         .foregroundStyle(.tint)
                 } label: {
                     missingLabel(
-                        title: String(localized: "\(missing.kind.displayName) not found"), note: missing.note)
+                        title: missing.kind == .rex
+                            ? missing.kind.displayName
+                            : String(localized: "\(missing.kind.displayName) not found"),
+                        note: missing.note)
                 }
             }
+        } else {
+            missingLabel(title: missing.kind.displayName, note: missing.note)
+                .accessibilityElement(children: .combine)
         }
     }
 
@@ -398,37 +439,204 @@ struct HostMachineDetailView: View {
         }
     }
 
-    private func lookFailureRow(_ failure: HostServerScanner.Failure) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label {
+    private func lookFailureRow(_ failure: HostServerScanner.Failure, machine: HostMachine) -> some View {
+        let failureCopy = HostFailureCopy.make(
+            for: failure,
+            authMethod: machine.representative.authMethod,
+            usesCertificate: machine.representative.certificateProfileID != nil,
+            isWizard: false)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(failure.summary)
                         .font(.headline)
-                    Text(failure.message)
+                    Text(failureCopy.brief)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("hosts.host.lookFailure")
+
+            if let detail = failureCopy.detail {
+                if isFailureDetailExpanded {
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(.opacity)
+                        .accessibilityIdentifier("hosts.host.lookFailure.detail")
+                }
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        isFailureDetailExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(isFailureDetailExpanded ? "Hide Details" : "Details")
+                        Image(systemName: isFailureDetailExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Color.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("hosts.host.lookFailure.toggleDetails")
+            }
+
             if let loginURL = failure.overlayLoginURL {
                 Link(destination: loginURL) {
                     Label("Open Sign-In Link", systemImage: "person.badge.key")
                 }
             }
         }
-        .accessibilityIdentifier("hosts.host.lookFailure")
+        .padding(.vertical, 2)
     }
 
     // MARK: Connection
 
+    private var deviceCertificate: DeviceKeyCertificate? {
+        if case .valid(let cert) = deviceCertificateStatus { return cert }
+        return nil
+    }
+
+    private var tracksCertificateExpiry: Bool {
+        guard let machine, machine.representative.authMethod == .deviceKey else { return false }
+        return assignedProfile(for: machine) != nil || deviceCertificate != nil
+    }
+
+    private func isCertificateBlocked(_ machine: HostMachine) -> Bool {
+        machine.representative.authMethod == .deviceKey
+            && assignedProfile(for: machine) != nil
+            && deviceCertificate?.isValid(at: certificateTick) != true
+    }
+
+    @ViewBuilder
+    private func expiredCertificateSection(_ machine: HostMachine) -> some View {
+        if machine.representative.authMethod == .deviceKey,
+           let profile = assignedProfile(for: machine),
+           deviceCertificate?.isValid(at: certificateTick) != true
+        {
+            let isNotYetValid: Bool = {
+                if let cert = deviceCertificate, case .notYetValid = cert.validity(at: certificateTick) {
+                    return true
+                }
+                return false
+            }()
+            let title: String = {
+                if let cert = deviceCertificate {
+                    if case .notYetValid = cert.validity(at: certificateTick) {
+                        return String(localized: "\(profile.displayName) certificate is not valid yet")
+                    }
+                    return String(localized: "\(profile.displayName) certificate expired")
+                }
+                if deviceCertificateStatus == .corrupt {
+                    return String(localized: "\(profile.displayName) certificate corrupted")
+                }
+                return String(localized: "\(profile.displayName) certificate needed")
+            }()
+            let detail: String = {
+                if let cert = deviceCertificate {
+                    switch cert.validity(at: certificateTick) {
+                    case .expired(let expiredAt):
+                        return String(localized: "Expired \(DeviceKeyCertificate.formatTimestamp(expiredAt)).")
+                    case .notYetValid(let validAfter):
+                        return String(localized: "Valid from \(DeviceKeyCertificate.formatTimestamp(validAfter)).")
+                    case .valid:
+                        return ""
+                    }
+                }
+                if deviceCertificateStatus == .corrupt {
+                    return String(localized: "Stored certificate could not be read.")
+                }
+                return String(localized: "No SSH certificate is stored for this profile.")
+            }()
+
+            let isExpiredOrCorrupt: Bool = {
+                if deviceCertificateStatus == .corrupt { return true }
+                if let cert = deviceCertificate, case .expired = cert.validity(at: certificateTick) {
+                    return true
+                }
+                return false
+            }()
+            let tint: Color = isExpiredOrCorrupt ? .errorInk : DeviceKeyCertificateStatusStyle.warningInk
+
+            Section {
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(isExpiredOrCorrupt ? Color.errorInk : Color.primary)
+                        if !detail.isEmpty {
+                            Text(detail)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(tint)
+                }
+
+                if !isNotYetValid {
+                    renewCertificateRowButton(profile: profile)
+                }
+            } footer: {
+                if let error = renewal.errorMessage {
+                    Text(error)
+                        .foregroundStyle(.errorInk)
+                }
+            }
+            .accessibilityIdentifier("hosts.host.expiredCertificateSection")
+        }
+    }
+
+    private func renewCertificateRowButton(profile: SSHCertificateProfile) -> some View {
+        let title = SSHCertificateActionCopy.buttonTitle(
+            profile: profile,
+            hasCertificate: deviceCertificate != nil,
+            isBusy: renewal.isRenewing)
+        return Button {
+            renewal.startRenewal(for: profile) { _, _ in
+                reloadCertificate()
+                Task { await look() }
+            }
+        } label: {
+            if renewal.isRenewing {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(title)
+                }
+            } else {
+                Text(title)
+            }
+        }
+        .disabled(renewal.isRenewing)
+        .accessibilityIdentifier("hosts.host.renewCertificate")
+    }
+
     private func routesSection(_ machine: HostMachine) -> some View {
-        HostRoutesSection(
+        let certBlocksReconnect = isCertificateBlocked(machine)
+        let reconnectAction: (@MainActor () -> Void)? = if certBlocksReconnect {
+            nil
+        } else if let reconnect = console.reconnect {
+            {
+                isFailureDetailExpanded = false
+                Task { await reconnect(machine) }
+            }
+        } else {
+            nil
+        }
+        return HostRoutesSection(
             routes: machine.representative.routes,
             presentation: console.routes(of: machine),
-            reconnect: action(console.reconnect, on: machine),
-            stopConnecting: action(console.stopConnecting, on: machine))
+            reconnect: reconnectAction,
+            stopConnecting: action(console.stopConnecting, on: machine),
+            suppressFailures: certBlocksReconnect)
     }
 
     /// One of the Console's Host actions as a button's, for this Host.
@@ -439,10 +647,123 @@ struct HostMachineDetailView: View {
         return { Task { await run(machine) } }
     }
 
+    private func assignedProfile(for machine: HostMachine) -> SSHCertificateProfile? {
+        profileStore.assignedProfile(for: machine)
+    }
+
+    private func reloadCertificate() {
+        guard let machine else {
+            deviceCertificateStatus = .missing
+            return
+        }
+        if let assigned = assignedProfile(for: machine) {
+            deviceCertificateStatus =
+                (try? dependencies.credentials.deviceCertificateStatus(for: assigned.id)) ?? .missing
+        } else {
+            deviceCertificateStatus = .missing
+        }
+        certificateTick = Date()
+    }
+
+    @ViewBuilder
     private func accountSection(_ machine: HostMachine) -> some View {
-        Section("Account") {
+        let selectedProfile = assignedProfile(for: machine)
+        Section {
             LabeledContent("User", value: machine.representative.username)
-            LabeledContent("Authentication", value: machine.representative.authMethod.displayName)
+            let assignedID = machine.representative.certificateProfileID
+            if machine.representative.authMethod == .deviceKey
+                && (!profileStore.profiles.isEmpty || assignedID != nil)
+            {
+                Picker("Authentication", selection: Binding(
+                    get: { assignedID ?? "" },
+                    set: { newValue in
+                        let assigned = newValue.isEmpty ? nil : newValue
+                        try? catalog.setCertificateProfileID(assigned, forHostOf: machine.representative.id)
+                        reloadCertificate()
+                        // Always refresh the connection state on auth switch: an expired/missing
+                        // profile fails locally before dialing, replacing any stale failure from
+                        // the previous auth method (e.g. raw Device Key authenticationFailed).
+                        if let reconnect = console.reconnect {
+                            isFailureDetailExpanded = false
+                            Task { await reconnect(machine) }
+                        }
+                        if assigned == nil || (deviceCertificate?.isValid() == true) {
+                            Task { await look() }
+                        }
+                    }
+                )) {
+                    Text("Device Key").tag("")
+                    ForEach(profileStore.profiles) { @Sendable profile in
+                        Text(profile.displayName).tag(profile.id)
+                    }
+                    if let assignedID, !assignedID.isEmpty, selectedProfile == nil {
+                        Text("Deleted Profile").tag(assignedID)
+                    }
+                }
+                .disabled(renewal.isRenewing)
+                .accessibilityIdentifier("hosts.host.certificateProfile")
+            } else {
+                LabeledContent("Authentication", value: machine.representative.authMethod.displayName)
+            }
+            if machine.representative.authMethod == .deviceKey {
+                if selectedProfile == nil,
+                   let keyLine = try? dependencies.credentials.deviceKey().authorizedKeysLine(comment: "heeler")
+                {
+                    Button {
+                        UIPasteboard.general.string = keyLine
+                        didCopyDeviceKey = true
+                    } label: {
+                        if didCopyDeviceKey {
+                            HStack {
+                                Text("Copied")
+                                Spacer()
+                                Image(systemName: "checkmark")
+                                    .font(.footnote.weight(.semibold))
+                            }
+                        } else {
+                            Text("Copy Device Key")
+                        }
+                    }
+                    .accessibilityIdentifier("hosts.host.copyDeviceKey")
+                }
+
+                if let profile = selectedProfile {
+                    if let cert = deviceCertificate {
+                        NavigationLink {
+                            SSHCertificateProfileDetailView(profile: profile)
+                        } label: {
+                            DeviceKeyCertificateAccountRow(certificate: cert)
+                        }
+                    } else {
+                        NavigationLink {
+                            SSHCertificateProfileDetailView(profile: profile)
+                        } label: {
+                            LabeledContent("SSH Certificate") {
+                                Text(
+                                    deviceCertificateStatus == .corrupt
+                                        ? String(localized: "Corrupted")
+                                        : String(localized: "No Certificate")
+                                )
+                                .foregroundStyle(deviceCertificateStatus == .corrupt ? .errorInk : .secondary)
+                            }
+                        }
+                    }
+
+                    let isExpiringSoonOnly = deviceCertificate.map {
+                        $0.isValid(at: certificateTick) && $0.isExpiringSoon(at: certificateTick)
+                    } ?? false
+                    if isExpiringSoonOnly {
+                        renewCertificateRowButton(profile: profile)
+                    }
+                }
+            }
+        } header: {
+            Text("Account")
+        } footer: {
+            if !isCertificateBlocked(machine), let error = renewal.errorMessage {
+                Text(error)
+                    .foregroundStyle(.errorInk)
+            }
         }
     }
 
@@ -452,6 +773,7 @@ struct HostMachineDetailView: View {
     /// counts as seen: the user is looking at it.
     private func look() async {
         guard let machine else { return }
+        isFailureDetailExpanded = false
         let record = machine.representative
         newServers.formUnion(discoveries.unseen(on: machine).map(\.key))
         discoveries.markShown(on: machine.id)
@@ -489,7 +811,7 @@ private struct HostMachineDetailSheets: ViewModifier {
     let scan: HostServerScan?
     @Binding var isEditing: Bool
     @Binding var isAddingByName: Bool
-    @Binding var isShowingSetupGuide: Bool
+    @Binding var setupGuideBackend: HostSetupBackend?
     let turnOn: (HostServerKey) -> Void
 
     func body(content: Content) -> some View {
@@ -500,9 +822,13 @@ private struct HostMachineDetailSheets: ViewModifier {
             .sheet(isPresented: $isAddingByName) {
                 HostServerNameSheet(machine: machine, isNativeWindows: scan?.isNativeWindows == true, onTurnOn: turnOn)
             }
-            .sheet(isPresented: $isShowingSetupGuide) {
+            .sheet(item: $setupGuideBackend) { backend in
                 NavigationStack {
-                    HostSetupGuideView(onClose: { isShowingSetupGuide = false })
+                    HostSetupGuideView(
+                        initialBackend: backend,
+                        initialPlatform: scan?.isNativeWindows == true ? .windows : .macOS,
+                        alreadyConnected: true,
+                        onClose: { setupGuideBackend = nil })
                 }
             }
     }
@@ -521,7 +847,7 @@ private struct HostServerNameSheet: View {
     @State private var name = ""
     @Environment(\.dismiss) private var dismiss
 
-    private var server: HostServerKey { HostServerKey(kind: kind, name: name) }
+    private var server: HostServerKey { HostServerKey(kind: kind, name: kind == .rex ? "" : name) }
 
     private var refusal: String? {
         if let refusal = kind.sessionNameRefusal(name) { return refusal }
@@ -539,15 +865,20 @@ private struct HostServerNameSheet: View {
                         Text(ServerKind.herdrTUI.displayName).tag(ServerKind.herdrTUI)
                         Text(ServerKind.herdrCore.displayName).tag(ServerKind.herdrCore)
                         Text(ServerKind.tmux.displayName).tag(ServerKind.tmux)
+                        Text(ServerKind.rex.displayName).tag(ServerKind.rex)
                     }
-                    TextField(kind == .tmux ? "Socket (blank for default)" : "Session (blank for default)", text: $name)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .accessibilityIdentifier("hosts.host.addByName.name")
+                    if kind != .rex {
+                        TextField(kind == .tmux ? "Socket (blank for default)" : "Session (blank for default)", text: $name)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .accessibilityIdentifier("hosts.host.addByName.name")
+                    }
                 } footer: {
                     if let refusal {
                         Text(refusal)
                             .foregroundStyle(.errorInk)
+                    } else if kind == .rex {
+                        Text("Turns on Rex for \(machine.name) so Heeler connects once Rex is running.")
                     } else {
                         Text(
                             "For a session or socket that Scan Again does not list. Heeler connects to it by this name once it runs on \(machine.name).")

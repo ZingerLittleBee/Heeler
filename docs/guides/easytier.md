@@ -1,6 +1,6 @@
 # Connect Heeler through EasyTier
 
-EasyTier puts Heeler and your Mac on a private network, so Heeler can reach the Mac over SSH. Heeler joins the network by itself, so the phone needs no EasyTier app or VPN.
+EasyTier puts Heeler and your Host (macOS, Linux, or Windows running Herdr TUI, Herdr Core, Tmux, or Rex) on a private network, so Heeler can reach it over SSH. Heeler joins the network by itself, so the phone needs no EasyTier app or VPN.
 
 You need a Heeler version with **Settings > Overlay Networks**.
 
@@ -15,8 +15,8 @@ Both modes work on your home network. To connect over cellular or another outsid
 
 ## Before you start
 
-- Finish [Prepare the Host](overlay-networks.md#prepare-the-host) (Remote Login, Herdr, and a sign-in method).
-- Find your Mac's local IP address in **System Settings > Network**. The examples use `192.168.1.20`.
+- Finish [Prepare the Host](overlay-networks.md#prepare-the-host) (SSH, your chosen backend, and a sign-in method). The commands below show macOS; Linux and Windows hosts use the corresponding EasyTier release binary with the same flags.
+- Find your Host's local IP address (on macOS, **System Settings > Network**). The examples use `192.168.1.20`.
 - Choose a network name and a strong secret. The secret is not your SSH password.
 
 The examples use these values:
@@ -252,5 +252,3 @@ To test, turn off Wi-Fi on your phone and open the Host. You should get a workin
 To start EasyTier automatically on the Mac, see EasyTier's [macOS service guide](https://github.com/EasyTier/easytier.github.io/blob/main/en/guide/network/install-as-a-macos-service.md).
 
 Commands were checked against EasyTier v2.6.4 on macOS in October 2026.
-
-Maintainers: see the [guide maintenance record](../agents/overlay-network-guides.md).

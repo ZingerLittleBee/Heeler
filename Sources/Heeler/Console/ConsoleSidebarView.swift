@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 struct HostUpdatesBadgeOverlay: View {
     @Environment(HostUpdatesStore.self) private var hostUpdates: HostUpdatesStore?
@@ -83,6 +86,7 @@ struct ConsoleHostsTabView: View {
             usageStore: { deps.console.agentUsageStoreIfRead(for: $0) },
             openUsage: onOpenUsage,
             showsSetupGuide: ui.hostsTabRequest?.showsSetupGuide ?? false,
+            initialAction: ui.hostsTabRequest?.initialAction,
             connectionStatuses: deps.console.hostStatuses,
             standingFailures: deps.console.hostStandingFailures,
             latencies: deps.console.hostLatencies,
@@ -228,7 +232,8 @@ struct ConsoleGitHubTabView: View {
         if usesSidebarNavigation {
             let shown = shownSelection
             NavigationSplitView {
-                GitHubListScreen(store: deps.console.gitHub, terminals: terminals, selection: selectionID)
+                GitHubListScreen(
+                    store: deps.console.gitHub, terminals: terminals, selection: selectionID, onAddHost: onShowHosts)
                     .environment(\.isSidebarColumn, true)
                     .modifier(SidebarListChrome(
                         shown: .github, lists: shownSidebarLists,
@@ -263,7 +268,7 @@ struct ConsoleGitHubTabView: View {
             let hidesBar = shownSelection != nil
             GitHubTabView(
                 store: deps.console.gitHub, path: path, terminals: terminals, send: send,
-                write: write)
+                write: write, onAddHost: onShowHosts)
                 .background {
                     ConsoleTabBarBridge(chromeScheme: nil, hidesBar: hidesBar, request: ui.tabBarRequest)
                 }
@@ -340,7 +345,8 @@ struct ConsoleUsageTabView: View {
                         metric: Bindable(ui).usageMetric,
                         showsLimits: Bindable(ui).usageShowsLimits,
                         limitsRequested: Bindable(ui).usageLimitsRequested,
-                        allowsColumns: true)
+                        allowsColumns: true,
+                        onAddHost: onShowHosts)
                         .navigationTitle(
                             scope.wrappedValue.flatMap { id in entries.first { $0.id == id }?.name }
                                 ?? String(localized: "All Hosts"))
@@ -356,7 +362,8 @@ struct ConsoleUsageTabView: View {
                 entries: entries,
                 scopeHostID: scope,
                 metric: Bindable(ui).usageMetric,
-                limitsRequested: Bindable(ui).usageLimitsRequested)
+                limitsRequested: Bindable(ui).usageLimitsRequested,
+                onAddHost: onShowHosts)
         }
     }
 }
@@ -639,6 +646,15 @@ extension ConsoleView {
                             .background {
                                 if horizontalSizeClass == .regular {
                                     NavigationBarTopReader { detailBar = $0 }
+                                } else {
+                                    ConsoleDetailDepartureProbe(
+                                        tab: tab,
+                                        request: detailDeparture,
+                                        onLeaveForList: { detailWillLeaveForList(in: tab) }
+                                    )
+                                        .frame(width: 0, height: 0)
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
                                 }
                             }
                             .modifier(SplitColumnTheme(
@@ -893,6 +909,13 @@ extension ConsoleView {
             ToolbarItem(placement: .primaryAction) {
                 newItemButton(for: tab).hoverEffect(.highlight)
             }
+        } else if !usesSidebarNavigation, settingsUnderHosts, hosts.consoleHosts.isEmpty {
+            ToolbarItem(placement: .primaryAction) {
+                Button(ConsoleTab.settings.title, systemImage: "gearshape") {
+                    showSettings()
+                }
+                .accessibilityIdentifier("console.empty.settings")
+            }
         }
     }
 
@@ -974,8 +997,8 @@ extension ConsoleView {
     func detail(in tab: ConsoleTab) -> some View {
         if let id = notificationRouter.path.last {
             if let receipt = matchingRemovedWorktreeReceipt(for: id) {
-                removedWorktreeSurface(receipt)
-            } else if let agent = console.detailAgent(for: id) {
+                removedWorktreeSurface(receipt, in: tab)
+            } else if let agent = console.detailAgent(for: id) ?? compactPop.closingAgent(for: id) {
                 ConsoleAgentDetailHost(
                     agent: agent,
                     deps: deps,
@@ -986,14 +1009,16 @@ extension ConsoleView {
                     sceneRouting: sceneRouting,
                     shellRoute: shellRoute(over: id),
                     onSwitch: { selectAgent($0) },
-                    onClosed: { clearSelection() },
+                    onClosed: { leaveDetail(in: tab, closingAgent: agent) },
                     onSelectTerminal: { selectTerminal($0) },
                     onChangesDidClose: { changesDidClose(in: tab) })
             } else {
                 let presentation = MissingAgentPresentation(
                     agentID: id, console: console, hosts: hosts)
                 missingAgentSurface(
-                    presentation, isRestoring: console.isRestoringSavedChats(on: id.hostID))
+                    presentation,
+                    isRestoring: console.isRestoringSavedChats(on: id.hostID),
+                    in: tab)
             }
         } else if let selectedTerminal {
             ConsoleTerminalDetailHost(
@@ -1004,7 +1029,7 @@ extension ConsoleView {
                 currentTab: { currentTab },
                 onSelectAgent: { selectAgent($0) },
                 onSelectTerminal: { openTerminal($0, from: tab) },
-                onBack: { clearSelection() })
+                onBack: { leaveDetail(in: tab) })
         } else {
             ConsoleEmptyDetailView(
                 presentation: ConsoleEmptyDetailPresentation(
@@ -1041,7 +1066,8 @@ extension ConsoleView {
     }
 
     func removedWorktreeSurface(
-        _ receipt: WorktreeRemovalReceipt
+        _ receipt: WorktreeRemovalReceipt,
+        in tab: ConsoleTab
     ) -> some View {
         ContentUnavailableView {
             Label("Worktree Removed", systemImage: "checkmark.circle")
@@ -1050,7 +1076,7 @@ extension ConsoleView {
                 "The checkout at \(receipt.request.identity.checkoutPath) was removed and its workspace was closed. No branch was deleted."
             )
         } actions: {
-            Button("Back to Console") { notificationRouter.path = [] }
+            Button("Back to Console") { leaveDetail(in: tab) }
                 .buttonStyle(.borderedProminent)
                 .hoverEffect(.highlight)
         }
@@ -1058,29 +1084,68 @@ extension ConsoleView {
 
     @ViewBuilder
     func missingAgentSurface(
-        _ presentation: MissingAgentPresentation, isRestoring: Bool
+        _ presentation: MissingAgentPresentation,
+        isRestoring: Bool,
+        in tab: ConsoleTab
     ) -> some View {
-        if isRestoring || presentation.renderingMode == .progress {
+        let isCertBlocked = !isRestoring
+            && (presentation.cause == .hostFailed || presentation.cause == .hostReconnecting)
+            && SSHCertificateProfileStore.shared.actionableIssue(
+                forProfileID: presentation.certificateProfileID) != nil
+        if isCertBlocked {
+            MissingAgentUnavailableView(presentation: presentation) { leaveDetail(in: tab) }
+        } else if isRestoring || presentation.renderingMode == .progress {
             MissingAgentProgressView(
                 presentation: presentation,
                 theme: terminal.themes.selection(for: themeAppearance),
                 appearance: themeAppearance,
                 showsStatus: !isRestoring)
         } else {
-            ContentUnavailableView {
-                Label(presentation.title, systemImage: presentation.systemImage)
-            } description: {
-                Text(presentation.message)
-            } actions: {
-                if presentation.cause == .paneGone {
-                    Button("Back to Agents") { clearSelection() }
-                        .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
-                        .fixedSize(horizontal: true, vertical: false)
-                        .hoverEffect(.highlight)
-                        .accessibilityIdentifier("console.agentGone.backToAgents")
+            MissingAgentUnavailableView(presentation: presentation) { leaveDetail(in: tab) }
+        }
+    }
+}
+
+private struct MissingAgentUnavailableView: View {
+    let presentation: MissingAgentPresentation
+    let onBack: () -> Void
+
+    @State private var profileStore = SSHCertificateProfileStore.shared
+    @State private var renewal = SSHCertificateRenewalController()
+
+    private var actionableCertIssue: ActionableSSHCertificateIssue? {
+        guard presentation.cause == .hostFailed || presentation.cause == .hostReconnecting else {
+            return nil
+        }
+        return profileStore.actionableIssue(forProfileID: presentation.certificateProfileID)
+    }
+
+    var body: some View {
+        Group {
+            if let certIssue = actionableCertIssue {
+                SSHCertificateUnavailableView(
+                    issue: certIssue,
+                    controller: renewal,
+                    hostName: presentation.hostName,
+                    sourceID: "missingAgent.\(certIssue.profile.id)",
+                    accessibilityID: "console.agentUnavailable.renewCertificate")
+            } else {
+                ContentUnavailableView {
+                    Label(presentation.title, systemImage: presentation.systemImage)
+                } description: {
+                    Text(presentation.message)
+                } actions: {
+                    if presentation.cause == .paneGone {
+                        Button("Back to Agents", action: onBack)
+                            .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+                            .fixedSize(horizontal: true, vertical: false)
+                            .hoverEffect(.highlight)
+                            .accessibilityIdentifier("console.agentGone.backToAgents")
+                    }
                 }
             }
         }
+        .sshCertificateRenewalSheets(controller: renewal)
     }
 }
 

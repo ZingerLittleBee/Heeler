@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// What the timeline tells its owner.
 struct ChatTimelineActions {
@@ -36,6 +39,7 @@ struct ChatTimelineActions {
     var collapseAvailabilityChanged: @MainActor (Bool) -> Void = { _ in }
     /// An earlier user message lies above the reading viewport.
     var previousMessageAvailabilityChanged: @MainActor (Bool) -> Void = { _ in }
+    var pinnedPromptChanged: @MainActor (ChatRow?) -> Void = { _ in }
 }
 
 /// Hands a row's interactions back to the controller that owns the list.
@@ -98,7 +102,8 @@ enum ChatInitialEndPrepositionPlan: Equatable, Sendable {
         bottomObstruction: CGFloat,
         collapseControlReserve: CGFloat,
         jumpControlClearance: CGFloat,
-        currentJumpControlReserve: CGFloat
+        currentJumpControlReserve: CGFloat,
+        artifactControlReserve: CGFloat = 0
     ) -> Self {
         guard needsPreposition, isFollowing, !isJumpAnimating else { return .cancel }
         guard bounds.width > 0, bounds.height > 0, itemCount > 0 else { return .deferUntilSized }
@@ -111,7 +116,8 @@ enum ChatInitialEndPrepositionPlan: Equatable, Sendable {
                 && unreservedEnd > minOffsetY + 1)
             ? jumpControlClearance : nil
         let effectiveJumpReserve = nextJumpReserve ?? currentJumpControlReserve
-        let bottomInset = baseBottomInset + bottomObstruction + max(collapseControlReserve, effectiveJumpReserve)
+        let bottomInset = baseBottomInset + bottomObstruction
+            + max(collapseControlReserve, effectiveJumpReserve, artifactControlReserve)
         let targetOffsetY = max(
             minOffsetY,
             estimatedContentHeight + bottomInset - bounds.height)
@@ -213,6 +219,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     private var reportedFollowing = true
     private var reportedCanCollapse = false
     private var reportedCanJumpPrevious = false
+    private var reportedPinnedPrompt: PinnedPromptKey?
+    private var pinnedPromptHeight: CGFloat = 0
+    private var rowsRevision = 0
+    private var userMessageIndexCache: (layout: Int, rows: Int, indices: [Int])?
     /// User-message row an animated single-step jump is heading to; nil once
     /// the jump settles or anything else moves the list.
     private var activeMessageJumpTarget: ChatRowID?
@@ -224,6 +234,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     /// and how much of it the bottom inset keeps clear right now.
     private var jumpControlClearance: CGFloat = 0
     private var jumpControlReserve: CGFloat = 0
+    private var artifactControlReserve: CGFloat = 0
     /// Where the chrome floating over the list's bottom edge begins, in
     /// window coordinates, and how much of the list it covers.
     private var bottomEdge: CGFloat?
@@ -274,11 +285,21 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     private var isUpdatingRows = false
     private var scrolledWhileUpdatingRows = false
     private let olderPull = ChatOlderPull()
+    private var textSelection: ChatTextSelection?
+    private let selectionPress = UILongPressGestureRecognizer()
+    private let selectionDismissal = UITapGestureRecognizer()
 
     /// How far past its top the list is pulled to load earlier history.
     static let pullToLoadDistance: CGFloat = 80
     /// Pause at the top before holding `↑` loads earlier history.
     static let topJumpHoldLoadDelay: Duration = .milliseconds(500)
+    static let pinnedPromptMinimumReadingHeight: CGFloat = 120
+    static let pinnedPromptRevealDepth: CGFloat = 12
+
+    private struct PinnedPromptKey: Equatable {
+        let id: ChatRowID
+        let revision: Int
+    }
 
     /// How many times a row was built into a cell, for tests.
     private(set) var cellBuilds = 0
@@ -414,8 +435,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             let isExpanded = expanded.contains(id)
             let files = expandedFiles[id] ?? []
             let actions = rowActions
+            let selection = textSelection?.rowID == id ? textSelection : nil
             cell.contentConfiguration = UIHostingConfiguration {
-                ChatRowView(row: row, isExpanded: isExpanded, expandedFiles: files, actions: actions)
+                ChatRowView(
+                    row: row, isExpanded: isExpanded, expandedFiles: files, actions: actions, selection: selection)
                     .modifier(ChatFontDesign())
             }
             .margins(.all, 0)
@@ -426,6 +449,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             collectionView, indexPath, id in
             collectionView.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
         }
+        selectionPress.addTarget(self, action: #selector(pressText(_:)))
+        selectionPress.delegate = self
+        collectionView.addGestureRecognizer(selectionPress)
+        selectionDismissal.addTarget(self, action: #selector(dismissTextSelection(_:)))
+        selectionDismissal.cancelsTouchesInView = false
+        selectionDismissal.delegate = self
+        collectionView.addGestureRecognizer(selectionDismissal)
         view = collectionView
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self, ChatFontTrait.self]) {
             (self: Self, _: UITraitCollection) in
@@ -440,6 +470,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        endTextSelection()
         isHoldingTopJump = false
         cancelTopJumpHoldLoad()
         pendingTopJumpLoad = nil
@@ -523,6 +554,12 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         let oldRows = rowsByID
         applied = state
         allRows = Dictionary(state.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        if let selection = textSelection,
+            previous?.generation != state.generation || allRows[selection.rowID]?.selectsTextInPlace != true
+        {
+            textSelection = nil
+            selection.finish()
+        }
 
         guard let previous, previous.generation == state.generation else {
             projectionCache.removeAll()
@@ -815,6 +852,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         _ output: ChatTimelineProjection.Output
     ) -> NSDiffableDataSourceSnapshot<Int, ChatRowID> {
         rowsByID = Dictionary(output.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        rowsRevision &+= 1
         owners = output.owners
         trajectories = output.trajectories
         trajectoryByRow = [:]
@@ -988,6 +1026,23 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         reserveJumpControlRoom()
     }
 
+    func setArtifactControlClearance(_ height: CGFloat) {
+        loadViewIfNeeded()
+        let next = max(0, height)
+        guard artifactControlReserve != next else { return }
+        artifactControlReserve = next
+        applyBottomInset()
+        invalidateShortContentLayoutIfNeeded()
+        collectionView.setNeedsLayout()
+    }
+
+    func setPinnedPromptHeight(_ height: CGFloat) {
+        loadViewIfNeeded()
+        guard pinnedPromptHeight != height else { return }
+        pinnedPromptHeight = height
+        notePinnedPrompt()
+    }
+
     /// Keeps `width` at the trailing edge clear of rows, for chrome that
     /// floats over it, such as the Workspace terminals handle.
     func setTrailingReserve(_ width: CGFloat) {
@@ -998,7 +1053,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     }
 
     private var bottomControlReserve: CGFloat {
-        max(collapseControlReserve, jumpControlReserve)
+        max(collapseControlReserve, jumpControlReserve, artifactControlReserve)
     }
 
     private var unreservedMaxOffsetY: CGFloat {
@@ -1140,7 +1195,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         UIView.performWithoutAnimation {
             dataSource.apply(snapshot, animatingDifferences: false)
             collectionView.layoutIfNeeded()
-            restore(.rows([(anchorID, offset)]))
+            let landing = layout.index(of: anchorID).map {
+                clearingPinnedPrompt(offset, minY: layout.geometry.minY(at: $0), floor: pinnedPromptHeight)
+            } ?? offset
+            restore(.rows([(anchorID, landing)]))
         }
         // Restore clamps to the natural end when little content follows.
         // Never add trailing space just to pin a collapsed header at the top.
@@ -1162,7 +1220,60 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     /// the first row has at `minOffsetY`, hiding the row above behind the
     /// top chrome instead of leaving its bottom edge in view.
     private func messageAnchorOffset(for row: ChatRow) -> CGFloat {
-        -max(0, row.topSpacing - Self.contentInsets.top)
+        let offset = -max(0, row.topSpacing - Self.contentInsets.top)
+        guard !row.isUserMessage, let index = layout.index(of: row.id) else { return offset }
+        return clearingPinnedPrompt(offset, minY: layout.geometry.minY(at: index), floor: pinnedPromptHeight - row.topSpacing)
+    }
+
+    private func clearingPinnedPrompt(_ offset: CGFloat, minY: CGFloat, floor: CGFloat) -> CGFloat {
+        guard floor > offset else { return offset }
+        let view = collectionView
+        let landing = min(max(minY - floor - view.adjustedContentInset.top, view.minOffsetY), view.maxOffsetY)
+        return pinnedPromptRow(atOffset: landing) != nil ? floor : offset
+    }
+
+    private var userMessageIndices: [Int] {
+        if let cache = userMessageIndexCache, cache.layout == layout.itemsRevision, cache.rows == rowsRevision {
+            return cache.indices
+        }
+        let indices = (0..<layout.geometry.count).filter { index in
+            layout.id(at: index).flatMap { rowsByID[$0] }?.isUserMessage == true
+        }
+        userMessageIndexCache = (layout.itemsRevision, rowsRevision, indices)
+        return indices
+    }
+
+    private var pinnedPromptRow: ChatRow? {
+        let offset: CGFloat
+        if isTopJumpAnimating {
+            offset = collectionView.minOffsetY
+        } else if isJumpAnimating {
+            offset = collectionView.maxOffsetY
+        } else if let id = activeMessageJumpTarget, let destination = destinationOffset(for: id) {
+            offset = destination
+        } else {
+            offset = collectionView.contentOffset.y
+        }
+        return pinnedPromptRow(atOffset: offset)
+    }
+
+    private func pinnedPromptRow(atOffset offsetY: CGFloat) -> ChatRow? {
+        guard pinnedPromptHeight > 0, applied?.isReady == true else { return nil }
+        let view = collectionView
+        let bandBottom = offsetY + view.adjustedContentInset.top - Self.contentInsets.top + pinnedPromptHeight
+        let bottom = offsetY + view.bounds.height - bottomObstruction
+        guard bottom - bandBottom >= Self.pinnedPromptMinimumReadingHeight else { return nil }
+        let window = layout.geometry.indices(from: bandBottom + Self.pinnedPromptRevealDepth, to: bottom)
+        let indices = userMessageIndices
+        var low = 0
+        var high = indices.count
+        while low < high {
+            let mid = (low + high) / 2
+            if indices[mid] < window.lowerBound { low = mid + 1 } else { high = mid }
+        }
+        if low < indices.count, indices[low] < window.upperBound { return nil }
+        guard low > 0, let id = layout.id(at: indices[low - 1]) else { return nil }
+        return rowsByID[id]
     }
 
     private func destinationOffset(for id: ChatRowID, maxOffsetY: CGFloat? = nil) -> CGFloat? {
@@ -1292,6 +1403,39 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             return
         }
         animateToMessageJump(target)
+    }
+
+    func jumpToEntry(_ entryID: ChatEntryID) {
+        let rowID = ChatRowID.entry(entryID)
+        if rowsByID[rowID] == nil, let dataSource {
+            var expandedAny = false
+            var opened: Set<ChatRowID> = []
+            while rowsByID[rowID] == nil {
+                var newlyOpened = false
+                var cursor = rowID
+                while let owner = owners[cursor], opened.insert(owner).inserted {
+                    openHeaders.insert(owner)
+                    newlyOpened = true
+                    cursor = owner
+                }
+                guard newlyOpened else { break }
+                expandedAny = true
+                let oldRows = rowsByID
+                var snapshot = projectedSnapshot()
+                snapshot.reconfigureItems(changedRows(since: oldRows, in: snapshot))
+                UIView.performWithoutAnimation {
+                    dataSource.apply(snapshot, animatingDifferences: false)
+                    collectionView.layoutIfNeeded()
+                }
+            }
+            if expandedAny {
+                noteCollapseAvailability()
+                notePreviousMessageAvailability()
+            }
+        }
+        collectionView.layoutIfNeeded()
+        guard let destination = destinationOffset(for: rowID) else { return }
+        animateToMessageJump(MessageJumpTarget(id: rowID, contentOffsetY: destination))
     }
 
     private func settleCancelledUserScroll() {
@@ -1625,7 +1769,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             bottomObstruction: bottomObstruction,
             collapseControlReserve: collapseControlReserve,
             jumpControlClearance: jumpControlClearance,
-            currentJumpControlReserve: jumpControlReserve)
+            currentJumpControlReserve: jumpControlReserve,
+            artifactControlReserve: artifactControlReserve)
         switch decision {
         case .cancel:
             needsInitialEndPreposition = false
@@ -1917,7 +2062,19 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         }
     }
 
+    private func notePinnedPrompt() {
+        let row = pinnedPromptRow
+        let key = row.map { PinnedPromptKey(id: $0.id, revision: $0.revision) }
+        guard key != reportedPinnedPrompt else { return }
+        reportedPinnedPrompt = key
+        Task { @MainActor [weak self] in
+            guard let self, reportedPinnedPrompt == key else { return }
+            actions.pinnedPromptChanged(row)
+        }
+    }
+
     private func notePreviousMessageAvailability() {
+        notePinnedPrompt()
         reserveJumpControlRoom()
         let available = canJumpToPreviousUserMessage
         guard available != reportedCanJumpPrevious else { return }
@@ -2075,9 +2232,18 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     func collectionView(
         _ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath
     ) {
-        guard let cell = cell as? ChatHostingCell, let id = cell.rowID, dataSource?.indexPath(for: id) == nil else {
-            return
+        guard let cell = cell as? ChatHostingCell, let id = cell.rowID else { return }
+        if let selection = textSelection, selection.rowID == id {
+            Task { @MainActor [weak self, weak selection] in
+                guard let self, let selection, self.textSelection === selection,
+                    !self.collectionView.indexPathsForVisibleItems.contains(where: {
+                        self.dataSource?.itemIdentifier(for: $0) == id
+                    })
+                else { return }
+                self.endTextSelection()
+            }
         }
+        guard dataSource?.indexPath(for: id) == nil else { return }
         cell.rowID = nil
         cell.contentConfiguration = nil
     }
@@ -2089,7 +2255,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         point: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard indexPaths.count == 1, let indexPath = indexPaths.first,
-            let id = dataSource?.itemIdentifier(for: indexPath), let row = rowsByID[id], let text = row.copyText
+            let id = dataSource?.itemIdentifier(for: indexPath), let row = rowsByID[id], !row.selectsTextInPlace,
+            let text = row.copyText
         else { return nil }
         let path = row.imagePath
         let loader = actions.loadImage
@@ -2097,43 +2264,12 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         let preview: UIContextMenuContentPreviewProvider? = path.map { path in
             { ChatImagePreviewController(path: path, placeholder: thumbnail, loadImage: loader) }
         }
-        let named = path == nil ? row.messageImages : []
         return UIContextMenuConfiguration(identifier: path as NSString?, previewProvider: preview) { [weak self] _ in
             var items: [UIMenuElement] = []
             if let path {
                 items.append(UIAction(title: String(localized: "Preview Image"), image: UIImage(systemName: "photo")) { [weak self] _ in
                     self?.previewImage(path, thumbnail: thumbnail)
                 })
-            }
-            // The images and videos a message names, by display title or file name when it names several.
-            let previews = named.map { item in
-                let isVideo = item.mediaKind == .video
-                let singleTitle =
-                    isVideo ? String(localized: "Preview Video") : String(localized: "Preview Image")
-                return UIAction(
-                    title: named.count == 1
-                        ? singleTitle
-                        : (item.title ?? RemoteHostPath.lastComponent(of: item.path)),
-                    image: UIImage(systemName: isVideo ? "film" : "photo")
-                ) { [weak self] _ in
-                    self?.previewImage(
-                        item.path, title: item.title,
-                        thumbnail: isVideo ? nil : self?.actions.thumbnails?.image(of: item.path))
-                }
-            }
-            if previews.count == 1 {
-                items += previews
-            } else if !previews.isEmpty {
-                let allVideos = named.allSatisfy { $0.mediaKind == .video }
-                let allImages = named.allSatisfy { $0.mediaKind == .image }
-                let menuTitle =
-                    allVideos
-                    ? String(localized: "Preview Video")
-                    : allImages
-                    ? String(localized: "Preview Image")
-                    : String(localized: "Preview Media")
-                let menuSymbol = allVideos ? "film" : "photo"
-                items.append(UIMenu(title: menuTitle, image: UIImage(systemName: menuSymbol), children: previews))
             }
             items += [
                 UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { _ in
@@ -2144,6 +2280,104 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
                 },
             ]
             return UIMenu(children: items)
+        }
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView, willDisplayContextMenu configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        endTextSelection()
+    }
+
+    private func messageMenuItems(for id: ChatRowID) -> [UIMenuElement] {
+        guard let row = rowsByID[id], let text = row.copyText else { return [] }
+        var items: [UIMenuElement] = [
+            UIAction(title: String(localized: "Copy Message"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIPasteboard.general.string = text
+            }
+        ]
+        let named = row.messageImages
+        let previews = named.map { item in
+            let isVideo = item.mediaKind == .video
+            let singleTitle =
+                isVideo ? String(localized: "Preview Video") : String(localized: "Preview Image")
+            return UIAction(
+                title: named.count == 1
+                    ? singleTitle
+                    : (item.title ?? RemoteHostPath.lastComponent(of: item.path)),
+                image: UIImage(systemName: isVideo ? "film" : "photo")
+            ) { [weak self] _ in
+                self?.endTextSelection()
+                self?.previewImage(
+                    item.path, title: item.title,
+                    thumbnail: isVideo ? nil : self?.actions.thumbnails?.image(of: item.path))
+            }
+        }
+        if previews.count == 1 {
+            items += previews
+        } else if !previews.isEmpty {
+            let allVideos = named.allSatisfy { $0.mediaKind == .video }
+            let allImages = named.allSatisfy { $0.mediaKind == .image }
+            let menuTitle =
+                allVideos
+                ? String(localized: "Preview Video")
+                : allImages
+                ? String(localized: "Preview Image")
+                : String(localized: "Preview Media")
+            let menuSymbol = allVideos ? "film" : "photo"
+            items.append(UIMenu(title: menuTitle, image: UIImage(systemName: menuSymbol), children: previews))
+        }
+        return items
+    }
+
+    @objc private func pressText(_ press: UILongPressGestureRecognizer) {
+        guard press.state == .began else { return }
+        let point = press.location(in: collectionView)
+        guard let indexPath = collectionView.indexPathForItem(at: point),
+            let id = dataSource?.itemIdentifier(for: indexPath), rowsByID[id]?.selectsTextInPlace == true,
+            let cell = collectionView.cellForItem(at: indexPath)
+        else { return }
+        beginTextSelection(id, at: collectionView.convert(point, to: cell))
+    }
+
+    @objc private func dismissTextSelection(_ tap: UITapGestureRecognizer) {
+        guard tap.state == .ended else { return }
+        endTextSelection()
+    }
+
+    private func beginTextSelection(_ id: ChatRowID, at point: CGPoint) {
+        endTextSelection()
+        let selection = ChatTextSelection(rowID: id, pressPoint: point)
+        selection.messageMenuItems = { [weak self] in self?.messageMenuItems(for: id) ?? [] }
+        selection.ended = { [weak self, weak selection] in
+            Task { @MainActor [weak self, weak selection] in
+                guard let self, let selection, self.textSelection === selection else { return }
+                self.endTextSelection()
+            }
+        }
+        textSelection = selection
+        relayoutSelectedRow(id)
+    }
+
+    private func endTextSelection() {
+        guard let selection = textSelection else { return }
+        textSelection = nil
+        selection.finish()
+        relayoutSelectedRow(selection.rowID)
+    }
+
+    private func relayoutSelectedRow(_ id: ChatRowID) {
+        guard let dataSource, dataSource.indexPath(for: id) != nil else { return }
+        lastDisclosure += 1
+        disclosures[id] = lastDisclosure
+        let anchor = captureAnchor()
+        var snapshot = dataSource.snapshot()
+        snapshot.reconfigureItems([id])
+        UIView.performWithoutAnimation {
+            dataSource.apply(snapshot, animatingDifferences: false)
+            collectionView.layoutIfNeeded()
+            restore(anchor)
         }
     }
 
@@ -2219,5 +2453,31 @@ final class ChatHostingCell: UICollectionViewCell {
         let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2
         fitted.size.height = (size.height * scale).rounded(.up) / scale
         return fitted
+    }
+}
+
+extension ChatTimelineController: UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === selectionPress {
+            if textSelection?.contains(gestureRecognizer.location(in: collectionView), in: collectionView) == true {
+                return false
+            }
+            guard let indexPath = collectionView.indexPathForItem(at: gestureRecognizer.location(in: collectionView)),
+                let id = dataSource?.itemIdentifier(for: indexPath)
+            else { return false }
+            return rowsByID[id]?.selectsTextInPlace == true
+        }
+        if gestureRecognizer === selectionDismissal {
+            guard let textSelection else { return false }
+            return !textSelection.contains(gestureRecognizer.location(in: collectionView), in: collectionView)
+        }
+        return true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        gestureRecognizer === selectionPress || gestureRecognizer === selectionDismissal
     }
 }

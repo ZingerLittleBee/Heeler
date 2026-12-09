@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Files: a sheet over an Agent that browses its Host's folders, one page a
 /// folder, starting in the Agent's directory. Read-only; a file opens in a
@@ -258,8 +260,7 @@ private struct HostFolderPage: View {
             } description: {
                 Text("This Host's SSH server offers no SFTP, which Files, Chat and attachments all use. Turn on SFTP in the server's settings, then check again.")
             } actions: {
-                // Asked for, never repeated on its own: each attempt costs
-                // the Host's connection (#596).
+                // Asked for, never repeated on its own (#596).
                 Button("Check Again") { folder.checkAgain() }
                     .accessibilityIdentifier("host-files-check-again")
             }

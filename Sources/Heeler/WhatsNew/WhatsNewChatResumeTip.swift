@@ -1,10 +1,12 @@
 import SwiftUI
+import HeelerCore
 
 struct WhatsNewChatResumeTip: View {
     static let maximumWidth: CGFloat = 380
 
     let store: WhatsNewStore
     let keyboardInset: TerminalKeyboardInset
+    let isInputFocused: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -13,7 +15,7 @@ struct WhatsNewChatResumeTip: View {
     }
 
     private var isShown: Bool {
-        !store.isChatResumeTipDone && keyboardInset.height <= 0
+        !store.isChatResumeTipDone && !keyboardInset.isKeyboardShown(focused: isInputFocused)
     }
 
     var body: some View {

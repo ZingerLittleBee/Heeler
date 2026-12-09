@@ -1,5 +1,7 @@
 import Observation
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Changes pushed over Agent detail. Held in Agent detail's own state, so it
 /// closes with Agent detail (another Agent or terminal selected, the Host
@@ -141,51 +143,5 @@ extension AgentChangesPresentation {
             }
             return store
         }
-    }
-}
-
-extension ConsoleStore {
-    /// A store reading, through the Host's git exec gate, `fixedDirectory`
-    /// or else the directory the Agent is in at the time of each read, and
-    /// following the Agent's status.
-    func makeChangesStore(
-        agentID: ConsoleAgent.ID,
-        hostID: Host.ID,
-        fixedDirectory: String? = nil,
-        openingDirectory: String?
-    ) -> ChangesStore {
-        ChangesStore(
-            // Where the Agent is now: a later read follows it into another
-            // Checkout.
-            directory: { [weak self] in
-                fixedDirectory ?? self?.agents.first { $0.id == agentID }?.directory
-                    ?? openingDirectory
-            },
-            read: { [weak self] request in
-                guard let self else { throw TransportError.cancelled }
-                await self.yieldToForegroundChatLoad(on: hostID)
-                try Task.checkCancellation()
-                return try await self.readChanges(request, on: hostID)
-            },
-            readPatch: { [weak self] request in
-                guard let self else { throw TransportError.cancelled }
-                return try await self.readFilePatch(request, on: hostID)
-            },
-            listUntrackedDirectory: { [weak self] request in
-                guard let self else { throw TransportError.cancelled }
-                return try await self.listUntrackedDirectory(request, on: hostID)
-            },
-            readCommitLog: { [weak self] request in
-                guard let self else { throw TransportError.cancelled }
-                return try await self.readCommitLog(request, on: hostID)
-            },
-            readCommit: { [weak self] request in
-                guard let self else { throw TransportError.cancelled }
-                return try await self.readCommit(request, on: hostID)
-            },
-            gate: gitExecGate(for: hostID),
-            agentStatus: { [weak self] in
-                self?.agentStatusUpdates(for: agentID) ?? AsyncStream { $0.finish() }
-            })
     }
 }

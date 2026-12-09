@@ -1,49 +1,8 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
-/// One Host the Usage tab can read, with the store that reads it.
-@MainActor
-struct AgentUsageHostEntry: Identifiable {
-    /// One of the Host's Servers Usage can be read through, by its record.
-    struct Server: Identifiable {
-        let id: Host.ID
-        let store: AgentUsageStore
-    }
-
-    let id: Host.ID
-    let name: String
-    let store: AgentUsageStore
-    let isConnected: Bool
-    /// A herdr-core Host, whose Host Helper reads Usage in place of the plugin.
-    var readsOverHostHelper = false
-    /// The record of the Server `store` reads through, which the Host's
-    /// Accounts are reached over too. `id` stays the Host's whichever Server
-    /// that is (`AgentUsageHost`).
-    let recordID: Host.ID
-    /// Every Server the Host's Usage can be read through, `store`'s among
-    /// them. All are kept read while the page is on screen, so the Host's
-    /// reading moves to another Server when this one stops answering.
-    let servers: [Server]
-
-    init(
-        id: Host.ID, name: String, store: AgentUsageStore, isConnected: Bool, readsOverHostHelper: Bool = false,
-        recordID: Host.ID? = nil, servers: [Server]? = nil
-    ) {
-        self.id = id
-        self.name = name
-        self.store = store
-        self.isConnected = isConnected
-        self.readsOverHostHelper = readsOverHostHelper
-        self.recordID = recordID ?? id
-        self.servers = servers ?? [Server(id: recordID ?? id, store: store)]
-    }
-
-    var reading: AgentUsageScope.HostReading {
-        .init(id: id, name: name, state: store.state, refreshFailure: store.refreshFailure,
-            isRetryingRefresh: store.isRetryingRefresh, isConnected: isConnected,
-            readsOverHostHelper: readsOverHostHelper, pluginVersion: store.pluginVersion,
-            isLoading: store.isLoading, isShowingCachedData: store.isShowingCachedData)
-    }
-}
 
 /// The Usage tab's page: Token Usage added up across the scope's Hosts,
 /// read by day, with Usage Limits kept per Host.
@@ -62,11 +21,12 @@ struct AgentUsageDashboard: View {
     /// has the width for them.
     var allowsColumns = false
     var usesInlineHeader = false
+    var onAddHost: (() -> Void)? = nil
 
     init(
         entries: [AgentUsageHostEntry], scopeHostID: Binding<Host.ID?>, metric: Binding<AgentUsageMetric>,
         showsLimits: Binding<Bool> = .constant(false), limitsRequested: Binding<Bool> = .constant(false),
-        allowsColumns: Bool = false, usesInlineHeader: Bool = false
+        allowsColumns: Bool = false, usesInlineHeader: Bool = false, onAddHost: (() -> Void)? = nil
     ) {
         self.entries = entries
         _scopeHostID = scopeHostID
@@ -75,6 +35,7 @@ struct AgentUsageDashboard: View {
         _limitsRequested = limitsRequested
         self.allowsColumns = allowsColumns
         self.usesInlineHeader = usesInlineHeader
+        self.onAddHost = onAddHost
     }
 
     private enum LayoutWidth: Equatable {
@@ -88,7 +49,7 @@ struct AgentUsageDashboard: View {
     @State private var daySheet: AgentUsageDaySelection?
     @State private var isShowingLimits = false
     @State private var accountsHostID: Host.ID?
-    @State private var breakdown = AgentUsageBreakdown.Kind.models
+    @State private var breakdownSelection = AgentUsageBreakdownSelection()
     @State private var layoutWidth: LayoutWidth = .unmeasured
     @State private var barBottom: CGFloat = 0
     @State private var titleIsUnderBar = false
@@ -105,49 +66,22 @@ struct AgentUsageDashboard: View {
         return entries.filter { $0.id == scopeHostID }
     }
 
+    private var showsNoHostsEmptyState: Bool {
+        entries.isEmpty && usageConsole?.everyUsageHostIsOff != true
+    }
+
     var body: some View {
-        let scope = AgentUsageScope(readings: scopedEntries.map(\.reading))
+        let scope = AgentUsageScope.cached(for: scopedEntries.map(\.reading))
         let subtitle = subtitleText(for: scope)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if usesInlineHeader {
-                    ScrollHeaderTitle(
-                        barBottom: barBottom,
-                        isUnderBar: $titleIsUnderBar,
-                        showsSubtitle: subtitle != nil
-                    ) {
-                        Text("Usage")
-                            .font(.largeTitle.bold())
-                            .accessibilityAddTraits(.isHeader)
-                    } subtitle: {
-                        if let subtitle {
-                            Text(subtitle)
-                                .monospacedDigit()
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-                if isWide && showsLimits && !entries.isEmpty {
-                    AgentUsageLimitsPage(entries: scopedEntries) {
-                        showsLimits = false
-                    }
-                } else {
-                    if !isWide { controls }
-                    content(scope)
-                }
+        Group {
+            if showsNoHostsEmptyState {
+                noHostsEmptyState
+            } else {
+                dashboardScrollView(scope: scope, subtitle: subtitle)
             }
-            .padding(.horizontal, isWide ? 30 : 16)
-            .padding(.bottom, 24)
-            .frame(maxWidth: isWide ? 1_240 : .infinity)
-            .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.frame(in: .global).minY
-        } action: { barBottom = $0 }
         .toolbar {
-            if isWide {
+            if isWide, !entries.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { widePicker }
                 if !showsLimits {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -173,19 +107,26 @@ struct AgentUsageDashboard: View {
             layoutWidth = $0
         }
         .modifier(AgentUsageTitleBar(
-            usesInlineHeader: usesInlineHeader,
+            usesInlineHeader: usesInlineHeader && !showsNoHostsEmptyState,
+            usesLargeTitle: usesInlineHeader && showsNoHostsEmptyState,
             subtitle: subtitle,
             isUnderBar: titleIsUnderBar))
         .background {
             ForEach(entries) { entry in
+                let isScoped = scopeHostID == nil || scopeHostID == entry.id
                 ForEach(entry.servers) { server in
                     if server.id == entry.recordID || !entry.isConnected || entry.store.refreshFailure != nil {
-                        Color.clear.task(id: server.store.refreshKey) { await server.store.refresh() }
+                        Color.clear.task(id: server.store.refreshKey) {
+                            if !isScoped {
+                                try? await Task.sleep(for: .milliseconds(250))
+                                guard !Task.isCancelled else { return }
+                            }
+                            await server.store.refresh(userInitiated: isScoped)
+                        }
                     }
                 }
             }
         }
-        .refreshable { await refresh() }
         .sheet(item: $daySheet) { selection in
             AgentUsageDaySheet(scope: scope, selection: selection, isFormSheet: sizeClass == .regular)
                 .presentationSizing(.form)
@@ -200,6 +141,63 @@ struct AgentUsageDashboard: View {
             limitsRequested = false
             if isWide { showsLimits = true } else { isShowingLimits = true }
         }
+    }
+
+    private var noHostsEmptyState: some View {
+        ContentUnavailableView {
+            Label("No Hosts", systemImage: "chart.bar.xaxis")
+        } description: {
+            Text("Add a Host to read its Usage.")
+        } actions: {
+            if let onAddHost {
+                EmptyStateActions {
+                    EmptyStateButton("Add Host", prominence: .primary, action: onAddHost)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func dashboardScrollView(scope: AgentUsageScope, subtitle: String?) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if usesInlineHeader {
+                    ScrollHeaderTitle(
+                        barBottom: barBottom,
+                        isUnderBar: $titleIsUnderBar,
+                        showsSubtitle: subtitle != nil
+                    ) {
+                        Text("Usage")
+                            .font(.largeTitle.bold())
+                            .accessibilityAddTraits(.isHeader)
+                    } subtitle: {
+                        if let subtitle {
+                            Text(subtitle)
+                                .monospacedDigit()
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+                if isWide && showsLimits && !entries.isEmpty {
+                    AgentUsageLimitsPage(entries: scopedEntries) {
+                        showsLimits = false
+                    }
+                } else {
+                    if !isWide, !entries.isEmpty { controls }
+                    content(scope)
+                }
+            }
+            .padding(.horizontal, isWide ? 30 : 16)
+            .padding(.bottom, 24)
+            .frame(maxWidth: isWide ? 1_240 : .infinity)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .global).minY
+        } action: { barBottom = $0 }
+        .refreshable { await refresh() }
     }
 
     private var isWide: Bool { layoutWidth == .wide }
@@ -357,14 +355,25 @@ struct AgentUsageDashboard: View {
                 loadingWideBreakdown(scope)
             }
             .padding(.top, 30)
-            AgentUsageLimitsStrip(
-                entries: scopedEntries.filter(\.isConnected),
-                isLoading: true
-            ) { showsLimits = true }
-            .padding(.top, 30)
+            if scope.hasReadyLimits {
+                AgentUsageLimitsStrip(entries: scopedEntries.filter { entry in
+                    scope.included.contains { $0.id == entry.id }
+                }) { showsLimits = true }
+                .padding(.top, 30)
+            } else {
+                AgentUsageLimitsStrip(
+                    entries: scopedEntries.filter(\.isConnected),
+                    isLoading: true
+                ) { showsLimits = true }
+                .padding(.top, 30)
+            }
         } else {
             loadingHero(scope)
-            loadingLimitsSection(scope)
+            if scope.hasReadyLimits {
+                limitsSection(scope)
+            } else {
+                loadingLimitsSection(scope)
+            }
             loadingChartCard
             loadingCalendarCard
             if showsHosts(scope) { loadingHostsSection(scope) }
@@ -1102,32 +1111,10 @@ struct AgentUsageDashboard: View {
     }
 
     private func loadingWideBreakdown(_ scope: AgentUsageScope) -> some View {
-        let activeCount = max(scopedEntries.count - scope.excluded.count, 0)
-        return VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    Text("Breakdown")
-                        .font(.title3.bold())
-                        .fixedSize()
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    breakdownPicker
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Breakdown")
-                        .font(.title3.bold())
-                        .accessibilityAddTraits(.isHeader)
-                    breakdownPicker
-                }
-            }
-            AgentUsageBreakdownTablePlaceholder(
-                kind: breakdown,
-                showsHost: breakdown == .directories && activeCount > 1,
-                periodName: rangeName)
-                .padding(.horizontal, 16)
-                .background(cardBackground)
-        }
+        AgentUsageLoadingWideBreakdownSection(
+            selection: breakdownSelection,
+            activeCount: max(scopedEntries.count - scope.excluded.count, 0),
+            rangeName: rangeName)
     }
 
     private func programRows(_ scope: AgentUsageScope) -> some View {
@@ -1188,83 +1175,31 @@ struct AgentUsageDashboard: View {
     }
 
     private func wideBreakdown(_ scope: AgentUsageScope) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    Text("Breakdown")
-                        .font(.title3.bold())
-                        .fixedSize()
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    breakdownPicker
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Breakdown")
-                        .font(.title3.bold())
-                        .accessibilityAddTraits(.isHeader)
-                    breakdownPicker
-                }
-            }
-            AgentUsageBreakdownTable(
-                scope: scope, kind: breakdown, metric: metric, period: breakdownPeriod(scope, day: selectedDay))
-                .padding(.horizontal, 16)
-                .background(cardBackground)
-            breakdownNotes(scope, day: selectedDay)
-        }
+        AgentUsageWideBreakdownSection(
+            scope: scope, metric: metric, range: range, selectedDay: selectedDay,
+            selection: breakdownSelection
+        )
+        .equatable()
     }
-
-    private var breakdownPicker: some View {
-        Picker("Breakdown", selection: $breakdown) {
-            ForEach(AgentUsageBreakdown.Kind.allCases) { Text($0.title).tag($0) }
-        }
-        .pickerStyle(.segmented)
-    }
-
-    // MARK: Breakdown
 
     private func breakdownSection(_ scope: AgentUsageScope) -> some View {
-        let period = breakdownPeriod(scope, day: nil)
-        return VStack(alignment: .leading, spacing: 0) {
-            sectionHeader(
-                String(localized: "Breakdown"), detail: period.name(locale: locale, calendar: calendar))
-            breakdownPicker
-                .padding(.bottom, 10)
-            AgentUsageBreakdown(scope: scope, kind: breakdown, metric: metric, period: period, limit: 4)
-                .padding(.horizontal, 16)
-                .background(cardBackground)
-            breakdownNotes(scope, day: nil)
-        }
+        AgentUsageCompactBreakdownSection(
+            scope: scope, metric: metric, range: range, selection: breakdownSelection
+        )
+        .equatable()
         .padding(.top, 26)
     }
 
     private var loadingBreakdownSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader(String(localized: "Breakdown"), detail: rangeName)
-            breakdownPicker
+            AgentUsageBreakdownPicker(selection: breakdownSelection)
                 .padding(.bottom, 10)
             AgentUsageBreakdownPlaceholder(rowCount: 4)
                 .padding(.horizontal, 16)
                 .background(cardBackground)
         }
         .padding(.top, 26)
-    }
-
-    private func breakdownPeriod(_ scope: AgentUsageScope, day: String?) -> AgentUsagePeriod {
-        guard breakdown != .days else { return .range(range) }
-        return scope.breakdownPeriod(for: day.map(AgentUsagePeriod.day) ?? .range(range))
-    }
-
-    private func breakdownNotes(_ scope: AgentUsageScope, day: String?) -> some View {
-        let notes = breakdown == .days ? [] : scope.breakdownNotes(for: day.map(AgentUsagePeriod.day) ?? .range(range))
-        return ForEach(notes, id: \.self) { note in
-            Text(note)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16)
-                .padding(.top, 7)
-        }
     }
 
     // MARK: Notes
@@ -1378,8 +1313,6 @@ struct AgentUsageDashboard: View {
                     }
                 }
                 .foregroundStyle(.tint)
-            } else if entries.isEmpty {
-                Text("Add a Host to read its Usage.")
             } else if let entry = scopedEntries.first, scopedEntries.count == 1, entry.isConnected {
                 AgentUsageContent(state: entry.store.state)
             } else {
@@ -1462,6 +1395,7 @@ struct AgentUsageDaySelection: Identifiable, Equatable {
 
 private struct AgentUsageTitleBar: ViewModifier {
     let usesInlineHeader: Bool
+    let usesLargeTitle: Bool
     let subtitle: String?
     let isUnderBar: Bool
 
@@ -1473,6 +1407,10 @@ private struct AgentUsageTitleBar: ViewModifier {
                 .toolbar(removing: isUnderBar ? nil : .title)
                 .modifier(AgentUsageNavigationSubtitle(text: isUnderBar ? subtitle : nil))
                 .background(BarTitleFade(isShown: isUnderBar))
+        } else if usesLargeTitle {
+            content
+                .navigationTitle("Usage")
+                .navigationBarTitleDisplayMode(.large)
         } else {
             content
                 .modifier(AgentUsageNavigationSubtitle(text: subtitle))
@@ -1570,6 +1508,167 @@ private struct AgentUsageWideColumns<Leading: View, Trailing: View>: View {
         HStack(alignment: .top, spacing: 30) {
             leading.frame(maxWidth: .infinity, alignment: .topLeading)
             trailing.frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+@MainActor
+@Observable
+private final class AgentUsageBreakdownSelection {
+    var kind = AgentUsageBreakdown.Kind.models
+}
+
+private struct AgentUsageBreakdownPicker: View {
+    @Bindable var selection: AgentUsageBreakdownSelection
+
+    var body: some View {
+        Picker("Breakdown", selection: $selection.kind) {
+            ForEach(AgentUsageBreakdown.Kind.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
+private struct AgentUsageCompactBreakdownSection: View, Equatable {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.scope == rhs.scope
+            && lhs.metric == rhs.metric
+            && lhs.range == rhs.range
+            && lhs.selection === rhs.selection
+    }
+
+    let scope: AgentUsageScope
+    let metric: AgentUsageMetric
+    let range: AgentUsageRange
+    let selection: AgentUsageBreakdownSelection
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        let kind = selection.kind
+        let basePeriod = AgentUsagePeriod.range(range)
+        let period = kind == .days ? basePeriod : scope.breakdownPeriod(for: basePeriod)
+        let notes = kind == .days ? [] : scope.breakdownNotes(for: basePeriod)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Breakdown").fontWeight(.semibold)
+                    + Text(verbatim: " · \(period.name(locale: locale, calendar: calendar))").foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 8)
+            .accessibilityAddTraits(.isHeader)
+            AgentUsageBreakdownPicker(selection: selection)
+                .padding(.bottom, 10)
+            AgentUsageBreakdown(scope: scope, kind: kind, metric: metric, period: period, limit: 4)
+                .equatable()
+                .padding(.horizontal, 16)
+                .background(
+                    Color(uiColor: .secondarySystemGroupedBackground)
+                        .clipShape(.rect(cornerRadius: 24, style: .continuous)))
+            ForEach(notes, id: \.self) { note in
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 7)
+            }
+        }
+    }
+}
+
+private struct AgentUsageWideBreakdownSection: View, Equatable {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.scope == rhs.scope
+            && lhs.metric == rhs.metric
+            && lhs.range == rhs.range
+            && lhs.selectedDay == rhs.selectedDay
+            && lhs.selection === rhs.selection
+    }
+
+    let scope: AgentUsageScope
+    let metric: AgentUsageMetric
+    let range: AgentUsageRange
+    let selectedDay: String?
+    let selection: AgentUsageBreakdownSelection
+
+    var body: some View {
+        let kind = selection.kind
+        let basePeriod = selectedDay.map(AgentUsagePeriod.day) ?? .range(range)
+        let period = kind == .days ? .range(range) : scope.breakdownPeriod(for: basePeriod)
+        let notes = kind == .days ? [] : scope.breakdownNotes(for: basePeriod)
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("Breakdown")
+                        .font(.title3.bold())
+                        .fixedSize()
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    AgentUsageBreakdownPicker(selection: selection)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Breakdown")
+                        .font(.title3.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    AgentUsageBreakdownPicker(selection: selection)
+                }
+            }
+            AgentUsageBreakdownTable(scope: scope, kind: kind, metric: metric, period: period)
+                .equatable()
+                .padding(.horizontal, 16)
+                .background(
+                    Color(uiColor: .secondarySystemGroupedBackground)
+                        .clipShape(.rect(cornerRadius: 24, style: .continuous)))
+            ForEach(notes, id: \.self) { note in
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 7)
+            }
+        }
+    }
+}
+
+private struct AgentUsageLoadingWideBreakdownSection: View {
+    let selection: AgentUsageBreakdownSelection
+    let activeCount: Int
+    let rangeName: String
+
+    var body: some View {
+        let kind = selection.kind
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("Breakdown")
+                        .font(.title3.bold())
+                        .fixedSize()
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    AgentUsageBreakdownPicker(selection: selection)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Breakdown")
+                        .font(.title3.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    AgentUsageBreakdownPicker(selection: selection)
+                }
+            }
+            AgentUsageBreakdownTablePlaceholder(
+                kind: kind,
+                showsHost: kind == .directories && activeCount > 1,
+                periodName: rangeName)
+                .padding(.horizontal, 16)
+                .background(
+                    Color(uiColor: .secondarySystemGroupedBackground)
+                        .clipShape(.rect(cornerRadius: 24, style: .continuous)))
         }
     }
 }

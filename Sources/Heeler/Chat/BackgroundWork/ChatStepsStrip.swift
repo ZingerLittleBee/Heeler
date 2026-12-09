@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 enum ChatStepsStyle {
     static let foldedDefaultsKey = "chat.steps-folded"

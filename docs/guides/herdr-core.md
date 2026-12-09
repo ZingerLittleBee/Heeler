@@ -1,13 +1,29 @@
 # Connect Herdr Core
 
-Agents in the Herdr desktop app belong to Herdr Core, a server separate from Herdr TUI. On a machine that runs both, each is a Server of the same Host in Heeler. Most people run Herdr Core with the Herdr desktop app on a Mac, and Heeler also connects to Linux Herdr Core and [native Windows](#native-windows) `herdr-core.exe`. On macOS and Linux, Agent Notifications, Live Activity, and Usage need the [Host Helper](#host-helper).
+Agents in the Herdr desktop app belong to Herdr Core, a server separate from [Herdr TUI](https://herdr.dev/tui/). On a machine that runs both, each is a Server of the same Host in Heeler. Most people run Herdr Core with the Herdr desktop app on a Mac, and Heeler also connects to headless Linux Herdr Core and [native Windows](#native-windows) `herdr-core.exe`. On macOS and Linux, Agent Notifications, Live Activity, and Usage need the [Host Helper](#host-helper).
 
 ## Before you start
 
 - [Heeler](https://apps.apple.com/app/id6797263135) installed on your iPhone or iPad.
-- Remote Login turned on for the Mac and its SSH fingerprint noted: [Prepare the Host](overlay-networks.md#prepare-the-host). On Linux, run OpenSSH. On Windows, follow [Windows setup](windows-setup.md).
-- The Herdr desktop app running on the Mac, or Herdr Core running on Linux or [native Windows](#native-windows).
-- A way for your phone to reach the Mac: directly on the same network, or over an [overlay network](overlay-networks.md). A Host can have [multiple routes](host-routes.md).
+- SSH enabled on the Host: [Prepare the Host](overlay-networks.md#prepare-the-host) for macOS or Linux, or [Windows setup](windows-setup.md#1-enable-ssh) for Windows.
+- The Herdr desktop app or standalone Herdr Core installed and running (see [Install and start Herdr Core](#install-and-start-herdr-core) below).
+- Optional: [Node.js](https://nodejs.org/) 20 or newer on macOS or Linux if you plan to use QR pairing (`npx -y heeler-pair@latest`) or the [Host Helper](#host-helper). On Ubuntu 24.04 and Debian 12, `sudo apt install nodejs` installs Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
+- A way for your phone to reach the Host: directly on the same network, over an [overlay network](overlay-networks.md), or through a [Jump Host](vps-jump-host-setup.md). A Host can have [multiple routes](host-routes.md).
+
+## Install and start Herdr Core
+
+Herdr offers two separate products: **Herdr Desktop** (which runs **Herdr Core** under the hood) and **Herdr TUI** (the terminal app at `herdr.dev/tui/`). You do not need Herdr TUI to use Herdr Core.
+
+- **macOS (Herdr desktop app):** Download and open the desktop app from [herdr.dev/download](https://herdr.dev/download/). Opening the app starts Herdr Core automatically.
+- **Linux (standalone Herdr Core):** Install the static binary from [herdr.dev/core](https://herdr.dev/core/) and start the server:
+
+  ```sh
+  curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+  ~/.local/bin/herdr-core server start
+  ```
+
+  Add `~/.local/bin` to your shell `PATH` if you want to run `herdr-core` directly. Heeler also finds `~/.local/bin/herdr-core` automatically over SSH.
+- **Windows:** Install from [herdr.dev/download](https://herdr.dev/download/) or [herdr.dev/core](https://herdr.dev/core/), then follow [Native Windows](#native-windows).
 
 ## Add a Host
 
@@ -17,7 +33,7 @@ Heeler never starts a core when connecting or checking. Start the Herdr desktop 
 
 1. In **Hosts**, tap **+**, or **Add Manually** when empty. On a Mac or Linux machine you can [scan a Pairing Code](pairing.md#pair-a-machine-without-herdr) instead, which skips this step and goes straight to [choosing the Servers](#2-choose-the-servers).
 2. Enter the **Address** and your SSH **User**. **More Options** has the port, a Jump Host and an overlay network.
-3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into the Host's `~/.ssh/authorized_keys`.
+3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into `~/.ssh/authorized_keys` on macOS or Linux (`chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`). On Windows, follow [Set up Device Key on Windows](windows-setup.md#set-up-device-key-on-windows), because Windows administrator accounts require `C:\ProgramData\ssh\administrators_authorized_keys` instead of `~/.ssh/authorized_keys`.
 4. Tap **Connect**, check the Host's key fingerprint, and tap **Trust and Continue**.
 
 | Connect | Trust |
@@ -35,9 +51,9 @@ Heeler looks once without starting anything and lists what the machine runs:
 | Herdr Core | Leave it checked and tap **Add Host with 1 Server**. |
 | Herdr Core beside Herdr TUI or Tmux | Check each one you want in Heeler. They are all Servers of this one Host. |
 | No Herdr Core | Add the Host anyway. Start the core, open the Host, tap **Scan Again**, and turn on **Herdr Core**. |
-| A core started with `HC_SESSION=<name>` | Add the Host, open it, tap **Add by Name…**, choose **Herdr Core**, type the name, and tap **Turn On**. |
+| A core started with `HC_SESSION=<name>` | While it runs on macOS or Linux, it is listed as **Herdr Core · name**: check each one you want. For one that is stopped, or on Windows, add the Host, open it, tap **Add by Name…**, choose **Herdr Core**, type the name, and tap **Turn On**. |
 
-Each Server has a switch on the Host's page. Tap a Server that is on to open its own page, with its checks and Host Helper. The connection is the Host's, under **Routes**.
+Each Server has a switch on the Host's page. Tap a Server that is on to open its own page, with its checks and Host Helper. The connection is the Host's, under **Routes**. A named core you start later appears there after **Scan Again**, switched off.
 
 | The Host's page | Add by Name |
 | --- | --- |
@@ -53,7 +69,7 @@ While the core is stopped, Heeler rechecks on its own, or you can tap **Run Chec
 
 | Host reads | What to do |
 | --- | --- |
-| **Herdr Core is not running** | Start the Herdr desktop app or Herdr Core. A core started under another name is a Server of its own: turn it on with **Add by Name…**. If a crash left a socket file, start the core or allow stream-local forwarding. |
+| **Herdr Core is not running** | Start the Herdr desktop app or Herdr Core. A core started under another name is a Server of its own: tap **Scan Again** on the Host's page and turn it on, or use **Add by Name…** on Windows. If a crash left a socket file, start the core or allow stream-local forwarding. |
 | **Herdr Core is not installed** | Install Herdr Core on the SSH `PATH`, at `~/.local/bin/herdr-core`, or with its Windows installer, then tap **Run Checks Again**. |
 | **Herdr Core needs an update** | Run the update command on the Server's page, then tap **Run Checks Again**. |
 | **The SSH server refuses socket forwarding** | Set `AllowStreamLocalForwarding yes` in `sshd_config`, reload `sshd`, and tap **Run Checks Again**. |
@@ -130,7 +146,7 @@ In **Chat**, you can read conversations, send messages, stop a turn, and answer 
 | Amp | On macOS and Linux, install Heeler's Amp plugin from Chat and reload plugins in Amp (**Ctrl+O** → **plugins › reload**). Chat reads and sends in the active thread; use the terminal for attachments, commands, and approvals. |
 | OpenCode | Opens on macOS and Linux. Binds when Heeler started it or with Heeler's OpenCode plugin (offered from Chat). Otherwise use **Choose a Conversation**. |
 
-- **Can't Tell the Conversation:** When Chat cannot prove the conversation, it shows **Can't Tell the Conversation** with the fix and **Check Again**. On macOS and Linux, tap **Choose a Conversation**, preview a conversation, and tap **Use This Conversation**.
+- **Can't Tell the Conversation:** When Chat cannot prove the conversation, it shows **Can't Tell the Conversation** with the fix and **Check Again**. While Chat still shows saved messages, tap the **Can't Tell the Conversation** row above the message field for them. On macOS and Linux, tap **Choose a Conversation**, preview a conversation, and tap **Use This Conversation**.
 - **Stop:** While Chat shows the Agent's turn, **Stop** first checks that the same turn is still running in that conversation, including one you chose. A Codex conversation you chose is the exception, because Codex can run a side chat's turn in the same terminal, so stop it in the terminal. If the terminal has moved to another conversation or the turn has ended, Stop presses nothing and says it couldn't verify the active turn. Check the conversation, or stop the Agent in its terminal.
 - **Read in the background:** On macOS and Linux, Heeler reads each Agent's conversation in the background after it connects, so Chat opens with the history already read and the Agent keeps a [saved Chat](chat.md#when-the-host-is-offline). It reads a conversation only when it can tell which one the Terminal is in, or you chose one, and reads OpenCode, Amp, and Devin CLI only while their Chat is open.
 - **Pi and Oh My Pi on Windows:** In Chat, tap **Add Heeler's Extension…** to review `.pi\agent\extensions`, `.omp\agent\extensions`, and Oh My Pi profile folders, tap **Add to … Folders** to write `heeler-session.js`, and restart the Agent.
@@ -158,7 +174,7 @@ The Helper never starts a core; while none runs, it waits. Everything it writes 
 
 ### 2. Install the Helper
 
-The Helper needs Node.js 20 or newer on the Host, and runs as a `systemd` user service on Linux or a `launchd` LaunchAgent on macOS.
+The Helper needs Node.js 20 or newer on the Host, and runs as a `systemd` user service on Linux or a `launchd` LaunchAgent on macOS. On Ubuntu 24.04 and Debian 12, `apt install nodejs` ships Node 18, which the Helper rejects; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
 
 1. Tap **Install**.
 2. On Linux, if **Systemd Linger** appears, tap **Turn On Linger** to keep the Helper running after logout. The button runs `loginctl --no-ask-password enable-linger` without `sudo`. When the Host refuses, the sheet shows `sudo loginctl enable-linger <user>` for an administrator.
@@ -180,16 +196,15 @@ macOS may notify that `node` can run in the background and list it under Login I
 
 ### 3. Turn on notifications
 
-1. Go to **Settings > Notifications**. If **Enable Notifications** appears, tap it, tap **Continue**, and allow notifications when iOS asks.
-2. Under **Hosts**, turn on the Host's switch. Tap the Host for **Done Notifications** and **Live Activity**.
+1. Go to **Settings > Notifications** and turn on **Agent Notifications**. The first time, tap **Continue** and allow notifications when iOS asks.
+2. Choose **Done** and **Live Activity** on the same page. They apply to every Host.
+3. Tap **Hosts** and check that the Host's switch is on. Every Host you add starts on.
 
-| Notifications | The Host's page |
-| --- | --- |
-| <a href="images/herdr-core/notifications-hosts.png"><img src="images/herdr-core/notifications-hosts.png" width="260" alt="Notifications with the Host under Hosts, its switch on and Blocked, Done · Live Activity below its name"></a> | <a href="images/herdr-core/notifications-host.png"><img src="images/herdr-core/notifications-host.png" width="260" alt="The Host's notification page with Notifications, Done Notifications, and Live Activity on, and a Host Helper row showing its version"></a> |
+<a href="images/herdr-core/notifications.png"><img src="images/herdr-core/notifications.png" width="260" alt="Notifications with Agent Notifications, Done, and Live Activity on, and Hosts reading 1 of 1"></a>
 
-**It worked if** the switch stays on and the Host's row shows no **Host Helper:** note. **Blocked**, **Error**, and **Done** then reach this device with Heeler closed, and a tap opens the Agent.
+**It worked if** the line under the Host's name reads **Herdr Core** and **Needs Setup** doesn't list the Host. **Blocked**, **Error**, and **Done** then reach this device with Heeler closed, and a tap opens the Agent.
 
-When a **Host Helper:** note shows, tap the Host, then **Host Helper**, and fix that status using the table above.
+When **Needs Setup** lists the Host, tap it to open the Host Helper, and fix that status using the table above.
 
 For what each notification means, the Live Activity, and what to check when none arrive, see [Get Agent Notifications and Live Activity](notifications.md).
 
@@ -211,6 +226,7 @@ Add a Windows machine over OpenSSH:
 - **Starting a new conversation with `/new`:** After `/new` in Codex, use the terminal until you exit and run `codex resume --no-daemon`. In Pi without the Host Helper, `/new` is noticed only after a Chat message fails to appear in the old conversation.
 - **Federated Terminals:** Omitted. Add the other machine as its own Host.
 - **Wrapper scripts:** A script that runs an Agent as its child stays in **Terminals**. Start the Agent with `exec`, as in `exec claude "$@"`, to list it in **Agents**.
+- **Running as `root` on Linux:** Running `herdr-core` as `root` works for basic terminals and linger, but disables OSC 7577 resume (`herdr-core` requires an unelevated user for OSC 7577 resume). Use a regular user account when possible.
 - **First-time `zsh` without `~/.zshrc`:** `zsh` opens its wizard and a new Agent waits until you finish it or create `~/.zshrc`.
 
-Last checked on 2026-11-06 against Herdr Core 0.1.18 and the Herdr desktop app 0.1.13.
+Last checked on 2026-12-07 against Herdr Core 0.1.23 and the Herdr desktop app 0.1.13.

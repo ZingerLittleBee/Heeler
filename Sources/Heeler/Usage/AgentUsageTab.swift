@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// The Usage tab on an iPhone, and in an iPad window too narrow for a
 /// sidebar.
@@ -7,6 +10,7 @@ struct AgentUsageTabView: View {
     @Binding var scopeHostID: Host.ID?
     @Binding var metric: AgentUsageMetric
     @Binding var limitsRequested: Bool
+    var onAddHost: (() -> Void)? = nil
 
     var body: some View {
         NavigationStack {
@@ -15,10 +19,13 @@ struct AgentUsageTabView: View {
                 scopeHostID: $scopeHostID,
                 metric: $metric,
                 limitsRequested: $limitsRequested,
-                usesInlineHeader: true)
+                usesInlineHeader: true,
+                onAddHost: onAddHost)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        AgentUsageScopeMenu(entries: entries, scopeHostID: $scopeHostID)
+                    if !entries.isEmpty {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            AgentUsageScopeMenu(entries: entries, scopeHostID: $scopeHostID)
+                        }
                     }
                 }
         }
@@ -33,7 +40,7 @@ struct AgentUsageScopeMenu: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let scope = AgentUsageScope(readings: entries.map(\.reading))
+        let scope = AgentUsageScope.cached(for: entries.map(\.reading))
         Menu {
             Toggle(isOn: choosing(nil)) {
                 Label("All Hosts", systemImage: "square.stack.3d.up")
@@ -105,7 +112,7 @@ struct AgentUsageSidebar: View {
     private static let allHosts = "all"
 
     var body: some View {
-        let scope = AgentUsageScope(readings: entries.map(\.reading))
+        let scope = AgentUsageScope.cached(for: entries.map(\.reading))
         let total = scope.total(.last30Days)
         List(selection: selection) {
             Section {

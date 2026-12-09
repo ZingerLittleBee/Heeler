@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerChatCore
 
 /// Settings' Files section: how much the Host files Files and Chat's
 /// previews kept take, and Clear. A change to `remeasuring` measures again,

@@ -1,6 +1,7 @@
 import GhosttyTerminal
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// A real terminal surface rendering canned output, for previewing the theme
 /// and font size in settings without connecting anywhere.

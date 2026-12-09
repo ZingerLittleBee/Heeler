@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// A Checkout's uncommitted files, pushed over Agent detail, with each
 /// file's diff pushed over them in turn. Thin: the store owns reads and

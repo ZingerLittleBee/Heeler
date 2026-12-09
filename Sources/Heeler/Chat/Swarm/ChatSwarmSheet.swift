@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// Sheet presentation for the 3-tab Swarm console: standard form sizing on
 /// regular width (never re-measuring scroll geometry on every frame) and
@@ -18,6 +21,7 @@ private struct ChatSwarmSheetPresentationModifier: ViewModifier {
         case .inheritedSheet:
             content
                 .presentationDetents([.fraction(0.6), .large], selection: $detent)
+                .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.6)))
                 .presentationDragIndicator(.visible)
         }
     }

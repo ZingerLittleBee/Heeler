@@ -9,6 +9,7 @@ DerivedData/
 # SPM
 .build/
 .swiftpm/
+Packages/*/Package.resolved
 # Hosted CI restores SwiftPM checkouts here between runs.
 .ci/
 
@@ -41,7 +42,7 @@ __pycache__/
 
 # Agent workspace (research reports, scratch); project skills are shared
 .claude/*
-!.claude/skills/
+!.claude/skills
 
 # Lefthook per-developer overrides
 lefthook-local.yml

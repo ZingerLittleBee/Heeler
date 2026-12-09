@@ -1,6 +1,7 @@
 import HeelerOverlay
 import SwiftUI
 import UIKit
+import HeelerCore
 
 /// Settings › Overlay Networks: the in-app Tailscale, ZeroTier, and EasyTier
 /// networks and tailcat tunnels a Host can be reached through (ADRs 0021
@@ -131,7 +132,7 @@ struct OverlayNetworksSettingsView: View {
                 Label("No Networks", systemImage: OverlayKind.glyphSymbol)
             } description: {
                 Text(
-                    String(localized: "Reach a Mac outside your local network through Tailscale, ZeroTier, EasyTier, or tailcat. Heeler joins on its own, without a VPN."))
+                    String(localized: "Reach a machine outside your local network through Tailscale, ZeroTier, EasyTier, or tailcat. Heeler joins on its own, without a VPN."))
             } actions: {
                 Button("Add Network") { isAdding = true }
                     .buttonStyle(.bordered)
@@ -357,7 +358,7 @@ struct OverlayNetworkHeadline: Equatable {
             } else {
                 let server = network.tailscaleControlURL?.host() ?? "Tailscale"
                 title = String(localized: "Sign in to \(server)")
-                subtitle = String(localized: "Use the account your Mac is signed in with.")
+                subtitle = String(localized: "Use the account your Host is signed in with.")
             }
             rowSummary = summary
         } else {

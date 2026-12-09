@@ -182,7 +182,7 @@ def verify_test_result(bundle: Path, selectors: list[str]) -> None:
         raise ValueError(f"App test run executed no tests ({summary.total} registered, {summary.skipped} skipped)")
     if summary.expected_failures or summary.result == "Expected Failure":
         raise ValueError(f"App test result reports {summary.expected_failures} expected failures; "
-                         "fix or disable the known issue instead (docs/agents/testing.md)")
+                         "fix or disable the known issue instead")
     if summary.failed or summary.result != "Passed":
         raise ValueError(f"App test result reports {summary.result} with {summary.failed} failed tests")
     if selectors:

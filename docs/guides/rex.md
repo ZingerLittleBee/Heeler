@@ -1,17 +1,33 @@
 # Connect Rex
 
-Connect Heeler over SSH to a Rex server that already runs on a Mac, Linux or Windows Host, and open its terminals on your iPhone or iPad while Rex keeps running them. A Host's Rex server is one of its Servers in Heeler, beside Herdr TUI, [Herdr Core](herdr-core.md), and [Tmux](tmux.md).
-
-> [!NOTE]
-> Heeler supports Rex API revisions 12 to 24 on macOS, Linux, and Windows. Preview.25 was exercised on macOS and Linux, and preview.23 on native Windows. Open running terminals and Agents from the Console. See [What Heeler does not do yet](#what-heeler-does-not-do-yet) and [Known limits](#known-limits).
+[Rex](https://www.superlogical.com/rex/docs/linux/installation) is a terminal session server that keeps your shells and coding Agents running across macOS, Linux, and Windows. Connect Heeler over SSH to a Rex server already running under your account to open its terminals, start new Agents, and use native [Chat](#chat) on iPhone or iPad. A Host's Rex server is one of its Servers in Heeler, beside Herdr TUI, [Herdr Core](herdr-core.md), and [Tmux](tmux.md).
 
 ## Before you start
 
-- [Heeler](https://apps.apple.com/app/id6797263135) 0.1.21 or newer for Rex on macOS and Linux (API revision 12), 0.1.24 or newer for native Windows Rex, New Terminal, and API revisions 12 to 19, or 0.1.25 or newer for API revisions 12 to 24.
-- Rex running on the Host under the account you will sign in as over SSH. Heeler connects only to a Rex server that is already running and never starts one.
-- Remote Login turned on for the Mac and its SSH fingerprint noted: [Prepare the Host](overlay-networks.md#prepare-the-host). On Linux, run OpenSSH. On Windows, run Win32-OpenSSH, with `rex.exe` on the account's PATH, as WinGet puts it; Heeler reaches the server through Rex's own stdio bridge, and [Chat](#chat) there works for Claude Code, Grok Build, Pi, and Oh My Pi.
-- On a Mac or Linux, an SSH server that allows forwarding to a Unix socket, as OpenSSH does by default. If its `sshd_config` sets `AllowStreamLocalForwarding no` or `AllowTcpForwarding no`, Heeler cannot reach Rex.
+- [Heeler](https://apps.apple.com/app/id6797263135) 0.1.25 or newer recommended (0.1.21+ for macOS/Linux Rex, 0.1.24+ for native Windows Rex and New Terminal).
+- Rex installed and running under the same account you will sign in as over SSH (see [Install and start Rex](#install-and-start-rex) below). Heeler connects only to a Rex server that is already running and never starts one.
+- SSH enabled on the Host: [Prepare the Host](overlay-networks.md#prepare-the-host) for macOS or Linux, or [Windows setup](windows-setup.md#1-enable-ssh) for Windows. On Windows, keep `rex.exe` on the account's `PATH` (WinGet puts it there); Heeler reaches the server through Rex's own stdio bridge, and [Chat](#chat) on Windows works for Claude Code, Grok Build, Pi, and Oh My Pi.
+- On macOS or Linux, an SSH server that allows forwarding to a Unix socket, as OpenSSH does by default. If `sshd_config` sets `AllowStreamLocalForwarding no` or `AllowTcpForwarding no`, Heeler cannot reach Rex.
+- Optional: [Node.js](https://nodejs.org/) 20 or newer on macOS or Linux for QR pairing (`npx -y heeler-pair@latest`) or the [Host Helper](#host-helper). On Ubuntu 24.04 and Debian 12, `apt install nodejs` installs Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
 - A way for your iPhone or iPad to reach the Host: directly on the same network, over an [overlay network](overlay-networks.md), or through a [Jump Host](vps-jump-host-setup.md). A Host can have [multiple routes](host-routes.md).
+
+## Install and start Rex
+
+Follow the [Rex installation guide](https://www.superlogical.com/rex/docs/linux/installation) for your platform, then start a personal Rex server under your own user account:
+
+- **Linux:** Install Rex and start your personal user server:
+
+  ```sh
+  curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh
+  rex server install
+  ```
+
+  In containers or non-systemd shells where `systemctl --user` is unavailable, start the server directly with `rex server start` instead.
+
+  > [!WARNING]
+  > Do **not** run `sudo systemctl enable --now rex.service` for a personal SSH login. That system service runs under a shared `rex` account, which causes Heeler to report **Socket found, but this account cannot use it** (or **Rex was not found on this Host**) when you sign in as your own user. Always use `rex server install` (or `rex server start`) as the same SSH user Heeler signs in with.
+
+- **macOS / Windows:** Install Rex from the [Rex docs](https://www.superlogical.com/rex/docs/linux/installation) (or WinGet on Windows) and start the Rex app or `rex server start` under your login account before connecting.
 
 ## Add a Host
 
@@ -21,7 +37,7 @@ Heeler looks for a running server. A terminal or an Agent starts when you reques
 
 1. In **Hosts**, tap **+**, or **Add Manually** when empty. On macOS and Linux you can [scan a Pairing Code](pairing.md#pair-a-machine-without-herdr) instead, which skips this step and goes straight to [choosing the Servers](#2-choose-the-servers); on native Windows, add the Host manually.
 2. Enter the **Address** and the SSH **User** of the account that runs Rex. **More Options** has the port, a Jump Host and an overlay network.
-3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into the Host's `~/.ssh/authorized_keys`.
+3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into `~/.ssh/authorized_keys` on macOS or Linux (`chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`). On Windows, follow [Set up Device Key on Windows](windows-setup.md#set-up-device-key-on-windows) (Windows administrator accounts require `C:\ProgramData\ssh\administrators_authorized_keys`).
 4. Tap **Connect**, check the Host's key fingerprint, and tap **Trust and Continue**.
 
 | Connect | Trust |
@@ -148,7 +164,7 @@ Chat keeps a draft and staged attachments with the conversation where you prepar
 | Amp | On macOS and Linux, open Chat in a running Amp terminal. Confirm **Install on This Host** or **Update on This Host** if offered. In that terminal, press **Ctrl+O**, search for **reload**, and choose **plugins › reload**. Chat follows and sends in the active thread when you switch in Amp. Use **Show Agent Terminal** to attach files, run commands, or answer a request. |
 | Other Agents | No Chat on Rex Hosts yet. They open on their terminal. On Windows, so do Codex, Antigravity CLI, Amp, OpenCode, Droid and Devin CLI. |
 
-- **Can't Tell the Conversation:** When Chat cannot prove which conversation the Agent shows, it says so with **Check Again**. For programs that offer **Choose a Conversation**, tap it, preview one, and tap **Use This Conversation**. Heeler keeps that choice on this device, for this terminal, until the Agent exits or Rex restarts. Chat sends your messages and card answers to it once it checks that the same Agent and conversation still hold the terminal. If a message you send from Chat doesn't appear in the chosen conversation, Heeler drops the choice and asks again. **Stop** still needs a conversation Heeler identified on its own, so stop a chosen conversation's turn in the terminal. For Pi and Oh My Pi, [add Heeler's extension](#pi-and-oh-my-pi) instead.
+- **Can't Tell the Conversation:** When Chat cannot prove which conversation the Agent shows, it says so with **Check Again**; while it still shows saved messages, it says so in a row above the message field, and you tap the row for these buttons. For programs that offer **Choose a Conversation**, tap it, preview one, and tap **Use This Conversation**. Heeler keeps that choice on this device, for this terminal, until the Agent exits or Rex restarts. Chat sends your messages and card answers to it once it checks that the same Agent and conversation still hold the terminal. If a message you send from Chat doesn't appear in the chosen conversation, Heeler drops the choice and asks again. **Stop** still needs a conversation Heeler identified on its own, so stop a chosen conversation's turn in the terminal. For Pi and Oh My Pi, [add Heeler's extension](#pi-and-oh-my-pi) instead.
 - **Read in the background:** On macOS and Linux, Heeler reads each Agent's conversation in the background after it connects, so Chat opens with the history already read and the Agent keeps a [saved Chat](chat.md#when-the-host-is-offline). It reads a conversation only when it can tell which one the Agent is in, or you chose one, and reads OpenCode, Amp and Devin CLI only while their Chat is open.
 - **Send:** **Send** pastes your message and presses Enter once it checks that the same Agent still holds the terminal, is not **Blocked**, and accepts a paste. The Composer under the terminal sends the same way. If Rex does not answer, Heeler never sends the message again; check the terminal first.
 - **Stop and Blocked prompts follow the Agent's status.** While the Agent reads **Working** and your message is empty, **Stop** checks the bound conversation and its current recorded turn. It then uses the stop key for that harness. A card with buttons appears while it reads **Blocked**. For a prompt Heeler doesn't recognize, the card shows the prompt with a button for each numbered option and keys to press, and a **Blocked** screen with no prompt gets the keys alone ([Waiting for Input](chat-troubleshooting.md#waiting-for-input)). An Agent that reports no status to Rex reads **Unknown**: it gets no **Stop** and no card, so stop or answer it in its terminal. A Claude Code that has finished its turn while a command it put in the background still runs reads **Done** or **Idle**, so you can send its next message; **Stop** never ends that command, so end it in the terminal.
@@ -178,11 +194,11 @@ Everyday terminal and Chat use do not need the Host Helper. Install it on macOS 
 - **[Usage](usage.md)** (Token Usage, Usage Limits, and Home Screen and Lock Screen widgets);
 - **Pi and Oh My Pi Chat:** [Heeler's extension](#pi-and-oh-my-pi) in their extension folders, so Chat follows each Agent's conversation as soon as it starts.
 
-Open the Host in **Hosts**, tap its **Rex** Server, tap **Host Helper**, review **Files This Writes**, tap **Install**, and turn on the Host under **Settings > Notifications**, following the same steps and status table as [Connect Herdr Core](herdr-core.md#host-helper). Rex needs Host Helper 0.5.14 or newer: when the Host already holds an older Helper for another Server, update it first. The Helper connects to the running Rex server and never starts one; while none runs, it waits. Native Windows has no Host Helper.
+Open the Host in **Hosts**, tap its **Rex** Server, tap **Host Helper**, review **Files This Writes**, tap **Install**, and check that the Host is on under **Settings > Notifications > Hosts**, following the same steps and status table as [Connect Herdr Core](herdr-core.md#host-helper). Rex needs Host Helper 0.5.14 or newer: when the Host already holds an older Helper for another Server, update it first. The Helper connects to the running Rex server and never starts one; while none runs, it waits. Native Windows has no Host Helper.
 
 ## Foreground alerts
 
-In **Settings → Notifications → Rex In-App Banners**, turn on a recognized macOS or Linux Rex Server on this device. Heeler keeps that choice if the Host temporarily disconnects. Blocked and Error are included. Turn on **Include Done** for completed turns. Tap a banner to open its Agent. Switching the Server off here stops these alerts without editing its configuration. These banners show only while Heeler is open and need no Host Helper.
+While Heeler is open, a recognized macOS or Linux Rex Host that is on under **Settings > Notifications > Hosts** shows a banner when an Agent is Blocked or reports an Error, and when it is Done if **Done** is on under **Notify Me When**. These banners need no Host Helper: without one, the Host reads **Only while Heeler is open**. Tap a banner to open its Agent. Turning the Host off there stops them without editing its configuration.
 
 For notifications with Heeler closed and what to check when none arrive, see [Get Agent Notifications and Live Activity](notifications.md).
 
@@ -194,13 +210,9 @@ For notifications with Heeler closed and what to check when none arrive, see [Ge
 
 ## Known limits
 
-- **Rex API revisions 12 to 24:** Heeler offers revision 24 and accepts any from 12, and Rex picks the newest both speak. A Rex that speaks none of them is refused. **Close** needs revision 20 or newer, and **Move to Workspace** revision 22 or newer. Heeler was built against Rex 0.1.0-preview.14 (revision 12) and checked against 0.1.0-preview.23 (revision 19). Rex 0.1.0-preview.25 speaks up to revision 24.
-- **Linux.** The preview.25 lab used Debian 12 arm64. The [platform evidence](../agents/rex-linux-lab.md) identifies the operations and harnesses exercised there.
+- **Rex API revisions 12 to 24:** Heeler offers revision 24 and accepts any from 12, and Rex picks the newest both speak (including Rex 1.0.1, which negotiates revision 24 cleanly). A Rex that speaks none of them is refused. **Close** needs revision 20 or newer, and **Move to Workspace** revision 22 or newer.
 - **Colors, cursor shape and history:** A Rex terminal wears its own colors, as Rex shows it, and your Heeler theme only where Rex keeps its built-in ones. Rex does not say a terminal's cursor shape, so the cursor keeps Heeler's shape until the program sets it again. While a full-screen program is open, the history behind it appears only after the program closes.
 - **Another device's size does not fit:** While a terminal stays at a size another device set wider than your screen (see [Sized for another device](#sized-for-another-device)), its lines wrap at your screen's width, so a full-width program can look jumbled. While its screen holds a line wider than yours, the cursor, new output and what you type can also land on the wrong row, over earlier text, until **Fit to Screen** paints it again. Heeler does not scale it down or cut it off.
-- **Earlier preview.14 observations:** Rex was tried in the iOS Simulator against Rex 0.1.0-preview.14 on macOS, with test clients standing in for other devices. Apart from one Chat message sent from an iPhone (below), they have not been tried on a physical iPhone or iPad. They have not been tried with the Rex app showing the same terminal either.
-- **Earlier Simulator Chat runs:** In the iOS Simulator, Chat was tried with a real Claude Code, Codex, Pi, and Oh My Pi running in Rex on macOS: reading the conversation, **Send**, and **Stop** for all four, and the buttons on **Blocked** prompts for Claude Code and Codex. On an iPhone, one message sent from Chat reached a real Codex 0.169.0 running in Rex, which answered it. That was an earlier build, which refused every later Send once Codex's answer drew links. Chat now reads such links, but Chat has not been tried again on an iPhone or iPad. See the [Chat observations by harness](../agents/rex-chat-parity.md) for later POSIX runs.
-- **Attachment evidence.** Earlier Simulator runs exercised image staging with Claude Code, Codex, Grok Build, Antigravity CLI, Pi and Oh My Pi in Rex terminals. Claude Code and Codex also received a text file. The [acceptance matrix](../agents/rex-daily-acceptance.md) distinguishes a staged file, a submitted message and a physical-device check.
-- **Chat on Windows checked piece by piece:** Against Rex 0.1.0-preview.23 on Windows 11, three real Claude Code 2.1.332 Agents in Rex terminals were each found by the process read Chat runs there, held to their own conversation, and their conversation files read over SFTP. Making a staging folder, writing, renaming and removing a file over SFTP in the account's `AppData\Local\Temp` worked there too. Chat and uploads on Windows have not been tried end to end in the app.
+- **Non-systemd Linux environments:** `rex server install` requires a working `systemctl --user` bus. In containers or SSH sessions without `pam_systemd`, start Rex with `rex server start` instead. The optional [Host Helper](#host-helper) also requires `systemd` with linger enabled on Linux.
 
-The November 27, 2026 lab ran Rex 0.1.0-preview.25 on macOS and Debian with a Heeler build that negotiated revision 19. The earlier macOS observations used preview.14 at revision 12. [Platform and harness evidence](../agents/rex-daily-workflows.md)
+Last checked on 2026-12-07 against Rex 1.0.1 on macOS and Linux (API revision 24).

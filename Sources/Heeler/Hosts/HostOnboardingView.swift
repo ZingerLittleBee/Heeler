@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerTransport
+import HeelerDomain
 
 /// One Server's page (#14, ADR 0047): the preflight checklist with fix-it
 /// hints, plus the TOFU fingerprint confirmation. Checks run automatically
@@ -44,6 +47,8 @@ struct HostOnboardingView: View {
     @State private var isShowingHostHelper = false
     /// Asked for by whoever opened this page, until the Helper sheet first shows.
     @State private var opensHostHelperOnArrival: Bool
+    @State private var profileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
 
     init(
         host: Host,
@@ -109,6 +114,12 @@ struct HostOnboardingView: View {
                 HostHelperOnArrival(
                     isReady: store.hostHelper != nil, isRequested: $opensHostHelperOnArrival,
                     isShowing: $isShowingHostHelper))
+            .sshCertificateRenewalSheets(controller: certRenewal)
+            .onChange(of: profileStore.revision) { _, _ in
+                if store.report?.isCertificateFailure == true, store.phase != .running {
+                    Task { await store.runChecks() }
+                }
+            }
     }
 
     /// Restarts onboarding for a changed Host: a selected session, or an edit
@@ -279,10 +290,63 @@ struct HostOnboardingView: View {
         .accessibilityIdentifier("hosts.rex.features")
     }
 
+    private var assignedCertificateProfile: SSHCertificateProfile? {
+        let _ = profileStore.revision
+        return profileStore.assignedProfile(for: store.host)
+    }
+
+    private var showsCertificatePreflightRow: Bool {
+        assignedCertificateProfile != nil || store.report?.isCertificateFailure == true
+    }
+
+    private var certificateCheckTitle: String {
+        if let profile = assignedCertificateProfile {
+            return String(localized: "\(profile.displayName) certificate")
+        }
+        return String(localized: "SSH certificate")
+    }
+
+    private var certificateCheckStatus: PreflightCheckStatus? {
+        guard let report = store.report else { return nil }
+        if report.isCertificateFailure {
+            return .failed(hint: report.failureHint ?? "")
+        }
+        return .passed
+    }
+
     /// The checklist of a Host whose kind is confirmed, over the version the
     /// Server reported.
     private var preflightSection: some View {
         Section {
+            if showsCertificatePreflightRow {
+                PreflightCheckRow(
+                    title: certificateCheckTitle,
+                    status: certificateCheckStatus)
+                if store.report?.isActionableCertificateFailure == true,
+                   let profile = assignedCertificateProfile
+                {
+                    let hasCert = profileStore.cachedCertificate(for: profile.id) != nil
+                    let title = SSHCertificateActionCopy.buttonTitle(
+                        profile: profile, hasCertificate: hasCert, isBusy: certRenewal.isRenewing)
+                    Button {
+                        certRenewal.startRenewal(for: profile) { _, _ in
+                            Task { await store.runChecks() }
+                        }
+                    } label: {
+                        if certRenewal.isRenewing {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text(title)
+                            }
+                        } else {
+                            Text(title)
+                        }
+                    }
+                    .disabled(certRenewal.isRenewing)
+                    .accessibilityIdentifier("hosts.preflight.renewCertificate")
+                }
+            }
             ForEach(PreflightCheck.cases(for: store.host.serverKind), id: \.self) { @Sendable check in
                 MainActorContent {
                     PreflightCheckRow(
@@ -292,6 +356,10 @@ struct HostOnboardingView: View {
         } header: {
             preflightHeader
         } footer: {
+            if let error = certRenewal.errorMessage {
+                Text(error)
+                    .foregroundStyle(.errorInk)
+            }
             if let info = store.serverInfo, store.host.serverKind == .herdrTUI {
                 // The notice is advisory and the checks still pass: a Host
                 // newer than this build is usable, just not fully known.
@@ -341,7 +409,7 @@ struct HostOnboardingView: View {
     /// herdr lives. Nothing for a Server with none of them.
     @ViewBuilder
     private var integrationSection: some View {
-        let showsPlugin = store.host.serverKind == .herdrTUI || store.host.serverKind == .herdrCore
+        let showsPlugin = store.host.serverKind == .herdrTUI
         if showsPlugin || store.hostHelper != nil || store.host.herdrEndpoint != nil {
             Section {
                 herdrEndpointRows
@@ -397,7 +465,10 @@ struct HostOnboardingView: View {
     }
 
     private func status(for check: PreflightCheck) -> PreflightCheckStatus? {
-        store.report?[check]
+        if store.report?.isCertificateFailure == true {
+            return .blocked
+        }
+        return store.report?[check]
     }
 
     /// Preflight, with Run Checks Again (Cancel Checks while running) at
@@ -419,7 +490,7 @@ struct HostOnboardingView: View {
                         store.cancelChecks()
                     }
                     .accessibilityHint("Stops connecting without waiting for the timeout")
-                } else {
+                } else if store.report?.isActionableCertificateFailure != true {
                     Button("Run Checks Again") {
                         Task { await store.runChecks() }
                     }
@@ -577,117 +648,7 @@ struct HostOnboardingView: View {
     }
 }
 
-/// What a core Host's detail does when the Console finds out something its
-/// checks have not. Only ever the locator and `hello`, so nothing here starts a
-/// core (ADR 0031). A tmux Host's detail follows its server the same way, with
-/// asks that start none (ADR 0044).
-enum HostOnboardingCoreFollow {
-    /// What the Console says of the core, which is what the checks may contradict.
-    enum Reading: Equatable {
-        case notRunning
-        case connected
-        case other
-    }
 
-    enum Action: Equatable {
-        case none
-        case runChecks
-        case wakeConsole
-    }
-
-    static func reading(_ status: EventsSessionStatus?) -> Reading {
-        switch status {
-        case .reconnecting(_, _, .herdrCoreNotRunning), .reconnecting(_, _, .tmuxServerNotRunning): .notRunning
-        case .connected: .connected
-        default: .other
-        }
-    }
-
-    /// Checks that passed read a core that has since stopped, or checks that offer
-    /// Start read one that has since come back. After a Start the checks may fail
-    /// on something more exact than not running, so only a pass is run again. For a
-    /// tmux Host, `offersStart` is checks that found no server running.
-    static func action(
-        afterConsoleReads reading: Reading, serverKind: ServerKind, phase: HostOnboardingStore.Phase,
-        coreStart: CoreStartState, reportPassed: Bool, offersStart: Bool
-    ) -> Action {
-        guard serverKind == .herdrCore || serverKind == .tmux, phase == .finished, coreStart != .running
-        else { return .none }
-        switch reading {
-        case .notRunning: return reportPassed ? .runChecks : .none
-        case .connected: return offersStart ? .runChecks : .none
-        case .other: return .none
-        }
-    }
-
-    /// A core that just started should not wait out a Console's backoff, up to 30
-    /// seconds, with the checks above it all green. A link that is up is left alone.
-    static func action(
-        afterCoreStart coreStart: CoreStartState, reportPassed: Bool, status: EventsSessionStatus?
-    ) -> Action {
-        guard reportPassed, case .reconnecting = status else { return .none }
-        switch coreStart {
-        case .started, .alreadyRunning: return .wakeConsole
-        case .idle, .running, .failed: return .none
-        }
-    }
-
-    /// Checks on a tmux Host that found a running server wake a Console still
-    /// backing off or stopped on an install check; checks that found a usable
-    /// tmux with no server running wake a Console still stopped on an install check.
-    static func action(
-        afterTmuxChecks reportPassed: Bool, isWaitingForServer: Bool, serverKind: ServerKind,
-        status: EventsSessionStatus?
-    ) -> Action {
-        guard serverKind == .tmux else { return .none }
-        switch status {
-        case .failed(.tmuxNotInstalled), .failed(.tmuxUpdateRequired):
-            return reportPassed || isWaitingForServer ? .wakeConsole : .none
-        case .reconnecting:
-            return reportPassed ? .wakeConsole : .none
-        default:
-            return .none
-        }
-    }
-}
-
-/// A Server's page has no Reconnect of its own: the connection is the
-/// Host's (ADR 0058). So checks that pass are what brings a stopped Server
-/// back. The Console never prompts for host key trust, and stops for good on
-/// a Server that is missing or not running; a passing preflight proves the
-/// key is pinned and the Server answers, and arms one Console retry, decided
-/// as soon as the Console settles: retry a Server it stopped on or is still
-/// backing off from, otherwise disarm, so a later failure never reuses an
-/// old proof.
-enum HostOnboardingConsoleRecovery {
-    struct Input: Equatable {
-        let isArmed: Bool
-        let status: EventsSessionStatus?
-        let isManualReconnectInFlight: Bool
-    }
-
-    enum Action: Equatable {
-        case wait
-        case disarm
-        case retry
-    }
-
-    static func action(for input: Input) -> Action {
-        // A manual Reconnect in flight is already retrying; decide once its
-        // outcome is known.
-        guard input.isArmed, !input.isManualReconnectInFlight else { return .wait }
-        switch input.status {
-        case .failed, .reconnecting:
-            // The checks just reached the Server: there is nothing to wait
-            // out a backoff for.
-            return .retry
-        case .connecting:
-            return .wait
-        case .connected, .suspended, .ended, nil:
-            return .disarm
-        }
-    }
-}
 
 private struct PreflightCheckRow: View {
     let title: String

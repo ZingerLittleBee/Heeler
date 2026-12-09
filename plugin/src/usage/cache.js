@@ -47,7 +47,7 @@ export function processStart(pid) {
   if (process.platform === "linux") {
     try { return startTimeFromStat(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { return null; }
   }
-  const result = spawnSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", timeout: 1000 });
+  const result = spawnSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", timeout: 3000 });
   return result.status === 0 ? result.stdout.trim() || null : null;
 }
 
@@ -64,10 +64,14 @@ function ownerRunning(record) {
   return true;
 }
 
-export function activeLock(directory, now = Date.now()) {
-  const lock = readJSON(join(directory, "worker.lock"));
+export function activeLock(directory, now = Date.now(), lockName = "worker.lock") {
+  const lock = readJSON(join(directory, lockName));
   if (!lock || !Number.isFinite(lock.heartbeat) || now - lock.heartbeat > 10 * 60_000) return null;
   return ownerRunning(lock) ? lock : null;
+}
+
+export function activeLimitsLock(directory, now = Date.now()) {
+  return activeLock(directory, now, "limits.lock");
 }
 
 function createExclusive(path, contents) {
@@ -83,10 +87,10 @@ function createExclusive(path, contents) {
 
 const pause = milliseconds => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 
-export function reserveWorker(directory) {
+export function reserveWorker(directory, lockName = "worker.lock", admissionName = "worker-start.lock", trackFailures = true) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const path = join(directory, "worker.lock");
-  const admissionPath = join(directory, "worker-start.lock");
+  const path = join(directory, lockName);
+  const admissionPath = join(directory, admissionName);
   const admission = { pid: process.pid, processStart: null, token: randomUUID(), heartbeat: Date.now() };
   for (let attempt = 0; ; attempt++) {
     try {
@@ -106,8 +110,8 @@ export function reserveWorker(directory) {
     pause(10);
   }
   try {
-    if (activeLock(directory)) return null;
-    if (existsSync(path)) {
+    if (activeLock(directory, Date.now(), lockName)) return null;
+    if (trackFailures && existsSync(path)) {
       try { recordFailure(directory); } catch {}
     }
     rmSync(path, { force: true });
@@ -116,6 +120,10 @@ export function reserveWorker(directory) {
   } finally {
     if (readJSON(admissionPath)?.token === admission.token) rmSync(admissionPath, { force: true });
   }
+}
+
+export function reserveLimitsWorker(directory) {
+  return reserveWorker(directory, "limits.lock", "limits-start.lock", false);
 }
 
 const FAILURE_LIMIT = 3;
@@ -138,7 +146,11 @@ export function refreshFailures(directory, now = Date.now()) {
   return { failing, paused: failing && age >= 0 && age < FAILURE_BACKOFF };
 }
 
-export function releaseWorker(directory, token) {
-  const path = join(directory, "worker.lock");
+export function releaseWorker(directory, token, lockName = "worker.lock") {
+  const path = join(directory, lockName);
   if (readJSON(path)?.token === token) rmSync(path, { force: true });
+}
+
+export function releaseLimitsWorker(directory, token) {
+  releaseWorker(directory, token, "limits.lock");
 }

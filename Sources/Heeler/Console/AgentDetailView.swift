@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// The default Agent detail surface. Ghostty renders the live Attach stream.
 /// Composer owns authored delivery by default; Direct Input (ADR 0016) is an
@@ -46,6 +48,9 @@ struct AgentDetailView: View {
     /// Files, open in a sheet over this detail; nil while none is. It holds
     /// what the sheet has read, so closing the sheet discards it.
     @State private var files: HostFilesBrowser?
+    @State private var isShowingTerminalArtifacts = false
+    @Environment(\.openURL) private var openURL
+    @Environment(\.portPreviewOpener) private var portPreview
     @State private var retainedAgent: AgentTerminalCache.Entry?
     @State private var retentionOwnerID: UUID
     /// Lives as long as this detail does, which tells the cache whether a
@@ -413,7 +418,9 @@ struct AgentDetailView: View {
         guard permitsRetention, isOnStage(), showsAgentTerminal, !windowHasEnded else { return }
         let capabilities = console.capabilities(for: agent.hostID)
         let sceneID = capabilities.takeOver ? nil : sceneRouting?.sceneID
-        if let retainedAgent, retainedAgent.isRetained {
+        if let retainedAgent, retainedAgent.isRetained,
+            retainedAgent.terminalID == agent.agent.terminalID
+        {
             console.agentTerminals.activate(
                 retainedAgent, ownerID: retentionOwnerID, sceneID: sceneID, isPresented: { isOnStage() })
             return
@@ -434,9 +441,19 @@ struct AgentDetailView: View {
             return
         }
         if retainedAgent == nil { attach?.leaveForTerminalHandoff() }
+        let previous = attach
+        let previousTerminalID = retainedAgent?.terminalID
         let entry = console.agentTerminals.acquire(
             agent: agent, console: console, ownerID: retentionOwnerID, sceneID: sceneID,
             holder: retentionHolder, corePin: session.corePin, isPresented: { isOnStage() })
+        // The grace period's teardown evicted the terminal this screen showed;
+        // the picture it kept stands in while the new one attaches (#446).
+        if activity.lastAbsenceMayHaveSuspended, let previous, previous !== entry.attach,
+            (previousTerminalID ?? entry.terminalID) == entry.terminalID,
+            let frame = previous.takeLastFrame()
+        {
+            entry.attach.showLastFrame(frame)
+        }
         retainedAgent = entry
         isOwnViewer = false
         attach = entry.attach
@@ -514,7 +531,9 @@ struct AgentDetailView: View {
                     },
                     hostLatency: { [console, hostID = agent.hostID] in
                         console.hostLatencies[hostID]
-                    }
+                    },
+                    certificateProfileID: console.certificateProfileID(for: agent.hostID),
+                    isHostConnected: console.hostStatuses[agent.hostID] == .connected
                 ) {
                     await openTerminal.returnToAgent()
                 }
@@ -542,7 +561,6 @@ struct AgentDetailView: View {
                             isOnStage: { isVisible() && showsChatSurface && !windowHasEnded },
                             onSwitch: onSwitch,
                             onClosed: onClosed,
-                            openTerminal: { openWorkspaceTerminal() },
                             showChanges: offersChanges ? { changes.open() } : nil,
                             showFiles: offersFiles ? { showFiles() } : nil,
                             workspaceDrawer: drawer,
@@ -554,6 +572,7 @@ struct AgentDetailView: View {
                 MainActorContent {
                     let drawer = workspaceDrawer
                     let canOpen = canOpenTerminal
+                    let hasTerminalArtifacts = console.existingChatStore(for: agent.id)?.artifacts.isEmpty == false
                     KeyedContent(
                         key: AgentTerminalSurfaceKey(
                             pass: contentPass.number,
@@ -561,6 +580,7 @@ struct AgentDetailView: View {
                             retainedEntryID: retainedAgent.map(ObjectIdentifier.init),
                             canOpenTerminal: canOpen,
                             isOpeningTerminal: openTerminal.isOpening || isResolvingTerminal,
+                            hasArtifacts: hasTerminalArtifacts,
                             drawer: drawer)
                     ) {
                         AgentTerminalView(
@@ -585,6 +605,7 @@ struct AgentDetailView: View {
                             openTerminal: { openWorkspaceTerminal() },
                             showChanges: offersChanges ? { changes.open() } : nil,
                             showFiles: offersFiles ? { showFiles() } : nil,
+                            showArtifacts: hasTerminalArtifacts ? { isShowingTerminalArtifacts = true } : nil,
                             showWorktreeChanges: { directory in
                                 changes.open(directory: directory)
                             },
@@ -636,6 +657,32 @@ struct AgentDetailView: View {
             ) { path in
                 closeFiles()
                 if let text = ChangesReference.insertion(path) { insertIntoMessage(text) }
+            }
+        }
+        .sheet(isPresented: $isShowingTerminalArtifacts) {
+            if let existingChat = console.existingChatStore(for: agent.id) {
+                ChatArtifactsListView(
+                    chat: existingChat,
+                    isHostConnected: console.hostStatuses[agent.hostID] == .connected,
+                    offersFiles: offersFiles,
+                    canInsertPath: !console.isSavedChat(agent.id) && console.capabilities(for: agent.hostID).composerSend,
+                    agentDirectory: agent.directory,
+                    usesWindowsFiles: console.capabilities(for: agent.hostID).offersWindowsFiles,
+                    hostID: agent.hostID,
+                    openerTerminalID: agent.agent.terminalID,
+                    hostFileCache: console.hostFileCache,
+                    onOpenURL: { url in
+                        if let portPreview, portPreview.accepts(url) {
+                            if portPreview.open(url) { return }
+                        }
+                        openURL(url)
+                    },
+                    onInsertPath: { path in
+                        if let text = ChangesReference.insertion(path) { insertIntoMessage(text) }
+                    },
+                    onJumpToEntry: nil,
+                    onLoadOlder: existingChat.canLoadOlder ? { existingChat.loadOlder() } : nil
+                )
             }
         }
         .portPreview(
@@ -690,6 +737,7 @@ struct AgentDetailView: View {
             openTerminal.transportGenerationDidChange(generation)
         }
         .onChange(of: activity.activationCount) { prepareRetainedAgent() }
+        .onChange(of: agent.agent.terminalID) { prepareRetainedAgent() }
         .modifier(AgentTerminalChoice(
             isPresented: $isChoosingTerminal,
             shells: { workspaceShells },
@@ -784,7 +832,7 @@ struct AgentDetailView: View {
         .modifier(ConsoleDetailPresentationRegistration(
             agentID: agent.id,
             isPresenting: openTerminal.failure != nil || openTerminal.closeFailureMessage != nil
-                || terminalOpenFailure != nil || isChoosingTerminal))
+                || terminalOpenFailure != nil || isChoosingTerminal || isShowingTerminalArtifacts))
     }
 
     /// Routes a departure of the Agent's terminal page once the keyboard has
@@ -1011,6 +1059,7 @@ private struct AgentTerminalSurfaceKey: Equatable, Sendable {
     let retainedEntryID: ObjectIdentifier?
     let canOpenTerminal: Bool
     let isOpeningTerminal: Bool
+    let hasArtifacts: Bool
     let terminals: [ConsoleTerminal]?
     let selectedPaneID: String?
     let offersNewTerminal: Bool
@@ -1023,6 +1072,7 @@ private struct AgentTerminalSurfaceKey: Equatable, Sendable {
         retainedEntryID: ObjectIdentifier?,
         canOpenTerminal: Bool,
         isOpeningTerminal: Bool,
+        hasArtifacts: Bool,
         drawer: WorkspaceTerminalDrawer?
     ) {
         self.pass = pass
@@ -1030,6 +1080,7 @@ private struct AgentTerminalSurfaceKey: Equatable, Sendable {
         self.retainedEntryID = retainedEntryID
         self.canOpenTerminal = canOpenTerminal
         self.isOpeningTerminal = isOpeningTerminal
+        self.hasArtifacts = hasArtifacts
         terminals = drawer?.terminals
         selectedPaneID = drawer?.selectedPaneID
         offersNewTerminal = drawer?.onNewTerminal != nil

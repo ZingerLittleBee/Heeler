@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// The Skills pane inside the Keys keyboard: the agent's slash-callable
 /// skills as a scrolling two-line list — name on top, description below —

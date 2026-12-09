@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// One Host file, full screen over Files: text and Markdown read in place,
 /// images, video, sound and documents from a copy made for the preview.

@@ -98,18 +98,20 @@ export function launcherScript(env) {
  * so a phone paired earlier keeps a working launcher. Returns the check's
  * result.
  */
-export function writeLauncher(configDir, env, check = () => null) {
+export function writeLauncher(configDir, env, ...rest) {
+  const [check] = rest;
   const script = launcherScript(env);
   mkdirSync(configDir, { recursive: true, mode: 0o700 });
   const dir = statSync(configDir);
-  if (dir.uid !== process.getuid() || (dir.mode & 0o022) !== 0) {
+  const uid = process.getuid?.();
+  if ((uid !== undefined && dir.uid !== uid) || (dir.mode & 0o022) !== 0) {
     throw new Error(`${configDir} is writable by other users`);
   }
   const path = join(configDir, LAUNCHER_FILE);
   const staged = `${path}.${randomBytes(6).toString("hex")}.tmp`;
   try {
     writeFileSync(staged, script, { mode: 0o700, flag: "wx" });
-    const failure = check(staged);
+    const failure = check ? check(staged) : null;
     if (failure === null) renameSync(staged, path);
     return failure;
   } finally {
@@ -137,7 +139,7 @@ export function probeLauncher({ launcher, socketPath, pluginId, configDir, timeo
       env: { HOME: homedir(), USER: username, LOGNAME: username, LC_ALL: "C", PATH: "/usr/bin:/bin" },
     },
   );
-  if (run.error?.code === "ETIMEDOUT") return `timed out after ${timeoutMs / 1000} s`;
+  if (run.error && "code" in run.error && run.error.code === "ETIMEDOUT") return `timed out after ${timeoutMs / 1000} s`;
   if (run.error) return `could not run: ${run.error.message}`;
   if (run.status !== 0) return `exited ${run.status ?? run.signal}: ${firstLine(run.stderr || run.stdout)}`;
   if (run.stderr !== "") return `printed to stderr: ${firstLine(run.stderr)}`;

@@ -1,7 +1,10 @@
-#if DEBUG && targetEnvironment(simulator)
-    import Foundation
-    import SwiftUI
-    import UserNotifications
+import Foundation
+import SwiftUI
+import UserNotifications
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
+import HeelerDomain
 
     /// The only entry point for deterministic product screenshots. The
     /// entire implementation is excluded from device and Release builds.
@@ -36,7 +39,11 @@
         }
 
         static var isEnabled: Bool {
-            isEnabled(arguments: ProcessInfo.processInfo.arguments)
+            #if DEBUG && targetEnvironment(simulator)
+                isEnabled(arguments: ProcessInfo.processInfo.arguments)
+            #else
+                false
+            #endif
         }
 
         static func isEnabled(arguments: [String]) -> Bool {
@@ -49,6 +56,8 @@
     /// Hosts, secrets, settings, notifications, and SSH fully process-local.
     @MainActor
     struct DemoScreenshotRootView: View {
+        let onAddYourHost: (() -> Void)?
+        let onExitDemo: (() -> Void)?
         @State private var hosts: HostStore
         @State private var console: ConsoleStore
         @State private var terminalThemes: TerminalThemeSettings
@@ -68,13 +77,13 @@
         @State private var hostRemoval: HostRemovalDependencies
         @State private var hostUpdates: HostUpdatesStore
         @State private var diffLayout = DiffLayoutSettings(defaults: DemoScreenshotFixture.makeDefaults(), offersSideBySide: UIDevice.current.userInterfaceIdiom == .pad)
-        /// Off, with process-local settings: the mic shows as in the app, and
-        /// nothing reaches the Keychain or a speech service.
         @State private var voiceInput = VoiceInputSession(
             settings: VoiceInputSettings(
                 defaults: DemoScreenshotFixture.makeDefaults(), secrets: VolatileSecretStore()))
 
-        init() {
+        init(onAddYourHost: (() -> Void)? = nil, onExitDemo: (() -> Void)? = nil) {
+            self.onAddYourHost = onAddYourHost
+            self.onExitDemo = onExitDemo
             let composition = DemoScreenshotComposition.make()
             _hosts = State(initialValue: composition.hosts)
             _console = State(initialValue: composition.console)
@@ -123,6 +132,11 @@
                 activity: activity
             )
             .appAppearance(appearance, themes: terminalThemes)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if onExitDemo != nil || onAddYourHost != nil {
+                    DemoModeBanner(onAddYourHost: onAddYourHost, onExitDemo: onExitDemo)
+                }
+            }
             .environment(\.diffLayoutSettings, diffLayout)
             .environment(\.hostOnboardingDependencies, DemoScreenshotFixture.onboardingDependencies)
             .environment(\.hostRemovalDependencies, hostRemoval)
@@ -136,9 +150,6 @@
                 await console.resume()
                 if DemoScreenshotMode.showsPluginStates {
                     await notificationPreferences.refresh()
-                    for host in DemoScreenshotFixture.pluginStateHosts {
-                        await notificationPreferences.setNotificationsEnabled(true, for: host)
-                    }
                 }
             }
         }
@@ -183,12 +194,21 @@
             }
             let relaySettings = NotificationRelaySettings(defaults: defaults)
             let notificationRouter = AgentNotificationRouter()
+            let notificationChoices = NotificationChoices()
+            if showsPluginStates {
+                notificationChoices.setOn(true)
+                notificationChoices.setLiveActivity(true)
+                let shown = Set(DemoScreenshotFixture.pluginStateHosts.map(\.id))
+                notificationChoices.setIncluded(
+                    false, for: DemoScreenshotFixture.hosts.map(\.id).filter { !shown.contains($0) })
+            }
             let notificationPreferences = NotificationPreferencesStore(
                 transports: console,
                 deviceToken: { showsPluginStates ? pushRegistration.deviceToken : nil },
                 relayBaseURL: { nil },
                 ceremony: NotificationRegistrationCeremony(
-                    keys: NotificationKeyStore(secrets: VolatileSecretStore(), mirror: nil)))
+                    keys: NotificationKeyStore(secrets: VolatileSecretStore(), mirror: nil)),
+                choices: notificationChoices)
             let liveActivityPreferences = LiveActivityPreferences(defaults: defaults)
             for id in DemoScreenshotFixture.pluginStateLiveActivityHostIDs {
                 liveActivityPreferences.setEnabled(true, for: id)
@@ -290,14 +310,14 @@
         /// One Host per plugin state, named for it. Only with
         /// `DemoScreenshotMode.pluginStatesArgument`.
         static let pluginStates: [(name: String, plugin: Result<HeelerPluginInstallation?, TransportError>)] = [
-            ("Plugin current (0.11.0)", .success(HeelerPluginInstallation(version: "0.11.0"))),
-            ("Plugin newer than app (0.12.0)",
-             .success(HeelerPluginInstallation(pluginRoot: pluginRoot, version: "0.12.0"))),
+            ("Plugin current (0.13.0)", .success(HeelerPluginInstallation(version: "0.13.0"))),
+            ("Plugin newer than app (0.14.0)",
+             .success(HeelerPluginInstallation(pluginRoot: pluginRoot, version: "0.14.0"))),
             ("Plugin outdated (0.5.0)", .success(HeelerPluginInstallation(version: "0.5.0"))),
             ("Plugin outdated (0.4.0)", .success(HeelerPluginInstallation(version: "0.4.0"))),
             ("Plugin outdated (0.3.0)", .success(HeelerPluginInstallation(version: "0.3.0"))),
             ("Plugin not installed", .success(nil)),
-            ("Plugin disabled (0.11.0)", .success(HeelerPluginInstallation(version: "0.11.0", isEnabled: false))),
+            ("Plugin disabled (0.13.0)", .success(HeelerPluginInstallation(version: "0.13.0", isEnabled: false))),
             ("Plugin disabled + outdated (0.5.0)",
              .success(HeelerPluginInstallation(version: "0.5.0", isEnabled: false))),
             ("Plugin under legacy name + current disabled (0.3.0)",
@@ -305,12 +325,12 @@
                 pluginID: "herdr-mobile.pairing", version: "0.3.0", disabledCurrentIDSource: .github))),
             ("Plugin under legacy name (0.3.0)",
              .success(HeelerPluginInstallation(pluginID: "herdr-mobile.pairing", version: "0.3.0"))),
-            ("Plugin with legacy leftover (0.11.0)",
-             .success(HeelerPluginInstallation(version: "0.11.0", leftoverLegacyIDs: ["herdr-mobile.pairing"]))),
+            ("Plugin with legacy leftover (0.13.0)",
+             .success(HeelerPluginInstallation(version: "0.13.0", leftoverLegacyIDs: ["herdr-mobile.pairing"]))),
             ("Plugin linked locally (0.5.0)", .success(HeelerPluginInstallation(version: "0.5.0", source: .local))),
-            ("Plugin linked locally (0.11.0)", .success(HeelerPluginInstallation(version: "0.11.0", source: .local))),
+            ("Plugin linked locally (0.13.0)", .success(HeelerPluginInstallation(version: "0.13.0", source: .local))),
             ("Plugin manifest unreadable",
-             .success(HeelerPluginInstallation(version: "0.11.0", hasManifestWarning: true))),
+             .success(HeelerPluginInstallation(version: "0.13.0", hasManifestWarning: true))),
             ("Plugin on Windows", .failure(.hostFeatureUnavailable(feature: "The Heeler plugin"))),
             ("Plugin read failed", .failure(.timedOut)),
             // Reads Usage without Claude Code Accounts.
@@ -555,7 +575,6 @@
                 snapshotRetryDelay: .seconds(30),
                 pins: PinnedAgentsStore(defaults: defaults),
                 rowLayouts: AgentRowLayoutStore(defaults: defaults),
-                dismissedLaunchNotices: ChatLaunchNoticeDismissalStore(defaults: defaults),
                 usageSettings: AgentUsageSettings(defaults: defaults),
                 gitHubSettings: GitHubSettings(defaults: defaults),
                 makeSession: { host, subscriptions in
@@ -1540,13 +1559,14 @@
                         "observedAt": timestamp.string(from: now.addingTimeInterval(-90)),
                         "windows": [
                             [
-                                "id": "gemini_5h", "label": "Gemini · 5-hour", "durationMinutes": 300,
+                                "id": "gemini_5h", "label": "Gemini · 5-hour", "group": "Gemini",
+                                "durationMinutes": 300,
                                 "usedPercent": profile.agyPercents.0,
                                 "resetsAt": timestamp.string(from: now.addingTimeInterval(2.5 * 3_600)),
                                 "expired": false,
                             ],
                             [
-                                "id": "claude_weekly", "label": "Claude & GPT · Weekly",
+                                "id": "claude_weekly", "label": "Claude & GPT · Weekly", "group": "Claude & GPT",
                                 "durationMinutes": 10_080,
                                 "usedPercent": profile.agyPercents.1,
                                 "resetsAt": timestamp.string(from: now.addingTimeInterval(5 * 86_400)),
@@ -1941,4 +1961,38 @@
         func requestAuthorization() async throws -> Bool { isAuthorized }
         @MainActor func registerForRemoteNotifications() {}
     }
-#endif
+
+    private struct DemoModeBanner: View {
+        let onAddYourHost: (() -> Void)?
+        let onExitDemo: (() -> Void)?
+
+        var body: some View {
+            HStack(spacing: 10) {
+                Label("Demo Mode", systemImage: "sparkles")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let onAddYourHost {
+                    Button("Add Your Host", action: onAddYourHost)
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.mini)
+                        .accessibilityIdentifier("demo.banner.addHost")
+                }
+                if let onExitDemo {
+                    Button("Exit Demo", action: onExitDemo)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.mini)
+                        .accessibilityIdentifier("demo.banner.exit")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.regularMaterial)
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
+        }
+    }

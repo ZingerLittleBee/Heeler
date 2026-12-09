@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// The sections that edit one route (ADR 0022): its Overlay Network, the
 /// Host's address and port, and an optional Jump Host. Each route has its own
@@ -7,12 +8,9 @@ struct HostRouteFields: View {
     @Binding var route: HostRouteDraft
     /// Steers the Jump Host footer's credential requirement.
     let authMethod: Host.AuthMethod
-    /// Shows the peer picker, which the enclosing Form presents with
-    /// `overlayPeerPicker(isPresented:route:otherHosts:onPeerChosen:)`.
     @Binding var isChoosingOverlayPeer: Bool
-    /// Shows the local network picker, which the enclosing Form presents with
-    /// `localMachinePicker(isPresented:onPick:)`.
     @Binding var isFindingLocalMachine: Bool
+    @Binding var isAddingOverlayNetwork: Bool
 
     /// Absent in previews and hosting tests; the Network picker then offers
     /// only Direct (plus the route's current choice).
@@ -163,6 +161,14 @@ struct HostRouteFields: View {
                 route.followTailcatServer(of: networkID.flatMap { overlayNetworks?.network(id: $0) })
             }
             overlayPeerChooser
+            if overlayNetworks != nil {
+                Button {
+                    isAddingOverlayNetwork = true
+                } label: {
+                    Label("Add Overlay Network…", systemImage: "plus")
+                }
+                .accessibilityIdentifier("hosts.route.addOverlayNetwork")
+            }
         } header: {
             Text("Network")
         } footer: {
@@ -177,7 +183,7 @@ struct HostRouteFields: View {
         guard route.overlayNetworkID != nil else {
             return hasNetworks
                 ? String(localized: "Direct uses this device's own network connection.")
-                : String(localized: "Direct uses this device's own network connection. Add Tailscale, ZeroTier, EasyTier, or tailcat networks in Settings › Overlay Networks.")
+                : String(localized: "Direct uses this device's own network connection. Add a Tailscale, ZeroTier, EasyTier, or tailcat network above to reach Hosts outside your local network.")
         }
         if let serverName = selectedOverlayNetwork?.tailcatServerName {
             return route.usesJumpHost
@@ -244,6 +250,30 @@ extension View {
                 isPresented: isPresented, route: route, otherHosts: otherHosts,
                 onPeerChosen: onPeerChosen))
     }
+
+    func overlayNetworkAdder(
+        isPresented: Binding<Bool>,
+        onAdded: @escaping (OverlayNetwork.ID) -> Void
+    ) -> some View {
+        modifier(OverlayNetworkAdderSheet(isPresented: isPresented, onAdded: onAdded))
+    }
+}
+
+private struct OverlayNetworkAdderSheet: ViewModifier {
+    @Binding var isPresented: Bool
+    let onAdded: (OverlayNetwork.ID) -> Void
+
+    @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isPresented) {
+            if let overlayNetworks {
+                OverlayNetworkFormView(store: overlayNetworks) { addedID in
+                    onAdded(addedID)
+                }
+            }
+        }
+    }
 }
 
 /// A page pushed from a Host form.
@@ -267,6 +297,7 @@ struct NewHostRouteView: View {
     @State private var routeID: HostRouteDraft.ID
     @State private var isChoosingOverlayPeer = false
     @State private var isFindingLocalMachine = false
+    @State private var isAddingOverlayNetwork = false
     @Environment(\.dismiss) private var dismiss
 
     init(draft: Binding<HostDraft>, otherHosts: [Host]) {
@@ -285,7 +316,8 @@ struct NewHostRouteView: View {
                 route: route,
                 authMethod: pending.authMethod,
                 isChoosingOverlayPeer: $isChoosingOverlayPeer,
-                isFindingLocalMachine: $isFindingLocalMachine)
+                isFindingLocalMachine: $isFindingLocalMachine,
+                isAddingOverlayNetwork: $isAddingOverlayNetwork)
         }
         .overlayPeerPicker(
             isPresented: $isChoosingOverlayPeer, route: route.wrappedValue, otherHosts: otherHosts
@@ -294,6 +326,9 @@ struct NewHostRouteView: View {
         }
         .localMachinePicker(isPresented: $isFindingLocalMachine) { machine in
             pending.applyDiscoveredMachine(machine, toRoute: routeID)
+        }
+        .overlayNetworkAdder(isPresented: $isAddingOverlayNetwork) { addedID in
+            route.wrappedValue.overlayNetworkID = addedID
         }
         .navigationTitle("New Route")
         .navigationBarTitleDisplayMode(.inline)
@@ -328,6 +363,7 @@ struct HostRouteFormView: View {
 
     @State private var isChoosingOverlayPeer = false
     @State private var isFindingLocalMachine = false
+    @State private var isAddingOverlayNetwork = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -337,7 +373,8 @@ struct HostRouteFormView: View {
                     route: route,
                     authMethod: draft.authMethod,
                     isChoosingOverlayPeer: $isChoosingOverlayPeer,
-                    isFindingLocalMachine: $isFindingLocalMachine)
+                    isFindingLocalMachine: $isFindingLocalMachine,
+                    isAddingOverlayNetwork: $isAddingOverlayNetwork)
                 if draft.routes.count > 1 {
                     Section {
                         Button("Delete Route", role: .destructive) {
@@ -355,6 +392,9 @@ struct HostRouteFormView: View {
         }
         .localMachinePicker(isPresented: $isFindingLocalMachine) { machine in
             draft.applyDiscoveredMachine(machine, toRoute: routeID)
+        }
+        .overlayNetworkAdder(isPresented: $isAddingOverlayNetwork) { addedID in
+            route.wrappedValue.overlayNetworkID = addedID
         }
         .navigationTitle(index.map { "Route \($0 + 1)" } ?? "Route")
         .navigationBarTitleDisplayMode(.inline)

@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// The shared trust-story body (#76): the summary, what the push relay sees,
 /// what it cannot, and the custom-relay caveat. One layout drives both the
@@ -8,6 +9,8 @@ struct NotificationDisclosureContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             Text(NotificationPrivacyCopy.summary)
+
+            Text(NotificationPrivacyCopy.everyHost)
 
             disclosureList(
                 title: NotificationPrivacyCopy.relaySeesTitle,

@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// What the Console says of the connections to Hosts' Servers, as Host
 /// detail reads it (ADR 0058).
@@ -43,7 +45,8 @@ struct HostConsoleLink {
                     routes: record.routes, status: statuses[record.id], routeID: routeIDs[record.id],
                     standingFailure: standingFailures[record.id])
             },
-            isManualReconnectInFlight: machine.servers.contains { manualReconnects.contains($0.id) })
+            isManualReconnectInFlight: machine.servers.contains { manualReconnects.contains($0.id) },
+            usesCertificate: machine.representative.certificateProfileID != nil)
     }
 
     func stateLine(of record: Host, found: FoundServer?) -> HostServerStateLine {
@@ -62,6 +65,7 @@ struct HostRoutesSection: View {
     let presentation: HostRoutesPresentation
     let reconnect: (@MainActor () -> Void)?
     let stopConnecting: (@MainActor () -> Void)?
+    var suppressFailures: Bool = false
 
     @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
 
@@ -78,7 +82,7 @@ struct HostRoutesSection: View {
     }
 
     private func row(_ index: Int, _ route: HostRoute) -> some View {
-        let failure = presentation.failures[index]
+        let failure = suppressFailures ? nil : presentation.failures[index]
         return HostRouteLabel(kind: HostRouteKind(route)) {
             Text(route.endpointDescription.wrappingAtAddressSeparators)
                 .font(.body.monospaced())
@@ -143,8 +147,10 @@ struct HostRoutesSection: View {
         case .note(let text):
             Text(text)
         case .problem(let text):
-            Text(text)
-                .foregroundStyle(.errorInk)
+            if !suppressFailures {
+                Text(text)
+                    .foregroundStyle(.errorInk)
+            }
         }
     }
 

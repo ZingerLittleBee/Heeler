@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// The full Snippets surface, presented as a sheet from Attach. Presenting it
 /// resigns the terminal's first responder and takes the keyboard down; it

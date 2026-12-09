@@ -1,6 +1,8 @@
 import Foundation
 import HeelerOverlay
 import Observation
+import HeelerExtensionCore
+import HeelerCore
 
 enum OverlayNetworkPrimaryAction: Equatable {
     case signIn, connect, connecting, disconnect
@@ -470,8 +472,38 @@ final class OverlayNetworkStore {
         await runtime.suspend()
     }
 
-    func handleNetworkPathChange() async {
-        await runtime.handleNetworkPathChange()
+    func handleNetworkPathChange(defaultInterface: String? = nil) async {
+        await runtime.handleNetworkPathChange(defaultInterface: defaultInterface)
+    }
+
+    func wakeForForeground(defaultInterface: String?) {
+        let runtime = runtime
+        Task {
+            await runtime.wakeForForeground(defaultInterface: defaultInterface)
+        }
+    }
+
+    func handleMemoryWarning() {
+        let runtime = runtime
+        Task {
+            await runtime.handleMemoryWarning()
+        }
+    }
+
+    func prewarmForLaunch(hosts: [Host]) {
+        let usedNetworkIDs = Set(hosts.flatMap { $0.routes.compactMap(\.overlayNetworkID) })
+        let candidateIDs = networks.compactMap { network -> UUID? in
+            guard network.kind == .tailscale,
+                usedNetworkIDs.contains(network.id),
+                !signedOut.contains(network.id)
+            else { return nil }
+            return network.id
+        }
+        guard !candidateIDs.isEmpty else { return }
+        let runtime = runtime
+        Task {
+            await runtime.prewarm(networkIDs: candidateIDs)
+        }
     }
 
     /// Brings the network's node up, then records what it reports.

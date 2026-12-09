@@ -1,6 +1,8 @@
 import GameController
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 struct ConsoleConnectionDetailRequest: Identifiable, Equatable {
     let id: Host.ID
@@ -11,6 +13,7 @@ struct ConsoleHostsTabRequest {
     let id = UUID()
     var hostID: Host.ID?
     var showsSetupGuide = false
+    var initialAction: HostSetupGuideAction? = nil
     var opensHostHelper = false
     var showsSettings = false
     let origin: ConsoleTab?
@@ -220,25 +223,12 @@ struct ConsoleAuxiliaryHosts: View {
     let onRemoveSavedChat: (ConsoleAgent) -> Void
     let onWhatsNewAction: @MainActor (WhatsNewAction) -> Void
 
+    @State private var sheetActions = ConsoleSheetActions()
+
     var body: some View {
+        let _ = updateSheetActions()
         ZStack {
-            ConsoleSheetHost(
-                deps: deps,
-                ui: ui,
-                currentTab: currentTab,
-                shownListTab: shownListTab,
-                onSelectTab: onSelectTab,
-                onSelectAgent: onSelectAgent,
-                onOpenStartedAgent: onOpenStartedAgent,
-                onOpenStartedTerminal: onOpenStartedTerminal,
-                onFollowMovedAgent: onFollowMovedAgent,
-                onOpenUsage: onOpenUsage,
-                onOpenHostFromSettings: onOpenHostFromSettings,
-                onPresentHosts: onPresentHosts,
-                onReconnectHost: onReconnectHost,
-                onReconnectMachine: onReconnectMachine,
-                onRetryConnection: onRetryConnection,
-                onStopConnecting: onStopConnecting)
+            ConsoleSheetHost(deps: deps, ui: ui, shownListTab: shownListTab, actions: sheetActions)
             ConsoleAlertsHost(
                 console: deps.console,
                 ui: ui,
@@ -273,25 +263,46 @@ struct ConsoleAuxiliaryHosts: View {
                 onAction: onWhatsNewAction)
         }
     }
+
+    private func updateSheetActions() {
+        sheetActions.currentTab = currentTab
+        sheetActions.onSelectTab = onSelectTab
+        sheetActions.onSelectAgent = onSelectAgent
+        sheetActions.onOpenStartedAgent = onOpenStartedAgent
+        sheetActions.onOpenStartedTerminal = onOpenStartedTerminal
+        sheetActions.onFollowMovedAgent = onFollowMovedAgent
+        sheetActions.onOpenUsage = onOpenUsage
+        sheetActions.onOpenHostFromSettings = onOpenHostFromSettings
+        sheetActions.onPresentHosts = onPresentHosts
+        sheetActions.onReconnectHost = onReconnectHost
+        sheetActions.onReconnectMachine = onReconnectMachine
+        sheetActions.onRetryConnection = onRetryConnection
+        sheetActions.onStopConnecting = onStopConnecting
+    }
+}
+
+@MainActor
+private final class ConsoleSheetActions {
+    var currentTab: () -> ConsoleTab = { .agents }
+    var onSelectTab: (ConsoleTab) -> Void = { _ in }
+    var onSelectAgent: (ConsoleAgent.ID) -> Void = { _ in }
+    var onOpenStartedAgent: (ConsoleAgent.ID) -> Void = { _ in }
+    var onOpenStartedTerminal: (ConsoleTerminal) -> Void = { _ in }
+    var onFollowMovedAgent: (MovePaneRequest, String) -> Void = { _, _ in }
+    var onOpenUsage: (Host.ID) -> Void = { _ in }
+    var onOpenHostFromSettings: (Host.ID, Bool) -> Void = { _, _ in }
+    var onPresentHosts: (Host.ID?, Bool) -> Void = { _, _ in }
+    var onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void = { _ in }
+    var onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void = { _ in }
+    var onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void = { _ in }
+    var onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void = { _ in }
 }
 
 private struct ConsoleSheetHost: View {
     let deps: ConsoleDependencies
     let ui: ConsoleViewState
-    let currentTab: () -> ConsoleTab
     let shownListTab: ConsoleTab
-    let onSelectTab: (ConsoleTab) -> Void
-    let onSelectAgent: (ConsoleAgent.ID) -> Void
-    let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
-    let onOpenStartedTerminal: (ConsoleTerminal) -> Void
-    let onFollowMovedAgent: (MovePaneRequest, String) -> Void
-    let onOpenUsage: (Host.ID) -> Void
-    let onOpenHostFromSettings: (Host.ID, Bool) -> Void
-    let onPresentHosts: (Host.ID?, Bool) -> Void
-    let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
-    let onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void
-    let onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void
-    let onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void
+    let actions: ConsoleSheetActions
 
     private var activeSheet: ConsoleActiveSheet? {
         if let store = ui.titleRename { return .titleRename(store) }
@@ -326,20 +337,20 @@ private struct ConsoleSheetHost: View {
                     sheet: sheet,
                     deps: deps,
                     ui: ui,
-                    currentTab: currentTab,
+                    currentTab: { actions.currentTab() },
                     shownListTab: shownListTab,
-                    onSelectTab: onSelectTab,
-                    onSelectAgent: onSelectAgent,
-                    onOpenStartedAgent: onOpenStartedAgent,
-                    onOpenStartedTerminal: onOpenStartedTerminal,
-                    onFollowMovedAgent: onFollowMovedAgent,
-                    onOpenUsage: onOpenUsage,
-                    onOpenHostFromSettings: onOpenHostFromSettings,
-                    onPresentHosts: onPresentHosts,
-                    onReconnectHost: onReconnectHost,
-                    onReconnectMachine: onReconnectMachine,
-                    onRetryConnection: onRetryConnection,
-                    onStopConnecting: onStopConnecting)
+                    onSelectTab: { actions.onSelectTab($0) },
+                    onSelectAgent: { actions.onSelectAgent($0) },
+                    onOpenStartedAgent: { actions.onOpenStartedAgent($0) },
+                    onOpenStartedTerminal: { actions.onOpenStartedTerminal($0) },
+                    onFollowMovedAgent: { actions.onFollowMovedAgent($0, $1) },
+                    onOpenUsage: { actions.onOpenUsage($0) },
+                    onOpenHostFromSettings: { actions.onOpenHostFromSettings($0, $1) },
+                    onPresentHosts: { actions.onPresentHosts($0, $1) },
+                    onReconnectHost: { await actions.onReconnectHost($0) },
+                    onReconnectMachine: { await actions.onReconnectMachine($0) },
+                    onRetryConnection: { await actions.onRetryConnection($0) },
+                    onStopConnecting: { await actions.onStopConnecting($0) })
             }
     }
 
@@ -373,7 +384,7 @@ private struct ConsoleSheetHost: View {
         case .settings:
             if let pending = ui.pendingSettingsHost {
                 ui.pendingSettingsHost = nil
-                onPresentHosts(pending.id, pending.opensHostHelper)
+                actions.onPresentHosts(pending.id, pending.opensHostHelper)
             }
         case .gitHubWrite:
             showNextGitHubWriteReport()
@@ -385,7 +396,7 @@ private struct ConsoleSheetHost: View {
     private func showNextGitHubWriteReport() {
         Task { @MainActor in
             let isSheetUp = ui.isConsoleSheetUp
-            guard currentTab() == .github, !isSheetUp, ui.gitHubWriteRequest == nil,
+            guard actions.currentTab() == .github, !isSheetUp, ui.gitHubWriteRequest == nil,
                 let report = deps.console.gitHub.takeReport()
             else { return }
             ui.gitHubWriteRequest = GitHubWriteSheetRequest(
@@ -1033,6 +1044,11 @@ extension ConsoleView {
         showHosts()
     }
 
+    func presentHosts(action: HostSetupGuideAction) {
+        hostsTabRequest = ConsoleHostsTabRequest(initialAction: action, origin: nil)
+        showHosts()
+    }
+
     func presentHostSetupGuide() {
         hostsTabRequest = ConsoleHostsTabRequest(showsSetupGuide: true, origin: nil)
         showHosts()
@@ -1069,6 +1085,21 @@ extension ConsoleView {
         await console.reconnect(machine)
         try? await Task.sleep(for: .milliseconds(1_200))
         manualReconnectInFlightHostIDs.subtract(servers)
+    }
+
+    func requestTabClose(_ agent: ConsoleAgent) {
+        let live = currentAgent(agent)
+        let request = console.closeRequest(for: live)
+        switch request {
+        case .removeSavedChat:
+            pendingSavedChatRemoval = live
+        case .closeAgent:
+            if request.asksFirst {
+                pendingTabClose = live
+            } else {
+                closeTabNow(live)
+            }
+        }
     }
 
     func closeTabNow(_ agent: ConsoleAgent) {
@@ -1121,10 +1152,7 @@ extension ConsoleView {
             agent: agent, layout: console.rowLayout(for: agent.hostID)
         ).switcherTitle
         if console.closesWorkspaceWithTab(of: agent) {
-            guard let workspace = agent.workspaceLabel else {
-                return String(localized: "Are you sure you want to also close this workspace? It is the workspace's last tab.")
-            }
-            return String(localized: "Are you sure you want to also close workspace \(workspace)? It is the workspace's last tab.")
+            return TerminalCloseScope.workspaceMessage(naming: agent.workspaceLabel)
         }
         if console.closesTab(of: agent) {
             return String(localized: "Closes the tab running \u{201C}\(name)\u{201D}.")

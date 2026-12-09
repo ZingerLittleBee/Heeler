@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Pushed destinations under Settings › About.
 ///
@@ -60,6 +62,30 @@ enum SettingsOverlayNetworksDestination: String, Sendable {
     }
 }
 
+/// Settings › Connections › SSH Identity, under the same identity/metatype/destination
+/// convention as the other Settings routes.
+enum SettingsSSHIdentityDestination: String, Sendable {
+    case sshIdentity = "settings.sshIdentity"
+
+    var destinationTypeName: String { String(reflecting: SSHIdentitySettingsView.self) }
+
+    @MainActor
+    func destinationView() -> SSHIdentitySettingsView {
+        SSHIdentitySettingsView()
+    }
+}
+
+enum SettingsDiagnosticsDestination: String, Sendable {
+    case diagnostics = "settings.diagnostics"
+
+    var destinationTypeName: String { String(reflecting: DiagnosticsSettingsView.self) }
+
+    @MainActor
+    func destinationView() -> DiagnosticsSettingsView {
+        DiagnosticsSettingsView()
+    }
+}
+
 /// The Settings tab's root, on iPad a sheet's, or with both GitHub and Usage
 /// on a page the Hosts tab pushes: a shallow menu into Agent fields,
 /// notifications and appearance (theme, terminal and Chat).
@@ -96,6 +122,8 @@ struct SettingsView: View {
 
     static let agentListDestination = SettingsAgentListDestination.fields
     static let overlayNetworksDestination = SettingsOverlayNetworksDestination.networks
+    static let sshIdentityDestination = SettingsSSHIdentityDestination.sshIdentity
+    static let diagnosticsDestination = SettingsDiagnosticsDestination.diagnostics
 
     static let repositoryURL = URL(string: "https://github.com/ZingerLittleBee/Heeler")
     static let documentationURL = URL(string: "https://docs.heelerapp.com")
@@ -199,12 +227,14 @@ struct SettingsView: View {
                     NotificationSettingsView(
                         pushRegistration: pushRegistration,
                         notificationPreferences: notificationPreferences,
+                        choices: notificationPreferences.choices ?? NotificationChoices(),
                         relaySettings: relaySettings,
                         liveActivities: liveActivities,
                         pluginStatuses: console.pluginStatuses,
                         refreshPluginStatuses: { [console] in
                             await console.refreshPluginStatuses(for: $0)
                         },
+                        openHost: { onHostAdded($0) },
                         openHostHelper: openHostHelper)
                 } label: {
                     Label("Notifications", systemImage: "bell.badge")
@@ -260,8 +290,8 @@ struct SettingsView: View {
                 Text(Self.gitHubFooter)
             }
 
-            if let overlayNetworks {
-                Section {
+            Section {
+                if let overlayNetworks {
                     NavigationLink {
                         Self.overlayNetworksDestination.destinationView(
                             store: overlayNetworks, onHostAdded: onHostAdded)
@@ -269,15 +299,38 @@ struct SettingsView: View {
                         Label("Overlay Networks", systemImage: "point.3.connected.trianglepath.dotted")
                     }
                     .accessibilityIdentifier(Self.overlayNetworksDestination.rawValue)
-                } header: {
-                    Text("Connections")
                 }
+                NavigationLink {
+                    Self.sshIdentityDestination.destinationView()
+                } label: {
+                    LabeledContent {
+                        let count = SSHCertificateProfileStore.shared.profiles.count
+                        if count > 0 {
+                            Text("\(count)")
+                                .foregroundStyle(.secondary)
+                        }
+                    } label: {
+                        Label("SSH Identity", systemImage: "key")
+                    }
+                }
+                .accessibilityIdentifier(Self.sshIdentityDestination.rawValue)
+            } header: {
+                Text("Connections")
             }
 
             ChatCacheSettingsSection(
                 cache: console.chatCache, alsoClearing: [console.hostFileCache],
                 didClear: { chatCacheClears += 1 })
             HostFileCacheSettingsSection(cache: console.hostFileCache, remeasuring: chatCacheClears)
+
+            Section {
+                NavigationLink {
+                    Self.diagnosticsDestination.destinationView()
+                } label: {
+                    Label("Diagnostics", systemImage: "stethoscope")
+                }
+                .accessibilityIdentifier(Self.diagnosticsDestination.rawValue)
+            }
 
             Section {
                 if let whatsNew, !whatsNew.hasUnseen {

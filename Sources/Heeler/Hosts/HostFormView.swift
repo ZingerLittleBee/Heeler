@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Edit Host: its name, account, Routes and authentication. A save reaches
 /// every record of the Host, one for each Server that is on (ADR 0047); its
@@ -12,6 +14,7 @@ struct HostFormView: View {
     let editing: Host
 
     @State private var draft: HostDraft
+    @State private var certProfileStore = SSHCertificateProfileStore.shared
     @State private var saveErrorMessage: String?
     @State private var routePath: [HostRoutePage] = []
     @State private var isEditingRoutes = false
@@ -86,7 +89,9 @@ struct HostFormView: View {
 
         HostAuthenticationSection(
             authMethod: $draft.authMethod, password: $draft.password,
-            passwordPrompt: String(localized: "Password (blank keeps current)"))
+            passwordPrompt: String(localized: "Password (blank keeps current)"),
+            certificateProfileID: certProfileStore.profiles.isEmpty && draft.certificateProfileID == nil
+                ? nil : $draft.certificateProfileID)
     }
 
     /// Every route, one row each opening its own page, then Add Route.

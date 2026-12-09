@@ -21,8 +21,8 @@ machine Heeler should connect to, as the account it should sign in to.
   --port <port>        the port this machine's OpenSSH answers the phone on
                        (default ${DEFAULT_SSH_PORT})
   --address <address>  an address the phone reaches this machine on that is
-                       not one of its own, such as a NAS that forwards a port
-                       to a container; repeat it for more than one
+                       not one of its own, such as a cloud VM public IP,
+                       domain name, or forwarded port; repeat for more than one
   --version            print the version
   --help               print this help
 `;

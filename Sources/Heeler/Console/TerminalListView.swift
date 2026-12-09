@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// The Console's Terminals tab (#316): ordinary shell panes as one card per
 /// Workspace, either flat By Workspace or nested under collapsible Host
@@ -673,13 +676,6 @@ struct TerminalRunningBadge: View {
     }
 }
 
-enum TerminalRunningCount {
-    static func text(_ count: Int) -> String {
-        String(
-            localized: "Terminals running count", defaultValue: "\(count) running",
-            comment: "Shells running a command in a collapsed Workspace or Host of the Terminals list.")
-    }
-}
 
 private struct CappedWidth: Layout {
     let maxWidth: CGFloat

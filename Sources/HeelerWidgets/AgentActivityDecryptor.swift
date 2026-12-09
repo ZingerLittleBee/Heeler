@@ -1,4 +1,5 @@
 import Foundation
+import HeelerExtensionCore
 
 /// Render-time view of one Live Activity update: decrypted Host details, or
 /// the plaintext counts when the envelope cannot be opened.

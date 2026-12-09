@@ -34,9 +34,8 @@ for local inspection, and `make plugin` remains independent.
 
 The implementation is [testflight.py](../../scripts/testflight.py) and
 [release.yml](../../.github/workflows/release.yml). The rationale is
-[ADR 0038](../adr/0038-testflight-build-tags.md), with builds that tag `main`
-and run no tests from [ADR 0039](../adr/0039-release-builds-tag-main-without-tests.md);
-the earlier [research](../research/app-store-build-tags.md) preserves the alternatives.
+ADR 0038, with builds that tag `main`
+and run no tests from ADR 0039.
 
 ## Candidate identity and notes
 
@@ -329,7 +328,7 @@ unlinked through the app's notice.
 ## Publishing heeler-pair
 
 `heeler-pair` is the npm package that shows a Pairing Code on a machine
-without herdr ([ADR 0057](../adr/0057-heeler-pair-pairs-a-machine-without-herdr.md)).
+without herdr (ADR 0057).
 It has its own version, in `plugin/pair-cli/package.json`, and is published by
 hand from `main`:
 

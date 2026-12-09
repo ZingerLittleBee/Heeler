@@ -13,8 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
-    ROOT / "Sources/Heeler/Transport/HostConversationScan.swift",
-    ROOT / "Sources/Heeler/Transport/RemoteFiles.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HostConversationScan.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/RemoteFiles.swift",
 ]
 NONCE = "0123456789abcdef01234567"
 LONG_STRING_BYTES = 1024
@@ -181,7 +181,7 @@ class ScanTestCase(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "scan"
         subprocess.run(
-            ["swiftc", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
+            ["swiftc", "-package-name", "heelerkit", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )
 

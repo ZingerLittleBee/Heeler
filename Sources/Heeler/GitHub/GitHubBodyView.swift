@@ -1,6 +1,9 @@
 import AVKit
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// What a description's pictures and videos need from the detail: where
 /// one loads from now, and how one opens.

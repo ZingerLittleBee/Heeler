@@ -54,6 +54,7 @@ suite("notification config", () => {
       debounceMs: 5000,
       activityDebounceMs: 1500,
       retryDelayMs: 1000,
+      quietWhileActiveSeconds: 0,
     });
   });
 

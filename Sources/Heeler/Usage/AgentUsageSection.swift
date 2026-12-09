@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// Shared content for the Host summary and the Usage page's loading states.
 struct AgentUsageContent: View {
@@ -50,7 +53,7 @@ struct AgentUsageContent: View {
                         .font(.headline)
                     AgentUsageLimitsView(
                         program: program.program, limits: program.usageLimits,
-                        isRefreshing: report.refreshing == true)
+                        isRefreshing: report.isProgramLimitsRefreshing(program.program))
                     if program.tokenUsage.state == "ok", let totals = program.tokenUsage.totals {
                         Text("Token Usage on this Host")
                             .font(.subheadline)
@@ -137,6 +140,12 @@ struct AgentUsageSection: View {
         Section("Usage") {
             if store.isInitialLoading {
                 loadingSummary
+                if case .available(let report) = store.state, report.hasReadyLimits {
+                    let scope = AgentUsageScope.cached(for: [entry.reading])
+                    if let chip = AgentUsageLimitChip.closest(in: scope) {
+                        AgentUsageLimitRow(chip: chip)
+                    }
+                }
             } else if case .available(let report) = store.state {
                 summary(report)
             } else {
@@ -148,7 +157,7 @@ struct AgentUsageSection: View {
                     .accessibilityIdentifier("usage.open")
             }
         }
-        .task(id: store.refreshKey) { await store.refresh() }
+        .task(id: store.refreshKey) { await store.refresh(userInitiated: true) }
     }
 
     private var entry: AgentUsageHostEntry {
@@ -193,7 +202,7 @@ struct AgentUsageSection: View {
 
     @ViewBuilder
     private func summary(_ report: AgentUsageReport) -> some View {
-        let scope = AgentUsageScope(readings: [entry.reading])
+        let scope = AgentUsageScope.cached(for: [entry.reading])
         let total = scope.total(.last30Days)
         VStack(alignment: .leading, spacing: 2) {
             Text("Estimated API cost · Last 30 days")

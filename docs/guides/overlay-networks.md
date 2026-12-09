@@ -1,10 +1,10 @@
 # Connect Heeler through an Overlay Network
 
-Use Tailscale, ZeroTier, EasyTier, or tailcat to reach the Mac running Herdr when you can't connect to it directly, for example from cellular. These guides cover a Mac and Heeler on iPhone or iPad.
+Use Tailscale, ZeroTier, EasyTier, or tailcat to reach a Host (macOS, Linux, or Windows running Herdr TUI, Herdr Core, Tmux, or Rex) when you can't connect to it directly, for example from cellular.
 
 You need a Heeler version with **Settings > Overlay Networks**.
 
-Heeler joins the network by itself, so the phone needs no Tailscale, ZeroTier, EasyTier, or tailcat app and no VPN setting. The Mac needs the provider's software, Remote Login (SSH), and Herdr. You still log in to the Mac over SSH as usual.
+Heeler joins the network by itself, so the phone needs no Tailscale, ZeroTier, EasyTier, or tailcat app and no VPN setting. The Host runs the provider's software, an OpenSSH server, and your chosen backend (Herdr TUI, Herdr Core, Tmux, or Rex). You still log in to the Host over SSH as usual.
 
 ## Choose a setup
 
@@ -12,15 +12,15 @@ Prepare the Host below, then follow one provider guide. It sends you to [Connect
 
 | Guide | You need | Away from home |
 | --- | --- | --- |
-| [Tailscale](tailscale.md) | A Tailscale account and the Tailscale app on the Mac | Works |
-| [Tailscale without a VPN on the Mac (advanced)](tailscale.md#run-tailscale-without-a-vpn-on-the-mac-advanced) | A Tailscale account and Homebrew | Works |
-| [ZeroTier](zerotier.md) | A ZeroTier Central account and ZeroTier One on the Mac | Works |
-| [EasyTier](easytier.md) | No account; EasyTier on the Mac from Terminal | Needs a relay you run, such as a small VPS, or a Mac reachable from the internet ([how](easytier.md#reaching-a-mac-outside-the-lan)) |
-| [tailcat](tailcat.md) | No account; `tailcat serve` on the Mac from Terminal. Reaches that one Mac | Works |
+| [Tailscale](tailscale.md) | A Tailscale account and Tailscale on the Host | Works |
+| [Tailscale without a VPN on macOS (advanced)](tailscale.md#run-tailscale-without-a-vpn-on-the-mac-advanced) | A Tailscale account and Homebrew | Works |
+| [ZeroTier](zerotier.md) | A ZeroTier Central account and ZeroTier One on the Host | Works |
+| [EasyTier](easytier.md) | No account; EasyTier on the Host | Needs a relay you run, such as a small VPS, or a Host reachable from the internet ([how](easytier.md#reaching-a-mac-outside-the-lan)) |
+| [tailcat](tailcat.md) | No account; `tailcat serve` on the Host. Reaches that one machine | Works |
 
-If you're new to this, start with Tailscale. For a Linux or Windows machine, install the provider's client from its own documentation, then follow the same Heeler steps. Windows also needs the [Windows SSH and Herdr setup](windows-setup.md).
+If you're new to this, start with Tailscale. The provider walkthroughs use macOS commands as their primary example; on Linux or Windows, install the provider's client from its official docs and then follow the same Heeler steps. Windows Hosts also need [Windows setup](windows-setup.md).
 
-These guides all join a network from inside Heeler. If you would rather run a VPN app on the phone and open no port anywhere, [Cloudflare Tunnel](cloudflare-tunnel.md) reaches the Mac with Cloudflare's own client app. It needs a Cloudflare account, and it is not an Overlay Network under **Settings**.
+These guides all join a network from inside Heeler. Prefer not to run an overlay network? Use [Cloudflare Tunnel](cloudflare-tunnel.md) (no open ports; uses Cloudflare's VPN app or a VPS) or a [Jump Host](vps-jump-host-setup.md) (reverse SSH tunnel through a Debian/Ubuntu VPS you control, no provider account).
 
 ## Heeler setup screenshots
 
@@ -45,27 +45,34 @@ The values shown are examples.
 
 ## Prepare the Host
 
-Do these steps on the Mac that runs Herdr, signed in as the account Heeler will use.
+Do these steps on the machine Heeler will connect to, signed in as the SSH account Heeler will use. (For a Windows Host, follow [Windows setup](windows-setup.md#1-enable-ssh) instead.)
 
-1. Install and start [Herdr](https://herdr.dev/docs/install/) and open the session you want.
-2. Turn on **System Settings > General > Sharing > Remote Login** and allow your account ([Apple's guide](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac)). Keep the Mac awake.
-3. In Terminal, note your username, check Herdr, and read the Mac's SSH fingerprint so you can compare it in Heeler later:
+1. **Install and start your backend:**
+   - **Herdr TUI:** install from [herdr.dev/tui](https://herdr.dev/tui/) and start `herdr`.
+   - **Herdr Core / Herdr desktop:** follow [Install and start Herdr Core](herdr-core.md#install-and-start-herdr-core).
+   - **Tmux (3.3+):** follow [Install or upgrade Tmux](tmux.md#install-or-upgrade-tmux) and start `tmux`.
+   - **Rex:** follow [Install and start Rex](rex.md#install-and-start-rex).
+2. **Turn on SSH:**
+   - **macOS:** turn on **System Settings > General > Sharing > Remote Login** and allow your account ([Apple's guide](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac)). Keep the Mac awake.
+   - **Linux (Debian/Ubuntu):** install and start OpenSSH (`sudo apt install openssh-server && sudo systemctl enable --now ssh`) and allow TCP port 22 in your firewall.
+3. **Note your username and SSH host-key fingerprint** so you can verify it in Heeler later:
 
    ```sh
    id -un
-   herdr --version
    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
    ```
 
    If Heeler shows a different key type, read that type's `.pub` file in `/etc/ssh/` instead.
-4. Pick how Heeler signs in. For **Device Key** (recommended), go to Heeler > **Hosts** and tap **+**, keep **Device Key**, tap **Copy authorized_keys Line**, then tap **Cancel**. Get the line onto the Mac (for example with Universal Clipboard) and run:
+4. **Pick how Heeler signs in.** For **Device Key** (recommended), go to Heeler > **Hosts**, tap **+** (or **Add Manually** when empty), keep **Device Key**, tap **Copy authorized_keys Line**, then tap **Cancel**. Copy the line to the Host and run:
 
    ```sh
    mkdir -p ~/.ssh
+   chmod 700 ~/.ssh
    echo 'PASTE_THE_LINE_HERE' >> ~/.ssh/authorized_keys
+   chmod 600 ~/.ssh/authorized_keys
    ```
 
-   For **RSA Key**, do the same with **Copy RSA Public Key**. For **Password**, use your Mac password. A key from [pairing](pairing.md) also works.
+   Setting `700`/`600` permissions prevents OpenSSH `StrictModes` from rejecting the key on shared-group Linux accounts. For **RSA Key**, do the same with **Copy RSA Public Key**. For **Password**, use your system account password. For **SSH Certificates**, add a profile in **Settings > SSH Identity** and select it under **Device Key**. A key enrolled via [QR pairing](pairing.md) also works.
 
 ## Connect from Heeler
 
@@ -116,9 +123,7 @@ To fill in the address under **More Options**, Tailscale offers **Choose from Ta
 | **Waiting for a network** (EasyTier Config Server) | Assign a network to Heeler's Machine ID in the EasyTier console. |
 | Network is connected, but SSH times out | Check the route's Network, address, and port. Make sure the Mac is awake and Remote Login is on. |
 | SSH login fails | Check the username, Remote Login access, and the key or password. |
-| SSH works, Herdr checks fail | Read the failing check. Usually Herdr isn't installed for this account, or the Server that is on is not the session Herdr runs. |
+| SSH works, backend checks fail | Read the failing check on the Server's page. Usually the backend isn't installed or running for this account, or the wrong session/socket is switched on. |
 | Network turns back on after you switch it off | A Host route is using it. To keep it off, change that route's **Network** or remove the Host. |
 
-Last checked on 2026-10-09 on macOS.
-
-Maintainers: see the [guide maintenance record](../agents/overlay-network-guides.md).
+Last checked on 2026-12-07 on macOS and Linux.

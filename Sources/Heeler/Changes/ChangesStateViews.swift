@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 /// A list-local state, so keeping the list mounted under a file diff never
 /// paints its failures over the reader.

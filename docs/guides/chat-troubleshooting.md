@@ -4,7 +4,7 @@ Fixes for the problems you are most likely to meet in [Chat](chat.md). Most othe
 
 ## There is no Show Chat
 
-On macOS and Linux Herdr TUI Hosts, Chat opens for Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Amp, and Factory Droid. Amp requires Heeler 0.1.24 or newer. Install Heeler's Amp plugin from Chat and reload it in Amp. The [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat) guides list the programs supported on each Host system, including native Windows for Herdr Core and Rex. **Show Chat** appears after the Host connects.
+On macOS and Linux Herdr TUI Hosts, Chat opens for Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Amp, Factory Droid, and local Devin CLI. On native Windows Herdr TUI Hosts (Heeler 0.1.25+), Chat opens for Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid (see [Windows setup](windows-setup.md#supported-features-and-further-checks)). Amp requires Heeler 0.1.24 or newer; install Heeler's Amp plugin from Chat and reload it in Amp. The [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat) guides list the programs supported on each Host system, including native Windows for Herdr Core and Rex. **Show Chat** appears after the Host connects.
 
 ## Waiting for Conversation
 
@@ -20,7 +20,7 @@ If Codex still waits after you have sent prompts, it was probably started withou
 
 ## Codex Started Without --no-daemon
 
-Codex was started without `--no-daemon` while its background server runs, so Herdr can't tell which terminal its conversation is in ([Set up the Host](chat.md#set-up-the-host)). Agents that Herdr brings back after a restart also start without it, unless you use the alias in [Set up the Host](chat.md#set-up-the-host). Exit Codex and run `codex --no-daemon resume` to continue the same conversation. If Codex says the conversation is open in another app, the background server still holds it: run `codex app-server daemon stop`, which also ends any other Codex on that server, then resume again. Chat shows a Codex conversation only when the Agent's own Codex has it open, so this page replaces any conversation Herdr reports for a Codex on that server. Where Heeler can't read the Agent's processes, Chat shows the reported conversation with a banner warning that it may be another terminal's.
+Codex was started without `--no-daemon` while its background server runs, so Herdr can't tell which terminal its conversation is in ([Set up the Host](chat.md#set-up-the-host)). Agents that Herdr brings back after a restart also start without it, unless you use the alias in [Set up the Host](chat.md#set-up-the-host). Exit Codex and run `codex --no-daemon resume` to continue the same conversation. If Codex says the conversation is open in another app, the background server still holds it: run `codex app-server daemon stop`, which also ends any other Codex on that server, then resume again. Chat shows a Codex conversation only when the Agent's own Codex has it open, so this page replaces any conversation Herdr reports for a Codex on that server. Where Heeler can't read the Agent's processes, Chat shows the reported conversation, which may be another terminal's.
 
 If Chat shows **Another Terminal's Conversation**, the Agent runs `codex --no-daemon`, but a background server started earlier in the same terminal still reports other terminals' conversations there. Chat follows this Codex again once Herdr reports one of its conversations, which Codex does at the first prompt of a conversation, for example after `/new`. To stop the reports, run `codex app-server daemon stop`, which also ends any other Codex on that server.
 
@@ -28,13 +28,13 @@ Codex tracks the cause in [openai/codex#48500](https://github.com/openai/codex/i
 
 ## Can't Tell the Conversation
 
-On [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat) Hosts, Chat identifies an Agent's conversation from what the Host shows about its running process and never guesses. Chat checks again automatically when the Agent's status changes, or whenever you tap **Check Again**. On macOS and Linux, you can also tap **Choose a Conversation** to pick the conversation yourself.
+On [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat) Hosts, Chat identifies an Agent's conversation from what the Host shows about its running process and never guesses. Chat checks again automatically when the Agent's status changes, or whenever you tap **Check Again**. On macOS and Linux, you can also tap **Choose a Conversation** to pick the conversation yourself. While Chat still shows the conversation's saved messages, it says it can't tell in a row above the message field: tap the row for the fix and these buttons.
 
 | Program or situation | Why Chat can't tell and what to do |
 | --- | --- |
 | **Codex** | A fresh `--no-daemon` Codex starts its conversation with the first message (sent from Chat or the terminal). If Chat still can't tell—for example after `/new`, when Codex keeps more than one thread open—exit Codex, run `codex resume --no-daemon`, and pick the conversation. If Codex started without `--no-daemon`, see [Codex Started Without --no-daemon](#codex-started-without---no-daemon). |
 | **Claude Code** | Claude Code registers its session once it reaches its prompt. Finish signing in or answer any trust or startup prompt in the terminal. |
-| **Grok Build** | Grok Build lists its active conversation while it runs. After `/new`, it lists both conversations for the same process, so restart Grok Build or use **Choose a Conversation**. |
+| **Grok Build** | Grok Build lists its active conversation while it runs. After `/new`, it lists both conversations for the same process, so restart Grok Build, or tap the row above the message field and use **Choose a Conversation**. |
 | **Pi and Oh My Pi** | Pi and Oh My Pi name their conversation through Heeler's extension (`heeler-session.js`). On macOS and Linux Herdr Core, Tmux, and Rex Hosts, install the [Host Helper](herdr-core.md#host-helper) from the Host's details and restart the Agent. On a [Rex](rex.md#pi-and-oh-my-pi) Host without the Helper, which includes native Windows Rex, and on a [native Windows Herdr Core](herdr-core.md#chat) Host, tap **Add Heeler's Extension…** in Chat and restart the Agent. If the extension is already installed, the Agent started before it was added or with `--no-extensions`—restart it with extensions enabled. Without the extension, Oh My Pi still binds after its first message. |
 | **Antigravity CLI** | Antigravity CLI creates its conversation on its first message, which you can send from Chat. A conversation already open in another terminal is not locked by a second `agy` opened on it with `--conversation`, `--resume`, `-r`, `--continue` or `-c`, so Chat can't tell which conversation that one shows; close the other terminal first. |
 | **OpenCode** | OpenCode reports its conversation when started from **New Agent** (version 2.1 or later) or through Heeler's plugin (**Let Chat Follow OpenCode…**). |
@@ -47,7 +47,7 @@ On [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat
 
 ## Chat says the terminal shows another conversation
 
-Chat sends only while the Agent's terminal shows the same conversation. This happens after `/resume` or `/fork` in Grok Build, or after switching to another session in OpenCode. Go back to the conversation in the terminal, then send again.
+Chat holds a message while the Agent's terminal shows a different conversation. This happens after `/resume` or `/fork` in Grok Build, or after switching to another session in OpenCode. Go back to the conversation in the terminal, then send again. To send to the conversation the terminal shows now, tap **Send Anyway**.
 
 ## Chat shows an earlier Codex conversation
 
@@ -56,6 +56,12 @@ Codex tells Herdr about a conversation only when you send it a prompt. After `/n
 ## The Agent's input box already has text
 
 Chat only types into an empty input box. Tap **Open in Terminal**, send or delete the text there, then tap **Send** again. Your message is kept.
+
+To send now instead, tap **Send Anyway**. Your message is added to the text in the box, and both go as one message.
+
+## Chat holds a message for another reason
+
+Before typing, Chat checks that the Agent's input box is on screen, empty and not in shell mode, and that no dialog or menu covers it. It also holds text that would do something else, such as a message starting with `!` or a word that exits the Agent. Fix what the note names in the terminal and tap **Send** again, or tap **Send Anyway** to send the message as the terminal would. It then goes in as typed: in shell mode it runs as a shell command, and with a dialog open its Enter answers the dialog.
 
 ## Not delivered. The text is still in the Agent's input box
 

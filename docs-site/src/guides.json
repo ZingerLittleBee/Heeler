@@ -10,59 +10,24 @@
     },
     {
       "title": {
-        "en": "Overlay networks",
-        "zh": "Overlay Network"
+        "en": "Backends",
+        "zh": "后端配置"
       },
-      "guides": ["overlay-networks", "tailscale", "zerotier", "easytier", "tailcat"]
+      "guides": ["herdr-core", "tmux", "rex", "windows-setup"]
     },
     {
       "title": {
-        "en": "Cloudflare Tunnel",
-        "zh": "Cloudflare Tunnel"
+        "en": "Remote access",
+        "zh": "远程连接"
       },
-      "guides": ["cloudflare-tunnel"]
+      "guides": ["overlay-networks", "tailscale", "zerotier", "easytier", "tailcat", "cloudflare-tunnel", "vps-jump-host-setup", "vps-jump-host", "host-routes"]
     },
     {
       "title": {
-        "en": "Jump Host",
-        "zh": "Jump Host"
+        "en": "Daily use",
+        "zh": "日常使用"
       },
-      "guides": ["vps-jump-host-setup", "vps-jump-host"]
-    },
-    {
-      "title": {
-        "en": "Hosts",
-        "zh": "Host"
-      },
-      "guides": ["herdr-core", "tmux", "rex", "updates", "host-routes", "windows-setup", "selinux"]
-    },
-    {
-      "title": {
-        "en": "Chat",
-        "zh": "Chat"
-      },
-      "guides": ["chat", "chat-troubleshooting"]
-    },
-    {
-      "title": {
-        "en": "Notifications",
-        "zh": "通知"
-      },
-      "guides": ["notifications"]
-    },
-    {
-      "title": {
-        "en": "Voice Input",
-        "zh": "Voice Input"
-      },
-      "guides": ["voice-input"]
-    },
-    {
-      "title": {
-        "en": "Usage",
-        "zh": "Usage"
-      },
-      "guides": ["usage"]
+      "guides": ["chat", "chat-troubleshooting", "notifications", "voice-input", "usage", "updates", "selinux"]
     }
   ],
   "sidebarTitles": {

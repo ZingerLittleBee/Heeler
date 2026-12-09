@@ -1,8 +1,6 @@
-<!-- Translated from docs/guides/cloudflare-tunnel.md at f5dee266 -->
+# 通过 Cloudflare Tunnel 连接 Host
 
-# 通过 Cloudflare Tunnel 连接 Mac
-
-Cloudflare Tunnel 通过一条只由 Mac 主动发起的出站连接把 Mac 接入 Cloudflare，路由器无需开放任何端口。手机上运行的 Cloudflare 客户端 App 再承载 Heeler 的 SSH 会话。Mac 上依然需要开启“远程登录”并运行 Herdr，Host 的配置与其它指南完全一致。
+Cloudflare Tunnel 通过一条只由 Host 主动发起的出站连接把你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）接入 Cloudflare，路由器无需开放任何端口。手机上运行的 Cloudflare 客户端 App 再承载 Heeler 的 SSH 会话。Host 上依然需要开启 OpenSSH 并运行你所选的后端，配置与其它指南完全一致。
 
 这与 [Overlay Network](overlay-networks.md) 是两条不同的路径：你不需要在 **Settings > Overlay Networks** 里添加任何内容，Heeler 也不会新增一个网络。Cloudflare 自己的 App 在手机上以系统 VPN 的方式运行，使 Mac 的私有地址变为可达，然后由 Host 的路由指向该地址。
 
@@ -18,7 +16,7 @@ Cloudflare Tunnel 通过一条只由 Mac 主动发起的出站连接把 Mac 接�
 ## 开始之前
 
 - 一个已开通 Zero Trust 的 Cloudflare 账号，并因此拥有 team name。个人免费计划通常足够；如果某项功能需要更高计划，控制台会明确提示。
-- Mac 已完成[“远程登录”与 Herdr 的准备](overlay-networks.md#准备-host)，并记下它的私有地址，例如 `192.168.1.10`。Heeler 连接的就是这个地址。
+- Host 已完成 [SSH 与后端准备](overlay-networks.md#准备-host)（Windows 请参考 [Windows 配置](windows-setup.md)），并记下它的私有地址，例如 `192.168.1.10`。Heeler 连接的就是这个地址。（下方第 1 步以 macOS 的 `cloudflared` 为例；Linux 或 Windows 请在 Cloudflare 控制台选择对应系统。）
 - 支持多条路由（Host Routes）的当前版本 Heeler，以及你要用来连接的手机或 iPad。
 
 ## 1. 将 Mac 接入 Cloudflare
@@ -134,5 +132,3 @@ Cloudflare Tunnel 通过一条只由 Mac 主动发起的出站连接把 Mac 接�
 SSH 会话在 Heeler 与 Mac 之间始终保持加密，Heeler 也会在发送任何数据前校验 Mac 的主机密钥。Cloudflare 看到的是连接本身：客户端地址、Mac 的地址与端口、连接建立的时间，以及传输了多少数据。在附录的方式中，它还会终止来自 VPS 的那一段连接，这一点与 Jump Host 相同。
 
 最后核对于 2026-10-23（真实 iPhone）。
-
-维护者：参见[指南维护记录](../../agents/overlay-network-guides.md)。

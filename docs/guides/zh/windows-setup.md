@@ -1,10 +1,13 @@
-<!-- Translated from docs/guides/windows-setup.md at 9f19ebb6 -->
 # Windows 配置
 
-在 Windows 11 上配置 OpenSSH 与原生 Herdr TUI，以便在 Heeler 中使用实时 Agent、终端与 Chat（不含配对），并配置 SSH 与 Herdr 开机自启。
+在 Windows 11 上配置 OpenSSH，并将 Heeler 连接到原生 Herdr TUI、[Herdr Core](herdr-core.md#native-windows) 或 [Rex](rex.md)，使用实时 Agent、终端与 Chat（Windows 主机需手动添加，不支持扫码配对）。
 
 > [!NOTE]
-> 如需在 Windows 上使用 Herdr Core（支持 Claude Code、Grok Build、Pi 与 Oh My Pi 的 Chat），请完成[第 1 步](#1-启用-ssh)配置 OpenSSH 后，转到[连接 Herdr Core 的 Native Windows 一节](herdr-core.md#native-windows)。如需在 Windows 上使用 Rex（同样支持这四个程序的 Chat），请参阅[连接 Rex](rex.md)。
+> 所有 Windows 后端都需要先完成[第 1 步](#1-启用-ssh)（如使用密钥登录，还请完成[在 Windows 上配置设备密钥](#在-windows-上配置设备密钥)）：
+> - **Herdr TUI（0.9.3+）：** 继续阅读下方[第 2 步](#2-安装并启动原生-herdr)。
+> - **Herdr Core / Herdr 桌面端：** 转到[连接 Herdr Core 的 Native Windows 一节](herdr-core.md#native-windows)。
+> - **Rex：** 转到[连接 Rex](rex.md)。
+> - **Tmux：** 原生 Windows 暂不支持。
 
 ## 开始之前
 
@@ -102,17 +105,17 @@ ipconfig
 
 对于本地账户，请使用 `whoami` 输出中计算机名称后面的用户名，并使用当前活动网络适配器的 IPv4 地址。
 
-在 Heeler 中打开 **Hosts**，轻点 **+**，并填写第一步：
+在 Heeler 中打开 **主机（Hosts）**，轻点 **+**（列表为空时轻点 **手动添加（Add Manually）**），并填写第一步：
 
 | 字段 | 值 |
 | --- | --- |
-| Address | 手机可访问到的 Windows 地址 |
-| User | 运行 Herdr 的 Windows 账户名 |
-| Port（在 More Options 中） | `22`（除非配置了其他 SSH 端口） |
-| Authentication | `Password` |
-| Password | Windows 账户密码（而非 Windows Hello PIN 码） |
+| 地址（Address） | 手机可访问到的 Windows 地址 |
+| 用户（User） | 运行后端的 Windows 账户名 |
+| 端口（在更多选项中） | `22`（除非配置了其他 SSH 端口） |
+| 认证方式（Authentication） | `密码（Password）` 或 `设备密钥（Device Key）` |
+| 密码（Password） | Windows 账户密码（而非 Windows Hello PIN 码） |
 
-轻点 **Connect**。在轻点 **Trust and Continue** 之前，请将 Heeler 显示的 SSH 主机密钥指纹与 Windows 上对应的主机公钥进行比对。对于 Ed25519 密钥：
+轻点 **连接（Connect）**。在轻点 **信任并继续（Trust and Continue）** 之前，请将 Heeler 显示的 SSH 主机密钥指纹与 Windows 上对应的主机公钥进行比对。对于 Ed25519 密钥：
 
 ```powershell
 ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
@@ -127,7 +130,21 @@ ssh <username>@<windows-address> "herdr --version"
 ssh <username>@<windows-address> "herdr session list --json"
 ```
 
-设备密钥（Device Key）和 RSA 密钥（RSA Key）认证需要手动注册公钥。参见 [Windows 测试清单中的密钥配置步骤](../native-windows-testing.md#4-test-device-key-authentication)以及 [Microsoft 密钥管理指南](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement)。
+### 在 Windows 上配置设备密钥
+
+Windows OpenSSH 会根据账户是否属于 **Administrators** 组读取**不同的**授权密钥文件：
+
+- **普通（非管理员）账户：** 将 Heeler 中拷贝的公钥行（**拷贝 authorized_keys 行**）追加到 `%USERPROFILE%\.ssh\authorized_keys`。
+- **管理员账户：** Windows OpenSSH 默认会忽略 `%USERPROFILE%\.ssh\authorized_keys`，改为读取 `%ProgramData%\ssh\administrators_authorized_keys`。请**以管理员身份**打开 PowerShell，将占位符替换为从 Heeler 拷贝的完整公钥行并运行：
+
+```powershell
+$HeelerPublicKey = 'PASTE_AUTHORIZED_KEYS_LINE_HERE'
+$HeelerKeysPath = Join-Path $env:ProgramData 'ssh\administrators_authorized_keys'
+Add-Content -LiteralPath $HeelerKeysPath -Value $HeelerPublicKey -Encoding ascii
+icacls.exe $HeelerKeysPath /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
+```
+
+`icacls.exe` 会将权限严格限制为仅 **Administrators** 与 **SYSTEM** 可访问，这是 `sshd` 接受该文件的必要条件。详见 [Microsoft 密钥管理指南](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement)。
 
 ## 4. 开机自动启动 Herdr
 
@@ -193,6 +210,4 @@ herdr --session heeler-win-test status server --json
 
 原生 Windows Herdr TUI Host 支持手动 SSH 连接、会话选择、实时 Agent（Agents）与终端（Terminals）以及目录浏览。使用 Heeler 0.1.25 或更高版本时，还可以为 Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 与 Droid 打开 [Chat](chat.md)，通过 SFTP 读取各自的对话文件。配对（Pairing）、Usage、变更（Changes）、技能（Skills）和通知注册目前暂不可用。请在连接前保持 Herdr 处于运行状态；Heeler 不会自动启动 Windows 服务端。
 
-Windows 上的 Herdr Core Host 请参阅[连接 Herdr Core 的 Native Windows 一节](herdr-core.md#native-windows)。
-
-如需进行终端尺寸调整、滚动、重连、会话隔离和认证方面的验收检查，请使用 [Windows 测试清单](../native-windows-testing.md)。
+Windows 上的 Herdr Core Host 请参阅[连接 Herdr Core 的 Native Windows 一节](herdr-core.md#native-windows)，Windows 上的 Rex 请参阅[连接 Rex](rex.md)。

@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// The warning glyph plugin notices share, in the Console's warning tone
 /// rather than a failure's red: the Host still works.

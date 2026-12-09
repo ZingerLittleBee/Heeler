@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// Lists what a core Agent's conversation could be, when nothing on the Host says
 /// (ADR 0034). The user reads a candidate's conversation before choosing it, which
@@ -7,13 +10,7 @@ struct ChatCandidatePickerView: View {
     static let title = String(localized: "Choose a Conversation")
 
     nonisolated static func untitledConversation(_ sessionID: String) -> String {
-        String(localized: "Conversation \(shortID(sessionID))")
-    }
-
-    private nonisolated static func shortID(_ sessionID: String) -> String {
-        let characters = Array(sessionID)
-        let isTimeOrdered = characters.count == 36 && characters[14] == "7"
-        return String(isTimeOrdered ? sessionID.suffix(8) : sessionID.prefix(8))
+        ChatCandidateCopy.untitledConversation(sessionID)
     }
 
     /// Why a list is empty. Antigravity CLI's list never holds its directory's

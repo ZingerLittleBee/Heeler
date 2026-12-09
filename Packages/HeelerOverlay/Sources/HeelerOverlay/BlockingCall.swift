@@ -95,6 +95,35 @@ enum BlockingCall {
         }
     }
 
+    static func run<Value: Sendable>(
+        on queue: DispatchQueue,
+        timeout: Duration?,
+        onGiveUp: @escaping @Sendable () -> Void = {},
+        abandon: @escaping @Sendable (Value) -> Void = { _ in },
+        _ body: @escaping @Sendable () -> Value
+    ) async throws -> Value {
+        let race = Race<Value>(abandon: abandon, onGiveUp: onGiveUp)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard race.install(continuation) else { return }
+                queue.async {
+                    race.finish(body())
+                }
+
+                if let timeout {
+                    let nanoseconds = max(0, timeout.nanoseconds)
+                    DispatchQueue.global(qos: .userInitiated).asyncAfter(
+                        deadline: .now() + .nanoseconds(Int(clamping: nanoseconds))
+                    ) {
+                        race.giveUp(OverlayError.timedOut)
+                    }
+                }
+            }
+        } onCancel: {
+            race.giveUp(OverlayError.cancelled)
+        }
+    }
+
     /// First of {result, timeout, cancellation} wins; the rest are ignored,
     /// except that a losing result is handed to `abandon`.
     private final class Race<Value: Sendable>: @unchecked Sendable {

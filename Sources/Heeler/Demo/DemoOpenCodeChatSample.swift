@@ -1,5 +1,6 @@
-#if DEBUG && targetEnvironment(simulator)
-    import Foundation
+import Foundation
+import HeelerExtensionCore
+import HeelerCore
 
     /// An invented OpenCode conversation for api:p7, never copied from a
     /// user's database. OpenCode keeps conversations in its own database,
@@ -327,4 +328,3 @@
             time += seconds * 1_000
         }
     }
-#endif

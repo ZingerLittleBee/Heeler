@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerDomain
 
 struct MissingAgentProgressView: View {
     let presentation: MissingAgentPresentation
@@ -65,13 +66,8 @@ struct MissingAgentProgressView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .toolbarColorScheme(chromeScheme, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
         .interactivePopGestureEnabled(showsBackButton)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.clear, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar(.visible, for: .navigationBar)
+        .detailHeaderNavigationBar(controlPlacement)
         .detailHeaderBarControls(
             usesVerticalToolbar ? .verticalToolbar : .floating,
             palette: palette,
@@ -103,12 +99,6 @@ struct MissingAgentProgressView: View {
         let outputTop = max(statusBarInset, topChromeInset, windowControlsHeight)
         return AgentDetailHeader.top(outputTop: outputTop, barRow: barRow)
     }
-}
-
-enum HostLink: Hashable {
-    case opening
-    case broken
-    case open
 }
 
 struct HostLinkStatus: View {

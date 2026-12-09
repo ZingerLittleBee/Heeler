@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// One file's immutable action availability, shared by all its diff rows.
 /// Only construction observes the store. Line/hunk lookup waits until an

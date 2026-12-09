@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// A bottom inset leaves the document's top and row identities untouched.
 /// The read time continues to describe the patch until a reload succeeds.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize a Heeler performance trace (see docs/agents/performance-tracing.md).
+"""Summarize a Heeler performance trace.
 
 The app writes one JSON Lines file per launch under its container's
 Library/Caches/PerfTrace when started with --perf-trace. Pass a file, or
@@ -74,7 +74,7 @@ def demangle(names: list[str]) -> dict[str, str]:
         ).stdout.splitlines()
     except (subprocess.CalledProcessError, OSError):
         return {}
-    return dict(zip(mangled, output)) if len(output) == len(mangled) else {}
+    return dict(zip(mangled, output, strict=True)) if len(output) == len(mangled) else {}
 
 
 def split_frame(frame: str) -> tuple[str, str]:

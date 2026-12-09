@@ -13,6 +13,12 @@
             "state" : "new",
             "value" : "%1$@ · %2$@ in %3$@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@ 位于 %3$@"
+          }
         }
       }
     },

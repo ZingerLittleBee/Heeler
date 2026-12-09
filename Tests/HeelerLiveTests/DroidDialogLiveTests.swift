@@ -76,7 +76,7 @@ extension DroidChatLiveTests {
         let agent = try await projection.agentInfo(paneID: pane)
         try #require(agent.kind == "droid")
         try #require(agent.foregroundCwd == fixture.directory || agent.cwd == fixture.directory)
-        let io = BlockedScreenIO(droidTarget: { try await projection.droidDialogTarget(paneID: pane) }, hostName: host.name, herdrReportsDroidSession: true,
+        let io = BlockedScreenIO(droidTarget: { try await projection.droidDialogTarget(paneID: pane) }, hostName: host.name,
             readScreen: { try await projection.readAgentScreen(pane) },
             sendKeys: { try await projection.sendAgentKeys($0, to: pane) },
             paste: { try await projection.pasteIntoAgent($0, paneID: pane) })

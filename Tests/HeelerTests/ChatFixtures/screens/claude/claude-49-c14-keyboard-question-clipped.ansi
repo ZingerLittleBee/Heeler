@@ -1,0 +1,15 @@
+
+[0m[2m│ [0m[1mWhich size should the sample image use? It goes in the README under[0m
+[0m[2m│ [0m[1mthe setup steps, next to the screenshot of the settings page.[0m
+
+  [0m[38;2;153;153;153m1. [0mSmall
+     [0m[38;2;153;153;153mA 320 pixel wide image that loads fast on phones.[0m
+  [0m[38;2;153;153;153m2. [0mMedium
+     [0m[38;2;153;153;153mA 640 pixel wide image that suits most screens.[0m
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m3. [0m[38;2;177;185;249mLarge[0m
+     [0m[38;2;153;153;153mA 1280 pixel wide image for desktop readers.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m────────────────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+[0m[38;2;255;193;7m ↑ 1 more line[0m
+[0m[38;2;153;153;153mEnter to select · ↑/↓ to navigate · Esc to cancel[0m

@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Every Host's Plugin and Helper in one place (ADR 0048): what is older than
 /// this app carries, one button to update all of it, and how each update went.

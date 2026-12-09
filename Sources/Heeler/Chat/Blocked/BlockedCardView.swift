@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// A Blocked Agent's dialog in the Composer's place (ADR 0024): the
 /// program's own choices as native buttons, answered with keys. Labels are
@@ -237,7 +240,9 @@ private struct BlockedDialogCard: View {
         case .claudePlan:
             // The call's Markdown unless the screen shows another plan; the
             // screen's rows leave out the question the options answer.
-            let shown = dialog.body.filter { !$0.hasPrefix("Claude has written up a plan") }
+            let shown = dialog.body.filter {
+                !$0.hasPrefix("Claude has written up a plan") && $0 != "Would you like to proceed?"
+            }
             BlockedPlanBox(text: BlockedRequestMatch.claudePlanText(call: card.request?.summary, shownRows: shown))
         case .claudeQuestion, .codexQuestion, .codexAsyncQuestion, .ompQuestion, .grokQuestion, .openCodeQuestion,
             .agyQuestion:
@@ -250,7 +255,7 @@ private struct BlockedDialogCard: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                Text(verbatim: subject.question ?? dialog.title)
+                BlockedPathText(subject.question ?? dialog.title)
                     .font(.body.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if case .text(_, _, _, let rangeHint?, _) = subject.ompFieldKind {
@@ -1008,9 +1013,15 @@ private struct BlockedDialogCard: View {
             if let terminalNotes {
                 BlockedCardText(String(localized: "Notes from the terminal: \(terminalNotes)"))
             } else {
-                BlockedTextField(placeholder: String(localized: "Add notes"), text: $text, isFocused: $isTextFocused)
+                BlockedTextField(placeholder: notePlaceholder, text: $text, isFocused: $isTextFocused)
+                if let chat {
+                    Text("To answer in your own words, tap \(chat.label).")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            BlockedPrimaryButton(title: selectionTitle) {
+            BlockedPrimaryButton(title: previewAnswerTitle) {
                 guard let chosenAnswer else { return }
                 perform(
                     hasText && terminalNotes == nil
@@ -1018,6 +1029,17 @@ private struct BlockedDialogCard: View {
             }
             .disabled(chosenAnswer == nil)
         }
+    }
+
+    private var notePlaceholder: String {
+        guard let option = chosenAnswer.flatMap(dialog.option) else { return String(localized: "Add notes") }
+        return String(localized: "Note on \(asked(option)?.label ?? option.label)")
+    }
+
+    private var previewAnswerTitle: String {
+        guard terminalNotes != nil || hasText else { return selectionTitle }
+        return dialog.subject.questionHeaders.count > 1
+            ? String(localized: "Next with Note") : String(localized: "Submit with Note")
     }
 
     /// Claude's Tab on `Yes` or `No`: the answer with a note. While the
@@ -1207,55 +1229,6 @@ private struct BlockedCollapsedBar: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-    }
-}
-
-extension DialogOption {
-    /// What a persistent approval keeps, for its caution line. Claude Code
-    /// 2.1.301's `always allow access to <dir> from this project` adds the
-    /// folder for the session and saves no rule; its `don't ask again`
-    /// options and Codex 0.162.1's `(a)`/`(p)` ones save one. Oh My Pi
-    /// 18.12's `Approve <tool> for this session` saves none and stops asking
-    /// until the session ends. Grok Build's `Always allow: <prefix>` saves
-    /// the rule for the project's folder, where it outlives the session,
-    /// and `allow all edits during this session` saves none (the 1.0.45
-    /// source, `permission/hub_gate.rs`; not captured live). OpenCode
-    /// 2.0.32's `Always allow` saves a rule for the project whose patterns
-    /// reach past the request: `*` for most tools, a command's first words
-    /// (`rm *` for `rm -rf build`), or a subagent's type. OpenCode lists
-    /// them only while that option has focus, which the card's keys pass
-    /// straight through. Recheck when a program's version changes.
-    func persistenceNote(program: ChatProgram) -> String {
-        let folded = DialogRowScanner.comparable(label.lowercased())
-        switch program {
-        case .omp:
-            // The prefix and suffix are Oh My Pi's own label, matched.
-            let prefix = "Approve ", suffix = " for this session"
-            guard label.hasPrefix(prefix) && label.hasSuffix(suffix) && label.count > prefix.count + suffix.count
-            else { return String(localized: "Oh My Pi won't ask again for this tool in this session.") }
-            let subject = String(label.dropFirst(prefix.count).dropLast(suffix.count))
-            return String(localized: "Oh My Pi won't ask again for \(subject) in this session.")
-        case .claude where folded.contains(DialogRowScanner.comparable("always allow access to")):
-            return String(localized: "Lets Claude work in this folder for the session.")
-        case .grok where folded.contains(DialogRowScanner.comparable("all edits during this session")):
-            return String(localized: "Grok Build won't ask about edits again in this session.")
-        case .grok:
-            return String(localized: "Grok Build saves this rule for the project and won't ask again.")
-        case .agy where folded.contains(DialogRowScanner.comparable("persist to settings.json")):
-            return String(
-                localized: "Saves a rule in Antigravity CLI's settings, so commands that start this way aren't asked about again.")
-        case .agy where folded.contains(DialogRowScanner.comparable("in this conversation")):
-            return String(
-                localized: "Antigravity CLI won't ask again in this conversation for commands that start this way.")
-        case .devin:
-            if label.hasSuffix("Session") { return String(localized: "Allows this rule for the current Devin session.") }
-            if label.hasSuffix("Project") { return String(localized: "Saves this permission for the project.") }
-            return String(localized: "Saves this permission for future Devin sessions.")
-        case .claude, .codex, .pi, .agy, .droid, .amp:
-            return String(localized: "Saves a rule, so this isn't asked again.")
-        case .opencode:
-            return String(localized: "Saves an OpenCode rule for this project that can allow more than this request.")
-        }
     }
 }
 
@@ -1754,6 +1727,36 @@ struct BlockedCardText: View {
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A question's text, with the Host paths it names opening as they do in a
+/// Chat message. Option rows stay plain: a tap there answers.
+struct BlockedPathText: View {
+    let text: String
+    @Environment(\.chatImageOpener) private var imageOpener
+    @Environment(\.chatFileOpener) private var fileOpener
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(Self.linked(text, offersImages: imageOpener != nil, offersFiles: fileOpener != nil))
+            .chatMessageLinks(opener: imageOpener)
+    }
+
+    static func linked(_ text: String, offersImages: Bool, offersFiles: Bool) -> AttributedString {
+        var marked = AttributedString()
+        ChatImageLink.append(text, attributes: AttributeContainer(), to: &marked)
+        var result = marked
+        if offersImages {
+            for run in marked.runs {
+                guard let path = run[ChatImageLink.PathAttribute.self] else { continue }
+                result[run.range].link = ChatImageLink.url(for: path)
+            }
+        }
+        return ChatFileLink.enabling(in: result, enabled: offersFiles)
     }
 }
 

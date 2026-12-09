@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the Host process reader's script against fake proc trees.
 
-Compiles Sources/Heeler/Transport/HostProcessReader.swift with a small driver,
+Compiles Packages/HeelerKit/Sources/HeelerCore/Transport/HostProcessReader.swift with a small driver,
 then feeds the script it builds to each POSIX shell found here (/bin/sh, dash,
 bash, ksh, busybox), as an exec does, and hands the output to the Swift parser.
 Assertions look at the raw output when they are about what leaves the Host, and
@@ -17,11 +17,11 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-READER = ROOT / "Sources/Heeler/Transport/HostProcessReader.swift"
+READER = ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HostProcessReader.swift"
 
 MAIN = """
 import Foundation
@@ -182,7 +182,7 @@ class ReaderTestCase(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "reader"
         subprocess.run(
-            ["swiftc", str(READER), str(cls.build / "main.swift"), "-o", str(cls.binary)],
+            ["swiftc", "-package-name", "heelerkit", str(READER), str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )
 
@@ -805,7 +805,7 @@ class MacOSReadTests(ReaderTestCase):
 
         def check(shell: list[str]) -> None:
             start = self.read(shell, pids=[pid], start=True, macOS=True)[pid]["start"]
-            stamp = datetime.strptime(start, "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp()
+            stamp = datetime.strptime(start, "%a %b %d %H:%M:%S %Y").replace(tzinfo=UTC).timestamp()
             self.assertGreaterEqual(stamp, int(before))
             self.assertLessEqual(stamp, after)
         self.for_each_shell(check)

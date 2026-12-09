@@ -1,9 +1,12 @@
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
+import HeelerCore
+import HeelerDomain
 
 struct AgentSurfaceModalState {
     var isSelectingPhoto = false
+    var isTakingPhoto = false
     var isSelectingFile = false
     var selectedPhotos: [PhotosPickerItem] = []
     var isStartingAgent = false
@@ -21,6 +24,7 @@ struct AgentSurfaceModalState {
 
     var isPresenting: Bool {
         isSelectingPhoto
+            || isTakingPhoto
             || isSelectingFile
             || isStartingAgent
             || tabRename != nil
@@ -64,6 +68,11 @@ struct AgentSurfaceSheetsModifier: ViewModifier {
                 guard !items.isEmpty else { return }
                 modals.selectedPhotos = []
                 session.enqueuePickedMedia(items.map(PickedMedia.from))
+            }
+            .fullScreenCover(isPresented: $modals.isTakingPhoto) {
+                ComposerCameraView { selections in
+                    session.enqueuePickedMedia(selections.map { .image($0) })
+                }
             }
             .fileImporter(
                 isPresented: $modals.isSelectingFile,

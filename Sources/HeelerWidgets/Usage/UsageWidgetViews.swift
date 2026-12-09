@@ -1,6 +1,7 @@
 import Charts
 import SwiftUI
 import WidgetKit
+import HeelerExtensionCore
 
 // Widget views double-included in the app target, whose tests render them;
 // the widgets, their intents and timelines stay extension-only.
@@ -11,8 +12,8 @@ struct UsageWidgetEntry: TimelineEntry {
     let snapshot: UsageWidgetSnapshot?
     /// nil reads All Hosts.
     let hostID: UUID?
-    let metric: AgentUsageMetric
-    let range: AgentUsageRange
+    let metric: HeelerExtensionCore.AgentUsageMetric
+    let range: HeelerExtensionCore.AgentUsageRange
 }
 
 /// One moment of a Usage Limits widget.
@@ -484,9 +485,11 @@ struct UsageLimitsWidgetView: View {
                 ForEach(limits.windows.prefix(4)) { window in
                     VStack(alignment: .leading, spacing: 0) {
                         UsageWindowRow(window: window, program: limits.program, now: now, showsCountdown: false, size: 13)
-                        Text(UsageWidgetText.resetLine(window, now: now))
-                            .font(.caption2).foregroundStyle(.secondary)
-                            .padding(.top, 3)
+                        if !window.isExpired(at: now) {
+                            Text(UsageWidgetText.resetLine(window, now: now))
+                                .font(.caption2).foregroundStyle(.secondary)
+                                .padding(.top, 3)
+                        }
                     }
                     .padding(.top, 6)
                 }
@@ -809,7 +812,7 @@ private struct UsageCompactLabelStyle: LabelStyle {
 /// The figure a widget leads with: a cost, or a token count with its unit.
 struct UsageFigure: View {
     let summary: UsageWidgetSnapshot.Summary
-    let metric: AgentUsageMetric
+    let metric: HeelerExtensionCore.AgentUsageMetric
     let size: CGFloat
     @Environment(\.locale) private var locale
 
@@ -1143,7 +1146,7 @@ struct UsageTableRow<Leading: View>: View {
     @ViewBuilder let leading: () -> Leading
     let name: String
     let summary: UsageWidgetSnapshot.Summary
-    let metric: AgentUsageMetric
+    let metric: HeelerExtensionCore.AgentUsageMetric
     /// Every row's summary in the table, which sizes the figure columns.
     let table: [UsageWidgetSnapshot.Summary]
     @Environment(\.locale) private var locale
@@ -1260,7 +1263,7 @@ struct UsageBar: View {
 /// The last seven days as stacked bars, today's at full strength.
 struct UsageWeekBars: View {
     let scope: UsageWidgetScope
-    let metric: AgentUsageMetric
+    let metric: HeelerExtensionCore.AgentUsageMetric
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
@@ -1299,7 +1302,7 @@ struct UsageWeekBars: View {
 /// Days as stacked areas, Codex below Claude Code, with a few gridlines.
 struct UsageAreaChart: View {
     let scope: UsageWidgetScope
-    let metric: AgentUsageMetric
+    let metric: HeelerExtensionCore.AgentUsageMetric
     let dates: [String]
     /// A week's chart names its days; a month's dates three of them.
     let weekdays: Bool
@@ -1441,7 +1444,7 @@ enum UsageWidgetText {
         return String(localized: "Updated \(when)")
     }
 
-    static func range(_ range: AgentUsageRange) -> String {
+    static func range(_ range: HeelerExtensionCore.AgentUsageRange) -> String {
         switch range {
         case .today: String(localized: "Today")
         case .last7Days: String(localized: "Last 7 days")
@@ -1449,7 +1452,7 @@ enum UsageWidgetText {
         }
     }
 
-    static func rangeShort(_ range: AgentUsageRange) -> String {
+    static func rangeShort(_ range: HeelerExtensionCore.AgentUsageRange) -> String {
         switch range {
         case .today: String(localized: "Today")
         case .last7Days: String(localized: "7 days")
@@ -1458,7 +1461,7 @@ enum UsageWidgetText {
     }
 
     /// The inline Lock Screen figure with its range: "$12 last 7 days".
-    static func inline(_ figure: String, range: AgentUsageRange) -> String {
+    static func inline(_ figure: String, range: HeelerExtensionCore.AgentUsageRange) -> String {
         switch range {
         case .today: String(localized: "\(figure) today")
         case .last7Days: String(localized: "\(figure) last 7 days")
@@ -1489,7 +1492,7 @@ enum UsageWidgetText {
         String(localized: "\(AgentUsageStyle.tokens(value, locale: locale)) tokens")
     }
 
-    static func value(_ summary: UsageWidgetSnapshot.Summary, metric: AgentUsageMetric, locale: Locale) -> String {
+    static func value(_ summary: UsageWidgetSnapshot.Summary, metric: HeelerExtensionCore.AgentUsageMetric, locale: Locale) -> String {
         switch metric {
         case .cost: AgentUsageStyle.cost(summary.cost, locale: locale)
         case .tokens: AgentUsageStyle.tokens(summary.tokens, locale: locale)
@@ -1497,14 +1500,14 @@ enum UsageWidgetText {
     }
 
     /// A Lock Screen figure: whole dollars past $1,000.
-    static func short(_ summary: UsageWidgetSnapshot.Summary, metric: AgentUsageMetric, locale: Locale) -> String {
+    static func short(_ summary: UsageWidgetSnapshot.Summary, metric: HeelerExtensionCore.AgentUsageMetric, locale: Locale) -> String {
         switch metric {
         case .cost: AgentUsageStyle.shortCost(summary.cost, locale: locale)
         case .tokens: AgentUsageStyle.tokens(summary.tokens, locale: locale)
         }
     }
 
-    static func axis(_ value: Double, metric: AgentUsageMetric, locale: Locale) -> String {
+    static func axis(_ value: Double, metric: HeelerExtensionCore.AgentUsageMetric, locale: Locale) -> String {
         switch metric {
         // Compact, so thousands do not squeeze the plot: "$2K".
         case .cost:
@@ -1526,8 +1529,7 @@ enum UsageWidgetText {
 
     /// "resets in 1h 48m · 7:26 PM", the day added when it is not today.
     static func resetLine(_ window: UsageWidgetSnapshot.Window, now: Date) -> String {
-        guard let reset = window.resetsAt else { return window.isExpired(at: now) ? windowReset : "" }
-        if window.isExpired(at: now) { return windowReset }
+        guard let reset = window.resetsAt else { return "" }
         return String(localized: "resets in \(countdown(to: reset, now: now)) · \(clock(reset, now: now))")
     }
 

@@ -3,7 +3,6 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-destination=${1:-platform=iOS Simulator,name=iPhone 17}
 test_log=$(mktemp -t heeler-ssh-tests.XXXXXX)
 
 cleanup() {
@@ -11,14 +10,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-(
-    cd "$repo_root/Packages/HeelerSSH"
-    xcodebuild test \
-        -scheme HeelerSSH \
-        -destination "$destination" \
-        -derivedDataPath "$repo_root/build/HeelerSSHDerivedData" \
-        -collect-test-diagnostics never
-) 2>&1 | tee "$test_log"
+swift test --package-path "$repo_root/Packages/HeelerSSH" 2>&1 | tee "$test_log"
 
 total=$(sed -n \
     's/^.*Test run with \([0-9][0-9]*\) tests in .* passed after .*$/\1/p' \

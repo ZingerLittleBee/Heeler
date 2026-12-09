@@ -27,7 +27,7 @@ import { waitFor } from "./support/fake-core.js";
 import { resolveTestTmux } from "./support/tmux.js";
 
 const HOOK_SCRIPT = fileURLToPath(new URL("../claude-code/hook.sh", import.meta.url));
-const { skip, pathWithTmux, requireTmux } = resolveTestTmux();
+const { skip, requireTmux } = resolveTestTmux();
 const PATIENCE_MS = 6000;
 
 let root;

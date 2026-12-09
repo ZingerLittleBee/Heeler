@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 
 struct WhatsNewSheet: View {
     let highlights: [WhatsNewHighlight]

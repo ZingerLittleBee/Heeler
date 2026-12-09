@@ -1,6 +1,8 @@
 import AVFoundation
 import ImageIO
 import UIKit
+import HeelerCore
+import HeelerChatCore
 
 /// Where a description's picture or video loads from now (ADR 0065): the
 /// last read's address while its signature lasts, else a new read's.

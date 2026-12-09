@@ -1,6 +1,9 @@
 import GameController
 import SwiftUI
 import UIKit
+import HeelerExtensionCore
+import HeelerCore
+import HeelerDomain
 
 /// One chip in the keyboard's Agent switcher: the label it shows, the
 /// status its dot carries, and whether it is pinned.

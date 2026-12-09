@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tmux.md at a8f57cae -->
+<!-- Translated from docs/guides/tmux.md at 019c2763 -->
 # 连接 Tmux
 
 通过 SSH 将 Heeler 连接到你在 Mac 或 Linux Host 上运行的 Tmux 服务端，与 Herdr TUI 和 [Herdr Core](herdr-core.md) 并列使用。每个 Tmux socket 在 Heeler 中都是其 Host 的一个 Server，可在控制台和原生 [Chat](#chat) 中直接使用其中的会话、窗口与编程 Agent。
@@ -6,10 +6,19 @@
 ## 开始之前
 
 - 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)。
-- 在 Mac 上开启“远程登录”并记录其 SSH 指纹：[准备 Host](overlay-networks.md#准备-host)。在 Linux 上运行 OpenSSH。Tmux Host 不支持原生 Windows。
-- 登录 shell 的 `PATH` 中装有 Tmux 3.3 或更新版本（`tmux -V`）。Ubuntu 22.04 以及 AlmaLinux、Rocky Linux 9 自带 Tmux 3.2a，请先安装更新版本。
-- 在 Mac 上已启动 Tmux 服务端（`tmux` 或 `tmux -L <name>`）。在 Linux 上可以提前启动 Tmux，在该 Server 的页面上轻点 **Start Tmux**，或稍后通过 **New Workspace** 启动。
+- 在 Host 上开启 SSH：[准备 Host](overlay-networks.md#准备-host)（macOS 远程登录或 Linux OpenSSH）。Tmux Host 不支持原生 Windows。
+- 登录 shell 的 `PATH` 中装有 Tmux 3.3 或更新版本（`tmux -V`，参见下方[安装或升级 Tmux](#安装或升级-tmux)）。
+- 在 macOS 上已启动 Tmux 服务端（`tmux` 或 `tmux -L <name>`）。在 Linux 上可以提前启动 Tmux，在该 Server 的页面上轻点 **Start Tmux**，或稍后通过 **New Workspace** 启动。
+- 可选：如果计划使用扫码配对（`npx -y heeler-pair@latest`）或 [Host Helper](#host-helper)，需要 [Node.js](https://nodejs.org/) 20 或更新版本。注意 Ubuntu 24.04 与 Debian 12 的 `apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
 - 让 iPhone 或 iPad 能够连通 Host：处于同一局域网下直连、通过 [Overlay Network](overlay-networks.md) 连接，或经由 [Jump Host](vps-jump-host-setup.md) 中转。一个 Host 可以配置[多条路由](host-routes.md)。
+
+## 安装或升级 Tmux
+
+先运行 `tmux -V` 检查版本。Heeler 要求 **Tmux 3.3 或更新版本**（3.5+ 支持 `extended-keys` 与 Shift-Return）：
+
+- **macOS（Homebrew）：** `brew install tmux`
+- **Ubuntu 24.04+ / Debian 12+：** `sudo apt update && sudo apt install tmux`（自带 3.3a / 3.4）
+- **Ubuntu 22.04 / AlmaLinux 9 / Rocky Linux 9：** 系统软件源自带 Tmux 3.2a，版本过旧。请通过 [Linux 版 Homebrew](https://brew.sh/)（`brew install tmux`）、`conda`/`pixi`（`conda install -c conda-forge tmux`）、[tmux-builds 静态构建](https://github.com/tmux/tmux-builds/releases)或[源码编译](https://github.com/tmux/tmux/wiki/Installing)安装更新版本，并确保位于登录 shell 的 `PATH` 中。
 
 ## 添加 Host
 
@@ -17,10 +26,10 @@ Heeler 在连接或检查时绝不会启动 Tmux 服务端。
 
 ### 1. 连接
 
-1. 在 **Hosts** 中轻点 **+**，列表为空时轻点 **Add Manually**。也可以改为[扫描配对码](pairing.md#配对没有-herdr-的机器)，这样会跳过本步骤，直接进入[选择 Server](#2-选择-server)。
-2. 输入 **Address** 和 SSH **User**。端口、Jump Host 和 Overlay Network 在 **More Options** 中。
-3. 选择 **Device Key**、**RSA Key** 或 **Password**。若选择 **Device Key**，请将公钥行复制到 Host 的 `~/.ssh/authorized_keys` 中。
-4. 轻点 **Connect**，核对 Host 的密钥指纹，然后轻点 **Trust and Continue**。
+1. 在 **主机（Hosts）** 中轻点 **+**，列表为空时轻点 **手动添加（Add Manually）**。也可以改为[扫描配对码](pairing.md#配对没有-herdr-的机器)，跳过本步骤直接进入[选择 Server](#2-选择-server)。
+2. 输入 **地址（Address）** 和 SSH **用户（User）**。端口、Jump Host 和叠加网络在 **更多选项（More Options）** 中。
+3. 选择 **设备密钥（Device Key）**、**RSA 密钥（RSA Key）** 或 **密码（Password）**。若选择 **设备密钥**，请将公钥行复制到 Host 的 `~/.ssh/authorized_keys`（并执行 `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`）。
+4. 轻点 **连接（Connect）**，核对 Host 的密钥指纹，然后轻点 **信任并继续（Trust and Continue）**。
 
 | Connect | Trust |
 | --- | --- |
@@ -101,6 +110,7 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 
 - **窗口尺寸：** 当你在 iPhone 或 iPad 上查看某个 Pane 时，Heeler 会将该窗口调整为适合屏幕的尺寸，并保持在同一窗口已打开的桌面终端范围内。离开该 Pane 后会将窗口尺寸交还给其他客户端，同一会话中的其他窗口则不会被调整尺寸。
 - **滚动与轻点：** 在跟踪鼠标的程序中，拖动即可滚动，**Earlier message** 和 **Newer message** 按钮可在其中逐条跳转，轻点会作为点击传给程序，与 Tmux 的 `mouse` 设置无关。窗格处于 Tmux 复制模式或其他 Tmux 模式时，这些操作都不会传给它；请先在桌面上退出该模式。
+- **复制模式：** 在终端或 **Chat** 中输入、粘贴、**Send**、**Stop** 以及在 **Blocked** 提示上轻点按钮，都会先让窗格退出 Tmux 复制模式或其他 Tmux 模式，因此正在查看该窗格回滚记录的桌面终端会回到实时画面。
 - **Send 与 Stop：** **Send** 在确认同一个 Agent 仍位于窗格前台、未处于 **Blocked** 状态且可接收粘贴后，才会粘贴草稿并按下回车。当状态为 **Working** 或 **Blocked** 且草稿为空时，对所有受支持的 Agent（包括 Grok Build），**Send** 都会变为 **Stop**。
 - **Add：** 在 Composer 中轻点 **Add**，或在 Direct Input 的 **More** 菜单中轻点 **Add Image**、**Paste Image** 或 **Add File**，通过 SFTP 上传图片或文件并插入其路径。
 - **Changes 与 Skills：** 从 Agent 标题栏或 **More** 菜单打开 **Changes** 以查看所在目录未提交的 Git 变更，并在 Composer、Direct Input 或 Chat 中使用 `/` 或 **Skills** 浏览并插入 Host 上的技能。
@@ -152,7 +162,7 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 | Amp | 在 macOS 和 Linux 上，从 Chat 安装 Heeler 的 Amp 插件，然后在 Amp 中重新加载插件（**Ctrl+O** → **plugins › reload**）。Chat 会在当前线程中阅读和发送；附件、命令和审批请使用终端。 |
 | OpenCode | 支持 macOS 和 Linux。由 Heeler 启动时，或搭配 Heeler 的 OpenCode 插件（从 Chat 中提供）时绑定。否则请使用 **Choose a Conversation**。 |
 
-当 Chat 无法证实某个 Pane 当前显示的是哪个对话时，会显示 **Can't Tell the Conversation** 以及 **Check Again** 和 **Choose a Conversation**。选择对话并轻点 **Use This Conversation** 后，在该 Agent 或 Tmux 服务端结束之前，Heeler 都会为该 Pane 记住这一选择。
+当 Chat 无法证实某个 Pane 当前显示的是哪个对话时，会显示 **Can't Tell the Conversation** 以及 **Check Again** 和 **Choose a Conversation**。如果 Chat 仍在显示已保存的消息，轻点输入框上方的 **Can't Tell the Conversation** 一行即可看到它们。选择对话并轻点 **Use This Conversation** 后，在该 Agent 或 Tmux 服务端结束之前，Heeler 都会为该 Pane 记住这一选择。
 
 当 Chat 显示 Agent 的当前轮次时，**Stop** 会先确认同一轮次仍在该对话中运行，你选择的对话也一样。你选择的 Codex 对话例外：Codex 可能在同一个 Pane 的 side chat 中运行另一轮，请在终端中停止它。如果该 Pane 已切换到另一个对话，或该轮次已经结束，Stop 不会按下任何键，并提示无法确认当前轮次。请检查对话，或在 Agent 的终端中停止它。
 
@@ -160,7 +170,7 @@ Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时
 
 ## Host Helper
 
-日常使用终端与 Chat 不需要 Host Helper。在装有 Node.js 20 或更新版本的 macOS 或 Linux 上安装它，可额外启用：
+日常使用终端与 Chat 不需要 Host Helper。在装有 Node.js 20 或更新版本的 macOS 或 Linux 上安装它（Ubuntu 24.04 / Debian 12 请勿使用 `apt` 自带的 Node 18，改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+），可额外启用：
 
 - **Agent Notifications**（**Blocked**、**Error** 与 **Done**）、应用内横幅以及 **Live Activity**；
 - **[Usage](usage.md)**（Token Usage、Usage Limits 以及主屏幕和锁定屏幕小组件）；
@@ -182,6 +192,5 @@ Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时
 - **Pi 与 Oh My Pi 扩展：** 扩展会上报 **Idle**、**Working**、**Done** 与 **Error**，不上报 **Blocked**；通过 `npx` 启动的 Pi 不会加载扩展。
 - **已重定向输出的窗格：** 如果你已经在 Tmux 中自行重定向某个窗格的输出，Heeler 不会改动它，其中的 Codex、Grok Build、OpenCode、Oh My Pi 或 Antigravity CLI 会保持 **Unknown**。
 - **包装脚本：** 以子进程方式启动 Agent 的脚本会留在 **Terminals** 中；请在脚本末尾使用 `exec`（例如 `exec claude "$@"`），让 Agent 直接主导窗格。
-- **目前的实测范围：** Tmux Host 已在 iOS 模拟器中针对 macOS（Tmux 3.3 与 3.7b）和 Debian 12（Tmux 3.3、3.3a 与 3.7b）Host 验证，包括通过 **New Workspace** 启动已停止的 Linux 服务端，并搭配了实时 Agent、**Chat**、Claude Code hooks 和 Host Helper。尚未在实体 iPhone 或 iPad 上试用。
 
-最后核对于 2026-11-27，核对依据为搭载 Tmux 3.3、3.3a 与 3.7b 的 macOS 和 Debian 12 Host。
+最后核对于 2026-12-07，核对依据为搭载 Tmux 3.3、3.3a、3.4 与 3.7b 的 macOS、Debian 12 和 Ubuntu 24.04 Host。

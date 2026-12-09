@@ -1,14 +1,29 @@
-<!-- Translated from docs/guides/herdr-core.md at a8f57cae -->
 # 连接 Herdr Core
 
-Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 Herdr TUI 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent Notifications、Live Activity 和 Usage 需要 [Host Helper](#host-helper)。
+Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 [Herdr TUI](https://herdr.dev/tui/) 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接无界面 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent 通知、实时活动和用量统计需要 [Host Helper](#host-helper)。
 
 ## 开始之前
 
 - 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)。
-- 在 Mac 上开启“远程登录”并记录其 SSH 指纹：[准备 Host](overlay-networks.md#准备-host)。在 Linux 上运行 OpenSSH。在 Windows 上请按 [Windows 配置](windows-setup.md)操作。
-- 在 Mac 上运行 Herdr 桌面端，或在 Linux、[原生 Windows](#native-windows) 上运行 Herdr Core。
-- 让手机能够连通 Mac：处于同一局域网下直连，或通过 [Overlay Network](overlay-networks.md) 连接。一个 Host 可以配置[多条路由](host-routes.md)。
+- 在 Host 上开启 SSH：macOS 或 Linux 参见[准备 Host](overlay-networks.md#准备-host)，Windows 参见 [Windows 配置](windows-setup.md#1-启用-ssh)。
+- 已安装并运行 Herdr 桌面端或独立版 Herdr Core（参见下方[安装并启动 Herdr Core](#安装并启动-herdr-core)）。
+- 可选：如果在 macOS 或 Linux 上使用扫码配对（`npx -y heeler-pair@latest`）或 [Host Helper](#host-helper)，需要 [Node.js](https://nodejs.org/) 20 或更新版本。注意 Ubuntu 24.04 和 Debian 12 的 `sudo apt install nodejs` 默认安装 Node 18（版本过旧），请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
+- 让手机能够连通 Host：处于同一局域网下直连、通过 [Overlay Network](overlay-networks.md) 连接，或经由 [Jump Host](vps-jump-host-setup.md) 中转。一个 Host 可以配置[多条路由](host-routes.md)。
+
+## 安装并启动 Herdr Core
+
+Herdr 提供两款独立产品：**Herdr 桌面端**（底层运行 **Herdr Core**）与 **Herdr TUI**（终端版，位于 `herdr.dev/tui/`）。使用 Herdr Core 无需安装 Herdr TUI。
+
+- **macOS（Herdr 桌面端）：** 前往 [herdr.dev/download](https://herdr.dev/download/) 下载并打开桌面端应用，打开后会自动启动 Herdr Core。
+- **Linux（独立版 Herdr Core）：** 从 [herdr.dev/core](https://herdr.dev/core/) 安装静态二进制文件并启动服务端：
+
+  ```sh
+  curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+  ~/.local/bin/herdr-core server start
+  ```
+
+  如需直接运行 `herdr-core`，请将 `~/.local/bin` 加入 shell 的 `PATH`。Heeler 通过 SSH 连接时也会自动检测 `~/.local/bin/herdr-core`。
+- **Windows：** 前往 [herdr.dev/download](https://herdr.dev/download/) 或 [herdr.dev/core](https://herdr.dev/core/) 安装，然后参阅 [Native Windows](#native-windows)。
 
 ## 添加 Host
 
@@ -16,10 +31,10 @@ Heeler 在连接或检查时绝不会启动 core。请先启动 Herdr 桌面端�
 
 ### 1. 连接
 
-1. 在 **Hosts** 中轻点 **+**，列表为空时轻点 **Add Manually**。在 Mac 或 Linux 机器上也可以改为[扫描配对码](pairing.md#配对没有-herdr-的机器)，这样会跳过本步骤，直接进入[选择 Server](#2-选择-server)。
-2. 输入 **Address** 和 SSH **User**。端口、Jump Host 和 Overlay Network 在 **More Options** 中。
-3. 选择 **Device Key**、**RSA Key** 或 **Password**。若选择 **Device Key**，请将公钥行复制到 Host 的 `~/.ssh/authorized_keys` 中。
-4. 轻点 **Connect**，核对 Host 的密钥指纹，然后轻点 **Trust and Continue**。
+1. 在 **主机（Hosts）** 中轻点 **+**，列表为空时轻点 **手动添加（Add Manually）**。在 Mac 或 Linux 机器上也可以改为[扫描配对码](pairing.md#配对没有-herdr-的机器)，跳过本步骤直接进入[选择 Server](#2-选择-server)。
+2. 输入 **地址（Address）** 和 SSH **用户（User）**。端口、Jump Host 和叠加网络在 **更多选项（More Options）** 中。
+3. 选择 **设备密钥（Device Key）**、**RSA 密钥（RSA Key）** 或 **密码（Password）**。若选择 **设备密钥**，在 macOS 或 Linux 上将公钥行复制到 `~/.ssh/authorized_keys`（并执行 `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`）。在 Windows 上请遵循[在 Windows 上配置设备密钥](windows-setup.md#在-windows-上配置设备密钥)，因为 Windows 管理员账户必须写入 `C:\ProgramData\ssh\administrators_authorized_keys` 而非 `~/.ssh/authorized_keys`。
+4. 轻点 **连接（Connect）**，核对 Host 的密钥指纹，然后轻点 **信任并继续（Trust and Continue）**。
 
 | Connect | Trust |
 | --- | --- |
@@ -36,9 +51,9 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 | Herdr Core | 保持勾选，然后轻点 **Add Host with 1 Server**。 |
 | Herdr Core 与 Herdr TUI 或 Tmux 并存 | 勾选你想在 Heeler 中使用的每一个。它们都是这同一个 Host 的 Server。 |
 | 未检测到 Herdr Core | 仍然添加该 Host。启动 core，打开该 Host，轻点 **Scan Again**，然后开启 **Herdr Core**。 |
-| 以 `HC_SESSION=<name>` 启动的 core | 添加该 Host 并打开它，轻点 **Add by Name…**，选择 **Herdr Core**，输入该名称并轻点 **Turn On**。 |
+| 以 `HC_SESSION=<name>` 启动的 core | 在 macOS 或 Linux 上运行时，它会列为 **Herdr Core · name**：勾选你想用的每一个。已停止的 core，或在 Windows 上，请添加该 Host 并打开它，轻点 **Add by Name…**，选择 **Herdr Core**，输入该名称并轻点 **Turn On**。 |
 
-每个 Server 在 Host 页面上都有一个开关。轻点已开启的 Server 可打开它自己的页面，其中有它的检查项和 Host Helper。连接属于 Host，显示在 **Routes** 下。
+每个 Server 在 Host 页面上都有一个开关。轻点已开启的 Server 可打开它自己的页面，其中有它的检查项和 Host Helper。连接属于 Host，显示在 **Routes** 下。之后才启动的具名 core，轻点 **Scan Again** 后会出现在这里，默认关闭。
 
 | 该 Host 的页面 | Add by Name |
 | --- | --- |
@@ -54,7 +69,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 
 | Host 显示 | 操作方法 |
 | --- | --- |
-| **Herdr Core is not running** | 启动 Herdr 桌面端或 Herdr Core。以其他名称启动的 core 是一个独立的 Server：请通过 **Add by Name…** 开启它。如果崩溃留下了套接字文件，请启动 core 或允许 stream-local 转发。 |
+| **Herdr Core is not running** | 启动 Herdr 桌面端或 Herdr Core。以其他名称启动的 core 是一个独立的 Server：在 Host 页面上轻点 **Scan Again** 后开启它，在 Windows 上则使用 **Add by Name…**。如果崩溃留下了套接字文件，请启动 core 或允许 stream-local 转发。 |
 | **Herdr Core is not installed** | 将 Herdr Core 安装到 SSH `PATH`、`~/.local/bin/herdr-core`，或使用其 Windows 安装程序安装，然后轻点 **Run Checks Again**。 |
 | **Herdr Core needs an update** | 运行该 Server 的页面上显示的更新命令，然后轻点 **Run Checks Again**。 |
 | **The SSH server refuses socket forwarding** | 在 `sshd_config` 中设置 `AllowStreamLocalForwarding yes`，重载 `sshd`，然后轻点 **Run Checks Again**。 |
@@ -131,7 +146,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 | Amp | 在 macOS 和 Linux 上，从 Chat 安装 Heeler 的 Amp 插件，然后在 Amp 中重新加载插件（**Ctrl+O** → **plugins › reload**）。Chat 会在当前线程中阅读和发送；附件、命令和审批请使用终端。 |
 | OpenCode | 支持 macOS 和 Linux。由 Heeler 启动时，或搭配 Heeler 的 OpenCode 插件（从 Chat 中提供）时绑定。否则请使用 **Choose a Conversation**。 |
 
-- **Can't Tell the Conversation：** 当 Chat 无法证实当前对话时，会显示 **Can't Tell the Conversation** 以及解决方法和 **Check Again**。在 macOS 和 Linux 上，轻点 **Choose a Conversation**，预览对话后轻点 **Use This Conversation**。
+- **Can't Tell the Conversation：** 当 Chat 无法证实当前对话时，会显示 **Can't Tell the Conversation** 以及解决方法和 **Check Again**。如果 Chat 仍在显示已保存的消息，轻点输入框上方的 **Can't Tell the Conversation** 一行即可看到它们。在 macOS 和 Linux 上，轻点 **Choose a Conversation**，预览对话后轻点 **Use This Conversation**。
 - **Stop：** 当 Chat 显示 Agent 的当前轮次时，**Stop** 会先确认同一轮次仍在该对话中运行，你选择的对话也一样。你选择的 Codex 对话例外：Codex 可能在同一个终端的 side chat 中运行另一轮，请在终端中停止它。如果终端已切换到另一个对话，或该轮次已经结束，Stop 不会按下任何键，并提示无法确认当前轮次。请检查对话，或在 Agent 的终端中停止它。
 - **后台读取：** 在 macOS 和 Linux 上，Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时历史已经读好，该 Agent 也会保留一份[已保存的 Chat](chat.md#host-离线时)。只有当 Heeler 能确定该终端处于哪个对话，或你选择过对话时，它才会读取；OpenCode、Amp 和 Devin CLI 只在其 Chat 打开时读取。
 - **Windows 上的 Pi 与 Oh My Pi：** 在 Chat 中轻点 **Add Heeler's Extension…**，查看 `.pi\agent\extensions`、`.omp\agent\extensions` 以及 Oh My Pi 配置文件夹，轻点 **Add to … Folders** 写入 `heeler-session.js`，然后重启该 Agent。
@@ -159,7 +174,7 @@ Host Helper 绝不会启动 core；没有 core 运行时，它会等待。它写
 
 ### 2. 安装 Helper
 
-Helper 需要 Host 上装有 Node.js 20 或更新版本，在 Linux 上以 `systemd` 用户服务运行，在 macOS 上以 `launchd` LaunchAgent 运行。
+Helper 需要 Host 上装有 Node.js 20 或更新版本，在 Linux 上以 `systemd` 用户服务运行，在 macOS 上以 `launchd` LaunchAgent 运行。Ubuntu 24.04 与 Debian 12 的 `apt install nodejs` 默认安装 Node 18，会被 Helper 拒绝；请改用 [NodeSource](https://nodesource.com/)、`fnm`、`nvm` 或 Homebrew 安装 Node 20+。
 
 1. 轻点 **Install**。
 2. 在 Linux 上，如果出现 **Systemd Linger**，请轻点 **Turn On Linger** 以在注销后保持 Helper 运行。该按钮会运行不带 `sudo` 的 `loginctl --no-ask-password enable-linger`。当 Host 拒绝时，面板会显示供管理员运行的 `sudo loginctl enable-linger <user>`。
@@ -181,16 +196,15 @@ macOS 可能会提示 `node` 可在后台运行，并将其列在“登录项”
 
 ### 3. 开启通知
 
-1. 前往 **Settings > Notifications**。如果出现 **Enable Notifications**，请轻点它，再轻点 **Continue**，并在 iOS 询问时允许通知。
-2. 在 **Hosts** 下打开该 Host 的开关。轻点该 Host 可设置 **Done Notifications** 和 **Live Activity**。
+1. 前往 **Settings > Notifications**，打开 **Agent Notifications**。第一次打开时，轻点 **Continue**，并在 iOS 询问时允许通知。
+2. 在同一页选择 **Done** 和 **Live Activity**，它们对所有 Host 生效。
+3. 轻点 **Hosts**，确认该 Host 的开关已打开。你添加的每台 Host 都默认开启。
 
-| Notifications | 该 Host 的页面 |
-| --- | --- |
-| <a href="../images/herdr-core/notifications-hosts.png"><img src="../images/herdr-core/notifications-hosts.png" width="260" alt="Notifications 页面的 Hosts 下列出该 Host，开关已开启，名称下方显示 Blocked, Done · Live Activity"></a> | <a href="../images/herdr-core/notifications-host.png"><img src="../images/herdr-core/notifications-host.png" width="260" alt="该 Host 的通知页面：Notifications、Done Notifications 和 Live Activity 均已开启，下方的 Host Helper 行显示版本号"></a> |
+<a href="../images/herdr-core/notifications.png"><img src="../images/herdr-core/notifications.png" width="260" alt="Notifications 页面：Agent Notifications、Done 和 Live Activity 均已开启，Hosts 显示 1 of 1"></a>
 
-**成功的标志是**开关保持开启，且该 Host 的行中没有 **Host Helper:** 提示。此后即使关闭 Heeler，这台设备也会收到 **Blocked**、**Error** 和 **Done** 通知，轻点通知即可打开对应的 Agent。
+**成功的标志是**该 Host 名称下方显示 **Herdr Core**，且 **Needs Setup** 下没有列出它。此后即使关闭 Heeler，这台设备也会收到 **Blocked**、**Error** 和 **Done** 通知，轻点通知即可打开对应的 Agent。
 
-如果出现 **Host Helper:** 提示，请轻点该 Host，再轻点 **Host Helper**，并对照上表处理对应状态。
+如果 **Needs Setup** 下列出了该 Host，轻点它打开 Host Helper，并对照上表处理对应状态。
 
 每种通知的含义、Live Activity，以及收不到通知时该检查什么，参见[接收 Agent 通知与 Live Activity](notifications.md)。
 
@@ -212,6 +226,7 @@ macOS 可能会提示 `node` 可在后台运行，并将其列在“登录项”
 - **使用 `/new` 开始新对话：** 在 Codex 中执行 `/new` 后，请先使用终端，直到退出并运行 `codex resume --no-daemon`。在未安装 Host Helper 的 Pi 中，只有在从 Chat 发送的消息未出现在旧对话中之后，才会察觉到 `/new`。
 - **Federated Terminals：** 不显示。请将另一台机器作为单独的 Host 添加。
 - **包装脚本：** 以子进程方式运行 Agent 的脚本会留在 **Terminals** 中。请用 `exec` 启动 Agent（例如 `exec claude "$@"`），它才会显示在 **Agents** 中。
+- **在 Linux 上以 `root` 运行：** 以 `root` 运行 `herdr-core` 可以正常使用基础终端和 linger，但会禁用 OSC 7577 恢复功能（`herdr-core` 要求非特权用户以启用 OSC 7577 恢复）。建议尽量使用普通用户账户。
 - **首次使用无 `~/.zshrc` 的 `zsh`：** `zsh` 会打开其配置向导，新启动的 Agent 会一直等待，直到你完成向导或创建 `~/.zshrc`。
 
-最后核对于 2026-11-06，核对依据为 Herdr Core 0.1.18 与 Herdr 桌面端 0.1.13。
+最后核对于 2026-12-07，核对依据为 Herdr Core 0.1.23 与 Herdr 桌面端 0.1.13。

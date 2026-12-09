@@ -27,8 +27,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TRANSPORT = ROOT / "Sources/Heeler/Transport/HeelerSSHTransport.swift"
-START = "    static func boundedScript("
+TRANSPORT = ROOT / "Packages/HeelerKit/Sources/HeelerTransport/HeelerSSHTransport.swift"
+START = "    package static func boundedScript("
 END = "    }"
 MARKER = "__HEELER_TEST_TIMEOUT_F00D__"
 # POSIX sleep takes whole seconds, as the app's bound does.
@@ -53,7 +53,7 @@ def bounded_script_source() -> str:
     end = next((i for i in range(start, len(lines)) if lines[i].rstrip("\n") == END), None)
     if end is None:
         raise AssertionError(f"boundedScript has no closing `{END}` in {TRANSPORT}")
-    return "".join(lines[start:end + 1])
+    return "".join(lines[start:end + 1]).replace("package static func", "static func", 1)
 
 
 def running(pid: int) -> bool:

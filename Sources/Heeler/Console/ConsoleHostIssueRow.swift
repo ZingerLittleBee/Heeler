@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// One Host condition as a row in its Host's section, shared by the Agents
 /// and Terminals lists so a Host reads the same in both. The header above
@@ -178,35 +180,54 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
     @ViewBuilder let detail: (Host.ID) -> Detail
 
     @State private var path: [Host.ID] = []
+    @State private var profileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
     @Environment(\.dismiss) private var dismiss
+
+    private func actionableCertificateIssue(
+        for issue: ConsoleHostStatusPresentation
+    ) -> ActionableSSHCertificateIssue? {
+        profileStore.actionableIssue(forProfileID: issue.certificateProfileID)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
-            List(issues) { @Sendable issue in
-                MainActorContent {
-                    if explained.contains(issue.hostID) {
-                        NavigationLink(value: issue.hostID) { row(issue) }
-                    } else if issue.navigates {
-                        Button { onOpenHost(issue.serverID) } label: {
-                            HStack {
+            List {
+                Section {
+                    ForEach(issues) { @Sendable issue in
+                        MainActorContent {
+                            if let certIssue = actionableCertificateIssue(for: issue) {
+                                certificateIssueRow(issue, certIssue: certIssue)
+                            } else if explained.contains(issue.hostID) {
+                                NavigationLink(value: issue.hostID) { row(issue) }
+                            } else if issue.navigates {
+                                Button { onOpenHost(issue.serverID) } label: {
+                                    HStack {
+                                        row(issue)
+                                        // Drawn as the list draws the pushing rows' own,
+                                        // so every row in the sheet discloses alike, and
+                                        // theirs sits this far in from the row's edge.
+                                        Image(systemName: "chevron.forward")
+                                            .font(.body.weight(.semibold))
+                                            .imageScale(.small)
+                                            .foregroundStyle(disclosureInk)
+                                            .padding(.trailing, 1.5)
+                                            .accessibilityHidden(true)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .hoverEffect(.highlight)
+                                .accessibilityHint("Opens this Host in the Hosts tab.")
+                            } else {
                                 row(issue)
-                                // Drawn as the list draws the pushing rows' own,
-                                // so every row in the sheet discloses alike, and
-                                // theirs sits this far in from the row's edge.
-                                Image(systemName: "chevron.forward")
-                                    .font(.body.weight(.semibold))
-                                    .imageScale(.small)
-                                    .foregroundStyle(disclosureInk)
-                                    .padding(.trailing, 1.5)
-                                    .accessibilityHidden(true)
                             }
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .hoverEffect(.highlight)
-                        .accessibilityHint("Opens this Host in the Hosts tab.")
-                    } else {
-                        row(issue)
+                    }
+                } footer: {
+                    if let error = certRenewal.errorMessage {
+                        Text(error)
+                            .foregroundStyle(.errorInk)
                     }
                 }
             }
@@ -224,12 +245,63 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
                 }
             }
             .navigationDestination(for: Host.ID.self) { detail($0) }
+            .sshCertificateRenewalSheets(controller: certRenewal)
         }
         .modifier(ConsoleStatusSheetPresentationModifier(presentation: sheetPresentation))
         // A Host that connects again has nothing left to explain.
         .onChange(of: explained) { _, explained in
             path.removeAll { !explained.contains($0) }
         }
+    }
+
+    private func certificateIssueRow(
+        _ issue: ConsoleHostStatusPresentation,
+        certIssue: ActionableSSHCertificateIssue
+    ) -> some View {
+        let profile = certIssue.profile
+        let subtitle = certIssue.headline
+        let sourceID = "issue.\(issue.hostID.uuidString)"
+        let busy = certRenewal.renewingSourceID == sourceID
+        let renewAction = {
+            certRenewal.startRenewal(for: profile, sourceID: sourceID)
+        }
+        return HStack(spacing: ConsoleHostIssueList.iconGap) {
+            Button(action: renewAction) {
+                HStack(spacing: ConsoleHostIssueList.iconGap) {
+                    HostStatusGlyph(tone: issue.tone)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(issue.hostName)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .disabled(certRenewal.isRenewing)
+
+            SSHCertificateRenewDiscButton(
+                isBusy: busy,
+                accessibilityLabelText: certIssue.buttonTitle(isBusy: false),
+                action: renewAction
+            )
+            .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(issue.hostName), \(subtitle)")
+        .accessibilityHint(
+            profile.kind == .manual
+                ? String(localized: "Opens the certificate paste sheet.")
+                : String(localized: "Signs in to renew the certificate.")
+        )
     }
 
     /// The ink of the list's own disclosure chevrons, measured against
@@ -353,6 +425,7 @@ struct ConsoleHostIssueCornerBadge: View {
     @State private var isExpanded: Bool
     @State private var seenAttentionKeys: Set<ConsoleHostIssueCornerPresentation.AttentionKey> = []
     @State private var collapseGeneration = 0
+    @State private var profileStore = SSHCertificateProfileStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let cornerRadius: CGFloat = 12
@@ -380,6 +453,11 @@ struct ConsoleHostIssueCornerBadge: View {
 
     private var presentation: ConsoleHostIssueCornerPresentation? {
         ConsoleHostIssueCornerPresentation(issues: issues)
+    }
+
+    private var soleCertificateIssue: ActionableSSHCertificateIssue? {
+        guard issues.count == 1, let issue = issues.first, !issue.isConnected else { return nil }
+        return profileStore.actionableIssue(forProfileID: issue.certificateProfileID)
     }
 
     var body: some View {
@@ -469,7 +547,10 @@ struct ConsoleHostIssueCornerBadge: View {
         .buttonStyle(ConsoleHostIssueCornerButtonStyle())
         .hoverEffect(.highlight)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(current.accessibilityLabel)
+        .accessibilityLabel(
+            soleCertificateIssue.map { "\(current.expandedTitle): \($0.headline)" }
+                ?? current.accessibilityLabel
+        )
         .accessibilityHint(current.accessibilityHint ?? "")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(accessibilityID)
@@ -481,7 +562,7 @@ struct ConsoleHostIssueCornerBadge: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
-            if let status = current.expandedStatus {
+            if let status = soleCertificateIssue?.shortStatus ?? current.expandedStatus {
                 Text(verbatim: "· \(status)")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)

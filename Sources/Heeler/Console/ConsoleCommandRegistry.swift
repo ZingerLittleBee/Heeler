@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import HeelerCore
 
 /// Created by each Console, never shared between windows. Tokens prevent outgoing
 /// views from removing the replacement view's registration during navigation.

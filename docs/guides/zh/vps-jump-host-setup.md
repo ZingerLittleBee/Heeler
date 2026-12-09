@@ -1,8 +1,6 @@
-<!-- Translated from docs/guides/vps-jump-host-setup.md at f5dee266 -->
-
 # 通过 VPS 配置远程访问
 
-当运行 Herdr 的 Mac 位于 NAT 之后、Heeler 无法直接连接时，请按本指南配置反向隧道访问。
+当你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS 或 Linux 机器）位于 NAT 之后、Heeler 无法直接连接时，请按本指南配置反向隧道访问。下方命令以 macOS（使用 `launchd`）为例；Linux 主机请用 OpenSSH 和 `systemd` 服务替代步骤 1 与步骤 12。
 
 配置完成后的连接路径如下：
 
@@ -18,8 +16,8 @@ VPS 仅对外暴露常规的 SSH 服务端口；`2222` 端口始终绑定在 VPS
 
 你需要：
 
-- 一台安装了 Heeler 的 iPhone；
-- 一台安装了 Herdr 的 Mac；
+- 一台安装了 Heeler 的 iPhone 或 iPad；
+- 一台开启了 SSH 并安装了后端（Herdr TUI、Herdr Core、Tmux 或 Rex）的 Mac 或 Linux Host；
 - 一台处于维护周期内的 Debian 或 Ubuntu VPS，并具备管理员权限；
 - VPS 的公网 IP 地址；
 - VPS 的 SSH 服务端口（通常为 `22`）；

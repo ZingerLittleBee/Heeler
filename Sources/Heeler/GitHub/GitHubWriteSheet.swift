@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// A sheet the detail's "⋯" opens, Comment, Approve or Merge, or a write's
 /// result for the tab to show: a Close's that did not plainly close the

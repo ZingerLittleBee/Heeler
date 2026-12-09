@@ -36,7 +36,7 @@ def profile(target, devices=None):
             "get-task-allow": False,
         },
         "ProvisionedDevices": devices if devices is not None else ["DEVICE-A", "DEVICE-B"],
-        "ExpirationDate": dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) + dt.timedelta(days=10),
+        "ExpirationDate": dt.datetime.now(dt.UTC).replace(tzinfo=None) + dt.timedelta(days=10),
     }
 
 

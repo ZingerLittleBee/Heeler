@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Both terminal entry points share the same lazy connection and renderer.
 struct WorkspaceTerminalDetailView: View {
@@ -32,6 +34,9 @@ struct WorkspaceTerminalDetailView: View {
     @State private var isCreatingTerminal = false
     @State private var createFailure: String?
     @State private var retryID = 0
+    @State private var certProfileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
+    @State private var pendingCertRetry = false
     /// A departure the terminal's screen made for an Agent that opens on
     /// Chat, while the keyboard goes down there. Held here, since that screen
     /// can go first: the pane a shell starts its Agent in stops being a
@@ -124,6 +129,8 @@ struct WorkspaceTerminalDetailView: View {
                     let finishedMessage = console.terminalEndedMessage(keepingTo: corePin, on: terminal.hostID)
                     let hostName = console.hostName(for: terminal.hostID)
                     let copyablePaneID = capabilities.copyablePaneID(terminal.paneID)
+                    let certificateProfileID = console.certificateProfileID(for: terminal.hostID)
+                    let isHostConnected = console.hostStatuses[terminal.hostID] == .connected
                     KeyedContent(
                         key: WorkspaceShellSurfaceKey(
                             entryID: ObjectIdentifier(entry),
@@ -135,6 +142,8 @@ struct WorkspaceTerminalDetailView: View {
                             finishedMessage: finishedMessage,
                             hostName: hostName,
                             copyablePaneID: copyablePaneID,
+                            certificateProfileID: certificateProfileID,
+                            isHostConnected: isHostConnected,
                             drawerTerminals: drawer?.terminals,
                             drawerSelectedPaneID: drawer?.selectedPaneID,
                             drawerOffersNewTerminal: drawer?.onNewTerminal != nil,
@@ -177,34 +186,65 @@ struct WorkspaceTerminalDetailView: View {
                             hostLatency: { [console, hostID = terminal.hostID] in
                                 console.hostLatencies[hostID]
                             },
+                            certificateProfileID: certificateProfileID,
+                            isHostConnected: isHostConnected,
                             onBack: { onBack() })
                     }
                     .equatable()
                 }
             } else if let failure {
                 terminalSurface {
-                    TerminalStatusDialog(
-                        systemImage: "exclamationmark.triangle",
-                        title: String(localized: "Couldn't Open Terminal"),
-                        message: failure,
-                        palette: themePalette,
-                        dimsBackground: false
-                    ) {
-                        Button("Try Again") { retryID += 1 }
-                            .buttonStyle(.terminalStatusPrimary)
-                        Button(backTitle) { onBack() }
-                            .buttonStyle(.terminalStatusSecondary)
+                    if console.hostStatuses[terminal.hostID] != .connected,
+                        let certIssue = certProfileStore.actionableIssue(
+                            forProfileID: console.certificateProfileID(for: terminal.hostID))
+                    {
+                        SSHCertificateTerminalStatusDialog(
+                            issue: certIssue,
+                            controller: certRenewal,
+                            hostName: console.hostName(for: terminal.hostID),
+                            palette: themePalette,
+                            dimsBackground: false,
+                            sourceID: "workspaceTerminal.\(terminal.hostID.uuidString)",
+                            accessibilityID: "workspaceTerminal.renewCertificate",
+                            onRenewed: { _, _ in pendingCertRetry = true }
+                        ) {
+                            Button(backTitle) { onBack() }
+                                .buttonStyle(.terminalStatusSecondary)
+                        }
+                    } else {
+                        TerminalStatusDialog(
+                            systemImage: "exclamationmark.triangle",
+                            title: String(localized: "Couldn't Open Terminal"),
+                            message: failure,
+                            palette: themePalette,
+                            dimsBackground: false
+                        ) {
+                            Button("Try Again") { retryID += 1 }
+                                .buttonStyle(.terminalStatusPrimary)
+                            Button(backTitle) { onBack() }
+                                .buttonStyle(.terminalStatusSecondary)
+                        }
                     }
                 }
             } else {
                 terminalSurface {
-                    HostLinkStatus(
-                        link: .opening,
-                        hostName: console.hostName(for: terminal.hostID),
-                        title: String(localized: "Opening Terminal…"),
-                        detail: nil,
-                        theme: settings.themes.selection(for: themeAppearance),
-                        appearance: themeAppearance)
+                    // The grace period's teardown evicted the terminal this
+                    // screen showed: its last frame stands in while the pool
+                    // opens the one that replaces it (#446).
+                    if let frame = entry?.store.reopeningFrame {
+                        TerminalLastFrameCover(
+                            frame: frame, background: themePalette.background,
+                            status: String(localized: "Reconnecting…"),
+                            foreground: themePalette.foreground)
+                    } else {
+                        HostLinkStatus(
+                            link: .opening,
+                            hostName: console.hostName(for: terminal.hostID),
+                            title: String(localized: "Opening Terminal…"),
+                            detail: nil,
+                            theme: settings.themes.selection(for: themeAppearance),
+                            appearance: themeAppearance)
+                    }
                 }
                 // The keyboard this screen inherits must not drop while
                 // the connection is prepared; see `TerminalKeyboardHolder`.
@@ -277,6 +317,13 @@ struct WorkspaceTerminalDetailView: View {
             Text(createFailure ?? "")
         }
         .portPreview(console: console, hostID: terminal.hostID, directory: terminal.pane.cwd)
+        .sshCertificateRenewalSheets(controller: certRenewal)
+        .retryAfterCertificateReconnect(
+            pending: $pendingCertRetry,
+            isHostConnected: console.hostStatuses[terminal.hostID] == .connected
+        ) {
+            retryID += 1
+        }
     }
 
     /// Routes as this screen now stands, which may have changed while the
@@ -362,6 +409,12 @@ struct WorkspaceTerminalDetailView: View {
     private func load() async {
         guard !isMissing, !windowHasEnded else { return }
         failure = nil
+        let previous = entry
+        // A teardown in the background left that store before this return;
+        // one that came after the return left its picture standing already.
+        if activity.lastAbsenceMayHaveSuspended {
+            previous?.store.showLastFrameWhileReopening()
+        }
         if let entry, entry.store.identity != identity {
             console.terminalConnections.release(
                 hostID: terminal.hostID, identity: entry.store.identity, ownerID: ownerID)
@@ -385,6 +438,15 @@ struct WorkspaceTerminalDetailView: View {
                 console.terminalConnections.release(
                     hostID: terminal.hostID, identity: identity, ownerID: ownerID)
                 return
+            }
+            // The grace period's teardown emptied the pool, and with it the
+            // terminal this screen showed; the picture it kept stands in
+            // while the new one attaches (#446).
+            if activity.lastAbsenceMayHaveSuspended, let previous, previous !== selected,
+                previous.store.identity == selected.store.identity,
+                let frame = previous.store.takeLastFrame()
+            {
+                selected.store.showLastFrame(frame)
             }
             entry = selected
         } catch is CancellationError {
@@ -442,6 +504,8 @@ private struct WorkspaceShellSurfaceKey: Equatable, Sendable {
     let finishedMessage: String?
     let hostName: String?
     let copyablePaneID: String?
+    let certificateProfileID: String?
+    let isHostConnected: Bool
     let drawerTerminals: [ConsoleTerminal]?
     let drawerSelectedPaneID: String?
     let drawerOffersNewTerminal: Bool

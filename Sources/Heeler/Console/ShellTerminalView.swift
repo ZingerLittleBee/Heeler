@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerDomain
 
 /// Local Agent Detail destination for one ordinary herdr shell terminal.
 /// Ghostty owns direct keyboard input, output, scrollback and resize. There is
@@ -60,6 +62,10 @@ struct ShellTerminalView: View {
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
     var readScreenBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
     var hostLatency: (@MainActor () -> Duration?)? = nil
+    /// The Host's assigned SSH Certificate Profile ID, if any, for certificate renewal in ended dialogs.
+    var certificateProfileID: String? = nil
+    /// Whether the Host's SSH connection is currently connected.
+    var isHostConnected: Bool = true
     let onBack: @MainActor () async -> Void
 
     /// An Agent's screen this one leaves for: one its shell started.
@@ -85,8 +91,12 @@ struct ShellTerminalView: View {
     /// Whether the terminal takes the keyboard back once the password sheet
     /// has gone: it had it before, or a password went in and Return is next.
     @State private var passwordReturnsKeyboard = false
+    @State private var certProfileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
+    @State private var pendingCertRetry = false
     @Environment(\.portPreviewOpener) private var portPreview
     @Environment(\.themeAppearance) private var themeAppearance
+    @Environment(\.scenePhase) private var scenePhase
     /// The scene root's window, known before this screen first renders.
     @Environment(\.sceneWindow) private var sceneWindow
     @Environment(\.detailCrossfade) private var detailCrossfade
@@ -131,8 +141,9 @@ struct ShellTerminalView: View {
         screen.onPaste = { text, bracketed in
             store.requestPaste(text, bracketedPaste: bracketed)
         }
+        let surface = store.terminalID
         screen.onViewportTextChanged = { [store, passwordPrompts, noticeEdge = $sizeNoticeEdge] text in
-            store.viewportTextDidChange(text)
+            store.viewportTextDidChange(text, from: surface)
             passwordPrompts.viewportDidChange(text)
             if store.sizeNotice != nil || store.sizeReport?.isSetElsewhere == true {
                 let edge = TerminalSizeNotice.edge(forViewport: text)
@@ -145,6 +156,9 @@ struct ShellTerminalView: View {
         // first paint, scrolls its own history: a wheel report would have
         // nowhere to go.
         screen.isRemoteScrollEnabled = store.takesInput && store.terminalStatus == .live
+        // Its last frame stands in for it: keys typed against that picture
+        // go nowhere, while the terminal's own replies still reach it (#446).
+        screen.holdsUserInput = store.lastFrame != nil
         // The first surface of this screen takes the keyboard only if the
         // screen it came from left it up. A later surface on the same screen
         // (a recovered pipeline) is a replacement, not an arrival: it keeps
@@ -221,7 +235,7 @@ struct ShellTerminalView: View {
             currentHeight: inset.height,
             lastPresentedHeight: inset.lastPresentedHeight,
             presentation: presentation,
-            softwareKeyboardDismissed: inset.isSoftwareKeyboardDismissed)
+            softwareKeyboardDismissed: inset.releasesLastPresentedHeight)
     }
 
     /// Keys suppresses the system keyboard, so UIKit really hides it and the
@@ -313,6 +327,16 @@ struct ShellTerminalView: View {
         terminalScreen
             .portPreviewLinks(portPreview) { hideKeyboard() }
             .id(store.terminalID)
+            // Right over the terminal it stands in for, under everything
+            // else. The header draws no status without a title, so the
+            // picture says what is happening itself (#446).
+            .overlay {
+                if let frame = store.lastFrame {
+                    TerminalLastFrameCover(
+                        frame: frame, background: themePalette.background,
+                        status: connectionRecoveryTitle, foreground: themePalette.foreground)
+                }
+            }
             // Over the output, above the input row; the status dialog, the
             // drawers and the back header stay on top of it.
             .modifier(TerminalSizeNoticeOverlay(
@@ -398,7 +422,7 @@ struct ShellTerminalView: View {
                             Task { await goBack() }
                         } : nil,
                     actions: backHeaderActions,
-                    statusTitle: connectionRecoveryTitle,
+                    status: connectionRecoveryTitle.map { AgentDetailHeaderStatus(title: $0) },
                     controlPlacement: headerControlPlacement)
                 .environment(
                     \.colorScheme,
@@ -437,16 +461,8 @@ struct ShellTerminalView: View {
                     .chromeColorScheme(for: themeAppearance),
                 for: .navigationBar
             )
-            .navigationBarBackButtonHidden(true)
             .interactivePopGestureEnabled(usesSystemBackSwipe)
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            // `toolbarColorScheme` takes effect only while the bar background
-            // is visible. A clear visible background keeps the bar visually
-            // absent while still applying status-bar contrast.
-            .toolbarBackground(Color.clear, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar(.visible, for: .navigationBar)
+            .detailHeaderNavigationBar(headerControlPlacement)
             .detailHeaderBarControls(
                 headerControlPlacement, palette: themePalette,
                 isExpanded: $isBackHeaderExpanded,
@@ -484,7 +500,12 @@ struct ShellTerminalView: View {
             .modifier(ConsoleDetailPresentationRegistration(
                 agentID: agentID,
                 isPresenting: isConfirmingClose || store.pendingPaste != nil
-                    || store.pasteErrorMessage != nil || passwordRequest != nil || isShowingTerminalOverview))
+                    || store.pasteErrorMessage != nil || passwordRequest != nil
+                    || isShowingTerminalOverview || certRenewal.pendingManualPaste != nil))
+            .sshCertificateRenewalSheets(controller: certRenewal)
+            .retryAfterCertificateReconnect(pending: $pendingCertRetry, isHostConnected: isHostConnected) {
+                store.retryTerminal()
+            }
             .workspaceTerminalOverview(
                 isPresented: $isShowingTerminalOverview,
                 drawer: workspaceDrawer,
@@ -495,6 +516,9 @@ struct ShellTerminalView: View {
                 readBatch: readScreenBatch,
                 hostLatency: hostLatency,
                 onPick: pickFromTerminalOverview)
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { keepLastFrame() }
+            }
             .onChange(of: activity.activationCount, initial: true) { _, _ in
                 store.didBecomeActive(
                     activation: activity.activationCount,
@@ -798,7 +822,21 @@ struct ShellTerminalView: View {
         if store.terminalStatus == .reconnecting, store.hasRenderedOutput {
             return String(localized: "Reconnecting…")
         }
+        // The last frame stands in for the terminal a foreground return is
+        // rebuilding: the picture's small status says so in place of the full
+        // connecting card, which the title being set keeps away (#446).
+        if store.lastFrame != nil { return String(localized: "Reconnecting…") }
         return nil
+    }
+
+    /// Takes a picture of the terminal as it last drew, for a return after a
+    /// possible suspension to show while it rebuilds the terminal (#446).
+    /// The store keeps it only from a live terminal that has drawn.
+    private func keepLastFrame() {
+        guard store.terminalStatus == .live, store.hasRenderedOutput,
+            let view = keyboardControl.terminal, let frame = TerminalLastFrame.capture(view)
+        else { return }
+        store.keepLastFrame(frame)
     }
 
     @ViewBuilder
@@ -817,19 +855,40 @@ struct ShellTerminalView: View {
                     appearance: themeAppearance,
                     backdrop: true)
             case .ended:
-                TerminalStatusDialog(
-                    systemImage: "cable.connector.slash",
-                    title: presentation.title,
-                    message: presentation.message,
-                    palette: themePalette,
-                    dimsBackground: presentation.dimsBackground
-                ) {
-                    Button("Reattach") { store.retryTerminal() }
-                        .buttonStyle(.terminalStatusPrimary)
-                    if !managesLifecycle, offersTakeOver {
-                        Button("Take Over") { store.takeOverTerminal() }
-                            .buttonStyle(.terminalStatusSecondary)
-                            .accessibilityHint("Disconnects another client's attachment to this terminal")
+                if !isHostConnected,
+                    let certIssue = certProfileStore.actionableIssue(forProfileID: certificateProfileID)
+                {
+                    SSHCertificateTerminalStatusDialog(
+                        issue: certIssue,
+                        controller: certRenewal,
+                        hostName: hostName,
+                        palette: themePalette,
+                        dimsBackground: presentation.dimsBackground,
+                        sourceID: "shellTerminal.\(agentID.hostID.uuidString)",
+                        accessibilityID: "shellTerminal.renewCertificate",
+                        onRenewed: { _, _ in pendingCertRetry = true }
+                    ) {
+                        if !managesLifecycle, offersTakeOver {
+                            Button("Take Over") { store.takeOverTerminal() }
+                                .buttonStyle(.terminalStatusSecondary)
+                                .accessibilityHint("Disconnects another client's attachment to this terminal")
+                        }
+                    }
+                } else {
+                    TerminalStatusDialog(
+                        systemImage: "cable.connector.slash",
+                        title: presentation.title,
+                        message: presentation.message,
+                        palette: themePalette,
+                        dimsBackground: presentation.dimsBackground
+                    ) {
+                        Button("Reattach") { store.retryTerminal() }
+                            .buttonStyle(.terminalStatusPrimary)
+                        if !managesLifecycle, offersTakeOver {
+                            Button("Take Over") { store.takeOverTerminal() }
+                                .buttonStyle(.terminalStatusSecondary)
+                                .accessibilityHint("Disconnects another client's attachment to this terminal")
+                        }
                     }
                 }
             case .finished:

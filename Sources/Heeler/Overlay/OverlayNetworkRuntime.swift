@@ -2,6 +2,9 @@ import Foundation
 import HeelerOverlay
 import OSLog
 import Synchronization
+import HeelerExtensionCore
+import HeelerCore
+import HeelerTransport
 
 extension OverlayError {
     fileprivate var isDialFailure: Bool {
@@ -167,6 +170,8 @@ actor OverlayNetworkRuntime {
     /// (`signedOutMarker`) so a relaunch does not sign them in again.
     private var signedOut: Set<UUID> = []
     private var nodes: [UUID: Entry] = [:]
+    private var hibernated: Set<UUID> = []
+    private var networkChangedWhileHibernated: Set<UUID> = []
     private var retirements: [UUID: Retirement] = [:]
     /// The catalog entry each network's on-disk state was last validated
     /// against. A change that invalidates a Tailscale login (new auth key,
@@ -227,7 +232,7 @@ actor OverlayNetworkRuntime {
     nonisolated func route(for networkID: UUID) -> OverlayRoute {
         let name = catalog.withLock { $0.networks[networkID]?.network.displayName }
         return OverlayRoute(networkName: name ?? String(localized: "Overlay network")) { host, port, timeout in
-            try await self.dial(networkID: networkID, host: host, port: port, timeout: timeout)
+            OverlayStream(try await self.dial(networkID: networkID, host: host, port: port, timeout: timeout))
         }
     }
 
@@ -289,7 +294,20 @@ actor OverlayNetworkRuntime {
         networkID: UUID, host: String, port: UInt16, timeout: Duration
     ) async throws -> OverlayDialedStream {
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        let entry = try await entry(for: networkID, until: deadline, rejectSignedOut: true)
+        var currentEntry = try await entry(for: networkID, until: deadline, rejectSignedOut: true)
+        if hibernated.remove(networkID) != nil {
+            let networkChanged = networkChangedWhileHibernated.remove(networkID) != nil
+            let woke = await currentEntry.node.wake(
+                defaultInterface: NetworkPathChanges.currentDefaultInterface,
+                networkChanged: networkChanged)
+            if !woke {
+                if nodes[networkID]?.node === currentEntry.node, users[networkID] == nil, !hibernated.contains(networkID) {
+                    await retire(networkID, currentEntry)
+                }
+                currentEntry = try await entry(for: networkID, until: deadline, rejectSignedOut: true)
+            }
+        }
+        let entry = currentEntry
         try checkCancellation()
         let use = beginUse(networkID)
         do {
@@ -343,7 +361,20 @@ actor OverlayNetworkRuntime {
         startFailures[networkID] = nil
         clearSignedOut(networkID)
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        let entry = try await entry(for: networkID, until: deadline)
+        var currentEntry = try await entry(for: networkID, until: deadline)
+        if hibernated.remove(networkID) != nil {
+            let networkChanged = networkChangedWhileHibernated.remove(networkID) != nil
+            let woke = await currentEntry.node.wake(
+                defaultInterface: NetworkPathChanges.currentDefaultInterface,
+                networkChanged: networkChanged)
+            if !woke {
+                if nodes[networkID]?.node === currentEntry.node, users[networkID] == nil, !hibernated.contains(networkID) {
+                    await retire(networkID, currentEntry)
+                }
+                currentEntry = try await entry(for: networkID, until: deadline)
+            }
+        }
+        let entry = currentEntry
         try checkCancellation()
         let use = beginUse(networkID)
         do {
@@ -578,6 +609,8 @@ actor OverlayNetworkRuntime {
             throw error
         }
         signedOut.insert(networkID)
+        hibernated.remove(networkID)
+        networkChangedWhileHibernated.remove(networkID)
         nodes[networkID] = nil
         let previous = retirements[networkID]?.task
         let logout = Task { () -> (any Error)? in
@@ -637,8 +670,61 @@ actor OverlayNetworkRuntime {
     /// connections are already torn down by then, and the next dial after
     /// reactivation rebuilds.
     func suspend() async {
-        let retiring = nodes
-        let tasks = retiring.map { id, entry in beginRetirement(id, entry) }
+        var retiring: [(UUID, Entry)] = []
+        var hibernating: [(UUID, Entry)] = []
+        for (id, entry) in nodes {
+            if entry.node.supportsSuspendWake, cameUp.contains(id) {
+                hibernating.append((id, entry))
+            } else {
+                retiring.append((id, entry))
+            }
+        }
+        let retirementTasks = retiring.map { id, entry in beginRetirement(id, entry) }
+        var suspendTasks: [Task<Void, Never>] = []
+        for (id, entry) in hibernating {
+            hibernated.insert(id)
+            suspendTasks.append(Task { await entry.node.suspend() })
+        }
+        for task in retirementTasks {
+            await task.value
+        }
+        for task in suspendTasks {
+            await task.value
+        }
+        for (id, retirement) in retirements where retirementTasks.contains(retirement.task) {
+            retirements[id] = nil
+        }
+    }
+
+    func wakeForForeground(defaultInterface: String?) async {
+        let toWake = hibernated
+        var wakeResults: [(UUID, Entry, Bool)] = []
+        for id in toWake {
+            hibernated.remove(id)
+            let networkChanged = networkChangedWhileHibernated.remove(id) != nil
+            guard let entry = nodes[id] else { continue }
+            let woke = await entry.node.wake(
+                defaultInterface: defaultInterface,
+                networkChanged: networkChanged)
+            wakeResults.append((id, entry, woke))
+        }
+        for (id, entry, woke) in wakeResults {
+            if !woke, nodes[id]?.node === entry.node, users[id] == nil, !hibernated.contains(id) {
+                cameUp.remove(id)
+                _ = beginRetirement(id, entry)
+            }
+        }
+    }
+
+    func handleMemoryWarning() async {
+        let ids = Array(hibernated)
+        hibernated.removeAll()
+        networkChangedWhileHibernated.removeAll()
+        let tasks = ids.compactMap { id -> Task<Void, Never>? in
+            guard let entry = nodes[id] else { return nil }
+            cameUp.remove(id)
+            return beginRetirement(id, entry)
+        }
         for task in tasks {
             await task.value
         }
@@ -647,13 +733,79 @@ actor OverlayNetworkRuntime {
         }
     }
 
-    func handleNetworkPathChange(waitLimit: Duration = .seconds(2)) async {
-        let retiring = nodes
-        guard !retiring.isEmpty else { return }
-        let tasks = retiring.map { id, entry -> (UUID, Task<Void, Never>) in
+    func prewarm(networkIDs: [UUID]) async {
+        for networkID in networkIDs {
+            guard nodes[networkID] == nil, retirements[networkID] == nil, !isSignedOut(networkID) else {
+                continue
+            }
+            guard let published = catalog.withLock({ $0.networks[networkID] }),
+                published.network.kind == .tailscale
+            else { continue }
+            guard hasPersistedTailscaleLogin(networkID) || hasSavedSecret(for: published.network) else {
+                continue
+            }
+            Task {
+                await self.prewarmSingle(networkID: networkID)
+            }
+        }
+    }
+
+    private func prewarmSingle(networkID: UUID) async {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        guard let entry = try? await entry(for: networkID, until: deadline, rejectSignedOut: true) else {
+            return
+        }
+        let use = beginUse(networkID)
+        do {
+            try await entry.node.start(timeout: ContinuousClock.now.duration(to: deadline))
+            endUse(use, of: networkID, cameUp: true)
+        } catch {
+            endUse(use, of: networkID, cameUp: false)
+        }
+    }
+
+    private func hasPersistedTailscaleLogin(_ networkID: UUID) -> Bool {
+        guard let stateRoot else { return false }
+        let stateFile = stateRoot
+            .appendingPathComponent(networkID.uuidString, isDirectory: true)
+            .appendingPathComponent("tailscaled.state", isDirectory: false)
+        return FileManager.default.fileExists(atPath: stateFile.path)
+    }
+
+    private func hasSavedSecret(for network: OverlayNetwork) -> Bool {
+        guard let account = OverlaySecretAccount.secret(for: network) else { return false }
+        guard let data = try? secrets.read(account: account) else { return false }
+        return !data.isEmpty
+    }
+
+    func handleNetworkPathChange(
+        defaultInterface: String? = nil,
+        waitLimit: Duration = .seconds(2)
+    ) async {
+        var rebinding: [(UUID, Entry)] = []
+        var retiring: [(UUID, Entry)] = []
+        for (id, entry) in nodes {
+            if hibernated.contains(id) {
+                networkChangedWhileHibernated.insert(id)
+            } else if entry.node.supportsSuspendWake, cameUp.contains(id) {
+                rebinding.append((id, entry))
+            } else {
+                retiring.append((id, entry))
+            }
+        }
+        var tasks: [(UUID, Task<Void, Never>)] = retiring.map { id, entry in
             cameUp.remove(id)
             return (id, beginRetirement(id, entry))
         }
+        for (id, entry) in rebinding {
+            networkChangedWhileHibernated.remove(id)
+            let woke = await entry.node.wake(defaultInterface: defaultInterface, networkChanged: true)
+            if !woke, nodes[id]?.node === entry.node, users[id] == nil, !hibernated.contains(id) {
+                cameUp.remove(id)
+                tasks.append((id, beginRetirement(id, entry)))
+            }
+        }
+        guard !tasks.isEmpty else { return }
         let deadline = ContinuousClock.now.advanced(by: waitLimit)
         for (id, task) in tasks {
             if await Self.waitForRetirement(task, until: deadline),
@@ -858,6 +1010,8 @@ actor OverlayNetworkRuntime {
     /// `stop()`, against the catalog as it is by then.
     private func beginRetirement(_ networkID: UUID, _ entry: Entry) -> Task<Void, Never> {
         nodes[networkID] = nil
+        hibernated.remove(networkID)
+        networkChangedWhileHibernated.remove(networkID)
         let previous = retirements[networkID]?.task
         let task = Task {
             await previous?.value

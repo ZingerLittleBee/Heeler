@@ -218,7 +218,7 @@ def plain_line(path, method, params, identifier="1"):
 
 
 def run_scenario(root, version_source):
-    state = fixture.backend.load_state(root)
+    fixture.backend.load_state(root)
     started = fixture.start_core(root, SESSION, extra=EXTRA_ENVIRONMENT)
     if started.returncode:
         raise ScenarioError(f"the fixture core did not start: {started.stderr.decode(errors='replace')}")

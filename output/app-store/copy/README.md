@@ -18,5 +18,6 @@ before any upload, so store edits made since are not overwritten.
 
 `python3 scripts/test-store-shots.py` checks these character limits so edits
 fail locally before an App Store Connect upload is tried. To preview or apply an
-upload when the user asks to update the store listing, follow
-`docs/agents/store-screenshots.md`.
+upload when the user asks to update the store listing, run
+`python3 scripts/store-shots.py asc --help`; write actions print a plan until
+`--apply`.

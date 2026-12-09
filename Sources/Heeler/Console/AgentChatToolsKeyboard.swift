@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Chat's tools dock: the terminal's Skills and Snippets panes, and an Agent
 /// page whose keys reach the Agent's program through `agent.send_keys`.

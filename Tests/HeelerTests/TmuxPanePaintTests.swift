@@ -19,12 +19,12 @@ struct TmuxPanePaintTests {
         cursor: (Int, Int) = (3, 1), cursorFlag: Int = 1, alternate: Int = 0, saved: (Int, Int) = (0, 0),
         region: (Int, Int) = (0, 3), keypadCursor: Int = 0, keypad: Int = 0,
         mouse: [Int] = [0, 0, 0, 0, 0], insert: Int = 0, wrap: Int = 1, origin: Int = 0,
-        history: Int = 0, size: (Int, Int) = (20, 4), bracketedPaste: String = ""
+        history: Int = 0, size: (Int, Int) = (20, 4), bracketedPaste: String = "", inMode: Int = 0
     ) -> Data {
         let fields: [String] = [
             "%3", "@2", "\(size.0)", "\(size.1)", "\(history)", "\(cursor.0)", "\(cursor.1)", "\(cursorFlag)",
             "\(alternate)", "\(saved.0)", "\(saved.1)", "\(region.0)", "\(region.1)", "\(keypadCursor)", "\(keypad)",
-        ] + mouse.map(String.init) + ["\(insert)", "\(wrap)", "\(origin)", bracketedPaste]
+        ] + mouse.map(String.init) + ["\(insert)", "\(wrap)", "\(origin)", bracketedPaste, "\(inMode)"]
         return Data(fields.joined(separator: " ").utf8)
     }
 
@@ -59,7 +59,7 @@ struct TmuxPanePaintTests {
                 + "#{cursor_flag} #{alternate_on} #{alternate_saved_x} #{alternate_saved_y} "
                 + "#{scroll_region_upper} #{scroll_region_lower} #{keypad_cursor_flag} #{keypad_flag} "
                 + "#{mouse_standard_flag} #{mouse_button_flag} #{mouse_all_flag} #{mouse_utf8_flag} "
-                + "#{mouse_sgr_flag} #{insert_flag} #{wrap_flag} #{origin_flag} #{bracket_paste_flag}")
+                + "#{mouse_sgr_flag} #{insert_flag} #{wrap_flag} #{origin_flag} #{bracket_paste_flag} #{pane_in_mode}")
     }
 
     // MARK: Modes
@@ -83,9 +83,19 @@ struct TmuxPanePaintTests {
         #expect(try modes(modesLine(bracketedPaste: "0")).bracketedPaste == false)
     }
 
+    @Test func modesReadInATmuxModeSayNothingOfBracketedPaste() throws {
+        #expect(try modes(modesLine(bracketedPaste: "0", inMode: 1)).bracketedPaste == nil)
+        #expect(try modes(modesLine(bracketedPaste: "1", inMode: 1)).bracketedPaste == nil)
+        #expect(try modes(modesLine(bracketedPaste: "", inMode: 1)).bracketedPaste == nil)
+        #expect(try modes(modesLine(bracketedPaste: "0", inMode: 2)).bracketedPaste == nil)
+        #expect(try modes(modesLine(bracketedPaste: "0", inMode: 3)).inMode)
+        #expect(try !modes(modesLine(bracketedPaste: "1", inMode: 0)).inMode)
+    }
+
     @Test func aModesLineMissingFieldsIsNotRead() {
         #expect(TmuxPaneModes(Data("%3 @2 20 4".utf8)) == nil)
-        #expect(TmuxPaneModes(Data("%3 @2 wide 4 0 0 0 1 0 0 0 0 3 0 0 0 0 0 0 0 0 1 0 ".utf8)) == nil)
+        #expect(TmuxPaneModes(Data("%3 @2 wide 4 0 0 0 1 0 0 0 0 3 0 0 0 0 0 0 0 0 1 0  0".utf8)) == nil)
+        #expect(TmuxPaneModes(Data("%3 @2 20 4 0 0 0 1 0 0 0 0 3 0 0 0 0 0 0 0 0 1 0 1".utf8)) == nil)
     }
 
     // MARK: Bytes
@@ -204,12 +214,14 @@ struct TmuxPanePaintTests {
     }
 
     @Test func feedReadsBracketedPasteFrom37FlagAndTracksOutputBefore37AcrossRepaints() {
-        func completePaint(_ feed: inout TmuxPaneFeed, actions: [TmuxPaneFeed.Action], bracketedPaste: String) {
+        func completePaint(
+            _ feed: inout TmuxPaneFeed, actions: [TmuxPaneFeed.Action], bracketedPaste: String, inMode: Int = 0
+        ) {
             for case .send(let command, let tag) in actions {
                 let words = ScriptedTmuxHost.words(of: command.line)
                 let lines =
                     words.first == "display-message"
-                    ? [modesLine(bracketedPaste: bracketedPaste)]
+                    ? [modesLine(bracketedPaste: bracketedPaste, inMode: inMode)]
                     : [Data()]
                 _ = feed.receive(.replied(tag: tag, TmuxControlReply(number: tag, fromClient: true, succeeded: true, lines: lines)))
             }
@@ -222,6 +234,14 @@ struct TmuxPanePaintTests {
         #expect(modern.bracketedPaste == .enabled)
         _ = modern.receive(.output(pane: "%3", bytes: Data("\(escape)[?2004l".utf8)))
         #expect(modern.bracketedPaste == .disabled)
+
+        var moded = TmuxPaneFeed(pane: "%3", window: "@2", session: "$9", viewRows: 4, includingHistory: false)
+        completePaint(&moded, actions: moded.start(), bracketedPaste: "0", inMode: 1)
+        #expect(moded.bracketedPaste == .unreportedAndNotTurnedOff)
+        completePaint(&moded, actions: moded.repaint(), bracketedPaste: "1")
+        #expect(moded.bracketedPaste == .enabled)
+        completePaint(&moded, actions: moded.repaint(), bracketedPaste: "0", inMode: 1)
+        #expect(moded.bracketedPaste == .enabled)
 
         var older = TmuxPaneFeed(pane: "%3", window: "@2", session: "$9", viewRows: 4, includingHistory: false)
         completePaint(&older, actions: older.start(), bracketedPaste: "")

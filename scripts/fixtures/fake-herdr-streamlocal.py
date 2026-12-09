@@ -8,7 +8,6 @@ import signal
 import socket
 import threading
 import time
-from typing import Optional
 
 # One scripted run, spelled `fixture:<behavior>:<unique>`. Tests plant it in a
 # request parameter the Transport carries to herdr — `tab.create`'s cwd,
@@ -253,14 +252,14 @@ class Server:
                     return
 
     @staticmethod
-    def _fixture_token(value: object, prefix: str) -> Optional[str]:
+    def _fixture_token(value: object, prefix: str) -> str | None:
         if not isinstance(value, str) or not value.startswith(prefix):
             return None
         token = value[len(prefix) :]
         return token or None
 
     @staticmethod
-    def _scripted_run_token(params: object) -> Optional[str]:
+    def _scripted_run_token(params: object) -> str | None:
         if not isinstance(params, dict):
             return None
         match = SCRIPT_TOKEN_PATTERN.search(
@@ -280,7 +279,7 @@ class Server:
         with self.script_lock:
             return "\n".join(self.recorded_requests.get(token, []))
 
-    def _scripted_error(self, method: str, token: Optional[str]) -> Optional[dict]:
+    def _scripted_error(self, method: str, token: str | None) -> dict | None:
         """The failure a token scripts for `agent.start`, or None to succeed.
 
         `busyN` refuses the first N starts with `agent_pane_busy`, the way
@@ -423,7 +422,7 @@ class Server:
             except BrokenPipeError:
                 return
 
-    def _result(self, method: str, params: object, token: Optional[str] = None) -> object:
+    def _result(self, method: str, params: object, token: str | None = None) -> object:
         if token is not None:
             scripted = self._scripted_result(method, token)
             if scripted is not None:
@@ -572,7 +571,7 @@ class Server:
             return {"type": "tab_info", "tab": tab}
         return {"type": "ok"}
 
-    def _scripted_result(self, method: str, token: str) -> Optional[object]:
+    def _scripted_result(self, method: str, token: str) -> object | None:
         """Ids derived from `token`, so a scripted launch stays self-identifying.
 
         `tab.create`, `worktree.create` and `workspace.create` hand the
@@ -654,7 +653,7 @@ class Server:
         pane_id: str = "pane-1",
         workspace_id: str = "workspace-1",
         status: str = "idle",
-        tab_id: Optional[str] = None,
+        tab_id: str | None = None,
     ) -> object:
         if tab_id is None:
             if workspace_id == "workspace-worktree":

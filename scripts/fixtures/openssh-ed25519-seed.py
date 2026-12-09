@@ -27,7 +27,7 @@ def read_string(blob: bytes, offset: int) -> tuple[bytes, int]:
 def seed(path: str) -> bytes:
     lines = []
     inside = False
-    with open(path, "r", encoding="ascii") as handle:
+    with open(path, encoding="ascii") as handle:
         for line in handle:
             line = line.strip()
             if line.startswith("-----BEGIN "):

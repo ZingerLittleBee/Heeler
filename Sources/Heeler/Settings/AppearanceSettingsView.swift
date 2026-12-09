@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Settings › Appearance: the theme, which terminals, Chat and the app all
 /// wear, then the terminal's and Chat's own font and text size, each surface
@@ -110,10 +112,6 @@ private struct TerminalAppearanceSection: View {
     }
 }
 
-/// Where Fold Finished Turns is kept. On by default.
-enum ChatFoldSettings {
-    static let defaultsKey = "chat.fold-finished-turns"
-}
 
 /// The conversation's font and text size with a sample in them, and Fold
 /// Finished Turns, which is how a turn reads once it ends.

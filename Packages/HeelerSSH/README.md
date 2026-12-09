@@ -38,10 +38,8 @@ make verify-ssh-artifacts
 OpenSSL is built without its legacy provider and without the legacy algorithms
 listed in the provenance record. The pinned libssh2 snapshot disables obsolete
 algorithms upstream; the build additionally defines `LIBSSH2_NO_AES_CBC`,
-enables delayed post-auth `zlib@openssh.com` compression (Host-to-App only,
-linking system `libz`), and applies
-`Patches/libssh2-remote-decomp-check.patch` to fix upstream `src/transport.c`'s
-asymmetric decompression check (`session->remote.comp` instead of `local.comp`).
+and enables delayed post-auth `zlib@openssh.com` compression (Host-to-App only,
+linking system `libz`).
 
 ## Session scheduling
 

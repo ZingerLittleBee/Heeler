@@ -1,10 +1,8 @@
-<!-- Translated from docs/guides/easytier.md at f5dee266 -->
-
 # 通过 EasyTier 连接 Heeler
 
-EasyTier 将 Heeler 与你的 Mac 接入同一个私有 Overlay Network，使 Heeler 能通过 SSH 连接 Mac。Heeler 会直接加入该网络，因此手机上无需安装 EasyTier 应用或配置系统 VPN。
+EasyTier 将 Heeler 与你的 Host（运行 Herdr TUI、Herdr Core、Tmux 或 Rex 的 macOS、Linux 或 Windows 机器）接入同一个私有 Overlay Network，使 Heeler 能通过 SSH 连接它。Heeler 会直接加入该网络，因此手机上无需安装 EasyTier 应用或配置系统 VPN。
 
-你需要使用包含 **Settings > Overlay Networks** 的 Heeler 版本。
+你需要使用包含 **设置 > 叠加网络（Settings > Overlay Networks）** 的 Heeler 版本。
 
 在 Heeler 中配置 EasyTier 有两种模式：
 
@@ -17,8 +15,8 @@ EasyTier 将 Heeler 与你的 Mac 接入同一个私有 Overlay Network，使 He
 
 ## 开始之前
 
-- 先完成[准备 Host](overlay-networks.md#准备-host)（开启“远程登录”、启动 Herdr 并配置登录方式）。
-- 在 **System Settings > Network** 中查看 Mac 的局域网 IP 地址。下文示例使用 `192.168.1.20`。
+- 先完成[准备 Host](overlay-networks.md#准备-host)（开启 SSH、启动所选后端并配置登录方式）。下方命令以 macOS 为例；Linux 与 Windows 请使用对应平台的 EasyTier 发布包并传入相同参数。
+- 查看 Host 的局域网 IP 地址（macOS 上为 **系统设置 > 网络**）。下文示例使用 `192.168.1.20`。
 - 选定一个网络名称和一个高强度密钥（该密钥不是你的 SSH 密码）。
 
 下文示例使用以下数值：
@@ -254,5 +252,3 @@ Host 的地址仍保持为 `10.144.144.2`、端口 `22`，不要改成 VPS 的�
 如需让 EasyTier 在 Mac 上开机自启，请参阅 EasyTier 的 [macOS 服务配置指南](https://github.com/EasyTier/easytier.github.io/blob/main/en/guide/network/install-as-a-macos-service.md)。
 
 命令已对照 EasyTier v2.6.4（macOS）核对（2026 年 10 月）。
-
-维护者：参见[指南维护记录](../../agents/overlay-network-guides.md)。

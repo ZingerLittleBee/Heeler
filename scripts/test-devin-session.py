@@ -128,7 +128,7 @@ class DevinSessionRead(unittest.TestCase):
         self.put(1, None, "user", prompt, meta={"is_user_input": True})
         self.put(2, 1, "assistant", [{"type": "thinking", "text": "private"}, {"type": "text", "text": answer}])
         self.put(3, 2, "tool", "private tool output")
-        for offset, (row, body) in enumerate(zip(self.page()["rows"], (prompt, answer))):
+        for offset, (row, body) in enumerate(zip(self.page()["rows"], (prompt, answer), strict=False)):
             self.assertEqual(row["fullText"]["length"], len(body))
             self.assertEqual(row["text"], body[:8192])
             text = row["text"]

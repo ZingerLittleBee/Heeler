@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a herdr-core launch and installed-agent discovery through real shells.
 
-Compiles Sources/Heeler/Transport/HerdrCore/HerdrCoreShellLaunch.swift with a
+Compiles Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreShellLaunch.swift with a
 small driver. Each interactive shell found here (bash, zsh, fish) then runs the
 argv Heeler would give the core, and the discovery script as an exec does, under
 a fake home whose startup file alone puts the stub programs on PATH. Needs
@@ -9,7 +9,6 @@ swiftc; uses only Python's standard library. Nothing here starts a core.
 """
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -19,10 +18,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreShellLaunch.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreLocator.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreSessionName.swift",
-    ROOT / "Sources/Heeler/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreShellLaunch.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreLocator.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreSessionName.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
     ROOT / "scripts/fixtures/herdr-core-tool-stubs.swift",
     ROOT / "scripts/fixtures/string-localized-shim.swift",
 ]
@@ -31,6 +30,10 @@ MARKER = "rc-sourced"
 
 MAIN = """
 import Foundation
+
+package enum UsageAccountFile {
+    package static func isVariable(_ key: String) -> Bool { false }
+}
 
 let arguments = CommandLine.arguments
 let nonce = "%s"
@@ -96,7 +99,7 @@ class ShellLaunchTests(unittest.TestCase):
         main.write_text(MAIN)
         cls.driver = Path(cls.build.name) / "driver"
         result = subprocess.run(
-            ["swiftc", "-o", str(cls.driver), str(main), *map(str, SOURCES)],
+            ["swiftc", "-package-name", "heelerkit", "-o", str(cls.driver), str(main), *map(str, SOURCES)],
             capture_output=True, text=True, timeout=300)
         if result.returncode != 0:
             raise AssertionError(result.stderr)
@@ -117,6 +120,7 @@ class ShellLaunchTests(unittest.TestCase):
             path.chmod(0o700)
         posix = f'echo welcome from the rc\nexport PATH="$HOME/rc-bin:$PATH"\nexport HEELER_RC_MARKER={MARKER}\n'
         (self.home / ".bashrc").write_text(posix)
+        (self.home / ".bash_profile").write_text('. "$HOME/.bashrc"\n')
         (self.home / ".zshrc").write_text(posix)
         fish = self.home / ".config/fish"
         fish.mkdir(parents=True)
@@ -136,7 +140,7 @@ class ShellLaunchTests(unittest.TestCase):
             with self.subTest(shell=shell):
                 argv = json.loads(self.drive("argv", shell, "heeler-stub", *HOSTILE))
                 self.assertEqual(argv[0], shell)
-                self.assertEqual(argv[1], "-ic")
+                self.assertEqual(argv[1], "-lic")
                 result = subprocess.run(
                     argv, env=self.environment(), stdin=subprocess.DEVNULL, capture_output=True,
                     text=True, timeout=30)

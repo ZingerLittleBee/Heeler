@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// Send to Agent: what the Agent is asked to do with a pull request or an
 /// issue, then which Agent on the item's Host gets it. Picking one puts the

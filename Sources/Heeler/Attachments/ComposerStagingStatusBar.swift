@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerDomain
 
 /// The staging's progress or result, with its commands, above the Composer:
 /// the same bar on the Agent terminal and in Chat. Empty while idle, and

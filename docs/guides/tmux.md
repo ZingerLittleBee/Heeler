@@ -5,10 +5,19 @@ Connect Heeler to a Tmux server you already run on a Mac or Linux Host over SSH,
 ## Before you start
 
 - [Heeler](https://apps.apple.com/app/id6797263135) installed on your iPhone or iPad.
-- Remote Login turned on for the Mac and its SSH fingerprint noted: [Prepare the Host](overlay-networks.md#prepare-the-host). On Linux, run OpenSSH. Native Windows is not supported for Tmux Hosts.
-- Tmux 3.3 or newer (`tmux -V`) on your login shell's `PATH`. Ubuntu 22.04 and AlmaLinux or Rocky Linux 9 ship Tmux 3.2a, so install a newer build there first.
-- A running Tmux server on the Mac (`tmux` or `tmux -L <name>`). On Linux, you can start Tmux ahead of time, tap **Start Tmux** on the Server's page, or let **New Workspace** start it later.
+- SSH enabled on the Host: [Prepare the Host](overlay-networks.md#prepare-the-host) (macOS Remote Login or Linux OpenSSH). Native Windows is not supported for Tmux Hosts.
+- Tmux 3.3 or newer (`tmux -V`) on your login shell's `PATH` (see [Install or upgrade Tmux](#install-or-upgrade-tmux) below).
+- A running Tmux server on macOS (`tmux` or `tmux -L <name>`). On Linux, you can start Tmux ahead of time, tap **Start Tmux** on the Server's page, or let **New Workspace** start it later.
+- Optional: [Node.js](https://nodejs.org/) 20 or newer if you plan to use QR pairing (`npx -y heeler-pair@latest`) or the [Host Helper](#host-helper). On Ubuntu 24.04 and Debian 12, `apt install nodejs` ships Node 18, which is too old; install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew.
 - A way for your iPhone or iPad to reach the Host: directly on the same network, over an [overlay network](overlay-networks.md), or through a [Jump Host](vps-jump-host-setup.md). A Host can have [multiple routes](host-routes.md).
+
+## Install or upgrade Tmux
+
+Check your installed version first with `tmux -V`. Heeler requires **Tmux 3.3 or newer** (3.5+ adds `extended-keys` support for Shift-Return):
+
+- **macOS (Homebrew):** `brew install tmux`
+- **Ubuntu 24.04+ / Debian 12+:** `sudo apt update && sudo apt install tmux` (ships 3.3a / 3.4)
+- **Ubuntu 22.04 / AlmaLinux 9 / Rocky Linux 9:** System packages ship Tmux 3.2a, which is too old. Install a newer build via [Homebrew on Linux](https://brew.sh/) (`brew install tmux`), `conda`/`pixi` (`conda install -c conda-forge tmux`), a static build from [tmux-builds](https://github.com/tmux/tmux-builds/releases), or [building from source](https://github.com/tmux/tmux/wiki/Installing), and ensure it is on your login shell's `PATH`.
 
 ## Add a Host
 
@@ -18,7 +27,7 @@ Heeler never starts a Tmux server when connecting or checking.
 
 1. In **Hosts**, tap **+**, or **Add Manually** when empty. You can [scan a Pairing Code](pairing.md#pair-a-machine-without-herdr) instead, which skips this step and goes straight to [choosing the Servers](#2-choose-the-servers).
 2. Enter the **Address** and your SSH **User**. **More Options** has the port, a Jump Host and an overlay network.
-3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into the Host's `~/.ssh/authorized_keys`.
+3. Pick **Device Key**, **RSA Key**, or **Password**. For **Device Key**, copy the public-key line into the Host's `~/.ssh/authorized_keys` (`chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`).
 4. Tap **Connect**, check the Host's key fingerprint, and tap **Trust and Continue**.
 
 | Connect | Trust |
@@ -100,6 +109,7 @@ Live terminals open on the Pane itself, even when a Tmux window is split across 
 
 - **Window sizing:** While you view a Pane on iPhone or iPad, Heeler sizes that window to fit your screen and stays within an open desktop terminal on the same window. Leaving the Pane hands window sizing back to your other clients, and other windows in the session are not resized.
 - **Scrolling and taps:** In a program that tracks the mouse, dragging scrolls it, the **Earlier message** and **Newer message** buttons step through it, and taps reach it as clicks, whatever Tmux's `mouse` setting. While the pane is in Tmux copy mode or another Tmux mode, none of these reach it; leave that mode on the desktop first.
+- **Copy mode:** Typing, pasting, **Send**, **Stop**, and tapping buttons on **Blocked** prompts, in the terminal or in **Chat**, take the pane out of Tmux copy mode or any other Tmux mode first, so a desktop terminal reading the pane's scrollback returns to the live screen.
 - **Send and Stop:** **Send** pastes your draft and presses Enter once it checks that the same Agent still leads the pane, is not **Blocked**, and accepts a paste. While **Working** or **Blocked** with an empty draft, **Send** becomes **Stop** for every supported Agent, Grok Build included.
 - **Add:** Tap **Add** in the Composer, or **Add Image**, **Paste Image**, or **Add File** under **More** in Direct Input, to upload an image or file over SFTP and insert its path.
 - **Changes and Skills:** Open **Changes** from an Agent's header or **More** menu to inspect uncommitted Git changes in its directory, and use `/` or **Skills** in the Composer, Direct Input, or Chat to browse and insert skills from the Host.
@@ -151,7 +161,7 @@ In **Chat**, you can read conversations, **Send** messages, **Stop** a turn, and
 | Amp | On macOS and Linux, install Heeler's Amp plugin from Chat and reload plugins in Amp (**Ctrl+O** → **plugins › reload**). Chat reads and sends in the active thread; use the terminal for attachments, commands, and approvals. |
 | OpenCode | Opens on macOS and Linux. Binds when Heeler started it or with Heeler's OpenCode plugin (offered from Chat). Otherwise use **Choose a Conversation**. |
 
-When Chat cannot prove which conversation a Pane is showing, it displays **Can't Tell the Conversation** with **Check Again** and **Choose a Conversation**. Picking a conversation and tapping **Use This Conversation** remembers that choice for the Pane until the Agent or Tmux server ends.
+When Chat cannot prove which conversation a Pane is showing, it displays **Can't Tell the Conversation** with **Check Again** and **Choose a Conversation**. While Chat still shows saved messages, tap the **Can't Tell the Conversation** row above the message field for them. Picking a conversation and tapping **Use This Conversation** remembers that choice for the Pane until the Agent or Tmux server ends.
 
 While Chat shows the Agent's turn, **Stop** first checks that the same turn is still running in that conversation, including one you chose. A Codex conversation you chose is the exception, because Codex can run a side chat's turn in the same Pane, so stop it in the terminal. If the Pane has moved to another conversation or the turn has ended, Stop presses nothing and says it couldn't verify the active turn. Check the conversation, or stop the Agent in its terminal.
 
@@ -159,7 +169,7 @@ After Heeler connects, it reads each Agent's conversation in the background, so 
 
 ## Host Helper
 
-Everyday terminal and Chat use do not require the Host Helper. Install it on macOS or Linux (Node.js 20 or newer) to add:
+Everyday terminal and Chat use do not require the Host Helper. Install it on macOS or Linux (Node.js 20 or newer; on Ubuntu 24.04 / Debian 12 do not rely on `apt`'s Node 18 — install Node 20+ via [NodeSource](https://nodesource.com/), `fnm`, `nvm`, or Homebrew) to add:
 
 - **Agent Notifications** (**Blocked**, **Error**, and **Done**), in-app banners, and **Live Activity**;
 - **[Usage](usage.md)** (Token Usage, Usage Limits, and Home Screen and Lock Screen widgets);
@@ -181,6 +191,5 @@ For what each notification means and what to check when none arrive, see [Get Ag
 - **Pi and Oh My Pi extensions:** They report **Idle**, **Working**, **Done**, and **Error**, not **Blocked**, and starting Pi via `npx` does not load the extension.
 - **Panes already redirecting output:** If you already redirect a pane's output in Tmux, Heeler leaves it alone and Codex, Grok Build, OpenCode, Oh My Pi, or Antigravity CLI in that pane stays **Unknown**.
 - **Wrapper scripts:** A script that starts an Agent as a child process stays in **Terminals**; end the script with `exec`, such as `exec claude "$@"`, so the Agent leads the pane.
-- **What has been tested so far:** Tmux Hosts have been exercised in the iOS Simulator against macOS (Tmux 3.3 and 3.7b) and Debian 12 (Tmux 3.3, 3.3a, and 3.7b) Hosts, including starting a stopped Linux server from **New Workspace**, with live Agents, **Chat**, Claude Code hooks, and the Host Helper. They have not been tried on a physical iPhone or iPad.
 
-Last checked on 2026-11-27 against macOS and Debian 12 Hosts with Tmux 3.3, 3.3a, and 3.7b.
+Last checked on 2026-12-07 against macOS, Debian 12, and Ubuntu 24.04 Hosts with Tmux 3.3, 3.3a, 3.4, and 3.7b.

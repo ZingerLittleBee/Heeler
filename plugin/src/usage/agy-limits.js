@@ -85,7 +85,8 @@ function parseAgyReading(stdout) {
         }
         const durationMinutes = durationOfWindow(bucket.window);
         const suffix = windowSuffix(durationMinutes, bucket.name);
-        const label = prefix && (multipleGroups || !/^usage$/i.test(prefix)) ? `${prefix} · ${suffix}` : suffix;
+        const group = prefix && (multipleGroups || !/^usage$/i.test(prefix)) ? prefix : null;
+        const label = group ? `${group} · ${suffix}` : suffix;
         const reset = bucket.reset_time;
         const milliseconds = reset == null || reset === "" ? null : typeof reset === "string" ? Date.parse(reset) : NaN;
         if (milliseconds !== null && !Number.isFinite(new Date(milliseconds).getTime())) {
@@ -99,6 +100,7 @@ function parseAgyReading(stdout) {
           resetsAt: milliseconds === null || milliseconds <= 0 ? null : new Date(milliseconds).toISOString(),
           expired: false,
           label,
+          ...(group ? { group } : {}),
         });
       }
       // Show shorter windows (5-hour) ahead of longer ones (Weekly), matching Claude Code and Codex.
@@ -213,16 +215,13 @@ function runAgyUsageCommand(executable, runtime, directory) {
   });
 }
 
-/**
- * Ask Antigravity CLI (`agy -p "/usage" --output-format json`) to report its
- * own plan limits. Requires `version` >= 1.1.11 so `/usage` never runs as a prompt.
- */
-export async function readAgyLimits(runtime, directory, version = null) {
+export async function readAgyLimits(runtime, directory, version = null, options = {}) {
   const executable = agyExecutable(runtime);
   if (!executable) return unavailable("programMissing");
   if (!Array.isArray(version) || agyAtOrBefore(version)) return unavailable("programTooOld");
-  if (process.platform === "darwin" && !(await keychainUsable(runtime, directory))) {
-    return unavailable("keychainUnavailable");
+  if (process.platform === "darwin") {
+    const usable = typeof options.keychainOk === "boolean" ? options.keychainOk : await keychainUsable(runtime, directory);
+    if (!usable) return unavailable("keychainUnavailable");
   }
   return runAgyUsageCommand(executable, runtime, directory);
 }
@@ -230,14 +229,17 @@ export async function readAgyLimits(runtime, directory, version = null) {
 export const AGY_REQUEST = "agy-request.json";
 export const AGY_READING = "agy-reading.json";
 
-/** Answers one pending `usage-agy-limits` request in herdr's GUI session on macOS. */
 export async function answerAgyLimitsRequest(runtime, directory) {
   const path = join(directory, AGY_REQUEST);
   const request = readJSON(path);
   rmSync(path, { force: true });
   if (typeof request?.token !== "string") return;
-  const reading = await readAgyLimits(runtime, directory, request.version);
-  writeJSON(join(directory, AGY_READING), { token: request.token, reading });
+  try {
+    const reading = await readAgyLimits(runtime, directory, request.version);
+    writeJSON(join(directory, AGY_READING), { token: request.token, reading });
+  } catch {
+    writeJSON(join(directory, AGY_READING), { token: request.token, reading: failed("requestFailed") });
+  }
 }
 
 export function cacheAgyLimits(previous, reading, now = Date.now()) {

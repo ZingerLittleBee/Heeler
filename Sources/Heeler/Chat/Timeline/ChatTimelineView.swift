@@ -1,7 +1,14 @@
 import SwiftUI
 import UIKit
+import HeelerCore
+import HeelerChatCore
 
 /// SwiftUI's handle on `ChatTimelineController`.
+struct ChatTimelineEntryJumpRequest: Equatable, Sendable {
+    let token: Int
+    let entryID: ChatEntryID
+}
+
 struct ChatTimelineView: UIViewControllerRepresentable {
     let state: ChatTimelineState
     var timelineModel: ChatTimelineModel? = nil
@@ -29,6 +36,9 @@ struct ChatTimelineView: UIViewControllerRepresentable {
     var collapseControlClearance: CGFloat = 0
     /// Height of the Earlier Message button at the end of the list.
     var jumpControlClearance: CGFloat = 0
+    var artifactControlClearance: CGFloat = 0
+    var entryJumpRequest: ChatTimelineEntryJumpRequest? = nil
+    var pinnedPromptHeight: CGFloat = 0
     /// Room at the trailing edge rows end short of, for chrome floating
     /// over it; the list still runs to the edge.
     var trailingReserve: CGFloat = 0
@@ -47,7 +57,8 @@ struct ChatTimelineView: UIViewControllerRepresentable {
         Coordinator(
             jumpRequest: jumpRequest, previousMessageRequest: previousMessageRequest,
             nextMessageRequest: nextMessageRequest, topJumpRequest: topJumpRequest,
-            followRequest: followRequest, collapseRequest: collapseRequest)
+            followRequest: followRequest, collapseRequest: collapseRequest,
+            entryJumpToken: entryJumpRequest?.token)
     }
 
     func makeUIViewController(context: Context) -> ChatTimelineController {
@@ -58,7 +69,9 @@ struct ChatTimelineView: UIViewControllerRepresentable {
         bottomEdge.controller = controller
         controller.setCollapseControlClearance(collapseControlClearance)
         controller.setJumpControlClearance(jumpControlClearance)
+        controller.setArtifactControlClearance(artifactControlClearance)
         controller.setTrailingReserve(trailingReserve)
+        controller.setPinnedPromptHeight(pinnedPromptHeight)
         controller.view.accessibilityElementsHidden = hidesFromAccessibility
         controller.apply(state)
         controller.setHoldingTopJump(isHoldingTopJump)
@@ -73,7 +86,9 @@ struct ChatTimelineView: UIViewControllerRepresentable {
         bottomEdge.controller = controller
         controller.setCollapseControlClearance(collapseControlClearance)
         controller.setJumpControlClearance(jumpControlClearance)
+        controller.setArtifactControlClearance(artifactControlClearance)
         controller.setTrailingReserve(trailingReserve)
+        controller.setPinnedPromptHeight(pinnedPromptHeight)
         controller.view.accessibilityElementsHidden = hidesFromAccessibility
         controller.apply(state)
         controller.refreshPreviousMessageAvailability()
@@ -103,6 +118,10 @@ struct ChatTimelineView: UIViewControllerRepresentable {
             coordinator.collapseRequest = collapseRequest
             controller.collapseCurrentTrajectory()
         }
+        if let entryJumpRequest, coordinator.entryJumpToken != entryJumpRequest.token {
+            coordinator.entryJumpToken = entryJumpRequest.token
+            controller.jumpToEntry(entryJumpRequest.entryID)
+        }
     }
 
     @MainActor
@@ -113,10 +132,12 @@ struct ChatTimelineView: UIViewControllerRepresentable {
         var topJumpRequest: Int
         var followRequest: Int
         var collapseRequest: Int
+        var entryJumpToken: Int?
 
         init(
             jumpRequest: Int, previousMessageRequest: Int, nextMessageRequest: Int,
-            topJumpRequest: Int, followRequest: Int, collapseRequest: Int
+            topJumpRequest: Int, followRequest: Int, collapseRequest: Int,
+            entryJumpToken: Int? = nil
         ) {
             self.jumpRequest = jumpRequest
             self.previousMessageRequest = previousMessageRequest
@@ -124,6 +145,7 @@ struct ChatTimelineView: UIViewControllerRepresentable {
             self.topJumpRequest = topJumpRequest
             self.followRequest = followRequest
             self.collapseRequest = collapseRequest
+            self.entryJumpToken = entryJumpToken
         }
     }
 }
@@ -341,7 +363,7 @@ private struct ChatJumpSegmentButtonStyle: ButtonStyle {
 /// glass, held a little more solid where it floats over the conversation's
 /// text, and smaller than the header's controls so it hides less of it.
 /// Taps still land anywhere in a control-sized square around it.
-private struct ChatFloatingIcon: View {
+struct ChatFloatingIcon: View {
     static let glassOpacity: Double = 0.9
     static let diameter: CGFloat = 36
 

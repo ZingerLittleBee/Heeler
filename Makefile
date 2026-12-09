@@ -21,7 +21,7 @@ TEST_FLAGS ?=
 TEST_SELECTOR ?=
 TEST_XCTESTRUN ?=
 export TEST_FLAGS TEST_SELECTOR TEST_XCTESTRUN TOOL_TESTS
-export VERSION BUILD TAG DRY_RUN YES
+export VERSION BUILD TAG DRY_RUN YES SKIP_CI_CHECK
 export ADHOC_DIR ADHOC_URL ADHOC_UDID ADHOC_IPA ADHOC_PUBLISH_URL
 BUILD_FLAGS ?=
 IOS_WATCH_DEBOUNCE ?= 1s
@@ -30,8 +30,9 @@ IOS_WATCH_DEBOUNCE ?= 1s
 # `make install DEVICE=<udid>` or `make install-ipad DEVICE_IPAD=<udid>`.
 DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
 DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
+RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,$(if $(shell command -v uvx 2>/dev/null),uvx ruff,ruff))
 
-.PHONY: help generate resolve build test test-app test-ipad test-ci-app test-ci-package test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
+.PHONY: help generate resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
 
 # Command-line DERIVED overrides remain supported for either platform.
 test-app test-directory-browser-ui sim build-sim sim-id: DERIVED = $(DERIVED_SIMULATOR)
@@ -62,10 +63,11 @@ CI_APP_BUILD = -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 	-destination 'generic/platform=iOS Simulator' ARCHS="$$(uname -m)" \
 	-derivedDataPath '$(CURDIR)/.ci/app-derived' \
 	-clonedSourcePackagesDirPath '$(CURDIR)/.ci/source-packages' \
+	-onlyUsePackageVersionsFromResolvedFile \
 	COMPILATION_CACHE_ENABLE_CACHING=YES \
 	'COMPILATION_CACHE_CAS_PATH=$(CURDIR)/.ci/app-compilation-cache' \
-	COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
-	GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO
+	GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO \
+	SWIFT_EMIT_LOC_STRINGS=NO ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO
 
 .PHONY: build-ci-app-only
 build-ci-app-only: ## Compile the committed app and extensions, without the test bundle or a Simulator
@@ -73,23 +75,7 @@ build-ci-app-only: ## Compile the committed app and extensions, without the test
 
 .PHONY: build-ci-app
 build-ci-app: ## Compile the committed app, extensions and test bundle without running tests or booting a Simulator
-	xcodebuild build-for-testing $(CI_APP_BUILD)
-
-.PHONY: pack-ci-app-products pack-ci-package-products
-pack-ci-app-products: ## Archive build-ci-app's products for full verification's app workers
-	tar -cf '$(CURDIR)/.ci/app-products.tar' -C '$(CURDIR)/.ci/app-derived' Build/Products
-
-pack-ci-package-products: ## Archive build-ci-package's products for full verification
-	tar -cf '$(CURDIR)/.ci/package-products.tar' -C '$(CURDIR)/.ci/package-derived' Build/Products
-
-.PHONY: build-ci-package
-build-ci-package: ## Compile HeelerSSH and its tests without running tests or booting a Simulator
-	cd Packages/HeelerSSH && xcodebuild build-for-testing -scheme HeelerSSH \
-		-destination 'generic/platform=iOS Simulator' ARCHS="$$(uname -m)" \
-		-derivedDataPath '$(CURDIR)/.ci/package-derived' \
-		COMPILATION_CACHE_ENABLE_CACHING=YES \
-		'COMPILATION_CACHE_CAS_PATH=$(CURDIR)/.ci/app-compilation-cache' \
-		GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO
+	xcodebuild build-for-testing -enableCodeCoverage NO $(CI_APP_BUILD)
 
 ifeq ($(strip $(TEST_XCTESTRUN)),)
 test-app: generate
@@ -122,8 +108,43 @@ test-ci-app: ## Run the committed-project CI app lane (CI_APP_SHARD, no generate
 		HEELER_CI_SIMULATOR_UDID='$(or $(SIMULATOR_UDID),$(HEELER_CI_SIMULATOR_UDID))' \
 		scripts/run-ci-ios-tests.sh
 
-test-ci-package: ## Run the committed-project CI SSH package lane (SIMULATOR_UDID)
-	HEELER_CI_LANE=package HEELER_CI_SIMULATOR_UDID='$(or $(SIMULATOR_UDID),$(HEELER_CI_SIMULATOR_UDID))' \
+test-ci-package:
+	HEELER_CI_LANE=package scripts/run-ci-ios-tests.sh
+
+test-ci-macos-unit:
+	HEELER_CI_LANE=macos-unit scripts/run-ci-ios-tests.sh
+
+test-ci-macos-session-weak:
+	HEELER_CI_LANE=macos-session-weak scripts/run-ci-ios-tests.sh
+
+test-ci-macos-transport:
+	HEELER_CI_LANE=macos-transport scripts/run-ci-ios-tests.sh
+
+COMMA := ,
+OVERLAY_DERIVED ?= $(DERIVED_SIMULATOR)-overlay
+OVERLAY_SKIP_LIVE_TESTS := \
+	-skip-testing:HeelerOverlayTests/EasyTierMultiLiveTests \
+	-skip-testing:HeelerOverlayTests/TailscaleLiveTests \
+	-skip-testing:HeelerOverlayTests/TailscaleTwoTailnetLiveTests \
+	-skip-testing:HeelerOverlayTests/ZeroTierLiveTests \
+	-skip-testing:HeelerOverlayTests/ZeroTierDupIPTests
+
+test-overlay-unit: ## Run non-live HeelerOverlay unit tests on an iOS Simulator
+	cd Packages/HeelerOverlay && xcodebuild test -scheme HeelerOverlay \
+		-destination '$(if $(SIMULATOR_UDID),platform=iOS Simulator$(COMMA)id=$(SIMULATOR_UDID),$(SIM_DESTINATION))' \
+		-derivedDataPath '$(CURDIR)/$(OVERLAY_DERIVED)' \
+		-clonedSourcePackagesDirPath '$(CURDIR)/.ci/overlay-source-packages' \
+		-collect-test-diagnostics never COMPILER_INDEX_STORE_ENABLE=NO \
+		$(OVERLAY_SKIP_LIVE_TESTS)
+
+test-ci-overlay-unit:
+	$(MAKE) test-overlay-unit \
+		OVERLAY_DERIVED='.ci/overlay-derived' \
+		SIM_DESTINATION='$(if $(HEELER_CI_SIMULATOR_OS),platform=iOS Simulator$(COMMA)name=$(SIM)$(COMMA)OS=$(HEELER_CI_SIMULATOR_OS),$(SIM_DESTINATION))'
+
+test-ci-ios-simulator:
+	HEELER_CI_LANE=ios-simulator \
+		HEELER_CI_SIMULATOR_UDID='$(or $(SIMULATOR_UDID),$(HEELER_CI_SIMULATOR_UDID))' \
 		scripts/run-ci-ios-tests.sh
 
 test-weak-network-proxy: ## Test real TCP impairment, buffering, and proxy cleanup
@@ -137,6 +158,12 @@ check-test-membership: ## Check that the committed project compiles every app te
 
 check-invariants: ## Check Swift safety, layer boundaries, exact pins, and target membership
 	python3 scripts/check-swift-invariants.py
+
+check-lint: ## Check Python scripts with ruff and JS/TS packages with oxlint and tsc
+	$(RUFF) check scripts/
+	npm --prefix plugin run check
+	npm --prefix relay run check
+	pnpm --dir adhoc-host run check
 
 test-tools: check-agent-docs check-test-membership check-invariants ## Test agent tooling, or run the named TOOL_TESTS sequentially
 	python3 scripts/run-tool-tests.py
@@ -222,6 +249,7 @@ archive: generate ## Archive locally for inspection (no distribution upload)
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release \
 		-destination 'generic/platform=iOS' -archivePath $(ARCHIVE) \
 		-allowProvisioningUpdates SWIFT_OPTIMIZATION_LEVEL=-Osize \
+		SWIFT_COMPILATION_MODE=wholemodule LLVM_LTO=YES_THIN SWIFT_LTO=YES_THIN \
 		HEELER_SOURCE_REVISION=$$(scripts/source-revision.sh) archive
 
 # Options are make variables, not flags: make eats `--dry-run` as its own -n and
@@ -241,7 +269,7 @@ test-adhoc: ## Verify Ad Hoc packaging, publishing and download service
 	python3 scripts/test-adhoc-publish.py
 	node --test adhoc-host/test/*.test.mjs
 
-testflight: ## Cut and push a build tag; CI uploads (VERSION=X.Y.Z DRY_RUN=1 YES=1)
+testflight: ## Cut and push a build tag; CI uploads (VERSION=X.Y.Z DRY_RUN=1 YES=1 SKIP_CI_CHECK=1)
 	@python3 scripts/testflight.py cut
 
 testflight-retry: ## Resume the original candidate run safely (TAG=builds/X.Y.Z/N)

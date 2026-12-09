@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 /// One Hosts list row (ADR 0047, ADR 0058): a Host, read from the Servers that
 /// are on. While any Server is connected, the Host is connected; otherwise the
@@ -111,6 +113,7 @@ struct HostMachineRowContent: View {
     /// After the name: Plugin or Helper updates wait on this Host.
     var updateTag: HostUpdatesSnapshot.Tag?
     var showsTrailing = true
+    var subtitleOverride: String?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -122,7 +125,7 @@ struct HostMachineRowContent: View {
                         titleText
                         if let updateTag { HostUpdateTag(tag: updateTag) }
                     }
-                    if let subtitle = presentation.subtitle {
+                    if let subtitle = subtitleOverride ?? presentation.subtitle {
                         subtitleText(subtitle)
                     }
                 }
@@ -330,31 +333,6 @@ private struct HostFoundServerChip: View {
         .background(Color.accentColor.opacity(0.08), in: Capsule())
         .overlay {
             Capsule().strokeBorder(.tint.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-        }
-    }
-}
-
-extension HostServerKey {
-    /// Compact badge label on the Hosts list: a named Herdr TUI session shows
-    /// its session name directly without the `Herdr TUI` prefix, while
-    /// `herdr-core` and `tmux` read as `Herdr Core` and `Tmux`.
-    var badgeLabel: String {
-        guard let distinguishingName else { return kind.displayName }
-        if kind == .herdrTUI { return distinguishingName }
-        return "\(kind.displayName) · \(distinguishingName)"
-    }
-}
-
-extension HostConnectionTone {
-    /// The state in a word, for VoiceOver where only a colored mark shows it.
-    var spokenState: String {
-        switch self {
-        case .connected: String(localized: "connected")
-        case .pending: String(localized: "connecting")
-        case .paused: String(localized: "paused")
-        case .reconnecting: String(localized: "reconnecting")
-        case .warning: String(localized: "sync issue")
-        case .unavailable: String(localized: "unavailable")
         }
     }
 }

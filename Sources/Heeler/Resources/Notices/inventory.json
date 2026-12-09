@@ -28,7 +28,7 @@
       "id": "EasyTier",
       "displayName": "EasyTier",
       "version": "728ba94b5029240add6204eed591f22e4e039e6b",
-      "source": "https://github.com/ZingerLittleBee/heeler-overlay-natives (CEasyTier; EasyTier 2.7.0, commit 728ba94b5029240add6204eed591f22e4e039e6b, with Heeler's patches (outbound-only packet proxy, config-server backend, verified wss:// certificates), linked statically through heeler-easytier; corresponding source and installation information in the notice)",
+      "source": "https://github.com/ZingerLittleBee/heeler-overlay-natives (CEasyTier; EasyTier 2.7.0, commit 728ba94b5029240add6204eed591f22e4e039e6b, with Heeler's patches (outbound-only packet proxy, config-server backend, verified wss:// certificates, minimal outbound features), linked statically through heeler-easytier; corresponding source and installation information in the notice)",
       "spdx": "LGPL-3.0-only",
       "notice": "EasyTier-LGPL-3.0.txt"
     },
@@ -37,7 +37,7 @@
       "displayName": "EasyTier Rust dependencies",
       "version": "2.7.0",
       "source": "Rust crates linked into CEasyTier, including the Rust 1.95.0 standard library; list and licences in EasyTier-Rust-crates.txt from https://github.com/ZingerLittleBee/heeler-overlay-natives",
-      "spdx": "0BSD AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CDLA-Permissive-2.0 AND ISC AND MIT AND Unicode-3.0 AND Zlib",
+      "spdx": "0BSD AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND ISC AND MIT AND MPL-2.0 AND Unicode-3.0 AND Zlib",
       "notice": "EasyTier-Rust-crates.txt"
     },
     {
@@ -123,8 +123,8 @@
     {
       "id": "OpenSSL",
       "displayName": "OpenSSL",
-      "version": "3.6.3",
-      "source": "Packages/HeelerSSH/Artifacts (tag openssl-3.6.3)",
+      "version": "3.5.10",
+      "source": "Packages/HeelerSSH/Artifacts (tag openssl-3.5.10)",
       "spdx": "Apache-2.0",
       "notice": "OpenSSL-Apache-2.0.txt"
     },
@@ -187,24 +187,24 @@
     {
       "id": "libssh2",
       "displayName": "libssh2",
-      "version": "c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f",
-      "source": "Packages/HeelerSSH/Artifacts (snapshot c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f)",
+      "version": "e9289599844fac422b8bfa36634737019cf71741",
+      "source": "Packages/HeelerSSH/Artifacts (snapshot e9289599844fac422b8bfa36634737019cf71741)",
       "spdx": "BSD-3-Clause",
       "notice": "libssh2-BSD-3-Clause.txt"
     },
     {
       "id": "libssh2-bcrypt_pbkdf",
       "displayName": "libssh2 bcrypt_pbkdf",
-      "version": "c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f",
-      "source": "libssh2 c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f/src/bcrypt_pbkdf.c",
+      "version": "e9289599844fac422b8bfa36634737019cf71741",
+      "source": "libssh2 e9289599844fac422b8bfa36634737019cf71741/src/bcrypt_pbkdf.c",
       "spdx": "MIT",
       "notice": "libssh2-bcrypt_pbkdf-MIT.txt"
     },
     {
       "id": "libssh2-cipher-chachapoly",
       "displayName": "libssh2 cipher-chachapoly",
-      "version": "c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f",
-      "source": "libssh2 c7557852f1b7c0d3b9cffd5390eb33fdf93fb17f/src/cipher-chachapoly.c",
+      "version": "e9289599844fac422b8bfa36634737019cf71741",
+      "source": "libssh2 e9289599844fac422b8bfa36634737019cf71741/src/cipher-chachapoly.c",
       "spdx": "BSD-2-Clause",
       "notice": "libssh2-cipher-chachapoly-BSD-2-Clause.txt"
     },

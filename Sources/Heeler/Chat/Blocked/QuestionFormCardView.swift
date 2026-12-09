@@ -1,4 +1,7 @@
 import SwiftUI
+import HeelerCore
+import HeelerChatCore
+import HeelerDomain
 
 /// Several questions at once (ADR 0024), answered on the card one at a time
 /// and sent together: the store then answers the dialog page by page,
@@ -84,7 +87,7 @@ struct QuestionFormCard: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
             }
-            Text(verbatim: question.text)
+            BlockedPathText(question.text)
                 .font(.body.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
         }

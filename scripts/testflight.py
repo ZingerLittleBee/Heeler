@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import base64
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import os
@@ -28,6 +28,7 @@ VERSION_PATTERN = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 TAG_PATTERN = re.compile(rf"builds/({VERSION_PATTERN})/([1-9][0-9]*)")
 VERSION_FILES = ("project.yml", "Heeler.xcodeproj/project.pbxproj")
 BUNDLE_ID = "dev.bybee.heeler"
+CI_FULL_WORKFLOW = "ci-full.yml"
 
 
 class ReleaseError(Exception):
@@ -183,7 +184,7 @@ def remote_tags() -> dict[str, str]:
     refs = dict(line.split()[::-1] for line in run("git", "ls-remote", "--tags", "origin", "refs/tags/builds/*").splitlines())
     tags = {}
     numbers = set()
-    for ref, sha in refs.items():
+    for ref in refs:
         tag = ref.removeprefix("refs/tags/")
         match = TAG_PATTERN.fullmatch(tag)
         if not match:
@@ -602,7 +603,7 @@ def observe() -> None:
                 raise ReleaseError("Apple build ID changed; reconcile before proceeding")
             record.apple_build_id = build.id
             record.apple_processing_state = build.state
-            record.observed_at = datetime.now(timezone.utc).isoformat()
+            record.observed_at = datetime.now(UTC).isoformat()
             if build.state == "VALID":
                 record.state = "valid"
             elif build.state in ("FAILED", "INVALID"):
@@ -874,7 +875,7 @@ def cut_notes(text: str, version: str) -> str:
         if parts[0].strip() or len(parts) == 1:
             raise ReleaseError("Release notes must use ### category headings")
         seen = set()
-        for category, content in zip(parts[1::2], parts[2::2]):
+        for category, content in zip(parts[1::2], parts[2::2], strict=True):
             if category in seen:
                 raise ReleaseError("Ambiguous duplicate release-note category")
             seen.add(category)
@@ -927,7 +928,47 @@ def require_folded(notes: str, latest: str, latest_source: str, version: str) ->
                            f"move them under ## [{previous}] before cutting {version}")
 
 
-def cut() -> None:
+def require_green_ci(github: GitHub, source: str) -> None:
+    raw = run(
+        "gh", "run", "list",
+        "--repo", github.repo,
+        "--workflow", CI_FULL_WORKFLOW,
+        "--branch", "main",
+        "--commit", source,
+        "--limit", "1",
+        "--json", "databaseId,status,conclusion,headSha,url",
+    )
+    try:
+        runs = json.loads(raw) if raw else []
+    except ValueError as error:
+        raise ReleaseError(f"Could not parse {CI_FULL_WORKFLOW} status from gh") from error
+    if not isinstance(runs, list) or not runs:
+        raise ReleaseError(
+            f"No {CI_FULL_WORKFLOW} run found for main ({source[:12]}); "
+            "run ci-full.yml first or pass --skip-ci-check (SKIP_CI_CHECK=1)"
+        )
+    latest = runs[0]
+    if latest.get("headSha") and latest["headSha"] != source:
+        raise ReleaseError(
+            f"Latest {CI_FULL_WORKFLOW} run is for {latest['headSha'][:12]}, not {source[:12]}; "
+            "run ci-full.yml first or pass --skip-ci-check (SKIP_CI_CHECK=1)"
+        )
+    status_value = latest.get("status") or "unknown"
+    conclusion = latest.get("conclusion") or "none"
+    detail = latest.get("url") or f"run {latest.get('databaseId', '?')}"
+    if status_value != "completed":
+        raise ReleaseError(
+            f"Latest {CI_FULL_WORKFLOW} run for {source[:12]} is still {status_value} ({detail}); "
+            "wait for it to pass or pass --skip-ci-check (SKIP_CI_CHECK=1)"
+        )
+    if conclusion != "success":
+        raise ReleaseError(
+            f"Latest {CI_FULL_WORKFLOW} run for {source[:12]} ended {conclusion} ({detail}); "
+            "fix and rerun ci-full.yml or pass --skip-ci-check (SKIP_CI_CHECK=1)"
+        )
+
+
+def cut(skip_ci_check: bool = False) -> None:
     if os.environ.get("BUILD"):
         raise ReleaseError("BUILD overrides are not supported; the command allocates the next build")
     for tool in ("git", "gh"):
@@ -954,6 +995,8 @@ def cut() -> None:
     if latest:
         require_settled(github, tags)
         require_new_source(github, latest, tags[latest], source, version)
+    if not (skip_ci_check or flag("SKIP_CI_CHECK")):
+        require_green_ci(github, source)
     tag = f"builds/{version}/{build}"
     if subprocess.run(["git", "show-ref", "--verify", "--quiet", f"refs/tags/{tag}"]).returncode == 0:
         raise ReleaseError(f"Local {tag} already exists; inspect the previous push before proceeding")
@@ -990,10 +1033,17 @@ def main() -> int:
                 "ci-init": initialize, "ci-plan": plan, "ci-upload": upload, "ci-retry": automatic_retry,
                 "ci-observe": observe, "ci-publish": publish_record, "ci-symbols": check_symbols}
     parser.add_argument("command", choices=commands)
+    parser.add_argument("--skip-ci-check", action="store_true",
+                        help="skip the ci-full.yml green check when cutting")
     args = parser.parse_args()
     os.chdir(ROOT)
     try:
-        commands[args.command]()
+        if args.skip_ci_check and args.command != "cut":
+            raise ReleaseError("--skip-ci-check is only supported for cut")
+        if args.command == "cut":
+            cut(skip_ci_check=args.skip_ci_check)
+        else:
+            commands[args.command]()
     except (ReleaseError, AppleError, OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
         print(f"testflight: {error}", file=sys.stderr)
         return 1

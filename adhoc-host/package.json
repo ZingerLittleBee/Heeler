@@ -4,9 +4,14 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "lint": "oxlint --deny-warnings src test",
+    "typecheck": "tsc -p tsconfig.wire.json",
+    "check": "oxlint --deny-warnings src test && tsc -p tsconfig.wire.json",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
+    "oxlint": "1.95.0",
+    "typescript": "5.9.3",
     "wrangler": "4.122.0"
   }
 }

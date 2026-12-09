@@ -1,4 +1,6 @@
 import SwiftUI
+import HeelerCore
+import HeelerDomain
 
 struct ChatSwitchRequest: Identifiable, Equatable {
     let id = UUID()
@@ -13,8 +15,6 @@ struct ChatSwitchHolder: Equatable {
 struct ChatSwitchChoice: Sendable {
     let candidate: ChatSessionCandidate
     let list: ChatSwitchList
-    let title: String?
-    let leftTitle: String?
 }
 
 struct ChatConversationSwitchSheet: View {
@@ -132,7 +132,7 @@ struct ChatConversationSwitchSheet: View {
             NavigationLink {
                 ChatSwitchPreviewView(
                     chat: chat, candidate: candidate, list: list, title: title, blockReason: blockReason,
-                    leftTitle: currentTitle(in: list), perform: perform
+                    perform: perform
                 ) {
                     dismiss()
                 }
@@ -145,13 +145,6 @@ struct ChatConversationSwitchSheet: View {
     private func isCurrent(_ candidate: ChatSessionCandidate) -> Bool {
         guard let current = chat.currentConversationID else { return false }
         return current.caseInsensitiveCompare(candidate.sessionID) == .orderedSame
-    }
-
-    private func currentTitle(in list: ChatSwitchList) -> String? {
-        if let current = list.conversations.first(where: isCurrent), let title = titles[current.id], !title.isEmpty {
-            return title
-        }
-        return ChatSwitchList.title(of: chat.conversation.transcript)
     }
 
     private func displayTitle(of candidate: ChatSessionCandidate) -> String {
@@ -223,7 +216,6 @@ private struct ChatSwitchPreviewView: View {
     let list: ChatSwitchList
     let title: String
     let blockReason: @MainActor () -> String?
-    let leftTitle: String?
     let perform: @MainActor (ChatSwitchChoice) async -> ChatSwitchOutcome
     let onDone: () -> Void
 
@@ -303,7 +295,7 @@ private struct ChatSwitchPreviewView: View {
     private func performSwitch() async {
         guard phase != .switching else { return }
         phase = .switching
-        let choice = ChatSwitchChoice(candidate: candidate, list: list, title: shownTitle, leftTitle: leftTitle)
+        let choice = ChatSwitchChoice(candidate: candidate, list: list)
         switch await perform(choice) {
         case .switched:
             onDone()

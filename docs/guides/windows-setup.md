@@ -1,11 +1,13 @@
 # Windows setup
 
-Set up OpenSSH and native Herdr TUI on Windows 11 for live Agents,
-terminals, and Chat in Heeler (without Pairing), including automatic startup of
-SSH and Herdr.
+Set up OpenSSH on Windows 11 and connect Heeler to native Herdr TUI, [Herdr Core](herdr-core.md#native-windows), or [Rex](rex.md) for live Agents, terminals, and Chat (Windows Hosts are added manually; QR Pairing is not available).
 
 > [!NOTE]
-> For Herdr Core on Windows, with Chat for Claude Code, Grok Build, Pi, and Oh My Pi, finish [step 1](#1-enable-ssh) for OpenSSH and then follow [Native Windows in Connect Herdr Core](herdr-core.md#native-windows). For Rex on Windows, with Chat for the same four programs, see [Connect Rex](rex.md).
+> Complete [step 1](#1-enable-ssh) (and optionally [Set up Device Key on Windows](#set-up-device-key-on-windows)) for **any** Windows backend:
+> - **Herdr TUI (0.9.3+):** continue with [step 2](#2-install-and-start-native-herdr) below.
+> - **Herdr Core / Herdr desktop:** switch to [Native Windows in Connect Herdr Core](herdr-core.md#native-windows).
+> - **Rex:** switch to [Connect Rex](rex.md).
+> - **Tmux:** not supported on native Windows.
 
 ## Before you start
 
@@ -146,9 +148,21 @@ ssh <username>@<windows-address> "herdr --version"
 ssh <username>@<windows-address> "herdr session list --json"
 ```
 
-Device Key and RSA Key authentication require manual public-key
-registration. See the [key setup steps in the Windows test checklist](native-windows-testing.md#4-test-device-key-authentication)
-and [Microsoft's key-management guide](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement).
+### Set up Device Key on Windows
+
+Windows OpenSSH uses a **different** authorized-keys file depending on whether your Windows account is in the **Administrators** group:
+
+- **Standard (non-administrator) account:** append the public-key line from Heeler (**Copy authorized_keys Line**) to `%USERPROFILE%\.ssh\authorized_keys`.
+- **Administrator account:** Windows OpenSSH ignores `%USERPROFILE%\.ssh\authorized_keys` by default and reads `%ProgramData%\ssh\administrators_authorized_keys` instead. Run the following in PowerShell **as Administrator**, replacing the placeholder with the full line copied from Heeler:
+
+```powershell
+$HeelerPublicKey = 'PASTE_AUTHORIZED_KEYS_LINE_HERE'
+$HeelerKeysPath = Join-Path $env:ProgramData 'ssh\administrators_authorized_keys'
+Add-Content -LiteralPath $HeelerKeysPath -Value $HeelerPublicKey -Encoding ascii
+icacls.exe $HeelerKeysPath /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
+```
+
+The `icacls.exe` command restricts permissions strictly to **Administrators** and **SYSTEM**, which `sshd` requires before accepting the file. See [Microsoft's key-management guide](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement) for details.
 
 ## 4. Start Herdr automatically at boot
 
@@ -248,7 +262,4 @@ Keep Herdr running before connecting; Heeler does not start the Windows server
 automatically.
 
 For a Herdr Core Host on Windows, see
-[Native Windows in Connect Herdr Core](herdr-core.md#native-windows).
-
-For resize, scrolling, reconnect, session isolation, and authentication
-acceptance checks, use the [Windows test checklist](native-windows-testing.md).
+[Native Windows in Connect Herdr Core](herdr-core.md#native-windows). For Rex on Windows, see [Connect Rex](rex.md).

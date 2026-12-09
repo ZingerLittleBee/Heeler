@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// The Helper's Usage query, which the app runs in one bounded SSH exec. It serves
-// the report the plugin serves on Herdr TUI, rooted at the Helper's directory.
-
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -20,10 +17,11 @@ try {
       "claude-limits": { type: "boolean", default: false },
       "no-codex-limits": { type: "boolean", default: false },
       "no-agy-limits": { type: "boolean", default: false },
+      "limits-only": { type: "boolean", default: false },
+      refresh: { type: "boolean", default: false },
     },
     allowPositionals: false,
   });
-  // This file is in the Helper directory's `app` folder.
   const directory = fileURLToPath(new URL("..", import.meta.url));
   let runtimeDirectory;
   if (values.rex) {
@@ -39,21 +37,28 @@ try {
     if (session === null) throw new Error("invalid session");
     runtimeDirectory = sessionRuntimeDirectory(directory, session);
   }
+  const workerArgs = ["--config", runtimeDirectory, "--accounts", directory];
   console.log(JSON.stringify(usageReport({
     timeZone: values.tz,
     claudeLimits: values["claude-limits"],
     codexLimits: !values["no-codex-limits"],
     agyLimits: !values["no-agy-limits"],
+    limitsOnly: values["limits-only"],
+    forceRefresh: values.refresh,
     runtimeDirectory,
     accountDirectory: directory,
     worker: {
       path: fileURLToPath(new URL("./usage-worker.js", import.meta.url)),
-      args: ["--config", runtimeDirectory, "--accounts", directory],
+      args: workerArgs,
+      env: {},
+    },
+    limitsWorker: {
+      path: fileURLToPath(new URL("./usage-limits-worker.js", import.meta.url)),
+      args: workerArgs,
       env: {},
     },
   })));
 } catch {
-  // Never echo arguments or Host configuration into the response.
   console.error("usage-query: invalid query");
   process.exitCode = 1;
 }
