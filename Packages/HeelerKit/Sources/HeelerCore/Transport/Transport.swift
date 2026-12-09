@@ -247,6 +247,8 @@ package protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
     /// re-establish it" from this flag.
     var isConnected: Bool { get async }
 
+    func homeMovedSinceRemembered() async -> Bool
+
     /// Tears the connection down explicitly, ending every channel it
     /// carries. Terminal: a closed Transport is not reusable.
     func close() async throws
@@ -262,6 +264,8 @@ package extension Transport {
     func abandon() async {
         try? await close()
     }
+
+    func homeMovedSinceRemembered() async -> Bool { false }
 
     func ping(timeout: Duration) async throws -> ServerInfo {
         try await ping()

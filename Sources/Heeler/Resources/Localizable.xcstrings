@@ -47664,6 +47664,29 @@
         }
       }
     },
+    "Next with Note" : {
+      "comment" : "Sends a question's chosen answer with its note and moves to the next question",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メモ付きで次へ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附备注下一步"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一步並附註"
+          }
+        }
+      }
+    },
     "Night Owl" : {
       "shouldTranslate" : false
     },
@@ -51204,6 +51227,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 的备注"
+          }
+        }
+      }
+    },
+    "Note on %@" : {
+      "comment" : "Placeholder of the notes field on a Claude Code question with previews; %@ is the label of the answer the note goes with",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」へのメモ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”的备注"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」的備註"
           }
         }
       }
@@ -72997,6 +73043,29 @@
         }
       }
     },
+    "Submit with Note" : {
+      "comment" : "Sends a question's chosen answer with its note on the last page",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メモ付きで送信"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附备注提交"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提交並附註"
+          }
+        }
+      }
+    },
     "Subscribe to #%@" : {
       "localizations" : {
         "ja" : {
@@ -89693,6 +89762,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tmux：该会话名称已被占用。"
+          }
+        }
+      }
+    },
+    "To answer in your own words, tap %@." : {
+      "comment" : "Footnote under the notes field on a Claude Code question with previews; %@ is Claude Code's own button label, Chat about this, always in English",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分の言葉で回答するには、「%@」をタップしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要用自己的话回答，请轻点“%@”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "若要用自己的話回答，請點「%@」。"
           }
         }
       }
