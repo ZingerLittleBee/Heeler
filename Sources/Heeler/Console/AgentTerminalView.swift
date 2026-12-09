@@ -2135,6 +2135,11 @@ struct AgentTerminalView: View {
     }
 
     private var connectionRecoveryTitle: String? {
+        if attach.lastFrame == nil, !attach.hasRenderedOutput,
+            [.waitingForSize, .connecting, .reconnecting].contains(attach.terminalStatus)
+        {
+            return nil
+        }
         if attach.terminalStatus == .reconnecting { return String(localized: "Reconnecting…") }
         if let title = console.connectionRecoveryTitle(for: agent.hostID) { return title }
         // The last frame stands in for the terminal a foreground return is
