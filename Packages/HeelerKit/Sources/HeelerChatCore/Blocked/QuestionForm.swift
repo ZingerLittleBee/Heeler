@@ -126,8 +126,11 @@ package struct QuestionForm: Equatable, Sendable {
         guard dialog.kind == .claudeQuestionReview, shown.count == questions.count, answers.count == questions.count
         else { return .page }
         return questions.indices.first { index in
-            DialogRowScanner.comparable(shown[index].question) != DialogRowScanner.comparable(questions[index].text)
-                || !review(shown[index].answer, reads: answers[index], for: questions[index])
+            let named = DialogRowScanner.comparable(shown[index].question)
+            let question = questions[index]
+            return named != DialogRowScanner.comparable(question.text)
+                && named != question.header.map(DialogRowScanner.comparable)
+                || !review(shown[index].answer, reads: answers[index], for: question)
         }.map(ReviewDifference.question)
     }
 
