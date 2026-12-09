@@ -754,7 +754,7 @@ private struct ClaudeDialogReader {
             if DialogRowScanner.comparable(notes) != DialogRowScanner.comparable("press n to add notes") {
                 savedNotes = notes
             }
-        } else if !notesRuns.isEmpty, notesRuns.allSatisfy(\.style.isDim) {
+        } else if case .placeholder = FieldText.read(notesRuns) {
             // Open and blank, showing its placeholder.
             openNotes = ""
         } else {

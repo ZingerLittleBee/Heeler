@@ -30,6 +30,7 @@ Entries reference the pull request that made the change.
 ### Fixed
 
 - Answer a Claude Code question with previews from **Chat** the way you meant. The notes field now names the answer it goes with and points to **Chat about this** for an answer in your own words, a long note no longer stops the card, a note on the first answer no longer reaches Claude with no answer chosen, and a question whose top is off screen no longer offers answer buttons that typed into the note. (#1113; PR #1150)
+- Send a note with your answer to a Claude Code question with previews from **Chat**. The card opened Claude Code's notes field, then stopped without typing the note or sending the answer. With the notes already open in the terminal, Claude Code could also get the note without the answer chosen on the card. (#1113; PR #1163)
 - Stop Antigravity CLI **Swarm** worker conversations and the **Board** from snapping to the bottom for a single frame during an upward overscroll bounce by holding offscreen row height adjustments and incoming list updates until the scroll returns within bounds.
 - Keep **Tmux** multi-pane inventory updates and Host conversation scanning working reliably: fix the Perl slurp scope and POSIX `awk` fallback formatting in the tmux inventory loop, and avoid a macOS `ksh` `amp` shell-function name collision when scanning Amp threads.
 - Stop the previous turn's finished **Background Work** or completed **Steps** strip from briefly flashing above the **Chat** input when you send a new message.
@@ -45,6 +46,7 @@ Entries reference the pull request that made the change.
 - Answer Claude Code 2.1.339 and later questions from **Chat** again. Their new question screen showed the generic card; the card again offers the answers, **Type something else**, multi-select, several questions with their review, and **Stop**. (PR #1155)
 - Approve a Claude Code plan from **Chat** again, with or without a note, or send it back. On Claude Code 2.1.337 and later the plan dialog showed the generic card. (PR #1155)
 - Show an Agent's terminal again when herdr restarts and resumes the Agent in the same pane, or when the Host's home moves to another herdr server, while you have the Agent open. Its header stayed but its terminal went black with no message, in the foreground or after you returned to Heeler, until you left the Agent and opened it again. (PR #1161)
+- Show the connecting card on an Agent whose terminal has not drawn yet while its Host reconnects, as a Shell Terminal does. Its terminal stayed blank under the header's status, for example when you opened the Agent while its Host was reconnecting, or when a return to Heeler took longer than the 3 seconds its last screen stays. (#446; PR #1164)
 
 ## [0.1.27]
 
