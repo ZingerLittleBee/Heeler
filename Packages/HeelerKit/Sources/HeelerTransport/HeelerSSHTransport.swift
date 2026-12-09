@@ -464,6 +464,7 @@ package actor HeelerSSHTransport: Transport {
     private let cachedHostHelperLayout = SharedAsyncOperation<HostHelperLayout>(cachesSuccess: true)
     private var usageLimitsOnlySupported: Bool?
     private var seededEnvironment: RemoteHostEnvironment?
+    private var unreadRememberedHome: String?
     /// What earlier connections to this Host read from it (nil for fixtures
     /// that build a Transport from a bare connection).
     private let rememberedFacts: RememberedHostFacts?
@@ -3943,10 +3944,22 @@ package actor HeelerSSHTransport: Transport {
     }
 
     /// The socket answered under the remembered home, so it is this
-    /// connection's home for every reader, as if it had been probed.
+    /// connection's home for every reader, as if it had been probed, until
+    /// `homeMovedSinceRemembered` reads the Host's own.
     private func confirmRememberedHome(_ home: RememberedHostFacts.RememberedHome) async {
         guard await rememberedHome()?.path == home.path else { return }
         seededEnvironment = .posix(home: home.path)
+        unreadRememberedHome = home.path
+    }
+
+    package func homeMovedSinceRemembered() async -> Bool {
+        guard let remembered = unreadRememberedHome else { return false }
+        unreadRememberedHome = nil
+        guard let home = try? await readPOSIXHome(priority: .background), home != remembered else {
+            return false
+        }
+        seededEnvironment = .posix(home: home)
+        return true
     }
 
     /// Reads the Host's environment again in place of a remembered home whose
@@ -3984,19 +3997,10 @@ package actor HeelerSSHTransport: Transport {
                 if let seededEnvironment = await self.seededEnvironment {
                     return seededEnvironment
                 }
-                if self.connection.serverIdentification?.contains("Windows") != true {
-                    let result = try await self.runExec(
-                        Self.cLocaleCommand(self.homeCommand),
-                        priority: .interactive)
-                    if result.exitStatus == 0,
-                        let home = Self.markerValue(
-                            in: result.stdout,
-                            prefix: Self.homeOutputPrefix),
-                        RemoteShellPath.isQuotableAbsolute(home)
-                    {
-                        self.rememberedFacts?.remember(home: home)
-                        return .posix(home: home)
-                    }
+                if self.connection.serverIdentification?.contains("Windows") != true,
+                    let home = try await self.readPOSIXHome(priority: .interactive)
+                {
+                    return .posix(home: home)
                 }
                 let windows = try await self.runExec(
                     RemoteHostEnvironment.windowsProbe,
@@ -4011,6 +4015,16 @@ package actor HeelerSSHTransport: Transport {
                 return environment
             }
         }
+    }
+
+    private func readPOSIXHome(priority: SSHChannelAdmission.Priority) async throws -> String? {
+        let result = try await runExec(Self.cLocaleCommand(homeCommand), priority: priority)
+        guard result.exitStatus == 0,
+            let home = Self.markerValue(in: result.stdout, prefix: Self.homeOutputPrefix),
+            RemoteShellPath.isQuotableAbsolute(home)
+        else { return nil }
+        rememberedFacts?.remember(home: home)
+        return home
     }
 
     private var isWindowsHost: Bool {

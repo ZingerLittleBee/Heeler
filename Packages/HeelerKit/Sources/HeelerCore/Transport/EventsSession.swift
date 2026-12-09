@@ -398,6 +398,11 @@ package actor EventsSession {
         await stream.end()
     }
 
+    package func redialIfHostHomeMoved() async {
+        guard let transport = currentTransport, await transport.homeMovedSinceRemembered() else { return }
+        await distrust(transport)
+    }
+
     /// Runs an ordinary RPC against the currently installed Transport.
     /// Calls are intentionally concurrent; the Transport owns its channel
     /// budget. The Transport value never becomes caller-owned state.
