@@ -71,6 +71,7 @@ package enum DialogExpectation: Sendable, Hashable {
     /// Claude's question with previews: the same question, its notes field
     /// closed, so keys reach the options again.
     case notesClosed
+    case notesSaved
     /// Oh My Pi 19.2.1's `HtmlFormDialog`: the same dialog with this
     /// option highlighted and its note editor open, whatever it holds.
     case noteOpen(ordinal: Int)
@@ -212,8 +213,8 @@ package extension DialogExpectation {
                 == DialogRowScanner.comparable(page)
         case .queuedNotice(let title):
             return CodexQueuedNotice.shows(answerTo: title, in: observation.screen)
-        case .focus, .focusReleased, .feedbackMode, .inputText, .notes, .notesClosed, .noteOpen, .dropdownClosed,
-            .checked:
+        case .focus, .focusReleased, .feedbackMode, .inputText, .notes, .notesClosed, .notesSaved, .noteOpen,
+            .dropdownClosed, .checked:
             break
         }
         guard let dialog = observation.result.dialog, dialog.fingerprint.matches(fingerprint) else { return false }
@@ -256,6 +257,8 @@ package extension DialogExpectation {
             return dialog.subject.showsPreviews && !shown.isEmpty && expected.hasSuffix(shown)
         case .notesClosed:
             return focus.notesText == nil
+        case .notesSaved:
+            return focus.notesText == nil && focus.savedNotes != nil
         case .noteOpen(let ordinal):
             return focus.focusedOrdinal == ordinal && focus.notesText != nil
         case .dropdownClosed:
