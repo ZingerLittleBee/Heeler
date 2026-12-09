@@ -58,6 +58,9 @@ private final class FakeOverlayNode: OverlayNode, Sendable {
         var details = OverlayNodeDetails()
         var logouts = 0
         var logoutFailure: OverlayError?
+        var suspends = 0
+        var wakes = 0
+        var wakeGate: OverlayStatusReadGate?
     }
 
     let kind: OverlayKind
@@ -68,15 +71,17 @@ private final class FakeOverlayNode: OverlayNode, Sendable {
     let index: Int
     let events: EventLog?
     let stopDelay: Duration?
+    let supportsSuspendWake: Bool
 
     init(
         spec: OverlayNodeSpec, index: Int = 0, events: EventLog? = nil,
-        stopDelay: Duration? = nil
+        stopDelay: Duration? = nil, supportsSuspendWake: Bool = false
     ) {
         self.spec = spec
         self.index = index
         self.events = events
         self.stopDelay = stopDelay
+        self.supportsSuspendWake = supportsSuspendWake
         switch spec {
         case .tailscale: kind = .tailscale
         case .zerotier: kind = .zerotier
@@ -124,6 +129,19 @@ private final class FakeOverlayNode: OverlayNode, Sendable {
         state.withLock { $0.details }
     }
 
+    func suspend() async {
+        state.withLock { $0.suspends += 1 }
+    }
+
+    func wake(defaultInterface: String?, networkChanged: Bool) async -> Bool {
+        let gate = state.withLock { state -> OverlayStatusReadGate? in
+            state.wakes += 1
+            return state.wakeGate
+        }
+        await gate?.wait()
+        return true
+    }
+
     func logout(timeout: Duration) async throws {
         log("logout")
         let failure = state.withLock { state -> OverlayError? in
@@ -148,16 +166,19 @@ private final class FakeNodeFactory: Sendable {
     let failure = Mutex<OverlayError?>(nil)
     let events = EventLog()
     let stopDelay: Duration?
+    let supportsSuspendWake: Bool
 
-    init(stopDelay: Duration? = nil) {
+    init(stopDelay: Duration? = nil, supportsSuspendWake: Bool = false) {
         self.stopDelay = stopDelay
+        self.supportsSuspendWake = supportsSuspendWake
     }
 
     var make: OverlayNetworkRuntime.NodeFactory {
         { spec, identityGenerated in
             let index = self.nodes.withLock { $0.count }
             let node = FakeOverlayNode(
-                spec: spec, index: index, events: self.events, stopDelay: self.stopDelay)
+                spec: spec, index: index, events: self.events, stopDelay: self.stopDelay,
+                supportsSuspendWake: self.supportsSuspendWake)
             let failure = self.failure.withLock { $0 }
             node.state.withLock { $0.failure = failure }
             self.nodes.withLock { $0.append(node) }
@@ -568,6 +589,229 @@ struct OverlayNetworkRuntimeLifecycleTests {
         #expect(
             factory.events.all
                 == ["n0.dial", "n0.stop.begin", "n0.stop.end", "n1.dial"])
+    }
+
+    /// A hibernated node that the runtime may still wake: the next dial
+    /// wakes it and uses it.
+    @Test func aNodeHibernatedWithinTheLimitIsWokenForTheNextDial() async throws {
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .seconds(60))
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+
+        await runtime.suspend()
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+
+        #expect(factory.built.count == 1)
+        #expect(factory.built[0].state.withLock { state -> [Int] in [state.suspends, state.wakes, state.stops] } == [1, 1, 0])
+        #expect(factory.events.all == ["n0.dial", "n0.dial"])
+    }
+
+    /// A node hibernated for longer than the limit is not woken: its first
+    /// dial can take longer than a new node takes to come up.
+    @Test func aNodeHibernatedPastTheLimitIsRebuiltForTheNextDial() async throws {
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .zero)
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+
+        await runtime.suspend()
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+
+        #expect(factory.built.count == 2)
+        #expect(factory.built[0].state.withLock { state -> [Int] in [state.suspends, state.wakes, state.stops] } == [1, 0, 1])
+        #expect(factory.events.all == ["n0.dial", "n0.stop.begin", "n0.stop.end", "n1.dial"])
+    }
+
+    @Test func aStartAfterTheLimitRebuildsTheNodeToo() async throws {
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .zero)
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+
+        await runtime.suspend()
+        try await runtime.start(networkID: tailnet.id, timeout: .seconds(1))
+
+        #expect(factory.built.count == 2)
+        #expect(factory.built[0].state.withLock { state -> [Int] in [state.wakes, state.stops] } == [0, 1])
+    }
+
+    /// The return to the foreground retires the node at once, so the stop
+    /// is under way before the first Host dials.
+    @Test func theForegroundWakeRetiresANodeHibernatedPastTheLimit() async throws {
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .zero)
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+
+        await runtime.suspend()
+        await runtime.wakeForForeground(defaultInterface: nil)
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+
+        #expect(factory.built.count == 2)
+        #expect(factory.built[0].state.withLock { state -> [Int] in [state.wakes, state.stops] } == [0, 1])
+        #expect(factory.events.all == ["n0.dial", "n0.stop.begin", "n0.stop.end", "n1.dial"])
+    }
+
+    /// The stop of the old node counts against the dial's own timeout.
+    @Test func aDialDoesNotWaitPastItsTimeoutForTheOldNodeToStop() async throws {
+        let factory = FakeNodeFactory(stopDelay: .seconds(2), supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .zero)
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        await runtime.suspend()
+
+        let started = ContinuousClock.now
+        await #expect(throws: (any Error).self) {
+            _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .milliseconds(100))
+        }
+
+        #expect(ContinuousClock.now - started < .seconds(1))
+        #expect(factory.built.count == 1)
+    }
+
+    /// A node that passes the limit while another node's wake is awaited
+    /// is retired, not woken.
+    @Test func aNodeThatExpiresDuringAnotherNodesWakeIsRetired() async throws {
+        let other = OverlayNetwork(name: "Work", settings: .tailscale(hostname: "heeler-work", controlURL: nil))
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .milliseconds(300))
+        runtime.publish([.init(network: tailnet), .init(network: other)])
+        for network in [tailnet, other] {
+            _ = try await runtime.dial(networkID: network.id, host: "box", port: 22, timeout: .seconds(1))
+        }
+        let gate = OverlayStatusReadGate()
+        for node in factory.built { node.state.withLock { $0.wakeGate = gate } }
+
+        await runtime.suspend()
+        defer { gate.release() }
+        async let woken: Void = runtime.wakeForForeground(defaultInterface: nil)
+        let waitLimit = ContinuousClock.now.advanced(by: .seconds(5))
+        while !gate.isWaiting, ContinuousClock.now < waitLimit {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(gate.isWaiting)
+        try await Task.sleep(for: .milliseconds(400))
+        gate.release()
+        await woken
+        // The retired node stops in the background: a dial waits for it.
+        for network in [tailnet, other] {
+            _ = try await runtime.dial(networkID: network.id, host: "box", port: 22, timeout: .seconds(1))
+        }
+
+        #expect(factory.built.count == 3)
+        let counts = factory.built.prefix(2).map { node in
+            node.state.withLock { state -> [Int] in [state.wakes, state.stops] }
+        }
+        #expect(counts.sorted { $0[0] < $1[0] } == [[0, 1], [1, 0]])
+    }
+
+    /// A second suspension with no wake between does not restart the time.
+    @Test func aSecondSuspensionWithNoWakeKeepsTheFirstTime() async throws {
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .milliseconds(300))
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+
+        await runtime.suspend()
+        try await Task.sleep(for: .milliseconds(400))
+        await runtime.suspend()
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+
+        #expect(factory.built.count == 2)
+        #expect(factory.built[0].state.withLock { state -> [Int] in [state.wakes, state.stops] } == [0, 1])
+    }
+
+    /// A network removed after its node was retired on the return to the
+    /// foreground, with no dial since, loses its state.
+    @Test func aNetworkRemovedAfterAForegroundRetirementLosesItsState() async throws {
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let root = temporaryStateRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: root, makeNode: factory.make,
+            hibernationLimit: .zero)
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        let stateDirectory = root.appendingPathComponent(tailnet.id.uuidString)
+
+        await runtime.suspend()
+        await runtime.wakeForForeground(defaultInterface: nil)
+        let waitLimit = ContinuousClock.now.advanced(by: .seconds(5))
+        while factory.events.all.last != "n0.stop.end", ContinuousClock.now < waitLimit {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(FileManager.default.fileExists(atPath: stateDirectory.path))
+
+        runtime.publish([])
+        await runtime.reconcile()
+
+        #expect(!FileManager.default.fileExists(atPath: stateDirectory.path))
+    }
+
+    /// A new login saved while the retired node still stops, with no dial
+    /// after it, still clears the old login's state.
+    @Test func aLoginChangedDuringAForegroundRetirementClearsTheOldState() async throws {
+        let factory = FakeNodeFactory(stopDelay: .milliseconds(200), supportsSuspendWake: true)
+        let root = temporaryStateRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: root, makeNode: factory.make,
+            hibernationLimit: .zero)
+        runtime.publish([.init(network: tailnet, revision: 0)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        let stateDirectory = root.appendingPathComponent(tailnet.id.uuidString)
+
+        await runtime.suspend()
+        await runtime.wakeForForeground(defaultInterface: nil)
+        let moved = OverlayNetwork(
+            id: tailnet.id, name: tailnet.name,
+            settings: .tailscale(hostname: "heeler", controlURL: URL(string: "https://control.example")))
+        runtime.publish([.init(network: moved, revision: 1)])
+        await runtime.reconcile()
+        #expect(FileManager.default.fileExists(atPath: stateDirectory.path))
+
+        let waitLimit = ContinuousClock.now.advanced(by: .seconds(5))
+        while FileManager.default.fileExists(atPath: stateDirectory.path), ContinuousClock.now < waitLimit {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(!FileManager.default.fileExists(atPath: stateDirectory.path))
+        #expect(factory.built.count == 1)
+    }
+
+    /// Each suspension is timed on its own: a short one after a long one
+    /// still wakes the node.
+    @Test func theLimitCountsFromTheLatestSuspension() async throws {
+        let factory = FakeNodeFactory(supportsSuspendWake: true)
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: factory.make,
+            hibernationLimit: .milliseconds(300))
+        runtime.publish([.init(network: tailnet)])
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        await runtime.suspend()
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+        try await Task.sleep(for: .milliseconds(400))
+
+        await runtime.suspend()
+        _ = try await runtime.dial(networkID: tailnet.id, host: "box", port: 22, timeout: .seconds(1))
+
+        #expect(factory.built.count == 1)
+        #expect(factory.built[0].state.withLock { state -> [Int] in [state.suspends, state.wakes, state.stops] } == [2, 2, 0])
     }
 
     @Test func aDialDuringAnExplicitStopWaitsForIt() async throws {

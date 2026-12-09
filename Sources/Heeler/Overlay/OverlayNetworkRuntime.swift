@@ -171,6 +171,10 @@ actor OverlayNetworkRuntime {
     private var signedOut: Set<UUID> = []
     private var nodes: [UUID: Entry] = [:]
     private var hibernated: Set<UUID> = []
+    /// When each hibernated node was suspended, to tell one that stayed
+    /// hibernated longer than `hibernationLimit`.
+    private var hibernatedAt: [UUID: ContinuousClock.Instant] = [:]
+    private let hibernationLimit: Duration
     private var networkChangedWhileHibernated: Set<UUID> = []
     private var retirements: [UUID: Retirement] = [:]
     /// The catalog entry each network's on-disk state was last validated
@@ -193,8 +197,10 @@ actor OverlayNetworkRuntime {
         makeNode: @escaping NodeFactory = OverlayNetworkRuntime.liveNode,
         generateZeroTierIdentity: @escaping @Sendable () throws -> Data = {
             try ZeroTierIdentity.generate()
-        }
+        },
+        hibernationLimit: Duration = OverlayNetworkRuntime.defaultHibernationLimit
     ) {
+        self.hibernationLimit = hibernationLimit
         self.secrets = secrets
         self.stateRoot = stateRoot
         self.logRoot = logRoot
@@ -259,6 +265,12 @@ actor OverlayNetworkRuntime {
             else { break }
             await retire(id, entry)
         }
+        settleIdleState()
+    }
+
+    /// Applies the published catalog to the state of every network that has
+    /// no node and none stopping.
+    private func settleIdleState() {
         let current = catalog.withLock { $0 }
         guard case .published = current.state else { return }
         // Networks with no node now (or none ever this session): validate
@@ -290,10 +302,47 @@ actor OverlayNetworkRuntime {
         }
     }
 
+    /// How long a hibernated node is still worth waking. Measured on an
+    /// iPhone on Wi-Fi, where a node hibernates about 30 s after the app
+    /// leaves the foreground: a node woken after 35 s or 100 s away dials
+    /// in 0.01 to 0.17 s, but after 200 s away its first dial takes 4.6 to
+    /// 4.9 s. A new node comes up and dials in 1.0 to 1.4 s.
+    static let defaultHibernationLimit: Duration = .seconds(120)
+
+    /// Retires a node that stayed hibernated longer than `hibernationLimit`,
+    /// and says whether it did. The stop is started and not waited for: the
+    /// `entry(for:until:)` that follows waits for it against its caller's
+    /// deadline, then builds the new node. Nothing awaits between the check
+    /// and the retirement, so no dial can take the old node in between.
+    /// With no dial to follow, the retirement is forgotten when the stop
+    /// ends, and a catalog change that `reconcile()` held back for the
+    /// stopping node is applied then.
+    @discardableResult
+    private func retireIfHibernatedTooLong(_ networkID: UUID) -> Bool {
+        guard hibernated.contains(networkID), let since = hibernatedAt[networkID],
+            ContinuousClock.now - since > hibernationLimit, let entry = nodes[networkID]
+        else { return false }
+        PerfTrace.event("overlay.wake.skipped", "reason=expired")
+        cameUp.remove(networkID)
+        let task = beginRetirement(networkID, entry)
+        Task {
+            await task.value
+            self.forgetRetirement(networkID, task)
+        }
+        return true
+    }
+
+    private func forgetRetirement(_ networkID: UUID, _ task: Task<Void, Never>) {
+        guard retirements[networkID]?.task == task else { return }
+        retirements[networkID] = nil
+        settleIdleState()
+    }
+
     private func performDial(
         networkID: UUID, host: String, port: UInt16, timeout: Duration
     ) async throws -> OverlayDialedStream {
         let deadline = ContinuousClock.now.advanced(by: timeout)
+        retireIfHibernatedTooLong(networkID)
         var currentEntry = try await entry(for: networkID, until: deadline, rejectSignedOut: true)
         if hibernated.remove(networkID) != nil {
             let networkChanged = networkChangedWhileHibernated.remove(networkID) != nil
@@ -361,6 +410,7 @@ actor OverlayNetworkRuntime {
         startFailures[networkID] = nil
         clearSignedOut(networkID)
         let deadline = ContinuousClock.now.advanced(by: timeout)
+        retireIfHibernatedTooLong(networkID)
         var currentEntry = try await entry(for: networkID, until: deadline)
         if hibernated.remove(networkID) != nil {
             let networkChanged = networkChangedWhileHibernated.remove(networkID) != nil
@@ -610,6 +660,7 @@ actor OverlayNetworkRuntime {
         }
         signedOut.insert(networkID)
         hibernated.remove(networkID)
+        hibernatedAt[networkID] = nil
         networkChangedWhileHibernated.remove(networkID)
         nodes[networkID] = nil
         let previous = retirements[networkID]?.task
@@ -682,7 +733,10 @@ actor OverlayNetworkRuntime {
         let retirementTasks = retiring.map { id, entry in beginRetirement(id, entry) }
         var suspendTasks: [Task<Void, Never>] = []
         for (id, entry) in hibernating {
-            hibernated.insert(id)
+            // A node that is still hibernated keeps its first time.
+            if hibernated.insert(id).inserted {
+                hibernatedAt[id] = .now
+            }
             suspendTasks.append(Task { await entry.node.suspend() })
         }
         for task in retirementTasks {
@@ -697,10 +751,15 @@ actor OverlayNetworkRuntime {
     }
 
     func wakeForForeground(defaultInterface: String?) async {
+        // Before any wake is awaited, so a dial that runs meanwhile finds
+        // no node that is about to be retired.
+        for id in hibernated { retireIfHibernatedTooLong(id) }
         let toWake = hibernated
         var wakeResults: [(UUID, Entry, Bool)] = []
         for id in toWake {
-            hibernated.remove(id)
+            // An earlier wake in this loop was awaited: by now the node may
+            // have passed the limit, or a dial may have woken it already.
+            guard !retireIfHibernatedTooLong(id), hibernated.remove(id) != nil else { continue }
             let networkChanged = networkChangedWhileHibernated.remove(id) != nil
             guard let entry = nodes[id] else { continue }
             let woke = await entry.node.wake(
@@ -1011,6 +1070,7 @@ actor OverlayNetworkRuntime {
     private func beginRetirement(_ networkID: UUID, _ entry: Entry) -> Task<Void, Never> {
         nodes[networkID] = nil
         hibernated.remove(networkID)
+        hibernatedAt[networkID] = nil
         networkChangedWhileHibernated.remove(networkID)
         let previous = retirements[networkID]?.task
         let task = Task {
