@@ -44,6 +44,7 @@ Entries reference the pull request that made the change.
 - Answer Claude Code 2.1.339 and later questions from **Chat** again. Their new question screen showed the generic card; the card again offers the answers, **Type something else**, multi-select, several questions with their review, and **Stop**. (PR #1155)
 - Approve a Claude Code plan from **Chat** again, with or without a note, or send it back. On Claude Code 2.1.337 and later the plan dialog showed the generic card. (PR #1155)
 - Show an Agent's terminal again when herdr restarts and resumes the Agent in the same pane, or when the Host's home moves to another herdr server, while you have the Agent open. Its header stayed but its terminal went black with no message, in the foreground or after you returned to Heeler, until you left the Agent and opened it again. (PR #1161)
+- Show the connecting card on an Agent whose terminal has not drawn yet while its Host reconnects, as a Shell Terminal does. Its terminal stayed blank under the header's status, for example when you opened the Agent while its Host was reconnecting, or when a return to Heeler took longer than the 3 seconds its last screen stays. (#446; PR #1164)
 
 ## [0.1.27]
 
