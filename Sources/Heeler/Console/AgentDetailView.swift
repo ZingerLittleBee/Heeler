@@ -418,7 +418,9 @@ struct AgentDetailView: View {
         guard permitsRetention, isOnStage(), showsAgentTerminal, !windowHasEnded else { return }
         let capabilities = console.capabilities(for: agent.hostID)
         let sceneID = capabilities.takeOver ? nil : sceneRouting?.sceneID
-        if let retainedAgent, retainedAgent.isRetained {
+        if let retainedAgent, retainedAgent.isRetained,
+            retainedAgent.terminalID == agent.agent.terminalID
+        {
             console.agentTerminals.activate(
                 retainedAgent, ownerID: retentionOwnerID, sceneID: sceneID, isPresented: { isOnStage() })
             return
@@ -440,12 +442,14 @@ struct AgentDetailView: View {
         }
         if retainedAgent == nil { attach?.leaveForTerminalHandoff() }
         let previous = attach
+        let previousTerminalID = retainedAgent?.terminalID
         let entry = console.agentTerminals.acquire(
             agent: agent, console: console, ownerID: retentionOwnerID, sceneID: sceneID,
             holder: retentionHolder, corePin: session.corePin, isPresented: { isOnStage() })
         // The grace period's teardown evicted the terminal this screen showed;
         // the picture it kept stands in while the new one attaches (#446).
         if activity.lastAbsenceMayHaveSuspended, let previous, previous !== entry.attach,
+            (previousTerminalID ?? entry.terminalID) == entry.terminalID,
             let frame = previous.takeLastFrame()
         {
             entry.attach.showLastFrame(frame)
@@ -733,6 +737,7 @@ struct AgentDetailView: View {
             openTerminal.transportGenerationDidChange(generation)
         }
         .onChange(of: activity.activationCount) { prepareRetainedAgent() }
+        .onChange(of: agent.agent.terminalID) { prepareRetainedAgent() }
         .modifier(AgentTerminalChoice(
             isPresented: $isChoosingTerminal,
             shells: { workspaceShells },
