@@ -50,6 +50,9 @@ package final class AgentTerminalCache {
     }
 
     package private(set) var entries: [ConsoleAgent.ID: Entry] = [:]
+    package var attachStores: [AgentAttachStore] {
+        entries.values.map(\.attach) + viewers.values.joined()
+    }
     private var teardowns: [ConsoleAgent.ID: Task<Void, Never>] = [:]
     /// Second windows' viewers by window; see `addViewer`.
     private var viewers: [UUID: [AgentAttachStore]] = [:]
