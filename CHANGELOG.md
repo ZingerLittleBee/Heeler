@@ -43,6 +43,7 @@ Entries reference the pull request that made the change.
 - Send a typed answer to a Claude Code question from its **Chat** card when the answer wraps onto a second line. The card stopped after typing it and asked you to finish with its keys, and after you pressed **Enter** the answer, already sent, came back into the message field in **Chat** and in the Agent's terminal. (#1105; PR #1151)
 - Answer Claude Code 2.1.339 and later questions from **Chat** again. Their new question screen showed the generic card; the card again offers the answers, **Type something else**, multi-select, several questions with their review, and **Stop**. (PR #1155)
 - Approve a Claude Code plan from **Chat** again, with or without a note, or send it back. On Claude Code 2.1.337 and later the plan dialog showed the generic card. (PR #1155)
+- Show an Agent's terminal again when herdr restarts and resumes the Agent in the same pane, or when the Host's home moves to another herdr server, while you have the Agent open. Its header stayed but its terminal went black with no message, in the foreground or after you returned to Heeler, until you left the Agent and opened it again. (PR #1161)
 
 ## [0.1.27]
 
