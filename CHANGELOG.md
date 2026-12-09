@@ -41,6 +41,8 @@ Entries reference the pull request that made the change.
 - Keep a Herdr TUI Host's Blocked and Done banners coming while Heeler reads the Host's notification settings again. Heeler reads them again when **Settings › Notifications** opens and when the connection changes, and over a remote link a read takes seconds; a banner due in it was dropped. A Herdr TUI Host now keeps the settings it last confirmed until the read settles, as Herdr Core, Tmux and Rex Hosts already did. A first read, and a read that finds this device no longer registered, still show no banner. (#77; PR #1133)
 - Stop a Host's banners as soon as you turn off **Agent Notifications** or the Host's machine under **Hosts** in **Settings › Notifications**, and its Done banners as soon as you turn off **Done**, instead of after Heeler reads the Host again, which takes seconds over a remote link. While Heeler writes a **Done** change to a Host, the Host's Blocked banners keep coming. (#77; PR #1143)
 - Send a typed answer to a Claude Code question from its **Chat** card when the answer wraps onto a second line. The card stopped after typing it and asked you to finish with its keys, and after you pressed **Enter** the answer, already sent, came back into the message field in **Chat** and in the Agent's terminal. (#1105; PR #1151)
+- Answer Claude Code 2.1.339 and later questions from **Chat** again. Their new question screen showed the generic card; the card again offers the answers, **Type something else**, multi-select, several questions with their review, and **Stop**. (PR #1155)
+- Approve a Claude Code plan from **Chat** again, with or without a note, or send it back. On Claude Code 2.1.337 and later the plan dialog showed the generic card. (PR #1155)
 
 ## [0.1.27]
 
