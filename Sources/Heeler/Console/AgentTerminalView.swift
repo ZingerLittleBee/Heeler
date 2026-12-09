@@ -2140,7 +2140,10 @@ struct AgentTerminalView: View {
         // The last frame stands in for the terminal a foreground return is
         // rebuilding: the small header status says so in place of the full
         // connecting card, which the title being set keeps away (#446).
-        if attach.lastFrame != nil { return String(localized: "Reconnecting…") }
+        if attach.lastFrame != nil {
+            return console.hostStatuses[agent.hostID] == .connected
+                ? String(localized: "Updating session…") : String(localized: "Reconnecting…")
+        }
         return nil
     }
 
