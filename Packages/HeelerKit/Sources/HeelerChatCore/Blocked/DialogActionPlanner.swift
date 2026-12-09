@@ -320,9 +320,10 @@ private struct ClaudeDialogPlanner {
     /// The open notes field takes digits and arrows as text, so only the
     /// option that already has the focus can be answered then. Enter in it
     /// would send its notes without that answer unless the focus had moved,
-    /// so the field closes first and the answer goes as with it closed: a
-    /// blank field by Enter, notes typed in the terminal by Esc, which keeps
-    /// them to go with that answer, as the card shows them.
+    /// and on a page answered before it answers that page's earlier choice,
+    /// so Esc closes the field first and the answer goes as with it closed.
+    /// Esc keeps notes typed in the terminal to go with that answer, as the
+    /// card shows them.
     private func answerBesidePreview(_ option: DialogOption, note: String?) throws(DialogPlanError) -> DialogActionPlan {
         var text: String?
         if let note { text = try DialogActionPlanner.fieldText(note) }
@@ -331,15 +332,9 @@ private struct ClaudeDialogPlanner {
             guard option.role == .answer, dialog.focus.focusedOrdinal == option.ordinal else {
                 throw .unsupported(String(localized: "Claude's notes field is open, so keys would be typed into it."))
             }
-            if open.isEmpty {
-                // Enter in the blank field only closes it.
-                builder.keys("enter")
-                builder.expect(.notesClosed)
-            } else {
-                guard text == nil else { throw .textFieldNotEmpty }
-                builder.keys("esc")
-                builder.expect(.notesSaved)
-            }
+            guard open.isEmpty || text == nil else { throw .textFieldNotEmpty }
+            builder.keys("esc")
+            builder.expect(open.isEmpty ? .notesClosed : .notesSaved)
         }
         switch option.role {
         case .answer:
