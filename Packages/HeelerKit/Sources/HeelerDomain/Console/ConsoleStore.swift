@@ -1138,6 +1138,12 @@ package final class ConsoleStore {
         accountDirectoriesCache.removeAll()
         sessionUsageStores.removeAll()
         sessionUsageOrder.removeAll()
+        for attach in agentTerminals.attachStores {
+            attach.forgetKeptLastFrame()
+        }
+        for entry in terminalConnections.entries.values {
+            entry.store.forgetKeptLastFrame()
+        }
         Task { @MainActor [weak self] in
             await self?.terminalBudget.evictAllIdle()
         }

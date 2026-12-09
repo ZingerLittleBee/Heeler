@@ -1108,6 +1108,8 @@ package final class HostConsoleProjection: ConsoleHostProjection {
                 requestGeneration: requestGeneration)
             await session.updateSubscriptions(
                 Self.subscriptions(paneIDs: agentsByPane.keys, protocolVersion: snapshot.protocolVersion))
+            let session = session
+            Task { await session.redialIfHostHomeMoved() }
         } catch {
             guard
                 !hasEnded,

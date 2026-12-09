@@ -210,6 +210,10 @@ package final class AgentAttachStore {
         lastFrames.keep(frame, of: terminal.surfaceID)
     }
 
+    package func forgetKeptLastFrame() {
+        lastFrames.forgetKept()
+    }
+
     /// What the screen shows in place of the terminal while a foreground
     /// recovery rebuilds it, or nil when the terminal speaks for itself.
     ///
