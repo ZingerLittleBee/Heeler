@@ -339,6 +339,7 @@ private struct ClaudeDialogReader {
         "Read file": .claudeFileRead, "Fetch": .claudeFetch,
     ]
     private static let planQuestionPrefix = "Claude has written up a plan"
+    private static let planQuestion = "Would you like to proceed?"
 
     func read() -> DialogParseResult {
         guard let firstOption = block.rows.first else { return .none }
@@ -373,7 +374,9 @@ private struct ClaudeDialogReader {
         if let tabs = QuestionTabs(row: header) {
             return readQuestion(top: top, tabsRow: headerRow, tabs: tabs, firstOption: firstRow)
         }
-        if header.trimmedText.hasPrefix(Self.planQuestionPrefix) {
+        if header.trimmedText.hasPrefix(Self.planQuestionPrefix)
+            || header.trimmedText == Self.planQuestion && !planUpperBox(above: top).planRows.isEmpty
+        {
             return readPlan(lowerRule: top, questionRow: headerRow, firstOption: firstRow)
         }
         let title = Self.title(of: header)
