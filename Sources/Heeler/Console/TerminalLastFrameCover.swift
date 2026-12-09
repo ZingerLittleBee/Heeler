@@ -8,8 +8,8 @@ import UIKit
 /// Drained of colour and dimmed, so it never reads as live output or live
 /// Agent status, and it takes every touch, so nothing reaches a terminal
 /// that is not there yet. The picture speaks for nothing to VoiceOver; what
-/// is happening is said by the header's "Reconnecting…" on an Agent detail,
-/// and by `status` where no header says it, as on a Shell Terminal.
+/// is happening is said by the header's status on an Agent detail, and by
+/// `status` where no header says it, as on a Shell Terminal.
 struct TerminalLastFrameCover: View {
     let frame: TerminalLastFrame
     let background: Color
@@ -49,10 +49,13 @@ struct TerminalLastFrameCover: View {
 extension TerminalLastFrame {
     /// A picture of `view` as it last drew, for a return after a possible
     /// suspension to show while it rebuilds the terminal (#446). Nil when the
-    /// view is off screen or the capture is incomplete.
+    /// view is off screen, the capture is incomplete, or another of the app's
+    /// windows stays in front.
     @MainActor
     static func capture(_ view: UIView) -> TerminalLastFrame? {
-        guard view.window != nil, view.bounds.width > 0, view.bounds.height > 0 else { return nil }
+        guard view.window != nil, view.bounds.width > 0, view.bounds.height > 0,
+            !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive })
+        else { return nil }
         let format = UIGraphicsImageRendererFormat(for: view.traitCollection)
         // Dimmed and drained of colour on return, so full Retina resolution
         // buys nothing; 2x halves what a 3x screen keeps in the background.
