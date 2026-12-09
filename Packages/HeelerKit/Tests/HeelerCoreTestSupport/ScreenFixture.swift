@@ -26,6 +26,7 @@ package enum ScreenFixture {
         "claude-44-c13-phone-long-q1", "claude-45-c13-phone-long-review-wrapped",
         "claude-46-c13-phone-mixed-q1", "claude-47-c13-phone-mixed-review-quoted",
         "claude-48-c14-keyboard-question-clipped-field", "claude-49-c14-keyboard-question-clipped",
+        "claude-50-preview-notes-open-cursor",
     ]
 
     package static let codex = [
