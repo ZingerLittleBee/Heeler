@@ -39,14 +39,14 @@ package enum DialogActionPlanner {
         guard program == .claude || program == .codex else {
             throw .unsupported(String(localized: "Answer this dialog in the Agent terminal."))
         }
-        guard excerpt.numbered[number] != nil else { throw .noSuchOption(number) }
-        guard let digit = digitKey(number) else {
-            throw .unsupported(String(localized: "Option \(number) has no digit key."))
-        }
         // Claude draws its text cursor in reverse video. With a field
         // focused, the digit would be typed rather than pressed.
         if program == .claude, excerpt.rows.contains(where: { $0.runs.contains(where: \.style.isReverse) }) {
             throw .unsupported(String(localized: "A text field in the dialog has the cursor, so a digit would be typed into it."))
+        }
+        guard excerpt.numbered[number] != nil else { throw .noSuchOption(number) }
+        guard let digit = digitKey(number) else {
+            throw .unsupported(String(localized: "Option \(number) has no digit key."))
         }
         let confirmation: ConfirmationRule = program == .claude ? .fingerprintChange : .fingerprintChangeOrUnblocked
         return DialogActionPlan(steps: [.keys([digit])], confirmation: confirmation)
