@@ -318,8 +318,12 @@ private struct ClaudeDialogPlanner {
     /// notes first, which Enter sends with the answer.
     ///
     /// The open notes field takes digits and arrows as text, so only the
-    /// option that already has the focus can be answered then. Notes typed
-    /// in the terminal go with that answer, as the card shows them.
+    /// option that already has the focus can be answered then. Enter in it
+    /// would send its notes without that answer unless the focus had moved,
+    /// and on a page answered before it answers that page's earlier choice,
+    /// so Esc closes the field first and the answer goes as with it closed.
+    /// Esc keeps notes typed in the terminal to go with that answer, as the
+    /// card shows them.
     private func answerBesidePreview(_ option: DialogOption, note: String?) throws(DialogPlanError) -> DialogActionPlan {
         var text: String?
         if let note { text = try DialogActionPlanner.fieldText(note) }
@@ -328,37 +332,30 @@ private struct ClaudeDialogPlanner {
             guard option.role == .answer, dialog.focus.focusedOrdinal == option.ordinal else {
                 throw .unsupported(String(localized: "Claude's notes field is open, so keys would be typed into it."))
             }
+            guard open.isEmpty || text == nil else { throw .textFieldNotEmpty }
+            builder.keys("esc")
+            builder.expect(open.isEmpty ? .notesClosed : .notesSaved)
+        }
+        switch option.role {
+        case .answer:
+            if text != nil, dialog.focus.focusedOrdinal == option.ordinal,
+                let other = dialog.options.first(where: { $0.role == .answer && $0.ordinal != option.ordinal })
+            {
+                try builder.focusField(other)
+            }
+            try focusAnswer(option, with: &builder)
             if let text {
-                guard open.isEmpty else { throw .textFieldNotEmpty }
+                // `n` on notes the field keeps would add to them.
+                guard dialog.focus.savedNotes == nil else { throw .textFieldNotEmpty }
+                builder.keys("n")
+                builder.expect(.notes(""))
                 builder.paste(text)
                 builder.expect(.notes(text))
-            } else if open.isEmpty {
-                // Enter in the blank field only closes it.
-                builder.keys("enter")
-                builder.expect(.notesClosed)
             }
-        } else {
-            switch option.role {
-            case .answer:
-                if text != nil, dialog.focus.focusedOrdinal == option.ordinal,
-                    let other = dialog.options.first(where: { $0.role == .answer && $0.ordinal != option.ordinal })
-                {
-                    try builder.focusField(other)
-                }
-                try focusAnswer(option, with: &builder)
-                if let text {
-                    // `n` on notes the field keeps would add to them.
-                    guard dialog.focus.savedNotes == nil else { throw .textFieldNotEmpty }
-                    builder.keys("n")
-                    builder.expect(.notes(""))
-                    builder.paste(text)
-                    builder.expect(.notes(text))
-                }
-            case .chat where text == nil:
-                try builder.move(to: option.ordinal)
-            default:
-                throw .unsupported(String(localized: "Only an answer takes notes."))
-            }
+        case .chat where text == nil:
+            try builder.move(to: option.ordinal)
+        default:
+            throw .unsupported(String(localized: "Only an answer takes notes."))
         }
         builder.keys("enter")
         if option.role == .answer { builder.append(pageTurn()) }
