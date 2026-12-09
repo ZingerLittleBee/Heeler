@@ -252,6 +252,54 @@ private struct QuestionTabs {
     var headers: [String] = []
     /// The highlighted tab's label.
     var active: String?
+    var isAsk = false
+
+    init?(askRows: [ScreenRow]) {
+        guard let first = askRows.first, let titleIndex = first.runs.firstIndex(where: { !DialogRowScanner.isBlank($0) }),
+            first.runs[titleIndex].style.isBold,
+            first.runs[titleIndex].text.trimmingCharacters(in: .whitespaces) == "Ask"
+        else { return nil }
+        let rest = Array(first.runs[(titleIndex + 1)...])
+        let restText = ScreenRow.normalizedSpaces(rest.map(\.text).joined()).trimmingCharacters(in: .whitespaces)
+        isAsk = true
+        if askRows.count == 1, restText.hasPrefix("·") {
+            let header = restText.dropFirst().trimmingCharacters(in: .whitespaces)
+            guard !header.isEmpty else { return nil }
+            headers = [header]
+            active = header
+            return
+        }
+        var tabs: [(label: String, isActive: Bool)] = []
+        for runs in [rest] + askRows.dropFirst().map(\.runs) {
+            var plain = ""
+            func flush() {
+                for piece in ScreenRow.normalizedSpaces(plain).split(separator: /\s{2,}/) {
+                    let label = Self.askTabLabel(piece)
+                    if !label.isEmpty { tabs.append((label, false)) }
+                }
+                plain = ""
+            }
+            for run in runs {
+                if run.style.isReverse {
+                    flush()
+                    tabs.append((Self.askTabLabel(run.text), true))
+                } else {
+                    plain += run.text
+                }
+            }
+            flush()
+        }
+        guard tabs.count > 1, tabs.last?.label == "Submit", tabs.filter(\.isActive).count == 1,
+            tabs.allSatisfy({ !$0.label.isEmpty })
+        else { return nil }
+        headers = tabs.dropLast().map(\.label)
+        active = tabs.first(where: \.isActive)?.label
+    }
+
+    private static func askTabLabel(_ text: some StringProtocol) -> String {
+        let label = ScreenRow.normalizedSpaces(String(text)).trimmingCharacters(in: .whitespaces)
+        return label.hasSuffix(" ✔") ? String(label.dropLast(2)) : label
+    }
 
     init?(row: ScreenRow) {
         let glyphs: Set<Character> = ["☐", "☒", "✔"]
@@ -291,6 +339,7 @@ private struct ClaudeDialogReader {
         "Read file": .claudeFileRead, "Fetch": .claudeFetch,
     ]
     private static let planQuestionPrefix = "Claude has written up a plan"
+    private static let planQuestion = "Would you like to proceed?"
 
     func read() -> DialogParseResult {
         guard let firstOption = block.rows.first else { return .none }
@@ -307,7 +356,7 @@ private struct ClaudeDialogReader {
                     isQuestion: true)
             }
             if let scan = scanOptions(from: firstRow, isQuestionPage: true), scan.problem == nil, scan.footer != nil,
-                scan.drafts.contains(where: \.isChat)
+                scan.drafts.contains(where: \.isChat) || Self.isAskField(scan.drafts.last { $0.number != nil })
             {
                 return unrecognized(
                     from: nil, String(localized: "The top of the question is off screen."), scan: scan,
@@ -319,10 +368,15 @@ private struct ClaudeDialogReader {
             return unrecognized(from: top, String(localized: "The dialog has no title."))
         }
         let header = rows[headerRow]
+        if let ask = askTitle(from: headerRow, before: firstRow) {
+            return readQuestion(top: top, tabsRow: ask.lastRow, tabs: ask.tabs, firstOption: firstRow)
+        }
         if let tabs = QuestionTabs(row: header) {
             return readQuestion(top: top, tabsRow: headerRow, tabs: tabs, firstOption: firstRow)
         }
-        if header.trimmedText.hasPrefix(Self.planQuestionPrefix) {
+        if header.trimmedText.hasPrefix(Self.planQuestionPrefix)
+            || header.trimmedText == Self.planQuestion && !planUpperBox(above: top).planRows.isEmpty
+        {
             return readPlan(lowerRule: top, questionRow: headerRow, firstOption: firstRow)
         }
         let title = Self.title(of: header)
@@ -507,9 +561,9 @@ private struct ClaudeDialogReader {
                         ordinal: index + 1, number: draft.number, label: draft.label, role: role,
                         isFocused: draft.isFocused))
             }
-            let bodyRows = (titleRows.last.map { $0 + 1 } ?? tabsRow + 1)..<firstOption
+            let bodyRows = (tabs.isAsk ? tabsRow + 1 : titleRows.last.map { $0 + 1 } ?? tabsRow + 1)..<firstOption
             let body = bodyRows.map { rows[$0].trimmedText }.filter { !$0.isEmpty }
-            subject.reviewAnswers = reviewAnswers(in: bodyRows)
+            subject.reviewAnswers = tabs.isAsk ? labeledReviewAnswers(in: bodyRows) : reviewAnswers(in: bodyRows)
             // Claude's own title, which the planner's page check expects;
             // the card names the page in the user's language.
             return dialog(
@@ -532,6 +586,8 @@ private struct ClaudeDialogReader {
                 let label =
                     if case .placeholder(let text) = field, !text.isEmpty {
                         text
+                    } else if tabs.isAsk {
+                        Self.askFieldPlaceholder
                     } else {
                         isMultiSelect ? String(localized: "Type something") : String(localized: "Type something.")
                     }
@@ -559,6 +615,22 @@ private struct ClaudeDialogReader {
         return dialog(
             kind: .claudeQuestion, title: title, sourceSuffix: nil, positionLabel: nil, body: [],
             progress: tabs.active, options: options, top: top, scan: scan, subject: subject)
+    }
+
+    private static let askFieldPlaceholder = "Type something else"
+
+    private static func isAskField(_ draft: OptionDraft?) -> Bool {
+        guard let draft else { return false }
+        let field = draft.field ?? (draft.labelIsInactive ? .placeholder(draft.label) : nil)
+        return field == .placeholder(askFieldPlaceholder)
+    }
+
+    private func askTitle(from start: Int, before end: Int) -> (tabs: QuestionTabs, lastRow: Int)? {
+        var index = start
+        while index < end, rows[index].isBlank || isInactiveRow(rows[index]) { index += 1 }
+        let titleRows = rows[index..<end].prefix { !$0.isBlank }
+        guard let last = titleRows.last, let tabs = QuestionTabs(askRows: Array(titleRows)) else { return nil }
+        return (tabs, last.index)
     }
 
     // MARK: Previews
@@ -903,11 +975,12 @@ private struct ClaudeDialogReader {
     }
 
     /// An unnumbered button under a multi-select question (`Next`,
-    /// `Submit`): bold text, with the pointer at column 0 when focused.
+    /// `Submit`): bold text, with the pointer before it when focused.
     private func buttonRow(_ row: ScreenRow) -> OptionDraft? {
         guard DialogRowScanner.numberedOption(in: row, pointer: "❯") == nil else { return nil }
-        let pointed = row.text.first == "❯"
-        let runs = row.runs.filter { !DialogRowScanner.isBlank($0) && !(pointed && $0.column == 0) }
+        let pointed = row.trimmedText.first == "❯"
+        let pointerColumn = pointed ? row.indent : nil
+        let runs = row.runs.filter { !DialogRowScanner.isBlank($0) && $0.column != pointerColumn }
         let label = runs.map(\.text).joined().trimmingCharacters(in: .whitespaces)
         guard !runs.isEmpty, runs.allSatisfy(\.style.isBold), !label.isEmpty, !label.contains(" ") else { return nil }
         return OptionDraft(
@@ -1163,6 +1236,34 @@ private struct ClaudeDialogReader {
         return answers
     }
 
+    private func labeledReviewAnswers(in range: Range<Int>) -> [DialogSubject.ReviewAnswer] {
+        var answers: [DialogSubject.ReviewAnswer] = []
+        var open: (column: Int, row: ScreenRow)?
+        for index in range {
+            let row = rows[index]
+            let visible = row.visibleRuns
+            guard let first = visible.first, let indent = row.indent else {
+                open = nil
+                continue
+            }
+            let label = first.style.isBold ? first.text.trimmingCharacters(in: .whitespaces) : ""
+            if label.count > 1, label.hasSuffix(":") {
+                let rest = visible.dropFirst()
+                let answer =
+                    rest.allSatisfy { $0.style.foreground == block.inactive }
+                    ? "" : ScreenRow.normalizedSpaces(row.text(from: first.endColumn)).trimmingCharacters(in: .whitespaces)
+                answers.append(.init(question: String(label.dropLast()), answer: answer))
+                open = rest.first.map { ($0.column, row) }
+            } else if let field = open, indent >= field.column, let last = answers.indices.last {
+                answers[last].answer = join(answers[last].answer, row.trimmedText, after: field.row, boxColumn: indent)
+                open = (field.column, row)
+            } else {
+                open = nil
+            }
+        }
+        return answers
+    }
+
     /// `url:` and `prompt:` entries, wrapped rows joined to their entry.
     private func labeledEntries(_ content: [ScreenRow], labels: [String]) -> [String] {
         var entries: [(text: String, row: ScreenRow)] = []
@@ -1342,12 +1443,13 @@ private struct ClaudeDialogReader {
         let lastOptionRow = block.rows.last?.rowIndex ?? firstOption
         let end = scan.map { max($0.lastRow, lastOptionRow) } ?? lastFooterRow(after: lastOptionRow)
         let tail = questionTail
+        let field = tail?.field ?? lastFieldOption
         var numbered: [Int: String] = [:]
-        for index in start...end where offersDigits && tail?.field.isPointed != true && tail?.chat.isPointed != true {
+        for index in start...end where offersDigits && field?.isPointed != true && tail?.chat.isPointed != true {
             // Option numbers carry a color; numbers in a plan or command
             // do not.
             guard let option = DialogRowScanner.numberedOption(in: rows[index], pointer: "❯"),
-                option.numberStyle.foreground != nil, index != tail?.field.rowIndex
+                option.numberStyle.foreground != nil, index != field?.rowIndex
             else { continue }
             let label = readRuns(DialogRowScanner.runs(of: rows[index], from: option.labelColumn)).label
             numbered[option.number] = label
@@ -1369,6 +1471,12 @@ private struct ClaudeDialogReader {
             if let field, field.number == chat.number - 1, field.numberStyle.foreground != nil { return (field, chat) }
         }
         return nil
+    }
+
+    private var lastFieldOption: NumberedOptionRow? {
+        guard let last = block.rows.last else { return nil }
+        let draft = readNumbered(last, isQuestionPage: true, isChat: false)
+        return draft.field != nil || draft.labelIsInactive ? last : nil
     }
 
     /// The last non-blank row of the trailing block after `row`.

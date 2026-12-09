@@ -240,7 +240,9 @@ private struct BlockedDialogCard: View {
         case .claudePlan:
             // The call's Markdown unless the screen shows another plan; the
             // screen's rows leave out the question the options answer.
-            let shown = dialog.body.filter { !$0.hasPrefix("Claude has written up a plan") }
+            let shown = dialog.body.filter {
+                !$0.hasPrefix("Claude has written up a plan") && $0 != "Would you like to proceed?"
+            }
             BlockedPlanBox(text: BlockedRequestMatch.claudePlanText(call: card.request?.summary, shownRows: shown))
         case .claudeQuestion, .codexQuestion, .codexAsyncQuestion, .ompQuestion, .grokQuestion, .openCodeQuestion,
             .agyQuestion:
