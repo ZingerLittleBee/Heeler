@@ -108,7 +108,9 @@ package enum PiInputBoxDetector {
         var lines: [String] = []
         for index in prompt..<rows.count {
             let row = rows[index]
-            let value = index == prompt ? String(ompPromptText(row).dropFirst(3)) : row.text
+            let value = index == prompt
+                ? String(withoutGhost(withoutOMPHint(row)).text.dropFirst(3))
+                : row.text
             let text = value.trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else { continue }
             if index > prompt, !row.text.hasPrefix("   ") {
@@ -145,25 +147,35 @@ package enum PiInputBoxDetector {
             && (0x2800...0x28FF).contains(scalars[2].value)
     }
 
-    /// The prompt row without OMP's right-aligned italic hint: before the
-    /// first message, U+F0636 U+F0312 `to change thinking effort`, or ⇧⇥
-    /// (U+21E7 U+21E5) in the unicode preset (18.13.3). Only a
-    /// known hint set apart by at least two blanks is dropped; anything
-    /// else stays part of the draft.
-    private static func ompPromptText(_ row: ScreenRow) -> String {
+    private static func withoutGhost(_ row: ScreenRow) -> ScreenRow {
+        var runs = row.runs
+        while let last = runs.last, last.style.isDim || last.text.allSatisfy(ScreenRow.isBlank) {
+            runs.removeLast()
+        }
+        return ScreenRow(index: row.index, runs: runs)
+    }
+
+    private static func withoutOMPHint(_ row: ScreenRow) -> ScreenRow {
         var runs = row.runs
         while let last = runs.last, last.text.allSatisfy(ScreenRow.isBlank) { runs.removeLast() }
         guard let hint = runs.last, hint.style.isItalic,
             hint.text.range(of: #"(?:to change thinking effort|to see \d+ running agents?)\s*$"#,
                 options: .regularExpression) != nil
-        else { return row.text }
-        var body = runs.dropLast().map(\.text).joined()
+        else { return row }
+        runs.removeLast()
         var gap = 0
-        while let last = body.last, ScreenRow.isBlank(last) || ompHintIcons.contains(last) {
-            gap = ScreenRow.isBlank(last) ? gap + 1 : 0
-            body.removeLast()
+        while let last = runs.popLast() {
+            var trimmed = last.text
+            while let ch = trimmed.last, ScreenRow.isBlank(ch) || ompHintIcons.contains(ch) {
+                gap = ScreenRow.isBlank(ch) ? gap + 1 : 0
+                trimmed.removeLast()
+            }
+            if !trimmed.isEmpty {
+                runs.append(ScreenRun(text: trimmed, style: last.style, column: last.column, width: last.width))
+                break
+            }
         }
-        return gap >= 2 ? body : row.text
+        return gap >= 2 ? ScreenRow(index: row.index, runs: runs) : row
     }
 
     private static let ompHintIcons: Set<Character> = ["\u{F0636}", "\u{F0312}", "\u{21E7}", "\u{21E5}"]
