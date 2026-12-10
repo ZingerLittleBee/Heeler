@@ -3676,9 +3676,12 @@ struct ConsoleStoreTests {
         let store = makeStore(transports: [host.id: transport])
         store.setHosts([host])
         await store.resume()
-        try await waitUntil("the pane subscription should settle") {
-            await transport.capturedSubscriptions.last?.contains(
+        try await waitUntil("the linked-worktree Agent and pane subscription should settle") {
+            guard store.agents.first?.isLinkedWorktree == true else { return false }
+            let subscribed = await transport.capturedSubscriptions.last?.contains(
                 .pane(.agentStatusChanged, paneID: "w1:p1")) == true
+            let settled = await transport.snapshotFetchCount >= 2
+            return subscribed && settled
         }
         let agent = try #require(store.agents.first)
         let request = WorktreeRemovalRequest(
