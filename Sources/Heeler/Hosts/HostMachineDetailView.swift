@@ -910,6 +910,7 @@ extension HostMachine {
     var formRecord: Host {
         var record = representative
         record.name = givenName
+        record.icon = icon
         return record
     }
 }

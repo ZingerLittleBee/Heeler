@@ -79,6 +79,11 @@ struct HostFormView: View {
     private var formSections: some View {
         Section("Host") {
             TextField("Name (optional)", text: $draft.name)
+            Picker("Icon", selection: $draft.icon) {
+                ForEach(HostIcon.allCases) { icon in
+                    Label(icon.title, systemImage: icon.symbolName).tag(icon)
+                }
+            }
             TextField("User", text: $draft.username)
                 .textContentType(.username)
                 .autocorrectionDisabled()
