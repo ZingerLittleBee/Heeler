@@ -672,7 +672,8 @@ package final class ResumeConversationStore {
 
     package var failures: [ProgramFailure] {
         ResumableProgram.allCases.compactMap { program in
-            if let message = refreshFailures[program] ?? loadMoreFailures[program] {
+            let loadMoreFailure = (programFilter == nil || programFilter == program) ? loadMoreFailures[program] : nil
+            if let message = refreshFailures[program] ?? loadMoreFailure {
                 return ProgramFailure(program: program, message: message)
             }
             guard case .failed(let message) = listings[program] else { return nil }

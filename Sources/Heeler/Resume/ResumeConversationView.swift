@@ -146,7 +146,7 @@ struct ResumeConversationView: View {
         if !groups.isEmpty, !store.isLoading, !store.isSearching,
             store.isLoadingMore || (store.canLoadMore && !store.hasLoadMoreFailure)
         {
-            ResumeLoadingMoreSection {
+            ResumeLoadingMoreSection(isLoadingMore: store.isLoadingMore) {
                 store.loadMoreIfNeeded()
             }
         } else if !groups.isEmpty, !store.isLoading {
@@ -188,7 +188,8 @@ struct ResumeConversationView: View {
 }
 
 private struct ResumeLoadingMoreSection: View {
-    let onAppear: () -> Void
+    let isLoadingMore: Bool
+    let onTrigger: () -> Void
     @State private var spinnerID = UUID()
 
     var body: some View {
@@ -207,7 +208,13 @@ private struct ResumeLoadingMoreSection: View {
             .accessibilityIdentifier("resume.loadingMore")
             .onAppear {
                 spinnerID = UUID()
-                onAppear()
+                onTrigger()
+            }
+            .task(id: isLoadingMore) {
+                guard !isLoadingMore else { return }
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                onTrigger()
             }
         }
     }
