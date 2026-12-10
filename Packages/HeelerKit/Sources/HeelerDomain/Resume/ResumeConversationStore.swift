@@ -608,7 +608,7 @@ package final class ResumeConversationStore {
         }
         guard listed.conversation.program.keepsDirectory else { return .antigravity }
         guard let directory = listed.conversation.directory else { return .noDirectory }
-        return .directory(trimmed(directory))
+        return .directory(Self.trimmed(directory))
     }
 
     package func title(of listed: ListedConversation) -> String {
