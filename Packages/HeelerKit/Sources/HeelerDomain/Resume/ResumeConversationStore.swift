@@ -116,6 +116,8 @@ package final class ResumeConversationStore {
             pickedServerID = nil
             holders = [:]
             programFilter = nil
+            pages = 1
+            isLoadingOlder = false
             resumeState = .idle
             forgetReads()
             shownReader = currentReader
@@ -150,6 +152,10 @@ package final class ResumeConversationStore {
     private var pickedServerID: Host.ID?
     private var redialingServers: [Host.ID: LaunchServerAvailability] = [:]
     private var loadGeneration = 0
+    /// How many pages of `HostConversationReader.limit` each program lists.
+    /// Load Older adds one; another Server entry starts again at one.
+    package private(set) var pages = 1
+    package private(set) var isLoadingOlder = false
     private var checkedPlatforms: Set<Host.ID> = []
 
     package init(hosts: [Host], console: ConsoleStore) {
@@ -173,6 +179,12 @@ package final class ResumeConversationStore {
             let last = lastListings(of: programs, on: hostID)
         else { return false }
         readListings = readListings.filter { last[$0.key] != nil }
+        // A list that grew past one page shows whole, and the scan behind it asks for as many.
+        let kept = last.values.map { listing -> Int in
+            if case .listed(let rows) = listing { return rows.count }
+            return 0
+        }.max() ?? 0
+        pages = max(pages, min((kept + HostConversationReader.limit - 1) / HostConversationReader.limit, Self.maxPages))
         for (program, listing) in last {
             if case .listed(let rows) = listing { show(rows, of: program) } else { readListings[program] = listing }
         }
@@ -369,6 +381,7 @@ package final class ResumeConversationStore {
     }
 
     package func load() async {
+        defer { if !Task.isCancelled { isLoadingOlder = false } }
         guard let hostID = readerHostID, case .reads(let programs) = availability else {
             showReader(currentReader)
             readListings = [:]
@@ -380,7 +393,8 @@ package final class ResumeConversationStore {
         if !showLastList() {
             readListings = Dictionary(uniqueKeysWithValues: programs.map { ($0, Listing.loading) })
         }
-        let reader = HostConversationReader(files: console.chatHostFiles(for: hostID))
+        let reader = HostConversationReader(
+            files: console.chatHostFiles(for: hostID), scanLimit: pages * HostConversationReader.limit)
         let scanned = await reader.scannedConversations(of: programs)
         for (program, result) in scanned {
             finish(program, with: result, on: hostID, epoch: epoch, scan: scan)
@@ -471,6 +485,28 @@ package final class ResumeConversationStore {
 
     package func reload() {
         loadGeneration += 1
+    }
+
+    package static let maxPages = HostConversationReader.maxScanLimit / HostConversationReader.limit
+
+    /// Whether the Host may have older conversations than the list holds: a
+    /// program filled every row it was asked for, and more pages are allowed.
+    package var canLoadOlder: Bool {
+        guard pages < Self.maxPages else { return false }
+        let asked = pages * HostConversationReader.limit
+        return listings.values.contains { listing in
+            if case .listed(let rows) = listing { return rows.count >= asked }
+            return false
+        }
+    }
+
+    /// Asks the Host for one more page per program. The rows already shown stay
+    /// while it scans, and the search runs over all of them.
+    package func loadOlder() {
+        guard canLoadOlder, !isLoadingOlder else { return }
+        pages += 1
+        isLoadingOlder = true
+        reload()
     }
 
     private static func message(for error: any Error) -> String {
@@ -778,7 +814,7 @@ package final class ResumeConversationStore {
 }
 
 /// The last Resume list read through each Server entry (`Host.ID`), in
-/// memory only, so the sheet can show it again while it scans. A program holds at most `HostConversationReader.limit`
+/// memory only, so the sheet can show it again while it scans. A program holds at most `HostConversationReader.maxScanLimit`
 /// rows, and a title is kept only while its row is.
 ///
 /// A read keeps what it found only for the Host entry it began on: `epoch`

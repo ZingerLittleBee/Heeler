@@ -33,14 +33,25 @@ package struct HostConversationReader: Sendable {
     package static let piHeadBytes = 16 * 1024
     package static let devinRoot = DevinSession.defaultRoot
 
+    /// Each Load Older adds one page of `limit` rows per program, up to this many.
+    package static let maxScanLimit = 400
+
     package let files: ChatHostFiles
     package var now: @Sendable () -> Date = { Date() }
+    /// How many conversations a program may list: `limit`, or more once the
+    /// sheet has loaded older ones.
+    package let scanLimit: Int
+
+    private var headBudget: Int { max(Self.headReadBudget, scanLimit * 2) }
+    private var projectFolders: Int { max(Self.projectFolderLimit, scanLimit) }
 
     package init(
         files: ChatHostFiles,
+        scanLimit: Int = HostConversationReader.limit,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.files = files
+        self.scanLimit = min(max(scanLimit, 1), Self.maxScanLimit)
         self.now = now
     }
 
@@ -62,7 +73,7 @@ package struct HostConversationReader: Sendable {
                 HostConversationScan.Request(
                     roots: Dictionary(
                         uniqueKeysWithValues: roots.compactMap { root in root.key.scanProgram.map { ($0, root.value) } }),
-                    windowDays: Self.windowDays, transcriptLimit: Self.limit, headBudget: Self.headReadBudget,
+                    windowDays: Self.windowDays, transcriptLimit: scanLimit, headBudget: headBudget,
                     claudeHeadBytes: Self.claudeHeadBytes, claudeTailBytes: Self.claudeTailBytes,
                     codexHeadBytes: CodexRolloutHead.byteLimit, codexIndexTailBytes: Self.codexIndexTailBytes,
                     agyHeadBytes: Self.agyHeadBytes, piHeadBytes: Self.piHeadBytes,
@@ -103,7 +114,7 @@ package struct HostConversationReader: Sendable {
                 continue
             }
             if found.isEmpty, sections.contains(where: \.isUnreadable) { continue }
-            results[program] = .success(Self.newest(found))
+            results[program] = .success(newest(found))
         }
         return results
     }
@@ -135,15 +146,15 @@ package struct HostConversationReader: Sendable {
             }
         }
         if found.isEmpty, let refusal { throw refusal }
-        return Self.newest(found)
+        return newest(found)
     }
 
-    private static func newest(_ found: [ListedConversation]) -> [ListedConversation] {
+    private func newest(_ found: [ListedConversation]) -> [ListedConversation] {
         var seen: Set<ListedConversation.ID> = []
         return Array(
             found.sorted { ($0.conversation.modified ?? .distantPast) > ($1.conversation.modified ?? .distantPast) }
                 .filter { seen.insert($0.id).inserted }
-                .prefix(limit))
+                .prefix(scanLimit))
     }
 
     private static func cutoff(_ today: Date) -> UInt32 {
@@ -174,7 +185,7 @@ package struct HostConversationReader: Sendable {
     ) -> [ListedConversation] {
         var found: [ListedConversation] = []
         var threads: Set<String> = []
-        for entry in section.entries where entry.modified >= cutoff && found.count < Self.limit {
+        for entry in section.entries where entry.modified >= cutoff && found.count < scanLimit {
             guard let name = CodexRolloutFileName(fileName: entry.name), !name.isCompressed,
                 threads.insert(ConversationReference.canonicalUUID(name.threadID) ?? name.threadID).inserted,
                 let line = entry.lines.first, let head = CodexRolloutHead.decode(firstLine: line, of: name),
@@ -200,7 +211,7 @@ package struct HostConversationReader: Sendable {
         scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
     ) -> [ListedConversation] {
         var found: [ListedConversation] = []
-        for entry in section.entries where entry.modified >= cutoff && found.count < Self.limit {
+        for entry in section.entries where entry.modified >= cutoff && found.count < scanLimit {
             guard entry.hasTranscript, let id = ConversationReference.canonicalUUID(entry.name),
                 AgyTranscriptLocator.parentSessionID(
                     inHead: Data(entry.lines.joined(separator: [UInt8(ascii: "\n")]))) == nil
@@ -278,7 +289,7 @@ package struct HostConversationReader: Sendable {
         else { return [] }
         let folders = listing.entries
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
-            .prefix(Self.projectFolderLimit)
+            .prefix(projectFolders)
         var transcripts: [ClaudeListedTranscript] = []
         for folder in folders {
             transcripts +=
@@ -288,7 +299,7 @@ package struct HostConversationReader: Sendable {
         let recent = transcripts
             .filter { ($0.modified ?? 0) >= cutoff }
             .sorted { ($0.modified ?? 0) > ($1.modified ?? 0) }
-            .prefix(Self.limit)
+            .prefix(scanLimit)
         var found: [ListedConversation] = []
         for transcript in recent {
             guard let facts = try await claudeFacts(at: transcript.path) else { continue }
@@ -376,8 +387,8 @@ package struct HostConversationReader: Sendable {
         }
         let recent = newestByThread.values.sorted { ($0.modified ?? 0) > ($1.modified ?? 0) }
         var found: [ListedConversation] = []
-        var budget = Self.headReadBudget
-        for rollout in recent where budget > 0 && found.count < Self.limit {
+        var budget = headBudget
+        for rollout in recent where budget > 0 && found.count < scanLimit {
             budget -= 1
             guard
                 let head = try await CodexRolloutHead.read(
@@ -447,8 +458,8 @@ package struct HostConversationReader: Sendable {
         }
         let recent = latest.filter { $0.value >= cutoff }.sorted { $0.value > $1.value }
         var found: [ListedConversation] = []
-        var budget = Self.headReadBudget
-        for (id, modified) in recent where budget > 0 && found.count < Self.limit {
+        var budget = headBudget
+        for (id, modified) in recent where budget > 0 && found.count < scanLimit {
             budget -= 1
             let transcript = AgyTranscriptLocator.transcriptPath(inFolder: AgyTranscriptLocator.folder(in: root, id: id))
             guard RemoteFilePath.isAcceptable(transcript) else { continue }
@@ -478,7 +489,7 @@ package struct HostConversationReader: Sendable {
         else { return [] }
         let folders = listing.entries
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
-            .prefix(Self.projectFolderLimit)
+            .prefix(projectFolders)
         var transcripts: [(path: String, name: String, modified: UInt32)] = []
         for folder in folders {
             let directory = RemoteFilePath.join(sessions, folder.name)
@@ -492,7 +503,7 @@ package struct HostConversationReader: Sendable {
             }
         }
         var found: [ListedConversation] = []
-        for transcript in transcripts.sorted(by: { $0.modified > $1.modified }).prefix(Self.limit) {
+        for transcript in transcripts.sorted(by: { $0.modified > $1.modified }).prefix(scanLimit) {
             guard RemoteFilePath.isAcceptable(transcript.path) else { continue }
             let head = try await files.read(
                 RemoteFileRange(path: transcript.path, offset: 0, maxBytes: Self.piHeadBytes))
@@ -530,7 +541,7 @@ package struct HostConversationReader: Sendable {
         else { return [] }
         let groups = listing.entries
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
-            .prefix(Self.projectFolderLimit)
+            .prefix(projectFolders)
         var folders: [(path: String, id: String, modified: UInt32)] = []
         for group in groups {
             let directory = RemoteFilePath.join(sessions, group.name)
@@ -543,8 +554,8 @@ package struct HostConversationReader: Sendable {
             }
         }
         var found: [ListedConversation] = []
-        for folder in folders.sorted(by: { $0.modified > $1.modified }).prefix(Self.headReadBudget)
-        where found.count < Self.limit {
+        for folder in folders.sorted(by: { $0.modified > $1.modified }).prefix(headBudget)
+        where found.count < scanLimit {
             let path = RemoteFilePath.join(folder.path, GrokSessionSummary.fileName)
             guard RemoteFilePath.isAcceptable(path) else { continue }
             let head = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: GrokSessionSummary.byteLimit))
@@ -593,7 +604,7 @@ package struct HostConversationReader: Sendable {
         let folders = listing.entries
             .filter { $0.name.hasPrefix("-") }
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
-            .prefix(Self.projectFolderLimit)
+            .prefix(projectFolders)
         var transcripts: [(folder: String, name: String, modified: UInt32)] = []
         for folder in folders {
             let directory = RemoteFilePath.join(sessions, folder.name)
@@ -607,8 +618,8 @@ package struct HostConversationReader: Sendable {
             }
         }
         var found: [ListedConversation] = []
-        for transcript in transcripts.sorted(by: { $0.modified > $1.modified }).prefix(Self.headReadBudget)
-        where found.count < Self.limit {
+        for transcript in transcripts.sorted(by: { $0.modified > $1.modified }).prefix(headBudget)
+        where found.count < scanLimit {
             let path = RemoteFilePath.join(transcript.folder, transcript.name)
             guard RemoteFilePath.isAcceptable(path) else { continue }
             let head = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: DroidSessionStart.byteLimit))
@@ -640,7 +651,7 @@ package struct HostConversationReader: Sendable {
         var tables = OpenCodeQuery.Tables.v2
         while true {
             let request = OpenCodeQuery(
-                session: nil, kind: .savedSessions(since: Int64(cutoff) * 1000, limit: Self.limit), tables: tables,
+                session: nil, kind: .savedSessions(since: Int64(cutoff) * 1000, limit: scanLimit), tables: tables,
                 readsClosedStore: true)
             switch try await query(request) {
             case .records(let records):
@@ -670,7 +681,7 @@ package struct HostConversationReader: Sendable {
         guard let query = files.queryDevin else {
             throw TransportError.hostFeatureUnavailable(feature: String(localized: "Devin Chat"))
         }
-        let page = try await query(.listing(root: root, since: Int(cutoff), limit: Self.limit))
+        let page = try await query(.listing(root: root, since: Int(cutoff), limit: scanLimit))
         return (page.sessions ?? []).compactMap { row in
             guard let session = DevinSession.id(row.id) else { return nil }
             let title = row.title?.trimmingCharacters(in: .whitespacesAndNewlines)

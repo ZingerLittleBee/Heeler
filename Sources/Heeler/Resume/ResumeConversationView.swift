@@ -143,9 +143,21 @@ struct ResumeConversationView: View {
         }
         if !groups.isEmpty, !store.isLoading {
             Section {
+                if store.canLoadOlder || store.isLoadingOlder {
+                    Button {
+                        store.loadOlder()
+                    } label: {
+                        HStack {
+                            Text("Load More")
+                            Spacer()
+                            if store.isLoadingOlder { ProgressView() }
+                        }
+                    }
+                    .disabled(store.isLoadingOlder)
+                }
             } footer: {
                 Text(
-                    "Shows up to \(HostConversationReader.limit) conversations per program from the last \(HostConversationReader.windowDays) days, newest first.")
+                    "Shows up to \(store.pages * HostConversationReader.limit) conversations per program from the last \(HostConversationReader.windowDays) days, newest first.")
             }
         }
     }

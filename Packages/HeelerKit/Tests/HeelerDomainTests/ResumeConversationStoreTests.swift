@@ -68,6 +68,61 @@ import HeelerDomainTestSupport
         #expect(reopened.failures.filter { $0.program == .claude }.isEmpty)
     }
 
+    @Test func aFullPageOffersMoreAndTheNextScanAsksForOnePageMore() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let scan = rig.scan(rig.host)
+        let sessions = (1...50).map { String(format: "%08d-0000-4000-8000-000000000000", $0) }
+        await scan.setRows(sessions.map { .init(session: $0, title: nil) })
+        let store = rig.open()
+        await store.load()
+        #expect(Self.claudeSessions(store)?.count == HostConversationReader.limit)
+        #expect(store.canLoadOlder)
+
+        store.loadOlder()
+        #expect(store.pages == 2)
+        #expect(store.isLoadingOlder)
+        await store.load()
+        #expect(Self.claudeSessions(store)?.count == 2 * HostConversationReader.limit)
+        #expect(!store.isLoadingOlder)
+        #expect(await scan.limits == [HostConversationReader.limit, 2 * HostConversationReader.limit])
+        #expect(store.canLoadOlder)
+
+        store.loadOlder()
+        await store.load()
+        #expect(Self.claudeSessions(store)?.count == 50)
+        #expect(!store.canLoadOlder)
+    }
+
+    @Test func aShortListOffersNoMore() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        await rig.scan(rig.host).setRows([.init(session: Self.first, title: "One")])
+        let store = rig.open()
+        await store.load()
+        #expect(!store.canLoadOlder)
+        store.loadOlder()
+        #expect(store.pages == 1)
+    }
+
+    @Test func aListThatGrewShowsWholeAndTheNextOpenScansForAsManyRows() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let scan = rig.scan(rig.host)
+        let sessions = (1...50).map { String(format: "%08d-0000-4000-8000-000000000000", $0) }
+        await scan.setRows(sessions.map { .init(session: $0, title: nil) })
+        let first = rig.open()
+        await first.load()
+        first.loadOlder()
+        await first.load()
+
+        let reopened = rig.open()
+        #expect(reopened.pages == 2)
+        #expect(Self.claudeSessions(reopened)?.count == 2 * HostConversationReader.limit)
+        await reopened.load()
+        #expect(Self.claudeSessions(reopened)?.count == 2 * HostConversationReader.limit)
+    }
+
     @Test func aFailedRescanKeepsTheLastListAndSaysItFailed() async throws {
         let rig = try await Rig()
         defer { rig.end() }
@@ -668,6 +723,8 @@ private actor ScriptedScan {
     }
 
     private var rows: [Row] = []
+    /// The row limit each scan asked for, oldest first.
+    private(set) var limits: [Int] = []
     private var isDown = false
     private var held: Set<Step> = []
     private var waiters: [Step: [CheckedContinuation<Void, Never>]] = [:]
@@ -714,7 +771,8 @@ private actor ScriptedScan {
 
     func listing(for request: HostConversationScan.Request) async throws -> HostConversationScan.Listing {
         // What the Host holds when the scan starts is what it answers with.
-        let rows = rows
+        let rows = Array(rows.prefix(request.transcriptLimit))
+        limits.append(request.transcriptLimit)
         await pass(.scan)
         if isDown { throw Down() }
         let now: UInt32 = 1_800_000_000
