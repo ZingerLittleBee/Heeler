@@ -273,6 +273,7 @@
 		9393659C506CE9BCD3F2A960 /* ChatSwarmSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0722630AACC18EB7ED1D96FE /* ChatSwarmSheet.swift */; };
 		94545D0497AD7AC234C37D67 /* AppModelActivityDriverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9F961651EBA7FE1BEE00647 /* AppModelActivityDriverTests.swift */; };
 		94887D41280601B241A0F6A9 /* HerdrCoreTerminalStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F3C7112845B5852D3860C7 /* HerdrCoreTerminalStoreTests.swift */; };
+		958EEC6029CF59BB53865B4E /* HostSystemMetricsLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F731123B1E97DFAE2962B907 /* HostSystemMetricsLine.swift */; };
 		969B76AC090D1C90D25F2F1B /* ComposerCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C314AD440C3926E0E596FEEF /* ComposerCameraView.swift */; };
 		97238B97FBF22592274A990F /* HerdrCoreVectorFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 555487848EA898AC7DAC5B4A /* HerdrCoreVectorFile.swift */; };
 		9AA26D72B34CCF2E34C8C675 /* WorktreeDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 669A53C020B39F9DFAFE005E /* WorktreeDetailView.swift */; };
@@ -928,6 +929,7 @@
 		F4ABB6F8C8FE6655D524EAE2 /* HostConnectionTone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostConnectionTone.swift; sourceTree = "<group>"; };
 		F5A70074264C16E1EB4990F0 /* AuthorizedKeysTestLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthorizedKeysTestLock.swift; sourceTree = "<group>"; };
 		F69B14430CA63C1181316FD5 /* claude-code */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "claude-code"; path = "plugin/claude-code"; sourceTree = SOURCE_ROOT; };
+		F731123B1E97DFAE2962B907 /* HostSystemMetricsLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostSystemMetricsLine.swift; sourceTree = "<group>"; };
 		F9255BA36958DA6DB7BF58CF /* ChatTextSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTextSettings.swift; sourceTree = "<group>"; };
 		F94D4BC16EC4E269C995769B /* WhatsNewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewView.swift; sourceTree = "<group>"; };
 		F9EF9F515ABC98C4B0B483C0 /* pairing-code-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "pairing-code-v1.json"; sourceTree = "<group>"; };
@@ -1328,6 +1330,7 @@
 				874CB6551E1492159AB0AF9D /* HostRouteFields.swift */,
 				029DD6F155E7032450746C1F /* HostRoutesSection.swift */,
 				B31BEB8652FCDBD5E409290D /* HostSetupGuideView.swift */,
+				F731123B1E97DFAE2962B907 /* HostSystemMetricsLine.swift */,
 				75B6170FBBB63ADF702BFF29 /* HostUpdatesView.swift */,
 				EF9F5CA9E64945ABEBD6DF26 /* LocalMachinePickerView.swift */,
 				83445AAEA6753854D5B6B221 /* NewHostWizardView.swift */,
@@ -2421,6 +2424,7 @@
 				C3F2EF900B3E9BFFBB418957 /* HostRouteFields.swift in Sources */,
 				047906B70B546BC3D88022A4 /* HostRoutesSection.swift in Sources */,
 				A90B1473A10C262F22E2D65C /* HostSetupGuideView.swift in Sources */,
+				958EEC6029CF59BB53865B4E /* HostSystemMetricsLine.swift in Sources */,
 				41EB69D152CB77A2057C5CF3 /* HostUpdatesView.swift in Sources */,
 				F2A55460F7C60EB474D69647 /* InputShortcutStripRow.swift in Sources */,
 				81DA9F136FCE696ACD0632DF /* InteractivePopGesture.swift in Sources */,
