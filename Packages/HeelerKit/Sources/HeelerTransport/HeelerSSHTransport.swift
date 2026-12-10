@@ -6084,3 +6084,39 @@ extension HeelerSSHTransport: PortPreviewConnection {
         return alive
     }
 }
+
+extension HeelerSSHTransport {
+    package func readHostSystemMetrics() async throws -> HostSystemMetrics {
+        try requireConnected()
+        let nonce = HostSystemMetricsProbe.makeNonce()
+        let onWindows: Bool
+        if isWindowsHost {
+            onWindows = true
+        } else {
+            onWindows = (try? await hostPlatform()) == .nativeWindows
+        }
+        let result: GitExecResult
+        if onWindows {
+            result = try await runWindowsSystemMetricsRead(HostSystemMetricsProbe.windowsCommand(nonce: nonce))
+        } else {
+            result = try await runBoundedScript(
+                HostSystemMetricsProbe.script(nonce: nonce), feature: String(localized: "System usage"),
+                deadline: .seconds(12), remoteSeconds: 8,
+                timeoutMarkerPrefix: "__HEELER_METRICS_READ_TIMEOUT_", timedOut: .hostFileTimedOut,
+                priority: .background)
+        }
+        return try HostSystemMetricsProbe.parse(stdout: result.stdout, nonce: nonce)
+    }
+
+    private func runWindowsSystemMetricsRead(_ command: String) async throws -> GitExecResult {
+        let bound = Duration.seconds(20)
+        do {
+            let result = try await withRequestDeadline(timeout: bound) {
+                try await self.runExec(command, timeout: bound, priority: .background)
+            }
+            return GitExecResult(stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus)
+        } catch TransportError.timedOut {
+            throw TransportError.hostFileTimedOut
+        }
+    }
+}
