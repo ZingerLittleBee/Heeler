@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import HeelerSSH
 import HeelerCore
 
@@ -190,7 +191,9 @@ package actor RexControlLink {
     /// throwing `RexControlError.linkEnded` unless this side ended it. One
     /// consumer reads it; nothing is dropped while it falls behind.
     package nonisolated let events: AsyncThrowingStream<RexControlUpdate, any Error>
+    package nonisolated var yieldedEventCount: UInt64 { yieldedEventCountBox.withLock { $0 } }
 
+    private nonisolated let yieldedEventCountBox = Mutex<UInt64>(0)
     private nonisolated let reconnectToken: RexReconnectToken?
     private let webSocket: WebSocketLink
     private let options: Options
@@ -537,18 +540,25 @@ package actor RexControlLink {
             }
         case .event(let seq, let event):
             guard let seq else {
-                eventSink.yield(.sequenceBroken(expected: (lastSeq ?? 0) + 1, received: nil))
+                yieldEvent(.sequenceBroken(expected: (lastSeq ?? 0) + 1, received: nil))
                 return
             }
             if let lastSeq, seq != lastSeq + 1 {
-                eventSink.yield(.sequenceBroken(expected: lastSeq + 1, received: seq))
+                yieldEvent(.sequenceBroken(expected: lastSeq + 1, received: seq))
             }
             lastSeq = seq
             if let event {
-                eventSink.yield(.event(RexControlEvent(seq: seq, sessionID: event.sessionID, body: event.body)))
+                yieldEvent(.event(RexControlEvent(seq: seq, sessionID: event.sessionID, body: event.body)))
             }
         case .welcome, .skipped:
             break
+        }
+    }
+
+    private func yieldEvent(_ update: RexControlUpdate) {
+        yieldedEventCountBox.withLock { $0 &+= 1 }
+        if case .terminated = eventSink.yield(update) {
+            yieldedEventCountBox.withLock { $0 &-= 1 }
         }
     }
 
