@@ -329,7 +329,7 @@ struct AgentChatSurfaceView: View {
     }
 
     private var lifecycleSurface: some View {
-        chatSurface
+        MainActorContent { chatSurface }
         .wearsTheme(themeColors)
         .onAppear {
             presentationModel.isOpening = false
@@ -3135,7 +3135,7 @@ struct AgentChatSurfaceView: View {
 
     /// The status bar height of the window this view is in.
     private var statusBarInset: CGFloat {
-        (sceneWindow?.window ?? mountedWindow.window)?.safeAreaInsets.top ?? 0
+        sceneWindow?.topSafeAreaInset ?? mountedWindow.topSafeAreaInset ?? 0
     }
 
     private var topInset: CGFloat {

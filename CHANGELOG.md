@@ -32,6 +32,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop Heeler from crashing at launch on iOS 26 when it reopens into the **Chat** you left. Building the conversation screen overran the main thread's stack, so Heeler crashed again on every launch that reopened it. (PR #1173)
 - Answer a Claude Code question with previews from **Chat** the way you meant. The notes field now names the answer it goes with and points to **Chat about this** for an answer in your own words, a long note no longer stops the card, a note on the first answer no longer reaches Claude with no answer chosen, and a question whose top is off screen no longer offers answer buttons that typed into the note. (#1113; PR #1150)
 - Send a note with your answer to a Claude Code question with previews from **Chat**. The card opened Claude Code's notes field, then stopped without typing the note or sending the answer. With the notes already open in the terminal, Claude Code could also get the note without the answer chosen on the card. (#1113; PR #1163)
 - Stop Antigravity CLI **Swarm** worker conversations and the **Board** from snapping to the bottom for a single frame during an upward overscroll bounce by holding offscreen row height adjustments and incoming list updates until the scroll returns within bounds.
