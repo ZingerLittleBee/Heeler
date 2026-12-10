@@ -574,6 +574,13 @@ package final class StartAgentStore {
     /// Optional first prompt for the new Agent. Sent as launch arguments
     /// after the Arguments field and any Launch Preset, so it needs no quoting.
     package var prompt: String = ""
+    /// The most the prompt may take of the launch line. Linux cuts a line past
+    /// 4,095 bytes, without an error, while a new Pane's shell is still
+    /// starting; the rest is left for the program and its other arguments.
+    /// A longer prompt is saved on the Host as a file for the Agent to read.
+    package static let inlinePromptByteLimit = 3000
+    /// The most the form takes at all.
+    package static let promptByteLimit = 100_000
     /// Existing Workspace vs New Workspace on the Console-originated form.
     /// Switching target drops an incompatible Worktree request so it cannot
     /// ride along with a launch that has no source Workspace.
@@ -714,6 +721,8 @@ package final class StartAgentStore {
     /// The variable a harness's Accounts set on a Host (its Accounts'
     /// `variable`, else the harness's own); nil when neither is known.
     private let accountVariable: (Host.ID, SupportedAgentKind) async throws -> String?
+    /// Saves a prompt too long for the launch line on the Host; returns its path.
+    private let stagePrompt: (String, Host.ID) async throws -> String
     /// Generates a random default worktree branch matching herdr TUI.
     private let generateWorktreeBranch: () -> String
     /// In-flight guard flipped synchronously before the first await, so a
@@ -748,8 +757,12 @@ package final class StartAgentStore {
         accountVariable: @escaping (Host.ID, SupportedAgentKind) async throws -> String? = { _, kind in
             kind.configDirectoryVariable
         },
-        generateWorktreeBranch: @escaping () -> String = { GitBranchName.generatedWorktreeBranch() }
+        generateWorktreeBranch: @escaping () -> String = { GitBranchName.generatedWorktreeBranch() },
+        stagePrompt: @escaping (String, Host.ID) async throws -> String = { _, _ in
+            throw AttachmentStagingError.transferFailed
+        }
     ) {
+        self.stagePrompt = stagePrompt
         self.offersDesktopAppNames = offersDesktopAppNames
         self.offersConnectedWorktrees = offersConnectedWorktrees
         self.presetsProvider = presets
@@ -1061,11 +1074,18 @@ package final class StartAgentStore {
         return GitBranchName.validationError(branch)
     }
 
+    /// User-facing prompt feedback; nil while it fits.
+    package var promptErrorMessage: String? {
+        guard offersPrompt, prompt.utf8.count > Self.promptByteLimit else { return nil }
+        return String(localized: "The prompt is too long. Shorten it, or attach it as a file after the Agent starts.")
+    }
+
     /// Whether the form is complete enough to dispatch.
     package var canSubmit: Bool {
         discoveryHostID != nil && hasLaunchTarget
             && selectedServerAvailability.isReady
             && nameErrorMessage == nil
+            && promptErrorMessage == nil
             && hasCompleteAgentChoice
             && worktreeBranchErrorMessage == nil
             && state != .starting
@@ -1261,9 +1281,11 @@ package final class StartAgentStore {
             selectedServerAvailability.isReady,
             let launch = pendingLaunch,
             worktreeBranchErrorMessage == nil,
-            nameErrorMessage == nil
+            nameErrorMessage == nil,
+            promptErrorMessage == nil
         else { return }
         let preset = selectedPreset
+        let typedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         isStarting = true
         defer { isStarting = false }
         // A name-only New Workspace launch has no browsed directory: fall
@@ -1305,15 +1327,8 @@ package final class StartAgentStore {
         let worktreeStart = pendingGitHubWorktreeStart
         state = .starting
         var launchArguments: [String] = []
-        var launchPromptArguments: [String] = []
         if case .kind(_, let arguments, _) = launch { launchArguments = arguments }
         var environment: [String: String] = [:]
-        let firstPrompt = Self.singleLinePrompt(prompt)
-        if case .kind(let kind, _, _) = launch, !firstPrompt.isEmpty,
-            let promptArguments = kind.firstPromptArguments(firstPrompt)
-        {
-            launchPromptArguments = promptArguments
-        }
         if let preset {
             do {
                 let home = preset.needsHome ? try await remoteHome(hostID) : nil
@@ -1343,7 +1358,33 @@ package final class StartAgentStore {
                 return
             }
         }
-        launchArguments += launchPromptArguments
+        let firstPrompt = Self.singleLinePrompt(typedPrompt)
+        if case .kind(let kind, _, _) = launch, !firstPrompt.isEmpty, kind.firstPromptArguments("") != nil {
+            var argument = firstPrompt
+            // The shell quoting turns each apostrophe into four bytes.
+            if firstPrompt.utf8.count + 3 * firstPrompt.utf8.filter({ $0 == UInt8(ascii: "'") }).count
+                > Self.inlinePromptByteLimit
+            {
+                do {
+                    // The file keeps the line breaks the launch line cannot.
+                    let path = try await stagePrompt(typedPrompt, hostID)
+                    argument = "Read \(path) and follow the instructions in it."
+                } catch {
+                    state = .failed(
+                        String(localized: "Couldn't save the long prompt on the Host. Try again, or shorten it."))
+                    return
+                }
+                guard selectedHostID == hostID,
+                    launchDestination.map({
+                        SubmittedTarget(destination: $0, workspaceID: selectedWorkspaceID, tabLabel: tabLabel)
+                    }) == target
+                else {
+                    state = .editing
+                    return
+                }
+            }
+            launchArguments += kind.firstPromptArguments(argument) ?? []
+        }
         // Following an item, the Worktree starts from the commit fetched now,
         // and the form must still say what was submitted once it arrives.
         var destination = formDestination

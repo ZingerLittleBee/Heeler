@@ -76,7 +76,8 @@ struct StartAgentView: View {
                 serverAvailability: { console.launchAvailability(of: $0) },
                 redialServer: { await console.redialForLaunch($0) },
                 presets: { console.launchPresets.presets },
-                accountVariable: { hostID, kind in try await console.accountVariable(for: kind, on: hostID) })
+                accountVariable: { hostID, kind in try await console.accountVariable(for: kind, on: hostID) },
+                stagePrompt: { try await console.stagePrompt($0, on: $1) })
         }
     }
 
@@ -339,7 +340,11 @@ struct StartAgentView: View {
                         } header: {
                             Text("Prompt")
                         } footer: {
-                            Text("Sent to the Agent as its first prompt. Line breaks become spaces.")
+                            if let message = store.promptErrorMessage {
+                                Text(message).foregroundStyle(.red)
+                            } else {
+                                Text("Sent to the Agent as its first prompt. Line breaks become spaces. A long prompt is saved as a file on the Host for the Agent to read.")
+                            }
                         }
                     }
 

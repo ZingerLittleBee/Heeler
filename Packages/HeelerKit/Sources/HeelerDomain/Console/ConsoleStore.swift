@@ -1707,6 +1707,20 @@ package final class ConsoleStore {
         try await projection(for: hostID).remoteHomeDirectory()
     }
 
+    /// Saves New Agent's long first prompt in private Host temporary storage,
+    /// as an attached file is saved, and returns its path there.
+    package func stagePrompt(_ prompt: String, on hostID: Host.ID) async throws -> String {
+        let data = Data(prompt.utf8)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).md")
+        try data.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = PreparedFile(
+            fileURL: url, fileExtension: "md", byteCount: Int64(data.count), pickedName: "prompt.md")
+        return try await projection(for: hostID).withHostServices { services in
+            try await services.stageFile(file) { _ in }.path
+        }
+    }
+
     /// Lists one absolute remote path's subdirectories for the New Workspace
     /// directory browser (#280).
     package func listRemoteDirectories(at path: String, on hostID: Host.ID) async throws -> RemoteDirectoryListing {

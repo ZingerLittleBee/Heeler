@@ -17,6 +17,8 @@ struct StartAgentPromptTests {
     @MainActor
     private final class Launches {
         var requests: [AgentLaunchRequest] = []
+        var staged: [String] = []
+        var stagingFails = false
     }
 
     private func form(
@@ -33,7 +35,12 @@ struct StartAgentPromptTests {
                 throw TransportError.cancelled
             },
             awaitAgentVisible: { _ in },
-            recents: RecentLaunchStore(defaults: InMemoryUserDefaults()))
+            recents: RecentLaunchStore(defaults: InMemoryUserDefaults()),
+            stagePrompt: { text, _ in
+                if launches.stagingFails { throw TransportError.cancelled }
+                launches.staged.append(text)
+                return "/tmp/heeler.test/prompt.md"
+            })
         form.selectedHostID = host.id
         await form.discoverAgents()
         form.launchTarget = .newWorkspace
@@ -81,6 +88,57 @@ struct StartAgentPromptTests {
         #expect(
             try #require(launches.requests.last).arguments
                 == ["--", "[31mred[0m abc \u{1F469}\u{200D}\u{1F4BB}"])
+    }
+
+    @Test func aLongPromptIsSavedOnTheHostWithItsLineBreaks() async throws {
+        let launches = Launches()
+        let form = await form(.claude, recording: launches)
+        let long = "first line\n" + String(repeating: "x", count: StartAgentStore.inlinePromptByteLimit)
+        form.prompt = long
+
+        await form.submit()
+
+        #expect(launches.staged == [long])
+        #expect(
+            try #require(launches.requests.last).arguments
+                == ["--", "Read /tmp/heeler.test/prompt.md and follow the instructions in it."])
+    }
+
+    @Test func apostrophesCountAsTheShellQuotesThem() async throws {
+        let launches = Launches()
+        let form = await form(.claude, recording: launches)
+        form.prompt = String(repeating: "'", count: StartAgentStore.inlinePromptByteLimit / 4 + 1)
+
+        await form.submit()
+
+        #expect(launches.staged.count == 1)
+    }
+
+    @Test func nothingStartsWhenTheLongPromptCannotBeSaved() async {
+        let launches = Launches()
+        launches.stagingFails = true
+        let form = await form(.claude, recording: launches)
+        form.prompt = String(repeating: "x", count: StartAgentStore.inlinePromptByteLimit + 1)
+
+        await form.submit()
+
+        #expect(launches.requests.isEmpty)
+        guard case .failed = form.state else {
+            Issue.record("expected a failure, got \(form.state)")
+            return
+        }
+    }
+
+    @Test func aPromptPastTheCapCannotBeSubmitted() async {
+        let launches = Launches()
+        let form = await form(.claude, recording: launches)
+        form.prompt = String(repeating: "x", count: StartAgentStore.promptByteLimit + 1)
+
+        #expect(form.promptErrorMessage != nil)
+        #expect(!form.canSubmit)
+        await form.submit()
+
+        #expect(launches.requests.isEmpty)
     }
 
     @Test func aBlankPromptAddsNothing() async throws {
