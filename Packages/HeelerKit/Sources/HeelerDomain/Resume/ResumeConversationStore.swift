@@ -136,10 +136,14 @@ package final class ResumeConversationStore {
     package private(set) var accountNames: [String: String] = [:]
     package private(set) var readTitles: [ResumableConversation.ID: String] = [:]
     package private(set) var isReadingTitles = false
+    package private(set) var isLoadingMore = false
     package private(set) var home: String?
     package private(set) var resumeState: ResumeState = .idle
-    /// Why a program's scan failed while its last list stayed on screen.
     private var refreshFailures: [ResumableProgram: String] = [:]
+    private var loadMoreFailures: [ResumableProgram: String] = [:]
+    private var nextCursors: [ResumableProgram: ConversationPageCursor] = [:]
+    private var pagedPrograms: Set<ResumableProgram> = []
+    private var loadMoreGeneration = 0
     /// The Server entry the list, titles, home and Account names were read
     /// through. Two Servers of a Host can read different Account files.
     private struct Reader: Equatable {
@@ -176,6 +180,7 @@ package final class ResumeConversationStore {
         for (program, listing) in last {
             if case .listed(let rows) = listing { show(rows, of: program) } else { readListings[program] = listing }
         }
+        nextCursors = console.resumeLists.nextCursors(on: hostID).filter { last[$0.key] != nil }
         readTitles.merge(console.resumeLists.titles(on: hostID)) { shown, _ in shown }
         home = home ?? console.resumeLists.home(on: hostID)
         if accountNames.isEmpty { accountNames = console.resumeLists.accountNames(on: hostID) }
@@ -211,6 +216,11 @@ package final class ResumeConversationStore {
         home = nil
         accountNames = [:]
         refreshFailures = [:]
+        loadMoreFailures = [:]
+        nextCursors = [:]
+        pagedPrograms = []
+        loadMoreGeneration += 1
+        isLoadingMore = false
     }
 
     /// Puts `rows` on screen for `program`. A row that changed since it showed
@@ -372,13 +382,16 @@ package final class ResumeConversationStore {
         guard let hostID = readerHostID, case .reads(let programs) = availability else {
             showReader(currentReader)
             readListings = [:]
+            nextCursors = [:]
             return
         }
         let epoch = console.resumeLists.epoch(on: hostID)
         let scan = console.resumeLists.beginScan()
         refreshFailures = [:]
+        loadMoreFailures = [:]
         if !showLastList() {
             readListings = Dictionary(uniqueKeysWithValues: programs.map { ($0, Listing.loading) })
+            nextCursors = [:]
         }
         let reader = HostConversationReader(files: console.chatHostFiles(for: hostID))
         let scanned = await reader.scannedConversations(of: programs)
@@ -389,7 +402,7 @@ package final class ResumeConversationStore {
         await withTaskGroup(of: Void.self) { group in
             for program in programs where scanned[program] == nil {
                 group.addTask { [weak self] in
-                    let result: Result<[ListedConversation], any Error>
+                    let result: Result<ConversationPage, any Error>
                     do {
                         result = .success(try await reader.conversations(of: program))
                     } catch {
@@ -401,29 +414,130 @@ package final class ResumeConversationStore {
         }
     }
 
+    private var programsWithMore: [ResumableProgram] {
+        guard shownReader == currentReader else { return [] }
+        return ResumableProgram.allCases.filter { program in
+            (programFilter == nil || programFilter == program) && nextCursors[program] != nil
+        }
+    }
+
+    package var canLoadMore: Bool {
+        !isLoading && !programsWithMore.isEmpty
+    }
+
+    package func loadMore() async {
+        guard !isLoadingMore, !isLoading, let hostID = readerHostID, case .reads = availability else { return }
+        let targets = programsWithMore
+        guard !targets.isEmpty else { return }
+        let epoch = console.resumeLists.epoch(on: hostID)
+        let cursors = Dictionary(uniqueKeysWithValues: targets.compactMap { program in
+            nextCursors[program].map { (program, $0) }
+        })
+        guard !cursors.isEmpty else { return }
+        loadMoreGeneration += 1
+        let token = loadMoreGeneration
+        isLoadingMore = true
+        for program in targets { loadMoreFailures[program] = nil }
+        defer {
+            if loadMoreGeneration == token { isLoadingMore = false }
+        }
+        let reader = HostConversationReader(files: console.chatHostFiles(for: hostID))
+        let scanned = await reader.scannedConversations(of: targets, after: cursors)
+        for (program, result) in scanned {
+            append(program, with: result, on: hostID, epoch: epoch, token: token)
+        }
+        guard isCurrent(hostID, epoch), loadMoreGeneration == token else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for program in targets where scanned[program] == nil {
+                let cursor = cursors[program]
+                group.addTask { [weak self] in
+                    let result: Result<ConversationPage, any Error>
+                    do {
+                        result = .success(try await reader.conversations(of: program, after: cursor))
+                    } catch {
+                        result = .failure(error)
+                    }
+                    await self?.append(program, with: result, on: hostID, epoch: epoch, token: token)
+                }
+            }
+        }
+    }
+
     private func finish(
-        _ program: ResumableProgram, with result: Result<[ListedConversation], any Error>, on hostID: Host.ID,
+        _ program: ResumableProgram, with result: Result<ConversationPage, any Error>, on hostID: Host.ID,
         epoch: UInt64, scan: UInt64
     ) {
         guard isCurrent(hostID, epoch) else { return }
         defer {
-            // The filter bar goes when one program is left, so a filter on a
-            // program that lost its last row would hide the rest for good.
             if programFilter == program, !programsWithConversations.contains(program) { programFilter = nil }
         }
         switch result {
-        case .success(let conversations):
-            show(conversations, of: program)
-            console.resumeLists.keep(conversations, of: program, on: hostID, epoch: epoch, scan: scan)
+        case .success(let page):
+            console.resumeLists.keep(page, of: program, on: hostID, epoch: epoch, scan: scan)
+            if pagedPrograms.contains(program), case .listed(let existing) = readListings[program] {
+                show(Self.mergingFirstPage(page.conversations, onto: existing), of: program)
+            } else {
+                show(page.conversations, of: program)
+                nextCursors[program] = page.hasMore ? page.nextCursor : nil
+            }
         case .failure(let error):
-            // A scan that fails behind a list already showing leaves the list
-            // and says so beside it.
             if case .listed = readListings[program] {
                 refreshFailures[program] = Self.message(for: error)
             } else {
                 readListings[program] = .failed(Self.message(for: error))
+                nextCursors[program] = nil
             }
         }
+    }
+
+    private func append(
+        _ program: ResumableProgram, with result: Result<ConversationPage, any Error>, on hostID: Host.ID,
+        epoch: UInt64, token: Int
+    ) {
+        guard isCurrent(hostID, epoch), loadMoreGeneration == token else { return }
+        switch result {
+        case .success(let page):
+            pagedPrograms.insert(program)
+            let existing: [ListedConversation] =
+                if case .listed(let rows) = readListings[program] { rows } else { [] }
+            show(Self.appendingPage(page.conversations, to: existing), of: program)
+            nextCursors[program] = page.hasMore ? page.nextCursor : nil
+            loadMoreFailures[program] = nil
+        case .failure(let error):
+            loadMoreFailures[program] = Self.message(for: error)
+        }
+    }
+
+    private static func isNewer(_ lhs: ListedConversation, than rhs: ListedConversation) -> Bool {
+        let leftTime = lhs.conversation.modified ?? .distantPast
+        let rightTime = rhs.conversation.modified ?? .distantPast
+        if leftTime != rightTime { return leftTime > rightTime }
+        return lhs.conversation.sessionID > rhs.conversation.sessionID
+    }
+
+    private static func appendingPage(
+        _ incoming: [ListedConversation], to existing: [ListedConversation]
+    ) -> [ListedConversation] {
+        var seen = Set(existing.map(\.id))
+        var combined = existing
+        for row in incoming where seen.insert(row.id).inserted {
+            combined.append(row)
+        }
+        return combined.sorted(by: isNewer)
+    }
+
+    private static func mergingFirstPage(
+        _ firstPage: [ListedConversation], onto existing: [ListedConversation]
+    ) -> [ListedConversation] {
+        var seen: Set<ListedConversation.ID> = []
+        var combined: [ListedConversation] = []
+        for row in firstPage where seen.insert(row.id).inserted {
+            combined.append(row)
+        }
+        for row in existing where seen.insert(row.id).inserted {
+            combined.append(row)
+        }
+        return combined.sorted(by: isNewer)
     }
 
     package var detailsKey: DetailsKey {
@@ -470,6 +584,11 @@ package final class ResumeConversationStore {
     }
 
     package func reload() {
+        pagedPrograms = []
+        nextCursors = [:]
+        loadMoreFailures = [:]
+        loadMoreGeneration += 1
+        isLoadingMore = false
         loadGeneration += 1
     }
 
@@ -504,7 +623,9 @@ package final class ResumeConversationStore {
 
     package var failures: [ProgramFailure] {
         ResumableProgram.allCases.compactMap { program in
-            if let message = refreshFailures[program] { return ProgramFailure(program: program, message: message) }
+            if let message = refreshFailures[program] ?? loadMoreFailures[program] {
+                return ProgramFailure(program: program, message: message)
+            }
             guard case .failed(let message) = listings[program] else { return nil }
             return ProgramFailure(program: program, message: message)
         }
@@ -584,11 +705,13 @@ package final class ResumeConversationStore {
 
     private var untitledConversations: [ListedConversation] {
         ResumableProgram.allCases
+            .filter { programFilter == nil || programFilter == $0 }
             .flatMap { program -> [ListedConversation] in
                 guard case .listed(let conversations) = listings[program] else { return [] }
                 return conversations
             }
             .filter { $0.conversation.title?.isEmpty != false }
+            .sorted(by: Self.isNewer)
     }
 
     /// What the title search reads for: nil when there is none to run, and
@@ -789,6 +912,7 @@ package final class ResumeConversationStore {
 package final class ResumeListCache {
     private struct HostLists {
         var conversations: [ResumableProgram: [ListedConversation]] = [:]
+        var nextCursors: [ResumableProgram: ConversationPageCursor] = [:]
         var titles: [ResumableConversation.ID: String] = [:]
         var home: String?
         var accountNames: [String: String] = [:]
@@ -818,6 +942,10 @@ package final class ResumeListCache {
         hosts[hostID]?.conversations ?? [:]
     }
 
+    package func nextCursors(on hostID: Host.ID) -> [ResumableProgram: ConversationPageCursor] {
+        hosts[hostID]?.nextCursors ?? [:]
+    }
+
     package func titles(on hostID: Host.ID) -> [ResumableConversation.ID: String] {
         hosts[hostID]?.titles ?? [:]
     }
@@ -834,13 +962,20 @@ package final class ResumeListCache {
         _ conversations: [ListedConversation], of program: ResumableProgram, on hostID: Host.ID, epoch: UInt64,
         scan: UInt64
     ) {
+        keep(ConversationPage(conversations: conversations), of: program, on: hostID, epoch: epoch, scan: scan)
+    }
+
+    package func keep(
+        _ page: ConversationPage, of program: ResumableProgram, on hostID: Host.ID, epoch: UInt64,
+        scan: UInt64
+    ) {
         guard epoch == self.epoch(on: hostID), scan >= keptScans[hostID]?[program] ?? 0 else { return }
         keptScans[hostID, default: [:]][program] = scan
         var lists = hosts[hostID] ?? HostLists()
-        // A title read for a row is kept only while the row is as it was read.
         let before = Set(lists.conversations[program] ?? [])
-        let changed = Set(conversations.filter { !before.contains($0) }.map(\.id))
-        lists.conversations[program] = conversations
+        let changed = Set(page.conversations.filter { !before.contains($0) }.map(\.id))
+        lists.conversations[program] = page.conversations
+        lists.nextCursors[program] = page.hasMore ? page.nextCursor : nil
         let listed = Set(lists.conversations.values.joined().map(\.id))
         lists.titles = lists.titles.filter { listed.contains($0.key) && !changed.contains($0.key) }
         hosts[hostID] = lists

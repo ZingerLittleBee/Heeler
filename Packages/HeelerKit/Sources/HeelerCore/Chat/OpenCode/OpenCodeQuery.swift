@@ -20,7 +20,7 @@ package struct OpenCodeQuery: Equatable, Sendable {
         /// The newest root sessions started in a directory, for Chat's candidate
         /// list (ADR 0034). It reads no session, so the query names none.
         case recentSessions(directory: String, limit: Int)
-        case savedSessions(since: Int64, limit: Int)
+        case savedSessions(since: Int64, before: OpenCodeSessionCursor? = nil, limit: Int)
     }
 
     /// Which OpenCode's tables hold the session.
@@ -47,6 +47,16 @@ package struct OpenCodeQuery: Equatable, Sendable {
 }
 
 /// What a poll already holds, so the query reads only what changed.
+package struct OpenCodeSessionCursor: Equatable, Hashable, Sendable {
+    package var updated: Int64
+    package var id: String
+
+    package init(updated: Int64, id: String) {
+        self.updated = updated
+        self.id = id
+    }
+}
+
 package struct OpenCodePollCursor: Equatable, Sendable {
     /// The session's event counter at the last read; nil always reads as
     /// changed.

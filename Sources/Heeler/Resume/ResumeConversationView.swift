@@ -114,13 +114,13 @@ struct ResumeConversationView: View {
                 }
             }
             .listRowBackground(Color.clear)
-        } else if groups.isEmpty, store.failures.isEmpty {
+        } else if groups.isEmpty, store.failures.isEmpty, !store.isLoadingMore {
             if store.hasConversations {
                 Section {
                     ContentUnavailableView.search(text: store.searchText)
                 }
                 .listRowBackground(Color.clear)
-            } else {
+            } else if !store.canLoadMore {
                 let names = programs.map(\.displayName).formatted(.list(type: .or))
                 unavailable(
                     "No Recent Conversations", systemImage: "bubble.left.and.bubble.right",
@@ -141,11 +141,37 @@ struct ResumeConversationView: View {
                 Button("Try Again") { store.reload() }
             }
         }
-        if !groups.isEmpty, !store.isLoading {
+        if store.isLoadingMore || store.canLoadMore {
+            Section {
+                Button {
+                    Task { await store.loadMore() }
+                } label: {
+                    HStack {
+                        Spacer()
+                        Text("Show More")
+                            .opacity(store.isLoadingMore ? 0 : 1)
+                            .overlay {
+                                if store.isLoadingMore {
+                                    ProgressView()
+                                }
+                            }
+                        Spacer()
+                    }
+                }
+                .disabled(store.isLoadingMore)
+                .accessibilityLabel(store.isLoadingMore ? Text("Loading…") : Text("Show More"))
+                .accessibilityIdentifier("resume.showMore")
+            } footer: {
+                if !groups.isEmpty {
+                    Text(
+                        "Shows conversations from the last \(HostConversationReader.windowDays) days, newest first.")
+                }
+            }
+        } else if !groups.isEmpty, !store.isLoading {
             Section {
             } footer: {
                 Text(
-                    "Shows up to \(HostConversationReader.limit) conversations per program from the last \(HostConversationReader.windowDays) days, newest first.")
+                    "Shows conversations from the last \(HostConversationReader.windowDays) days, newest first.")
             }
         }
     }

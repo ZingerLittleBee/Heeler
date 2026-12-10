@@ -12,6 +12,16 @@ package enum HostConversationScan {
         case amp
     }
 
+    package struct Cursor: Sendable, Equatable, Hashable {
+        package let modified: UInt32
+        package let key: String
+
+        package init(modified: UInt32, key: String) {
+            self.modified = modified
+            self.key = key
+        }
+    }
+
     package struct Request: Sendable, Equatable {
         package var roots: [Program: [String]]
         package var windowDays: Int
@@ -27,8 +37,11 @@ package enum HostConversationScan {
         package var droidHeadBytes: Int
         package var annotationBytes: Int
         package var nonce: String
+        package var cursors: [Program: Cursor]
+        package var cutoff: UInt32?
+        package var ampLimit: Int?
 
-        package init(roots: [Program: [String]], windowDays: Int, transcriptLimit: Int, headBudget: Int, claudeHeadBytes: Int, claudeTailBytes: Int, codexHeadBytes: Int, codexIndexTailBytes: Int, agyHeadBytes: Int, piHeadBytes: Int, grokSummaryBytes: Int, droidHeadBytes: Int, annotationBytes: Int, nonce: String) {
+        package init(roots: [Program: [String]], windowDays: Int, transcriptLimit: Int, headBudget: Int, claudeHeadBytes: Int, claudeTailBytes: Int, codexHeadBytes: Int, codexIndexTailBytes: Int, agyHeadBytes: Int, piHeadBytes: Int, grokSummaryBytes: Int, droidHeadBytes: Int, annotationBytes: Int, nonce: String, cursors: [Program: Cursor] = [:], cutoff: UInt32? = nil, ampLimit: Int? = nil) {
             self.roots = roots
             self.windowDays = windowDays
             self.transcriptLimit = transcriptLimit
@@ -43,6 +56,9 @@ package enum HostConversationScan {
             self.droidHeadBytes = droidHeadBytes
             self.annotationBytes = annotationBytes
             self.nonce = nonce
+            self.cursors = cursors
+            self.cutoff = cutoff
+            self.ampLimit = ampLimit
         }
     }
 
@@ -63,6 +79,7 @@ package enum HostConversationScan {
     package struct Section: Sendable, Equatable {
         package let root: String
         package var isUnreadable = false
+        package var hasMore = false
         package var entries: [Entry] = []
         package var indexLines: [Data] = []
         package var output: [Data] = []
@@ -109,10 +126,22 @@ package enum HostConversationScan {
         for root in request.roots.values.joined() where !RemoteFilePath.isAcceptable(root) {
             throw Failure.root(root)
         }
+        for cursor in request.cursors.values {
+            guard !cursor.key.isEmpty,
+                cursor.key.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") })
+            else {
+                throw Failure.malformed
+            }
+        }
         let days = max(1, request.windowDays) + 2
+        let cutoff = request.cutoff ?? 0
+        let ampLimit = max(1, request.ampLimit ?? request.transcriptLimit)
         var calls: [String] = []
         for program in Program.allCases {
             guard let roots = request.roots[program] else { continue }
+            let cursor = request.cursors[program]
+            let beforeModified = cursor.map { String($0.modified) } ?? ""
+            let beforeKey = cursor.map { $0.key.lowercased() } ?? ""
             for (index, root) in roots.enumerated() {
                 let target =
                     switch program {
@@ -122,7 +151,11 @@ package enum HostConversationScan {
                     case .amp: root
                     }
                 calls.append("printf 'P \(program.rawValue) \(index)\\n'")
-                calls.append("scan_\(program.rawValue) \(quoted(target))")
+                if program == .amp {
+                    calls.append("scan_amp \(quoted(target))")
+                } else {
+                    calls.append("scan_\(program.rawValue) \(quoted(target)) \(quoted(beforeModified)) \(quoted(beforeKey))")
+                }
                 calls.append("printf 'E \(program.rawValue) \(index)\\n'")
             }
         }
@@ -142,8 +175,14 @@ package enum HostConversationScan {
             else
                 exit 3
             fi
+            CF=\#(cutoff)
             M='\#(splitMarker(request.nonce))'
             SH='\#(shrinkFunction)'
+            CLF='\#(claudeFilterProgram)'
+            PIF='\#(piFilterProgram)'
+            GRF='\#(grokFilterProgram)'
+            DRF='\#(droidFilterProgram)'
+            CN='\#(codexNewestProgram)'
             CA=$SH'\#(claudeProgram)'
             CO=$SH'\#(codexProgram)'
             IX='\#(indexProgram)'
@@ -156,35 +195,40 @@ package enum HostConversationScan {
             }
             scan_claude() {
                 u "$1"
-                find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | head -n \#(request.transcriptLimit) | while read -r m z p; do
-                    case $m in ''|*[!0-9]*) continue ;; esac
-                    case $z in ''|*[!0-9]*) continue ;; esac
-                    printf 'F %s %s\n' "$m" "${p##*/}"
-                    {
-                        head -c \#(request.claudeHeadBytes) "$p"
-                        printf '\n%s\n' "$M"
-                        if [ "$z" -gt \#(request.claudeHeadBytes) ]; then
-                            t=$((z - \#(request.claudeHeadBytes)))
-                            if [ "$t" -gt \#(request.claudeTailBytes) ]; then t=\#(request.claudeTailBytes); fi
-                            tail -c "$t" "$p"
-                            printf '\n%s\n' "$M"
+                find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | awk -v co=$CF -v bm="$2" -v bk="$3" "$CLF" | sort -k1,1rn -k2,2r | {
+                    n=0
+                    while read -r m k z p; do
+                        if [ "$n" -ge \#(request.transcriptLimit) ]; then
+                            printf 'T\n'
+                            break
                         fi
-                    } | awk -v m="$M" -v lim=\#(longStringBytes) -v cap=\#(metadataLineBytes) "$CA"
-                done
+                        n=$((n + 1))
+                        printf 'F %s %s\n' "$m" "${p##*/}"
+                        {
+                            head -c \#(request.claudeHeadBytes) "$p"
+                            printf '\n%s\n' "$M"
+                            if [ "$z" -gt \#(request.claudeHeadBytes) ]; then
+                                t=$((z - \#(request.claudeHeadBytes)))
+                                if [ "$t" -gt \#(request.claudeTailBytes) ]; then t=\#(request.claudeTailBytes); fi
+                                tail -c "$t" "$p"
+                                printf '\n%s\n' "$M"
+                            fi
+                        } | awk -v m="$M" -v lim=\#(longStringBytes) -v cap=\#(metadataLineBytes) "$CA"
+                    done
+                }
             }
             scan_codex() {
                 u "$1/sessions"
-                find -L "$1/sessions/" -mindepth 4 -maxdepth 4 -type f -name 'rollout-*.jsonl' -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | {
+                find -L "$1/sessions/" -mindepth 4 -maxdepth 4 -type f -name 'rollout-*.jsonl' -mtime -\#(days) -exec stat -L $SF "$FM" {} + | awk -v co=$CF -v bm="$2" -v bk="$3" "$CN" | sort -k1,1rn -k2,2r | {
                     n=0
                     ids=
-                    while [ "$n" -lt \#(request.headBudget) ] && read -r m z p; do
-                        case $m in ''|*[!0-9]*) continue ;; esac
+                    while read -r m k p; do
+                        if [ "$n" -ge \#(request.headBudget) ]; then
+                            printf 'T\n'
+                            break
+                        fi
                         f=${p##*/}
-                        t=${f#rollout-???????????????????-}
-                        t=${t%.jsonl}
-                        t=${t%%_*}
-                        case " $ids " in *" $t "*) continue ;; esac
-                        ids="$ids $t"
+                        ids="$ids $k"
                         n=$((n + 1))
                         printf 'F %s %s\n' "$m" "$f"
                         {
@@ -212,61 +256,82 @@ package enum HostConversationScan {
             }
             scan_agy() {
                 u "$1/conversations"
-                find "$1/conversations/" -mindepth 1 -maxdepth 1 -type f \( -name '\#(uuidGlob).db' -o -name '\#(uuidGlob).db-wal' \) -mtime -\#(days) -exec stat -L $SF "$FM" {} + | awk "$AM" | sort -rn | head -n \#(request.headBudget) | while read -r m i; do
-                    case $m in ''|*[!0-9]*) continue ;; esac
-                    printf 'F %s %s\n' "$m" "$i"
-                    f=$1/brain/$i/.system_generated/logs/transcript_full.jsonl
-                    if [ -s "$f" ]; then
-                        printf 'S\n'
-                        {
-                            head -c \#(request.agyHeadBytes) "$f"
-                            printf '\n%s\n' "$M"
-                        } | awk -v m="$M" -v cap=\#(agyLineBytes) "$AG"
-                    fi
-                    a=$1/annotations/$i.pbtxt
-                    if [ -f "$a" ]; then
-                        z=$(wc -c < "$a")
-                        z=${z##* }
-                        if [ "$z" -gt \#(request.annotationBytes) ]; then
-                            printf 'B\n'
-                        else
-                            printf 'A %s\n' "$(od -An -v -tx1 "$a" | tr -d ' \n')"
+                find "$1/conversations/" -mindepth 1 -maxdepth 1 -type f \( -name '\#(uuidGlob).db' -o -name '\#(uuidGlob).db-wal' \) -mtime -\#(days) -exec stat -L $SF "$FM" {} + | awk -v co=$CF -v bm="$2" -v bk="$3" "$AM" | sort -k1,1rn -k2,2r | {
+                    n=0
+                    while read -r m k i; do
+                        if [ "$n" -ge \#(request.headBudget) ]; then
+                            printf 'T\n'
+                            break
                         fi
-                    fi
-                done
+                        n=$((n + 1))
+                        printf 'F %s %s\n' "$m" "$i"
+                        f=$1/brain/$i/.system_generated/logs/transcript_full.jsonl
+                        if [ -s "$f" ]; then
+                            printf 'S\n'
+                            {
+                                head -c \#(request.agyHeadBytes) "$f"
+                                printf '\n%s\n' "$M"
+                            } | awk -v m="$M" -v cap=\#(agyLineBytes) "$AG"
+                        fi
+                        a=$1/annotations/$i.pbtxt
+                        if [ -f "$a" ]; then
+                            z=$(wc -c < "$a")
+                            z=${z##* }
+                            if [ "$z" -gt \#(request.annotationBytes) ]; then
+                                printf 'B\n'
+                            else
+                                printf 'A %s\n' "$(od -An -v -tx1 "$a" | tr -d ' \n')"
+                            fi
+                        fi
+                    done
+                }
             }
             scan_pi() {
                 u "$1"
-                find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '*\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | head -n \#(request.transcriptLimit) | while read -r m z p; do
-                    case $m in ''|*[!0-9]*) continue ;; esac
-                    printf 'F %s %s\n' "$m" "${p##*/}"
-                    head -c \#(request.piHeadBytes) "$p" | head -n 2 | awk -v lim=\#(longStringBytes) "$PH"
-                done
+                find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '*\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | awk -v co=$CF -v bm="$2" -v bk="$3" "$PIF" | sort -k1,1rn -k2,2r | {
+                    n=0
+                    while read -r m k z p; do
+                        if [ "$n" -ge \#(request.transcriptLimit) ]; then
+                            printf 'T\n'
+                            break
+                        fi
+                        n=$((n + 1))
+                        printf 'F %s %s\n' "$m" "${p##*/}"
+                        head -c \#(request.piHeadBytes) "$p" | head -n 2 | awk -v lim=\#(longStringBytes) "$PH"
+                    done
+                }
             }
             scan_omp() {
-                scan_pi "$1"
+                scan_pi "$1" "$2" "$3"
             }
             scan_grok() {
                 u "$1"
-                find -L "$1/" -mindepth 3 -maxdepth 3 -type f -name summary.json -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | head -n \#(request.headBudget) | while read -r m z p; do
-                    case $m in ''|*[!0-9]*) continue ;; esac
-                    case $z in ''|*[!0-9]*) continue ;; esac
-                    [ "$z" -le \#(request.grokSummaryBytes) ] || continue
-                    d=${p%/*}
-                    printf 'F %s %s\n' "$m" "${d##*/}"
-                    tr '\n' ' ' < "$p" | awk -v lim=\#(longStringBytes) "$PH"
-                done
+                find -L "$1/" -mindepth 3 -maxdepth 3 -type f -name summary.json -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | awk -v co=$CF -v bm="$2" -v bk="$3" -v maxz=\#(request.grokSummaryBytes) "$GRF" | sort -k1,1rn -k2,2r | {
+                    n=0
+                    while read -r m k z p; do
+                        if [ "$n" -ge \#(request.headBudget) ]; then
+                            printf 'T\n'
+                            break
+                        fi
+                        n=$((n + 1))
+                        d=${p%/*}
+                        printf 'F %s %s\n' "$m" "${d##*/}"
+                        tr '\n' ' ' < "$p" | awk -v lim=\#(longStringBytes) "$PH"
+                    done
+                }
             }
             scan_droid() {
                 u "$1"
-                find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | {
+                find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | awk -v co=$CF -v bm="$2" -v bk="$3" "$DRF" | sort -k1,1rn -k2,2r | {
                     n=0
-                    while [ "$n" -lt \#(request.headBudget) ] && read -r m z p; do
-                        case $m in ''|*[!0-9]*) continue ;; esac
+                    while read -r m k z p; do
                         d=${p%/*}
                         d=${d##*/}
-                        case $d in -*) ;; *) continue ;; esac
                         grep -q '"role":"user","content":\[{' "$p" || continue
+                        if [ "$n" -ge \#(request.headBudget) ]; then
+                            printf 'T\n'
+                            break
+                        fi
                         n=$((n + 1))
                         printf 'F %s %s\n' "$m" "${p##*/}"
                         printf 'D %s\n' "$d"
@@ -282,7 +347,7 @@ package enum HostConversationScan {
                 a=$(PATH="$XP:$PATH"; command -v amp) || a=
                 case $a in /*) ;; *) printf 'Z 127\n'; return 0 ;; esac
                 t=$(mktemp -d) || { printf 'Z 1\n'; return 0; }
-                PATH="$XP:$PATH" "$a" threads list --json --limit \#(request.transcriptLimit) --installation-id "$i" </dev/null >"$t/o" 2>"$t/e" &
+                PATH="$XP:$PATH" "$a" threads list --json --limit \#(ampLimit) --installation-id "$i" </dev/null >"$t/o" 2>"$t/e" &
                 k=$!
                 ( sleep \#(ampSeconds); kill "$k" ) >/dev/null 2>&1 &
                 w=$!
@@ -336,6 +401,8 @@ package enum HostConversationScan {
                 current = nil
             case UInt8(ascii: "U"):
                 current?.section.isUnreadable = true
+            case UInt8(ascii: "T"):
+                current?.section.hasMore = true
             case UInt8(ascii: "F"):
                 guard current != nil, let entry = entry(payload) else { continue }
                 current?.section.entries.append(entry)
@@ -500,15 +567,125 @@ package enum HostConversationScan {
         }
         """#
 
+    private static let claudeFilterProgram = #"""
+        $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+            m = $1 + 0
+            z = $2 + 0
+            if (co > 0 && m < co) next
+            p = $0
+            sub(/^[0-9]+ +[0-9]+ /, "", p)
+            b = p
+            sub(/^.*\//, "", b)
+            if (length(b) < 7) next
+            k = tolower(substr(b, 1, length(b) - 6))
+            if (bm != "" && (m > bm + 0 || (m == bm + 0 && k >= bk))) next
+            print m, k, z, p
+        }
+        """#
+
+    private static let piFilterProgram = #"""
+        $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+            m = $1 + 0
+            z = $2 + 0
+            if (co > 0 && m < co) next
+            p = $0
+            sub(/^[0-9]+ +[0-9]+ /, "", p)
+            b = p
+            sub(/^.*\//, "", b)
+            if (length(b) < 42) next
+            k = tolower(substr(b, length(b) - 41, 36))
+            if (bm != "" && (m > bm + 0 || (m == bm + 0 && k >= bk))) next
+            print m, k, z, p
+        }
+        """#
+
+    private static let grokFilterProgram = #"""
+        $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+            m = $1 + 0
+            z = $2 + 0
+            if (z > maxz) next
+            if (co > 0 && m < co) next
+            p = $0
+            sub(/^[0-9]+ +[0-9]+ /, "", p)
+            d = p
+            sub(/\/[^\/]*$/, "", d)
+            sub(/^.*\//, "", d)
+            if (d == "") next
+            k = tolower(d)
+            if (bm != "" && (m > bm + 0 || (m == bm + 0 && k >= bk))) next
+            print m, k, z, p
+        }
+        """#
+
+    private static let droidFilterProgram = #"""
+        $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+            m = $1 + 0
+            z = $2 + 0
+            if (co > 0 && m < co) next
+            p = $0
+            sub(/^[0-9]+ +[0-9]+ /, "", p)
+            d = p
+            sub(/\/[^\/]*$/, "", d)
+            sub(/^.*\//, "", d)
+            if (substr(d, 1, 1) != "-") next
+            b = p
+            sub(/^.*\//, "", b)
+            if (length(b) < 7) next
+            k = tolower(substr(b, 1, length(b) - 6))
+            if (bm != "" && (m > bm + 0 || (m == bm + 0 && k >= bk))) next
+            print m, k, z, p
+        }
+        """#
+
+    private static let codexNewestProgram = #"""
+        $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+            m = $1 + 0
+            p = $0
+            sub(/^[0-9]+ +[0-9]+ /, "", p)
+            f = p
+            sub(/^.*\//, "", f)
+            t = f
+            sub(/^rollout-...................-/, "", t)
+            sub(/\.jsonl$/, "", t)
+            sub(/_.*$/, "", t)
+            if (t == "") next
+            k = tolower(t)
+            if (!(k in tm) || m > tm[k] || (m == tm[k] && p > tp[k])) {
+                tm[k] = m
+                tp[k] = p
+            }
+        }
+        END {
+            for (k in tm) {
+                m = tm[k]
+                if (co > 0 && m < co) continue
+                if (bm != "" && (m > bm + 0 || (m == bm + 0 && k >= bk))) continue
+                print m, k, tp[k]
+            }
+        }
+        """#
+
     private static let agyNewestProgram = #"""
-        {
+        $1 ~ /^[0-9]+$/ {
             n = $0
             sub(/^.*\//, "", n)
             sub(/\..*$/, "", n)
+            if (n == "") next
+            k = tolower(n)
             v = $1 + 0
-            if (!(n in t) || v > t[n]) t[n] = v
+            if (!(k in t) || v > t[k]) {
+                t[k] = v
+                r[k] = n
+            }
         }
-        END { for (n in t) print t[n], n }
+        END {
+            for (k in t) {
+                m = t[k]
+                if (co > 0 && m < co) continue
+                if (bm != "" && (m > bm + 0 || (m == bm + 0 && k >= bk))) continue
+                print m, k, r[k]
+            }
+        }
         """#
 
     private static let agyHeadProgram = #"""
