@@ -27123,6 +27123,16 @@
         }
       }
     },
+    "Earlier" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更早"
+          }
+        }
+      }
+    },
     "Earlier message" : {
       "localizations" : {
         "ja" : {
@@ -33766,6 +33776,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grok Build 的畫面顯示的是另一個工作階段。請在終端機中切換回這個對話，再重新傳送。"
+          }
+        }
+      }
+    },
+    "Group By" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分组方式"
           }
         }
       }
@@ -47855,6 +47875,16 @@
         }
       }
     },
+    "Newest First" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新优先"
+          }
+        }
+      }
+    },
     "Newest first. Keeps up to the last 500 events in memory for this session." : {
       "localizations" : {
         "ja" : {
@@ -52630,6 +52660,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Oh My Pi 的问题未获得焦点。请在终端中按 ↑ 返回该问题，或轻点“停止”取消。"
+          }
+        }
+      }
+    },
+    "Oldest First" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最早优先"
           }
         }
       }
@@ -59228,6 +59268,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上一則"
+          }
+        }
+      }
+    },
+    "Previous 7 Days" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "过去 7 天"
           }
         }
       }
@@ -66011,6 +66061,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SFTP 狀態碼 %llu"
+          }
+        }
+      }
+    },
+    "Sort" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序"
           }
         }
       }
@@ -96822,6 +96882,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已寫入 %lld 個檔案"
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天"
           }
         }
       }

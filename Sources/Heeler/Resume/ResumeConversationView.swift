@@ -41,6 +41,9 @@ struct ResumeConversationView: View {
                 ToolbarItem(placement: .principal) {
                     ResumeHostTitle(store: store)
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    ResumeListMenu(store: store)
+                }
             }
         }
         .interactiveDismissDisabled(store.isResuming)
@@ -102,7 +105,7 @@ struct ResumeConversationView: View {
                         .task(id: listed) { await store.readTitle(of: listed) }
                 }
             } header: {
-                ResumeGroupHeader(group: group, store: store)
+                if group.kind != .all { ResumeGroupHeader(group: group, store: store) }
             }
         }
         if store.isLoading || (groups.isEmpty && store.isReadingTitles) {
@@ -179,6 +182,62 @@ struct ResumeConversationView: View {
     }
 }
 
+/// Sort and Group By for the list. Newest first, grouped by directory, is how Resume always listed.
+private struct ResumeListMenu: View {
+    @Bindable var store: ResumeConversationStore
+
+    var body: some View {
+        Menu {
+            Picker("Sort", selection: $store.order) {
+                ForEach(ResumeConversationStore.Order.allCases) { order in
+                    Text(order.title).tag(order)
+                }
+            }
+            Picker("Group By", selection: $store.grouping) {
+                ForEach(ResumeConversationStore.Grouping.allCases) { grouping in
+                    Text(grouping.title).tag(grouping)
+                }
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+        }
+        .accessibilityLabel(Text("Sort"))
+        .accessibilityIdentifier("resume.sort")
+    }
+}
+
+extension ResumeConversationStore.Order {
+    fileprivate var title: LocalizedStringKey {
+        switch self {
+        case .newest: "Newest First"
+        case .oldest: "Oldest First"
+        case .title: "Title"
+        }
+    }
+}
+
+extension ResumeConversationStore.Grouping {
+    fileprivate var title: LocalizedStringKey {
+        switch self {
+        case .directory: "Directory"
+        case .day: "Day"
+        case .program: "Program"
+        case .none: "None"
+        }
+    }
+}
+
+extension ResumeConversationStore.Day {
+    fileprivate var title: LocalizedStringKey {
+        switch self {
+        case .today: "Today"
+        case .yesterday: "Yesterday"
+        case .previousWeek: "Previous 7 Days"
+        case .earlier: "Earlier"
+        }
+    }
+}
+
 private struct ResumeGroupHeader: View {
     let group: ResumeConversationStore.ConversationGroup
     let store: ResumeConversationStore
@@ -204,6 +263,17 @@ private struct ResumeGroupHeader: View {
                 Text("Unknown directory")
                     .fontWeight(.semibold)
                     .foregroundStyle(.primary)
+            case .day(let day):
+                Text(day.title)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
+            case .program(let program):
+                AgentKindBadge(kind: program.agentKind, size: 16)
+                Text(program.displayName)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
+            case .all:
+                EmptyView()
             }
         }
         .lineLimit(1)

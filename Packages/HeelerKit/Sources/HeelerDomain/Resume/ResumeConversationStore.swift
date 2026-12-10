@@ -29,11 +29,44 @@ package final class ResumeConversationStore {
         case started(ConsoleAgent.ID)
     }
 
+    /// How the list is ordered. Rows are always ordered inside each group.
+    package enum Order: String, CaseIterable, Identifiable {
+        case newest, oldest, title
+
+        package var id: String { rawValue }
+    }
+
+    /// What the list is sectioned by. `directory` is how Resume always listed.
+    package enum Grouping: String, CaseIterable, Identifiable {
+        case directory, day, program, none
+
+        package var id: String { rawValue }
+    }
+
+    /// How long ago a conversation last changed, in the sections of the Day grouping.
+    package enum Day: Int, Hashable, CaseIterable {
+        case today, yesterday, previousWeek, earlier
+
+        package static func of(_ date: Date?, now: Date, calendar: Calendar = .current) -> Day {
+            guard let date else { return .earlier }
+            let start = calendar.startOfDay(for: now)
+            if date >= start { return .today }
+            guard let yesterday = calendar.date(byAdding: .day, value: -1, to: start),
+                let week = calendar.date(byAdding: .day, value: -7, to: start)
+            else { return .earlier }
+            if date >= yesterday { return .yesterday }
+            return date >= week ? .previousWeek : .earlier
+        }
+    }
+
     package struct ConversationGroup: Identifiable, Equatable {
         package enum Kind: Hashable {
             case directory(String)
             case antigravity
             case noDirectory
+            case day(Day)
+            case program(ResumableProgram)
+            case all
         }
 
         package let kind: Kind
@@ -124,6 +157,11 @@ package final class ResumeConversationStore {
     }
 
     package var searchText = ""
+    package var order: Order = .newest
+    package var grouping: Grouping = .directory
+    /// The clock the Day grouping reads, so a test can fix it.
+    @ObservationIgnored package var now: @MainActor () -> Date = { Date() }
+    @ObservationIgnored package var calendar = Calendar.current
     package var programFilter: ResumableProgram?
     /// What the sheet read through `shownReader`. It shows only while that is
     /// still the reading Server entry: another reader's rows never show, not
@@ -528,18 +566,46 @@ package final class ResumeConversationStore {
                 return conversations
             }
             .filter { query.isEmpty || matches($0, query) }
-            .sorted { ($0.conversation.modified ?? .distantPast) > ($1.conversation.modified ?? .distantPast) }
-        var order: [ConversationGroup.Kind] = []
+        let rows = ordered(shown)
+        var kinds: [ConversationGroup.Kind] = []
         var members: [ConversationGroup.Kind: [ListedConversation]] = [:]
-        for listed in shown {
-            let kind = Self.groupKind(of: listed)
-            if members[kind] == nil { order.append(kind) }
+        for listed in rows {
+            let kind = groupKind(of: listed)
+            if members[kind] == nil { kinds.append(kind) }
             members[kind, default: []].append(listed)
         }
-        return order.map { ConversationGroup(kind: $0, conversations: members[$0] ?? []) }
+        if grouping == .day { kinds.sort { Self.rank($0) < Self.rank($1) } }
+        return kinds.map { ConversationGroup(kind: $0, conversations: members[$0] ?? []) }
     }
 
-    private static func groupKind(of listed: ListedConversation) -> ConversationGroup.Kind {
+    private func ordered(_ rows: [ListedConversation]) -> [ListedConversation] {
+        func modified(_ listed: ListedConversation) -> Date { listed.conversation.modified ?? .distantPast }
+        switch order {
+        case .newest: return rows.sorted { modified($0) > modified($1) }
+        case .oldest: return rows.sorted { modified($0) < modified($1) }
+        case .title:
+            return rows.sorted {
+                switch title(of: $0).localizedStandardCompare(title(of: $1)) {
+                case .orderedAscending: true
+                case .orderedDescending: false
+                case .orderedSame: modified($0) > modified($1)
+                }
+            }
+        }
+    }
+
+    private static func rank(_ kind: ConversationGroup.Kind) -> Int {
+        if case .day(let day) = kind { return day.rawValue }
+        return 0
+    }
+
+    private func groupKind(of listed: ListedConversation) -> ConversationGroup.Kind {
+        switch grouping {
+        case .none: return .all
+        case .program: return .program(listed.conversation.program)
+        case .day: return .day(Day.of(listed.conversation.modified, now: now(), calendar: calendar))
+        case .directory: break
+        }
         guard listed.conversation.program.keepsDirectory else { return .antigravity }
         guard let directory = listed.conversation.directory else { return .noDirectory }
         return .directory(trimmed(directory))

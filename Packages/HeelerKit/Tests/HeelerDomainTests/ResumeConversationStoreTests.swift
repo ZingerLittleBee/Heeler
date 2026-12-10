@@ -180,6 +180,42 @@ import HeelerDomainTestSupport
         #expect(Self.claudeSessions(store) == [Self.first])
     }
 
+    @Test func theListSortsByDateOrTitleAndGroupsByDayOrProgramOrNothing() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let scan = rig.scan(rig.host)
+        // The scan's clock is 1_800_000_000; the sheet's is the same instant, 08:00 UTC.
+        let hour: UInt32 = 3600
+        await scan.setRows([
+            .init(session: Self.first, title: "Bravo", age: 60),
+            .init(session: Self.second, title: "alpha", age: 20 * hour),
+            .init(session: Self.third, title: "Charlie", age: 3 * 24 * hour),
+        ])
+        let store = rig.open()
+        await store.load()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        store.calendar = calendar
+        store.now = { Date(timeIntervalSince1970: 1_800_000_000) }
+
+        func sessions() -> [String] { store.groups.flatMap(\.conversations).map(\.conversation.sessionID) }
+        #expect(sessions() == [Self.first, Self.second, Self.third])
+        store.order = .oldest
+        #expect(sessions() == [Self.third, Self.second, Self.first])
+        store.order = .title
+        #expect(sessions() == [Self.second, Self.first, Self.third])
+
+        store.order = .newest
+        store.grouping = .none
+        #expect(store.groups.map(\.kind) == [.all])
+        store.grouping = .program
+        #expect(store.groups.map(\.kind) == [.program(.claude)])
+        store.grouping = .day
+        let days = store.groups.map(\.kind)
+        #expect(days.count == 3)
+        #expect(days.first == .day(.today))
+    }
+
     @Test func aTitleReadOnceIsNotReadAgain() async throws {
         let rig = try await Rig()
         defer { rig.end() }
