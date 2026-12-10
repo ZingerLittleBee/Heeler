@@ -463,6 +463,7 @@ package actor HeelerSSHTransport: Transport {
     private let notificationConfigDirectory = SharedAsyncOperation<String>(cachesSuccess: true)
     private let cachedHostHelperLayout = SharedAsyncOperation<HostHelperLayout>(cachesSuccess: true)
     private var usageLimitsOnlySupported: Bool?
+    private var transcriptSkimUnavailable = false
     private var seededEnvironment: RemoteHostEnvironment?
     private var unreadRememberedHome: String?
     /// What earlier connections to this Host read from it (nil for fixtures
@@ -5698,12 +5699,17 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
     }
 
     package func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
-        guard try await hostPlatform() == .posix else { throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat")) }
+        guard !transcriptSkimUnavailable, try await hostPlatform() == .posix, !transcriptSkimUnavailable else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
         let result = try await runBoundedScript(
             HostTranscriptSkim.script(request), feature: String(localized: "Chat"),
             deadline: HostTranscriptSkim.deadline, remoteSeconds: HostTranscriptSkim.remoteSeconds,
             timeoutMarkerPrefix: "__HEELER_CHAT_SKIM_TIMEOUT_", timedOut: .hostFileTimedOut)
-        guard result.exitStatus != HostTranscriptSkim.unavailableStatus else { throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat")) }
+        if result.exitStatus == HostTranscriptSkim.unavailableStatus {
+            transcriptSkimUnavailable = true
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
         guard result.exitStatus == 0 else { throw HostTranscriptSkim.Failure.unusable }
         return try HostTranscriptSkim.parse(stdout: result.stdout, request: request)
     }
