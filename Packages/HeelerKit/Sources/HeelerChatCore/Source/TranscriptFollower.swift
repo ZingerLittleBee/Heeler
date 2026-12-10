@@ -280,13 +280,14 @@ package struct TranscriptFollower: Sendable {
 
     package enum FoundOpen: Sendable {
         case opened(TranscriptFollower, [ChatLine])
+        case unchanged(size: UInt64, modificationTime: UInt32?, head: Data, anchor: Data?)
         case notFound
         case unsupported
     }
 
     package static func openFirstFound(
         _ files: ChatHostFiles, paths: [String], limits: Limits, identity: Identity?, probe: String,
-        probeLimit: Int, accepts: @Sendable (Data) -> Bool
+        probeLimit: Int, knownSize: UInt64? = nil, accepts: @Sendable (Data) -> Bool
     ) async throws -> FoundOpen {
         guard let first = paths.first else { return .notFound }
         guard var profile = limits.skim, let skim = files.skimTranscript else { return .unsupported }
@@ -296,7 +297,7 @@ package struct TranscriptFollower: Sendable {
             headLength: limits.headLength,
             lookup: HostTranscriptSkim.Lookup(
                 alternatives: Array(paths.dropFirst()), region: tailRegion(limits, profile), probe: probe,
-                probeLimit: probeLimit))
+                probeLimit: probeLimit, knownSize: knownSize))
         let page: HostTranscriptSkim.Page
         do {
             page = try await skim(request)
@@ -308,6 +309,10 @@ package struct TranscriptFollower: Sendable {
         guard case .lines(let window) = page, let found = window.found, paths.indices.contains(found.index),
             let head = window.head, accepts(found.probe ?? head)
         else { return .notFound }
+        if window.lines.isEmpty {
+            return .unchanged(
+                size: found.size, modificationTime: found.modificationTime, head: head, anchor: window.anchor)
+        }
         var follower = TranscriptFollower(path: paths[found.index], limits: limits, identity: identity)
         follower.adopt(window, size: found.size, modificationTime: found.modificationTime, head: head)
         return .opened(follower, window.lines)

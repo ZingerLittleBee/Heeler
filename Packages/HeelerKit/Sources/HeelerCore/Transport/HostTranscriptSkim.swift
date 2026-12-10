@@ -105,12 +105,16 @@ package enum HostTranscriptSkim {
         package var region: UInt64
         package var probe: String
         package var probeLimit: Int
+        package var knownSize: UInt64?
 
-        package init(alternatives: [String], region: UInt64, probe: String, probeLimit: Int) {
+        package init(
+            alternatives: [String], region: UInt64, probe: String, probeLimit: Int, knownSize: UInt64? = nil
+        ) {
             self.alternatives = alternatives
             self.region = region
             self.probe = probe
             self.probeLimit = probeLimit
+            self.knownSize = knownSize
         }
     }
 
@@ -180,6 +184,7 @@ package enum HostTranscriptSkim {
             String(request.lookup?.region ?? 0), hex(request.lookup?.probe ?? ""),
             String(max(request.lookup?.probeLimit ?? 0, 0)),
             (request.lookup?.alternatives ?? []).map(hex).joined(separator: ","),
+            String(request.lookup?.knownSize ?? 0),
         ].map { "'\($0)'" }.joined(separator: " ")
         return Data(
             """
@@ -247,6 +252,12 @@ package enum HostTranscriptSkim {
         }
         guard let firstLine = lines.first else {
             guard first == -1 else { throw Failure.unusable }
+            if let found, let known = request.lookup?.knownSize, found.size == known, end == known {
+                return .lines(
+                    Window(
+                        first: end, end: end, lines: [], anchor: anchor, head: head, firstLine: skimmedFirstLine,
+                        found: found))
+            }
             return .noLineStart
         }
         guard first >= 0, UInt64(first) == firstLine.offset, lines.last?.end == end,
@@ -329,6 +340,7 @@ package enum HostTranscriptSkim {
         my $stub = pack("H*", $ARGV[16]);
         my ($region, $probe, $probeLimit) = ($ARGV[17], pack("H*", $ARGV[18]), $ARGV[19]);
         my @paths = ($path, map { pack("H*", $_) } split(/,/, $ARGV[20]));
+        my $known = $ARGV[21] // 0;
         my @patterns = map { length($_) ? qr/$_/ : undef } ($stub, $whole, $detail, $bulk, $kept);
         my @modes = (3, 0, 1, 2, 0);
         my %exempt = map { $_ => 1 } grep { length } split /,/, $exempt;
@@ -377,6 +389,7 @@ package enum HostTranscriptSkim {
         finish("HEELER-SKIM MISSING\n") unless defined $fh;
         my $size = -s $fh;
         ($start, $end) = ($size > $region ? $size - $region : 0, $size) if $region > 0;
+        ($start, $end) = ($size, $size) if $region > 0 && $known > 0 && $size == $known;
         finish("HEELER-SKIM REWRITTEN\n") if !defined($size) || $size < $end;
         my $byte;
         if ($end > 0 && !$tail) {
@@ -386,7 +399,7 @@ package enum HostTranscriptSkim {
         }
         my $off = $start;
         seek($fh, $start, 0) or exit 70;
-        if ($start > 0) {
+        if ($start > 0 && $start < $size) {
             seek($fh, $start - 1, 0) or exit 70;
             (read($fh, $byte, 1) // 0) == 1 or exit 70;
             if ($byte ne "\n") {

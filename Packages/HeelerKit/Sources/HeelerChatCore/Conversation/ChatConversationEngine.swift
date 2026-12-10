@@ -748,7 +748,8 @@ package actor ChatConversationEngine {
             } else if let preloaded = try await fastLocateCachedFile() {
                 try await follow(
                     preloaded.path, preloadedStatus: preloaded.status, preloadedHead: preloaded.head,
-                    preloadedAnchor: preloaded.anchor, preloadedAnchorEnd: preloaded.anchorEnd)
+                    preloadedAnchor: preloaded.anchor, preloadedAnchorEnd: preloaded.anchorEnd,
+                    skims: preloaded.skims, opened: preloaded.opened)
             } else {
                 let predicted = try await followPredictedClaudeFile()
                 if predicted != .followed {
@@ -863,12 +864,17 @@ package actor ChatConversationEngine {
 
     private func follow(
         _ path: String, preloadedStatus: RemoteFileStatus? = nil, preloadedHead: Data? = nil,
-        preloadedAnchor: Data? = nil, preloadedAnchorEnd: UInt64? = nil, skims: Bool? = nil
+        preloadedAnchor: Data? = nil, preloadedAnchorEnd: UInt64? = nil, skims: Bool? = nil,
+        opened: (follower: TranscriptFollower, lines: [ChatLine])? = nil
     ) async throws {
         if try await confirmUnchangedCache(
             path: path, preloadedStatus: preloadedStatus, preloadedHead: preloadedHead,
             preloadedAnchor: preloadedAnchor, preloadedAnchorEnd: preloadedAnchorEnd)
         {
+            return
+        }
+        if let opened {
+            try await start(opened.follower, lines: opened.lines)
             return
         }
         var follower = TranscriptFollower(path: path, limits: adapter.limits, identity: adapter.identity, skims: skims)
@@ -905,7 +911,7 @@ package actor ChatConversationEngine {
             return .followed
         case .unsupported:
             return .unskimmable
-        case .notFound:
+        case .notFound, .unchanged:
             return .absent
         }
     }
@@ -2246,6 +2252,8 @@ package actor ChatConversationEngine {
         let head: Data
         let anchor: Data?
         let anchorEnd: UInt64?
+        var skims: Bool? = nil
+        var opened: (follower: TranscriptFollower, lines: [ChatLine])? = nil
     }
 
     private static func statusOptional(files: ChatHostFiles, path: String) async throws -> RemoteFileStatus? {
@@ -2319,6 +2327,39 @@ package actor ChatConversationEngine {
             anchorRange = nil
         }
         let files = self.files
+        var skims: Bool?
+        if reference.program == .claude, adapter.limits.skim != nil, files.skimTranscript != nil {
+            let sessionID = reference.sessionID
+            let cachedHead = cached.head
+            let identity = adapter.identity
+            switch try await TranscriptFollower.openFirstFound(
+                files, paths: [path], limits: adapter.limits, identity: identity, probe: "", probeLimit: 0,
+                knownSize: anchorRange?.end,
+                accepts: { head in
+                    TranscriptFollower.sameConversation(cachedHead, head, identity: identity)
+                        && ClaudeTranscriptLocator.headVerdict(head, sessionID: sessionID) != false
+                })
+            {
+            case .opened(let follower, let lines):
+                guard let head = follower.head else { break }
+                return FastLocatedFile(
+                    path: path,
+                    status: RemoteFileStatus(
+                        kind: .regular, size: follower.knownSize, modificationTime: follower.modificationTime),
+                    head: head, anchor: nil, anchorEnd: nil, opened: (follower, lines))
+            case .unchanged(let size, let modificationTime, let head, let anchor):
+                let length = candidate?.savedAnchor.count ?? 0
+                let tail = anchor.flatMap { $0.count >= length && length > 0 ? Data($0.suffix(length)) : nil }
+                return FastLocatedFile(
+                    path: path,
+                    status: RemoteFileStatus(kind: .regular, size: size, modificationTime: modificationTime),
+                    head: head, anchor: tail, anchorEnd: tail == nil ? nil : size)
+            case .notFound:
+                break
+            case .unsupported:
+                skims = false
+            }
+        }
         if let readHeadAndTail = files.readHeadAndTail {
             let tailBytes = anchorRange != nil ? (candidate?.savedAnchor.count ?? 0) : 0
             let expectedSize = anchorRange?.end
@@ -2353,7 +2394,7 @@ package actor ChatConversationEngine {
                 }
                 return FastLocatedFile(
                     path: path, status: result.status, head: result.head,
-                    anchor: anchor, anchorEnd: anchor != nil ? expectedSize : nil)
+                    anchor: anchor, anchorEnd: anchor != nil ? expectedSize : nil, skims: skims)
             case .unsupported:
                 break
             }
@@ -2378,7 +2419,8 @@ package actor ChatConversationEngine {
             anchor = nil
         }
         return FastLocatedFile(
-            path: path, status: status, head: head, anchor: anchor, anchorEnd: anchor != nil ? anchorRange?.end : nil)
+            path: path, status: status, head: head, anchor: anchor, anchorEnd: anchor != nil ? anchorRange?.end : nil,
+            skims: skims)
     }
 
     private func confirmUnchangedCache(
