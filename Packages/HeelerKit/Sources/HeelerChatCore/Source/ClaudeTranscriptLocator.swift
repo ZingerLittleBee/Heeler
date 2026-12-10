@@ -273,6 +273,24 @@ package struct ClaudeTranscriptLocator: Sendable {
         return .failure(try await missing(searchedAll: searchedAll && !budgetSpent))
     }
 
+    package static let chainRecordProbe = #"[{,]"uuid":""#
+    package static let headProbeLimit = 64 << 10
+    package static let candidateLimit = 8
+
+    package func predictedPaths(
+        sessionID: String, directories: [String], configRoot: String? = nil
+    ) async throws -> [String] {
+        let keys = Self.plan(directories: directories).exactKeys.prefix(Self.candidateLimit)
+        guard !keys.isEmpty else { return [] }
+        let config: String
+        if let configRoot {
+            config = configRoot
+        } else {
+            config = RemoteFilePath.join(try await files.home(), ".claude")
+        }
+        return keys.map { RemoteFilePath.join(config, "projects", $0, "\(sessionID).jsonl") }
+    }
+
     /// Whether Claude Code started the session under `config`: its
     /// `session-env/<id>` is a directory. One the Host won't let Heeler
     /// see is no sign either way.

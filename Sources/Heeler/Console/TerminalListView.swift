@@ -851,7 +851,7 @@ private struct TerminalHostHeader: View {
     var body: some View {
         Button(action: onToggle) {
             HStack(spacing: 8) {
-                HostStatusGlyph(tone: group.readiness.tone)
+                HostStatusGlyph(tone: group.readiness.tone, icon: group.icon)
                 Text(group.hostName)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(group.readiness.nameEmphasis.color)

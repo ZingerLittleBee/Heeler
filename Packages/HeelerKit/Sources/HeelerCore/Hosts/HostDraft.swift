@@ -69,6 +69,7 @@ package struct HostRouteDraft: Identifiable, Equatable, Sendable {
 /// dumb and the rules stay testable.
 package struct HostDraft: Equatable, Sendable {
     package var name = ""
+    package var icon: HostIcon = .server
     package var username = ""
     package var authMethod: Host.AuthMethod = .deviceKey
     package var certificateProfileID: String? = nil
@@ -97,6 +98,7 @@ package struct HostDraft: Equatable, Sendable {
     /// Prefill for editing an existing Host.
     package init(host: Host) {
         name = host.name
+        icon = host.icon
         username = host.username
         authMethod = host.authMethod
         certificateProfileID = host.certificateProfileID
@@ -211,6 +213,7 @@ package struct HostDraft: Equatable, Sendable {
         return Host(
             id: id,
             name: name.trimmingCharacters(in: .whitespaces),
+            icon: icon,
             username: username.trimmingCharacters(in: .whitespaces),
             authMethod: authMethod,
             certificateProfileID: authMethod == .deviceKey ? certificateProfileID : nil,

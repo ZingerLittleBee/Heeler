@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 @MainActor
 @Observable
@@ -11,23 +14,49 @@ package final class WhatsNewStore {
     package static let promptLimit = 3
 
     package var context = WhatsNewContext()
-    package private(set) var seen: Set<WhatsNewHighlight.ID>
-    package private(set) var isSeeded: Bool
+    package private(set) var seen: Set<WhatsNewHighlight.ID> = []
+    package private(set) var isSeeded = false
     package private(set) var lastPromptAt: Date?
-    package private(set) var isChatResumeTipDone: Bool
+    package private(set) var isChatResumeTipDone = false
+    package private(set) var isAwaitingProtectedData = false
 
     @ObservationIgnored package let highlights: [WhatsNewHighlight]
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
 
     package init(
         defaults: UserDefaults = .standard,
         highlights: [WhatsNewHighlight] = WhatsNewHighlight.catalog,
-        now: @escaping @MainActor () -> Date = { Date() }
+        now: @escaping @MainActor () -> Date = { Date() },
+        isProtectedDataAvailable: @escaping @MainActor () -> Bool = {
+            #if canImport(UIKit)
+            UIApplication.shared.isProtectedDataAvailable
+            #else
+            true
+            #endif
+        }
     ) {
         self.defaults = defaults
         self.highlights = highlights
         self.now = now
+        self.isProtectedDataAvailable = isProtectedDataAvailable
+        if isProtectedDataAvailable() {
+            load()
+        } else {
+            isAwaitingProtectedData = true
+        }
+    }
+
+    @discardableResult
+    package func reloadIfAwaitingProtectedData() -> Bool {
+        guard isAwaitingProtectedData, isProtectedDataAvailable() else { return false }
+        isAwaitingProtectedData = false
+        load()
+        return true
+    }
+
+    private func load() {
         let stored = defaults.stringArray(forKey: Self.seenKey)
         seen = Set(stored ?? [])
         isSeeded = stored != nil
@@ -60,7 +89,7 @@ package final class WhatsNewStore {
     }
 
     package func seed(isNewInstall: Bool) {
-        guard !isSeeded else { return }
+        guard !isAwaitingProtectedData, !isSeeded else { return }
         isSeeded = true
         if isNewInstall {
             seen = Set(highlights.map(\.id))
@@ -69,6 +98,7 @@ package final class WhatsNewStore {
     }
 
     package func promptDidShow(_ shown: [WhatsNewHighlight]) {
+        guard !isAwaitingProtectedData else { return }
         let date = now()
         lastPromptAt = date
         defaults.set(date, forKey: Self.lastPromptKey)
@@ -76,6 +106,7 @@ package final class WhatsNewStore {
     }
 
     package func markSeen(_ ids: some Sequence<WhatsNewHighlight.ID>) {
+        guard !isAwaitingProtectedData else { return }
         let updated = seen.union(ids)
         guard updated != seen else { return }
         let added = updated.subtracting(seen)
@@ -85,7 +116,7 @@ package final class WhatsNewStore {
     }
 
     package func chatResumeTipDidFinish() {
-        guard !isChatResumeTipDone else { return }
+        guard !isAwaitingProtectedData, !isChatResumeTipDone else { return }
         isChatResumeTipDone = true
         defaults.set(true, forKey: Self.chatResumeTipKey)
         markSeen([WhatsNewHighlight.chatResumeCommandID])

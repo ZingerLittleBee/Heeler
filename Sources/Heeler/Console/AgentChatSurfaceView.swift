@@ -329,7 +329,7 @@ struct AgentChatSurfaceView: View {
     }
 
     private var lifecycleSurface: some View {
-        chatSurface
+        MainActorContent { chatSurface }
         .wearsTheme(themeColors)
         .onAppear {
             presentationModel.isOpening = false
@@ -1084,7 +1084,7 @@ struct AgentChatSurfaceView: View {
             isBackgroundWorkRunning: chat.isBackgroundWorkRunningForTurns,
             foldsFinishedTurns: foldsFinishedTurns,
             isLive: ChatTurnSignals.isLive(hostStatus: console.hostStatuses[agent.hostID], conversation: conversation),
-            olderAwaitsUser: conversation.olderAwaitsUser)
+            olderAwaitsUser: conversation.olderAwaitsUser || conversation.seeksLatestPrompt)
         return TimelineFeed(
             generation: chat.conversationGeneration, revision: conversation.revision,
             older: conversation.older, pending: pending, history: chat.blocked.history, outputs: chat.outputs,
@@ -3135,7 +3135,7 @@ struct AgentChatSurfaceView: View {
 
     /// The status bar height of the window this view is in.
     private var statusBarInset: CGFloat {
-        (sceneWindow?.window ?? mountedWindow.window)?.safeAreaInsets.top ?? 0
+        sceneWindow?.topSafeAreaInset ?? mountedWindow.topSafeAreaInset ?? 0
     }
 
     private var topInset: CGFloat {

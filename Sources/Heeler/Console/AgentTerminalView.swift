@@ -2134,7 +2134,18 @@ struct AgentTerminalView: View {
         }
     }
 
+    private var liveInAnotherWindow: LiveInAnotherWindowPresentation? {
+        LiveInAnotherWindowPresentation(
+            access: console.capabilities(for: agent.hostID)
+                .terminalAccess(sceneRouting?.terminalAccess(for: agent.hostID)))
+    }
+
     private var connectionRecoveryTitle: String? {
+        if liveInAnotherWindow == nil, attach.lastFrame == nil, !attach.hasRenderedOutput,
+            [.waitingForSize, .connecting, .reconnecting].contains(attach.terminalStatus)
+        {
+            return nil
+        }
         if attach.terminalStatus == .reconnecting { return String(localized: "Reconnecting…") }
         if let title = console.connectionRecoveryTitle(for: agent.hostID) { return title }
         // The last frame stands in for the terminal a foreground return is
@@ -2149,10 +2160,7 @@ struct AgentTerminalView: View {
 
     @ViewBuilder
     private var statusOverlay: some View {
-        if let away = LiveInAnotherWindowPresentation(
-            access: console.capabilities(for: agent.hostID)
-                .terminalAccess(sceneRouting?.terminalAccess(for: agent.hostID)))
-        {
+        if let away = liveInAnotherWindow {
             // Ahead of the terminal status: this window released its Attach
             // on purpose, so its stopped terminal says nothing useful.
             TerminalStatusDialog(

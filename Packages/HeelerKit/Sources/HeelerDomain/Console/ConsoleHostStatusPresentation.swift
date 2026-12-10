@@ -55,6 +55,7 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
     /// The Server whose condition this is, by its catalog record.
     package let serverID: Host.ID
     package let hostName: String
+    package let icon: HostIcon
     package let message: String
     /// `message` for a row under the Host's own section header, which
     /// already names it: a failure without the "studio: " before it.
@@ -92,6 +93,7 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
         serverID = host.id
         let name = group?.name ?? host.displayName
         hostName = name
+        icon = group?.icon ?? host.icon
         isConnected = if case .connected = status { true } else { false }
         certificateProfileID = host.authMethod == .deviceKey ? host.certificateProfileID : nil
         let usesHerdrEndpoint = host.herdrEndpoint != nil

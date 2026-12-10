@@ -55,6 +55,7 @@ struct HostListView: View {
     @State private var removal: HostRemovalStore
     @State private var certProfileStore = SSHCertificateProfileStore.shared
     @State private var certRenewal = SSHCertificateRenewalController()
+    @State private var systemMetrics: HostSystemMetricsStore?
     /// What each Host was last found to run.
     private let discoveries: HostServerDiscoveryStore
     @Environment(\.hostOnboardingDependencies) private var onboardingDependencies
@@ -136,6 +137,7 @@ struct HostListView: View {
                 ? [.settings]
                 : Self.requestedPath(initialHostID, opensHostHelper: opensHostHelper, in: store))
         _removal = State(initialValue: HostRemovalStore(store: store))
+        _systemMetrics = State(initialValue: harnessEdits.map { HostSystemMetricsStore(console: $0) })
         _collapsedGroups = State(initialValue: HostHealthGroup.collapsed(in: .standard))
     }
 
@@ -203,6 +205,9 @@ struct HostListView: View {
                     .listSectionSpacing(.compact)
                     .contentMargins(.top, 4, for: .scrollContent)
                     .readableColumnPage()
+                    .modifier(
+                        HostSystemMetricsSampling(
+                            store: systemMetrics, targets: systemMetricsTargets, isAtRoot: path.isEmpty))
                 }
             }
             .navigationTitle("Hosts")
@@ -406,6 +411,7 @@ struct HostListView: View {
 
     private var entries: [HostListEntry] {
         let updates = updates?.snapshot
+        let readings = systemMetrics?.readings ?? [:]
         return store.machines.map { machine in
             HostListEntry(
                 machine: machine,
@@ -414,11 +420,17 @@ struct HostListView: View {
                     statuses: connectionStatuses,
                     standingFailures: standingFailures,
                     latencies: latencies,
+                    systemMetrics: readings,
                     syncIssues: syncIssues,
                     canRetry: retryConnection != nil),
                 unseen: discoveries.unseen(on: machine).map(\.key.badgeLabel),
                 updateTag: updates?.tag(for: machine.id))
         }
+    }
+
+    private var systemMetricsTargets: [HostMachine.ID: Host.ID] {
+        guard systemMetrics != nil else { return [:] }
+        return HostSystemMetricsStore.targets(in: store.machines, statuses: connectionStatuses)
     }
 
     /// Returns the Host's actionable certificate issue when its stored certificate
@@ -510,12 +522,15 @@ struct HostListView: View {
         // and VoiceOver offers it as one of the row's actions.
         NavigationLink(value: HostDetailDestination.host(machine.representative.id)) {
             HStack(alignment: .center, spacing: 12) {
-                HostStatusGlyph(tone: entry.presentation.tone)
-                    .fixedSize()
-                HostMachineRowContent(
-                    presentation: entry.presentation, unseen: entry.unseen,
-                    updateTag: entry.updateTag, showsTrailing: !isRemoving && stopped.isEmpty,
-                    subtitleOverride: certIssue?.headline)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    HostStatusGlyph(tone: entry.presentation.tone, icon: machine.icon)
+                        .fixedSize()
+                    HostMachineRowContent(
+                        presentation: entry.presentation, unseen: entry.unseen,
+                        updateTag: entry.updateTag, showsTrailing: !isRemoving && stopped.isEmpty,
+                        subtitleOverride: certIssue?.headline)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if isRemoving {
                     ProgressView()
                         .controlSize(.small)
@@ -680,6 +695,27 @@ private struct HostRemovalAlerts: ViewModifier {
             } message: {
                 Text(removal.errorMessage ?? "")
             }
+    }
+}
+
+private struct HostSystemMetricsSampling: ViewModifier {
+    let store: HostSystemMetricsStore?
+    let targets: [HostMachine.ID: Host.ID]
+    let isAtRoot: Bool
+    @State private var isOnScreen = false
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var isSampling: Bool { isOnScreen && isAtRoot && scenePhase == .active }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { isOnScreen = true }
+            .onDisappear {
+                isOnScreen = false
+                store?.setSampling(false)
+            }
+            .onChange(of: targets, initial: true) { _, targets in store?.setTargets(targets) }
+            .onChange(of: isSampling, initial: true) { _, isSampling in store?.setSampling(isSampling) }
     }
 }
 

@@ -96,7 +96,7 @@ struct HostConnectionDetailContent: View {
                     }
                 } else {
                     HStack(spacing: 10) {
-                        HostStatusGlyph(tone: presentation.tone)
+                        HostStatusGlyph(tone: presentation.tone, icon: presentation.icon)
                         Text(presentation.title)
                             .font(.headline)
                         if let attempt = presentation.attempt {

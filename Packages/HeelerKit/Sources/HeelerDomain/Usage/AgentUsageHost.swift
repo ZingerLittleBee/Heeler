@@ -14,11 +14,14 @@ package struct AgentUsageHost: Identifiable {
     /// The records of the Servers Usage can be read through, in catalog
     /// order. Never empty.
     package let records: [Host]
+    package let icon: HostIcon
 
     /// `records` as the Hosts they reach, each where its first record stands.
     package static func grouped(_ records: [Host]) -> [AgentUsageHost] {
         HostMachine.grouped(records).compactMap { machine in
-            machine.members.first.map { AgentUsageHost(id: $0.id, name: machine.name, records: machine.members) }
+            machine.members.first.map {
+                AgentUsageHost(id: $0.id, name: machine.name, records: machine.members, icon: machine.icon)
+            }
         }
     }
 
@@ -56,10 +59,12 @@ package struct AgentUsageHost: Identifiable {
     package init(
         id: Host.ID,
         name: String,
-        records: [Host]
+        records: [Host],
+        icon: HostIcon = .server
     ) {
         self.id = id
         self.name = name
         self.records = records
+        self.icon = icon
     }
 }

@@ -92,6 +92,7 @@ package struct ConsoleHostServerState: Equatable {
 package struct ConsoleHostSectionGroup {
     package let name: String
     package let servers: [Host]
+    package let icon: HostIcon
 
     /// `hosts`, the records of the Servers that are on, by their Hosts. A
     /// Host goes by the name its records' rows give it, which the catalog
@@ -100,7 +101,7 @@ package struct ConsoleHostSectionGroup {
         var seen: Set<Host.ID> = []
         let unique = hosts.filter { seen.insert($0.id).inserted }
         return HostMachine.grouped(unique).map {
-            Self(name: $0.members.first?.hostName ?? $0.name, servers: $0.members)
+            Self(name: $0.members.first?.hostName ?? $0.name, servers: $0.members, icon: $0.icon)
         }
     }
 
@@ -124,10 +125,12 @@ package struct ConsoleHostSectionGroup {
 
     package init(
         name: String,
-        servers: [Host]
+        servers: [Host],
+        icon: HostIcon = .server
     ) {
         self.name = name
         self.servers = servers
+        self.icon = icon
     }
 }
 
@@ -138,6 +141,7 @@ package struct ConsoleHostSectionGroup {
 package struct ConsoleHostSectionHeaderPresentation: Equatable {
     /// The Host's name alone, whichever of its Servers the section lists.
     package let hostName: String
+    package let icon: HostIcon
     /// Short connection / Agent Inventory readiness, aligned with Host-list
     /// chip language rather than the longer flat-list issue sentences.
     package let readiness: HostReadiness
@@ -159,6 +163,7 @@ package struct ConsoleHostSectionHeaderPresentation: Equatable {
 
     package init(section: ConsoleHostSection, opensConnectionDetail: Bool = false) {
         hostName = section.hostName
+        icon = section.icon
         readiness = Self.readiness(for: section)
         self.opensConnectionDetail = opensConnectionDetail
         isCollapsed = section.isCollapsed || opensConnectionDetail

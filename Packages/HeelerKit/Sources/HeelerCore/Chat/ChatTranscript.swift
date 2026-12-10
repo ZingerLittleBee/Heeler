@@ -1764,6 +1764,12 @@ package struct ChatTranscript: Equatable, Sendable {
         unrecordedEntryIDs.isEmpty ? entries : entries.filter { !unrecordedEntryIDs.contains($0.id) }
     }
 
+    package var holdsDirectPrompt: Bool {
+        entries.reversed().contains { entry in
+            if case .user(let message) = entry.content { message.delivery == .direct } else { false }
+        }
+    }
+
     /// The Background Work Chat lists: everything still running, and what
     /// ended after the user's latest message. Without a message among the
     /// loaded lines, everything they hold came after it.

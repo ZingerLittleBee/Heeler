@@ -37,6 +37,7 @@ private struct AppAppearanceModifier: ViewModifier {
                     window?.attach(attached)
                     scene.attach(attached)
                 }
+                .ignoresSafeArea()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }

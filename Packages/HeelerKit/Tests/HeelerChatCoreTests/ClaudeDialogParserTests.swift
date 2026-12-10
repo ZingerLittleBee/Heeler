@@ -221,6 +221,13 @@ struct ClaudeDialogParserTests {
         #expect(dialog.focus == DialogFocusState(focusedOrdinal: 1))
     }
 
+    @Test("A question with previews whose open, empty notes show the cursor on their placeholder")
+    func questionWithPreviewsNotesOpenUnderCursor() throws {
+        let dialog = try dialog("claude-50-preview-notes-open-cursor")
+        #expect(dialog.subject.showsPreviews)
+        #expect(dialog.focus == DialogFocusState(focusedOrdinal: 1, notesText: ""))
+    }
+
     @Test("A multi-select question page")
     func multiSelectQuestion() throws {
         let dialog = try dialog("claude-08-c4-auq-q1")

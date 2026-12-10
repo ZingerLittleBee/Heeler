@@ -337,6 +337,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
 
     package let id: UUID
     package var name: String
+    package var icon: HostIcon
     package var username: String
     package var authConfig: AuthConfig
     package var serverConfig: ServerConfig
@@ -423,7 +424,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case herdrEndpoint
-        case id, name, username, authMethod, certificateProfileID, serverKind, sessionName
+        case id, name, icon, username, authMethod, certificateProfileID, serverKind, sessionName
         case unconfirmedSessionName
         case tmuxPaths
         case rexSocket
@@ -435,6 +436,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
     package init(
         id: UUID = UUID(),
         name: String = "",
+        icon: HostIcon = .server,
         username: String,
         authConfig: AuthConfig,
         serverConfig: ServerConfig,
@@ -443,6 +445,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         precondition(!routes.isEmpty, "A Host needs at least one route")
         self.id = id
         self.name = name
+        self.icon = icon
         self.username = username
         self.authConfig = authConfig
         self.serverConfig = serverConfig
@@ -452,6 +455,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
     package init(
         id: UUID = UUID(),
         name: String = "",
+        icon: HostIcon = .server,
         username: String,
         authMethod: AuthMethod = .deviceKey,
         certificateProfileID: String? = nil,
@@ -465,6 +469,7 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         self.init(
             id: id,
             name: name,
+            icon: icon,
             username: username,
             authConfig: AuthConfig(method: authMethod, certificateProfileID: certificateProfileID),
             serverConfig: ServerConfig(
@@ -523,6 +528,8 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
+        let decodedIcon = (try? container.decodeIfPresent(String.self, forKey: .icon)) ?? nil
+        icon = decodedIcon.flatMap(HostIcon.init(rawValue:)) ?? .server
         username = try container.decode(String.self, forKey: .username)
         let authMethodValue = try container.decode(String.self, forKey: .authMethod)
         guard let decodedAuthMethod = AuthMethod(rawValue: authMethodValue) else {
@@ -583,6 +590,9 @@ package struct Host: Identifiable, Codable, Hashable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
+        if icon != .server {
+            try container.encode(icon, forKey: .icon)
+        }
         try container.encode(username, forKey: .username)
         try container.encode(authConfig.method, forKey: .authMethod)
         if case .deviceKey(let profileID) = authConfig {

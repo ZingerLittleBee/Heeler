@@ -177,6 +177,8 @@ package protocol ConsoleHostProjection: AnyObject, Sendable {
         _ operation: @escaping @Sendable (any HostServices) async throws -> Value
     ) async throws -> Value
 
+    func readHostSystemMetrics() async throws -> HostSystemMetrics
+
     /// Runs one gh script on the Host for the GitHub tab, whichever Server
     /// Kind runs (ADR 0065). A mutation is sent once: no layer runs it again
     /// on a replacement connection.
@@ -283,6 +285,10 @@ extension ConsoleHostProjection {
         _ operation: @escaping @Sendable (any HostProjectReading) async throws -> Value
     ) async throws -> Value {
         try await withHostServices { services in try await operation(services) }
+    }
+
+    package func readHostSystemMetrics() async throws -> HostSystemMetrics {
+        try await withHostServices { try await $0.readHostSystemMetrics() }
     }
 
     package var departedAgentsByPane: [String: ConsoleAgent] { [:] }
