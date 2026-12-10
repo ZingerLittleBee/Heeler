@@ -237,9 +237,14 @@ package actor EventsSession {
     /// Host that refuses the seed is asked again without them (see
     /// `dropSnapshotSubscriptions`).
     private var subscriptionsAreSeed = false
+    package typealias Now = @Sendable () -> ContinuousClock.Instant
+    package typealias Sleep = @Sendable (Duration) async throws -> Void
+
     private let connect: @Sendable () async throws -> any Transport
     private let keepalive: KeepalivePolicy?
     private let terminalWaiterDidRegister: (@Sendable () -> Void)?
+    private let now: Now
+    private let sleep: Sleep
 
     package static let networkChangeProbeTimeout: Duration = .seconds(3)
     package static let foregroundRevalidateTimeout: Duration = .seconds(5)
@@ -267,13 +272,17 @@ package actor EventsSession {
         reconnectPolicy: ReconnectPolicy = .default,
         keepalive: KeepalivePolicy? = .default,
         updatesBufferLimit: Int = HerdrEventStream.bufferLimit,
-        terminalWaiterDidRegister: (@Sendable () -> Void)? = nil
+        terminalWaiterDidRegister: (@Sendable () -> Void)? = nil,
+        now: @escaping Now = { .now },
+        sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) {
         self.subscriptions = subscriptions
         self.connect = connect
         self.stateMachine = HostSessionStateMachine(reconnectPolicy: reconnectPolicy)
         self.keepalive = keepalive
         self.terminalWaiterDidRegister = terminalWaiterDidRegister
+        self.now = now
+        self.sleep = sleep
         (updates, updatesContinuation) = AsyncStream.makeStream(
             of: EventsSessionUpdate.self,
             bufferingPolicy: .bufferingNewest(updatesBufferLimit))
@@ -943,7 +952,7 @@ package actor EventsSession {
         token: UInt64
     ) async {
         yieldUpdate(.status(status))
-        let sleep = Task { try await Task.sleep(for: delay) }
+        let sleep = Task { [sleep] in try await sleep(delay) }
         backoffSleep = sleep
         backoffToken = token
         try? await sleep.value
@@ -995,9 +1004,9 @@ package actor EventsSession {
     private func startKeepalive(stream: HerdrEventStream) {
         stopKeepalive()
         guard let keepalive, let transport = currentTransport else { return }
-        keepaliveTask = Task {
+        keepaliveTask = Task { [sleep] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: keepalive.interval)
+                do { try await sleep(keepalive.interval) } catch { break }
                 if Task.isCancelled { break }
                 guard self.liveStream === stream else { break }
                 guard self.connectionIsIdle(within: keepalive.interval) else { continue }
@@ -1157,7 +1166,7 @@ package actor EventsSession {
     }
 
     private func noteConnectionActivity() {
-        lastConnectionActivity = .now
+        lastConnectionActivity = now()
     }
 
     /// The single gate every measurement leaves through: the connection-scoped
@@ -1181,7 +1190,7 @@ package actor EventsSession {
     /// keepalive ping is actually needed.
     private func connectionIsIdle(within interval: Duration) -> Bool {
         guard let last = lastConnectionActivity else { return true }
-        return ContinuousClock.now - last >= interval
+        return now() - last >= interval
     }
 
     private static func transportFailure(_ error: any Error) -> TransportError {

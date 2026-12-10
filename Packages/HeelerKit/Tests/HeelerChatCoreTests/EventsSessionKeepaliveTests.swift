@@ -23,14 +23,18 @@ struct EventsSessionKeepaliveTests {
 
     private func makeSession(
         connector: SequencedTransportConnector,
-        keepalive: KeepalivePolicy
+        keepalive: KeepalivePolicy,
+        now: @escaping EventsSession.Now = { .now },
+        sleep: @escaping EventsSession.Sleep = { try await Task.sleep(for: $0) }
     ) -> EventsSession {
         EventsSession(
             subscriptions: subscriptions,
             connect: { try await connector.connect() },
             reconnectPolicy: ReconnectPolicy(
                 initialDelay: .milliseconds(10), multiplier: 2, maxDelay: .milliseconds(50)),
-            keepalive: keepalive)
+            keepalive: keepalive,
+            now: now,
+            sleep: sleep)
     }
 
     @Test func uncertainCoreMutationIsNotReplayedOrRedialed() async throws {
@@ -110,20 +114,24 @@ struct EventsSessionKeepaliveTests {
     }
 
     @Test func keepaliveSkipsPingsWhileEventsProveTheConnectionAlive() async throws {
+        let clock = ManualClock()
         let transport = ScriptedTransport()
         let connector = SequencedTransportConnector([transport])
+        let interval: Duration = .milliseconds(200)
         let session = makeSession(
             connector: connector,
-            keepalive: KeepalivePolicy(interval: .milliseconds(200)))
+            keepalive: KeepalivePolicy(interval: interval),
+            now: { clock.clock.now() },
+            sleep: clock.parkedSleep(for:))
         var updates = session.updates.makeAsyncIterator()
 
         await session.resume()
         #expect(await updates.next() == .status(.connecting))
         #expect(await updates.next() == .status(.connected))
+        #expect(await clock.parks(for: interval))
 
-        // ~500ms of continuous events straddles two keepalive wakeups.
-        for index in 1...10 {
-            try await Task.sleep(for: .milliseconds(50))
+        for index in 1...2 {
+            clock.advance(.milliseconds(100))
             let emitted = await transport.emit(
                 .agentStatusChanged(paneID: "w1:p\(index)", status: .working))
             #expect(emitted)
@@ -132,15 +140,13 @@ struct EventsSessionKeepaliveTests {
                 await session.end()
                 return
             }
+            clock.advance(.milliseconds(100))
+            #expect(await clock.parks(for: interval))
         }
 
-        // Arriving events already do the ping's two jobs (liveness proof,
-        // NAT-mapping refresh), so the only ping on record is the connect
-        // path's.
         #expect(await transport.pingCount == 1)
 
-        // The stream is quiet now: the next wakeup finds the connection idle
-        // and pings again — on the same connection, with no reconnect.
+        clock.advance(interval)
         try await waitUntil("an idle stream should resume keepalive pings") {
             await transport.pingCount >= 2
         }
