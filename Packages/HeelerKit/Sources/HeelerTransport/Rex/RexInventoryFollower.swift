@@ -56,7 +56,6 @@ package actor RexInventoryFollower {
     private var waiter: CheckedContinuation<Ending, Never>?
     private var refreshCompletions: [@Sendable () -> Void] = []
     private var receivedEventCount: UInt64 = 0
-    private var eventWaiters: [(target: UInt64, continuation: CheckedContinuation<Void, Never>)] = []
 
     /// Whether an inventory was published on this link.
     package var hasPublished: Bool { published != nil }
@@ -157,9 +156,6 @@ package actor RexInventoryFollower {
         for retry in retries.values { retry.cancel() }
         retries = [:]
         completeRefreshes()
-        let pendingEventWaiters = eventWaiters
-        eventWaiters = []
-        for waiter in pendingEventWaiters { waiter.continuation.resume() }
         waiter?.resume(returning: reason)
         waiter = nil
     }
@@ -167,8 +163,8 @@ package actor RexInventoryFollower {
     // MARK: Events
 
     private func receive(_ update: RexControlUpdate) {
-        guard ending == nil else { return }
         receivedEventCount &+= 1
+        guard ending == nil else { return }
         observe(update)
         switch update {
         case .event(let event):
@@ -176,32 +172,7 @@ package actor RexInventoryFollower {
         case .sequenceBroken:
             book.requestListing()
         }
-        resumeEventWaiters()
         advance()
-    }
-
-    private func resumeEventWaiters() {
-        guard !eventWaiters.isEmpty else { return }
-        var remaining: [(target: UInt64, continuation: CheckedContinuation<Void, Never>)] = []
-        for waiter in eventWaiters {
-            if receivedEventCount >= waiter.target {
-                waiter.continuation.resume()
-            } else {
-                remaining.append(waiter)
-            }
-        }
-        eventWaiters = remaining
-    }
-
-    private func waitForEvents(through target: UInt64) async {
-        guard ending == nil, receivedEventCount < target else { return }
-        await withCheckedContinuation { continuation in
-            if ending != nil || receivedEventCount >= target {
-                continuation.resume()
-            } else {
-                eventWaiters.append((target: target, continuation: continuation))
-            }
-        }
     }
 
     private func rereadDetached() {
@@ -252,8 +223,6 @@ package actor RexInventoryFollower {
                 finish(.refused(.rexAnswerUnreadable(String(localized: "Rex's session list could not be read."))))
                 return
             }
-            await waitForEvents(through: response.deliveredEventCount)
-            guard ending == nil else { return }
             listing = nil
             book.listed(entries, seq: response.seq)
             advance()
@@ -273,7 +242,7 @@ package actor RexInventoryFollower {
     /// Lists again when the book needs it, sends what it asks for, and
     /// publishes what settled.
     private func advance() {
-        guard ending == nil else { return }
+        guard ending == nil, receivedEventCount >= link.yieldedEventCount else { return }
         if book.needsListing, listing == nil {
             startListing()
             return
@@ -316,28 +285,22 @@ package actor RexInventoryFollower {
             "session.list_blocks", of: sessionID, on: link, waiting: readDeadline, reading: RexInventoryWire.blocks)
         let (view, listing) = try await (viewCall, listingCall)
         guard ending == nil else { return }
-        let targetEvents = max(view?.deliveredEventCount ?? 0, listing?.deliveredEventCount ?? 0)
-        await waitForEvents(through: targetEvents)
-        guard ending == nil else { return }
         guard let view, let listing else {
             book.sessionGone(sessionID)
             return
         }
-        if book.structureRead(sessionID, view: view.answer, listing: listing.answer) { retryLater(sessionID) }
+        if book.structureRead(sessionID, view: view, listing: listing) { retryLater(sessionID) }
     }
 
     private nonisolated static func readHalf<Value: Sendable>(
         _ method: String, of sessionID: String, on link: RexControlLink, waiting readDeadline: RexDeliveryDeadline,
         reading: @Sendable (JSONValue) -> Value?
-    ) async throws -> (answer: RexInventoryBook.Answer<Value?>, deliveredEventCount: UInt64)? {
+    ) async throws -> RexInventoryBook.Answer<Value?>? {
         do {
             let response = try await link.call(method, payload: SessionTarget(sessionID: sessionID), waiting: readDeadline)
-            return (
-                .init(value: (try? response.result(JSONValue.self)).flatMap(reading), seq: response.seq),
-                response.deliveredEventCount
-            )
+            return .init(value: (try? response.result(JSONValue.self)).flatMap(reading), seq: response.seq)
         } catch RexControlError.server(let failure) {
-            return failure.saysSessionIsGone ? nil : (.init(value: nil, seq: 0), 0)
+            return failure.saysSessionIsGone ? nil : .init(value: nil, seq: 0)
         }
     }
 
@@ -373,22 +336,17 @@ package actor RexInventoryFollower {
             reading: RexInventoryWire.rootStatus)
         let (title, process, status) = try await (titleCall, processCall, statusCall)
         guard ending == nil else { return }
-        let targetEvents = max(
-            title?.deliveredEventCount ?? 0,
-            max(process?.deliveredEventCount ?? 0, status?.deliveredEventCount ?? 0))
-        await waitForEvents(through: targetEvents)
-        guard ending == nil else { return }
-        book.detailsRead(address, title: title?.answer, process: process?.answer, status: status?.answer)
+        book.detailsRead(address, title: title, process: process, status: status)
     }
 
     private nonisolated static func readDetail<Value: Sendable>(
         _ method: String, target: BlockTarget, on link: RexControlLink, waiting readDeadline: RexDeliveryDeadline,
         reading: @Sendable (JSONValue?) -> Value
-    ) async throws -> (answer: RexInventoryBook.Answer<Value>, deliveredEventCount: UInt64)? {
+    ) async throws -> RexInventoryBook.Answer<Value>? {
         do {
             let response = try await link.call(method, payload: target, waiting: readDeadline)
             guard let value = try? response.result(JSONValue.self) else { return nil }
-            return (.init(value: reading(value), seq: response.seq), response.deliveredEventCount)
+            return .init(value: reading(value), seq: response.seq)
         } catch RexControlError.server {
             return nil
         }

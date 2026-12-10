@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import HeelerSSH
 import HeelerCore
 
@@ -190,7 +191,9 @@ package actor RexControlLink {
     /// throwing `RexControlError.linkEnded` unless this side ended it. One
     /// consumer reads it; nothing is dropped while it falls behind.
     package nonisolated let events: AsyncThrowingStream<RexControlUpdate, any Error>
+    package nonisolated var yieldedEventCount: UInt64 { yieldedEventCountBox.withLock { $0 } }
 
+    private nonisolated let yieldedEventCountBox = Mutex<UInt64>(0)
     private nonisolated let reconnectToken: RexReconnectToken?
     private let webSocket: WebSocketLink
     private let options: Options
@@ -200,7 +203,6 @@ package actor RexControlLink {
     private var nextRequest: UInt64 = 0
     /// The last event's seq; nil until the first event of a resumed client.
     private var lastSeq: UInt64?
-    private var deliveredEventCount: UInt64 = 0
     private var ending: RexControlEnding?
     private var readerTask: Task<Void, Never>?
 
@@ -526,25 +528,13 @@ package actor RexControlLink {
         }
     }
 
-    private func yieldEvent(_ update: RexControlUpdate) {
-        deliveredEventCount &+= 1
-        eventSink.yield(update)
-    }
-
     private func handle(_ inbound: RexInbound) {
         switch inbound {
         case .response(let id, let seq, let outcome):
             guard let method = pending[id]?.method else { return }
             switch outcome {
             case .result(let message):
-                settle(
-                    id,
-                    .success(
-                        RexResponse(
-                            method: method,
-                            seq: seq ?? 0,
-                            message: message,
-                            deliveredEventCount: deliveredEventCount)))
+                settle(id, .success(RexResponse(method: method, seq: seq ?? 0, message: message)))
             case .error(let error):
                 settle(id, .failure(RexControlError.server(error)))
             }
@@ -562,6 +552,13 @@ package actor RexControlLink {
             }
         case .welcome, .skipped:
             break
+        }
+    }
+
+    private func yieldEvent(_ update: RexControlUpdate) {
+        yieldedEventCountBox.withLock { $0 &+= 1 }
+        if case .terminated = eventSink.yield(update) {
+            yieldedEventCountBox.withLock { $0 &-= 1 }
         }
     }
 

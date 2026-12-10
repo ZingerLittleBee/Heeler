@@ -36,6 +36,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop **Chat** from repeating a refused transcript skim request on every Claude Code conversation open and launch prefetch when a Host does not have Perl; once a connection learns the Host cannot skim, later opens fall back to SFTP directly until the connection is replaced. (#1172)
 - Stop Heeler from crashing at launch on iOS 26 when it reopens into the **Chat** you left. Building the conversation screen overran the main thread's stack, so Heeler crashed again on every launch that reopened it. (PR #1173)
 - Send from **Chat** to an **Oh My Pi** Agent whose input box shows a predicted next prompt or completion drawn faint, instead of reading it as a draft. Needs an Oh My Pi release that draws that text faint. (#1025; PR #1026)
 - Answer a Claude Code question with previews from **Chat** the way you meant. The notes field now names the answer it goes with and points to **Chat about this** for an answer in your own words, a long note no longer stops the card, a note on the first answer no longer reaches Claude with no answer chosen, and a question whose top is off screen no longer offers answer buttons that typed into the note. (#1113; PR #1150)
