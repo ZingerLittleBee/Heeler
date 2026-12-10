@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Go past the newest 20 conversations per program in **Resume**. **Load More** under the list reads another 20 per program from the Host, up to 400, and search covers all that are loaded. (#1169; PR #1178)
 - Inspect, export, and clear local redacted SSH diagnostics and MetricKit reports in **Settings › Diagnostics**. Diagnostics stay on the device, redact hostnames, IP addresses, usernames, paths, commands, and credentials before storage, and export as a single JSON report.
 - Keep the message you sent in view while you read the Agent's reply in **Chat**. When you scroll past your last message, a band under the header shows it on one line, with a long or multi-line message cut in the middle. Touch and hold the band to read the whole message and **Copy Message**. (PR #1136)
 - See a connected Host's CPU, memory, and disk usage in the **Hosts** list, as three percentages under its Servers. A figure turns orange at 80% and red at 90%. Heeler reads them over the Host's SSH connection about every 10 seconds while the list is on screen, installs nothing on the Host, and stops reading when you open a Host, switch tabs, or leave Heeler. A Host that isn't connected, or that Heeler can't read, shows no figures. Read on Linux and macOS Hosts. (PR #1175)
