@@ -750,11 +750,14 @@ package actor ChatConversationEngine {
                     preloaded.path, preloadedStatus: preloaded.status, preloadedHead: preloaded.head,
                     preloadedAnchor: preloaded.anchor, preloadedAnchorEnd: preloaded.anchorEnd)
             } else {
-                switch try await locate() {
-                case .found(let path):
-                    try await follow(path)
-                case .unavailable(let reason):
-                    stop(reason)
+                let predicted = try await followPredictedClaudeFile()
+                if predicted != .followed {
+                    switch try await locate() {
+                    case .found(let path):
+                        try await follow(path, skims: predicted == .unskimmable ? false : nil)
+                    case .unavailable(let reason):
+                        stop(reason)
+                    }
                 }
             }
         } catch let unavailable as ChatSourceUnavailable {
@@ -860,7 +863,7 @@ package actor ChatConversationEngine {
 
     private func follow(
         _ path: String, preloadedStatus: RemoteFileStatus? = nil, preloadedHead: Data? = nil,
-        preloadedAnchor: Data? = nil, preloadedAnchorEnd: UInt64? = nil
+        preloadedAnchor: Data? = nil, preloadedAnchorEnd: UInt64? = nil, skims: Bool? = nil
     ) async throws {
         if try await confirmUnchangedCache(
             path: path, preloadedStatus: preloadedStatus, preloadedHead: preloadedHead,
@@ -868,7 +871,7 @@ package actor ChatConversationEngine {
         {
             return
         }
-        var follower = TranscriptFollower(path: path, limits: adapter.limits, identity: adapter.identity)
+        var follower = TranscriptFollower(path: path, limits: adapter.limits, identity: adapter.identity, skims: skims)
         if let lines = try await follower.open(
             files, preloadedStatus: preloadedStatus, preloadedHead: preloadedHead)
         {
@@ -876,6 +879,44 @@ package actor ChatConversationEngine {
         } else {
             stop(.notFound(searchedAll: true))
         }
+    }
+
+    private enum PredictedOpen {
+        case followed
+        case absent
+        case unskimmable
+    }
+
+    private func followPredictedClaudeFile() async throws -> PredictedOpen {
+        guard reference.program == .claude, cached?.transcriptPath.isEmpty != false, adapter.limits.skim != nil,
+            files.skimTranscript != nil
+        else { return .absent }
+        if case .unavailable = snapshot.phase { return .absent }
+        let sessionID = reference.sessionID
+        let paths = try await ClaudeTranscriptLocator(files: files).predictedPaths(
+            sessionID: sessionID, directories: claudeDirectories, configRoot: transcriptRoot)
+        switch try await TranscriptFollower.openFirstFound(
+            files, paths: paths, limits: adapter.limits, identity: adapter.identity,
+            probe: ClaudeTranscriptLocator.chainRecordProbe, probeLimit: ClaudeTranscriptLocator.headProbeLimit,
+            accepts: { ClaudeTranscriptLocator.headVerdict($0, sessionID: sessionID) == true })
+        {
+        case .opened(let follower, let lines):
+            try await start(follower, lines: lines)
+            return .followed
+        case .unsupported:
+            return .unskimmable
+        case .notFound:
+            return .absent
+        }
+    }
+
+    private var claudeDirectories: [String] {
+        var candidates = directories
+        if let relocatedDirectory {
+            candidates.removeAll { $0 == relocatedDirectory }
+            candidates.insert(relocatedDirectory, at: 0)
+        }
+        return candidates
     }
 
     /// Reads the newest records of `source` and follows it.
@@ -2078,11 +2119,7 @@ package actor ChatConversationEngine {
     private func locate() async throws -> Location {
         switch reference.program {
         case .claude:
-            var candidates = directories
-            if let relocatedDirectory {
-                candidates.removeAll { $0 == relocatedDirectory }
-                candidates.insert(relocatedDirectory, at: 0)
-            }
+            let candidates = claudeDirectories
             let isNew = !lostAMessage && snapshot.phase == .unavailable(.awaitingFirstMessage(.claude))
             let isFirstLookAtARunningSession = mayStillBeToStart && snapshot.phase == .locating
             let searchesEveryProject =

@@ -2100,9 +2100,14 @@ package final class AgentChatStore {
             }
             polled = true
         } else if openIsDue {
-            snapshot = await engine.open(
-                directories: directories, context: context, lostAMessage: hasLostAMessage,
-                requiresLiveBody: hasUnsettledSends)
+            let opensForViewer = runningVisible && conversation.phase == .locating
+            snapshot = await SSHOperationContext.$priority.withValue(
+                opensForViewer ? .interactive : SSHOperationContext.priority
+            ) {
+                await engine.open(
+                    directories: directories, context: context, lostAMessage: hasLostAMessage,
+                    requiresLiveBody: hasUnsettledSends)
+            }
             if !Task.isCancelled, engine === self.engine { scheduleNextOpen(after: snapshot) }
             opened = true
         } else {
