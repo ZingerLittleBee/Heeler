@@ -510,7 +510,7 @@ struct HostListView: View {
         // and VoiceOver offers it as one of the row's actions.
         NavigationLink(value: HostDetailDestination.host(machine.representative.id)) {
             HStack(alignment: .center, spacing: 12) {
-                HostStatusGlyph(tone: entry.presentation.tone)
+                HostStatusGlyph(tone: entry.presentation.tone, icon: machine.icon)
                     .fixedSize()
                 HostMachineRowContent(
                     presentation: entry.presentation, unseen: entry.unseen,

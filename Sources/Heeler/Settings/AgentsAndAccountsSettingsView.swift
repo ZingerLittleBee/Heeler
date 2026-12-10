@@ -64,7 +64,8 @@ struct AgentsAndAccountsSettingsView: View {
                             usage: console.agentUsageStoreIfRead(for: record.id))
                     } label: {
                         HostAccountsRowLabel(
-                            name: host.name, recordID: record.id, store: console.hostAccountsStore(for: record.id))
+                            name: host.name, icon: host.icon, recordID: record.id,
+                            store: console.hostAccountsStore(for: record.id))
                     }
                     .accessibilityIdentifier("settings.accounts.\(host.name)")
                 }
@@ -94,6 +95,7 @@ struct AgentsAndAccountsSettingsView: View {
 /// harness's Default.
 private struct HostAccountsRowLabel: View {
     let name: String
+    let icon: HostIcon
     /// The record `store` reaches the Host over, which changes when another
     /// of the Host's Servers takes over.
     let recordID: Host.ID
@@ -104,7 +106,7 @@ private struct HostAccountsRowLabel: View {
         LabeledContent {
             if count > 0 { Text(count.formatted()).monospacedDigit() }
         } label: {
-            Label(name, systemImage: "server.rack")
+            Label(name, systemImage: icon.symbolName)
         }
         .task(id: recordID) { if store.loadState == .idle { try? await store.load() } }
     }

@@ -4,6 +4,7 @@ import HeelerCore
 package struct HostConnectionDetailPresentation: Equatable {
     package let hostID: Host.ID
     package let hostName: String
+    package private(set) var icon: HostIcon
     package let address: String
     package let title: String
     package let tone: HostConnectionTone
@@ -33,6 +34,7 @@ package struct HostConnectionDetailPresentation: Equatable {
                 standingFailure: standingFailures[server.id], lastFailure: lastFailure)
         }.first
         guard var explained else { return nil }
+        explained.icon = group.icon
         explained.canStop = group.servers.contains { server in
             switch statuses[server.id] {
             case .connecting, .reconnecting: true
@@ -75,6 +77,7 @@ package struct HostConnectionDetailPresentation: Equatable {
         }
         hostID = host.id
         hostName = name ?? host.displayName
+        icon = host.icon
         address = host.connectionSummary
         self.failure = failure
         let presentation = failure.presentation(

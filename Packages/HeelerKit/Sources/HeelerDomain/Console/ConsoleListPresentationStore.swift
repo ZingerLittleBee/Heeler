@@ -350,6 +350,7 @@ package struct ConsoleHostSection: Identifiable, Equatable {
     package let hostID: Host.ID
     /// The Host's name alone, whichever of its Servers are listed.
     package let hostName: String
+    package let icon: HostIcon
     /// The Servers listed, in catalog order, `hostID`'s first.
     package let servers: [ConsoleHostServerState]
     /// The Host's Agents across its Servers, in the Console's order.
@@ -366,6 +367,7 @@ package struct ConsoleHostSection: Identifiable, Equatable {
     package init(
         hostID: Host.ID,
         hostName: String,
+        icon: HostIcon = .server,
         servers: [ConsoleHostServerState],
         agents: [ConsoleAgent],
         isCollapsed: Bool,
@@ -373,6 +375,7 @@ package struct ConsoleHostSection: Identifiable, Equatable {
     ) {
         self.hostID = hostID
         self.hostName = hostName
+        self.icon = icon
         self.servers = servers
         self.agents = agents
         self.isCollapsed = isCollapsed
@@ -1564,6 +1567,7 @@ package final class ConsoleListPresentationStore {
             return ConsoleHostSection(
                 hostID: first.id,
                 hostName: group.name,
+                icon: group.icon,
                 servers: servers,
                 agents: hostAgents,
                 // A match is never hidden behind a collapsed Host.
