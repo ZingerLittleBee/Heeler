@@ -403,6 +403,7 @@ package final class AgentChatStore {
         /// The user: Load Earlier Messages or Retry.
         case user
         case send
+        case latestPrompt
     }
 
     package let agentID: ConsoleAgent.ID
@@ -493,7 +494,7 @@ package final class AgentChatStore {
     /// Host reads yield the SFTP channel until the screen settles.
     package var isPerformingForegroundInitialLoad: Bool {
         guard isVisible, !isSuspended, isHostConnected else { return false }
-        if olderRequest == .automatic { return true }
+        if olderRequest == .automatic || olderRequest == .latestPrompt { return true }
         if conversation.isFromCache, conversation.readFailure == nil { return true }
         if case .locating = conversation.phase, conversation.readFailure == nil { return true }
         return false
@@ -877,6 +878,7 @@ package final class AgentChatStore {
     /// who asked for it.
     @ObservationIgnored private var olderRequest: OlderRequest?
     @ObservationIgnored private var sendReadBackStart: (layout: Int, windowStart: UInt64)?
+    @ObservationIgnored private var latestPromptSearchStart: (layout: Int, windowStart: UInt64)?
     /// A long request for older history takes turns with looking for what
     /// the Agent writes, so the newest rows never wait for the oldest.
     @ObservationIgnored private var pollsBeforeNextOlderPage = false
@@ -1290,7 +1292,7 @@ package final class AgentChatStore {
             isBackgroundWorkRunning: isBackgroundWorkRunningForTurns,
             foldsFinishedTurns: foldsFinishedTurns,
             isLive: isHostConnected && !conversation.isFromCache,
-            olderAwaitsUser: conversation.olderAwaitsUser)
+            olderAwaitsUser: conversation.olderAwaitsUser || conversation.seeksLatestPrompt)
         prefetchEntriesRevision &-= 1
         timeline.updateIfNeeded(
             conversation: conversationGeneration,
@@ -1457,9 +1459,9 @@ package final class AgentChatStore {
         let canLoad =
             automatic && source.adapter.limits.automaticOlderSearch != nil
             ? conversation.older == .available && !conversation.olderAwaitsUser
-            : conversation.older == .available || isFailedOlder
+            : (conversation.older == .available || isFailedOlder) && !(automatic && conversation.olderAwaitsUser)
         guard canLoad, case .following = conversation.phase else { return }
-        olderRequest = automatic ? .automatic : .user
+        olderRequest = !automatic ? .user : conversation.seeksLatestPrompt ? .latestPrompt : .automatic
         conversation.older = .loading
         wake()
     }
@@ -2084,7 +2086,8 @@ package final class AgentChatStore {
             snapshot = await engine.reproject(context: context)
             didRead = false
         } else if let request = olderRequest, !pollsFirst {
-            snapshot = await engine.loadOlder(context: context, automatic: request == .automatic)
+            snapshot = await engine.loadOlder(
+                context: context, automatic: request == .automatic, seeksPrompt: request == .latestPrompt)
             readOlder = true
             pollsBeforeNextOlderPage = true
         } else if case .following = conversation.phase {
@@ -2097,9 +2100,14 @@ package final class AgentChatStore {
             }
             polled = true
         } else if openIsDue {
-            snapshot = await engine.open(
-                directories: directories, context: context, lostAMessage: hasLostAMessage,
-                requiresLiveBody: hasUnsettledSends)
+            let opensForViewer = runningVisible && conversation.phase == .locating
+            snapshot = await SSHOperationContext.$priority.withValue(
+                opensForViewer ? .interactive : SSHOperationContext.priority
+            ) {
+                await engine.open(
+                    directories: directories, context: context, lostAMessage: hasLostAMessage,
+                    requiresLiveBody: hasUnsettledSends)
+            }
             if !Task.isCancelled, engine === self.engine { scheduleNextOpen(after: snapshot) }
             opened = true
         } else {
@@ -2125,6 +2133,7 @@ package final class AgentChatStore {
         }
         matchSends()
         if startSendReadBack() { matchSends() }
+        startLatestPromptSearch()
         if hasReadLive { refreshBackgroundWork() }
         if deferSecondaryAfterInitialOpen, opened || polled {
             postOpenSaveTask?.cancel()
@@ -3334,6 +3343,7 @@ package final class AgentChatStore {
         withdrawnRevision = 0
         olderRequest = nil
         sendReadBackStart = nil
+        latestPromptSearchStart = nil
         pollsBeforeNextOlderPage = false
         needsRelocate = false
         nextOpen = nil
@@ -4501,6 +4511,17 @@ package final class AgentChatStore {
         olderRequest = .send
         conversation.older = .loading
         return true
+    }
+
+    private func startLatestPromptSearch() {
+        guard isVisible, olderRequest == nil, case .following = conversation.phase, conversation.older == .available,
+            conversation.seeksLatestPrompt, let windowStart = conversation.windowStart
+        else { return }
+        let layout = conversation.layoutGeneration
+        if let start = latestPromptSearchStart, start.layout == layout, start.windowStart == windowStart { return }
+        latestPromptSearchStart = (layout, windowStart)
+        olderRequest = .latestPrompt
+        conversation.older = .loading
     }
 
     private func scheduleNextOpen(after snapshot: ChatConversationSnapshot) {

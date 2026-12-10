@@ -833,13 +833,14 @@ struct ChatConversationEngineTests {
         #expect(snapshot.transcript.precedingTurnEnd == ChatTurnEnd(ending: .completed))
     }
 
-    /// With Claude Code's limits, a request the list makes by itself reads
-    /// saved rows the Host sends again as the user's does: above more than
-    /// 4 MiB of short turns kept from an earlier visit, it reads on to the
-    /// next turn's prompt.
-    @Test func automaticRequestsReadPastSavedRowsAboveALaterWindow() async throws {
+    /// With Claude Code's limits, a request the list makes by itself counts
+    /// the saved rows the Host sends again: under more than 4 MiB of short
+    /// turns kept from an earlier visit it stops inside them, and the user's
+    /// request reads on to the next turn's prompt.
+    @Test func automaticRequestsStopInsideSavedRowsAboveALaterWindow() async throws {
         let claude = try #require(ChatTranscriptAdapter.standard(for: .claude))
         try #require(claude.joinsCachedHistory)
+        let bound = try #require(claude.limits.automaticOlderSearch)
         let fixture = Fixture(limits: claude.limits)
         // A 64 KiB line no program reads.
         let filler = String(repeating: "x", count: (64 << 10) - 1) + "\n"
@@ -864,7 +865,7 @@ struct ChatConversationEngineTests {
         // tail window.
         await fixture.files.append(turn("c", kib: 256), to: Self.claudePath)
         let size = UInt64(await fixture.files.contents(of: Self.claudePath)?.count ?? 0)
-        try #require(size - UInt64(claude.limits.tailWindow) - saved.coverageStart > 4 << 20)
+        try #require(size - UInt64(claude.limits.tailWindow) - saved.coverageStart > UInt64(bound))
         let reopened = fixture.makeEngine()
         _ = await reopened.restore()
         snapshot = await fixture.open(reopened)
@@ -872,6 +873,11 @@ struct ChatConversationEngineTests {
         try #require(snapshot.older == .available)
 
         snapshot = await fixture.loadOlder(reopened, automatic: true)
+
+        #expect(snapshot.transcript.turns.first?.firstEntryID == oldestSaved)
+        #expect(snapshot.olderAwaitsUser)
+
+        snapshot = await fixture.loadOlder(reopened)
 
         #expect(snapshot.transcript.turns.first?.firstEntryID == ChatEntryID("p-0"))
         #expect(!snapshot.olderAwaitsUser)

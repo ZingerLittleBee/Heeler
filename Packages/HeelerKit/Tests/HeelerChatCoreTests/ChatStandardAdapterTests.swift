@@ -76,52 +76,45 @@ struct ChatStandardAdapterTests {
         #expect(format.contains("history mode"))
     }
 
-    /// Claude Code's list loads earlier history by itself as Load Earlier
-    /// Messages does: it reads on to the prompt of a turn that opens more
-    /// than 4 MiB above the tail window, and leaves nothing to the user.
-    @Test func claudeLoadsALongTurnsPromptByItselfAsTheUserWould() async throws {
+    /// Claude Code's list reads at most 4 MiB of earlier history by itself:
+    /// a turn that opens further above the tail window waits for Load
+    /// Earlier Messages, which reads on to its prompt.
+    @Test func claudeLeavesALongTurnsPromptToLoadEarlierMessages() async throws {
         let adapter = try #require(ChatTranscriptAdapter.standard(for: .claude))
+        let bound = try #require(adapter.limits.automaticOlderSearch)
         let session = LongClaudeTurn()
         let cwd = "/home/dev/proj"
         let path = "/Users/developer/.claude/projects/"
             + "\(ClaudeProjectKey.key(forDirectory: cwd))/\(LongClaudeTurn.sessionID).jsonl"
-        func engine(_ files: VirtualHostFiles) -> ChatConversationEngine {
-            ChatConversationEngine(
-                reference: ConversationReference(program: .claude, sessionID: LongClaudeTurn.sessionID),
-                cacheKey: ChatCacheKey(
-                    hostID: UUID(), herdrSession: "", program: .claude, conversationID: LongClaudeTurn.sessionID),
-                files: files.hostFiles(), cache: VolatileChatTranscriptCache(), adapter: adapter, now: { Date() })
-        }
-        let automaticFiles = VirtualHostFiles(home: "/Users/developer")
-        let userFiles = VirtualHostFiles(home: "/Users/developer")
-        await automaticFiles.write(session.text, at: path)
-        await userFiles.write(session.text, at: path)
-        let byItself = engine(automaticFiles)
-        let asked = engine(userFiles)
+        let files = VirtualHostFiles(home: "/Users/developer")
+        await files.write(session.text, at: path)
+        let engine = ChatConversationEngine(
+            reference: ConversationReference(program: .claude, sessionID: LongClaudeTurn.sessionID),
+            cacheKey: ChatCacheKey(
+                hostID: UUID(), herdrSession: "", program: .claude, conversationID: LongClaudeTurn.sessionID),
+            files: files.hostFiles(), cache: VolatileChatTranscriptCache(), adapter: adapter, now: { Date() })
         let context = ChatProjectionContext(activity: .idle)
-        let opened = await byItself.open(directories: [cwd], context: context)
-        _ = await asked.open(directories: [cwd], context: context)
+        let opened = await engine.open(directories: [cwd], context: context)
         try #require(opened.transcript.turns.isEmpty)
         let windowStart = try #require(opened.transcript.entries.map(\.sourceOffset).min())
-        try #require(windowStart - session.promptOffset > 4 << 20)
-        await automaticFiles.clearRecords()
-        await userFiles.clearRecords()
+        try #require(windowStart - session.promptOffset > UInt64(bound))
 
-        var automatic = await byItself.loadOlder(context: context, automatic: true)
+        var automatic = await engine.loadOlder(context: context, automatic: true)
         while automatic.older == .loading {
-            automatic = await byItself.loadOlder(context: context, automatic: true)
-        }
-        var user = await asked.loadOlder(context: context)
-        while user.older == .loading {
-            user = await asked.loadOlder(context: context)
+            automatic = await engine.loadOlder(context: context, automatic: true)
         }
 
-        #expect(automatic.transcript.turns.map(\.firstEntryID).contains(LongClaudeTurn.prompt))
-        #expect(automatic.transcript.turns == user.transcript.turns)
-        #expect(automatic.transcript.entries == user.transcript.entries)
-        #expect(!automatic.olderAwaitsUser)
-        let userReads = await userFiles.reads
-        #expect(await automaticFiles.reads == userReads)
+        #expect(automatic.older == .available)
+        #expect(automatic.olderAwaitsUser)
+        #expect(!automatic.transcript.turns.map(\.firstEntryID).contains(LongClaudeTurn.prompt))
+
+        var user = await engine.loadOlder(context: context)
+        while user.older == .loading {
+            user = await engine.loadOlder(context: context)
+        }
+
+        #expect(user.transcript.turns.map(\.firstEntryID).contains(LongClaudeTurn.prompt))
+        #expect(!user.olderAwaitsUser)
     }
 
     /// OpenCode writes no file: Chat follows the session by querying its
