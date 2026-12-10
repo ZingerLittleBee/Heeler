@@ -42,6 +42,7 @@ package struct TranscriptFollower: Sendable {
         /// further back loads when the user asks. Nil: the timeline's
         /// searches read as the user's do.
         package var automaticOlderSearch: Int? = nil
+        package var latestPromptSearch: Int? = 4 << 20
         /// How far that search goes before older history is reported
         /// unreadable.
         package var lineStartSearch = 64 << 20
@@ -62,6 +63,7 @@ package struct TranscriptFollower: Sendable {
             olderSearch: Int = 32 << 20,
             olderSearchPage: Int = 4 << 20,
             automaticOlderSearch: Int? = nil,
+            latestPromptSearch: Int? = 4 << 20,
             lineStartSearch: Int = 64 << 20,
             sendReadBack: Int = 32 << 20,
             anchorLength: Int = 64,
@@ -78,6 +80,7 @@ package struct TranscriptFollower: Sendable {
             self.olderSearch = olderSearch
             self.olderSearchPage = olderSearchPage
             self.automaticOlderSearch = automaticOlderSearch
+            self.latestPromptSearch = latestPromptSearch
             self.lineStartSearch = lineStartSearch
             self.sendReadBack = sendReadBack
             self.anchorLength = anchorLength
@@ -144,10 +147,11 @@ package struct TranscriptFollower: Sendable {
     package private(set) var skims: Bool?
     package private(set) var skimmedFirstLine: Data?
 
-    package init(path: String, limits: Limits = Limits(), identity: Identity? = nil) {
+    package init(path: String, limits: Limits = Limits(), identity: Identity? = nil, skims: Bool? = nil) {
         self.path = path
         self.limits = limits
         self.identity = identity
+        self.skims = skims
         framer = JSONLLineFramer(startOffset: 0, lineCap: limits.lineCap, prefixCap: limits.prefixCap)
     }
 
@@ -228,7 +232,7 @@ package struct TranscriptFollower: Sendable {
             size > 0
         else { return .unavailable }
         profile.outputLimit = min(profile.outputLimit, profile.tailOutputLimit)
-        let region = min(UInt64(limits.tailWindow) * UInt64(max(profile.pageScale, 1)), UInt64(profile.maximumPage))
+        let region = Self.tailRegion(limits, profile)
         let request = HostTranscriptSkim.Request(
             path: path, start: size > region ? size - region : 0, end: size, profile: profile, isTail: true,
             anchorLength: limits.anchorLength, headLength: preloadedHead == nil ? limits.headLength : 0)
@@ -248,20 +252,70 @@ package struct TranscriptFollower: Sendable {
             return .unavailable
         case .lines(let window):
             guard let head = preloadedHead ?? window.head else { return .unavailable }
-            skims = true
-            framer = JSONLLineFramer(
-                startOffset: window.end, dropsLeadingFragment: false,
-                lineCap: limits.lineCap, prefixCap: limits.prefixCap)
-            readOffset = window.end
-            windowStart = window.first
-            tailAnchor = window.anchor ?? Data()
-            skimmedFirstLine = window.firstLine
-            modificationTime = status.modificationTime
-            knownSize = size
-            self.head = head
-            isOpen = true
+            adopt(window, size: size, modificationTime: status.modificationTime, head: head)
             return .opened(window.lines)
         }
+    }
+
+    private static func tailRegion(_ limits: Limits, _ profile: HostTranscriptSkim.Profile) -> UInt64 {
+        min(UInt64(limits.tailWindow) * UInt64(max(profile.pageScale, 1)), UInt64(profile.maximumPage))
+    }
+
+    private mutating func adopt(
+        _ window: HostTranscriptSkim.Window, size: UInt64, modificationTime: UInt32?, head: Data
+    ) {
+        skims = true
+        framer = JSONLLineFramer(
+            startOffset: window.end, dropsLeadingFragment: false,
+            lineCap: limits.lineCap, prefixCap: limits.prefixCap)
+        readOffset = window.end
+        windowStart = window.first
+        tailAnchor = window.anchor ?? Data()
+        skimmedFirstLine = window.firstLine
+        self.modificationTime = modificationTime
+        knownSize = size
+        self.head = head
+        isOpen = true
+    }
+
+    package enum FoundOpen: Sendable {
+        case opened(TranscriptFollower, [ChatLine])
+        case unchanged(size: UInt64, modificationTime: UInt32?, head: Data, anchor: Data?)
+        case notFound
+        case unsupported
+    }
+
+    package static func openFirstFound(
+        _ files: ChatHostFiles, paths: [String], limits: Limits, identity: Identity?, probe: String,
+        probeLimit: Int, knownSize: UInt64? = nil, accepts: @Sendable (Data) -> Bool
+    ) async throws -> FoundOpen {
+        guard let first = paths.first else { return .notFound }
+        guard var profile = limits.skim, let skim = files.skimTranscript else { return .unsupported }
+        profile.outputLimit = min(profile.outputLimit, profile.tailOutputLimit)
+        let request = HostTranscriptSkim.Request(
+            path: first, start: 0, end: 0, profile: profile, isTail: true, anchorLength: limits.anchorLength,
+            headLength: limits.headLength,
+            lookup: HostTranscriptSkim.Lookup(
+                alternatives: Array(paths.dropFirst()), region: tailRegion(limits, profile), probe: probe,
+                probeLimit: probeLimit, knownSize: knownSize))
+        let page: HostTranscriptSkim.Page
+        do {
+            page = try await skim(request)
+        } catch TransportError.hostFeatureUnavailable {
+            return .unsupported
+        } catch HostTranscriptSkim.Failure.unusable {
+            return .notFound
+        }
+        guard case .lines(let window) = page, let found = window.found, paths.indices.contains(found.index),
+            let head = window.head, accepts(found.probe ?? head)
+        else { return .notFound }
+        if window.lines.isEmpty {
+            return .unchanged(
+                size: found.size, modificationTime: found.modificationTime, head: head, anchor: window.anchor)
+        }
+        var follower = TranscriptFollower(path: paths[found.index], limits: limits, identity: identity)
+        follower.adopt(window, size: found.size, modificationTime: found.modificationTime, head: head)
+        return .opened(follower, window.lines)
     }
 
     /// Resumes following at `readOffset` after confirming `head`, `tailAnchor`,
@@ -583,6 +637,8 @@ extension TranscriptFollower: ChatTranscriptSource {
     }
 
     package var automaticOlderSearch: Int? { limits.automaticOlderSearch }
+
+    package var latestPromptSearch: Int? { limits.latestPromptSearch }
 
     package mutating func beginOlderSearch() {
         olderSearchEnd = windowStart ?? 0

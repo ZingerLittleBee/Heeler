@@ -11,7 +11,7 @@ package extension ChatTranscriptAdapter {
             // the subagents that wrote them.
             ChatTranscriptAdapter(
                 revision: ClaudeTranscriptReducer.revision,
-                limits: TranscriptFollower.Limits(skim: .claude),
+                limits: TranscriptFollower.Limits(automaticOlderSearch: 4 << 20, skim: .claude),
                 makeReducer: { ClaudeTranscriptReducer(role: .main, transcriptPath: $0.path) },
                 echoKey: { ClaudeTranscriptReducer.echoKey($0) },
                 pastedImageEcho: { ClaudeImagePaste.recordedText($0) },
@@ -22,7 +22,7 @@ package extension ChatTranscriptAdapter {
             // window that starts past it still needs it.
             ChatTranscriptAdapter(
                 revision: CodexRolloutReducer.revision,
-                limits: TranscriptFollower.Limits(skim: .codex),
+                limits: TranscriptFollower.Limits(automaticOlderSearch: 4 << 20, skim: .codex),
                 wantsFirstLine: true,
                 makeReducer: { seed in
                     let fileName = seed.path.split(separator: "/").last.map(String.init) ?? seed.path

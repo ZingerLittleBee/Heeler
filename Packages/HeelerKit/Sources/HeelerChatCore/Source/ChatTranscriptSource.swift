@@ -30,6 +30,7 @@ package protocol ChatTranscriptSource: Sendable {
     /// The most bytes a request the timeline makes by itself may read, or
     /// nil for no bound.
     var automaticOlderSearch: Int? { get }
+    var latestPromptSearch: Int? { get }
     /// Reads the conversation's newest records. Nil when it is not there.
     mutating func open(_ files: ChatHostFiles) async throws -> [ChatLine]?
     /// One look for what changed since the last read.
@@ -51,6 +52,7 @@ package protocol ChatTranscriptSource: Sendable {
 
 package extension ChatTranscriptSource {
     var savedTailAnchor: Data? { nil }
+    var latestPromptSearch: Int? { nil }
 }
 
 /// Thrown by a source whose conversation cannot be read, for a reason Chat

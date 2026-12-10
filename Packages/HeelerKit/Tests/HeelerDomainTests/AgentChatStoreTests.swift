@@ -1619,9 +1619,9 @@ struct AgentChatStoreTests {
     /// unless the program bounds what the list loads by itself, as Grok
     /// Build's does: then only Retry reads it again.
     @Test func theListRetriesAFailedPageUnlessItsProgramBoundsWhatItLoads() async throws {
-        let claude = try #require(ChatTranscriptAdapter.standard(for: .claude))
+        let pi = try #require(ChatTranscriptAdapter.standard(for: .pi))
         let programs = [
-            (claude.limits.automaticOlderSearch, true), (ChatTranscriptAdapter.grok.limits.automaticOlderSearch, false),
+            (pi.limits.automaticOlderSearch, true), (ChatTranscriptAdapter.grok.limits.automaticOlderSearch, false),
         ]
         for (bound, retries) in programs {
             var limits = TranscriptFollower.Limits(

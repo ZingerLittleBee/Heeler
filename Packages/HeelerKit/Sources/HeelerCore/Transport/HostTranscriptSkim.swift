@@ -83,10 +83,11 @@ package enum HostTranscriptSkim {
         package var isTail: Bool
         package var anchorLength: Int
         package var headLength: Int
+        package var lookup: Lookup?
 
         package init(
             path: String, start: UInt64, end: UInt64, profile: Profile, isTail: Bool = false, anchorLength: Int = 0,
-            headLength: Int = 0
+            headLength: Int = 0, lookup: Lookup? = nil
         ) {
             self.path = path
             self.start = start
@@ -95,6 +96,39 @@ package enum HostTranscriptSkim {
             self.isTail = isTail
             self.anchorLength = anchorLength
             self.headLength = headLength
+            self.lookup = lookup
+        }
+    }
+
+    package struct Lookup: Sendable, Equatable {
+        package var alternatives: [String]
+        package var region: UInt64
+        package var probe: String
+        package var probeLimit: Int
+        package var knownSize: UInt64?
+
+        package init(
+            alternatives: [String], region: UInt64, probe: String, probeLimit: Int, knownSize: UInt64? = nil
+        ) {
+            self.alternatives = alternatives
+            self.region = region
+            self.probe = probe
+            self.probeLimit = probeLimit
+            self.knownSize = knownSize
+        }
+    }
+
+    package struct Found: Sendable, Equatable {
+        package var index: Int
+        package var size: UInt64
+        package var modificationTime: UInt32?
+        package var probe: Data?
+
+        package init(index: Int, size: UInt64, modificationTime: UInt32?, probe: Data?) {
+            self.index = index
+            self.size = size
+            self.modificationTime = modificationTime
+            self.probe = probe
         }
     }
 
@@ -105,10 +139,11 @@ package enum HostTranscriptSkim {
         package var anchor: Data?
         package var head: Data?
         package var firstLine: Data?
+        package var found: Found?
 
         package init(
             first: UInt64, end: UInt64, lines: [ChatLine], anchor: Data? = nil, head: Data? = nil,
-            firstLine: Data? = nil
+            firstLine: Data? = nil, found: Found? = nil
         ) {
             self.first = first
             self.end = end
@@ -116,6 +151,7 @@ package enum HostTranscriptSkim {
             self.anchor = anchor
             self.head = head
             self.firstLine = firstLine
+            self.found = found
         }
     }
 
@@ -145,6 +181,10 @@ package enum HostTranscriptSkim {
             String(max(profile.detailCap, 64)), String(max(profile.bulkCap, 64)), String(max(profile.outputLimit, 1)),
             request.isTail ? "1" : "0", String(max(request.anchorLength, 0)), String(max(request.headLength, 0)),
             String(request.isTail ? max(profile.firstLineLength, 0) : 0), hex(profile.stubLines),
+            String(request.lookup?.region ?? 0), hex(request.lookup?.probe ?? ""),
+            String(max(request.lookup?.probeLimit ?? 0, 0)),
+            (request.lookup?.alternatives ?? []).map(hex).joined(separator: ","),
+            String(request.lookup?.knownSize ?? 0),
         ].map { "'\($0)'" }.joined(separator: " ")
         return Data(
             """
@@ -187,29 +227,48 @@ package enum HostTranscriptSkim {
             if keys == nil, body.count != length { throw Failure.unusable }
             if let keys, keys.isEmpty { throw Failure.unusable }
             let line = ChatLine(offset: offset, length: length, data: body, shortenedKeys: keys)
-            guard line.offset >= request.start, line.end <= request.end else { throw Failure.unusable }
+            guard request.lookup != nil || (line.offset >= request.start && line.end <= request.end) else {
+                throw Failure.unusable
+            }
             expectedOffset = line.end
             lines.append(line)
         }
         guard let footer = reader.line(), reader.isAtEnd else { throw Failure.unusable }
         let ending = footer.split(separator: " ", omittingEmptySubsequences: false)
-        guard ending.count == 6, ending[0] == "HEELER-SKIM", ending[1] == "END", let end = UInt64(ending[2]),
-            let anchor = optionalHex(ending[3]), let head = optionalHex(ending[4]),
+        guard ending.count == (request.lookup == nil ? 6 : 10), ending[0] == "HEELER-SKIM", ending[1] == "END",
+            let end = UInt64(ending[2]), let anchor = optionalHex(ending[3]), let head = optionalHex(ending[4]),
             let skimmedFirstLine = optionalHex(ending[5])
         else { throw Failure.unusable }
+        var found: Found?
+        var lower = request.start
+        var upper = request.end
+        if let lookup = request.lookup {
+            guard request.isTail, let index = Int(ending[6]), (0...lookup.alternatives.count).contains(index),
+                let size = UInt64(ending[7]), let modified = Int64(ending[8]), let probe = optionalHex(ending[9])
+            else { throw Failure.unusable }
+            found = Found(index: index, size: size, modificationTime: UInt32(exactly: modified), probe: probe)
+            lower = size > lookup.region ? size - lookup.region : 0
+            upper = size
+        }
         guard let firstLine = lines.first else {
             guard first == -1 else { throw Failure.unusable }
+            if let found, let known = request.lookup?.knownSize, found.size == known, end == known {
+                return .lines(
+                    Window(
+                        first: end, end: end, lines: [], anchor: anchor, head: head, firstLine: skimmedFirstLine,
+                        found: found))
+            }
             return .noLineStart
         }
-        guard first >= 0, UInt64(first) == firstLine.offset, lines.last?.end == end, end <= request.end,
-            request.isTail || end == request.end
+        guard first >= 0, UInt64(first) == firstLine.offset, lines.last?.end == end,
+            firstLine.offset >= lower, end <= upper, request.isTail || end == request.end
         else {
             throw Failure.unusable
         }
         return .lines(
             Window(
                 first: firstLine.offset, end: end, lines: lines, anchor: anchor, head: head,
-                firstLine: skimmedFirstLine))
+                firstLine: skimmedFirstLine, found: found))
     }
 
     private static func optionalHex(_ field: Substring) -> Data?? {
@@ -279,6 +338,9 @@ package enum HostTranscriptSkim {
         my ($start, $end, $detailCap, $bulkCap, $limit, $tail, $anchorLength, $headLength, $firstLength) = @ARGV[7 .. 15];
         my $gate = $bulkCap < $detailCap ? $bulkCap : $detailCap;
         my $stub = pack("H*", $ARGV[16]);
+        my ($region, $probe, $probeLimit) = ($ARGV[17], pack("H*", $ARGV[18]), $ARGV[19]);
+        my @paths = ($path, map { pack("H*", $_) } split(/,/, $ARGV[20]));
+        my $known = $ARGV[21] // 0;
         my @patterns = map { length($_) ? qr/$_/ : undef } ($stub, $whole, $detail, $bulk, $kept);
         my @modes = (3, 0, 1, 2, 0);
         my %exempt = map { $_ => 1 } grep { length } split /,/, $exempt;
@@ -317,8 +379,17 @@ package enum HostTranscriptSkim {
             return ($line, %cut ? join(',', sort keys %cut) : '=');
         }
         sub finish { print $_[0]; exit 0; }
-        open(my $fh, '<:raw', $path) or finish("HEELER-SKIM MISSING\n");
+        my ($fh, $index);
+        for my $i (0 .. ($region > 0 ? $#paths : 0)) {
+            open(my $candidate, '<:raw', $paths[$i]) or next;
+            next if $region > 0 && !(-f $candidate && -s _);
+            ($fh, $index) = ($candidate, $i);
+            last;
+        }
+        finish("HEELER-SKIM MISSING\n") unless defined $fh;
         my $size = -s $fh;
+        ($start, $end) = ($size > $region ? $size - $region : 0, $size) if $region > 0;
+        ($start, $end) = ($size, $size) if $region > 0 && $known > 0 && $size == $known;
         finish("HEELER-SKIM REWRITTEN\n") if !defined($size) || $size < $end;
         my $byte;
         if ($end > 0 && !$tail) {
@@ -328,7 +399,7 @@ package enum HostTranscriptSkim {
         }
         my $off = $start;
         seek($fh, $start, 0) or exit 70;
-        if ($start > 0) {
+        if ($start > 0 && $start < $size) {
             seek($fh, $start - 1, 0) or exit 70;
             (read($fh, $byte, 1) // 0) == 1 or exit 70;
             if ($byte ne "\n") {
@@ -403,6 +474,24 @@ package enum HostTranscriptSkim {
         for my $row (@rows[$from .. $#rows]) {
             print $row->[0], ' ', $row->[1], ' ', length($row->[3]), ' ', $row->[2], "\n", $row->[3], "\n";
         }
-        print "HEELER-SKIM END $stop $anchor $head $firstLine\n";
+        my $found = '';
+        if ($region > 0) {
+            my $proof = '-';
+            if (length($probe) && $probeLimit > $headLength) {
+                my $bytes = '';
+                seek($fh, 0, 0) or exit 70;
+                defined(read($fh, $bytes, $probeLimit)) or exit 70;
+                my $at = 0;
+                while ((my $newline = index($bytes, "\n", $at)) >= 0) {
+                    if (substr($bytes, $at, $newline - $at) =~ /$probe/) {
+                        $proof = unpack('H*', substr($bytes, 0, $newline + 1)) if $newline + 1 > $headLength;
+                        last;
+                    }
+                    $at = $newline + 1;
+                }
+            }
+            $found = join(' ', '', $index, $size, (stat($fh))[9] // -1, $proof);
+        }
+        print "HEELER-SKIM END $stop $anchor $head $firstLine$found\n";
         """#
 }

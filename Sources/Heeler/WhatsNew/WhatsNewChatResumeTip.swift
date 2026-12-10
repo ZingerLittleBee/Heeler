@@ -15,7 +15,8 @@ struct WhatsNewChatResumeTip: View {
     }
 
     private var isShown: Bool {
-        !store.isChatResumeTipDone && !keyboardInset.isKeyboardShown(focused: isInputFocused)
+        !store.isAwaitingProtectedData && !store.isChatResumeTipDone
+            && !keyboardInset.isKeyboardShown(focused: isInputFocused)
     }
 
     var body: some View {
