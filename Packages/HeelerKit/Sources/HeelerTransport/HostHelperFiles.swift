@@ -289,6 +289,10 @@ package struct HostHelperUsageHost: HostServices, HostNotificationFiles {
         try await services.hostHomeDirectory()
     }
 
+    package func readHostSystemMetrics() async throws -> HostSystemMetrics {
+        try await services.readHostSystemMetrics()
+    }
+
     package func readUsageAccountFile() async throws -> Data? {
         try await files.readUsageAccountFile()
     }
