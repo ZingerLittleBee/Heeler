@@ -156,6 +156,10 @@ struct InputBoxStateDetectorTests {
             InputBoxStateDetector.detect(Self.ompScreen("run the tests"), program: .omp) == .text("run the tests"))
         #expect(
             InputBoxStateDetector.detect(Self.ompScreen(ghost, above: ["╰──────╯"]), program: .omp)
+                == .dialog(title: nil))
+        #expect(
+            InputBoxStateDetector.detect(
+                Self.ompScreen(ghost, above: ["╭──────╮", "│ item │", "╰──────╯"]), program: .omp)
                 == .overlay("╰──────╯"))
     }
 
