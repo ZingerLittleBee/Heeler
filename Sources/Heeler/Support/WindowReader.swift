@@ -50,9 +50,41 @@ final class WindowReaderView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if let window {
+            WindowSafeArea.of(window).refresh(from: window)
             onWindow(window)
             onView?(window, self)
         }
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        if let window {
+            WindowSafeArea.of(window).refresh(from: window)
+        }
+    }
+}
+
+@MainActor
+@Observable
+private final class WindowSafeArea {
+    private(set) var top: CGFloat
+
+    private static let byWindow = NSMapTable<UIWindow, WindowSafeArea>.weakToStrongObjects()
+
+    private init(window: UIWindow) {
+        top = window.safeAreaInsets.top
+    }
+
+    static func of(_ window: UIWindow) -> WindowSafeArea {
+        if let known = byWindow.object(forKey: window) { return known }
+        let made = WindowSafeArea(window: window)
+        byWindow.setObject(made, forKey: window)
+        return made
+    }
+
+    func refresh(from window: UIWindow) {
+        let top = window.safeAreaInsets.top
+        if self.top != top { self.top = top }
     }
 }
 
@@ -63,6 +95,7 @@ final class WindowReaderView: UIView {
 @Observable
 final class WindowReference {
     @ObservationIgnored private weak var storage: UIWindow?
+    @ObservationIgnored private var safeArea: WindowSafeArea?
     private var attachments: UInt64 = 0
 
     init() {}
@@ -72,9 +105,16 @@ final class WindowReference {
         return storage
     }
 
+    var topSafeAreaInset: CGFloat? {
+        _ = attachments
+        guard storage != nil else { return nil }
+        return safeArea?.top
+    }
+
     /// Idempotent: re-attaching the same window changes nothing.
     func attach(_ window: UIWindow) {
         guard storage !== window else { return }
+        safeArea = WindowSafeArea.of(window)
         storage = window
         attachments &+= 1
         installInteractionRecognizer()
