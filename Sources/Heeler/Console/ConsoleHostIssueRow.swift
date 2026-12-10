@@ -268,7 +268,7 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
         return HStack(spacing: ConsoleHostIssueList.iconGap) {
             Button(action: renewAction) {
                 HStack(spacing: ConsoleHostIssueList.iconGap) {
-                    HostStatusGlyph(tone: issue.tone)
+                    HostStatusGlyph(tone: issue.tone, icon: issue.icon)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(issue.hostName)
                             .font(.body.weight(.semibold))
@@ -319,7 +319,7 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
 
     private func row(_ issue: ConsoleHostStatusPresentation) -> some View {
         HStack(spacing: ConsoleHostIssueList.iconGap) {
-            HostStatusGlyph(tone: issue.tone)
+            HostStatusGlyph(tone: issue.tone, icon: issue.icon)
             VStack(alignment: .leading, spacing: 2) {
                 // Full strength: every Host here has a problem, so the
                 // list's dimming of not-ready names would only gray them all.
@@ -360,7 +360,7 @@ struct ConsoleHostIssueCompactRow: View {
         HStack(spacing: ConsoleHostIssueList.iconGap) {
             // In the summary tile's column, so names start where its title
             // does.
-            HostStatusGlyph(tone: issue.tone)
+            HostStatusGlyph(tone: issue.tone, icon: issue.icon)
                 .frame(width: ConsoleHostIssueList.iconColumn)
             Text(issue.hostName)
                 .font(.subheadline.weight(.semibold))

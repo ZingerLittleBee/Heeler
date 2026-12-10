@@ -404,6 +404,11 @@ package final class HostStore {
     /// Adds a Host, storing `password` in the secret store when given.
     package func add(_ host: Host, password: String? = nil) throws {
         try ensureCatalogIsWritable()
+        var host = host
+        let connection = HostMachine.Connection(host)
+        if let joined = machines.first(where: { $0.id == connection }) {
+            host.icon = joined.icon
+        }
         let own = KindCatalog(host.serverKind)
         if let own {
             try ensureIsWritable(own)
@@ -577,6 +582,7 @@ package final class HostStore {
         let record = Host(
             id: newRecordID,
             name: machine.givenName,
+            icon: machine.icon,
             username: source.username,
             authMethod: source.authMethod,
             certificateProfileID: source.certificateProfileID,
@@ -599,6 +605,7 @@ package final class HostStore {
         let source = machine.representative
         let record = Host(
             name: source.name,
+            icon: machine.icon,
             username: source.username,
             authMethod: source.authMethod,
             certificateProfileID: source.certificateProfileID,
@@ -617,6 +624,7 @@ package final class HostStore {
         for member in machine.members where member.id != edited.id {
             var record = member
             record.name = edited.name
+            record.icon = edited.icon
             record.username = edited.username
             record.authMethod = edited.authMethod
             record.certificateProfileID = edited.certificateProfileID

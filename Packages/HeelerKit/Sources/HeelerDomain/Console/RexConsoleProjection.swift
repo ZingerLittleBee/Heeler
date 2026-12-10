@@ -2312,6 +2312,13 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         throw Self.unavailable
     }
 
+    package func readHostSystemMetrics() async throws -> HostSystemMetrics {
+        guard let services = try await session.withConnection({ $0.transport.hostServices }) else {
+            throw Self.unavailable
+        }
+        return try await services.readHostSystemMetrics()
+    }
+
     /// The GitHub tab's gh runs, and its read of the Agents' checkouts, on
     /// the connection the server's links use (ADR 0065).
     package func runGitHubScript(_ script: Data, isMutation: Bool) async throws -> GitExecResult {

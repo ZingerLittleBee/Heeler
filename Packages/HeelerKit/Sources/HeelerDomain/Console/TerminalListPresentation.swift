@@ -163,6 +163,7 @@ package struct TerminalHostGroup: Identifiable, Equatable {
     package let hostID: Host.ID
     /// The Host's name alone, whichever of its Servers are listed.
     package let hostName: String
+    package let icon: HostIcon
     /// The Servers listed, in catalog order, `hostID`'s first.
     package let servers: [ConsoleHostServerState]
     package let readiness: HostReadiness
@@ -184,6 +185,7 @@ package struct TerminalHostGroup: Identifiable, Equatable {
     package init(
         hostID: Host.ID,
         hostName: String,
+        icon: HostIcon = .server,
         servers: [ConsoleHostServerState],
         readiness: HostReadiness,
         opensConnectionDetail: Bool,
@@ -192,6 +194,7 @@ package struct TerminalHostGroup: Identifiable, Equatable {
     ) {
         self.hostID = hostID
         self.hostName = hostName
+        self.icon = icon
         self.servers = servers
         self.readiness = readiness
         self.opensConnectionDetail = opensConnectionDetail
@@ -323,6 +326,7 @@ package struct TerminalListProjection {
             return TerminalHostGroup(
                 hostID: first.id,
                 hostName: group.name,
+                icon: group.icon,
                 servers: servers,
                 readiness: ConsoleHostSectionHeaderPresentation.readiness(
                     servers: servers, isEmpty: cards.isEmpty, inventoryNoun: "Terminals"),

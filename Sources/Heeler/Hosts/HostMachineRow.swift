@@ -39,6 +39,7 @@ struct HostMachineRowPresentation: Equatable {
     let isProblem: Bool
     /// The best latency among the connected Servers.
     let trailing: String?
+    let systemMetrics: HostSystemMetrics?
     /// Empty for a Host with no Server on.
     let servers: [Server]
 
@@ -53,6 +54,7 @@ struct HostMachineRowPresentation: Equatable {
         statuses: [Host.ID: EventsSessionStatus] = [:],
         standingFailures: [Host.ID: TransportError] = [:],
         latencies: [Host.ID: Duration] = [:],
+        systemMetrics: [Host.ID: HostSystemMetrics] = [:],
         syncIssues: [Host.ID: String] = [:],
         canRetry: Bool = true
     ) {
@@ -87,6 +89,7 @@ struct HostMachineRowPresentation: Equatable {
             detail = machine.connectionSummary
             isProblem = false
             trailing = nil
+            self.systemMetrics = nil
             return
         }
         group = lead.group
@@ -96,9 +99,11 @@ struct HostMachineRowPresentation: Equatable {
             detail = lead.tone == .connected ? machine.connectionSummary : lead.detail
             let measured = connectedRows.compactMap { latencies[$0.record.id] }
             trailing = measured.min().map(HostLatencyFormatting.formatted) ?? lead.trailing
+            self.systemMetrics = connectedRows.lazy.compactMap { systemMetrics[$0.record.id] }.first
         } else {
             detail = lead.detail
             trailing = nil
+            self.systemMetrics = nil
         }
     }
 }
@@ -130,6 +135,10 @@ struct HostMachineRowContent: View {
                     }
                 }
                 HostServerChips(servers: presentation.servers, unseen: unseen)
+                if let systemMetrics = presentation.systemMetrics, !systemMetrics.isEmpty {
+                    HostSystemMetricsLine(metrics: systemMetrics)
+                        .padding(.top, 1)
+                }
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
@@ -254,8 +263,8 @@ private struct HostServerChip: View {
     private var labelColor: Color {
         switch tone {
         case .connected: Self.connectedLabel
-        case .warning, .reconnecting: Self.warningLabel
-        case .unavailable: Self.unavailableLabel
+        case .warning, .reconnecting: HostStatusInk.warning
+        case .unavailable: HostStatusInk.unavailable
         case .pending: Color.secondary
         case .paused, nil: Color(uiColor: .tertiaryLabel)
         }
@@ -292,24 +301,26 @@ private struct HostServerChip: View {
         UIColor.systemGreen.withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.14 : 0.12)
     })
 
-    private static let warningLabel = Color(uiColor: UIColor { traits in
+    private static let warningFill = Color(uiColor: UIColor { traits in
+        UIColor.systemOrange.withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.16 : 0.13)
+    })
+
+    private static let unavailableFill = Color(uiColor: UIColor { traits in
+        UIColor.systemRed.withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.16 : 0.11)
+    })
+}
+
+enum HostStatusInk {
+    static let warning = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor.systemOrange.withAlphaComponent(0.95)
             : UIColor(red: 0.76, green: 0.38, blue: 0.0, alpha: 1)
     })
 
-    private static let warningFill = Color(uiColor: UIColor { traits in
-        UIColor.systemOrange.withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.16 : 0.13)
-    })
-
-    private static let unavailableLabel = Color(uiColor: UIColor { traits in
+    static let unavailable = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor.systemRed.withAlphaComponent(0.95)
             : UIColor(red: 0.82, green: 0.12, blue: 0.14, alpha: 1)
-    })
-
-    private static let unavailableFill = Color(uiColor: UIColor { traits in
-        UIColor.systemRed.withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.16 : 0.11)
     })
 }
 

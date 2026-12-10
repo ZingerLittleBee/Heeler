@@ -10,7 +10,7 @@ struct ConsoleHostSectionHeaderView: View {
     var body: some View {
         Button(action: onToggle) {
             HStack(spacing: 8) {
-                HostStatusGlyph(tone: presentation.readiness.tone)
+                HostStatusGlyph(tone: presentation.readiness.tone, icon: presentation.icon)
                 Text(presentation.hostName)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(presentation.readiness.nameEmphasis.color)

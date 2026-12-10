@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import HeelerCore
 import HeelerDomain
 
 /// How a Host's connection reads at a glance, shared by the Hosts list and
@@ -23,6 +24,7 @@ extension HostConnectionTone {
 /// reconnecting.
 struct HostStatusGlyph: View {
     let tone: HostConnectionTone
+    let icon: HostIcon
 
     private static let badgeSize: CGFloat = 8
     /// Clear ring between badge and glyph.
@@ -31,7 +33,7 @@ struct HostStatusGlyph: View {
     private static let overhang: CGFloat = 3
 
     var body: some View {
-        Image(systemName: "server.rack")
+        Image(systemName: icon.symbolName)
             .font(.system(size: 14, weight: .medium))
             .foregroundStyle(tone == .unavailable ? .tertiary : .secondary)
             .frame(width: 20, height: 18)

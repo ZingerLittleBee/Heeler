@@ -1587,6 +1587,10 @@ package final class ConsoleStore {
         return projection
     }
 
+    package func readHostSystemMetrics(for hostID: Host.ID) async throws -> HostSystemMetrics {
+        try await projection(for: hostID).readHostSystemMetrics()
+    }
+
     /// Learns the Host's platform on its current connection, at most once
     /// per connection. A failure keeps the last answer and lets the next
     /// call ask again.

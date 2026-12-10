@@ -117,6 +117,10 @@ package struct HostMachine: Identifiable, Hashable, Sendable {
         members.lazy.map { $0.name.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
     }
 
+    package var icon: HostIcon {
+        members.lazy.map(\.icon).first { $0 != .server } ?? .server
+    }
+
     /// The Host's name, or `user@address`.
     package var name: String {
         let givenName = givenName
