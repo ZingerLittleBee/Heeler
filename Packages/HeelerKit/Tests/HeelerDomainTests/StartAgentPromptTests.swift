@@ -69,6 +69,20 @@ struct StartAgentPromptTests {
                 == ["--", "-v isn't \"verbose\" here check $HOME"])
     }
 
+    /// herdr refuses an argument holding any of these, which pasted terminal
+    /// output can carry.
+    @Test func controlCharactersAreDroppedAndEmojiKept() async throws {
+        let launches = Launches()
+        let form = await form(.claude, recording: launches)
+        form.prompt = "\u{1B}[31mred\u{1B}[0m\u{0} a\u{7F}b\u{9B}c \u{1F469}\u{200D}\u{1F4BB}"
+
+        await form.submit()
+
+        #expect(
+            try #require(launches.requests.last).arguments
+                == ["--", "[31mred[0m abc \u{1F469}\u{200D}\u{1F4BB}"])
+    }
+
     @Test func aBlankPromptAddsNothing() async throws {
         let launches = Launches()
         let form = await form(.claude, recording: launches)

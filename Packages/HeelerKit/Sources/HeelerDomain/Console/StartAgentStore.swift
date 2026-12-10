@@ -1023,10 +1023,17 @@ package final class StartAgentStore {
     }
 
     /// herdr types the launch into the Pane's shell and refuses an argument
-    /// holding a line break or a tab, so the prompt goes as one line.
+    /// holding any control character (Unicode Cc), so the prompt goes as one
+    /// line: line breaks and tabs separate it, and the rest are dropped.
+    /// `CharacterSet.controlCharacters` also holds format characters such as
+    /// the joiner inside an emoji, which herdr takes.
     private static func singleLinePrompt(_ prompt: String) -> String {
         prompt.components(separatedBy: CharacterSet.newlines.union(CharacterSet(charactersIn: "\t")))
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { line in
+                var kept = String.UnicodeScalarView()
+                kept.append(contentsOf: line.unicodeScalars.filter { $0.properties.generalCategory != .control })
+                return String(kept).trimmingCharacters(in: .whitespaces)
+            }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
     }
