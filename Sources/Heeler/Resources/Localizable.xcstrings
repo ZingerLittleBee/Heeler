@@ -59639,6 +59639,28 @@
         }
       }
     },
+    "Prompt (optional)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロンプト（省略可）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示词（可选）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示詞（選填）"
+          }
+        }
+      }
+    },
     "Provisioner (optional)" : {
       "localizations" : {
         "ja" : {
@@ -65922,6 +65944,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Agent 的終端機中執行 Shell 指令"
+          }
+        }
+      }
+    },
+    "Sent to the Agent as its first prompt. Line breaks become spaces." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初のプロンプトとしてエージェントに送られます。改行はスペースになります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作为第一条提示词发送给 Agent。换行会变为空格。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作為第一則提示詞傳送給 Agent。換行會變為空格。"
           }
         }
       }

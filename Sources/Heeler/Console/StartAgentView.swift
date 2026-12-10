@@ -329,6 +329,20 @@ struct StartAgentView: View {
                         }
                     }
 
+                    if store.offersPrompt {
+                        Section {
+                            TextField(
+                                String(localized: "Prompt (optional)"),
+                                text: $store.prompt, axis: .vertical)
+                                .lineLimit(1...8)
+                                .accessibilityIdentifier("startAgent.prompt")
+                        } header: {
+                            Text("Prompt")
+                        } footer: {
+                            Text("Sent to the Agent as its first prompt. Line breaks become spaces.")
+                        }
+                    }
+
                     Section {
                         TextField("Agent name (optional)", text: $store.name)
                             .autocorrectionDisabled()

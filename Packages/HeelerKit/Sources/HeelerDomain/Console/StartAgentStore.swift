@@ -571,6 +571,9 @@ package final class StartAgentStore {
     /// parsing still normalizes any smart characters supplied by paste or a
     /// third-party keyboard without mutating the live editing buffer.
     package var arguments: String = ""
+    /// Optional first prompt for the new Agent. Sent as launch arguments
+    /// after the Arguments field and any Launch Preset, so it needs no quoting.
+    package var prompt: String = ""
     /// Existing Workspace vs New Workspace on the Console-originated form.
     /// Switching target drops an incompatible Worktree request so it cannot
     /// ride along with a launch that has no source Workspace.
@@ -1013,6 +1016,21 @@ package final class StartAgentStore {
     /// A Template's command is its own, so the form asks for no arguments.
     package var offersArguments: Bool { selectedTemplate == nil }
 
+    /// The Prompt field shows only for an Agent whose first prompt Heeler
+    /// knows how to pass at launch.
+    package var offersPrompt: Bool {
+        selectedTemplate == nil && selectedAgentKind?.firstPromptArguments("") != nil
+    }
+
+    /// herdr types the launch into the Pane's shell and refuses an argument
+    /// holding a line break or a tab, so the prompt goes as one line.
+    private static func singleLinePrompt(_ prompt: String) -> String {
+        prompt.components(separatedBy: CharacterSet.newlines.union(CharacterSet(charactersIn: "\t")))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
     /// A Template's start can wait out the program's first report, long enough
     /// for the form to say so.
     package var isStartingTemplate: Bool { state == .starting && selectedTemplate != nil }
@@ -1280,8 +1298,15 @@ package final class StartAgentStore {
         let worktreeStart = pendingGitHubWorktreeStart
         state = .starting
         var launchArguments: [String] = []
+        var launchPromptArguments: [String] = []
         if case .kind(_, let arguments, _) = launch { launchArguments = arguments }
         var environment: [String: String] = [:]
+        let firstPrompt = Self.singleLinePrompt(prompt)
+        if case .kind(let kind, _, _) = launch, !firstPrompt.isEmpty,
+            let promptArguments = kind.firstPromptArguments(firstPrompt)
+        {
+            launchPromptArguments = promptArguments
+        }
         if let preset {
             do {
                 let home = preset.needsHome ? try await remoteHome(hostID) : nil
@@ -1311,6 +1336,7 @@ package final class StartAgentStore {
                 return
             }
         }
+        launchArguments += launchPromptArguments
         // Following an item, the Worktree starts from the commit fetched now,
         // and the form must still say what was submitted once it arrives.
         var destination = formDestination
