@@ -200,6 +200,7 @@ package actor RexControlLink {
     private var nextRequest: UInt64 = 0
     /// The last event's seq; nil until the first event of a resumed client.
     private var lastSeq: UInt64?
+    private var deliveredEventCount: UInt64 = 0
     private var ending: RexControlEnding?
     private var readerTask: Task<Void, Never>?
 
@@ -525,27 +526,39 @@ package actor RexControlLink {
         }
     }
 
+    private func yieldEvent(_ update: RexControlUpdate) {
+        deliveredEventCount &+= 1
+        eventSink.yield(update)
+    }
+
     private func handle(_ inbound: RexInbound) {
         switch inbound {
         case .response(let id, let seq, let outcome):
             guard let method = pending[id]?.method else { return }
             switch outcome {
             case .result(let message):
-                settle(id, .success(RexResponse(method: method, seq: seq ?? 0, message: message)))
+                settle(
+                    id,
+                    .success(
+                        RexResponse(
+                            method: method,
+                            seq: seq ?? 0,
+                            message: message,
+                            deliveredEventCount: deliveredEventCount)))
             case .error(let error):
                 settle(id, .failure(RexControlError.server(error)))
             }
         case .event(let seq, let event):
             guard let seq else {
-                eventSink.yield(.sequenceBroken(expected: (lastSeq ?? 0) + 1, received: nil))
+                yieldEvent(.sequenceBroken(expected: (lastSeq ?? 0) + 1, received: nil))
                 return
             }
             if let lastSeq, seq != lastSeq + 1 {
-                eventSink.yield(.sequenceBroken(expected: lastSeq + 1, received: seq))
+                yieldEvent(.sequenceBroken(expected: lastSeq + 1, received: seq))
             }
             lastSeq = seq
             if let event {
-                eventSink.yield(.event(RexControlEvent(seq: seq, sessionID: event.sessionID, body: event.body)))
+                yieldEvent(.event(RexControlEvent(seq: seq, sessionID: event.sessionID, body: event.body)))
             }
         case .welcome, .skipped:
             break

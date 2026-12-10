@@ -346,11 +346,13 @@ package struct RexResponse: Sendable {
     /// request; 0 when it had queued none, or the response named no seq. An
     /// event with this seq or a lower one is already part of the result.
     package let seq: UInt64
+    package let deliveredEventCount: UInt64
     private let message: Data
 
-    package init(method: String, seq: UInt64, message: Data) {
+    package init(method: String, seq: UInt64, message: Data, deliveredEventCount: UInt64 = 0) {
         self.method = method
         self.seq = seq
+        self.deliveredEventCount = deliveredEventCount
         self.message = message
     }
 
