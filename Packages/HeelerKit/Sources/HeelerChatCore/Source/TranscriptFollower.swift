@@ -42,6 +42,7 @@ package struct TranscriptFollower: Sendable {
         /// further back loads when the user asks. Nil: the timeline's
         /// searches read as the user's do.
         package var automaticOlderSearch: Int? = nil
+        package var latestPromptSearch: Int? = 4 << 20
         /// How far that search goes before older history is reported
         /// unreadable.
         package var lineStartSearch = 64 << 20
@@ -62,6 +63,7 @@ package struct TranscriptFollower: Sendable {
             olderSearch: Int = 32 << 20,
             olderSearchPage: Int = 4 << 20,
             automaticOlderSearch: Int? = nil,
+            latestPromptSearch: Int? = 4 << 20,
             lineStartSearch: Int = 64 << 20,
             sendReadBack: Int = 32 << 20,
             anchorLength: Int = 64,
@@ -78,6 +80,7 @@ package struct TranscriptFollower: Sendable {
             self.olderSearch = olderSearch
             self.olderSearchPage = olderSearchPage
             self.automaticOlderSearch = automaticOlderSearch
+            self.latestPromptSearch = latestPromptSearch
             self.lineStartSearch = lineStartSearch
             self.sendReadBack = sendReadBack
             self.anchorLength = anchorLength
@@ -583,6 +586,8 @@ extension TranscriptFollower: ChatTranscriptSource {
     }
 
     package var automaticOlderSearch: Int? { limits.automaticOlderSearch }
+
+    package var latestPromptSearch: Int? { limits.latestPromptSearch }
 
     package mutating func beginOlderSearch() {
         olderSearchEnd = windowStart ?? 0

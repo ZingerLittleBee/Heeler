@@ -225,6 +225,7 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
     /// without reaching the opener of the turn the window starts in. A
     /// request that brings an opener clears it, and so does a fresh tail.
     package var olderAwaitsUser = false
+    package var seeksLatestPrompt = false
     /// The last read failed this way. Whatever was read before still shows.
     package var readFailure: TransportError?
     /// How far the transcript has been read. A prompt the program records
@@ -249,6 +250,7 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
         isFromCache: Bool = false,
         older: ChatOlderHistory = .reachedStart,
         olderAwaitsUser: Bool = false,
+        seeksLatestPrompt: Bool = false,
         readFailure: TransportError? = nil,
         readOffset: UInt64 = 0,
         hasUnreadRecords: Bool = false,
@@ -263,6 +265,7 @@ package struct ChatConversationSnapshot: Equatable, Sendable {
         self.isFromCache = isFromCache
         self.older = older
         self.olderAwaitsUser = olderAwaitsUser
+        self.seeksLatestPrompt = seeksLatestPrompt
         self.readFailure = readFailure
         self.readOffset = readOffset
         self.hasUnreadRecords = hasUnreadRecords
@@ -527,6 +530,7 @@ package actor ChatConversationEngine {
         var pageLength: Int
         /// What a bounded automatic request may still read.
         var allowance: Int?
+        var seeksPrompt = false
     }
 
     package let reference: ConversationReference
@@ -898,13 +902,17 @@ package actor ChatConversationEngine {
     /// turn leaves earlier history to the user's requests (`olderAwaitsUser`).
     /// A cancelled read costs the request nothing: the next call reads the
     /// page again.
-    package func loadOlder(context: ChatProjectionContext, automatic: Bool = false) async -> ChatConversationSnapshot {
+    package func loadOlder(
+        context: ChatProjectionContext, automatic: Bool = false, seeksPrompt: Bool = false
+    ) async -> ChatConversationSnapshot {
         guard await acquireMutationGate() else { return snapshot }
         defer { releaseMutationGate() }
-        return await loadOlderLocked(context: context, automatic: automatic)
+        return await loadOlderLocked(context: context, automatic: automatic, seeksPrompt: seeksPrompt)
     }
 
-    private func loadOlderLocked(context: ChatProjectionContext, automatic: Bool = false) async -> ChatConversationSnapshot {
+    private func loadOlderLocked(
+        context: ChatProjectionContext, automatic: Bool = false, seeksPrompt: Bool = false
+    ) async -> ChatConversationSnapshot {
         setContext(context)
         if isCacheBacked {
             do {
@@ -928,14 +936,22 @@ package actor ChatConversationEngine {
         // So the opener compared below can only come from this page.
         projectIfNeeded()
         if olderSearch == nil {
-            guard var first = source, first.hasOlder, !olderUnreadable, !(automatic && snapshot.olderAwaitsUser)
+            guard var first = source, first.hasOlder, !olderUnreadable,
+                !((automatic || seeksPrompt) && snapshot.olderAwaitsUser)
             else { return snapshot }
+            let allowance: Int?
+            if seeksPrompt {
+                guard snapshot.seeksLatestPrompt, let bound = first.latestPromptSearch else { return snapshot }
+                allowance = bound
+            } else {
+                allowance = automatic ? first.automaticOlderSearch : nil
+            }
             first.beginOlderSearch()
             source = first
             // Each page projects everything loaded again, so a long search
             // reads larger pages.
             olderSearch = OlderSearch(
-                pageLength: first.olderPageLengths.first, allowance: automatic ? first.automaticOlderSearch : nil)
+                pageLength: first.olderPageLengths.first, allowance: allowance, seeksPrompt: seeksPrompt)
             update { $0.older = .loading }
         }
         guard var source, var search = olderSearch else { return snapshot }
@@ -987,12 +1003,17 @@ package actor ChatConversationEngine {
         if let current = self.source, joinedCache(windowStart: current.windowStart ?? current.readOffset) != nil {
             self.source?.beginOlderSearch()
         }
-        if snapshot.transcript.turns.first?.firstEntryID != oldestOpener {
+        let reachedGoal =
+            search.seeksPrompt
+            ? snapshot.transcript.holdsDirectPrompt
+            : snapshot.transcript.turns.first?.firstEntryID != oldestOpener
+        if reachedGoal {
             update { $0.olderAwaitsUser = false }
             endOlderSearch()
-        } else if snapshot.older == .reachedStart || self.source?.hasOlder != true || olderUnreadable
-            || self.source?.olderSearchExhausted != false
-        {
+        } else if snapshot.older == .reachedStart || self.source?.hasOlder != true || olderUnreadable {
+            endOlderSearch()
+        } else if self.source?.olderSearchExhausted != false {
+            if search.seeksPrompt { update { $0.olderAwaitsUser = true } }
             endOlderSearch()
         } else if search.allowance == 0 {
             // Further pages would only grow the turn's run of steps.
@@ -2562,6 +2583,7 @@ package actor ChatConversationEngine {
         context.windowStart = windowStart
         var transcript = reducer.transcript(context)
         var reachedStart = windowStart == 0
+        var gaveUpSeekingPrompt = false
         if let joined = joinedCache(windowStart: windowStart) {
             let live = Set(transcript.entries.map(\.id))
             let earlier = joined.entries.filter { $0.sourceOffset < windowStart && !live.contains($0.id) }
@@ -2594,6 +2616,9 @@ package actor ChatConversationEngine {
             }
             transcript.carryArtifacts(joined.artifacts ?? [], before: windowStart)
             reachedStart = joined.reachedStart
+            gaveUpSeekingPrompt =
+                joined.olderAwaitsUser == true && olderSearch == nil && source.latestPromptSearch != nil
+                && !transcript.holdsDirectPrompt
         } else if olderUnreadable {
             transcript.entries.insert(
                 ChatEntry(
@@ -2625,9 +2650,17 @@ package actor ChatConversationEngine {
         update(mayChangeEntries: true) {
             $0.transcript = transcript
             $0.older = older
+            if gaveUpSeekingPrompt { $0.olderAwaitsUser = true }
             $0.readOffset = source.readOffset
             $0.windowStart = windowStart
         }
+    }
+
+    private func seeksLatestPrompt(in snapshot: ChatConversationSnapshot) -> Bool {
+        guard case .following = snapshot.phase, snapshot.older != .reachedStart, !snapshot.olderAwaitsUser,
+            source?.latestPromptSearch != nil
+        else { return false }
+        return !snapshot.transcript.holdsDirectPrompt
     }
 
     private func recordFailure(_ error: any Error) {
@@ -2645,6 +2678,7 @@ package actor ChatConversationEngine {
     private func update(mayChangeEntries: Bool = false, _ change: (inout ChatConversationSnapshot) -> Void) {
         var next = snapshot
         change(&next)
+        next.seeksLatestPrompt = seeksLatestPrompt(in: next)
         if mayChangeEntries {
             if next.transcript.entries != snapshot.transcript.entries {
                 nextEntriesVersion &+= 1
