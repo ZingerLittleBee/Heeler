@@ -95,11 +95,13 @@ struct ResumeConversationView: View {
     @ViewBuilder
     private func listed(programs: [ResumableProgram]) -> some View {
         let groups = store.groups
+        let visible = groups.flatMap(\.conversations)
         ForEach(groups) { group in
             Section {
                 ForEach(group.conversations) { listed in
                     row(listed)
                         .task(id: listed) { await store.readTitle(of: listed) }
+                        .onAppear { store.rowAppeared(listed, in: visible) }
                 }
             } header: {
                 ResumeGroupHeader(group: group, store: store)
@@ -114,13 +116,13 @@ struct ResumeConversationView: View {
                 }
             }
             .listRowBackground(Color.clear)
-        } else if groups.isEmpty, store.failures.isEmpty, !store.isLoadingMore {
+        } else if groups.isEmpty, store.failures.isEmpty {
             if store.hasConversations {
                 Section {
                     ContentUnavailableView.search(text: store.searchText)
                 }
                 .listRowBackground(Color.clear)
-            } else if !store.canLoadMore {
+            } else {
                 let names = programs.map(\.displayName).formatted(.list(type: .or))
                 unavailable(
                     "No Recent Conversations", systemImage: "bubble.left.and.bubble.right",
@@ -138,34 +140,14 @@ struct ResumeConversationView: View {
                     }
                     .foregroundStyle(.errorInk)
                 }
-                Button("Try Again") { store.reload() }
+                Button("Try Again") { store.retryFailures() }
             }
         }
-        if store.isLoadingMore || store.canLoadMore {
-            Section {
-                Button {
-                    Task { await store.loadMore() }
-                } label: {
-                    HStack {
-                        Spacer()
-                        Text("Show More")
-                            .opacity(store.isLoadingMore ? 0 : 1)
-                            .overlay {
-                                if store.isLoadingMore {
-                                    ProgressView()
-                                }
-                            }
-                        Spacer()
-                    }
-                }
-                .disabled(store.isLoadingMore)
-                .accessibilityLabel(store.isLoadingMore ? Text("Loading…") : Text("Show More"))
-                .accessibilityIdentifier("resume.showMore")
-            } footer: {
-                if !groups.isEmpty {
-                    Text(
-                        "Shows conversations from the last \(HostConversationReader.windowDays) days, newest first.")
-                }
+        if !groups.isEmpty, !store.isLoading, !store.isSearching,
+            store.isLoadingMore || (store.canLoadMore && !store.hasLoadMoreFailure)
+        {
+            ResumeLoadingMoreSection {
+                store.loadMoreIfNeeded()
             }
         } else if !groups.isEmpty, !store.isLoading {
             Section {
@@ -202,6 +184,32 @@ struct ResumeConversationView: View {
             ContentUnavailableView(title, systemImage: systemImage, description: Text(description))
         }
         .listRowBackground(Color.clear)
+    }
+}
+
+private struct ResumeLoadingMoreSection: View {
+    let onAppear: () -> Void
+    @State private var spinnerID = UUID()
+
+    var body: some View {
+        Section {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .id(spinnerID)
+                Text("Loading…")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("resume.loadingMore")
+            .onAppear {
+                spinnerID = UUID()
+                onAppear()
+            }
+        }
     }
 }
 

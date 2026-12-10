@@ -106,6 +106,8 @@ package final class ResumeConversationStore {
         }
     }
 
+    package static let prefetchDistance = 4
+
     package let console: ConsoleStore
     package private(set) var hosts: [Host]
     @ObservationIgnored private let recents = RecentLaunchStore()
@@ -144,6 +146,7 @@ package final class ResumeConversationStore {
     private var nextCursors: [ResumableProgram: ConversationPageCursor] = [:]
     private var pagedPrograms: Set<ResumableProgram> = []
     private var loadMoreGeneration = 0
+    @ObservationIgnored private var loadMoreTask: Task<Void, Never>?
     /// The Server entry the list, titles, home and Account names were read
     /// through. Two Servers of a Host can read different Account files.
     private struct Reader: Equatable {
@@ -220,6 +223,8 @@ package final class ResumeConversationStore {
         nextCursors = [:]
         pagedPrograms = []
         loadMoreGeneration += 1
+        loadMoreTask?.cancel()
+        loadMoreTask = nil
         isLoadingMore = false
     }
 
@@ -421,8 +426,50 @@ package final class ResumeConversationStore {
         }
     }
 
+    package var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     package var canLoadMore: Bool {
         !isLoading && !programsWithMore.isEmpty
+    }
+
+    package var hasLoadMoreFailure: Bool {
+        programsWithMore.contains { loadMoreFailures[$0] != nil }
+    }
+
+    package func rowAppeared(_ listed: ListedConversation, in visible: [ListedConversation]) {
+        guard !isSearching, canLoadMore, !isLoadingMore, !hasLoadMoreFailure,
+            let index = visible.lastIndex(where: { $0.id == listed.id }),
+            index >= visible.count - Self.prefetchDistance
+        else { return }
+        loadMoreIfNeeded()
+    }
+
+    package func loadMoreIfNeeded() {
+        guard !isSearching, canLoadMore, !isLoadingMore, !hasLoadMoreFailure, loadMoreTask == nil else { return }
+        loadMoreTask = Task { [weak self] in
+            defer { self?.loadMoreTask = nil }
+            await self?.loadMore()
+        }
+    }
+
+    package func retryFailures() {
+        let hasInitialOrRefreshFailure = ResumableProgram.allCases.contains { program in
+            if refreshFailures[program] != nil { return true }
+            if case .failed = listings[program] { return true }
+            return false
+        }
+        if hasInitialOrRefreshFailure {
+            reload()
+            return
+        }
+        guard !isLoadingMore, !isLoading else { return }
+        loadMoreTask?.cancel()
+        loadMoreTask = Task { [weak self] in
+            defer { self?.loadMoreTask = nil }
+            await self?.loadMore()
+        }
     }
 
     package func loadMore() async {
@@ -588,6 +635,8 @@ package final class ResumeConversationStore {
         nextCursors = [:]
         loadMoreFailures = [:]
         loadMoreGeneration += 1
+        loadMoreTask?.cancel()
+        loadMoreTask = nil
         isLoadingMore = false
         loadGeneration += 1
     }
@@ -700,7 +749,7 @@ package final class ResumeConversationStore {
     }
 
     package var searchesUntitled: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isLoading
+        isSearching && !isLoading
     }
 
     private var untitledConversations: [ListedConversation] {
