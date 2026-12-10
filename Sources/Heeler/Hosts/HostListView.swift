@@ -510,12 +510,15 @@ struct HostListView: View {
         // and VoiceOver offers it as one of the row's actions.
         NavigationLink(value: HostDetailDestination.host(machine.representative.id)) {
             HStack(alignment: .center, spacing: 12) {
-                HostStatusGlyph(tone: entry.presentation.tone, icon: machine.icon)
-                    .fixedSize()
-                HostMachineRowContent(
-                    presentation: entry.presentation, unseen: entry.unseen,
-                    updateTag: entry.updateTag, showsTrailing: !isRemoving && stopped.isEmpty,
-                    subtitleOverride: certIssue?.headline)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    HostStatusGlyph(tone: entry.presentation.tone, icon: machine.icon)
+                        .fixedSize()
+                    HostMachineRowContent(
+                        presentation: entry.presentation, unseen: entry.unseen,
+                        updateTag: entry.updateTag, showsTrailing: !isRemoving && stopped.isEmpty,
+                        subtitleOverride: certIssue?.headline)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if isRemoving {
                     ProgressView()
                         .controlSize(.small)
