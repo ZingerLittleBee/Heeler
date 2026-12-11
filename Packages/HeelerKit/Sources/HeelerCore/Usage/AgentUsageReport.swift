@@ -129,13 +129,22 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         package let tokens: Tokens
         package let estimatedCostUSD: Double?
         package let unpricedTokens: Int64
+        package let costSource: String?
 
-        package init(model: String, priced: Bool, tokens: Tokens, estimatedCostUSD: Double?, unpricedTokens: Int64) {
+        package init(
+            model: String,
+            priced: Bool,
+            tokens: Tokens,
+            estimatedCostUSD: Double?,
+            unpricedTokens: Int64,
+            costSource: String? = nil
+        ) {
             self.model = model
             self.priced = priced
             self.tokens = tokens
             self.estimatedCostUSD = estimatedCostUSD
             self.unpricedTokens = unpricedTokens
+            self.costSource = costSource
         }
     }
 
@@ -281,34 +290,71 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
                 self.unavailableSince = unavailableSince
             }
         }
+        package struct Capabilities: Codable, Equatable, Sendable {
+            package let tokenUsage: Bool
+            package let accounts: Bool
+            package let usageLimits: Bool
+
+            package init(tokenUsage: Bool, accounts: Bool, usageLimits: Bool) {
+                self.tokenUsage = tokenUsage
+                self.accounts = accounts
+                self.usageLimits = usageLimits
+            }
+        }
+
         package let program: String
+        package let reportedDisplayName: String?
+        package let capabilities: Capabilities?
         package let tokenUsage: TokenUsage
         package var usageLimits: UsageLimits
-        /// Claude Code's Accounts, the Default Account first and the rest in
-        /// the Account file's order (plugin 0.8.0 and later). The program's
-        /// own `tokenUsage` already adds up the `ok` ones, and its
-        /// `usageLimits` are the Default Account's. nil from older plugins
-        /// and for other programs.
         package var accounts: [Account]?
-        /// Directories that look like a Claude Code Account, none counted
-        /// until the user adds it. nil where `accounts` is.
         package let accountSuggestions: [AccountSuggestion]?
 
-        package var displayName: String { Self.displayName(for: program) }
+        private enum CodingKeys: String, CodingKey {
+            case program
+            case reportedDisplayName = "displayName"
+            case capabilities
+            case tokenUsage
+            case usageLimits
+            case accounts
+            case accountSuggestions
+        }
 
-        /// A program a newer plugin adds keeps its own id rather than
-        /// borrowing a known program's name.
-        package static func displayName(for program: String) -> String {
+        package var supportsUsageLimits: Bool {
+            capabilities?.usageLimits ?? (program == "claude" || program == "codex" || program == "agy")
+        }
+
+        package var displayName: String {
+            Self.knownDisplayName(for: program) ?? reportedDisplayName ?? program
+        }
+
+        package static func knownDisplayName(for program: String) -> String? {
             switch program {
             case "claude": String(localized: "Claude Code")
             case "codex": String(localized: "Codex")
             case "agy": String(localized: "Antigravity")
-            default: program
+            case "omp": String(localized: "Oh My Pi")
+            case "pi": String(localized: "Pi")
+            default: nil
             }
         }
 
-        package init(program: String, tokenUsage: TokenUsage, usageLimits: UsageLimits, accounts: [Account]? = nil, accountSuggestions: [AccountSuggestion]?) {
+        package static func displayName(for program: String) -> String {
+            knownDisplayName(for: program) ?? program
+        }
+
+        package init(
+            program: String,
+            tokenUsage: TokenUsage,
+            usageLimits: UsageLimits,
+            accounts: [Account]? = nil,
+            accountSuggestions: [AccountSuggestion]?,
+            reportedDisplayName: String? = nil,
+            capabilities: Capabilities? = nil
+        ) {
             self.program = program
+            self.reportedDisplayName = reportedDisplayName
+            self.capabilities = capabilities
             self.tokenUsage = tokenUsage
             self.usageLimits = usageLimits
             self.accounts = accounts
@@ -1071,6 +1117,30 @@ package enum AgentUsageCalendarDay {
             cache[key] = formatted
         }
         return formatted
+    }
+}
+
+package enum ChatProgramUsageSupport: Equatable, Sendable {
+    case counted
+    case notCounted(reason: String)
+}
+
+package extension ChatProgram {
+    var usageSupport: ChatProgramUsageSupport {
+        switch self {
+        case .claude, .codex, .agy, .omp, .pi:
+            .counted
+        case .opencode:
+            .notCounted(reason: "SQLite session store scanner not added yet")
+        case .devin:
+            .notCounted(reason: "SQLite session store scanner not added yet")
+        case .grok:
+            .notCounted(reason: "Local transcript scanner not added yet")
+        case .droid:
+            .notCounted(reason: "Local transcript scanner not added yet")
+        case .amp:
+            .notCounted(reason: "Thread usage reader not added yet")
+        }
     }
 }
 

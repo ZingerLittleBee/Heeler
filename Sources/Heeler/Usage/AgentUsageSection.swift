@@ -51,9 +51,11 @@ struct AgentUsageContent: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(program.displayName)
                         .font(.headline)
-                    AgentUsageLimitsView(
-                        program: program.program, limits: program.usageLimits,
-                        isRefreshing: report.isProgramLimitsRefreshing(program.program))
+                    if program.supportsUsageLimits {
+                        AgentUsageLimitsView(
+                            program: program.program, limits: program.usageLimits,
+                            isRefreshing: report.isProgramLimitsRefreshing(program.program))
+                    }
                     if program.tokenUsage.state == "ok", let totals = program.tokenUsage.totals {
                         Text("Token Usage on this Host")
                             .font(.subheadline)

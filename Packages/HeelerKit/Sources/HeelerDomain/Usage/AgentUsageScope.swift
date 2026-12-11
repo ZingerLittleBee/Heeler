@@ -227,18 +227,26 @@ package struct AgentUsageScope: Equatable {
 
     package struct Program: Equatable, Identifiable {
         package let program: String
+        private let customDisplayName: String?
         package let totals: AgentUsageReport.Totals
         package let daily: [AgentUsageReport.Daily]
         private let dailyByDate: [String: AgentUsageReport.Daily]
 
         package static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.program == rhs.program
+                && lhs.customDisplayName == rhs.customDisplayName
                 && lhs.totals == rhs.totals
                 && lhs.daily == rhs.daily
         }
 
-        package init(program: String, totals: AgentUsageReport.Totals, daily: [AgentUsageReport.Daily]) {
+        package init(
+            program: String,
+            displayName: String? = nil,
+            totals: AgentUsageReport.Totals,
+            daily: [AgentUsageReport.Daily]
+        ) {
             self.program = program
+            self.customDisplayName = displayName
             self.totals = totals
             self.daily = daily
             var index: [String: AgentUsageReport.Daily] = [:]
@@ -254,7 +262,7 @@ package struct AgentUsageScope: Equatable {
         }
 
         package var id: String { program }
-        package var displayName: String { AgentUsageReport.Program.displayName(for: program) }
+        package var displayName: String { customDisplayName ?? AgentUsageReport.Program.displayName(for: program) }
     }
 
     package let included: [IncludedHost]
@@ -603,6 +611,29 @@ package struct AgentUsageScope: Equatable {
 
     package var isShowingCachedData: Bool {
         !included.isEmpty && included.contains(where: \.isShowingCachedData)
+    }
+
+    package var uncountedChatPrograms: [ChatProgram] {
+        guard !included.isEmpty else { return [] }
+        return ChatProgram.allCases
+            .filter { candidate in
+                !included.allSatisfy { host in
+                    host.programs.contains { $0.program == candidate.rawValue }
+                }
+            }
+            .sorted { $0.chatName.localizedCaseInsensitiveCompare($1.chatName) == .orderedAscending }
+    }
+
+    package func displayName(for program: String) -> String {
+        if let found = programs.first(where: { $0.program == program }) {
+            return found.displayName
+        }
+        for host in included {
+            if let found = host.programs.first(where: { $0.program == program }) {
+                return found.displayName
+            }
+        }
+        return AgentUsageReport.Program.displayName(for: program)
     }
 
     package var timeZones: [String] {
@@ -1015,9 +1046,13 @@ package struct AgentUsageScope: Equatable {
     private static func programs(in hosts: [IncludedHost]) -> [Program] {
         var order: [String] = []
         var byProgram: [String: [AgentUsageReport.Program.TokenUsage]] = [:]
+        var namesByProgram: [String: String] = [:]
         for host in hosts {
             for program in host.programs where program.okTotals != nil {
-                if byProgram[program.program] == nil { order.append(program.program) }
+                if byProgram[program.program] == nil {
+                    order.append(program.program)
+                    namesByProgram[program.program] = program.displayName
+                }
                 byProgram[program.program, default: []].append(program.tokenUsage)
             }
         }
@@ -1039,6 +1074,7 @@ package struct AgentUsageScope: Equatable {
             }
             return Program(
                 program: name,
+                displayName: namesByProgram[name],
                 totals: AgentUsageReport.Totals(
                     today: todayAcc.summary,
                     last7Days: last7Acc.summary,

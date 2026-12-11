@@ -3,9 +3,9 @@
 
 在 iPhone 或 iPad 上查看 Claude Code、Codex 和 Antigravity CLI 的用量额度（Usage Limits），并用主屏和锁屏小组件查看账号额度与重置时间。
 
-Usage 还会显示每台 Host 上的 Agent 最近 30 天用了多少 token，以及按 API 标价折算的估算费用。估算费用不是你的订阅账单。
+Usage 还会显示每台 Host 上的 Claude Code、Codex、Antigravity CLI、Oh My Pi 和 Pi 最近 30 天用了多少 token，以及按 API 标价折算的估算费用（当模型不在内置价目表中时，回退采用会话记录中的费用）。估算费用不是你的订阅账单。
 
-你需要在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)，并准备一台装有 Heeler 插件 0.7.0 或更新版本的 macOS 或 Linux Host，或在 [Herdr Core](herdr-core.md#host-helper)、[Tmux](tmux.md#host-helper) 或 [Rex](rex.md#host-helper) Host 上安装 Host Helper。Antigravity CLI 用量需要 Heeler 插件 0.10.0 或更新版本（或 Host Helper 0.5.8 及更新版本），其 Usage Limits 还要求 Host 上装有 `agy` 1.1.11 或更新版本。
+你需要在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)，并准备一台装有 Heeler 插件 0.7.0 或更新版本的 macOS 或 Linux Host，或在 [Herdr Core](herdr-core.md#host-helper)、[Tmux](tmux.md#host-helper) 或 [Rex](rex.md#host-helper) Host 上安装 Host Helper。Antigravity CLI 用量需要 Heeler 插件 0.10.0 或更新版本（或 Host Helper 0.5.8 及更新版本），其 Usage Limits 还要求 Host 上装有 `agy` 1.1.11 或更新版本。Oh My Pi 与 Pi 的 Token Usage 需要 Host Helper 0.5.24 或更新版本（或更新后的插件）。
 
 ## 配置 Host
 

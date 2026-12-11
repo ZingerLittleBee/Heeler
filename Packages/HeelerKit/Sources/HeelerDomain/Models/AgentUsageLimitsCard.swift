@@ -37,9 +37,7 @@ package enum AgentUsageLimitsCard: Identifiable, Equatable {
         (report.programs ?? []).flatMap { program -> [Self] in
             let whole = Self.limits(
                 accountID: nil, program: program.program, account: nil, limits: program.usageLimits)
-            if (program.program == "claude" || program.program == "codex" || program.program == "agy"),
-                program.usageLimits.state == "disabled"
-            {
+            if !program.supportsUsageLimits || program.usageLimits.state == "disabled" {
                 return [whole]
             }
             return accountCards(program)

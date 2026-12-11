@@ -51190,6 +51190,28 @@
         }
       }
     },
+    "Not counted in Token Usage: %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トークン使用量に含まれていません: %@。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未计入 Token 用量：%@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未計入 Token 用量：%@。"
+          }
+        }
+      }
+    },
     "Not delivered. It's no longer in the Agent's input box." : {
       "localizations" : {
         "ja" : {

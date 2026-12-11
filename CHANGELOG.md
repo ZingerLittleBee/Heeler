@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Count Oh My Pi (`omp`) and Pi (`pi`) sessions in **Usage** alongside Claude Code, Codex, and Antigravity CLI, backed by a registry-driven adapter pipeline with self-describing program metadata, transcript-recorded cost fallback for models outside the bundled price table, single-file rescanning on in-place or atomic rewrites, and a footer note naming Chat Agents not counted in Token Usage yet. (#1023)
 - Load older conversations in **Resume Conversation** beyond the newest 20 per program. Each directory section shows a compact **Show More** row when earlier conversations within the last 30 days may exist, expanding only that directory in place without jumping other groups, and a **Show Earlier Folders** control at the bottom appends older folders on demand while reopening the sheet still starts fast with the newest 20. (#1169)
 - Inspect, export, and clear local redacted SSH diagnostics and MetricKit reports in **Settings › Diagnostics**. Diagnostics stay on the device, redact hostnames, IP addresses, usernames, paths, commands, and credentials before storage, and export as a single JSON report.
 - Keep the message you sent in view while you read the Agent's reply in **Chat**. When you scroll past your last message, a band under the header shows it on one line, with a long or multi-line message cut in the middle. Touch and hold the band to read the whole message and **Copy Message**. (PR #1136)

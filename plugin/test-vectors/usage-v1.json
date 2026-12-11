@@ -15,6 +15,12 @@
   "programs": [
     {
       "program": "claude",
+      "displayName": "Claude Code",
+      "capabilities": {
+        "tokenUsage": true,
+        "accounts": true,
+        "usageLimits": true
+      },
       "tokenUsage": {
         "state": "ok",
         "totals": {
@@ -1217,6 +1223,12 @@
     },
     {
       "program": "codex",
+      "displayName": "Codex",
+      "capabilities": {
+        "tokenUsage": true,
+        "accounts": true,
+        "usageLimits": true
+      },
       "tokenUsage": {
         "state": "ok",
         "totals": {
@@ -2344,6 +2356,12 @@
     },
     {
       "program": "agy",
+      "displayName": "Antigravity",
+      "capabilities": {
+        "tokenUsage": true,
+        "accounts": true,
+        "usageLimits": true
+      },
       "tokenUsage": {
         "state": "ok",
         "totals": {
@@ -3474,6 +3492,1202 @@
           "source": "home"
         }
       ]
+    },
+    {
+      "program": "omp",
+      "displayName": "Oh My Pi",
+      "capabilities": {
+        "tokenUsage": true,
+        "accounts": false,
+        "usageLimits": false
+      },
+      "tokenUsage": {
+        "state": "ok",
+        "totals": {
+          "today": {
+            "tokens": {
+              "input": 2000,
+              "cacheRead": 10000,
+              "cacheWrite": 500,
+              "output": 400,
+              "reasoning": 0,
+              "total": 12900
+            },
+            "estimatedCostUSD": 0.028124999999999997,
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "claude-opus-4-5",
+                "totalTokens": 12900,
+                "estimatedCostUSD": 0.028124999999999997,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/omp",
+                "totalTokens": 12900,
+                "estimatedCostUSD": 0.028124999999999997,
+                "unpricedTokens": 0
+              }
+            ]
+          },
+          "last7Days": {
+            "tokens": {
+              "input": 2000,
+              "cacheRead": 10000,
+              "cacheWrite": 500,
+              "output": 400,
+              "reasoning": 0,
+              "total": 12900
+            },
+            "estimatedCostUSD": 0.028124999999999997,
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "claude-opus-4-5",
+                "totalTokens": 12900,
+                "estimatedCostUSD": 0.028124999999999997,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/omp",
+                "totalTokens": 12900,
+                "estimatedCostUSD": 0.028124999999999997,
+                "unpricedTokens": 0
+              }
+            ]
+          },
+          "last30Days": {
+            "tokens": {
+              "input": 2000,
+              "cacheRead": 10000,
+              "cacheWrite": 500,
+              "output": 400,
+              "reasoning": 0,
+              "total": 12900
+            },
+            "estimatedCostUSD": 0.028124999999999997,
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "claude-opus-4-5",
+                "totalTokens": 12900,
+                "estimatedCostUSD": 0.028124999999999997,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/omp",
+                "totalTokens": 12900,
+                "estimatedCostUSD": 0.028124999999999997,
+                "unpricedTokens": 0
+              }
+            ]
+          }
+        },
+        "daily": [
+          {
+            "date": "2026-09-24",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-25",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-26",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-27",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-28",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-29",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-30",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-01",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-02",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-03",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-04",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-05",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-06",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-07",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-08",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-09",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-10",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-11",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-12",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-13",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-14",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-15",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-16",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-17",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-18",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-19",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-20",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-21",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-22",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-23",
+            "tokens": {
+              "input": 2000,
+              "cacheRead": 10000,
+              "cacheWrite": 500,
+              "output": 400,
+              "reasoning": 0,
+              "total": 12900
+            },
+            "estimatedCostUSD": 0.028124999999999997,
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "claude-opus-4-5",
+                "totalTokens": 12900,
+                "estimatedCostUSD": 0.028124999999999997,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/omp",
+                "totalTokens": 12900,
+                "estimatedCostUSD": 0.028124999999999997,
+                "unpricedTokens": 0
+              }
+            ]
+          }
+        ],
+        "models": [
+          {
+            "model": "claude-opus-4-5",
+            "tokens": {
+              "input": 2000,
+              "cacheRead": 10000,
+              "cacheWrite": 500,
+              "output": 400,
+              "reasoning": 0,
+              "total": 12900
+            },
+            "estimatedCostUSD": 0.028124999999999997,
+            "unpricedTokens": 0,
+            "priced": true
+          }
+        ],
+        "directories": [
+          {
+            "path": "/work/omp",
+            "tokens": {
+              "input": 2000,
+              "cacheRead": 10000,
+              "cacheWrite": 500,
+              "output": 400,
+              "reasoning": 0,
+              "total": 12900
+            },
+            "estimatedCostUSD": 0.028124999999999997,
+            "unpricedTokens": 0
+          }
+        ]
+      },
+      "usageLimits": {
+        "state": "disabled"
+      }
+    },
+    {
+      "program": "pi",
+      "displayName": "Pi",
+      "capabilities": {
+        "tokenUsage": true,
+        "accounts": false,
+        "usageLimits": false
+      },
+      "tokenUsage": {
+        "state": "ok",
+        "totals": {
+          "today": {
+            "tokens": {
+              "input": 500,
+              "cacheRead": 200,
+              "cacheWrite": 0,
+              "output": 100,
+              "reasoning": 0,
+              "total": 800
+            },
+            "estimatedCostUSD": 0.00231,
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gpt-5.3-codex",
+                "totalTokens": 800,
+                "estimatedCostUSD": 0.00231,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/pi",
+                "totalTokens": 800,
+                "estimatedCostUSD": 0.00231,
+                "unpricedTokens": 0
+              }
+            ]
+          },
+          "last7Days": {
+            "tokens": {
+              "input": 500,
+              "cacheRead": 200,
+              "cacheWrite": 0,
+              "output": 100,
+              "reasoning": 0,
+              "total": 800
+            },
+            "estimatedCostUSD": 0.00231,
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gpt-5.3-codex",
+                "totalTokens": 800,
+                "estimatedCostUSD": 0.00231,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/pi",
+                "totalTokens": 800,
+                "estimatedCostUSD": 0.00231,
+                "unpricedTokens": 0
+              }
+            ]
+          },
+          "last30Days": {
+            "tokens": {
+              "input": 500,
+              "cacheRead": 200,
+              "cacheWrite": 0,
+              "output": 100,
+              "reasoning": 0,
+              "total": 800
+            },
+            "estimatedCostUSD": 0.00231,
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gpt-5.3-codex",
+                "totalTokens": 800,
+                "estimatedCostUSD": 0.00231,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/pi",
+                "totalTokens": 800,
+                "estimatedCostUSD": 0.00231,
+                "unpricedTokens": 0
+              }
+            ]
+          }
+        },
+        "daily": [
+          {
+            "date": "2026-09-24",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-25",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-26",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-27",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-28",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-29",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-09-30",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-01",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-02",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-03",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-04",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-05",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-06",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-07",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-08",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-09",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-10",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-11",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-12",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-13",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-14",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-15",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-16",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-17",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-18",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-19",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-20",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-21",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-22",
+            "tokens": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "reasoning": 0,
+              "total": 0
+            },
+            "estimatedCostUSD": 0,
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
+          },
+          {
+            "date": "2026-10-23",
+            "tokens": {
+              "input": 500,
+              "cacheRead": 200,
+              "cacheWrite": 0,
+              "output": 100,
+              "reasoning": 0,
+              "total": 800
+            },
+            "estimatedCostUSD": 0.00231,
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gpt-5.3-codex",
+                "totalTokens": 800,
+                "estimatedCostUSD": 0.00231,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/pi",
+                "totalTokens": 800,
+                "estimatedCostUSD": 0.00231,
+                "unpricedTokens": 0
+              }
+            ]
+          }
+        ],
+        "models": [
+          {
+            "model": "gpt-5.3-codex",
+            "tokens": {
+              "input": 500,
+              "cacheRead": 200,
+              "cacheWrite": 0,
+              "output": 100,
+              "reasoning": 0,
+              "total": 800
+            },
+            "estimatedCostUSD": 0.00231,
+            "unpricedTokens": 0,
+            "priced": true
+          }
+        ],
+        "directories": [
+          {
+            "path": "/work/pi",
+            "tokens": {
+              "input": 500,
+              "cacheRead": 200,
+              "cacheWrite": 0,
+              "output": 100,
+              "reasoning": 0,
+              "total": 800
+            },
+            "estimatedCostUSD": 0.00231,
+            "unpricedTokens": 0
+          }
+        ]
+      },
+      "usageLimits": {
+        "state": "disabled"
+      }
     }
   ]
 }

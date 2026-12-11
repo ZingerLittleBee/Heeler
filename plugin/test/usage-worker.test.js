@@ -286,6 +286,27 @@ test("the shared v1 vector comes from the worker's Claude and Codex aggregation"
     { step_index: 2, type: "PLANNER_RESPONSE", created_at: timestamp,
       input_tokens: 1000, cache_read_tokens: 4000, output_tokens: 500 },
   ].map(line => JSON.stringify(line)).join("\n") + "\n");
+  const ompSessions = join(f.env.HOME, ".omp", "agent", "sessions", "-work-omp");
+  mkdirSync(ompSessions, { recursive: true });
+  writeFileSync(join(ompSessions, "2026-10-23T00-00-00-000Z_vector-omp.jsonl"), [
+    { type: "title", v: 1, title: "Vector OMP", pad: "        " },
+    { type: "session", version: 3, id: "vector-omp", timestamp, cwd: "/work/omp" },
+    { type: "message", id: "omp-turn-1", parentId: null, timestamp, message: {
+      role: "assistant", provider: "anthropic", model: "claude-opus-4-5",
+      usage: { input: 2000, cacheRead: 10000, cacheWrite: 500, output: 400, totalTokens: 12900 },
+      stopReason: "stop",
+    } },
+  ].map(line => JSON.stringify(line)).join("\n") + "\n");
+  const piSessions = join(f.env.HOME, ".pi", "agent", "sessions", "--work-pi--");
+  mkdirSync(piSessions, { recursive: true });
+  writeFileSync(join(piSessions, "2026-10-23T00-00-00-000Z_vector-pi.jsonl"), [
+    { type: "session", version: 3, id: "vector-pi", timestamp, cwd: "/work/pi" },
+    { type: "message", id: "pi-turn-1", parentId: null, timestamp, message: {
+      role: "assistant", provider: "openai", model: "gpt-5.3-codex",
+      usage: { input: 500, cacheRead: 200, cacheWrite: 0, output: 100, totalTokens: 800 },
+      stopReason: "stop",
+    } },
+  ].map(line => JSON.stringify(line)).join("\n") + "\n");
   const report = await f.finish("Asia/Shanghai");
   const expected = { input: 1200, cacheRead: 830000, cacheWrite: 41000, output: 9800, reasoning: 0, total: 882000 };
   assert.deepEqual(claude(report).totals.today.tokens, expected);
@@ -364,6 +385,26 @@ test("the shared v1 vector comes from the worker's Claude and Codex aggregation"
   const agySuggestions = agyProgram.accountSuggestions;
   assert.deepEqual(agySuggestions, [{ directory: join(f.env.HOME, ".gemini", "antigravity-cli-personal"), name: "antigravity-cli-personal", source: "home" }]);
   agySuggestions[0].directory = "/Users/u/.gemini/antigravity-cli-personal";
+  const ompProgram = report.programs[3];
+  assert.equal(ompProgram.program, "omp");
+  assert.equal(ompProgram.displayName, "Oh My Pi");
+  assert.deepEqual(ompProgram.capabilities, { tokenUsage: true, accounts: false, usageLimits: false });
+  assert.deepEqual(ompProgram.usageLimits, { state: "disabled" });
+  assert.equal(ompProgram.accounts, undefined);
+  assert.deepEqual(ompProgram.tokenUsage.totals.today.tokens,
+    { input: 2000, cacheRead: 10000, cacheWrite: 500, output: 400, reasoning: 0, total: 12900 });
+  assert.deepEqual(ompProgram.tokenUsage.directories.map(directory => [directory.path, directory.tokens.total]),
+    [["/work/omp", 12900]]);
+  const piProgram = report.programs[4];
+  assert.equal(piProgram.program, "pi");
+  assert.equal(piProgram.displayName, "Pi");
+  assert.deepEqual(piProgram.capabilities, { tokenUsage: true, accounts: false, usageLimits: false });
+  assert.deepEqual(piProgram.usageLimits, { state: "disabled" });
+  assert.equal(piProgram.accounts, undefined);
+  assert.deepEqual(piProgram.tokenUsage.totals.today.tokens,
+    { input: 500, cacheRead: 200, cacheWrite: 0, output: 100, reasoning: 0, total: 800 });
+  assert.deepEqual(piProgram.tokenUsage.directories.map(directory => [directory.path, directory.tokens.total]),
+    [["/work/pi", 800]]);
   report.generatedAt = report.scan.coveredThrough = "2026-10-23T12:34:56.000Z";
   report.scan.coveredFrom = "2026-10-23";
   for (const { tokenUsage } of [...report.programs, ...accounts, ...codexAccounts, ...agyAccounts]) {

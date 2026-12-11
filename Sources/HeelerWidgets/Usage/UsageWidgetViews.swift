@@ -609,6 +609,8 @@ struct UsageLimitsWidgetView: View {
         case "claude": "Claude Code"
         case "codex": "Codex"
         case "agy": "Antigravity"
+        case "omp": "Oh My Pi"
+        case "pi": "Pi"
         case let program?: program
         case nil: String(localized: "Usage Limits")
         }
@@ -1407,7 +1409,9 @@ enum UsageWidgetColor {
             return switch program {
             case "claude": .primary
             case "codex": .primary.opacity(0.6)
-            default: .primary.opacity(0.38)
+            case "agy": .primary.opacity(0.42)
+            case "omp": .primary.opacity(0.75)
+            default: .primary.opacity(0.32)
             }
         }
         return AgentUsageStyle.color(for: program)
