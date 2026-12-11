@@ -207,7 +207,8 @@ struct HerdrCoreConsolePlacementTests {
         defer { store.setHosts([]) }
         let projection = try #require(store.coreProjection(on: host.id))
         try await waitUntil("checkout resolution") { !projection.isAwaitingCheckouts }
-        let agentName = HerdrCoreOrganization.agentNameLabelValue(pid: 41, kind: "claude", name: "Review")
+        let kind = try #require(projection.agentsByPane["t0"]?.agent.kind)
+        let agentName = HerdrCoreOrganization.agentNameLabelValue(pid: 41, kind: kind, name: "Review")
         let updates: [(HerdrCoreEvent, AgentStatus)] = [
             (Self.statusEvent("done"), .done),
             (.turn(terminal: "t0", turn: 1, state: "done"), .done),
