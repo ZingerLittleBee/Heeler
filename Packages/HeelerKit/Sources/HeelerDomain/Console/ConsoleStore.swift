@@ -2724,7 +2724,9 @@ package final class ConsoleStore {
     package func hasForegroundChatInitialLoad(on hostID: Host.ID) -> Bool {
         chatStores.contains {
             $0.key.hostID == hostID
-                && ($0.value.isPerformingForegroundInitialLoad || $0.value.isPerformingVisibleStep)
+                && ($0.value.isPerformingForegroundInitialLoad
+                    || $0.value.isPerformingVisibleStep
+                    || $0.value.hasPendingPreemptingVisibleRead)
         }
     }
 
@@ -2777,7 +2779,10 @@ package final class ConsoleStore {
             stillLoading = withObservationTracking {
                 var loading = false
                 for (id, store) in chatStores where id.hostID == hostID {
-                    if store.isPerformingForegroundInitialLoad || store.isPerformingVisibleStep {
+                    if store.isPerformingForegroundInitialLoad
+                        || store.isPerformingVisibleStep
+                        || store.hasPendingPreemptingVisibleRead
+                    {
                         loading = true
                     }
                 }
@@ -2842,7 +2847,7 @@ package final class ConsoleStore {
     private func preemptBackgroundPrefetchForVisibleChat(_ visibleAgentID: ConsoleAgent.ID) {
         let hostID = visibleAgentID.hostID
         guard let chat = chatStores[visibleAgentID],
-            chat.isPerformingForegroundInitialLoad || chat.isPerformingVisibleStep
+            chat.shouldPreemptBackgroundPrefetch
         else { return }
         var preemptedPrefetch = false
         if let runningTask = chatPrefetchTasks[hostID],

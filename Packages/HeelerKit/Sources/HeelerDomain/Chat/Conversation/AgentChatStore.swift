@@ -501,7 +501,19 @@ package final class AgentChatStore {
     }
 
     @ObservationIgnored package private(set) var isPerformingVisibleStep = false
+    @ObservationIgnored package private(set) var isPerformingPreemptingVisibleStep = false
+    @ObservationIgnored private var needsUserRequestedVisibleRead = false
     @ObservationIgnored private var isRunningUnviewedPrefetch = false
+
+    package var hasPendingPreemptingVisibleRead: Bool {
+        guard isVisible, !isSuspended, isHostConnected else { return false }
+        if needsFastInitialOpen || needsUserRequestedVisibleRead || isRetrying { return true }
+        return olderRequest != nil && !isBackingOffTimeout
+    }
+
+    package var shouldPreemptBackgroundPrefetch: Bool {
+        isPerformingForegroundInitialLoad || isPerformingPreemptingVisibleStep || hasPendingPreemptingVisibleRead
+    }
     @ObservationIgnored private var warmedPrefetchKey: (generation: Int, revision: Int)?
     @ObservationIgnored private var prefetchEntriesRevision = 0
 
@@ -1199,6 +1211,8 @@ package final class AgentChatStore {
         viewers.remove(viewer)
         guard viewers.isEmpty else { return }
         isVisible = false
+        needsFastInitialOpen = false
+        needsUserRequestedVisibleRead = false
         stopLoop()
         startLoop(afterPause: true)
         blocked.hide()
@@ -1238,6 +1252,7 @@ package final class AgentChatStore {
         viewers.removeAll()
         isVisible = false
         needsFastInitialOpen = false
+        needsUserRequestedVisibleRead = false
         needsDeferredAgentRefresh = false
         warmedPrefetchKey = nil
         postOpenSaveTask?.cancel()
@@ -1463,6 +1478,7 @@ package final class AgentChatStore {
         guard canLoad, case .following = conversation.phase else { return }
         olderRequest = !automatic ? .user : conversation.seeksLatestPrompt ? .latestPrompt : .automatic
         conversation.older = .loading
+        if !automatic { requestUserVisibleRead() }
         wake()
     }
 
@@ -1613,6 +1629,7 @@ package final class AgentChatStore {
         readTimedOutConversationNow()
         retryRequests += 1
         isRetrying = true
+        requestUserVisibleRead()
         wake()
     }
 
@@ -1631,6 +1648,7 @@ package final class AgentChatStore {
     /// way may have begun too early to see.
     package func readAgain(within window: Duration, until isEnough: @MainActor () -> Bool = { false }) async -> Bool {
         let begun = readsBegun
+        requestUserVisibleRead()
         wake()
         let deadline = ContinuousClock.now + window
         while lastAppliedRead <= begun, !isEnough() {
@@ -1660,6 +1678,7 @@ package final class AgentChatStore {
         if source.sessionEvidence == nil { needsAgentRefresh = true }
         nextOpen = nil
         failedOpens = 0
+        requestUserVisibleRead()
         wake()
     }
 
@@ -1753,6 +1772,7 @@ package final class AgentChatStore {
             // herdr may have adopted the session already (a `/new` since its
             // last idle recheck): asking now rebinds Chat within one step.
             needsAgentRefresh = true
+            requestUserVisibleRead()
             wake()
         case .unknown:
             break
@@ -1979,12 +1999,25 @@ package final class AgentChatStore {
             }
         }
         let runningVisible = isVisible
-        if runningVisible {
-            isPerformingVisibleStep = true
-            source.onWillPerformVisibleRead?()
-        }
         let retries = retryRequests
         let backingOff = isBackingOffTimeout
+        if runningVisible {
+            let fastInitialOpen = deferSecondaryAfterInitialOpen || needsFastInitialOpen
+            let userRequested = needsUserRequestedVisibleRead
+            needsUserRequestedVisibleRead = false
+            let preemptsPrefetch =
+                fastInitialOpen
+                || isPerformingForegroundInitialLoad
+                || isRetrying
+                || (olderRequest != nil && !backingOff)
+                || userRequested
+            isPerformingVisibleStep = true
+            isPerformingPreemptingVisibleStep = preemptsPrefetch
+            needsFastInitialOpen = false
+            if preemptsPrefetch {
+                source.onWillPerformVisibleRead?()
+            }
+        }
         if !backingOff, timeoutRetry != nil {
             nextOpen = nil
             if agentRefreshFailure != nil { needsAgentRefresh = true }
@@ -2000,7 +2033,10 @@ package final class AgentChatStore {
                     needsAgentRefresh = true
                 }
             }
-            if runningVisible { isPerformingVisibleStep = false }
+            if runningVisible {
+                isPerformingVisibleStep = false
+                isPerformingPreemptingVisibleStep = false
+            }
             if isRetrying, retries == retryRequests, !Task.isCancelled { isRetrying = false }
             if stepReadTheHost, !Task.isCancelled {
                 noteReadOutcome()
@@ -2483,7 +2519,6 @@ package final class AgentChatStore {
                 }
                 self.isWatchingWhileHidden = !self.isVisible
                 let fastInitialOpen = self.isVisible && self.needsFastInitialOpen
-                if fastInitialOpen { self.needsFastInitialOpen = false }
                 await self.step(deferSecondaryAfterInitialOpen: fastInitialOpen)
                 guard !Task.isCancelled, self.shouldRunLoop else { break }
                 // The next page of a request doesn't wait for the pace.
@@ -2545,6 +2580,14 @@ package final class AgentChatStore {
             sleeper.cancel()
         } else {
             wakeRequested = true
+        }
+    }
+
+    private func requestUserVisibleRead() {
+        guard isVisible, !hasEnded else { return }
+        needsUserRequestedVisibleRead = true
+        if !isSuspended, isHostConnected {
+            source.onWillPerformVisibleRead?()
         }
     }
 
@@ -3138,12 +3181,14 @@ package final class AgentChatStore {
             needsCodexHoldCheck = true
             adopt(resolveReported(agent.agentSession))
             needsAgentRefresh = true
+            requestUserVisibleRead()
             wake()
             return
         }
         if program != .claude, let picks = source.picks, let process = list.process {
             try? await picks.confirm(candidate, process, pin)
         }
+        requestUserVisibleRead()
         sessionEvidenceMayHaveChanged()
         switchFollowTask?.cancel()
         switchFollowTask = Task { [weak self] in
@@ -3631,10 +3676,12 @@ package final class AgentChatStore {
             try await picks.confirm(candidate, list, pin)
             pickConfirmation = .confirmed
             candidates = .notAsked
+            requestUserVisibleRead()
             sessionEvidenceMayHaveChanged()
         } catch TransportError.coreMutationOutcomeUnknown {
             pickConfirmation = .outcomeUnknown
             // If it landed, the core's labels event brings it to the next check.
+            requestUserVisibleRead()
             sessionEvidenceMayHaveChanged()
         } catch {
             pickConfirmation = .failed(Self.message(for: error))
