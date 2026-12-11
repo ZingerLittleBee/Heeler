@@ -3937,6 +3937,10 @@ package final class ConsoleStore {
     package func requestRebuildForBench() {
         scheduleRebuild()
     }
+
+    package func flushRebuildForBench() {
+        flushScheduledRebuild()
+    }
     #endif
 
     private func scheduleRebuild(hostID: Host.ID? = nil) {
@@ -4028,7 +4032,10 @@ package final class ConsoleStore {
         }
         let previousConnected = previousStatuses.mapValues { $0 == .connected }
         let previousWidgetReadable = Dictionary(
-            uniqueKeysWithValues: current.map { ($0.host.id, canReadUsageForWidgets($0.host.id)) })
+            uniqueKeysWithValues: current.map {
+                let id = $0.host.id
+                return (id, canReadUsageForWidgets(id, status: previousStatuses[id]))
+            })
         _ = updateHostFacet(
             \.status, notifying: \.hostStatuses,
             from: nextStatuses.mapValues(Optional.some), defaultValue: nil)
@@ -4039,7 +4046,10 @@ package final class ConsoleStore {
         }
         let nextConnected = nextStatuses.mapValues { $0 == .connected }
         let nextWidgetReadable = Dictionary(
-            uniqueKeysWithValues: current.map { ($0.host.id, canReadUsageForWidgets($0.host.id)) })
+            uniqueKeysWithValues: current.map {
+                let id = $0.host.id
+                return (id, canReadUsageForWidgets(id, status: nextStatuses[id]))
+            })
         if nextConnected != previousConnected {
             publishUsageWidgets()
             publishedUsageWidgetsInRebuild = true
@@ -4839,7 +4849,12 @@ package final class ConsoleStore {
     }
 
     private func canReadUsageForWidgets(_ id: Host.ID) -> Bool {
-        switch hostStatuses[id] {
+        PerfTrace.count("console.widget-status-map")
+        return canReadUsageForWidgets(id, status: hostStatuses[id])
+    }
+
+    private func canReadUsageForWidgets(_ id: Host.ID, status: EventsSessionStatus?) -> Bool {
+        switch status {
         case .connected:
             true
         case .reconnecting(_, _, .herdrCoreNotRunning), .failed(.hostFeatureUnavailable):
