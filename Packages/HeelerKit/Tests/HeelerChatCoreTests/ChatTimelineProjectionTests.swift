@@ -933,6 +933,62 @@ struct ChatTimelineProjectionTests {
         Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: 2)
     }
 
+    @MainActor
+    @Test func replacementBuildersInvalidateBothCachesWithMatchingRevisions() async {
+        let cache = ChatTimelineProjection.Cache()
+        let turns = [Self.turn("u1"), Self.turn("u2", ended: false)]
+        let model = ChatTimelineModel()
+        let replacement = ChatTimelineModel()
+
+        func publish(_ model: ChatTimelineModel, older: ChatOlderHistory, settledAnswer: String) async -> ChatTimelineState {
+            let entries = [
+                ChatEntry(id: ChatEntryID("u1"), sourceOffset: 1, content: .user(ChatUserMessage(text: "old prompt"))),
+                ChatEntry(id: ChatEntryID("a1"), sourceOffset: 2, content: .assistant(ChatAssistantMessage(text: settledAnswer))),
+                ChatEntry(id: ChatEntryID("u2"), sourceOffset: 3, content: .user(ChatUserMessage(text: "new prompt"))),
+                ChatEntry(id: ChatEntryID("a2"), sourceOffset: 4, content: .assistant(ChatAssistantMessage(text: "new answer"))),
+            ]
+            model.update(
+                conversation: 1, input: ChatTimelineInput(entries: entries, older: older),
+                turns: turns, signals: Self.working, isReady: true)
+            await model.settled()
+            return model.state
+        }
+
+        let first = await publish(model, older: .available, settledAnswer: "first answer")
+        cache.prepare(for: first.identity)
+        Self.checkCachedProjection(first.rows, turns: turns, cache: cache, partitioned: first.rows.count)
+        Self.checkCachedProjection(first.rows, turns: turns, cache: cache, partitioned: 2)
+
+        let changed = await publish(replacement, older: .failed("retry"), settledAnswer: "replacement answer")
+        #expect(changed.identity != first.identity)
+        #expect(changed.generation == first.generation)
+        #expect(changed.revision == first.revision)
+        #expect(changed.rows.map(\.revision) == first.rows.map(\.revision))
+        cache.prepare(for: changed.identity)
+        let updated = Self.checkCachedProjection(changed.rows, turns: turns, cache: cache, partitioned: changed.rows.count)
+        #expect(updated.rows.first { $0.id == Self.entry("a1") }?.copyText == "replacement answer")
+        if case .olderHistory(let status)? = updated.rows.first?.content {
+            #expect(status == .failed("retry"))
+        } else {
+            Issue.record("The replacement model should show the failed older-history row")
+        }
+
+        replacement.reset()
+        let rebuilt = await publish(replacement, older: .loading, settledAnswer: "rebuilt answer")
+        #expect(rebuilt.identity != changed.identity)
+        #expect(rebuilt.generation == changed.generation)
+        #expect(rebuilt.revision == changed.revision)
+        #expect(rebuilt.rows.map(\.revision) == changed.rows.map(\.revision))
+        cache.prepare(for: rebuilt.identity)
+        let reset = Self.checkCachedProjection(rebuilt.rows, turns: turns, cache: cache, partitioned: rebuilt.rows.count)
+        #expect(reset.rows.first { $0.id == Self.entry("a1") }?.copyText == "rebuilt answer")
+        if case .olderHistory(let status)? = reset.rows.first?.content {
+            #expect(status == .loading)
+        } else {
+            Issue.record("The replacement builder should show the loading older-history row")
+        }
+    }
+
     @Test func directPromptStartsANewTurnWithoutTurnRecords() {
         let cache = ChatTimelineProjection.Cache()
         var rows = Self.finished + [Self.user("u2"), Self.tool("c3"), Self.text("answer2")]

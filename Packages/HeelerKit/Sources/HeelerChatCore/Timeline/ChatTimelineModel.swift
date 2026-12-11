@@ -9,7 +9,7 @@ import HeelerCore
 @MainActor
 @Observable
 package final class ChatTimelineModel {
-    package private(set) var state = ChatTimelineState.empty
+    package private(set) var state: ChatTimelineState
 
     private struct Request: Equatable {
         let conversation: Int
@@ -20,7 +20,7 @@ package final class ChatTimelineModel {
         let isReady: Bool
     }
 
-    @ObservationIgnored private var builder = ChatRowBuilder()
+    @ObservationIgnored private var builder: ChatRowBuilder
     @ObservationIgnored private var waiting: Request?
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var workerID: UUID?
@@ -33,7 +33,11 @@ package final class ChatTimelineModel {
     @ObservationIgnored package private(set) var measuredHeights: [ChatRowID: ChatMeasuredHeight] = [:]
     @ObservationIgnored package private(set) var measuredConversationGeneration: Int?
 
-    package init() {}
+    package init() {
+        let builder = ChatRowBuilder()
+        self.builder = builder
+        state = ChatTimelineState(rowBuilderEpoch: builder.epoch)
+    }
 
     /// Shows `input` as the conversation `conversation` numbers. Another
     /// conversation reloads the list at its end; `isReady` stays set within
@@ -118,8 +122,9 @@ package final class ChatTimelineModel {
         latestRequest = nil
         measuredHeights.removeAll()
         measuredConversationGeneration = nil
-        builder = ChatRowBuilder()
-        state = .empty
+        let builder = ChatRowBuilder()
+        self.builder = builder
+        state = ChatTimelineState(rowBuilderEpoch: builder.epoch)
     }
 
     /// Resolves once every request so far is published, for tests.

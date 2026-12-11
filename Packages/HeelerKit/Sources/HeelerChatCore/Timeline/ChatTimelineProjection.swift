@@ -58,6 +58,8 @@ package enum ChatTimelineProjection {
     }
 
     /// Memoizes settled segments and their combined projection across streaming updates.
+    /// Row revisions belong to one builder epoch. Prepare the cache for the
+    /// timeline state's identity before projecting its rows.
     package final class Cache {
         package struct Key: Hashable {
             package let segmentDigest: Int
@@ -98,6 +100,7 @@ package enum ChatTimelineProjection {
         }
 
         private var entries: [ChatRowID: (key: Key, entry: Entry)] = [:]
+        private var identity: ChatTimelineState.Identity?
         fileprivate var prefix: SettledPrefix?
 
 #if DEBUG
@@ -115,9 +118,16 @@ package enum ChatTimelineProjection {
             entries[id] = (key, entry)
         }
 
+        package func prepare(for identity: ChatTimelineState.Identity) {
+            guard self.identity != identity else { return }
+            removeAll()
+            self.identity = identity
+        }
+
         package func removeAll() {
             entries.removeAll()
             prefix = nil
+            identity = nil
         }
     }
 
