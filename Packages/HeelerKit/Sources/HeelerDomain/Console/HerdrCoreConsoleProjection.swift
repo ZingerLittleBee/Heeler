@@ -459,6 +459,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     }
 
     private func apply(_ event: HerdrCoreEvent) {
+        var changedPane: String? = nil
         switch event {
         case .created(let record), .restarted(let record):
             memory.noteTerminal(record, for: host.id)
@@ -514,6 +515,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             update(terminal) { $0.noteForeground(foreground) }
             noteTurns(of: terminal) { _, _ in }
             notifyProgramWatches(of: terminal, .sample(foreground))
+            changedPane = terminal
         case .status(let terminal, let status, let records, let reported):
             let currentRecord = self.records.first { $0.address == terminal }
             let previousState = currentRecord?.status?.normalizedState
@@ -533,6 +535,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             noteTurns(of: terminal) { state, kind in
                 state.noteStatus(word: nextState, turn: turn, kind: kind)
             }
+            changedPane = terminal
         case .turn(let terminal, let turn, _):
             let currentState = self.records.first { $0.address == terminal }?.status?.normalizedState
             if currentState != "working" && currentState != "blocked" {
@@ -540,6 +543,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             }
             update(terminal) { $0.turn = turn }
             noteTurns(of: terminal) { state, _ in state.noteTurn(turn) }
+            changedPane = terminal
         case .labels(let terminal, let labels):
             // A plugin names a new conversation with no other event: OpenCode 1.x
             // reports no status at all. A choice made on another device has none either,
@@ -554,6 +558,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             }
             update(terminal) { $0.labels = labels }
             sidebarRevision &+= 1
+            if let held, HerdrCoreOrganization.hasSamePlacementLabels(held, labels) {
+                changedPane = terminal
+            }
         case .keep(let terminal, let keep):
             update(terminal) { $0.keep = keep }
             return
@@ -601,13 +608,47 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         case .heartbeat, .unknown:
             return
         }
-        rebuildRows()
+        if changedPane.map(foldPaneRows(for:)) != true {
+            rebuildRows()
+        }
         publish()
     }
 
     private func update(_ address: String, _ change: (inout HerdrCoreTerminalRecord) -> Void) {
         guard let index = records.firstIndex(where: { $0.address == address }) else { return }
         change(&records[index])
+    }
+
+    private func foldPaneRows(for address: String) -> Bool {
+        guard !isAwaitingSnapshot, !isAwaitingCheckouts,
+            var terminal = terminalsByPane[address],
+            leavingAgentsByPane[address] == nil, departedAgentsByPane[address] == nil,
+            let index = records.firstIndex(where: { $0.address == address }),
+            records.lastIndex(where: { $0.address == address }) == index
+        else { return false }
+        let record = records[index]
+        // A desktop workspace can get its name and checkout from the foreground directory.
+        guard HerdrCoreOrganization.desktopSpace(ofWorkspace: terminal.workspaceID) == nil
+            || terminal.cwd == HerdrCoreOrganization.liveDirectory(of: record)
+        else { return false }
+
+        let row = HerdrCoreOrganization.rowInfo(
+            record, tabID: terminal.tabID, workspaceID: terminal.workspaceID,
+            isDone: memory.turnStates(for: host.id)[address]?.isDone == true)
+        guard row.agent?.agent == terminal.snapshotAgentKind else { return false }
+        if let info = row.agent {
+            guard var agent = agentsByPane[address] else { return false }
+            agent.agent = Agent(info)
+            agent.updateDirectory(from: row.pane)
+            if agentsByPane[address] != agent { agentsByPane[address] = agent }
+            listedAgentPIDs[address] = record.foreground?.pid
+        }
+        terminal.pane = row.pane
+        terminal.foregroundCommand = TerminalForegroundCommand.text(of: record)
+        if terminalsByPane[address] != terminal { terminalsByPane[address] = terminal }
+        let explanation = row.agent.flatMap { _ in HerdrCoreStatusExplanation(record: record) }
+        if statusExplanations[address] != explanation { statusExplanations[address] = explanation }
+        return true
     }
 
     private func foldTitle(_ title: String, for terminal: String) -> Bool {
