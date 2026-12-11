@@ -301,6 +301,27 @@ public final class SSHConnection: Sendable {
             timeout: timeout)
     }
 
+    /// The methods the server still accepts for `username`. After a key it
+    /// accepted with partial success, these are the steps left, such as
+    /// `keyboard-interactive` for a second factor.
+    public func authenticationMethods(
+        username: String,
+        timeout: Duration
+    ) async throws -> [String] {
+        try await driver.authenticationMethods(username: username, timeout: timeout)
+    }
+
+    public func authenticate(
+        username: String,
+        keyboardInteractive responder: @escaping SSHKeyboardInteractiveResponder,
+        timeout: Duration
+    ) async throws {
+        try await driver.authenticate(
+            username: username,
+            keyboardInteractive: responder,
+            timeout: timeout)
+    }
+
     public func execute(
         _ command: String,
         input: Data = Data(),

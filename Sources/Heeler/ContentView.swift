@@ -41,6 +41,9 @@ struct ContentView: View {
         }
         .equatable()
         .modifier(ContentViewEnvironment(app: app, session: session))
+        .sheet(item: Binding(get: { KeyboardInteractivePrompts.shared.current }, set: { _ in })) {
+            KeyboardInteractivePromptSheet(request: $0)
+        }
         .appAppearance(app.appearance, themes: app.terminal.themes, window: session.window)
         .background {
             ContentViewObservers(
@@ -272,4 +275,64 @@ private struct RestoredAgentReconciler: ViewModifier {
         app: HeelerAppModel(
             pushRegistration: PushRegistrationStore(), sceneDirectory: AgentSceneDirectory()),
         windowRoute: .constant(nil))
+}
+
+/// A Host's second login step (#1182): the server's own prompt text, such as
+/// a Duo menu or a code request, and a field for each answer.
+private struct KeyboardInteractivePromptSheet: View {
+    let request: KeyboardInteractivePrompts.Request
+    @State private var answers: [String]
+
+    init(request: KeyboardInteractivePrompts.Request) {
+        self.request = request
+        _answers = State(initialValue: Array(repeating: "", count: request.challenge.prompts.count))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if !request.challenge.instruction.isEmpty {
+                    Section {
+                        Text(verbatim: request.challenge.instruction)
+                    }
+                }
+                ForEach(request.challenge.prompts.indices, id: \.self) { index in
+                    let prompt = request.challenge.prompts[index]
+                    Section {
+                        Group {
+                            if prompt.echo {
+                                TextField("Answer", text: $answers[index])
+                            } else {
+                                SecureField("Answer", text: $answers[index])
+                            }
+                        }
+                        .textContentType(.oneTimeCode)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit(submit)
+                    } header: {
+                        Text(verbatim: prompt.text)
+                            .textCase(nil)
+                    }
+                }
+            }
+            .navigationTitle(Text("Sign In to \(request.hostName)"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        KeyboardInteractivePrompts.shared.answer(request.id, with: nil)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Continue", action: submit)
+                }
+            }
+        }
+        .interactiveDismissDisabled()
+    }
+
+    private func submit() {
+        KeyboardInteractivePrompts.shared.answer(request.id, with: answers)
+    }
 }

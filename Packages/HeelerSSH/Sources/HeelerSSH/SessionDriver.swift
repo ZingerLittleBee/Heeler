@@ -399,6 +399,101 @@ actor SessionDriver {
         }
     }
 
+    /// Asks the server, with a `none` request, which methods it still
+    /// accepts. Empty when that request itself authenticated the session.
+    func authenticationMethods(username: String, timeout: Duration) async throws -> [String] {
+        try await withDiagnosticPhase("authentication method list") {
+            await acquireOperation()
+            defer { releaseOperation() }
+
+            guard stateMachine.canAuthenticate, let session else {
+                throw SSHError.connectionInvalidated
+            }
+            guard !username.isEmpty else { throw SSHError.authenticationFailed }
+            let deadline = ContinuousClock.now.advanced(by: timeout)
+            let methods = Mutex<String?>(nil)
+
+            do {
+                let result = try await repeatUntilComplete(deadline: deadline) {
+                    username.withCString { usernamePointer in
+                        guard
+                            let list = libssh2_userauth_list(
+                                session, usernamePointer, UInt32(username.utf8.count))
+                        else {
+                            if libssh2_userauth_authenticated(session) != 0 { return 0 }
+                            let code = libssh2_session_last_errno(session)
+                            return code == 0 ? LIBSSH2_ERROR_PROTO : code
+                        }
+                        let text = String(cString: list)
+                        methods.withLock { $0 = text }
+                        return 0
+                    }
+                }
+                guard result == 0 else { throw mapSessionError(result) }
+                guard let text = methods.withLock({ $0 }) else {
+                    guard stateMachine.completeAuthentication() else {
+                        throw SSHError.connectionInvalidated
+                    }
+                    return []
+                }
+                return text.split(separator: ",").map(String.init)
+            } catch {
+                let normalized = normalize(error)
+                if normalized != .authenticationFailed {
+                    invalidateResources()
+                }
+                throw normalized
+            }
+        }
+    }
+
+    func authenticate(
+        username: String,
+        keyboardInteractive responder: @escaping SSHKeyboardInteractiveResponder,
+        timeout: Duration
+    ) async throws {
+        try await withDiagnosticPhase("keyboard-interactive authentication") {
+            await acquireOperation()
+            defer { releaseOperation() }
+
+            guard stateMachine.canAuthenticate, let session else {
+                throw SSHError.connectionInvalidated
+            }
+            guard !username.isEmpty else { throw SSHError.authenticationFailed }
+            let deadline = ContinuousClock.now.advanced(by: timeout)
+            // libssh2 hands the callback the session's abstract pointer,
+            // which is `activity`; the responder rides on it for this call.
+            let context = KeyboardInteractiveContext(responder: responder)
+            activity.keyboardInteractive.withLock { $0 = context }
+            defer { activity.keyboardInteractive.withLock { $0 = nil } }
+
+            do {
+                let result = try await repeatUntilComplete(deadline: deadline) {
+                    username.withCString { usernamePointer in
+                        libssh2_userauth_keyboard_interactive_ex(
+                            session,
+                            usernamePointer,
+                            UInt32(username.utf8.count),
+                            answerKeyboardInteractive)
+                    }
+                }
+                guard result == 0 else {
+                    if context.wasCancelled { throw SSHError.cancelled }
+                    throw mapAuthenticationError(result)
+                }
+                guard stateMachine.completeAuthentication() else {
+                    throw SSHError.connectionInvalidated
+                }
+            } catch {
+                let normalized = normalize(error)
+                if normalized != .authenticationFailed {
+                    invalidateResources()
+                }
+                throw normalized
+            }
+        }
+    }
+
     func execute(
         command: String,
         input: Data,
@@ -8056,6 +8151,68 @@ private func signPublicKey(
         return 0
     } catch {
         return LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED
+    }
+}
+
+final class KeyboardInteractiveContext: Sendable {
+    let responder: SSHKeyboardInteractiveResponder
+    private let cancelled = Mutex(false)
+
+    init(responder: @escaping SSHKeyboardInteractiveResponder) {
+        self.responder = responder
+    }
+
+    var wasCancelled: Bool { cancelled.withLock { $0 } }
+
+    func noteCancelled() { cancelled.withLock { $0 = true } }
+}
+
+private func answerKeyboardInteractive(
+    _ name: UnsafePointer<CChar>?,
+    _ nameLength: Int32,
+    _ instruction: UnsafePointer<CChar>?,
+    _ instructionLength: Int32,
+    _ promptCount: Int32,
+    _ prompts: UnsafePointer<LIBSSH2_USERAUTH_KBDINT_PROMPT>?,
+    _ responses: UnsafeMutablePointer<LIBSSH2_USERAUTH_KBDINT_RESPONSE>?,
+    _ abstract: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
+) {
+    // A round with no prompts (OpenSSH ends PAM with one) needs no answer.
+    guard promptCount > 0, let prompts, let responses else { return }
+    func text(_ pointer: UnsafeRawPointer?, _ length: Int) -> String {
+        guard let pointer, length > 0 else { return "" }
+        return String(decoding: UnsafeRawBufferPointer(start: pointer, count: length), as: UTF8.self)
+    }
+    guard
+        let activityPointer = abstract?.pointee,
+        let context = Unmanaged<SessionActivity>.fromOpaque(activityPointer)
+            .takeUnretainedValue()
+            .keyboardInteractive.withLock({ $0 })
+    else { return }
+    // Once the user has cancelled, later rounds go back empty unasked.
+    guard !context.wasCancelled else { return }
+
+    let challenge = SSHKeyboardInteractiveChallenge(
+        name: text(name, Int(nameLength)),
+        instruction: text(instruction, Int(instructionLength)),
+        prompts: (0..<Int(promptCount)).map { index in
+            SSHKeyboardInteractivePrompt(
+                text: text(prompts[index].text, prompts[index].length),
+                echo: prompts[index].echo != 0)
+        })
+    guard let answers = context.responder(challenge), answers.count == Int(promptCount) else {
+        // Unanswered prompts go back empty, which the server refuses.
+        context.noteCancelled()
+        return
+    }
+    for (index, answer) in answers.enumerated() {
+        let bytes = Array(answer.utf8)
+        // libssh2 frees each response with the session's allocator, which
+        // SessionDriver leaves at the default malloc/free.
+        guard let allocation = malloc(max(bytes.count, 1)) else { continue }
+        bytes.withUnsafeBytes { allocation.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        responses[index].text = allocation.assumingMemoryBound(to: CChar.self)
+        responses[index].length = UInt32(bytes.count)
     }
 }
 

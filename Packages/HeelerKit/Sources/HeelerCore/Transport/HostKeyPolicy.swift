@@ -13,6 +13,31 @@ package struct HostKeyCandidate: Sendable, Equatable {
     }
 }
 
+/// One round of a server's keyboard-interactive login: its instruction and
+/// the prompts to answer, such as a Duo menu or a one-time-code request.
+package struct KeyboardInteractiveChallenge: Sendable, Equatable {
+    package struct Prompt: Sendable, Equatable {
+        package let text: String
+        /// False for an answer the server asks not to show.
+        package let echo: Bool
+
+        package init(text: String, echo: Bool) {
+            self.text = text
+            self.echo = echo
+        }
+    }
+
+    package let name: String
+    package let instruction: String
+    package let prompts: [Prompt]
+
+    package init(name: String, instruction: String, prompts: [Prompt]) {
+        self.name = name
+        self.instruction = instruction
+        self.prompts = prompts
+    }
+}
+
 /// Where a hop's trusted host-key fingerprints live in `KnownHostsStore`.
 package enum HostKeyTrust: Sendable, Equatable {
     /// Keyed by the endpoint dialled, as OpenSSH's known_hosts is: Jump
@@ -52,6 +77,13 @@ package struct HostKeyPolicy: Sendable {
     /// candidate, returns whether the user trusts it. Returning false fails
     /// the connection with `.hostKeyRejected` and stores nothing.
     package var confirmFirstConnect: @Sendable (HostKeyCandidate) async -> Bool
+
+    /// Answers the prompts of a second login step the server asks for after
+    /// accepting the key, such as Duo or a one-time code (#1182), with one
+    /// answer per prompt; nil cancels. Implemented by the UI. Without it,
+    /// such a Host fails authentication as before.
+    package var answerKeyboardInteractive:
+        (@Sendable (KeyboardInteractiveChallenge) async -> [String]?)? = nil
 
     package init(
         knownHosts: any KnownHostsStore,

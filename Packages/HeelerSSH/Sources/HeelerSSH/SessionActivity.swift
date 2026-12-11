@@ -24,6 +24,9 @@ final class SessionActivity: @unchecked Sendable {
     private let _receiveCalls = Atomic<UInt64>(0)
     private let _sendCalls = Atomic<UInt64>(0)
     private let _transportReceiveFailed = Atomic<Bool>(false)
+    /// The responder of the keyboard-interactive authentication in progress;
+    /// libssh2 reaches it through the session's abstract pointer.
+    let keyboardInteractive = Mutex<KeyboardInteractiveContext?>(nil)
 
     var wireBytesReceived: UInt64 { _wireBytesReceived.load(ordering: .relaxed) }
     var wireBytesSent: UInt64 { _wireBytesSent.load(ordering: .relaxed) }

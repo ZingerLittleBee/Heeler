@@ -82,6 +82,38 @@ public struct SSHExecResult: Sendable, Equatable {
 /// resulting signature bytes.
 public typealias SSHSigningClosure = @Sendable (Data) throws -> Data
 
+/// One prompt of a keyboard-interactive challenge (RFC 4256), such as a Duo
+/// menu or a one-time-code request.
+public struct SSHKeyboardInteractivePrompt: Sendable, Equatable {
+    public let text: String
+    /// False when the server asks that the answer not be shown.
+    public let echo: Bool
+
+    public init(text: String, echo: Bool) {
+        self.text = text
+        self.echo = echo
+    }
+}
+
+/// One round of a keyboard-interactive conversation.
+public struct SSHKeyboardInteractiveChallenge: Sendable, Equatable {
+    public let name: String
+    public let instruction: String
+    public let prompts: [SSHKeyboardInteractivePrompt]
+
+    public init(name: String, instruction: String, prompts: [SSHKeyboardInteractivePrompt]) {
+        self.name = name
+        self.instruction = instruction
+        self.prompts = prompts
+    }
+}
+
+/// Synchronously answers one keyboard-interactive round with one response
+/// per prompt; nil cancels authentication. libssh2 calls it while the server
+/// waits, so it may block until the user answers.
+public typealias SSHKeyboardInteractiveResponder =
+    @Sendable (SSHKeyboardInteractiveChallenge) -> [String]?
+
 public enum SSHError: Error, Sendable, Equatable {
     case invalidEndpoint
     case connectionFailed

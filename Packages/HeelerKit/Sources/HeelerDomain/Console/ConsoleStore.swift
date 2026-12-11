@@ -6880,10 +6880,15 @@ extension ConsoleStore {
             }
             throw error
         }
+        var policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+        let hostName = host.displayName
+        policy.answerKeyboardInteractive = { challenge in
+            await KeyboardInteractivePrompts.shared.ask(challenge, hostName: hostName)
+        }
         return SSHTransportSettings(
             host: host,
             credentials: resolved,
-            hostKeyPolicy: HostKeyPolicy(knownHosts: knownHosts) { _ in false },
+            hostKeyPolicy: policy,
             overlays: overlays)
     }
 }
