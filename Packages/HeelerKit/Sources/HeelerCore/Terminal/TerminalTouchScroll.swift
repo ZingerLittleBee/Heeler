@@ -260,6 +260,18 @@ package struct TerminalModeTracker: Equatable {
                         index += 1
                     }
                     if index >= count { break }
+                    // A complete CSI with only digits, colons or semicolons
+                    // and final 'm' changes rendition without changing modes.
+                    if count - index >= 3, bytes[index + 1] == 0x5B {
+                        var end = index + 2
+                        while end < count, (0x30...0x3B).contains(bytes[end]) {
+                            end += 1
+                        }
+                        if end < count, bytes[end] == 0x6D {
+                            index = end + 1
+                            continue
+                        }
+                    }
                 }
                 advance(bytes[index])
                 parsedBytes += 1
