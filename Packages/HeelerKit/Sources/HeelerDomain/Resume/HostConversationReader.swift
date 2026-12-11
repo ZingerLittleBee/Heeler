@@ -18,10 +18,46 @@ package struct ListedConversation: Identifiable, Hashable, Sendable {
     }
 }
 
+package struct ConversationPageCursor: Hashable, Sendable {
+    package let modified: UInt32
+    package let key: String
+    package let loadedCount: Int
+    package let modifiedMilliseconds: Int64?
+
+    package init(
+        modified: UInt32,
+        key: String,
+        loadedCount: Int = 0,
+        modifiedMilliseconds: Int64? = nil
+    ) {
+        self.modified = modified
+        self.key = key
+        self.loadedCount = loadedCount
+        self.modifiedMilliseconds = modifiedMilliseconds
+    }
+}
+
+package struct ConversationPage: Equatable, Sendable {
+    package var conversations: [ListedConversation]
+    package var hasMore: Bool
+    package var nextCursor: ConversationPageCursor?
+
+    package init(
+        conversations: [ListedConversation],
+        hasMore: Bool = false,
+        nextCursor: ConversationPageCursor? = nil
+    ) {
+        self.conversations = conversations
+        self.hasMore = hasMore
+        self.nextCursor = nextCursor
+    }
+}
+
 package struct HostConversationReader: Sendable {
     private static let log = Logger(subsystem: "dev.bybee.heeler", category: "ResumeConversation")
 
     package static let limit = 20
+    package static let ampMaxLimit = 200
     package static let windowDays = 30
     package static let headReadBudget = 40
     package static let projectFolderLimit = 40
@@ -32,6 +68,12 @@ package struct HostConversationReader: Sendable {
     package static let agyHeadBytes = 16 * 1024
     package static let piHeadBytes = 16 * 1024
     package static let devinRoot = DevinSession.defaultRoot
+
+    private struct SectionPage {
+        var conversations: [ListedConversation]
+        var hasMore = false
+        var nextCursor: ConversationPageCursor?
+    }
 
     package let files: ChatHostFiles
     package var now: @Sendable () -> Date = { Date() }
@@ -45,12 +87,22 @@ package struct HostConversationReader: Sendable {
     }
 
     package func scannedConversations(
-        of programs: [ResumableProgram]
-    ) async -> [ResumableProgram: Result<[ListedConversation], any Error>] {
+        of programs: [ResumableProgram],
+        after cursors: [ResumableProgram: ConversationPageCursor] = [:]
+    ) async -> [ResumableProgram: Result<ConversationPage, any Error>] {
         let programs = programs.filter { $0.scanProgram != nil }
         guard let scan = files.scanConversations, !programs.isEmpty else { return [:] }
         let cutoff = Self.cutoff(now())
         var roots: [ResumableProgram: [String]] = [:]
+        var scanCursors: [HostConversationScan.Program: HostConversationScan.Cursor] = [:]
+        for program in programs {
+            if let scanProgram = program.scanProgram, scanProgram != .amp, let cursor = cursors[program] {
+                scanCursors[scanProgram] = HostConversationScan.Cursor(modified: cursor.modified, key: cursor.key)
+            }
+        }
+        let ampLimit: Int? = programs.contains(.amp)
+            ? min((cursors[.amp]?.loadedCount ?? 0) + Self.limit + 1, Self.ampMaxLimit)
+            : nil
         let listing: HostConversationScan.Listing
         do {
             let home = try await files.home()
@@ -68,82 +120,145 @@ package struct HostConversationReader: Sendable {
                     agyHeadBytes: Self.agyHeadBytes, piHeadBytes: Self.piHeadBytes,
                     grokSummaryBytes: GrokSessionSummary.byteLimit, droidHeadBytes: DroidSessionStart.byteLimit,
                     annotationBytes: AgyAnnotationTitle.maximumAnnotationBytes,
-                    nonce: HostConversationScan.makeNonce()))
+                    nonce: HostConversationScan.makeNonce(),
+                    cursors: scanCursors,
+                    cutoff: cutoff,
+                    ampLimit: ampLimit))
         } catch {
             if !Task.isCancelled {
                 Self.log.notice("Conversation scan failed, reading over SFTP: \(String(describing: error), privacy: .private)")
             }
             return [:]
         }
-        var results: [ResumableProgram: Result<[ListedConversation], any Error>] = [:]
+        var results: [ResumableProgram: Result<ConversationPage, any Error>] = [:]
         for program in programs {
             guard let scanProgram = program.scanProgram, let sections = listing[scanProgram] else { continue }
-            var found: [ListedConversation] = []
+            let before = cursors[program]
+            var pages: [SectionPage] = []
             var failure: (any Error)?
             for (index, section) in sections.enumerated() {
                 let account = index == 0 ? nil : section.root
                 switch program {
-                case .claude: found += claude(scanned: section, account: account, since: cutoff)
-                case .codex: found += codex(scanned: section, account: account, since: cutoff)
-                case .agy: found += agy(scanned: section, account: account, since: cutoff)
-                case .pi, .omp: found += piFamily(program, scanned: section, account: account, since: cutoff)
-                case .grok: found += grok(scanned: section, account: account, since: cutoff)
-                case .droid: found += droid(scanned: section, account: account, since: cutoff)
+                case .claude: pages.append(claude(scanned: section, account: account, since: cutoff, before: before))
+                case .codex: pages.append(codex(scanned: section, account: account, since: cutoff, before: before))
+                case .agy: pages.append(agy(scanned: section, account: account, since: cutoff, before: before))
+                case .pi, .omp: pages.append(piFamily(program, scanned: section, account: account, since: cutoff, before: before))
+                case .grok: pages.append(grok(scanned: section, account: account, since: cutoff, before: before))
+                case .droid: pages.append(droid(scanned: section, account: account, since: cutoff, before: before))
                 case .amp:
                     do {
-                        found += try Self.ampThreads(scanned: section, since: cutoff)
+                        pages.append(
+                            try Self.ampThreads(
+                                scanned: section, since: cutoff, before: before,
+                                requestedLimit: ampLimit ?? Self.limit + 1))
                     } catch {
                         failure = failure ?? error
                     }
                 case .opencode, .devin: break
                 }
             }
-            if found.isEmpty, let failure {
+            let hasFound = pages.contains { !$0.conversations.isEmpty }
+            if !hasFound, let failure {
                 results[program] = .failure(failure)
                 continue
             }
-            if found.isEmpty, sections.contains(where: \.isUnreadable) { continue }
-            results[program] = .success(Self.newest(found))
+            if !hasFound, !pages.contains(where: \.hasMore), sections.contains(where: \.isUnreadable) { continue }
+            results[program] = .success(Self.merge(pages, previous: before))
         }
         return results
     }
 
-    package func conversations(of program: ResumableProgram) async throws -> [ListedConversation] {
+    package func conversations(
+        of program: ResumableProgram,
+        after before: ConversationPageCursor? = nil
+    ) async throws -> ConversationPage {
         let home = try await files.home()
         let roots = try await files.configRoots(
             for: program.agentKind, defaultRoot: RemoteFilePath.join(home, Self.defaultRoot(of: program)))
         let today = now()
         let cutoff = Self.cutoff(today)
-        var found: [ListedConversation] = []
+        var pages: [SectionPage] = []
         var refusal: (any Error)?
         for (index, root) in roots.enumerated() {
             let account = index == 0 ? nil : root
             do {
                 switch program {
-                case .claude: found += try await claude(in: root, account: account, since: cutoff)
-                case .codex: found += try await codex(in: root, account: account, since: cutoff, today: today)
-                case .agy: found += try await agy(in: root, account: account, since: cutoff)
-                case .pi, .omp: found += try await piFamily(program, in: root, account: account, since: cutoff)
-                case .grok: found += try await grok(in: root, account: account, since: cutoff)
-                case .droid: found += try await droid(in: root, account: account, since: cutoff)
-                case .opencode: found += try await openCode(root: root, since: cutoff)
-                case .devin: found += try await devin(in: root, since: cutoff)
+                case .claude: pages.append(try await claude(in: root, account: account, since: cutoff, before: before))
+                case .codex: pages.append(try await codex(in: root, account: account, since: cutoff, today: today, before: before))
+                case .agy: pages.append(try await agy(in: root, account: account, since: cutoff, before: before))
+                case .pi, .omp: pages.append(try await piFamily(program, in: root, account: account, since: cutoff, before: before))
+                case .grok: pages.append(try await grok(in: root, account: account, since: cutoff, before: before))
+                case .droid: pages.append(try await droid(in: root, account: account, since: cutoff, before: before))
+                case .opencode: pages.append(try await openCode(root: root, since: cutoff, before: before))
+                case .devin: pages.append(try await devin(in: root, since: cutoff, before: before))
                 case .amp: throw ResumeFailure(message: Self.ampUnlisted)
                 }
             } catch TransportError.hostFileUnreadable(let status) {
                 refusal = refusal ?? TransportError.hostFileUnreadable(status: status)
             }
         }
-        if found.isEmpty, let refusal { throw refusal }
-        return Self.newest(found)
+        if !pages.contains(where: { !$0.conversations.isEmpty || $0.hasMore }), let refusal { throw refusal }
+        return Self.merge(pages, previous: before)
     }
 
-    private static func newest(_ found: [ListedConversation]) -> [ListedConversation] {
+    private static func isNewer(_ lhs: ListedConversation, than rhs: ListedConversation) -> Bool {
+        let leftTime = lhs.conversation.modified ?? .distantPast
+        let rightTime = rhs.conversation.modified ?? .distantPast
+        if leftTime != rightTime { return leftTime > rightTime }
+        return lhs.conversation.sessionID > rhs.conversation.sessionID
+    }
+
+    private static func isNewerCursor(_ lhs: ConversationPageCursor, than rhs: ConversationPageCursor) -> Bool {
+        if let leftMs = lhs.modifiedMilliseconds, let rightMs = rhs.modifiedMilliseconds, leftMs != rightMs {
+            return leftMs > rightMs
+        }
+        if lhs.modified != rhs.modified { return lhs.modified > rhs.modified }
+        return lhs.key.lowercased() > rhs.key.lowercased()
+    }
+
+    private static func isOlder(modified: UInt32, key: String, than cursor: ConversationPageCursor) -> Bool {
+        if modified != cursor.modified { return modified < cursor.modified }
+        return key.lowercased() < cursor.key.lowercased()
+    }
+
+    private static func isOlder(modifiedMilliseconds: Int64, key: String, than cursor: ConversationPageCursor) -> Bool {
+        let cursorMs = cursor.modifiedMilliseconds ?? Int64(cursor.modified) * 1000
+        if modifiedMilliseconds != cursorMs { return modifiedMilliseconds < cursorMs }
+        return key.lowercased() < cursor.key.lowercased()
+    }
+
+    private static func cursor(for listed: ListedConversation, preservingMilliseconds: Bool = false) -> ConversationPageCursor? {
+        guard let modified = listed.conversation.modified else { return nil }
+        let seconds = UInt32(clamping: Int(modified.timeIntervalSince1970))
+        let milliseconds = preservingMilliseconds ? Int64((modified.timeIntervalSince1970 * 1000).rounded()) : nil
+        return ConversationPageCursor(
+            modified: seconds, key: listed.conversation.sessionID, modifiedMilliseconds: milliseconds)
+    }
+
+    private static func merge(_ pages: [SectionPage], previous: ConversationPageCursor?) -> ConversationPage {
         var seen: Set<ListedConversation.ID> = []
-        return Array(
-            found.sorted { ($0.conversation.modified ?? .distantPast) > ($1.conversation.modified ?? .distantPast) }
-                .filter { seen.insert($0.id).inserted }
-                .prefix(limit))
+        let unique = pages.flatMap(\.conversations)
+            .sorted(by: isNewer)
+            .filter { seen.insert($0.id).inserted }
+        let selected = Array(unique.prefix(limit))
+        let overflowed = unique.count > limit
+        let anyHasMore = pages.contains(where: \.hasMore)
+        guard overflowed || anyHasMore else {
+            return ConversationPage(conversations: selected, hasMore: false, nextCursor: nil)
+        }
+        let nextCursor: ConversationPageCursor?
+        if pages.count == 1, !overflowed, let explicit = pages[0].nextCursor {
+            nextCursor = explicit
+        } else if selected.count == limit, let last = selected.last {
+            let usesMilliseconds = pages.contains { $0.nextCursor?.modifiedMilliseconds != nil }
+            nextCursor = cursor(for: last, preservingMilliseconds: usesMilliseconds)
+        } else {
+            nextCursor = pages.compactMap { $0.hasMore ? $0.nextCursor : nil }.sorted(by: isNewerCursor).first
+        }
+        guard let nextCursor, nextCursor != previous else {
+            return ConversationPage(conversations: selected, hasMore: false, nextCursor: nil)
+        }
+        return ConversationPage(conversations: selected, hasMore: true, nextCursor: nextCursor)
     }
 
     private static func cutoff(_ today: Date) -> UInt32 {
@@ -151,35 +266,65 @@ package struct HostConversationReader: Sendable {
     }
 
     private func claude(
-        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
-    ) -> [ListedConversation] {
-        section.entries.compactMap { entry in
-            guard entry.modified >= cutoff, entry.name.hasSuffix(".jsonl"),
-                let session = ConversationReference.canonicalUUID(String(entry.name.dropLast(".jsonl".count)))
-            else { return nil }
+        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32,
+        before: ConversationPageCursor?
+    ) -> SectionPage {
+        var found: [ListedConversation] = []
+        var hasExtra = false
+        var lastScanned: ConversationPageCursor?
+        for entry in section.entries where entry.modified >= cutoff {
+            guard entry.name.hasSuffix(".jsonl") else { continue }
+            let stem = String(entry.name.dropLast(".jsonl".count))
+            let key = ConversationReference.canonicalUUID(stem) ?? stem.lowercased()
+            if let before, !Self.isOlder(modified: entry.modified, key: key, than: before) { continue }
+            lastScanned = ConversationPageCursor(modified: entry.modified, key: key)
+            guard let session = ConversationReference.canonicalUUID(stem) else { continue }
             var facts = ClaudeFacts()
             for line in entry.lines { facts.fold(ChatLine(offset: 0, data: line)) }
-            guard facts.sawRecord else { return nil }
-            return ListedConversation(
-                conversation: ResumableConversation(
-                    program: .claude, sessionID: session, title: facts.title,
-                    directory: Self.startDirectory(facts.relocated ?? facts.directory),
-                    modified: Self.date(entry.modified), accountDirectory: account),
-                root: section.root)
+            guard facts.sawRecord else { continue }
+            if found.count >= Self.limit {
+                hasExtra = true
+                break
+            }
+            found.append(
+                ListedConversation(
+                    conversation: ResumableConversation(
+                        program: .claude, sessionID: session, title: facts.title,
+                        directory: Self.startDirectory(facts.relocated ?? facts.directory),
+                        modified: Self.date(entry.modified), accountDirectory: account),
+                    root: section.root))
         }
+        let hasMore = hasExtra || section.hasMore
+        let nextCursor: ConversationPageCursor? =
+            if hasMore {
+                found.count >= Self.limit ? found.last.flatMap { Self.cursor(for: $0) } : lastScanned
+            } else {
+                nil
+            }
+        return SectionPage(conversations: found, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private func codex(
-        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
-    ) -> [ListedConversation] {
+        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32,
+        before: ConversationPageCursor?
+    ) -> SectionPage {
         var found: [ListedConversation] = []
         var threads: Set<String> = []
-        for entry in section.entries where entry.modified >= cutoff && found.count < Self.limit {
-            guard let name = CodexRolloutFileName(fileName: entry.name), !name.isCompressed,
-                threads.insert(ConversationReference.canonicalUUID(name.threadID) ?? name.threadID).inserted,
-                let line = entry.lines.first, let head = CodexRolloutHead.decode(firstLine: line, of: name),
+        var hasExtra = false
+        var lastScanned: ConversationPageCursor?
+        for entry in section.entries where entry.modified >= cutoff {
+            guard let name = CodexRolloutFileName(fileName: entry.name), !name.isCompressed else { continue }
+            let thread = ConversationReference.canonicalUUID(name.threadID) ?? name.threadID.lowercased()
+            if let before, !Self.isOlder(modified: entry.modified, key: thread, than: before) { continue }
+            guard threads.insert(thread).inserted else { continue }
+            lastScanned = ConversationPageCursor(modified: entry.modified, key: thread)
+            guard let line = entry.lines.first, let head = CodexRolloutHead.decode(firstLine: line, of: name),
                 head.isRoot
             else { continue }
+            if found.count >= Self.limit {
+                hasExtra = true
+                break
+            }
             found.append(
                 ListedConversation(
                     conversation: ResumableConversation(
@@ -189,22 +334,40 @@ package struct HostConversationReader: Sendable {
                     root: section.root))
         }
         let names = Self.codexThreadNames(in: section.indexLines.map { ChatLine(offset: 0, data: $0) })
-        return found.map { row in
+        let titled = found.map { row in
             var row = row
             row.conversation.title = names[row.conversation.sessionID]
             return row
         }
+        let hasMore = hasExtra || section.hasMore
+        let nextCursor: ConversationPageCursor? =
+            if hasMore {
+                titled.count >= Self.limit ? titled.last.flatMap { Self.cursor(for: $0) } : lastScanned
+            } else {
+                nil
+            }
+        return SectionPage(conversations: titled, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private func agy(
-        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
-    ) -> [ListedConversation] {
+        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32,
+        before: ConversationPageCursor?
+    ) -> SectionPage {
         var found: [ListedConversation] = []
-        for entry in section.entries where entry.modified >= cutoff && found.count < Self.limit {
+        var hasExtra = false
+        var lastScanned: ConversationPageCursor?
+        for entry in section.entries where entry.modified >= cutoff {
+            let key = ConversationReference.canonicalUUID(entry.name) ?? entry.name.lowercased()
+            if let before, !Self.isOlder(modified: entry.modified, key: key, than: before) { continue }
+            lastScanned = ConversationPageCursor(modified: entry.modified, key: key)
             guard entry.hasTranscript, let id = ConversationReference.canonicalUUID(entry.name),
                 AgyTranscriptLocator.parentSessionID(
                     inHead: Data(entry.lines.joined(separator: [UInt8(ascii: "\n")]))) == nil
             else { continue }
+            if found.count >= Self.limit {
+                hasExtra = true
+                break
+            }
             let title: String? =
                 if case .contents(let data) = entry.annotation { AgyAnnotationTitle.parse(data) } else { nil }
             found.append(
@@ -214,22 +377,47 @@ package struct HostConversationReader: Sendable {
                         modified: Self.date(entry.modified), accountDirectory: account),
                     root: section.root))
         }
-        return found
+        let hasMore = hasExtra || section.hasMore
+        let nextCursor: ConversationPageCursor? =
+            if hasMore {
+                found.count >= Self.limit ? found.last.flatMap { Self.cursor(for: $0) } : lastScanned
+            } else {
+                nil
+            }
+        return SectionPage(conversations: found, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private func piFamily(
         _ program: ResumableProgram, scanned section: HostConversationScan.Section, account: String?,
-        since cutoff: UInt32
-    ) -> [ListedConversation] {
+        since cutoff: UInt32, before: ConversationPageCursor?
+    ) -> SectionPage {
         let sessions = RemoteFilePath.join(section.root, "sessions")
-        return section.entries.compactMap { entry in
-            guard entry.modified >= cutoff,
+        var found: [ListedConversation] = []
+        var hasExtra = false
+        var lastScanned: ConversationPageCursor?
+        for entry in section.entries where entry.modified >= cutoff {
+            let key = ConversationReference.piSession(inFileName: entry.name) ?? entry.name.lowercased()
+            if let before, !Self.isOlder(modified: entry.modified, key: key, than: before) { continue }
+            lastScanned = ConversationPageCursor(modified: entry.modified, key: key)
+            guard
                 let conversation = Self.piFamilyConversation(
                     program, fileName: entry.name, head: PiSessionHead(lines: entry.lines),
                     modified: entry.modified, account: account)
-            else { return nil }
-            return ListedConversation(conversation: conversation, root: sessions)
+            else { continue }
+            if found.count >= Self.limit {
+                hasExtra = true
+                break
+            }
+            found.append(ListedConversation(conversation: conversation, root: sessions))
         }
+        let hasMore = hasExtra || section.hasMore
+        let nextCursor: ConversationPageCursor? =
+            if hasMore {
+                found.count >= Self.limit ? found.last.flatMap { Self.cursor(for: $0) } : lastScanned
+            } else {
+                nil
+            }
+        return SectionPage(conversations: found, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private static func piFamilyConversation(
@@ -267,7 +455,9 @@ package struct HostConversationReader: Sendable {
         return path
     }
 
-    private func claude(in root: String, account: String?, since cutoff: UInt32) async throws -> [ListedConversation] {
+    private func claude(
+        in root: String, account: String?, since cutoff: UInt32, before: ConversationPageCursor?
+    ) async throws -> SectionPage {
         let projects = RemoteFilePath.join(root, "projects")
         guard
             let listing = try await files.list(
@@ -275,7 +465,7 @@ package struct HostConversationReader: Sendable {
                     directory: projects, kinds: [.directory, .symlink],
                     maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap,
                     sortOrder: .newestModifiedFirst))
-        else { return [] }
+        else { return SectionPage(conversations: []) }
         let folders = listing.entries
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
             .prefix(Self.projectFolderLimit)
@@ -286,11 +476,21 @@ package struct HostConversationReader: Sendable {
                     inProject: RemoteFilePath.join(projects, folder.name), files: files) ?? []
         }
         let recent = transcripts
-            .filter { ($0.modified ?? 0) >= cutoff }
-            .sorted { ($0.modified ?? 0) > ($1.modified ?? 0) }
-            .prefix(Self.limit)
+            .filter { transcript in
+                let modified = transcript.modified ?? 0
+                guard modified >= cutoff else { return false }
+                if let before { return Self.isOlder(modified: modified, key: transcript.sessionID, than: before) }
+                return true
+            }
+            .sorted {
+                let left = $0.modified ?? 0
+                let right = $1.modified ?? 0
+                if left != right { return left > right }
+                return $0.sessionID > $1.sessionID
+            }
         var found: [ListedConversation] = []
-        for transcript in recent {
+        var hasMore = false
+        for (index, transcript) in recent.enumerated() {
             guard let facts = try await claudeFacts(at: transcript.path) else { continue }
             found.append(
                 ListedConversation(
@@ -299,8 +499,13 @@ package struct HostConversationReader: Sendable {
                         directory: Self.startDirectory(facts.relocated ?? facts.directory),
                         modified: Self.date(transcript.modified), accountDirectory: account),
                     root: root))
+            if found.count >= Self.limit {
+                hasMore = index + 1 < recent.count
+                break
+            }
         }
-        return found
+        let nextCursor = hasMore ? found.last.flatMap { Self.cursor(for: $0) } : nil
+        return SectionPage(conversations: found, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private func claudeFacts(at path: String) async throws -> ClaudeFacts? {
@@ -354,8 +559,8 @@ package struct HostConversationReader: Sendable {
     }
 
     private func codex(
-        in root: String, account: String?, since cutoff: UInt32, today: Date
-    ) async throws -> [ListedConversation] {
+        in root: String, account: String?, since cutoff: UInt32, today: Date, before: ConversationPageCursor?
+    ) async throws -> SectionPage {
         let days = Set(
             (-1...Self.windowDays).compactMap { CodexTranscriptLocator.dayFolder(in: root, daysBefore: $0, today) })
         let months = Set(days.map { ($0 as NSString).deletingLastPathComponent })
@@ -368,17 +573,35 @@ package struct HostConversationReader: Sendable {
         for folder in folders.sorted(by: >) {
             for rollout in try await CodexTranscriptLocator.rollouts(in: folder, files: files)
             where (rollout.modified ?? 0) >= cutoff {
-                let thread = ConversationReference.canonicalUUID(rollout.segment.name.threadID) ?? rollout.segment.name.threadID
+                let thread = ConversationReference.canonicalUUID(rollout.segment.name.threadID) ?? rollout.segment.name.threadID.lowercased()
                 if (newestByThread[thread]?.modified ?? 0) <= (rollout.modified ?? 0) {
                     newestByThread[thread] = rollout
                 }
             }
         }
-        let recent = newestByThread.values.sorted { ($0.modified ?? 0) > ($1.modified ?? 0) }
+        let recent = newestByThread
+            .filter { thread, rollout in
+                if let before { return Self.isOlder(modified: rollout.modified ?? 0, key: thread, than: before) }
+                return true
+            }
+            .sorted {
+                let left = $0.value.modified ?? 0
+                let right = $1.value.modified ?? 0
+                if left != right { return left > right }
+                return $0.key > $1.key
+            }
         var found: [ListedConversation] = []
         var budget = Self.headReadBudget
-        for rollout in recent where budget > 0 && found.count < Self.limit {
+        var hasMore = false
+        var lastScanned: ConversationPageCursor?
+        for (index, item) in recent.enumerated() {
+            guard budget > 0 else {
+                hasMore = true
+                break
+            }
             budget -= 1
+            let rollout = item.value
+            lastScanned = ConversationPageCursor(modified: rollout.modified ?? 0, key: item.key)
             guard
                 let head = try await CodexRolloutHead.read(
                     rollout.segment, files: files, initialBytes: Self.codexHeadBytes),
@@ -391,14 +614,27 @@ package struct HostConversationReader: Sendable {
                         directory: Self.startDirectory(head.cwd), modified: Self.date(rollout.modified),
                         accountDirectory: account),
                     root: root))
+            if found.count >= Self.limit {
+                hasMore = index + 1 < recent.count
+                break
+            }
         }
-        guard !found.isEmpty else { return [] }
+        let nextCursor: ConversationPageCursor? =
+            if hasMore {
+                found.count >= Self.limit ? found.last.flatMap { Self.cursor(for: $0) } : lastScanned
+            } else {
+                nil
+            }
+        guard !found.isEmpty else {
+            return SectionPage(conversations: [], hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
+        }
         let names = (try? await codexThreadNames(in: root)) ?? [:]
-        return found.map { row in
+        let titled = found.map { row in
             var row = row
             row.conversation.title = names[row.conversation.sessionID]
             return row
         }
+        return SectionPage(conversations: titled, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private func codexThreadNames(in root: String) async throws -> [String: String] {
@@ -433,23 +669,42 @@ package struct HostConversationReader: Sendable {
         }
     }
 
-    private func agy(in root: String, account: String?, since cutoff: UInt32) async throws -> [ListedConversation] {
+    private func agy(
+        in root: String, account: String?, since cutoff: UInt32, before: ConversationPageCursor?
+    ) async throws -> SectionPage {
         guard
             let entries = try await files.listUUIDNamed(
                 RemoteFileListingRequest(
                     directory: RemoteFilePath.join(root, "conversations"), kinds: [.regular],
                     nameSuffixes: [".db", ".db-wal"], sortOrder: .newestModifiedFirst))
-        else { return [] }
+        else { return SectionPage(conversations: []) }
         var latest: [String: UInt32] = [:]
         for entry in entries {
             guard let id = ConversationReference.canonicalUUID(String(entry.name.prefix { $0 != "." })) else { continue }
             latest[id] = max(latest[id] ?? 0, entry.status.modificationTime ?? 0)
         }
-        let recent = latest.filter { $0.value >= cutoff }.sorted { $0.value > $1.value }
+        let recent = latest
+            .filter { id, modified in
+                guard modified >= cutoff else { return false }
+                if let before { return Self.isOlder(modified: modified, key: id, than: before) }
+                return true
+            }
+            .sorted {
+                if $0.value != $1.value { return $0.value > $1.value }
+                return $0.key > $1.key
+            }
         var found: [ListedConversation] = []
         var budget = Self.headReadBudget
-        for (id, modified) in recent where budget > 0 && found.count < Self.limit {
+        var hasMore = false
+        var lastScanned: ConversationPageCursor?
+        for (index, item) in recent.enumerated() {
+            guard budget > 0 else {
+                hasMore = true
+                break
+            }
             budget -= 1
+            let (id, modified) = item
+            lastScanned = ConversationPageCursor(modified: modified, key: id)
             let transcript = AgyTranscriptLocator.transcriptPath(inFolder: AgyTranscriptLocator.folder(in: root, id: id))
             guard RemoteFilePath.isAcceptable(transcript) else { continue }
             let head = try await files.read(RemoteFileRange(path: transcript, offset: 0, maxBytes: Self.agyHeadBytes))
@@ -461,13 +716,24 @@ package struct HostConversationReader: Sendable {
                         program: .agy, sessionID: id, title: await agyTitle(id, in: root), directory: nil,
                         modified: Self.date(modified), accountDirectory: account),
                     root: root))
+            if found.count >= Self.limit {
+                hasMore = index + 1 < recent.count
+                break
+            }
         }
-        return found
+        let nextCursor: ConversationPageCursor? =
+            if hasMore {
+                found.count >= Self.limit ? found.last.flatMap { Self.cursor(for: $0) } : lastScanned
+            } else {
+                nil
+            }
+        return SectionPage(conversations: found, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private func piFamily(
-        _ program: ResumableProgram, in root: String, account: String?, since cutoff: UInt32
-    ) async throws -> [ListedConversation] {
+        _ program: ResumableProgram, in root: String, account: String?, since cutoff: UInt32,
+        before: ConversationPageCursor?
+    ) async throws -> SectionPage {
         let sessions = RemoteFilePath.join(root, "sessions")
         guard
             let listing = try await files.list(
@@ -475,24 +741,30 @@ package struct HostConversationReader: Sendable {
                     directory: sessions, kinds: [.directory, .symlink],
                     maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap,
                     sortOrder: .newestModifiedFirst))
-        else { return [] }
+        else { return SectionPage(conversations: []) }
         let folders = listing.entries
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
             .prefix(Self.projectFolderLimit)
-        var transcripts: [(path: String, name: String, modified: UInt32)] = []
+        var transcripts: [(path: String, name: String, sessionID: String, modified: UInt32)] = []
         for folder in folders {
             let directory = RemoteFilePath.join(sessions, folder.name)
             let entries = try await files.list(
                 RemoteFileListingRequest(directory: directory, kinds: [.regular], nameSuffixes: [".jsonl"]))
             for entry in entries?.entries ?? [] where (entry.status.size ?? 0) > 0 {
                 guard let modified = entry.status.modificationTime, modified >= cutoff,
-                    ConversationReference.piSession(inFileName: entry.name) != nil
+                    let sessionID = ConversationReference.piSession(inFileName: entry.name)
                 else { continue }
-                transcripts.append((RemoteFilePath.join(directory, entry.name), entry.name, modified))
+                if let before, !Self.isOlder(modified: modified, key: sessionID, than: before) { continue }
+                transcripts.append((RemoteFilePath.join(directory, entry.name), entry.name, sessionID, modified))
             }
         }
+        let recent = transcripts.sorted {
+            if $0.modified != $1.modified { return $0.modified > $1.modified }
+            return $0.sessionID > $1.sessionID
+        }
         var found: [ListedConversation] = []
-        for transcript in transcripts.sorted(by: { $0.modified > $1.modified }).prefix(Self.limit) {
+        var hasMore = false
+        for (index, transcript) in recent.enumerated() {
             guard RemoteFilePath.isAcceptable(transcript.path) else { continue }
             let head = try await files.read(
                 RemoteFileRange(path: transcript.path, offset: 0, maxBytes: Self.piHeadBytes))
@@ -502,24 +774,51 @@ package struct HostConversationReader: Sendable {
                     modified: transcript.modified, account: account)
             else { continue }
             found.append(ListedConversation(conversation: conversation, root: sessions))
+            if found.count >= Self.limit {
+                hasMore = index + 1 < recent.count
+                break
+            }
         }
-        return found
+        let nextCursor = hasMore ? found.last.flatMap { Self.cursor(for: $0) } : nil
+        return SectionPage(conversations: found, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private func grok(
-        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
-    ) -> [ListedConversation] {
-        section.entries.compactMap { entry in
-            guard entry.modified >= cutoff, let line = entry.lines.first, let summary = GrokSessionSummary(line),
+        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32,
+        before: ConversationPageCursor?
+    ) -> SectionPage {
+        var found: [ListedConversation] = []
+        var hasExtra = false
+        var lastScanned: ConversationPageCursor?
+        for entry in section.entries where entry.modified >= cutoff {
+            let key = entry.name.lowercased()
+            if let before, !Self.isOlder(modified: entry.modified, key: key, than: before) { continue }
+            lastScanned = ConversationPageCursor(modified: entry.modified, key: key)
+            guard let line = entry.lines.first, let summary = GrokSessionSummary(line),
                 summary.isListed, summary.id == entry.name
-            else { return nil }
-            return ListedConversation(
-                conversation: Self.grokConversation(summary, modified: entry.modified, account: account),
-                root: section.root)
+            else { continue }
+            if found.count >= Self.limit {
+                hasExtra = true
+                break
+            }
+            found.append(
+                ListedConversation(
+                    conversation: Self.grokConversation(summary, modified: entry.modified, account: account),
+                    root: section.root))
         }
+        let hasMore = hasExtra || section.hasMore
+        let nextCursor: ConversationPageCursor? =
+            if hasMore {
+                found.count >= Self.limit ? found.last.flatMap { Self.cursor(for: $0) } : lastScanned
+            } else {
+                nil
+            }
+        return SectionPage(conversations: found, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
-    private func grok(in root: String, account: String?, since cutoff: UInt32) async throws -> [ListedConversation] {
+    private func grok(
+        in root: String, account: String?, since cutoff: UInt32, before: ConversationPageCursor?
+    ) async throws -> SectionPage {
         let sessions = RemoteFilePath.join(root, "sessions")
         guard
             let listing = try await files.list(
@@ -527,7 +826,7 @@ package struct HostConversationReader: Sendable {
                     directory: sessions, kinds: [.directory, .symlink],
                     maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap,
                     sortOrder: .newestModifiedFirst))
-        else { return [] }
+        else { return SectionPage(conversations: []) }
         let groups = listing.entries
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
             .prefix(Self.projectFolderLimit)
@@ -539,12 +838,25 @@ package struct HostConversationReader: Sendable {
                 guard let id = ConversationReference.lowercaseUUID(entry.name),
                     let modified = entry.status.modificationTime, modified >= cutoff
                 else { continue }
+                if let before, !Self.isOlder(modified: modified, key: id, than: before) { continue }
                 folders.append((RemoteFilePath.join(directory, entry.name), id, modified))
             }
         }
+        let recent = folders.sorted {
+            if $0.modified != $1.modified { return $0.modified > $1.modified }
+            return $0.id > $1.id
+        }
         var found: [ListedConversation] = []
-        for folder in folders.sorted(by: { $0.modified > $1.modified }).prefix(Self.headReadBudget)
-        where found.count < Self.limit {
+        var budget = Self.headReadBudget
+        var hasMore = false
+        var lastScanned: ConversationPageCursor?
+        for (index, folder) in recent.enumerated() {
+            guard budget > 0 else {
+                hasMore = true
+                break
+            }
+            budget -= 1
+            lastScanned = ConversationPageCursor(modified: folder.modified, key: folder.id)
             let path = RemoteFilePath.join(folder.path, GrokSessionSummary.fileName)
             guard RemoteFilePath.isAcceptable(path) else { continue }
             let head = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: GrokSessionSummary.byteLimit))
@@ -555,8 +867,18 @@ package struct HostConversationReader: Sendable {
                 ListedConversation(
                     conversation: Self.grokConversation(summary, modified: folder.modified, account: account),
                     root: root))
+            if found.count >= Self.limit {
+                hasMore = index + 1 < recent.count
+                break
+            }
         }
-        return found
+        let nextCursor: ConversationPageCursor? =
+            if hasMore {
+                found.count >= Self.limit ? found.last.flatMap { Self.cursor(for: $0) } : lastScanned
+            } else {
+                nil
+            }
+        return SectionPage(conversations: found, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private static func grokConversation(
@@ -568,20 +890,42 @@ package struct HostConversationReader: Sendable {
     }
 
     private func droid(
-        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
-    ) -> [ListedConversation] {
+        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32,
+        before: ConversationPageCursor?
+    ) -> SectionPage {
         let sessions = RemoteFilePath.join(section.root, "sessions")
-        return section.entries.compactMap { entry in
-            guard entry.modified >= cutoff, let folder = entry.folder, let line = entry.lines.first,
+        var found: [ListedConversation] = []
+        var hasExtra = false
+        var lastScanned: ConversationPageCursor?
+        for entry in section.entries where entry.modified >= cutoff {
+            let stem = entry.name.hasSuffix(".jsonl") ? String(entry.name.dropLast(".jsonl".count)) : entry.name
+            let key = ConversationReference.canonicalUUID(stem) ?? stem.lowercased()
+            if let before, !Self.isOlder(modified: entry.modified, key: key, than: before) { continue }
+            lastScanned = ConversationPageCursor(modified: entry.modified, key: key)
+            guard let folder = entry.folder, let line = entry.lines.first,
                 let conversation = Self.droidConversation(
                     fileName: entry.name, start: DroidSessionStart(firstLine: line), modified: entry.modified,
                     account: account)
-            else { return nil }
-            return ListedConversation(conversation: conversation, root: RemoteFilePath.join(sessions, folder))
+            else { continue }
+            if found.count >= Self.limit {
+                hasExtra = true
+                break
+            }
+            found.append(ListedConversation(conversation: conversation, root: RemoteFilePath.join(sessions, folder)))
         }
+        let hasMore = hasExtra || section.hasMore
+        let nextCursor: ConversationPageCursor? =
+            if hasMore {
+                found.count >= Self.limit ? found.last.flatMap { Self.cursor(for: $0) } : lastScanned
+            } else {
+                nil
+            }
+        return SectionPage(conversations: found, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
-    private func droid(in root: String, account: String?, since cutoff: UInt32) async throws -> [ListedConversation] {
+    private func droid(
+        in root: String, account: String?, since cutoff: UInt32, before: ConversationPageCursor?
+    ) async throws -> SectionPage {
         let sessions = RemoteFilePath.join(root, "sessions")
         guard
             let listing = try await files.list(
@@ -589,26 +933,39 @@ package struct HostConversationReader: Sendable {
                     directory: sessions, kinds: [.directory, .symlink],
                     maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap,
                     sortOrder: .newestModifiedFirst))
-        else { return [] }
+        else { return SectionPage(conversations: []) }
         let folders = listing.entries
             .filter { $0.name.hasPrefix("-") }
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
             .prefix(Self.projectFolderLimit)
-        var transcripts: [(folder: String, name: String, modified: UInt32)] = []
+        var transcripts: [(folder: String, name: String, sessionID: String, modified: UInt32)] = []
         for folder in folders {
             let directory = RemoteFilePath.join(sessions, folder.name)
             let entries = try await files.list(
                 RemoteFileListingRequest(directory: directory, kinds: [.regular], nameSuffixes: [".jsonl"]))
             for entry in entries?.entries ?? [] where (entry.status.size ?? 0) > 0 {
                 guard let modified = entry.status.modificationTime, modified >= cutoff,
-                    ConversationReference.canonicalUUID(String(entry.name.dropLast(".jsonl".count))) != nil
+                    let sessionID = ConversationReference.canonicalUUID(String(entry.name.dropLast(".jsonl".count)))
                 else { continue }
-                transcripts.append((directory, entry.name, modified))
+                if let before, !Self.isOlder(modified: modified, key: sessionID, than: before) { continue }
+                transcripts.append((directory, entry.name, sessionID, modified))
             }
         }
+        let recent = transcripts.sorted {
+            if $0.modified != $1.modified { return $0.modified > $1.modified }
+            return $0.sessionID > $1.sessionID
+        }
         var found: [ListedConversation] = []
-        for transcript in transcripts.sorted(by: { $0.modified > $1.modified }).prefix(Self.headReadBudget)
-        where found.count < Self.limit {
+        var budget = Self.headReadBudget
+        var hasMore = false
+        var lastScanned: ConversationPageCursor?
+        for (index, transcript) in recent.enumerated() {
+            guard budget > 0 else {
+                hasMore = true
+                break
+            }
+            budget -= 1
+            lastScanned = ConversationPageCursor(modified: transcript.modified, key: transcript.sessionID)
             let path = RemoteFilePath.join(transcript.folder, transcript.name)
             guard RemoteFilePath.isAcceptable(path) else { continue }
             let head = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: DroidSessionStart.byteLimit))
@@ -618,8 +975,18 @@ package struct HostConversationReader: Sendable {
                     modified: transcript.modified, account: account)
             else { continue }
             found.append(ListedConversation(conversation: conversation, root: transcript.folder))
+            if found.count >= Self.limit {
+                hasMore = index + 1 < recent.count
+                break
+            }
         }
-        return found
+        let nextCursor: ConversationPageCursor? =
+            if hasMore {
+                found.count >= Self.limit ? found.last.flatMap { Self.cursor(for: $0) } : lastScanned
+            } else {
+                nil
+            }
+        return SectionPage(conversations: found, hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private static func droidConversation(
@@ -633,53 +1000,94 @@ package struct HostConversationReader: Sendable {
             modified: date(modified), accountDirectory: account)
     }
 
-    private func openCode(root: String, since cutoff: UInt32) async throws -> [ListedConversation] {
+    private func openCode(
+        root: String, since cutoff: UInt32, before: ConversationPageCursor?
+    ) async throws -> SectionPage {
         guard let query = files.queryOpenCode else {
             throw TransportError.hostFeatureUnavailable(feature: String(localized: "OpenCode Chat"))
+        }
+        let cursor = before.map {
+            OpenCodeSessionCursor(updated: $0.modifiedMilliseconds ?? Int64($0.modified) * 1000, id: $0.key)
         }
         var tables = OpenCodeQuery.Tables.v2
         while true {
             let request = OpenCodeQuery(
-                session: nil, kind: .savedSessions(since: Int64(cutoff) * 1000, limit: Self.limit), tables: tables,
-                readsClosedStore: true)
+                session: nil,
+                kind: .savedSessions(since: Int64(cutoff) * 1000, before: cursor, limit: Self.limit + 1),
+                tables: tables, readsClosedStore: true)
             switch try await query(request) {
             case .records(let records):
-                return records.recentSessions.compactMap { row in
-                    guard let session = OpenCodeSessionID(row.id) else { return nil }
+                let raw = records.recentSessions
+                let truncated = raw.count > Self.limit
+                var found: [ListedConversation] = []
+                var lastRow: OpenCodeRecentSession?
+                for row in raw.prefix(Self.limit) {
+                    lastRow = row
+                    guard let session = OpenCodeSessionID(row.id) else { continue }
                     let title = row.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    return ListedConversation(
-                        conversation: ResumableConversation(
-                            program: .opencode, sessionID: session.rawValue,
-                            title: title?.isEmpty == false ? title : nil, directory: Self.startDirectory(row.directory),
-                            modified: Date(timeIntervalSince1970: TimeInterval(row.updated) / 1000)),
-                        root: root)
+                    found.append(
+                        ListedConversation(
+                            conversation: ResumableConversation(
+                                program: .opencode, sessionID: session.rawValue,
+                                title: title?.isEmpty == false ? title : nil,
+                                directory: Self.startDirectory(row.directory),
+                                modified: Date(timeIntervalSince1970: TimeInterval(row.updated) / 1000)),
+                            root: root))
                 }
+                let nextCursor: ConversationPageCursor? =
+                    if truncated, let lastRow {
+                        ConversationPageCursor(
+                            modified: UInt32(clamping: lastRow.updated / 1000),
+                            key: lastRow.id,
+                            modifiedMilliseconds: lastRow.updated)
+                    } else {
+                        nil
+                    }
+                return SectionPage(conversations: found, hasMore: truncated && nextCursor != nil, nextCursor: nextCursor)
             case .unavailable(.olderOpenCode) where tables == .v2:
                 tables = .v1
             case .unavailable(.noStore):
-                return []
+                return SectionPage(conversations: [])
             case .unavailable(let problem):
                 throw OpenCodeRecordSource.unavailable(problem)
             case .unchanged, .sessionMissing:
-                return []
+                return SectionPage(conversations: [])
             }
         }
     }
 
-    private func devin(in root: String, since cutoff: UInt32) async throws -> [ListedConversation] {
+    private func devin(
+        in root: String, since cutoff: UInt32, before: ConversationPageCursor?
+    ) async throws -> SectionPage {
         guard let query = files.queryDevin else {
             throw TransportError.hostFeatureUnavailable(feature: String(localized: "Devin Chat"))
         }
-        let page = try await query(.listing(root: root, since: Int(cutoff), limit: Self.limit))
-        return (page.sessions ?? []).compactMap { row in
-            guard let session = DevinSession.id(row.id) else { return nil }
+        let page = try await query(
+            .listing(
+                root: root, since: Int(cutoff), limit: Self.limit + 1,
+                beforeUpdated: before.map { Int($0.modified) }, beforeID: before?.key))
+        let raw = page.sessions ?? []
+        let truncated = raw.count > Self.limit
+        var found: [ListedConversation] = []
+        var lastRow: DevinSessionPage.ListedSession?
+        for row in raw.prefix(Self.limit) {
+            lastRow = row
+            guard let session = DevinSession.id(row.id) else { continue }
             let title = row.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return ListedConversation(
-                conversation: ResumableConversation(
-                    program: .devin, sessionID: session, title: title?.isEmpty == false ? title : nil,
-                    directory: Self.startDirectory(row.directory), modified: Self.date(UInt32(clamping: row.updated))),
-                root: root)
+            found.append(
+                ListedConversation(
+                    conversation: ResumableConversation(
+                        program: .devin, sessionID: session, title: title?.isEmpty == false ? title : nil,
+                        directory: Self.startDirectory(row.directory), modified: Self.date(UInt32(clamping: row.updated))),
+                    root: root))
         }
+        let nextCursor: ConversationPageCursor? =
+            if truncated, let lastRow {
+                ConversationPageCursor(modified: UInt32(clamping: lastRow.updated), key: lastRow.id)
+            } else {
+                nil
+            }
+        return SectionPage(conversations: found, hasMore: truncated && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private static var ampUnlisted: String {
@@ -687,9 +1095,10 @@ package struct HostConversationReader: Sendable {
     }
 
     private static func ampThreads(
-        scanned section: HostConversationScan.Section, since cutoff: UInt32
-    ) throws -> [ListedConversation] {
-        guard let status = section.exitStatus else { return [] }
+        scanned section: HostConversationScan.Section, since cutoff: UInt32,
+        before: ConversationPageCursor?, requestedLimit: Int
+    ) throws -> SectionPage {
+        guard let status = section.exitStatus else { return SectionPage(conversations: []) }
         guard status == 0 else {
             let detail = section.errors.lazy
                 .map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespaces) }
@@ -714,16 +1123,41 @@ package struct HostConversationReader: Sendable {
             throw ResumeFailure(message: String(localized: "Amp listed its threads in a form Heeler can't read."))
         }
         let since = Date(timeIntervalSince1970: TimeInterval(cutoff))
-        return threads.compactMap { thread in
+        let valid: [(listed: ListedConversation, ms: Int64)] = threads.compactMap { thread in
             guard let id = AmpChatConnection.threadID(thread.id), let modified = thread.modified, modified >= since
             else { return nil }
             let title = thread.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return ListedConversation(
+            let listed = ListedConversation(
                 conversation: ResumableConversation(
                     program: .amp, sessionID: id, title: title?.isEmpty == false ? title : nil,
                     directory: thread.directory, modified: modified),
                 root: section.root)
+            return (listed, Int64((modified.timeIntervalSince1970 * 1000).rounded()))
         }
+        .sorted {
+            if $0.ms != $1.ms { return $0.ms > $1.ms }
+            return $0.listed.conversation.sessionID > $1.listed.conversation.sessionID
+        }
+        let filtered = valid.filter { item in
+            guard let before else { return true }
+            return isOlder(modifiedMilliseconds: item.ms, key: item.listed.conversation.sessionID, than: before)
+        }
+        let page = Array(filtered.prefix(limit))
+        let loadedTotal = (before?.loadedCount ?? 0) + page.count
+        let oldestRawWithinWindow = threads.last?.modified.map { $0 >= since } ?? false
+        let mayHaveMore = filtered.count > limit || (threads.count >= requestedLimit && oldestRawWithinWindow)
+        let hasMore = mayHaveMore && loadedTotal < ampMaxLimit && !page.isEmpty
+        let nextCursor: ConversationPageCursor? =
+            if hasMore, let last = page.last {
+                ConversationPageCursor(
+                    modified: UInt32(clamping: last.ms / 1000),
+                    key: last.listed.conversation.sessionID,
+                    loadedCount: loadedTotal,
+                    modifiedMilliseconds: last.ms)
+            } else {
+                nil
+            }
+        return SectionPage(conversations: page.map(\.listed), hasMore: hasMore && nextCursor != nil, nextCursor: nextCursor)
     }
 
     private struct AmpListedThread: Decodable {

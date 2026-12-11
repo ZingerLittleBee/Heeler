@@ -69120,6 +69120,28 @@
         }
       }
     },
+    "Show Earlier Folders" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のフォルダを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示更早目录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示較早資料夾"
+          }
+        }
+      }
+    },
     "Show End" : {
       "localizations" : {
         "ja" : {
@@ -70073,6 +70095,28 @@
         }
       }
     },
+    "Shows conversations from the last %lld days, newest first." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過去 %lld 日間の会話を新しい順に表示します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示最近 %lld 天内的对话，按最新优先排序。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示最近 %lld 天內的對話，依最新優先排序。"
+          }
+        }
+      }
+    },
     "Shows the Host's ports" : {
       "localizations" : {
         "ja" : {
@@ -70334,22 +70378,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示此主機的連線詳細資料。"
-          }
-        }
-      }
-    },
-    "Shows up to %lld conversations per program from the last %lld days, newest first." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Shows up to %1$lld conversations per program from the last %2$lld days, newest first."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每个程序最多显示最近 %2$lld 天内的 %1$lld 段对话，按最新优先排序。"
           }
         }
       }

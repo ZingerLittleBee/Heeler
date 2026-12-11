@@ -112,7 +112,7 @@ struct RexHostSessionTests {
         let requests = await server.requests
         let attach = try #require(requests.first { $0.method == "session.attach_all" })
         #expect(attach.payload?["event_scope"] == "all")
-        #expect(requests.first?.method == "server.status")
+        #expect(Set(requests.prefix(2).map(\.method)) == ["server.status", "session.attach_all"])
 
         await session.end()
     }
