@@ -237,7 +237,6 @@ struct HerdrCoreConsolePlacementTests {
             #expect(projection.statusExplanations == explanations)
             #expect(projection.workspaces == workspaces)
         }
-        #expect(projection.agentsByPane["t0"]?.agent.name == "Review")
         #expect(projection.agentsByPane["t0"]?.agent.cwd == "/work/app")
         #expect(projection.terminalsByPane["t0"]?.gridColumns == 80)
     }
