@@ -36,6 +36,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep the **Agents** list smooth while Agents on a herdr-core Host change status. One Agent's status, turn or foreground change rebuilt the whole Host's rows; it now updates only that Agent's rows unless the pane moved, changed folder or changed program. (PR #1183)
 - Let background **Chat** prefetches for other Agents on the same Host finish while a **Chat** stays open over a slow connection. Routine polls of the visible **Chat** no longer cancel and restart an in-flight prefetch; only its initial load and user-requested reads preempt background prefetches. (#1171)
 - Stop **Chat** from repeating a refused transcript skim request on every Claude Code conversation open and launch prefetch when a Host does not have Perl; once a connection learns the Host cannot skim, later opens fall back to SFTP directly until the connection is replaced. (#1172)
 - Stop Heeler from crashing at launch on iOS 26 when it reopens into the **Chat** you left. Building the conversation screen overran the main thread's stack, so Heeler crashed again on every launch that reopened it. (PR #1173)
