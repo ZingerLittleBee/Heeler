@@ -106,7 +106,13 @@ package final class ResumeConversationStore {
         }
     }
 
-    package static let prefetchDistance = 4
+    private static let groupPageSize = HostConversationReader.limit
+    private static let maxScanPagesPerTap = 3
+
+    private enum LoadMoreTarget: Equatable {
+        case group(ConversationGroup.Kind)
+        case earlierFolders
+    }
 
     package let console: ConsoleStore
     package private(set) var hosts: [Host]
@@ -126,7 +132,12 @@ package final class ResumeConversationStore {
     }
 
     package var searchText = ""
-    package var programFilter: ResumableProgram?
+    package var programFilter: ResumableProgram? {
+        didSet {
+            guard programFilter != oldValue else { return }
+            resetVisibleFrontier()
+        }
+    }
     /// What the sheet read through `shownReader`. It shows only while that is
     /// still the reading Server entry: another reader's rows never show, not
     /// even before the sheet loads again for the new one.
@@ -139,12 +150,18 @@ package final class ResumeConversationStore {
     package private(set) var readTitles: [ResumableConversation.ID: String] = [:]
     package private(set) var isReadingTitles = false
     package private(set) var isLoadingMore = false
+    package private(set) var loadingGroup: ConversationGroup.Kind?
+    package private(set) var isLoadingMoreFolders = false
     package private(set) var home: String?
     package private(set) var resumeState: ResumeState = .idle
     private var refreshFailures: [ResumableProgram: String] = [:]
     private var loadMoreFailures: [ResumableProgram: String] = [:]
     private var nextCursors: [ResumableProgram: ConversationPageCursor] = [:]
     private var pagedPrograms: Set<ResumableProgram> = []
+    private var revealedGroupOrder: [ConversationGroup.Kind] = []
+    private var revealedIDsByGroup: [ConversationGroup.Kind: [ListedConversation.ID]] = [:]
+    private var hasUserExpanded = false
+    private var lastLoadMoreTarget: LoadMoreTarget?
     private var loadMoreGeneration = 0
     @ObservationIgnored private var loadMoreTask: Task<Void, Never>?
     /// The Server entry the list, titles, home and Account names were read
@@ -187,6 +204,7 @@ package final class ResumeConversationStore {
         readTitles.merge(console.resumeLists.titles(on: hostID)) { shown, _ in shown }
         home = home ?? console.resumeLists.home(on: hostID)
         if accountNames.isEmpty { accountNames = console.resumeLists.accountNames(on: hostID) }
+        rebuildInitialFrontier()
         return true
     }
 
@@ -222,10 +240,16 @@ package final class ResumeConversationStore {
         loadMoreFailures = [:]
         nextCursors = [:]
         pagedPrograms = []
+        revealedGroupOrder = []
+        revealedIDsByGroup = [:]
+        hasUserExpanded = false
+        lastLoadMoreTarget = nil
         loadMoreGeneration += 1
         loadMoreTask?.cancel()
         loadMoreTask = nil
         isLoadingMore = false
+        loadingGroup = nil
+        isLoadingMoreFolders = false
     }
 
     /// Puts `rows` on screen for `program`. A row that changed since it showed
@@ -438,19 +462,32 @@ package final class ResumeConversationStore {
         programsWithMore.contains { loadMoreFailures[$0] != nil }
     }
 
-    package func rowAppeared(_ listed: ListedConversation, in visible: [ListedConversation]) {
-        guard !isSearching, canLoadMore, !isLoadingMore, !hasLoadMoreFailure,
-            let index = visible.lastIndex(where: { $0.id == listed.id }),
-            index >= visible.count - Self.prefetchDistance
-        else { return }
-        loadMoreIfNeeded()
+    package func canLoadMore(for kind: ConversationGroup.Kind) -> Bool {
+        guard !isSearching, !isLoading else { return false }
+        if !bufferedConversations(for: kind).isEmpty { return true }
+        return !candidatePrograms(for: kind).isEmpty
     }
 
-    package func loadMoreIfNeeded() {
-        guard !isSearching, canLoadMore, !isLoadingMore, !hasLoadMoreFailure, loadMoreTask == nil else { return }
+    package var canLoadMoreFolders: Bool {
+        guard !isSearching, !isLoading else { return false }
+        return !unrevealedGroups().isEmpty || !programsWithMore.isEmpty
+    }
+
+    package func loadMore(for kind: ConversationGroup.Kind) {
+        guard !isSearching, !isLoading, !isLoadingMore, canLoadMore(for: kind), loadMoreTask == nil else { return }
+        lastLoadMoreTarget = .group(kind)
         loadMoreTask = Task { [weak self] in
             defer { self?.loadMoreTask = nil }
-            await self?.loadMore()
+            await self?.performLoadMore(for: kind)
+        }
+    }
+
+    package func loadMoreFolders() {
+        guard !isSearching, !isLoading, !isLoadingMore, canLoadMoreFolders, loadMoreTask == nil else { return }
+        lastLoadMoreTarget = .earlierFolders
+        loadMoreTask = Task { [weak self] in
+            defer { self?.loadMoreTask = nil }
+            await self?.performLoadMoreFolders()
         }
     }
 
@@ -466,9 +503,18 @@ package final class ResumeConversationStore {
         }
         guard !isLoadingMore, !isLoading else { return }
         loadMoreTask?.cancel()
+        let target = lastLoadMoreTarget
         loadMoreTask = Task { [weak self] in
             defer { self?.loadMoreTask = nil }
-            await self?.loadMore()
+            guard let self else { return }
+            switch target {
+            case .group(let kind):
+                await self.performLoadMore(for: kind)
+            case .earlierFolders:
+                await self.performLoadMoreFolders()
+            case nil:
+                await self.loadMore()
+            }
         }
     }
 
@@ -477,17 +523,105 @@ package final class ResumeConversationStore {
         let targets = programsWithMore
         guard !targets.isEmpty else { return }
         let epoch = console.resumeLists.epoch(on: hostID)
+        loadMoreGeneration += 1
+        let token = loadMoreGeneration
+        isLoadingMore = true
+        defer {
+            if loadMoreGeneration == token { isLoadingMore = false }
+        }
+        await fetchNextPage(for: targets, on: hostID, epoch: epoch, token: token)
+    }
+
+    private func performLoadMore(for kind: ConversationGroup.Kind) async {
+        guard !isLoadingMore, !isLoading, let hostID = readerHostID, case .reads = availability else { return }
+        let epoch = console.resumeLists.epoch(on: hostID)
+        loadMoreGeneration += 1
+        let token = loadMoreGeneration
+        isLoadingMore = true
+        loadingGroup = kind
+        hasUserExpanded = true
+        defer {
+            if loadMoreGeneration == token {
+                isLoadingMore = false
+                loadingGroup = nil
+            }
+        }
+        var scans = 0
+        while isCurrent(hostID, epoch), loadMoreGeneration == token {
+            let ready = eligibleBufferedConversations(for: kind)
+            if !ready.isEmpty {
+                let batch = ready.prefix(Self.groupPageSize).map(\.id)
+                var current = revealedIDsByGroup[kind] ?? []
+                var seen = Set(current)
+                for id in batch where seen.insert(id).inserted {
+                    current.append(id)
+                }
+                revealedIDsByGroup[kind] = current
+                return
+            }
+            let targets = programsToAdvance(for: kind)
+            if targets.isEmpty {
+                let remaining = bufferedConversations(for: kind).prefix(Self.groupPageSize).map(\.id)
+                if !remaining.isEmpty {
+                    var current = revealedIDsByGroup[kind] ?? []
+                    var seen = Set(current)
+                    for id in remaining where seen.insert(id).inserted {
+                        current.append(id)
+                    }
+                    revealedIDsByGroup[kind] = current
+                }
+                return
+            }
+            guard scans < Self.maxScanPagesPerTap else { return }
+            scans += 1
+            await fetchNextPage(for: targets, on: hostID, epoch: epoch, token: token)
+            guard isCurrent(hostID, epoch), loadMoreGeneration == token else { return }
+            if targets.contains(where: { loadMoreFailures[$0] != nil }) { return }
+        }
+    }
+
+    private func performLoadMoreFolders() async {
+        guard !isLoadingMore, !isLoading, let hostID = readerHostID, case .reads = availability else { return }
+        let epoch = console.resumeLists.epoch(on: hostID)
+        loadMoreGeneration += 1
+        let token = loadMoreGeneration
+        isLoadingMore = true
+        isLoadingMoreFolders = true
+        hasUserExpanded = true
+        defer {
+            if loadMoreGeneration == token {
+                isLoadingMore = false
+                isLoadingMoreFolders = false
+            }
+        }
+        var scans = 0
+        while isCurrent(hostID, epoch), loadMoreGeneration == token {
+            let pending = unrevealedGroups()
+            if !pending.isEmpty {
+                let existing = Set(revealedGroupOrder)
+                for group in pending where !existing.contains(group.kind) {
+                    revealedGroupOrder.append(group.kind)
+                    revealedIDsByGroup[group.kind] = initialRevealedIDs(for: group.conversations)
+                }
+                return
+            }
+            let targets = programsWithMore
+            guard !targets.isEmpty, scans < Self.maxScanPagesPerTap else { return }
+            scans += 1
+            await fetchNextPage(for: targets, on: hostID, epoch: epoch, token: token)
+            guard isCurrent(hostID, epoch), loadMoreGeneration == token else { return }
+            if targets.contains(where: { loadMoreFailures[$0] != nil }) { return }
+        }
+    }
+
+    private func fetchNextPage(
+        for targets: [ResumableProgram], on hostID: Host.ID, epoch: UInt64, token: Int
+    ) async {
         let cursors = Dictionary(uniqueKeysWithValues: targets.compactMap { program in
             nextCursors[program].map { (program, $0) }
         })
         guard !cursors.isEmpty else { return }
-        loadMoreGeneration += 1
-        let token = loadMoreGeneration
-        isLoadingMore = true
         for program in targets { loadMoreFailures[program] = nil }
-        defer {
-            if loadMoreGeneration == token { isLoadingMore = false }
-        }
         let reader = HostConversationReader(files: console.chatHostFiles(for: hostID))
         let scanned = await reader.scannedConversations(of: targets, after: cursors)
         for (program, result) in scanned {
@@ -510,6 +644,123 @@ package final class ResumeConversationStore {
         }
     }
 
+    private func resetVisibleFrontier() {
+        loadMoreGeneration += 1
+        loadMoreTask?.cancel()
+        loadMoreTask = nil
+        isLoadingMore = false
+        loadingGroup = nil
+        isLoadingMoreFolders = false
+        hasUserExpanded = false
+        lastLoadMoreTarget = nil
+        rebuildInitialFrontier()
+    }
+
+    private func rebuildInitialFrontier() {
+        let grouped = Self.grouped(activeConversations())
+        revealedGroupOrder = grouped.map(\.kind)
+        var nextRevealed: [ConversationGroup.Kind: [ListedConversation.ID]] = [:]
+        for group in grouped {
+            nextRevealed[group.kind] = initialRevealedIDs(for: group.conversations)
+        }
+        revealedIDsByGroup = nextRevealed
+    }
+
+    private func mergeFreshFirstPageIntoFrontier(_ firstPage: [ListedConversation]) {
+        guard !firstPage.isEmpty else { return }
+        let knownOrder = Set(revealedGroupOrder)
+        for listed in firstPage {
+            guard programFilter == nil || programFilter == listed.conversation.program else { continue }
+            let kind = Self.groupKind(of: listed)
+            guard knownOrder.contains(kind) else { continue }
+            var ids = revealedIDsByGroup[kind] ?? []
+            guard !ids.contains(listed.id) else { continue }
+            ids.insert(listed.id, at: 0)
+            revealedIDsByGroup[kind] = ids
+        }
+    }
+
+    private func initialRevealedIDs(for conversations: [ListedConversation]) -> [ListedConversation.ID] {
+        let watermark = groupWatermark(for: conversations)
+        let eligible: [ListedConversation] =
+            if let watermark {
+                conversations.filter { ($0.conversation.modified ?? .distantPast) >= watermark }
+            } else {
+                conversations
+            }
+        let chosen = eligible.isEmpty ? conversations : eligible
+        return Array(chosen.prefix(Self.groupPageSize)).map(\.id)
+    }
+
+    private func groupWatermark(for conversations: [ListedConversation]) -> Date? {
+        let presentPrograms = Set(conversations.map(\.conversation.program))
+        return programsWithMore
+            .filter { presentPrograms.contains($0) }
+            .compactMap { nextCursors[$0].map { Date(timeIntervalSince1970: TimeInterval($0.modified)) } }
+            .max()
+    }
+
+    private func candidatePrograms(for kind: ConversationGroup.Kind) -> [ResumableProgram] {
+        programsWithMore.filter { program in
+            switch kind {
+            case .antigravity: !program.keepsDirectory
+            case .directory, .noDirectory: program.keepsDirectory
+            }
+        }
+    }
+
+    private func bufferedConversations(for kind: ConversationGroup.Kind) -> [ListedConversation] {
+        let revealed = Set(revealedIDsByGroup[kind] ?? [])
+        return activeConversations().filter { listed in
+            Self.groupKind(of: listed) == kind && !revealed.contains(listed.id)
+        }
+    }
+
+    private func eligibleBufferedConversations(for kind: ConversationGroup.Kind) -> [ListedConversation] {
+        let buffered = bufferedConversations(for: kind)
+        guard !buffered.isEmpty else { return [] }
+        let groupItems = activeConversations().filter { Self.groupKind(of: $0) == kind }
+        guard let watermark = groupWatermark(for: groupItems) else { return buffered }
+        return buffered.filter { ($0.conversation.modified ?? .distantPast) >= watermark }
+    }
+
+    private func programsToAdvance(for kind: ConversationGroup.Kind) -> [ResumableProgram] {
+        let candidates = candidatePrograms(for: kind)
+        guard candidates.count > 1 else { return candidates }
+        let buffered = bufferedConversations(for: kind)
+        guard !buffered.isEmpty else { return candidates }
+        let newestCursorTime = candidates.compactMap { nextCursors[$0]?.modified }.max()
+        guard let newestCursorTime else { return candidates }
+        let blocking = candidates.filter { nextCursors[$0]?.modified == newestCursorTime }
+        return blocking.isEmpty ? candidates : blocking
+    }
+
+    private func unrevealedGroups() -> [ConversationGroup] {
+        let revealed = Set(revealedGroupOrder)
+        return Self.grouped(activeConversations()).filter { !revealed.contains($0.kind) }
+    }
+
+    private func activeConversations() -> [ListedConversation] {
+        ResumableProgram.allCases
+            .filter { programFilter == nil || programFilter == $0 }
+            .flatMap { program -> [ListedConversation] in
+                guard case .listed(let conversations) = listings[program] else { return [] }
+                return conversations
+            }
+            .sorted(by: Self.isNewer)
+    }
+
+    private static func grouped(_ conversations: [ListedConversation]) -> [ConversationGroup] {
+        var order: [ConversationGroup.Kind] = []
+        var members: [ConversationGroup.Kind: [ListedConversation]] = [:]
+        for listed in conversations {
+            let kind = Self.groupKind(of: listed)
+            if members[kind] == nil { order.append(kind) }
+            members[kind, default: []].append(listed)
+        }
+        return order.map { ConversationGroup(kind: $0, conversations: members[$0] ?? []) }
+    }
+
     private func finish(
         _ program: ResumableProgram, with result: Result<ConversationPage, any Error>, on hostID: Host.ID,
         epoch: UInt64, scan: UInt64
@@ -527,12 +778,20 @@ package final class ResumeConversationStore {
                 show(page.conversations, of: program)
                 nextCursors[program] = page.hasMore ? page.nextCursor : nil
             }
+            if hasUserExpanded {
+                mergeFreshFirstPageIntoFrontier(page.conversations)
+            } else {
+                rebuildInitialFrontier()
+            }
         case .failure(let error):
             if case .listed = readListings[program] {
                 refreshFailures[program] = Self.message(for: error)
             } else {
                 readListings[program] = .failed(Self.message(for: error))
                 nextCursors[program] = nil
+                if !hasUserExpanded {
+                    rebuildInitialFrontier()
+                }
             }
         }
     }
@@ -634,10 +893,16 @@ package final class ResumeConversationStore {
         pagedPrograms = []
         nextCursors = [:]
         loadMoreFailures = [:]
+        revealedGroupOrder = []
+        revealedIDsByGroup = [:]
+        hasUserExpanded = false
+        lastLoadMoreTarget = nil
         loadMoreGeneration += 1
         loadMoreTask?.cancel()
         loadMoreTask = nil
         isLoadingMore = false
+        loadingGroup = nil
+        isLoadingMoreFolders = false
         loadGeneration += 1
     }
 
@@ -692,22 +957,19 @@ package final class ResumeConversationStore {
 
     package var groups: [ConversationGroup] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let shown = ResumableProgram.allCases
-            .filter { programFilter == nil || programFilter == $0 }
-            .flatMap { program -> [ListedConversation] in
-                guard case .listed(let conversations) = listings[program] else { return [] }
-                return conversations
-            }
-            .filter { query.isEmpty || matches($0, query) }
-            .sorted { ($0.conversation.modified ?? .distantPast) > ($1.conversation.modified ?? .distantPast) }
-        var order: [ConversationGroup.Kind] = []
-        var members: [ConversationGroup.Kind: [ListedConversation]] = [:]
-        for listed in shown {
-            let kind = Self.groupKind(of: listed)
-            if members[kind] == nil { order.append(kind) }
-            members[kind, default: []].append(listed)
+        let all = activeConversations()
+        if !query.isEmpty {
+            return Self.grouped(all.filter { matches($0, query) })
         }
-        return order.map { ConversationGroup(kind: $0, conversations: members[$0] ?? []) }
+        guard !revealedGroupOrder.isEmpty else {
+            return Self.grouped(all)
+        }
+        let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return revealedGroupOrder.compactMap { kind in
+            let rows = (revealedIDsByGroup[kind] ?? []).compactMap { byID[$0] }
+            guard !rows.isEmpty else { return nil }
+            return ConversationGroup(kind: kind, conversations: rows)
+        }
     }
 
     private static func groupKind(of listed: ListedConversation) -> ConversationGroup.Kind {

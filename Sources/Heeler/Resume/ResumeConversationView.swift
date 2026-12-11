@@ -95,13 +95,19 @@ struct ResumeConversationView: View {
     @ViewBuilder
     private func listed(programs: [ResumableProgram]) -> some View {
         let groups = store.groups
-        let visible = groups.flatMap(\.conversations)
         ForEach(groups) { group in
             Section {
                 ForEach(group.conversations) { listed in
                     row(listed)
                         .task(id: listed) { await store.readTitle(of: listed) }
-                        .onAppear { store.rowAppeared(listed, in: visible) }
+                }
+                if store.loadingGroup == group.kind || store.canLoadMore(for: group.kind) {
+                    ResumeGroupShowMoreRow(
+                        isLoading: store.loadingGroup == group.kind,
+                        isDisabled: store.isLoadingMore
+                    ) {
+                        store.loadMore(for: group.kind)
+                    }
                 }
             } header: {
                 ResumeGroupHeader(group: group, store: store)
@@ -144,10 +150,13 @@ struct ResumeConversationView: View {
             }
         }
         if !groups.isEmpty, !store.isLoading, !store.isSearching,
-            store.isLoadingMore || (store.canLoadMore && !store.hasLoadMoreFailure)
+            store.isLoadingMoreFolders || (store.canLoadMoreFolders && !store.hasLoadMoreFailure)
         {
-            ResumeLoadingMoreSection(isLoadingMore: store.isLoadingMore) {
-                store.loadMoreIfNeeded()
+            ResumeEarlierFoldersSection(
+                isLoading: store.isLoadingMoreFolders,
+                isDisabled: store.isLoadingMore
+            ) {
+                store.loadMoreFolders()
             }
         } else if !groups.isEmpty, !store.isLoading {
             Section {
@@ -187,34 +196,86 @@ struct ResumeConversationView: View {
     }
 }
 
-private struct ResumeLoadingMoreSection: View {
-    let isLoadingMore: Bool
-    let onTrigger: () -> Void
+private struct ResumeGroupShowMoreRow: View {
+    let isLoading: Bool
+    let isDisabled: Bool
+    let action: () -> Void
+    @State private var spinnerID = UUID()
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .id(spinnerID)
+                    Text("Loading…")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Show More")
+                        .foregroundStyle(.tint)
+                }
+                Spacer()
+                if !isLoading {
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .font(.footnote.weight(.medium))
+            .padding(.leading, 40)
+            .frame(minHeight: 20)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        .accessibilityIdentifier("resume.group.showMore")
+        .onChange(of: isLoading) {
+            if isLoading { spinnerID = UUID() }
+        }
+    }
+}
+
+private struct ResumeEarlierFoldersSection: View {
+    let isLoading: Bool
+    let isDisabled: Bool
+    let action: () -> Void
     @State private var spinnerID = UUID()
 
     var body: some View {
         Section {
-            HStack(spacing: 8) {
-                ProgressView()
-                    .id(spinnerID)
-                Text("Loading…")
+            HStack {
+                Spacer()
+                Button(action: action) {
+                    HStack(spacing: 6) {
+                        if isLoading {
+                            ProgressView()
+                                .controlSize(.small)
+                                .id(spinnerID)
+                            Text("Loading…")
+                        } else {
+                            Text("Show Earlier Folders")
+                            Image(systemName: "chevron.down")
+                                .font(.caption2.weight(.semibold))
+                        }
+                    }
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(.fill.tertiary, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(isDisabled)
+                Spacer()
             }
-            .font(.subheadline)
-            .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("resume.loadingMore")
-            .onAppear {
-                spinnerID = UUID()
-                onTrigger()
-            }
-            .task(id: isLoadingMore) {
-                guard !isLoadingMore else { return }
-                try? await Task.sleep(for: .milliseconds(150))
-                guard !Task.isCancelled else { return }
-                onTrigger()
+            .accessibilityIdentifier("resume.showEarlierFolders")
+            .onChange(of: isLoading) {
+                if isLoading { spinnerID = UUID() }
             }
         }
     }

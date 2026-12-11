@@ -69120,6 +69120,28 @@
         }
       }
     },
+    "Show Earlier Folders" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のフォルダを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示更早目录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示較早資料夾"
+          }
+        }
+      }
+    },
     "Show End" : {
       "localizations" : {
         "ja" : {
