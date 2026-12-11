@@ -60,6 +60,7 @@ final class ChatTimelineLayout: UICollectionViewLayout {
     private var held: [ChatRowID: CGFloat] = [:]
     private var width: CGFloat = 0
     private var contentSizeCategory = ""
+    private var needsHeightEstimates = false
     /// What an unmeasured row's text is counted in: the reading column's
     /// width and the body text's size.
     private var textWidth: CGFloat = 0
@@ -101,6 +102,13 @@ final class ChatTimelineLayout: UICollectionViewLayout {
         onForgetMeasurements?(kept)
     }
 
+    func resetMeasurements() {
+        measured.removeAll()
+        held.removeAll()
+        needsHeightEstimates = true
+        invalidateLayout()
+    }
+
     override func prepare() {
         super.prepare()
         guard let collectionView else { return }
@@ -112,7 +120,8 @@ final class ChatTimelineLayout: UICollectionViewLayout {
         let traits = collectionView.traitCollection
         let category = "\(traits.preferredContentSizeCategory.rawValue)|\(traits.chatFont.rawValue)"
         let idsChanged = ids != self.ids
-        if idsChanged || width != self.width || category != contentSizeCategory {
+        if idsChanged || width != self.width || category != contentSizeCategory || needsHeightEstimates {
+            needsHeightEstimates = false
             if idsChanged { itemsRevision &+= 1 }
             self.ids = ids
             self.width = width

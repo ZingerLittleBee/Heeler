@@ -703,6 +703,350 @@ struct ChatTimelineProjectionTests {
         #expect(cachedOpen.owners == freshOpen.owners)
     }
 
+    private static func expectSameProjection(
+        _ cached: ChatTimelineProjection.Output, _ fresh: ChatTimelineProjection.Output,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        #expect(cached.rows.map(\.id) == fresh.rows.map(\.id), sourceLocation: sourceLocation)
+        #expect(cached.rows.map(\.revision) == fresh.rows.map(\.revision), sourceLocation: sourceLocation)
+        #expect(cached.rows.map(\.placement) == fresh.rows.map(\.placement), sourceLocation: sourceLocation)
+        #expect(cached.rows.map(\.copyText) == fresh.rows.map(\.copyText), sourceLocation: sourceLocation)
+        #expect(cached.owners == fresh.owners, sourceLocation: sourceLocation)
+        #expect(cached.trajectories.map(\.rowIDs) == fresh.trajectories.map(\.rowIDs), sourceLocation: sourceLocation)
+        #expect(cached.trajectories.map(\.shownIDs) == fresh.trajectories.map(\.shownIDs), sourceLocation: sourceLocation)
+        #expect(cached.trajectories.map(\.turnHeader) == fresh.trajectories.map(\.turnHeader), sourceLocation: sourceLocation)
+    }
+
+    @discardableResult
+    private static func checkCachedProjection(
+        _ rows: [ChatRow], turns: [ChatTurn], signals: ChatTurnSignals = working,
+        cache: ChatTimelineProjection.Cache, partitioned: Int, sourceLocation: SourceLocation = #_sourceLocation
+    ) -> ChatTimelineProjection.Output {
+        let cached = ChatTimelineProjection.project(rows, turns: turns, signals: signals, open: [], cache: cache)
+        expectSameProjection(cached, project(rows, turns: turns, signals: signals), sourceLocation: sourceLocation)
+#if DEBUG
+        #expect(cache.lastPartitionedRowCount == partitioned, sourceLocation: sourceLocation)
+#endif
+        return cached
+    }
+
+    @Test func cachedProjectionMatchesFreshAcrossTimelineRevisions() {
+        let cache = ChatTimelineProjection.Cache()
+        let older = ChatRow(id: .olderHistory, content: .olderHistory(.available), revision: 1, topSpacing: 0)
+        var rows = [older] + Self.finished + [Self.user("u2"), Self.tool("c3"), Self.tool("c4"), Self.tool("c5")]
+        var turns = [Self.turn("u1"), Self.turn("u2", ended: false)]
+        var open: Set<ChatRowID> = []
+
+        func check(sourceLocation: SourceLocation = #_sourceLocation) {
+            let cached = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: open, cache: cache)
+            let fresh = Self.project(rows, turns: turns, signals: Self.working, open: open)
+            Self.expectSameProjection(cached, fresh, sourceLocation: sourceLocation)
+        }
+
+        check()
+        open.insert(.liveGroup(ChatEntryID("c3")))
+        check()
+        open.removeAll()
+        check()
+
+        rows.append(Self.text("answer2"))
+        check()
+        rows[rows.count - 1] = Self.row("answer2", .assistant(source: "answer2 continues", blocks: []), revision: 2)
+        check()
+
+        open = [.turn(ChatEntryID("a1")), .group(ChatEntryID("c2"))]
+        check()
+        rows.append(Self.text("answer2b"))
+        check()
+        open.removeAll()
+        check()
+
+        rows[Self.finished.count] = Self.row("a2", .assistant(source: "edited settled answer", blocks: []), revision: 2)
+        check()
+
+        rows += [Self.user("u3"), Self.text("answer3")]
+        turns = [Self.turn("u1"), Self.turn("u2"), Self.turn("u3", ended: false)]
+        check()
+
+        rows.insert(contentsOf: [Self.user("u0"), Self.text("a0")], at: 1)
+        turns.insert(Self.turn("u0"), at: 0)
+        check()
+
+        rows.append(Self.row("compact", .divider(ChatDivider(kind: .compaction))))
+        check()
+        rows.removeLast(3)
+        turns.removeLast()
+        check()
+
+        rows[rows.count - 1] = Self.text("branch-answer")
+        check()
+
+        cache.removeAll()
+        check()
+    }
+
+    @Test func cachedReaderProjectionMatchesFreshWhenALiveGroupChangesIdentity() {
+        let cache = ChatTimelineProjection.Cache()
+        let rows = Self.finished + [Self.user("u2"), Self.tool("c3"), Self.tool("c4"), Self.tool("c5")]
+        let turns = [Self.turn("u1"), Self.turn("u2", ended: false)]
+        let liveGroup = ChatRowID.liveGroup(ChatEntryID("c3"))
+        let before = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [liveGroup], cache: cache)
+        let next = rows + [Self.text("answer2")]
+        let shown = Set(before.rows.map(\.id))
+        var cachedOpen: Set<ChatRowID> = [liveGroup]
+        var freshOpen = cachedOpen
+        let cached = ChatTimelineProjection.projectPreservingReader(
+            next, turns: turns, signals: Self.working, open: &cachedOpen, isFollowing: false,
+            anchoredIDs: [Self.entry("c3")], previouslyShown: shown, previousOpenLiveGroups: [ChatEntryID("c3")], cache: cache)
+        let fresh = ChatTimelineProjection.projectPreservingReader(
+            next, turns: turns, signals: Self.working, open: &freshOpen, isFollowing: false,
+            anchoredIDs: [Self.entry("c3")], previouslyShown: shown, previousOpenLiveGroups: [ChatEntryID("c3")])
+
+        #expect(cachedOpen == [.group(ChatEntryID("c5"))])
+        #expect(cachedOpen == freshOpen)
+        Self.expectSameProjection(cached, fresh)
+    }
+
+    private static func largeStreamingTimeline() -> (rows: [ChatRow], turns: [ChatTurn]) {
+        var rows: [ChatRow] = []
+        var turns: [ChatTurn] = []
+        for index in 0..<400 {
+            let prompt = "prompt-\(index)"
+            turns.append(turn(prompt))
+            rows.append(user(prompt))
+            for call in 0..<(index < 198 ? 11 : 10) {
+                rows.append(tool("call-\(index)-\(call)"))
+            }
+            rows.append(text("answer-\(index)"))
+        }
+        turns.append(turn("live-prompt", ended: false))
+        rows += [user("live-prompt"), text("live-answer")]
+        return (rows, turns)
+    }
+
+    @Test func appendingWithAPendingEchoPartitionsOnlyTheTail() {
+        let cache = ChatTimelineProjection.Cache()
+        let (history, turns) = Self.largeStreamingTimeline()
+        let echo = ChatPendingEcho(id: UUID(), text: "waiting", state: .queued)
+        let pending = ChatRow(id: .pending(echo.id), content: .pending(echo), revision: 1, topSpacing: 0)
+        Self.checkCachedProjection(history + [pending], turns: turns, cache: cache, partitioned: 5_001)
+
+        let appended = history + [Self.tool("live-call")]
+        let output = Self.checkCachedProjection(appended + [pending], turns: turns, cache: cache, partitioned: 4)
+        #expect(output.rows.suffix(2).map(\.id) == [Self.entry("live-call"), pending.id])
+
+        var sent = echo
+        sent.state = .sent
+        let sentRow = ChatRow(id: pending.id, content: .pending(sent), revision: 2, topSpacing: 0)
+        let updated = Self.checkCachedProjection(appended + [sentRow], turns: turns, cache: cache, partitioned: 4)
+        if case .pending(let visible)? = updated.rows.last?.content {
+            #expect(visible == sent)
+        } else {
+            Issue.record("The current pending echo should be shown last")
+        }
+        let withoutEcho = Self.checkCachedProjection(appended, turns: turns, cache: cache, partitioned: 3)
+        #expect(withoutEcho.rows.last?.id == Self.entry("live-call"))
+    }
+
+    @Test func stableCompactionDividerLetsStreamingReuseSettledTurns() {
+        let cache = ChatTimelineProjection.Cache()
+        let turns = [Self.turn("u1"), Self.turn("u2", ended: false)]
+        var rows = Self.finished + [Self.user("u2"), Self.text("before")]
+        Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: rows.count)
+
+        let dividerIndex = rows.count
+        rows.append(Self.row("compact", .divider(ChatDivider(kind: .compaction, detail: "original"))))
+        Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: rows.count)
+
+        rows.append(Self.text("after"))
+        Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: 4)
+
+        rows[dividerIndex] = Self.row("compact", .divider(ChatDivider(kind: .compaction, detail: "updated")), revision: 2)
+        let updated = Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: rows.count)
+        if case .divider(let visible)? = updated.rows.first(where: { $0.id == Self.entry("compact") })?.content {
+            #expect(visible.detail == "updated")
+        } else {
+            Issue.record("The revised compaction divider should be visible")
+        }
+        rows.append(Self.text("after-update"))
+        Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: 5)
+
+        rows.remove(at: dividerIndex)
+        rows.append(Self.text("after-removal"))
+        let removed = Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: rows.count)
+        #expect(!removed.rows.contains { $0.id == Self.entry("compact") })
+    }
+
+    @Test func backgroundWorkChangeUpdatesTheNewestTurnFold() {
+        let cache = ChatTimelineProjection.Cache()
+        let rows = Self.finished + [Self.user("u2"), Self.tool("c3"), Self.text("answer2")]
+        let turns = [Self.turn("u1"), Self.turn("u2")]
+        let held = ChatTurnSignals(activity: .idle, isBackgroundWorkRunning: true)
+        Self.checkCachedProjection(rows, turns: turns, signals: held, cache: cache, partitioned: rows.count)
+        let warm = Self.checkCachedProjection(rows, turns: turns, signals: held, cache: cache, partitioned: 3)
+        let header = ChatRowID.turn(ChatEntryID("answer2"))
+        #expect(Self.turnHeader(warm, header) == nil)
+        #expect(warm.rows.contains { $0.id == Self.entry("c3") })
+
+        let settled = Self.checkCachedProjection(rows, turns: turns, signals: Self.idle, cache: cache, partitioned: rows.count)
+        #expect(Self.turnHeader(settled, header) == ChatTurnHeader(state: .worked(35), isOpen: false, stepCount: 1))
+        #expect(settled.owners[Self.entry("c3")] == header)
+    }
+
+    @Test func connectivityChangeUpdatesRunningToolsInSettledAndNewestTurns() {
+        let cache = ChatTimelineProjection.Cache()
+        let rows = Self.finished + [
+            Self.tool("older-agent", .agent, status: .running),
+            Self.user("u2"), Self.tool("newer-agent", .agent, status: .running),
+        ]
+        let turns = [Self.turn("u1"), Self.turn("u2", ended: false)]
+        Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: rows.count)
+        Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: 2)
+
+        let offline = ChatTurnSignals(activity: .working, isLive: false)
+        let saved = Self.checkCachedProjection(rows, turns: turns, signals: offline, cache: cache, partitioned: rows.count)
+        #expect(Self.turnHeader(saved, .liveTurn) == nil)
+        #expect(Self.activityTool(saved, "older-agent")?.isNotUpdating == true)
+        #expect(Self.activityTool(saved, "newer-agent")?.isNotUpdating == true)
+
+        let reconnected = Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: rows.count)
+        #expect(Self.turnHeader(reconnected, .liveTurn)?.state == .working(since: Self.start))
+        #expect(Self.activityTool(reconnected, "older-agent")?.isNotUpdating == false)
+        #expect(Self.activityTool(reconnected, "newer-agent")?.isNotUpdating == false)
+    }
+
+    @Test func olderHistoryStatusChangeInvalidatesTheSettledPrefix() {
+        let cache = ChatTimelineProjection.Cache()
+        let turns = [Self.turn("u1"), Self.turn("u2", ended: false)]
+        let older = ChatRow(id: .olderHistory, content: .olderHistory(.available), revision: 1, topSpacing: 0)
+        var rows = [older] + Self.finished + [Self.user("u2"), Self.text("answer2")]
+        Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: rows.count)
+        Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: 2)
+
+        rows[0] = ChatRow(id: .olderHistory, content: .olderHistory(.failed("retry")), revision: 2, topSpacing: 0)
+        let updated = Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: rows.count)
+        if case .olderHistory(let status)? = updated.rows.first?.content {
+            #expect(status == .failed("retry"))
+        } else {
+            Issue.record("The failed older-history row should be visible")
+        }
+        Self.checkCachedProjection(rows, turns: turns, cache: cache, partitioned: 2)
+    }
+
+    @MainActor
+    @Test func replacementBuildersInvalidateBothCachesWithMatchingRevisions() async {
+        let cache = ChatTimelineProjection.Cache()
+        let turns = [Self.turn("u1"), Self.turn("u2", ended: false)]
+        let model = ChatTimelineModel()
+        let replacement = ChatTimelineModel()
+
+        func publish(_ model: ChatTimelineModel, older: ChatOlderHistory, settledAnswer: String) async -> ChatTimelineState {
+            let entries = [
+                ChatEntry(id: ChatEntryID("u1"), sourceOffset: 1, content: .user(ChatUserMessage(text: "old prompt"))),
+                ChatEntry(id: ChatEntryID("a1"), sourceOffset: 2, content: .assistant(ChatAssistantMessage(text: settledAnswer))),
+                ChatEntry(id: ChatEntryID("u2"), sourceOffset: 3, content: .user(ChatUserMessage(text: "new prompt"))),
+                ChatEntry(id: ChatEntryID("a2"), sourceOffset: 4, content: .assistant(ChatAssistantMessage(text: "new answer"))),
+            ]
+            model.update(
+                conversation: 1, input: ChatTimelineInput(entries: entries, older: older),
+                turns: turns, signals: Self.working, isReady: true)
+            await model.settled()
+            return model.state
+        }
+
+        let first = await publish(model, older: .available, settledAnswer: "first answer")
+        cache.prepare(for: first.identity)
+        Self.checkCachedProjection(first.rows, turns: turns, cache: cache, partitioned: first.rows.count)
+        Self.checkCachedProjection(first.rows, turns: turns, cache: cache, partitioned: 2)
+
+        let changed = await publish(replacement, older: .failed("retry"), settledAnswer: "replacement answer")
+        #expect(changed.identity != first.identity)
+        #expect(changed.generation == first.generation)
+        #expect(changed.revision == first.revision)
+        #expect(changed.rows.map(\.revision) == first.rows.map(\.revision))
+        cache.prepare(for: changed.identity)
+        let updated = Self.checkCachedProjection(changed.rows, turns: turns, cache: cache, partitioned: changed.rows.count)
+        #expect(updated.rows.first { $0.id == Self.entry("a1") }?.copyText == "replacement answer")
+        if case .olderHistory(let status)? = updated.rows.first?.content {
+            #expect(status == .failed("retry"))
+        } else {
+            Issue.record("The replacement model should show the failed older-history row")
+        }
+
+        replacement.reset()
+        let rebuilt = await publish(replacement, older: .loading, settledAnswer: "rebuilt answer")
+        #expect(rebuilt.identity != changed.identity)
+        #expect(rebuilt.generation == changed.generation)
+        #expect(rebuilt.revision == changed.revision)
+        #expect(rebuilt.rows.map(\.revision) == changed.rows.map(\.revision))
+        cache.prepare(for: rebuilt.identity)
+        let reset = Self.checkCachedProjection(rebuilt.rows, turns: turns, cache: cache, partitioned: rebuilt.rows.count)
+        #expect(reset.rows.first { $0.id == Self.entry("a1") }?.copyText == "rebuilt answer")
+        if case .olderHistory(let status)? = reset.rows.first?.content {
+            #expect(status == .loading)
+        } else {
+            Issue.record("The replacement builder should show the loading older-history row")
+        }
+    }
+
+    @Test func directPromptStartsANewTurnWithoutTurnRecords() {
+        let cache = ChatTimelineProjection.Cache()
+        var rows = Self.finished + [Self.user("u2"), Self.tool("c3"), Self.text("answer2")]
+        Self.checkCachedProjection(rows, turns: [], cache: cache, partitioned: rows.count)
+        let warm = Self.checkCachedProjection(rows, turns: [], cache: cache, partitioned: 3)
+        #expect(warm.rows.contains { $0.id == Self.entry("c3") })
+
+        rows.append(Self.user("u3"))
+        let newTurn = Self.checkCachedProjection(rows, turns: [], cache: cache, partitioned: rows.count + 4)
+        let header = ChatRowID.turn(ChatEntryID("answer2"))
+        #expect(Self.turnHeader(newTurn, header) == ChatTurnHeader(state: .worked(nil), isOpen: false, stepCount: 1))
+        #expect(newTurn.owners[Self.entry("c3")] == header)
+
+        rows.append(Self.text("answer3"))
+        Self.checkCachedProjection(rows, turns: [], cache: cache, partitioned: 2)
+    }
+
+#if DEBUG
+    @Test func streamingUpdatesPartitionOnlyTheRunningTurn() {
+        let cache = ChatTimelineProjection.Cache()
+        let (initialRows, turns) = Self.largeStreamingTimeline()
+        var rows = initialRows
+        _ = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
+        #expect(cache.lastPartitionedRowCount == 5_000)
+
+        rows[rows.count - 1] = Self.row("live-answer", .assistant(source: "live-answer continues", blocks: []), revision: 2)
+        let updated = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
+        #expect(updated.rows.last?.copyText == "live-answer continues")
+        #expect(cache.lastPartitionedRowCount == 2)
+
+        rows.append(Self.text("next-answer"))
+        let appended = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
+        #expect(appended.rows.last?.id == Self.entry("next-answer"))
+        #expect(cache.lastPartitionedRowCount == 3)
+    }
+#endif
+
+    @Test func measureStreamingTailProjection() {
+        let cache = ChatTimelineProjection.Cache()
+        let (initialRows, turns) = Self.largeStreamingTimeline()
+        var rows = initialRows
+        _ = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
+        let clock = ContinuousClock()
+        let runs = 31
+        var samples: [Int64] = []
+        var answer = "live-answer"
+        for run in 1...runs {
+            answer.append(".")
+            rows[rows.count - 1] = Self.row("live-answer", .assistant(source: answer, blocks: []), revision: run + 1)
+            let start = clock.now
+            let output = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
+            let elapsed = start.duration(to: clock.now).components
+            samples.append(elapsed.seconds * 1_000_000 + elapsed.attoseconds / 1_000_000_000_000)
+            #expect(output.rows.last?.copyText == answer)
+        }
+        print("PERF chat_timeline_tail median_us=\(samples.sorted()[runs / 2]) runs=\(runs)")
+    }
+
     @Test func settlingTurnAndLiveGroupPreserveReaderOpenStateWhenNotFollowing() {
         let runningRows = [
             Self.user("u1"), Self.text("n1"), Self.tool("c1"), Self.tool("c2"), Self.tool("c3", status: .running),
