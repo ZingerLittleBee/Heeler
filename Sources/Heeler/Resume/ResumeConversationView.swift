@@ -101,6 +101,14 @@ struct ResumeConversationView: View {
                     row(listed)
                         .task(id: listed) { await store.readTitle(of: listed) }
                 }
+                if store.loadingGroup == group.kind || store.canLoadMore(for: group.kind) {
+                    ResumeGroupShowMoreRow(
+                        isLoading: store.loadingGroup == group.kind,
+                        isDisabled: store.isLoadingMore
+                    ) {
+                        store.loadMore(for: group.kind)
+                    }
+                }
             } header: {
                 ResumeGroupHeader(group: group, store: store)
             }
@@ -138,14 +146,23 @@ struct ResumeConversationView: View {
                     }
                     .foregroundStyle(.errorInk)
                 }
-                Button("Try Again") { store.reload() }
+                Button("Try Again") { store.retryFailures() }
             }
         }
-        if !groups.isEmpty, !store.isLoading {
+        if !groups.isEmpty, !store.isLoading, !store.isSearching,
+            store.isLoadingMoreFolders || (store.canLoadMoreFolders && !store.hasLoadMoreFailure)
+        {
+            ResumeEarlierFoldersSection(
+                isLoading: store.isLoadingMoreFolders,
+                isDisabled: store.isLoadingMore
+            ) {
+                store.loadMoreFolders()
+            }
+        } else if !groups.isEmpty, !store.isLoading {
             Section {
             } footer: {
                 Text(
-                    "Shows up to \(HostConversationReader.limit) conversations per program from the last \(HostConversationReader.windowDays) days, newest first.")
+                    "Shows conversations from the last \(HostConversationReader.windowDays) days, newest first.")
             }
         }
     }
@@ -176,6 +193,91 @@ struct ResumeConversationView: View {
             ContentUnavailableView(title, systemImage: systemImage, description: Text(description))
         }
         .listRowBackground(Color.clear)
+    }
+}
+
+private struct ResumeGroupShowMoreRow: View {
+    let isLoading: Bool
+    let isDisabled: Bool
+    let action: () -> Void
+    @State private var spinnerID = UUID()
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .id(spinnerID)
+                    Text("Loading…")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Show More")
+                        .foregroundStyle(.tint)
+                }
+                Spacer()
+                if !isLoading {
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .font(.footnote.weight(.medium))
+            .padding(.leading, 40)
+            .frame(minHeight: 20)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        .accessibilityIdentifier("resume.group.showMore")
+        .onChange(of: isLoading) {
+            if isLoading { spinnerID = UUID() }
+        }
+    }
+}
+
+private struct ResumeEarlierFoldersSection: View {
+    let isLoading: Bool
+    let isDisabled: Bool
+    let action: () -> Void
+    @State private var spinnerID = UUID()
+
+    var body: some View {
+        Section {
+            HStack {
+                Spacer()
+                Button(action: action) {
+                    HStack(spacing: 6) {
+                        if isLoading {
+                            ProgressView()
+                                .controlSize(.small)
+                                .id(spinnerID)
+                            Text("Loading…")
+                        } else {
+                            Text("Show Earlier Folders")
+                            Image(systemName: "chevron.down")
+                                .font(.caption2.weight(.semibold))
+                        }
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(.fill.tertiary, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(isDisabled)
+                Spacer()
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .accessibilityIdentifier("resume.showEarlierFolders")
+            .onChange(of: isLoading) {
+                if isLoading { spinnerID = UUID() }
+            }
+        }
     }
 }
 
