@@ -36,6 +36,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Open a terminal with long colored history with less work before it shows. Heeler checked every color code in the history for terminal modes one byte at a time; it now steps over them. (PR #1185)
 - Let background **Chat** prefetches for other Agents on the same Host finish while a **Chat** stays open over a slow connection. Routine polls of the visible **Chat** no longer cancel and restart an in-flight prefetch; only its initial load and user-requested reads preempt background prefetches. (#1171)
 - Stop **Chat** from repeating a refused transcript skim request on every Claude Code conversation open and launch prefetch when a Host does not have Perl; once a connection learns the Host cannot skim, later opens fall back to SFTP directly until the connection is replaced. (#1172)
 - Stop Heeler from crashing at launch on iOS 26 when it reopens into the **Chat** you left. Building the conversation screen overran the main thread's stack, so Heeler crashed again on every launch that reopened it. (PR #1173)
