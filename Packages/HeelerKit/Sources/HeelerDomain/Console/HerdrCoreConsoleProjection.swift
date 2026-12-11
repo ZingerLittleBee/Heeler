@@ -320,6 +320,16 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     // MARK: Folding the session's updates
 
+    #if DEBUG
+    package func applyEventForTesting(_ event: HerdrCoreEvent) {
+        handle(.event(event))
+    }
+
+    package func rebuildRowsForTesting() {
+        rebuildRows()
+    }
+    #endif
+
     private func handle(_ update: HerdrCoreHostSessionUpdate) {
         guard !hasEnded else { return }
         isCheckingConnection = session.isCheckingConnection
@@ -723,6 +733,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// A read nobody answers settles at the link's call deadline.
     private func rebuildRows() {
         guard !isAwaitingSnapshot else { return }
+        PerfTrace.count("core.inventory.records", records.count)
         let organization = HerdrCoreOrganization.build(
             terminals: records, document: document,
             firstSeenDirectories: memory.firstSeenDirectories(for: host.id),

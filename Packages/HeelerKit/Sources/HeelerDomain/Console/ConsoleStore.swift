@@ -3937,6 +3937,10 @@ package final class ConsoleStore {
     package func requestRebuildForBench() {
         scheduleRebuild()
     }
+
+    package func flushRebuildForBench() {
+        flushScheduledRebuild()
+    }
     #endif
 
     private func scheduleRebuild(hostID: Host.ID? = nil) {
@@ -4839,6 +4843,7 @@ package final class ConsoleStore {
     }
 
     private func canReadUsageForWidgets(_ id: Host.ID) -> Bool {
+        PerfTrace.count("console.widget-status-map")
         switch hostStatuses[id] {
         case .connected:
             true

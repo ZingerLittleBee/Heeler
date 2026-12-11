@@ -149,6 +149,196 @@ struct HerdrCoreConsolePlacementTests {
         store.terminals.first { $0.paneID == address }
     }
 
+    #if DEBUG
+    private static func statusEvent(
+        _ state: String?, terminal: String = "t0", app: String = "claude-code"
+    ) -> HerdrCoreEvent {
+        .status(
+            terminal: terminal,
+            state.map {
+                HerdrCoreTerminalStatus(state: $0, kind: nil, progress: nil, app: app, title: "", message: "")
+            },
+            records: [:], reported: true)
+    }
+
+    private func traceCounts(during update: () -> Void) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        let previousObserver = PerfTrace.testCountObserver
+        PerfTrace.testCountObserver = { name, count in
+            previousObserver?(name, count)
+            counts[name.description, default: 0] += count
+        }
+        defer { PerfTrace.testCountObserver = previousObserver }
+        update()
+        return counts
+    }
+
+    @Test func oneStatusChangeSkipsInventoryAndWidgetStatusMapRebuilds() async throws {
+        let transport = ScriptedCoreTransport(subscribeResults: [
+            Self.subscribeResult((0..<4).map { Self.agentRecord("t\($0)", cwd: "/work/app") })
+        ])
+        let store = try await started(transport)
+        defer { store.setHosts([]) }
+        let projection = try #require(store.coreProjection(on: host.id))
+        try await waitUntil("checkout resolution") { !projection.isAwaitingCheckouts }
+        store.flushRebuildForBench()
+        let before = store.rebuildCountForTesting
+        let counts = traceCounts {
+            projection.applyEventForTesting(Self.statusEvent("blocked"))
+            store.flushRebuildForBench()
+        }
+
+        #expect(store.rebuildCountForTesting - before == 1)
+        #expect(store.agents.first { $0.agent.paneID == "t0" }?.agent.status == .blocked)
+        #expect(row(store, "t0")?.pane.agentStatus == .blocked)
+        #expect(counts["core.inventory.records", default: 0] == 0)
+        #expect(counts["console.widget-status-map", default: 0] == 0)
+    }
+
+    @Test func singlePaneUpdatesMatchTheFullInventoryBuild() async throws {
+        let transport = ScriptedCoreTransport(subscribeResults: [
+            Self.subscribeResult([
+                Self.agentRecord("t0", cwd: "/work/app"),
+                Self.agentRecord("t1", cwd: "/work/app"),
+                Self.record("shell", cwd: "/work/app", parent: "t0"),
+            ])
+        ])
+        let store = try await started(transport)
+        defer { store.setHosts([]) }
+        let projection = try #require(store.coreProjection(on: host.id))
+        try await waitUntil("checkout resolution") { !projection.isAwaitingCheckouts }
+        let agentName = HerdrCoreOrganization.agentNameLabelValue(pid: 41, kind: "claude", name: "Review")
+        let updates: [(HerdrCoreEvent, AgentStatus)] = [
+            (Self.statusEvent("done"), .done),
+            (.turn(terminal: "t0", turn: 1, state: "done"), .done),
+            (Self.statusEvent(nil), .unknown),
+            (.foreground(terminal: "t0", HerdrCoreForeground(
+                pid: 41, name: "claude", argv: ["claude"], cwd: "/work/next")), .unknown),
+            (.labels(terminal: "t0", [HerdrCoreOrganization.agentNameLabel: agentName]), .unknown),
+            (Self.statusEvent("working"), .working),
+        ]
+        let neighbor = projection.agentsByPane["t1"]
+        for (event, status) in updates {
+            let counts = traceCounts { projection.applyEventForTesting(event) }
+            let agents = projection.agentsByPane
+            let terminals = projection.terminalsByPane
+            let explanations = projection.statusExplanations
+            let workspaces = projection.workspaces
+            #expect(agents["t0"]?.agent.status == status)
+            #expect(terminals["t0"]?.pane.agentStatus == status)
+            #expect(agents["t1"] == neighbor)
+            #expect((explanations["t0"] != nil) == (status == .unknown))
+            #expect(counts["core.inventory.records", default: 0] == 0)
+
+            projection.rebuildRowsForTesting()
+            #expect(projection.agentsByPane == agents)
+            #expect(projection.terminalsByPane == terminals)
+            #expect(projection.statusExplanations == explanations)
+            #expect(projection.workspaces == workspaces)
+        }
+        #expect(projection.agentsByPane["t0"]?.agent.name == "Review")
+        #expect(projection.agentsByPane["t0"]?.agent.cwd == "/work/next")
+        #expect(projection.terminalsByPane["t0"]?.gridColumns == 80)
+    }
+
+    @Test func aForegroundDirectoryChangeCanRenameADesktopWorkspace() async throws {
+        let transport = ScriptedCoreTransport(subscribeResults: [
+            Self.subscribeResult([Self.agentRecord("t0", cwd: "/work/app", labels: Self.desktop("s1"))])
+        ])
+        let store = try await started(transport)
+        defer { store.setHosts([]) }
+        let projection = try #require(store.coreProjection(on: host.id))
+        try await waitUntil("checkout resolution") { !projection.isAwaitingCheckouts }
+        #expect(projection.workspaces.map(\.label) == ["app"])
+
+        projection.applyEventForTesting(.foreground(terminal: "t0", HerdrCoreForeground(
+            pid: 41, name: "claude", argv: ["claude"], cwd: "/work/next")))
+
+        #expect(projection.workspaces.map(\.label) == ["next"])
+        #expect(projection.agentsByPane["t0"]?.workspaceLabel == "next")
+    }
+
+    @Test func aGenericAgentCanAppearAndDepartAfterAForegroundPIDChange() async throws {
+        let transport = ScriptedCoreTransport(subscribeResults: [
+            Self.subscribeResult([Self.record("t0")])
+        ])
+        let store = try await started(transport)
+        defer { store.setHosts([]) }
+        let projection = try #require(store.coreProjection(on: host.id))
+        try await waitUntil("checkout resolution") { !projection.isAwaitingCheckouts }
+        projection.applyEventForTesting(.foreground(terminal: "t0", HerdrCoreForeground(
+            pid: 40, name: "custombot", argv: ["custombot"], cwd: "/work/app")))
+        #expect(projection.agentsByPane["t0"] == nil)
+
+        projection.applyEventForTesting(Self.statusEvent("working", app: "custombot"))
+        #expect(projection.agentsByPane["t0"]?.agent.kind == "custombot")
+        projection.applyEventForTesting(.foreground(terminal: "t0", HerdrCoreForeground(
+            pid: 41, name: "custombot", argv: ["custombot"], cwd: "/work/app")))
+        projection.applyEventForTesting(Self.statusEvent(nil, app: "custombot"))
+        #expect(projection.agentsByPane["t0"] == nil)
+        #expect(projection.departedAgentsByPane["t0"] == nil)
+
+        projection.applyEventForTesting(.finished(terminal: "t0", HerdrCoreTerminalEnd(
+            reason: nil, exitCode: 0, signal: nil, finishedMilliseconds: nil)))
+        #expect(projection.terminalsByPane["t0"] == nil)
+        #expect(projection.departedAgentsByPane["t0"]?.agent.kind == "custombot")
+    }
+
+    @Test func coreStatusChangeBenchmark() async throws {
+        let quietHosts = (1...4).map {
+            Host(address: "quiet-\($0).example", username: "dev", serverKind: .herdrCore)
+        }
+        let hosts = [host] + quietHosts
+        let busyHostID = host.id
+        let transports = Dictionary(uniqueKeysWithValues: hosts.map { host in
+            let workspaceCount = host.id == busyHostID ? 6 : 3
+            let records = (0..<(workspaceCount * 10)).map {
+                Self.agentRecord("t\($0)", cwd: "/work/workspace-\($0 / 10)")
+            }
+            return (host.id, ScriptedCoreTransport(subscribeResults: [Self.subscribeResult(records)]))
+        })
+        let store = ConsoleStore(
+            prefetchesProcessBoundChats: false,
+            makeCoreSession: { host in
+                HerdrCoreHostSession(
+                    connect: {
+                        guard let transport = transports[host.id] else { throw TransportError.cancelled }
+                        return transport
+                    }, keepalive: nil)
+            })
+        defer { store.setHosts([]) }
+        store.setHosts(hosts)
+        await store.resume()
+        let projection = try #require(store.coreProjection(on: busyHostID))
+        try await waitUntil("all benchmark rows and checkouts") {
+            store.agents.count == 180 && hosts.allSatisfy {
+                store.coreProjection(on: $0.id)?.isAwaitingCheckouts == false
+            }
+        }
+        try #require(store.agents.count == 180)
+        try #require(projection.workspaces.count == 6)
+        store.flushRebuildForBench()
+
+        let id = ConsoleAgent.ID(hostID: busyHostID, paneID: "t0")
+        let blocked = Self.statusEvent("blocked")
+        let working = Self.statusEvent("working")
+        let clock = ContinuousClock()
+        let runs = 51
+        var samples: [Duration] = []
+        for index in 0..<runs {
+            let becomesBlocked = index.isMultiple(of: 2)
+            let start = clock.now
+            projection.applyEventForTesting(becomesBlocked ? blocked : working)
+            store.flushRebuildForBench()
+            samples.append(start.duration(to: clock.now))
+            try #require(store.agents.first { $0.id == id }?.agent.status == (becomesBlocked ? .blocked : .working))
+        }
+        let median = samples.sorted()[runs / 2].components
+        let medianMicroseconds = median.seconds * 1_000_000 + median.attoseconds / 1_000_000_000_000
+        print("PERF core_status_change median_us=\(medianMicroseconds) runs=\(runs)")
+    }
+    #endif
+
     // MARK: The document
 
     @Test func aSnapshotPlacesLabeledTerminalsByTheDocument() async throws {
