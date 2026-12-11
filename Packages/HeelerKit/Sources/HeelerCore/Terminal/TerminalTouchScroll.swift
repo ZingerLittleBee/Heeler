@@ -246,21 +246,38 @@ package struct TerminalModeTracker: Equatable {
         usesSGRMouseEncoding ? .sgr : .legacy
     }
 
-    package mutating func receive(_ data: Data) {
+    /// Returns the number of bytes passed to the state machine.
+    @discardableResult
+    package mutating func receive(_ data: Data) -> Int {
         data.withUnsafeBytes { rawBuffer in
             let bytes = rawBuffer.bindMemory(to: UInt8.self)
             var index = 0
             let count = bytes.count
+            var parsedBytes = 0
             while index < count {
                 if parseState == .ground {
                     while index < count, bytes[index] != 0x1B {
                         index += 1
                     }
                     if index >= count { break }
+                    // A complete CSI with only digits, colons or semicolons
+                    // and final 'm' changes rendition without changing modes.
+                    if count - index >= 3, bytes[index + 1] == 0x5B {
+                        var end = index + 2
+                        while end < count, (0x30...0x3B).contains(bytes[end]) {
+                            end += 1
+                        }
+                        if end < count, bytes[end] == 0x6D {
+                            index = end + 1
+                            continue
+                        }
+                    }
                 }
                 advance(bytes[index])
+                parsedBytes += 1
                 index += 1
             }
+            return parsedBytes
         }
     }
 

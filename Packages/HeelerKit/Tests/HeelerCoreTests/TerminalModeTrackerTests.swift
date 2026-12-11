@@ -254,6 +254,72 @@ struct TerminalModeTrackerTests {
         }
     }
 
+    @Test func styledOutputMatchesTheByteByByteParserAtEverySplit() {
+        let bytes = Data((
+            "12m\u{1B}[?1049h\u{1B}[>9u\u{1B}[m\u{1B}[38;2;12;34;56mforeground"
+                + "\u{1B}[48:2::56:34:12mbackground\u{1B}[;1m\u{1B}[0m"
+                + "\u{1B}[38;2\u{18}m\u{1B}[38;2\u{1B}[?1000;1006h"
+                + "\u{1B}[?1049l\u{1B}[<u\u{1B}[?20\n04l\u{1B}[?9001h\u{1B}[?"
+        ).utf8)
+        // The stream starts in a partial CSI and ends in another one.
+        var initial = Self.startingTracker()
+        initial.receive(Self.csi("38;2;"))
+
+        var byteByByte = initial
+        for byte in bytes {
+            byteByByte.receive(Data([byte]))
+        }
+        var whole = initial
+        whole.receive(bytes)
+        #expect(whole == byteByByte)
+
+        for split in 1..<bytes.count {
+            var parts = initial
+            parts.receive(bytes.prefix(split))
+            parts.receive(bytes.dropFirst(split))
+            #expect(parts == byteByByte, "split at \(split)")
+        }
+        whole.receive(Data("1h".utf8))
+        #expect(whole.usesApplicationCursorKeys)
+        #expect(whole.tracksMouse && whole.usesSGRMouseEncoding)
+        #expect(whole.bracketedPasteSetting == false)
+        #expect(!whole.isAlternateScreen)
+        #expect(whole.kittyKeyboardFlags == 1)
+        #expect(whole.hasNamedWin32InputMode)
+    }
+
+    private static let paintClosingMode = csi("?9001h")
+    private static let styledHistoryPaint: Data = {
+        let line = "\u{1B}[38;2;32;125;240m INFO \u{1B}[0m job completed successfully\r\n"
+        return Data(String(repeating: line, count: 10_000).utf8) + paintClosingMode
+    }()
+
+    @Test func styledHistoryOnlyParsesTheModeRequest() {
+        var tracker = TerminalModeTracker()
+        let parsedBytes = tracker.receive(Self.styledHistoryPaint)
+        #expect(parsedBytes == Self.paintClosingMode.count)
+        #expect(tracker.hasNamedWin32InputMode)
+    }
+
+    @Test func benchmarkStyledHistoryScan() {
+        let paint = Self.styledHistoryPaint
+        let clock = ContinuousClock()
+        let runs = 31
+        var samples: [Int64] = []
+        var completePaints = 0
+        for _ in 0..<runs {
+            var tracker = TerminalModeTracker()
+            let start = clock.now
+            tracker.receive(paint)
+            let elapsed = (clock.now - start).components
+            samples.append(elapsed.seconds * 1_000_000 + elapsed.attoseconds / 1_000_000_000_000)
+            if tracker.hasNamedWin32InputMode { completePaints += 1 }
+        }
+        #expect(completePaints == runs)
+        samples.sort()
+        print("PERF terminal_styled_history_scan median_us=\(samples[runs / 2]) runs=\(runs)")
+    }
+
     @Test func anEscapeOrCancelAbandonsTheSequenceInProgress() {
         var tracker = TerminalModeTracker()
         tracker.receive(Data("\u{1B}[?2004\u{1B}[?1h".utf8))
