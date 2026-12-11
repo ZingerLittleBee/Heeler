@@ -627,10 +627,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             records.lastIndex(where: { $0.address == address }) == index
         else { return false }
         let record = records[index]
-        // A desktop workspace can get its name and checkout from the foreground directory.
-        guard HerdrCoreOrganization.desktopSpace(ofWorkspace: terminal.workspaceID) == nil
-            || terminal.cwd == HerdrCoreOrganization.liveDirectory(of: record)
-        else { return false }
+        guard terminal.cwd == HerdrCoreOrganization.liveDirectory(of: record) else { return false }
 
         let row = HerdrCoreOrganization.rowInfo(
             record, tabID: terminal.tabID, workspaceID: terminal.workspaceID,

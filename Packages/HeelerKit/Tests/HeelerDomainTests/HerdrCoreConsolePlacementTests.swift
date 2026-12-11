@@ -213,7 +213,7 @@ struct HerdrCoreConsolePlacementTests {
             (.turn(terminal: "t0", turn: 1, state: "done"), .done),
             (Self.statusEvent(nil), .unknown),
             (.foreground(terminal: "t0", HerdrCoreForeground(
-                pid: 41, name: "claude", argv: ["claude"], cwd: "/work/next")), .unknown),
+                pid: 41, name: "claude", argv: ["claude"], cwd: "/work/app")), .unknown),
             (.labels(terminal: "t0", [HerdrCoreOrganization.agentNameLabel: agentName]), .unknown),
             (Self.statusEvent("working"), .working),
         ]
@@ -237,25 +237,72 @@ struct HerdrCoreConsolePlacementTests {
             #expect(projection.workspaces == workspaces)
         }
         #expect(projection.agentsByPane["t0"]?.agent.name == "Review")
-        #expect(projection.agentsByPane["t0"]?.agent.cwd == "/work/next")
+        #expect(projection.agentsByPane["t0"]?.agent.cwd == "/work/app")
         #expect(projection.terminalsByPane["t0"]?.gridColumns == 80)
     }
 
-    @Test func aForegroundDirectoryChangeCanRenameADesktopWorkspace() async throws {
-        let transport = ScriptedCoreTransport(subscribeResults: [
-            Self.subscribeResult([Self.agentRecord("t0", cwd: "/work/app", labels: Self.desktop("s1"))])
+    @Test func aForegroundDirectoryChangeRebuildsAndLooksUpTheDesktopWorkspaceCheckout() async throws {
+        let services = ScriptedCoreServices(checkouts: [
+            "/work/app": HostCheckout(root: "/work/app", mainCheckout: "/work/app"),
+            "/work/next/src": HostCheckout(root: "/work/next", mainCheckout: "/work/app", isLinkedWorktree: true),
         ])
+        let transport = ScriptedCoreTransport(
+            subscribeResults: [
+                Self.subscribeResult([Self.agentRecord("t0", cwd: "/work/app", labels: Self.desktop("s1"))])
+            ], services: services)
         let store = try await started(transport)
         defer { store.setHosts([]) }
         let projection = try #require(store.coreProjection(on: host.id))
         try await waitUntil("checkout resolution") { !projection.isAwaitingCheckouts }
         #expect(projection.workspaces.map(\.label) == ["app"])
+        #expect(await services.checkoutCalls == [["/work/app"]])
 
-        projection.applyEventForTesting(.foreground(terminal: "t0", HerdrCoreForeground(
-            pid: 41, name: "claude", argv: ["claude"], cwd: "/work/next")))
+        let foreground = HerdrCoreForeground(pid: 41, name: "claude", argv: ["claude"], cwd: "/work/next/src")
+        let counts = traceCounts {
+            projection.applyEventForTesting(.foreground(terminal: "t0", foreground))
+        }
+        #expect(counts["core.inventory.records", default: 0] > 0)
+        try await waitUntil("the new checkout") {
+            projection.agentsByPane["t0"]?.checkoutPath == "/work/next"
+        }
 
         #expect(projection.workspaces.map(\.label) == ["next"])
         #expect(projection.agentsByPane["t0"]?.workspaceLabel == "next")
+        #expect(projection.agentsByPane["t0"]?.isLinkedWorktree == true)
+        #expect(await services.checkoutCalls == [["/work/app"], ["/work/next/src"]])
+
+        let statusCounts = traceCounts { projection.applyEventForTesting(Self.statusEvent("blocked")) }
+        #expect(statusCounts["core.inventory.records", default: 0] == 0)
+        #expect(projection.agentsByPane["t0"]?.agent.status == .blocked)
+    }
+
+    @Test func aForegroundDirectoryChangeRebuildsADerivedWorkspaceWithItsOriginalCheckout() async throws {
+        let services = ScriptedCoreServices(checkouts: [
+            "/work/app": HostCheckout(root: "/work/app", mainCheckout: "/work/app"),
+            "/work/next/src": HostCheckout(root: "/work/next", mainCheckout: "/work/next"),
+        ])
+        let transport = ScriptedCoreTransport(
+            subscribeResults: [Self.subscribeResult([Self.agentRecord("t0", cwd: "/work/app")])],
+            services: services)
+        let store = try await started(transport)
+        defer { store.setHosts([]) }
+        let projection = try #require(store.coreProjection(on: host.id))
+        try await waitUntil("the original checkout") {
+            projection.agentsByPane["t0"]?.checkoutPath == "/work/app"
+        }
+        let workspaces = projection.workspaces
+
+        let foreground = HerdrCoreForeground(pid: 41, name: "claude", argv: ["claude"], cwd: "/work/next/src")
+        let counts = traceCounts {
+            projection.applyEventForTesting(.foreground(terminal: "t0", foreground))
+        }
+
+        #expect(counts["core.inventory.records", default: 0] > 0)
+        #expect(!projection.isAwaitingCheckouts)
+        #expect(projection.agentsByPane["t0"]?.agent.cwd == "/work/next/src")
+        #expect(projection.agentsByPane["t0"]?.checkoutPath == "/work/app")
+        #expect(projection.workspaces == workspaces)
+        #expect(await services.checkoutCalls == [["/work/app"]])
     }
 
     @Test func aGenericAgentCanAppearAndDepartAfterAForegroundPIDChange() async throws {
