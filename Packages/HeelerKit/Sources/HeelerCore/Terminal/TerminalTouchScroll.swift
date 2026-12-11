@@ -246,11 +246,14 @@ package struct TerminalModeTracker: Equatable {
         usesSGRMouseEncoding ? .sgr : .legacy
     }
 
-    package mutating func receive(_ data: Data) {
+    /// Returns the number of bytes passed to the state machine.
+    @discardableResult
+    package mutating func receive(_ data: Data) -> Int {
         data.withUnsafeBytes { rawBuffer in
             let bytes = rawBuffer.bindMemory(to: UInt8.self)
             var index = 0
             let count = bytes.count
+            var parsedBytes = 0
             while index < count {
                 if parseState == .ground {
                     while index < count, bytes[index] != 0x1B {
@@ -259,8 +262,10 @@ package struct TerminalModeTracker: Equatable {
                     if index >= count { break }
                 }
                 advance(bytes[index])
+                parsedBytes += 1
                 index += 1
             }
+            return parsedBytes
         }
     }
 
