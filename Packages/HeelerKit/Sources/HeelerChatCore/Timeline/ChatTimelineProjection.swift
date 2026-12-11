@@ -57,9 +57,6 @@ package enum ChatTimelineProjection {
         }
     }
 
-    /// Memoizes settled segments and their combined projection across streaming updates.
-    /// Row revisions belong to one builder epoch. Prepare the cache for the
-    /// timeline state's identity before projecting its rows.
     package final class Cache {
         package struct Key: Hashable {
             package let segmentDigest: Int
@@ -209,7 +206,6 @@ package enum ChatTimelineProjection {
         for (index, segment) in full.segments.enumerated() {
             let isNewest = index == full.segments.count - 1
             let phase = isNewest ? newestPhase(of: segment, signals: signals) : .settled
-            // A partially loaded turn stays unfolded while older pages arrive.
             let isPartial =
                 index == 0 && segment.head == nil && segment.record == nil && full.hasOlder
                 && !signals.olderAwaitsUser
