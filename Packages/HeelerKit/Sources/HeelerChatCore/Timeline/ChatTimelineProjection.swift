@@ -156,6 +156,7 @@ package enum ChatTimelineProjection {
     private struct Partition {
         var segments: [Segment] = []
         var olderRows: [ChatRow] = []
+        var olderEnd = 0
         var pending: [ChatRow] = []
         var hasOlder = false
     }
@@ -203,7 +204,7 @@ package enum ChatTimelineProjection {
                 index == 0 && segment.head == nil && segment.record == nil && full.hasOlder
                 && !signals.olderAwaitsUser
             if let cache, isNewest, index > 0, phase != .settled,
-                rows[segment.start...].allSatisfy(isTailRow),
+                full.olderEnd <= segment.start,
                 rows.suffix(full.pending.count).allSatisfy(isPending)
             {
                 applySpacing(to: &output.rows, startingAt: 0)
@@ -226,12 +227,14 @@ package enum ChatTimelineProjection {
         _ rows: [ChatRow], prefix: SettledPrefix, open: Set<ChatRowID>, cache: Cache
     ) -> Output? {
         let start = prefix.tailStart
-        guard rows.count >= prefix.rows.count,
+        let previousEnd = transcriptEnd(in: prefix.rows)
+        let end = transcriptEnd(in: rows)
+        guard end >= previousEnd,
             !open.symmetricDifference(prefix.open).contains(where: { header in
                 entryRowID(for: header).map { prefix.rowIDs.contains($0) } ?? false
             }),
-            rows[start...].allSatisfy(isTailRow),
-            rows[start..<prefix.rows.count].elementsEqual(prefix.rows[start...], by: { $0.id == $1.id }),
+            rows[start..<previousEnd].elementsEqual(prefix.rows[start..<previousEnd], by: matchesTailRow),
+            rows[previousEnd..<end].allSatisfy(canAppendTailRow),
             rows[..<start].elementsEqual(prefix.rows[..<start], by: {
                 $0.id == $1.id && $0.revision == $1.revision && $0.isNested == $1.isNested && $0.isMuted == $1.isMuted
             })
@@ -254,9 +257,24 @@ package enum ChatTimelineProjection {
         return output
     }
 
-    private static func isTailRow(_ row: ChatRow) -> Bool {
+    private static func transcriptEnd(in rows: [ChatRow]) -> Int {
+        var end = rows.endIndex
+        while end > 0, isPending(rows[end - 1]) { end -= 1 }
+        return end
+    }
+
+    private static func matchesTailRow(_ row: ChatRow, _ previous: ChatRow) -> Bool {
+        guard row.id == previous.id else { return false }
+        switch (row.content, previous.content) {
+        case (.divider, .divider): return row.revision == previous.revision
+        case (_, .divider): return false
+        default: return canAppendTailRow(row)
+        }
+    }
+
+    private static func canAppendTailRow(_ row: ChatRow) -> Bool {
         switch row.content {
-        case .olderHistory, .divider: false
+        case .olderHistory, .pending, .divider: false
         default: true
         }
     }
@@ -280,6 +298,7 @@ package enum ChatTimelineProjection {
             if case .olderHistory(let older) = row.content {
                 partition.hasOlder = older != .reachedStart
                 partition.olderRows.append(row)
+                partition.olderEnd = index + 1
                 continue
             }
             // A message sent from Chat opens no turn of its own: one the
