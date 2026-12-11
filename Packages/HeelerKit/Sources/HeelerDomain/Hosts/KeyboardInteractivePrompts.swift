@@ -44,3 +44,13 @@ package final class KeyboardInteractivePrompts {
         requests.remove(at: index).continuation.resume(returning: answers)
     }
 }
+
+extension HostKeyPolicy {
+    package func answeringKeyboardInteractive(hostName: String) -> HostKeyPolicy {
+        var policy = self
+        policy.answerKeyboardInteractive = { challenge in
+            await KeyboardInteractivePrompts.shared.ask(challenge, hostName: hostName)
+        }
+        return policy
+    }
+}

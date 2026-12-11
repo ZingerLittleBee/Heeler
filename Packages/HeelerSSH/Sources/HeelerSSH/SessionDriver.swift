@@ -87,6 +87,12 @@ actor SessionDriver {
     private var session: OpaquePointer?
     private var socket: SessionSocket?
     private var socketMonitor: SessionSocketMonitor?
+    private var isRunningOffExecutorLibssh2Call = false
+    private var pendingDeferredInvalidation = false
+    private static let keyboardInteractiveQueue = DispatchQueue(
+        label: "dev.bybee.heeler.ssh.keyboard-interactive",
+        qos: .userInitiated,
+        attributes: .concurrent)
     private static let maxRetainedReadScratchBytes = 64 * 1024
     private var readScratch: [UInt8] = []
     private var stateMachine = SessionDriverStateMachine()
@@ -456,30 +462,32 @@ actor SessionDriver {
             await acquireOperation()
             defer { releaseOperation() }
 
-            guard stateMachine.canAuthenticate, let session else {
+            guard stateMachine.canAuthenticate, session != nil else {
                 throw SSHError.connectionInvalidated
             }
             guard !username.isEmpty else { throw SSHError.authenticationFailed }
             let deadline = ContinuousClock.now.advanced(by: timeout)
-            // libssh2 hands the callback the session's abstract pointer,
-            // which is `activity`; the responder rides on it for this call.
-            let context = KeyboardInteractiveContext(responder: responder)
+            let context = KeyboardInteractiveContext(responder: responder, deadline: deadline)
             activity.keyboardInteractive.withLock { $0 = context }
-            defer { activity.keyboardInteractive.withLock { $0 = nil } }
+            defer {
+                context.cancelForTask()
+                activity.keyboardInteractive.withLock { $0 = nil }
+            }
 
             do {
-                let result = try await repeatUntilComplete(deadline: deadline) {
-                    username.withCString { usernamePointer in
-                        libssh2_userauth_keyboard_interactive_ex(
-                            session,
-                            usernamePointer,
-                            UInt32(username.utf8.count),
-                            answerKeyboardInteractive)
-                    }
-                }
+                let result = try await runKeyboardInteractiveLoop(
+                    username: username,
+                    context: context,
+                    deadline: deadline)
                 guard result == 0 else {
-                    if context.wasCancelled { throw SSHError.cancelled }
-                    throw mapAuthenticationError(result)
+                    switch context.outcome {
+                    case .userCancelled, .taskCancelled:
+                        throw SSHError.cancelled
+                    case .timedOut:
+                        throw SSHError.timedOut
+                    case .none:
+                        throw mapAuthenticationError(result)
+                    }
                 }
                 guard stateMachine.completeAuthentication() else {
                     throw SSHError.connectionInvalidated
@@ -491,6 +499,68 @@ actor SessionDriver {
                 }
                 throw normalized
             }
+        }
+    }
+
+    private func runKeyboardInteractiveLoop(
+        username: String,
+        context: KeyboardInteractiveContext,
+        deadline: ContinuousClock.Instant
+    ) async throws -> Int32 {
+        let owner = allocateTransportSendOwner()
+        while true {
+            try await waitForTransportSendAdmission(
+                owner: owner,
+                deadline: deadline,
+                cancellable: true,
+                priority: .normal)
+            let currentSession = try requireSession()
+            let sessionBox = SendableSessionPointer(rawValue: currentSession)
+            isRunningOffExecutorLibssh2Call = true
+            let result = await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    Self.keyboardInteractiveQueue.async {
+                        let code = username.withCString { usernamePointer in
+                            libssh2_userauth_keyboard_interactive_ex(
+                                sessionBox.rawValue,
+                                usernamePointer,
+                                UInt32(username.utf8.count),
+                                answerKeyboardInteractive)
+                        }
+                        continuation.resume(returning: code)
+                    }
+                }
+            } onCancel: {
+                context.cancelForTask()
+            }
+            isRunningOffExecutorLibssh2Call = false
+            if pendingDeferredInvalidation {
+                pendingDeferredInvalidation = false
+                invalidateResources()
+                throw SSHError.connectionInvalidated
+            }
+            switch context.outcome {
+            case .none:
+                break
+            case .userCancelled, .taskCancelled:
+                throw SSHError.cancelled
+            case .timedOut:
+                throw SSHError.timedOut
+            }
+            let liveSession = try requireSession()
+            let disposition = notePacketProducingResult(
+                result,
+                owner: owner,
+                session: liveSession,
+                drain: nil)
+            if result != LIBSSH2_ERROR_EAGAIN {
+                applyTransportSendOwnerDisposition(disposition)
+                return result
+            }
+            try await waitForSession(
+                liveSession,
+                deadline: deadline,
+                cancellable: true)
         }
     }
 
@@ -7860,6 +7930,11 @@ actor SessionDriver {
     }
 
     private func invalidateResources() {
+        activity.keyboardInteractive.withLock { $0 }?.cancelForTask()
+        if isRunningOffExecutorLibssh2Call {
+            pendingDeferredInvalidation = true
+            return
+        }
         let pendingDrain = transportSendDrain
         transportSendDrain = nil
         if let session, let pendingDrain {
@@ -8154,17 +8229,110 @@ private func signPublicKey(
     }
 }
 
-final class KeyboardInteractiveContext: Sendable {
-    let responder: SSHKeyboardInteractiveResponder
-    private let cancelled = Mutex(false)
+private struct SendableSessionPointer: @unchecked Sendable {
+    let rawValue: OpaquePointer
+}
 
-    init(responder: @escaping SSHKeyboardInteractiveResponder) {
-        self.responder = responder
+final class KeyboardInteractiveContext: Sendable {
+    enum Outcome: Equatable {
+        case none
+        case userCancelled
+        case taskCancelled
+        case timedOut
     }
 
-    var wasCancelled: Bool { cancelled.withLock { $0 } }
+    private struct State {
+        var outcome: Outcome = .none
+        var activeTask: Task<Void, Never>?
+        var activeSemaphore: DispatchSemaphore?
+        var activeAnswers: [String]?
+    }
 
-    func noteCancelled() { cancelled.withLock { $0 = true } }
+    let responder: SSHKeyboardInteractiveResponder
+    let deadline: ContinuousClock.Instant
+    private let state = Mutex(State())
+
+    init(responder: @escaping SSHKeyboardInteractiveResponder, deadline: ContinuousClock.Instant) {
+        self.responder = responder
+        self.deadline = deadline
+    }
+
+    var outcome: Outcome {
+        state.withLock { $0.outcome }
+    }
+
+    func cancelForTask() {
+        let (task, semaphore) = state.withLock { state -> (Task<Void, Never>?, DispatchSemaphore?) in
+            if state.outcome == .none {
+                state.outcome = .taskCancelled
+            }
+            return (state.activeTask, state.activeSemaphore)
+        }
+        task?.cancel()
+        semaphore?.signal()
+    }
+
+    func requestAnswers(for challenge: SSHKeyboardInteractiveChallenge) -> [String]? {
+        let remaining = ContinuousClock.now.duration(to: deadline)
+        let remainingSeconds = Double(remaining.components.seconds)
+            + Double(remaining.components.attoseconds) / 1e18
+        guard remainingSeconds > 0 else {
+            state.withLock {
+                if $0.outcome == .none { $0.outcome = .timedOut }
+            }
+            return nil
+        }
+
+        let semaphore = DispatchSemaphore(value: 0)
+        let shouldProceed = state.withLock { state -> Bool in
+            guard state.outcome == .none else { return false }
+            state.activeSemaphore = semaphore
+            state.activeAnswers = nil
+            return true
+        }
+        guard shouldProceed else { return nil }
+
+        let task = Task { [self] in
+            let answers = await self.responder(challenge)
+            let sem = self.state.withLock { state -> DispatchSemaphore? in
+                state.activeAnswers = answers
+                if answers == nil, state.outcome == .none {
+                    state.outcome = Task.isCancelled ? .taskCancelled : .userCancelled
+                }
+                return state.activeSemaphore
+            }
+            sem?.signal()
+        }
+
+        let alreadyCancelled = state.withLock { state -> Bool in
+            state.activeTask = task
+            return state.outcome != .none
+        }
+        if alreadyCancelled {
+            task.cancel()
+        }
+
+        let waitResult = semaphore.wait(timeout: .now() + remainingSeconds)
+        let (answers, taskToCancel) = state.withLock { state -> ([String]?, Task<Void, Never>?) in
+            let currentTask = state.activeTask
+            state.activeTask = nil
+            state.activeSemaphore = nil
+            if waitResult == .timedOut {
+                if state.outcome == .none {
+                    state.outcome = .timedOut
+                }
+                return (nil, currentTask)
+            }
+            if state.outcome != .none {
+                return (nil, currentTask)
+            }
+            let result = state.activeAnswers
+            state.activeAnswers = nil
+            return (result, nil)
+        }
+        taskToCancel?.cancel()
+        return answers
+    }
 }
 
 private func answerKeyboardInteractive(
@@ -8177,7 +8345,6 @@ private func answerKeyboardInteractive(
     _ responses: UnsafeMutablePointer<LIBSSH2_USERAUTH_KBDINT_RESPONSE>?,
     _ abstract: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
 ) {
-    // A round with no prompts (OpenSSH ends PAM with one) needs no answer.
     guard promptCount > 0, let prompts, let responses else { return }
     func text(_ pointer: UnsafeRawPointer?, _ length: Int) -> String {
         guard let pointer, length > 0 else { return "" }
@@ -8189,8 +8356,7 @@ private func answerKeyboardInteractive(
             .takeUnretainedValue()
             .keyboardInteractive.withLock({ $0 })
     else { return }
-    // Once the user has cancelled, later rounds go back empty unasked.
-    guard !context.wasCancelled else { return }
+    guard context.outcome == .none else { return }
 
     let challenge = SSHKeyboardInteractiveChallenge(
         name: text(name, Int(nameLength)),
@@ -8200,17 +8366,19 @@ private func answerKeyboardInteractive(
                 text: text(prompts[index].text, prompts[index].length),
                 echo: prompts[index].echo != 0)
         })
-    guard let answers = context.responder(challenge), answers.count == Int(promptCount) else {
-        // Unanswered prompts go back empty, which the server refuses.
-        context.noteCancelled()
+    guard let answers = context.requestAnswers(for: challenge), answers.count == Int(promptCount) else {
         return
     }
     for (index, answer) in answers.enumerated() {
         let bytes = Array(answer.utf8)
-        // libssh2 frees each response with the session's allocator, which
-        // SessionDriver leaves at the default malloc/free.
         guard let allocation = malloc(max(bytes.count, 1)) else { continue }
-        bytes.withUnsafeBytes { allocation.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        if !bytes.isEmpty {
+            bytes.withUnsafeBytes { buffer in
+                if let baseAddress = buffer.baseAddress {
+                    allocation.copyMemory(from: baseAddress, byteCount: buffer.count)
+                }
+            }
+        }
         responses[index].text = allocation.assumingMemoryBound(to: CChar.self)
         responses[index].length = UInt32(bytes.count)
     }

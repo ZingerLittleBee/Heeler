@@ -956,14 +956,8 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
-    /// How long the second login step may take: the user reads the prompt,
-    /// answers it, and approves a Duo push, which the server waits for.
     static let keyboardInteractiveTimeout: Duration = .seconds(180)
 
-    /// Authenticates with `credentials`, then answers the keyboard-interactive
-    /// step a server may require after them (#1182). libssh2 reports a key
-    /// accepted with partial success as a failure, so the methods the server
-    /// still accepts tell it apart: a key it refused would still be offered.
     private static func authenticate(
         _ connection: SSHConnection,
         username: String,
@@ -983,30 +977,35 @@ package actor HeelerSSHTransport: Transport {
             guard methods.contains("keyboard-interactive"), !methods.contains(tried) else {
                 throw SSHError.authenticationFailed
             }
-            try await connection.authenticate(
-                username: username,
-                keyboardInteractive: { challenge in
-                    // libssh2 asks synchronously while the server waits.
-                    let reply = KeyboardInteractiveReply()
-                    let asking = Task {
-                        reply.answers = await answerKeyboardInteractive(
+            let userCancelled = Mutex(false)
+            do {
+                try await connection.authenticate(
+                    username: username,
+                    keyboardInteractive: { challenge in
+                        let answers = await answerKeyboardInteractive(
                             KeyboardInteractiveChallenge(
                                 name: challenge.name,
                                 instruction: challenge.instruction,
                                 prompts: challenge.prompts.map {
                                     .init(text: $0.text, echo: $0.echo)
                                 }))
-                        reply.done.signal()
-                    }
-                    // Bounded like the step itself, so a prompt no one
-                    // sees cannot hold the session forever.
-                    guard reply.done.wait(timeout: .now() + .seconds(180)) == .success else {
-                        asking.cancel()
-                        return nil
-                    }
-                    return reply.answers
-                },
-                timeout: max(timeout, keyboardInteractiveTimeout))
+                        if answers == nil, !Task.isCancelled {
+                            userCancelled.withLock { $0 = true }
+                        }
+                        return answers
+                    },
+                    timeout: max(timeout, keyboardInteractiveTimeout))
+            } catch SSHError.cancelled {
+                if userCancelled.withLock({ $0 }) {
+                    throw TransportError.secondFactorCancelled
+                }
+                throw SSHError.cancelled
+            } catch SSHError.authenticationFailed {
+                if userCancelled.withLock({ $0 }) {
+                    throw TransportError.secondFactorCancelled
+                }
+                throw TransportError.secondFactorFailed
+            }
         }
     }
 
@@ -6181,11 +6180,4 @@ extension HeelerSSHTransport {
             throw TransportError.hostFileTimedOut
         }
     }
-}
-
-/// The user's answers to one keyboard-interactive round, handed from the UI
-/// back to libssh2's synchronous callback; `done` orders the write first.
-private final class KeyboardInteractiveReply: @unchecked Sendable {
-    var answers: [String]?
-    let done = DispatchSemaphore(value: 0)
 }

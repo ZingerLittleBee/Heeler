@@ -236,7 +236,8 @@ package final class RemoteDirectoryBrowser: Identifiable {
         guard let transportError = error as? TransportError else { return true }
         switch transportError {
         case .sshUnreachable, .timedOut, .hostFileTimedOut, .hostFeatureUnavailable,
-            .authenticationFailed, .hostKeyRejected, .hostKeyMismatch, .cancelled:
+            .authenticationFailed, .secondFactorFailed, .secondFactorCancelled,
+            .hostKeyRejected, .hostKeyMismatch, .cancelled:
             return false
         default:
             return true

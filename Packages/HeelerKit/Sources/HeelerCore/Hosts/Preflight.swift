@@ -107,6 +107,12 @@ package struct PreflightReport: Equatable, Sendable {
             case .password:
                 hint = String(localized: "The Host rejected the login. Check the username and password.")
             }
+        case .secondFactorFailed:
+            check = .connection
+            hint = String(localized: "The Host rejected the second verification step. Try again with a fresh code or approval.")
+        case .secondFactorCancelled:
+            check = .connection
+            hint = String(localized: "The second verification step was cancelled. Try again when you're ready to sign in.")
         case .deviceKeyCorrupt:
             check = .connection
             hint =
@@ -322,6 +328,10 @@ package struct PreflightReport: Equatable, Sendable {
             case .password:
                 String(localized: "The Jump Host rejected the login. It must accept the same password configured for this Host; separate passwords are not supported.")
             }
+        case .secondFactorFailed:
+            String(localized: "The Jump Host rejected the second verification step. Try again with a fresh code or approval.")
+        case .secondFactorCancelled:
+            String(localized: "The Jump Host's second verification step was cancelled. Try again when you're ready to sign in.")
         case .hostKeyRejected:
             String(localized: "The Jump Host's key was not confirmed. Try again and confirm the fingerprint.")
         case .hostKeyMismatch(let known, let presented):

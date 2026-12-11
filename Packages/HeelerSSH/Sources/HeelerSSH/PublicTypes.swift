@@ -108,11 +108,8 @@ public struct SSHKeyboardInteractiveChallenge: Sendable, Equatable {
     }
 }
 
-/// Synchronously answers one keyboard-interactive round with one response
-/// per prompt; nil cancels authentication. libssh2 calls it while the server
-/// waits, so it may block until the user answers.
 public typealias SSHKeyboardInteractiveResponder =
-    @Sendable (SSHKeyboardInteractiveChallenge) -> [String]?
+    @Sendable (SSHKeyboardInteractiveChallenge) async -> [String]?
 
 public enum SSHError: Error, Sendable, Equatable {
     case invalidEndpoint

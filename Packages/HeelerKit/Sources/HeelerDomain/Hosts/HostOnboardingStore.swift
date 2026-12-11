@@ -358,7 +358,7 @@ package final class HostOnboardingStore {
 
         let policy = HostKeyPolicy(knownHosts: knownHosts) { [weak self] candidate in
             await self?.awaitFingerprintDecision(for: candidate, run: run) ?? false
-        }
+        }.answeringKeyboardInteractive(hostName: host.displayName)
         let settings = SSHTransportSettings(
             host: host, credentials: resolved, hostKeyPolicy: policy, overlays: overlays)
         switch host.serverKind {
@@ -613,6 +613,7 @@ package final class HostOnboardingStore {
             connect: { [weak self] in
                 let host = await MainActor.run { self?.host ?? initialHost }
                 let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+                    .answeringKeyboardInteractive(hostName: host.displayName)
                 let resolved: SSHCredentials
                 do {
                     resolved = try credentials.credentials(for: host)
@@ -716,6 +717,7 @@ package final class HostOnboardingStore {
                     localized: "Tmux did not start: Could not load this Host's credentials. (\(String(describing: error)))"))
         }
         let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+            .answeringKeyboardInteractive(hostName: host.displayName)
         let settings = SSHTransportSettings(
             host: host, credentials: resolved, hostKeyPolicy: policy, overlays: overlays)
         let transport: any TmuxTransport
@@ -844,6 +846,7 @@ package final class HostOnboardingStore {
                     localized: "Herdr Core did not start: Could not load this Host's credentials. (\(String(describing: error)))"))
         }
         let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+            .answeringKeyboardInteractive(hostName: host.displayName)
         let settings = SSHTransportSettings(
             host: host, credentials: resolved, hostKeyPolicy: policy, overlays: overlays)
         let transport: any HerdrCoreTransport

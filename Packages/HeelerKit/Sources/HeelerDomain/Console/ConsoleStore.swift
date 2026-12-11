@@ -6880,11 +6880,8 @@ extension ConsoleStore {
             }
             throw error
         }
-        var policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
-        let hostName = host.displayName
-        policy.answerKeyboardInteractive = { challenge in
-            await KeyboardInteractivePrompts.shared.ask(challenge, hostName: hostName)
-        }
+        let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+            .answeringKeyboardInteractive(hostName: host.displayName)
         return SSHTransportSettings(
             host: host,
             credentials: resolved,

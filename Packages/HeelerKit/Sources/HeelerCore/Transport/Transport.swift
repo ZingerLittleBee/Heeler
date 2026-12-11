@@ -1131,6 +1131,8 @@ package indirect enum TransportError: Error, Sendable, Equatable {
     /// The Host rejected our credentials (key not authorized, wrong
     /// password, or the offered auth method is unavailable).
     case authenticationFailed
+    case secondFactorFailed
+    case secondFactorCancelled
     /// The device's stored Ed25519 private key cannot be decoded. Reconnecting
     /// cannot repair it; the user must explicitly replace the Device Key.
     case deviceKeyCorrupt
@@ -1332,7 +1334,7 @@ package indirect enum TransportError: Error, Sendable, Equatable {
             .attachExited, .apiRejected, .herdrCoreNotRunning, .herdrCoreInventoryStale,
             .tmuxServerNotRunning, .rexServerNotRunning, .rexSocketUnreachable, .rexRejected:
             true
-        case .authenticationFailed, .tcpForwardingUnavailable,
+        case .authenticationFailed, .secondFactorFailed, .secondFactorCancelled, .tcpForwardingUnavailable,
             .deviceKeyCorrupt, .deviceCertificateExpired, .deviceCertificateNotYetValid, .deviceCertificateMissing, .deviceCertificateCorrupt,
             .rsaKeyCorrupt, .rsaSignatureUnsupported,
             .hostKeyRejected, .hostKeyMismatch,

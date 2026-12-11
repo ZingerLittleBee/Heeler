@@ -41,9 +41,6 @@ struct ContentView: View {
         }
         .equatable()
         .modifier(ContentViewEnvironment(app: app, session: session))
-        .sheet(item: Binding(get: { KeyboardInteractivePrompts.shared.current }, set: { _ in })) {
-            KeyboardInteractivePromptSheet(request: $0)
-        }
         .appAppearance(app.appearance, themes: app.terminal.themes, window: session.window)
         .background {
             ContentViewObservers(
@@ -103,6 +100,7 @@ struct ContentView: View {
     private static let linkEventPrefix = "\(AgentActivityLink.scheme)://"
 
     private func sceneDidBecomeActive() {
+        KeyboardInteractivePromptPresenter.shared.sync()
         guard session.activation.sceneDidBecomeActive() else { return }
         app.sceneDirectory.sceneDidBecomeActive(sceneID: session.sceneID)
     }
@@ -189,6 +187,10 @@ private struct ContentViewObservers: View {
                         windowRoute = route
                     }
                     app.sceneDirectory.sceneRouteDidChange(sceneID: session.sceneID)
+                }
+            Color.clear
+                .onChange(of: KeyboardInteractivePrompts.shared.current?.id, initial: true) { _, _ in
+                    KeyboardInteractivePromptPresenter.shared.sync()
                 }
             if session.pendingRestoredAgentID != nil {
                 Color.clear
@@ -277,11 +279,140 @@ private struct RestoredAgentReconciler: ViewModifier {
         windowRoute: .constant(nil))
 }
 
-/// A Host's second login step (#1182): the server's own prompt text, such as
-/// a Duo menu or a code request, and a field for each answer.
+@MainActor
+private final class KeyboardInteractivePromptPresenter {
+    static let shared = KeyboardInteractivePromptPresenter()
+
+    private weak var presentedController: KeyboardInteractiveHostingController?
+    private var presentedRequestID: KeyboardInteractivePrompts.Request.ID?
+    private var isDismissing = false
+    private var retryTask: Task<Void, Never>?
+
+    func sync() {
+        retryTask?.cancel()
+        retryTask = nil
+
+        let target = KeyboardInteractivePrompts.shared.current
+
+        if let controller = presentedController, controller.presentingViewController == nil {
+            presentedController = nil
+            presentedRequestID = nil
+            isDismissing = false
+        }
+
+        if let controller = presentedController {
+            guard presentedRequestID != target?.id else { return }
+            guard !isDismissing else { return }
+            if controller.isBeingPresented {
+                scheduleRetry()
+                return
+            }
+            isDismissing = true
+            controller.dismiss(animated: true) { [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.presentedController = nil
+                    self.presentedRequestID = nil
+                    self.isDismissing = false
+                    self.sync()
+                }
+            }
+            return
+        }
+
+        guard let target else { return }
+        guard let presenter = Self.topmostPresenter() else {
+            scheduleRetry()
+            return
+        }
+        if presenter.isBeingPresented || presenter.isBeingDismissed {
+            scheduleRetry()
+            return
+        }
+
+        let controller = KeyboardInteractiveHostingController(
+            rootView: KeyboardInteractivePromptSheet(request: target),
+            onUnexpectedDisappear: { [weak self] in
+                Task { @MainActor in
+                    self?.sync()
+                }
+            })
+        controller.modalPresentationStyle = .pageSheet
+        controller.isModalInPresentation = true
+        presentedController = controller
+        presentedRequestID = target.id
+        presenter.present(controller, animated: true)
+    }
+
+    private func scheduleRetry() {
+        retryTask?.cancel()
+        retryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            self?.sync()
+        }
+    }
+
+    private static func topmostPresenter() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let orderedScenes = scenes.sorted { lhs, rhs in
+            priority(lhs.activationState) < priority(rhs.activationState)
+        }
+        for scene in orderedScenes {
+            let windows = scene.windows.filter { !$0.isHidden && $0.rootViewController != nil }
+            let candidateWindow = windows.first(where: \.isKeyWindow) ?? windows.first
+            guard let root = candidateWindow?.rootViewController else { continue }
+            var current = root
+            while let next = current.presentedViewController {
+                if next.isBeingDismissed {
+                    return nil
+                }
+                current = next
+            }
+            return current
+        }
+        return nil
+    }
+
+    private static func priority(_ state: UIScene.ActivationState) -> Int {
+        switch state {
+        case .foregroundActive: 0
+        case .foregroundInactive: 1
+        case .background: 2
+        case .unattached: 3
+        @unknown default: 4
+        }
+    }
+}
+
+private final class KeyboardInteractiveHostingController: UIHostingController<KeyboardInteractivePromptSheet> {
+    private let onUnexpectedDisappear: () -> Void
+
+    init(
+        rootView: KeyboardInteractivePromptSheet,
+        onUnexpectedDisappear: @escaping () -> Void
+    ) {
+        self.onUnexpectedDisappear = onUnexpectedDisappear
+        super.init(rootView: rootView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if presentingViewController == nil {
+            onUnexpectedDisappear()
+        }
+    }
+}
+
 private struct KeyboardInteractivePromptSheet: View {
     let request: KeyboardInteractivePrompts.Request
     @State private var answers: [String]
+    @FocusState private var focusedPrompt: Int?
 
     init(request: KeyboardInteractivePrompts.Request) {
         self.request = request
@@ -291,9 +422,19 @@ private struct KeyboardInteractivePromptSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if !request.challenge.instruction.isEmpty {
+                if !request.challenge.name.isEmpty || !request.challenge.instruction.isEmpty {
                     Section {
-                        Text(verbatim: request.challenge.instruction)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if !request.challenge.name.isEmpty {
+                                Text(verbatim: request.challenge.name)
+                                    .font(.headline)
+                            }
+                            if !request.challenge.instruction.isEmpty,
+                                request.challenge.instruction != request.challenge.name
+                            {
+                                Text(verbatim: request.challenge.instruction)
+                            }
+                        }
                     }
                 }
                 ForEach(request.challenge.prompts.indices, id: \.self) { index in
@@ -306,10 +447,17 @@ private struct KeyboardInteractivePromptSheet: View {
                                 SecureField("Answer", text: $answers[index])
                             }
                         }
+                        .focused($focusedPrompt, equals: index)
                         .textContentType(.oneTimeCode)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .onSubmit(submit)
+                        .onSubmit {
+                            if index + 1 < request.challenge.prompts.count {
+                                focusedPrompt = index + 1
+                            } else {
+                                submit()
+                            }
+                        }
                     } header: {
                         Text(verbatim: prompt.text)
                             .textCase(nil)
@@ -330,6 +478,11 @@ private struct KeyboardInteractivePromptSheet: View {
             }
         }
         .interactiveDismissDisabled()
+        .onAppear {
+            if !request.challenge.prompts.isEmpty {
+                focusedPrompt = 0
+            }
+        }
     }
 
     private func submit() {
