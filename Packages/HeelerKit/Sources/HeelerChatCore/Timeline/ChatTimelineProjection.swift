@@ -100,6 +100,10 @@ package enum ChatTimelineProjection {
 
         private var entries: [ChatRowID: (key: Key, entry: Entry)] = [:]
 
+#if DEBUG
+        package fileprivate(set) var lastPartitionedRowCount = 0
+#endif
+
         package init() {}
 
         package func lookup(id: ChatRowID, key: Key) -> Entry? {
@@ -157,6 +161,9 @@ package enum ChatTimelineProjection {
         var pending: [ChatRow] = []
         var hasOlder = false
         let records = Dictionary(turns.map { (ChatRowID.entry($0.firstEntryID), $0) }, uniquingKeysWith: { _, last in last })
+#if DEBUG
+        cache?.lastPartitionedRowCount = rows.count
+#endif
         for var row in rows {
             if !signals.isLive { row = lastSeen(row) }
             if case .olderHistory(let older) = row.content {

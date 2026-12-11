@@ -703,6 +703,155 @@ struct ChatTimelineProjectionTests {
         #expect(cachedOpen.owners == freshOpen.owners)
     }
 
+    private static func expectSameProjection(
+        _ cached: ChatTimelineProjection.Output, _ fresh: ChatTimelineProjection.Output,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        #expect(cached.rows.map(\.id) == fresh.rows.map(\.id), sourceLocation: sourceLocation)
+        #expect(cached.rows.map(\.revision) == fresh.rows.map(\.revision), sourceLocation: sourceLocation)
+        #expect(cached.rows.map(\.placement) == fresh.rows.map(\.placement), sourceLocation: sourceLocation)
+        #expect(cached.rows.map(\.copyText) == fresh.rows.map(\.copyText), sourceLocation: sourceLocation)
+        #expect(cached.owners == fresh.owners, sourceLocation: sourceLocation)
+        #expect(cached.trajectories.map(\.rowIDs) == fresh.trajectories.map(\.rowIDs), sourceLocation: sourceLocation)
+        #expect(cached.trajectories.map(\.shownIDs) == fresh.trajectories.map(\.shownIDs), sourceLocation: sourceLocation)
+        #expect(cached.trajectories.map(\.turnHeader) == fresh.trajectories.map(\.turnHeader), sourceLocation: sourceLocation)
+    }
+
+    @Test func cachedProjectionMatchesFreshAcrossTimelineRevisions() {
+        let cache = ChatTimelineProjection.Cache()
+        let older = ChatRow(id: .olderHistory, content: .olderHistory(.available), revision: 1, topSpacing: 0)
+        var rows = [older] + Self.finished + [Self.user("u2"), Self.tool("c3"), Self.tool("c4"), Self.tool("c5")]
+        var turns = [Self.turn("u1"), Self.turn("u2", ended: false)]
+        var open: Set<ChatRowID> = []
+
+        func check(sourceLocation: SourceLocation = #_sourceLocation) {
+            let cached = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: open, cache: cache)
+            let fresh = Self.project(rows, turns: turns, signals: Self.working, open: open)
+            Self.expectSameProjection(cached, fresh, sourceLocation: sourceLocation)
+        }
+
+        check()
+        open.insert(.liveGroup(ChatEntryID("c3")))
+        check()
+        open.removeAll()
+        check()
+
+        rows.append(Self.text("answer2"))
+        check()
+        rows[rows.count - 1] = Self.row("answer2", .assistant(source: "answer2 continues", blocks: []), revision: 2)
+        check()
+
+        open = [.turn(ChatEntryID("a1")), .group(ChatEntryID("c2"))]
+        check()
+        rows.append(Self.text("answer2b"))
+        check()
+        open.removeAll()
+        check()
+
+        rows[Self.finished.count] = Self.row("a2", .assistant(source: "edited settled answer", blocks: []), revision: 2)
+        check()
+
+        rows += [Self.user("u3"), Self.text("answer3")]
+        turns = [Self.turn("u1"), Self.turn("u2"), Self.turn("u3", ended: false)]
+        check()
+
+        rows.insert(contentsOf: [Self.user("u0"), Self.text("a0")], at: 1)
+        turns.insert(Self.turn("u0"), at: 0)
+        check()
+
+        rows.append(Self.row("compact", .divider(ChatDivider(kind: .compaction))))
+        check()
+        rows.removeLast(3)
+        turns.removeLast()
+        check()
+
+        rows[rows.count - 1] = Self.text("branch-answer")
+        check()
+
+        cache.removeAll()
+        check()
+    }
+
+    @Test func cachedReaderProjectionMatchesFreshWhenALiveGroupChangesIdentity() {
+        let cache = ChatTimelineProjection.Cache()
+        let rows = Self.finished + [Self.user("u2"), Self.tool("c3"), Self.tool("c4"), Self.tool("c5")]
+        let turns = [Self.turn("u1"), Self.turn("u2", ended: false)]
+        let liveGroup = ChatRowID.liveGroup(ChatEntryID("c3"))
+        let before = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [liveGroup], cache: cache)
+        let next = rows + [Self.text("answer2")]
+        let shown = Set(before.rows.map(\.id))
+        var cachedOpen: Set<ChatRowID> = [liveGroup]
+        var freshOpen = cachedOpen
+        let cached = ChatTimelineProjection.projectPreservingReader(
+            next, turns: turns, signals: Self.working, open: &cachedOpen, isFollowing: false,
+            anchoredIDs: [Self.entry("c3")], previouslyShown: shown, previousOpenLiveGroups: [ChatEntryID("c3")], cache: cache)
+        let fresh = ChatTimelineProjection.projectPreservingReader(
+            next, turns: turns, signals: Self.working, open: &freshOpen, isFollowing: false,
+            anchoredIDs: [Self.entry("c3")], previouslyShown: shown, previousOpenLiveGroups: [ChatEntryID("c3")])
+
+        #expect(cachedOpen == [.group(ChatEntryID("c5"))])
+        #expect(cachedOpen == freshOpen)
+        Self.expectSameProjection(cached, fresh)
+    }
+
+    private static func largeStreamingTimeline() -> (rows: [ChatRow], turns: [ChatTurn]) {
+        var rows: [ChatRow] = []
+        var turns: [ChatTurn] = []
+        for index in 0..<400 {
+            let prompt = "prompt-\(index)"
+            turns.append(turn(prompt))
+            rows.append(user(prompt))
+            for call in 0..<(index < 198 ? 11 : 10) {
+                rows.append(tool("call-\(index)-\(call)"))
+            }
+            rows.append(text("answer-\(index)"))
+        }
+        turns.append(turn("live-prompt", ended: false))
+        rows += [user("live-prompt"), text("live-answer")]
+        return (rows, turns)
+    }
+
+#if DEBUG
+    @Test func streamingUpdatesPartitionOnlyTheRunningTurn() {
+        let cache = ChatTimelineProjection.Cache()
+        let (initialRows, turns) = Self.largeStreamingTimeline()
+        var rows = initialRows
+        _ = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
+        #expect(cache.lastPartitionedRowCount == 5_000)
+
+        rows[rows.count - 1] = Self.row("live-answer", .assistant(source: "live-answer continues", blocks: []), revision: 2)
+        let updated = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
+        #expect(updated.rows.last?.copyText == "live-answer continues")
+        #expect(cache.lastPartitionedRowCount == 2)
+
+        rows.append(Self.text("next-answer"))
+        let appended = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
+        #expect(appended.rows.last?.id == Self.entry("next-answer"))
+        #expect(cache.lastPartitionedRowCount == 3)
+    }
+#endif
+
+    @Test func measureStreamingTailProjection() {
+        let cache = ChatTimelineProjection.Cache()
+        let (initialRows, turns) = Self.largeStreamingTimeline()
+        var rows = initialRows
+        _ = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
+        let clock = ContinuousClock()
+        let runs = 31
+        var samples: [Int64] = []
+        var answer = "live-answer"
+        for run in 1...runs {
+            answer.append(".")
+            rows[rows.count - 1] = Self.row("live-answer", .assistant(source: answer, blocks: []), revision: run + 1)
+            let start = clock.now
+            let output = ChatTimelineProjection.project(rows, turns: turns, signals: Self.working, open: [], cache: cache)
+            let elapsed = start.duration(to: clock.now).components
+            samples.append(elapsed.seconds * 1_000_000 + elapsed.attoseconds / 1_000_000_000_000)
+            #expect(output.rows.last?.copyText == answer)
+        }
+        print("PERF chat_timeline_tail median_us=\(samples.sorted()[runs / 2]) runs=\(runs)")
+    }
+
     @Test func settlingTurnAndLiveGroupPreserveReaderOpenStateWhenNotFollowing() {
         let runningRows = [
             Self.user("u1"), Self.text("n1"), Self.tool("c1"), Self.tool("c2"), Self.tool("c3", status: .running),
