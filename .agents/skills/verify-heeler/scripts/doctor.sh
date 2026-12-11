@@ -47,7 +47,7 @@ record_check() {
 }
 
 if XCODE_OUT="$(xcodebuild -version 2>&1)"; then
-  XCODE_SUMMARY="$(printf '%s' "$XCODE_OUT" | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g; s/[[:space:]]*$//')"
+  XCODE_SUMMARY="$(printf '%s' "$XCODE_OUT" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/[[:space:]]*$//')"
   record_check "xcodebuild" "pass" "$XCODE_SUMMARY" ""
 else
   record_check "xcodebuild" "fail" "xcodebuild -version failed: ${XCODE_OUT}" "Select a working Xcode with xcode-select -s"
@@ -84,6 +84,30 @@ if [[ ! -f "$PROJECT_YML" ]]; then
   record_check "project_freshness" "fail" "missing ${PROJECT_YML}" "Run doctor inside the Heeler repository root"
 elif [[ ! -f "$PBXPROJ" ]]; then
   record_check "project_freshness" "fail" "missing ${PBXPROJ}" "Run make generate"
+elif git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  YML_DIRTY="$(git -C "$REPO_ROOT" status --porcelain -- project.yml 2>/dev/null || true)"
+  PBX_DIRTY="$(git -C "$REPO_ROOT" status --porcelain -- Heeler.xcodeproj/project.pbxproj 2>/dev/null || true)"
+  if [[ -n "$YML_DIRTY" ]]; then
+    if [[ -z "$PBX_DIRTY" || "$PROJECT_YML" -nt "$PBXPROJ" ]]; then
+      record_check "project_freshness" "fail" "project.yml has uncommitted edits newer than Heeler.xcodeproj/project.pbxproj" "Run make generate"
+    else
+      record_check "project_freshness" "pass" "Heeler.xcodeproj/project.pbxproj is up to date with uncommitted project.yml edits" ""
+    fi
+  else
+    YML_SHA="$(git -C "$REPO_ROOT" log -n 1 --format=%H -- project.yml 2>/dev/null || true)"
+    PBX_SHA="$(git -C "$REPO_ROOT" log -n 1 --format=%H -- Heeler.xcodeproj/project.pbxproj 2>/dev/null || true)"
+    if [[ -n "$YML_SHA" && -n "$PBX_SHA" ]]; then
+      if git -C "$REPO_ROOT" merge-base --is-ancestor "$YML_SHA" "$PBX_SHA" 2>/dev/null; then
+        record_check "project_freshness" "pass" "Heeler.xcodeproj/project.pbxproj is up to date with project.yml" ""
+      else
+        record_check "project_freshness" "fail" "project.yml was updated in ${YML_SHA:0:9} after Heeler.xcodeproj/project.pbxproj (${PBX_SHA:0:9})" "Run make generate"
+      fi
+    elif [[ "$PROJECT_YML" -nt "$PBXPROJ" ]]; then
+      record_check "project_freshness" "fail" "project.yml is newer than Heeler.xcodeproj/project.pbxproj" "Run make generate"
+    else
+      record_check "project_freshness" "pass" "Heeler.xcodeproj/project.pbxproj is up to date with project.yml" ""
+    fi
+  fi
 elif [[ "$PROJECT_YML" -nt "$PBXPROJ" ]]; then
   record_check "project_freshness" "fail" "project.yml is newer than Heeler.xcodeproj/project.pbxproj" "Run make generate"
 else

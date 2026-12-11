@@ -15,7 +15,7 @@ Run the pre-flight health check from the repository root before building, bootin
 .agents/skills/verify-heeler/scripts/doctor.sh
 ```
 
-For machine-readable output (such as K9 automation):
+For machine-readable output (such as CI or external automation):
 
 ```sh
 .agents/skills/verify-heeler/scripts/doctor.sh --json
@@ -63,7 +63,7 @@ Pick the lightest staging that exercises the real code path under test:
   xcrun simctl launch --terminate-running-process <udid> dev.bybee.heeler --demo-screenshots
   ```
   Optional flags: `--demo-chat`, `--demo-pi-chat`, `--demo-host-problems`, `--demo-plugin-states`.
-- **Live Agents, Chat, Changes, Resume, Usage, and Hosts flows**: start the store-shots rig (`python3 scripts/store-shots.py up --workspace /tmp/heeler-shots/home/workspace`), seed the simulator with `python3 scripts/store-shots.py seed <udid> "<ssh-ed25519 ...>"`, and run `python3 scripts/store-shots.py private` before capturing any conversation-listing view. See [store-shots-rig.md](../whats-new/references/store-shots-rig.md) for rig setup details.
+- **Live Agents, Chat, Changes, Resume, Usage, and Hosts flows**: start the store-shots rig (`python3 scripts/store-shots.py --workspace /tmp/heeler-shots/home/workspace up`), seed the simulator with `python3 scripts/store-shots.py seed <udid> "<ssh-ed25519 ...>"`, and run `python3 scripts/store-shots.py private` before capturing any conversation-listing view. See [store-shots-rig.md](../whats-new/references/store-shots-rig.md) for rig setup details.
 - **Custom single-backend SSH or multi-server flows**: start an isolated backend with `python3 scripts/isolated-herdr-backend.py --root <tmp-dir> start`.
 
 ### Drive the UI and capture screens
@@ -100,7 +100,7 @@ Done when the target flow has been exercised on the real Simulator app and its o
 
 ## 3. Evidence and Pairing Rules
 
-Store all verification artifacts in a dedicated evidence directory (default `build/verify-heeler/<run-id>/`, or the caller-specified path under K9). Keep screenshots, `dump.txt` snapshots, command logs, and a short verification summary together.
+Store all verification artifacts in a dedicated evidence directory (default `build/verify-heeler/<run-id>/`, or a caller-specified path). Keep screenshots, `dump.txt` snapshots, command logs, and a short verification summary together.
 
 ### 2x Independent Reproduction (Bugs)
 
