@@ -70580,28 +70580,6 @@
         }
       }
     },
-    "Sign In to %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ にサインイン"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登录 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登入 %@"
-          }
-        }
-      }
-    },
     "Sign In to GitHub on %@" : {
       "localizations" : {
         "ja" : {

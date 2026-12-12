@@ -8350,13 +8350,13 @@ private func answerKeyboardInteractive(
         guard let pointer, length > 0 else { return "" }
         return String(decoding: UnsafeRawBufferPointer(start: pointer, count: length), as: UTF8.self)
     }
-    guard
-        let activityPointer = abstract?.pointee,
-        let context = Unmanaged<SessionActivity>.fromOpaque(activityPointer)
-            .takeUnretainedValue()
-            .keyboardInteractive.withLock({ $0 })
-    else { return }
-    guard context.outcome == .none else { return }
+    guard let activityPointer = abstract?.pointee else { return }
+    let activity = Unmanaged<SessionActivity>.fromOpaque(activityPointer).takeUnretainedValue()
+    guard let context = activity.keyboardInteractive.withLock({ $0 }) else { return }
+    guard context.outcome == .none else {
+        activity.abortTransport()
+        return
+    }
 
     let challenge = SSHKeyboardInteractiveChallenge(
         name: text(name, Int(nameLength)),
@@ -8367,6 +8367,7 @@ private func answerKeyboardInteractive(
                 echo: prompts[index].echo != 0)
         })
     guard let answers = context.requestAnswers(for: challenge), answers.count == Int(promptCount) else {
+        activity.abortTransport()
         return
     }
     for (index, answer) in answers.enumerated() {

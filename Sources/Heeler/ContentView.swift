@@ -283,9 +283,14 @@ private struct RestoredAgentReconciler: ViewModifier {
 private final class KeyboardInteractivePromptPresenter {
     static let shared = KeyboardInteractivePromptPresenter()
 
-    private weak var presentedController: KeyboardInteractiveHostingController?
-    private var presentedRequestID: KeyboardInteractivePrompts.Request.ID?
-    private var isDismissing = false
+    private enum Phase {
+        case idle
+        case presenting(requestID: KeyboardInteractivePrompts.Request.ID)
+        case dismissing
+    }
+
+    private weak var activeController: KeyboardInteractiveHostingController?
+    private var phase: Phase = .idle
     private var retryTask: Task<Void, Never>?
 
     func sync() {
@@ -294,30 +299,59 @@ private final class KeyboardInteractivePromptPresenter {
 
         let target = KeyboardInteractivePrompts.shared.current
 
-        if let controller = presentedController, controller.presentingViewController == nil {
-            presentedController = nil
-            presentedRequestID = nil
-            isDismissing = false
+        if activeController == nil {
+            phase = .idle
         }
 
-        if let controller = presentedController {
-            guard presentedRequestID != target?.id else { return }
-            guard !isDismissing else { return }
+        switch phase {
+        case .dismissing:
+            if let controller = activeController,
+                controller.presentingViewController != nil || controller.isBeingDismissed
+            {
+                return
+            }
+            activeController = nil
+            phase = .idle
+
+        case .presenting(let requestID):
+            guard let controller = activeController else {
+                phase = .idle
+                break
+            }
+            if controller.presentingViewController == nil && !controller.isBeingPresented {
+                activeController = nil
+                phase = .idle
+                break
+            }
+            if requestID == target?.id {
+                return
+            }
             if controller.isBeingPresented {
                 scheduleRetry()
                 return
             }
-            isDismissing = true
-            controller.dismiss(animated: true) { [weak self] in
-                Task { @MainActor in
-                    guard let self else { return }
-                    self.presentedController = nil
-                    self.presentedRequestID = nil
-                    self.isDismissing = false
-                    self.sync()
+            guard let presentingVC = controller.presentingViewController else {
+                activeController = nil
+                phase = .idle
+                break
+            }
+            if presentingVC.isBeingDismissed {
+                scheduleRetry()
+                return
+            }
+            phase = .dismissing
+            presentingVC.dismiss(animated: true) { [weak self, weak controller] in
+                guard let self else { return }
+                if self.activeController === controller || self.activeController == nil {
+                    self.activeController = nil
+                    self.phase = .idle
                 }
+                self.sync()
             }
             return
+
+        case .idle:
+            break
         }
 
         guard let target else { return }
@@ -332,16 +366,28 @@ private final class KeyboardInteractivePromptPresenter {
 
         let controller = KeyboardInteractiveHostingController(
             rootView: KeyboardInteractivePromptSheet(request: target),
-            onUnexpectedDisappear: { [weak self] in
-                Task { @MainActor in
-                    self?.sync()
-                }
+            onDisappear: { [weak self] disappeared in
+                self?.controllerDidDisappear(disappeared)
             })
         controller.modalPresentationStyle = .pageSheet
         controller.isModalInPresentation = true
-        presentedController = controller
-        presentedRequestID = target.id
-        presenter.present(controller, animated: true)
+        activeController = controller
+        phase = .presenting(requestID: target.id)
+        presenter.present(controller, animated: true) { [weak self] in
+            self?.sync()
+        }
+        if controller.presentingViewController == nil && !controller.isBeingPresented {
+            activeController = nil
+            phase = .idle
+            scheduleRetry()
+        }
+    }
+
+    private func controllerDidDisappear(_ controller: KeyboardInteractiveHostingController) {
+        guard activeController === controller, case .presenting = phase else { return }
+        activeController = nil
+        phase = .idle
+        sync()
     }
 
     private func scheduleRetry() {
@@ -386,13 +432,13 @@ private final class KeyboardInteractivePromptPresenter {
 }
 
 private final class KeyboardInteractiveHostingController: UIHostingController<KeyboardInteractivePromptSheet> {
-    private let onUnexpectedDisappear: () -> Void
+    private let onDisappear: (KeyboardInteractiveHostingController) -> Void
 
     init(
         rootView: KeyboardInteractivePromptSheet,
-        onUnexpectedDisappear: @escaping () -> Void
+        onDisappear: @escaping (KeyboardInteractiveHostingController) -> Void
     ) {
-        self.onUnexpectedDisappear = onUnexpectedDisappear
+        self.onDisappear = onDisappear
         super.init(rootView: rootView)
     }
 
@@ -404,7 +450,7 @@ private final class KeyboardInteractiveHostingController: UIHostingController<Ke
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if presentingViewController == nil {
-            onUnexpectedDisappear()
+            onDisappear(self)
         }
     }
 }
@@ -412,6 +458,7 @@ private final class KeyboardInteractiveHostingController: UIHostingController<Ke
 private struct KeyboardInteractivePromptSheet: View {
     let request: KeyboardInteractivePrompts.Request
     @State private var answers: [String]
+    @State private var hasResponded = false
     @FocusState private var focusedPrompt: Int?
 
     init(request: KeyboardInteractivePrompts.Request) {
@@ -422,18 +469,20 @@ private struct KeyboardInteractivePromptSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if !request.challenge.name.isEmpty || !request.challenge.instruction.isEmpty {
-                    Section {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if !request.challenge.name.isEmpty {
-                                Text(verbatim: request.challenge.name)
-                                    .font(.headline)
-                            }
-                            if !request.challenge.instruction.isEmpty,
-                                request.challenge.instruction != request.challenge.name
-                            {
-                                Text(verbatim: request.challenge.instruction)
-                            }
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: request.hostName)
+                            .font(.headline)
+                        if !request.challenge.name.isEmpty {
+                            Text(verbatim: request.challenge.name)
+                                .font(.subheadline)
+                        }
+                        if !request.challenge.instruction.isEmpty,
+                            request.challenge.instruction != request.challenge.name
+                        {
+                            Text(verbatim: request.challenge.instruction)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -464,13 +513,11 @@ private struct KeyboardInteractivePromptSheet: View {
                     }
                 }
             }
-            .navigationTitle(Text("Sign In to \(request.hostName)"))
+            .navigationTitle("Sign In")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        KeyboardInteractivePrompts.shared.answer(request.id, with: nil)
-                    }
+                    Button("Cancel", action: cancel)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Continue", action: submit)
@@ -485,7 +532,18 @@ private struct KeyboardInteractivePromptSheet: View {
         }
     }
 
+    private func cancel() {
+        respond(with: nil)
+    }
+
     private func submit() {
-        KeyboardInteractivePrompts.shared.answer(request.id, with: answers)
+        respond(with: answers)
+    }
+
+    private func respond(with response: [String]?) {
+        guard !hasResponded else { return }
+        hasResponded = true
+        KeyboardInteractivePrompts.shared.answer(request.id, with: response)
+        KeyboardInteractivePromptPresenter.shared.sync()
     }
 }

@@ -657,6 +657,7 @@ package actor HeelerSSHTransport: Transport {
         let candidates = candidates.filter(settings.routes.indices.contains)
         guard !candidates.isEmpty else { return nil }
         var probe = settings
+        probe.hostKeyPolicy.answerKeyboardInteractive = nil
         probe.requestTimeout = min(settings.requestTimeout, routeProbeTimeout)
         probe.connectTimeout = settings.connectTimeout.map { min($0, routeProbeTimeout) }
         let gate = HostKeyVerificationGate()
