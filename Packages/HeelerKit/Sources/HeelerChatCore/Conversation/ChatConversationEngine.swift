@@ -631,6 +631,7 @@ package actor ChatConversationEngine {
     private let transcriptRoot: String?
     /// Heeler can name an id before the program has written it (ADR 0034).
     private let sessionMayPrecedeItsStore: Bool
+    private let startsAwaitingFirstMessage: Bool
     /// The localization entries are worded in now, which a saved document
     /// must match to join live rows (`ChatCacheDocument.localization`).
     private let localization: String
@@ -657,6 +658,7 @@ package actor ChatConversationEngine {
     ) {
         self.transcriptRoot = transcriptRoot
         self.sessionMayPrecedeItsStore = sessionMayPrecedeItsStore
+        self.startsAwaitingFirstMessage = startsAwaitingFirstMessage
         if startsAwaitingFirstMessage {
             self.snapshot = ChatConversationSnapshot(
                 phase: .unavailable(.awaitingFirstMessage(reference.program)))
@@ -2133,14 +2135,18 @@ package actor ChatConversationEngine {
         case .claude:
             let candidates = claudeDirectories
             let isNew = !lostAMessage && snapshot.phase == .unavailable(.awaitingFirstMessage(.claude))
-            let isFirstLookAtARunningSession = mayStillBeToStart && !hasAttemptedLocate
+            let isNewLaunchFirstLook = startsAwaitingFirstMessage && mayStillBeToStart && !hasAttemptedLocate
+            let isFirstLookAtARunningSession =
+                isNewLaunchFirstLook || (mayStillBeToStart && snapshot.phase == .locating)
             hasAttemptedLocate = true
-            if mayStillBeToStart, newConversationActivity == .unknown, context.activity == .idle {
+            if startsAwaitingFirstMessage, mayStillBeToStart, newConversationActivity == .unknown,
+                context.activity == .idle
+            {
                 newConversationActivity = .idle
             }
             let searchesEveryProject =
                 !isFirstLookAtARunningSession && (!isNew || context.activity != newConversationActivity)
-            if !searchesEveryProject, newConversationActivity == nil {
+            if isNewLaunchFirstLook {
                 newConversationActivity = context.activity
             }
             if isNew, searchesEveryProject { newConversationActivity = context.activity }
@@ -2150,7 +2156,9 @@ package actor ChatConversationEngine {
             {
             case .success(let location): return .found(location.transcriptPath)
             case .failure(.notFound) where !searchesEveryProject || mayStillBeToStart:
-                newConversationActivity = context.activity
+                if startsAwaitingFirstMessage || searchesEveryProject {
+                    newConversationActivity = context.activity
+                }
                 return .unavailable(.awaitingFirstMessage(.claude))
             case .failure(.notFound(let searchedAll)):
                 return .unavailable(.notFound(searchedAll: searchedAll))
@@ -2178,14 +2186,16 @@ package actor ChatConversationEngine {
             }
         case .pi, .omp:
             let isNew = !lostAMessage && snapshot.phase == .unavailable(.awaitingFirstMessage(reference.program))
-            let isFirstLookAtARunningSession = mayStillBeToStart && !hasAttemptedLocate
+            let isNewLaunchFirstLook = startsAwaitingFirstMessage && mayStillBeToStart && !hasAttemptedLocate
             hasAttemptedLocate = true
-            if mayStillBeToStart, newConversationActivity == .unknown, context.activity == .idle {
+            if startsAwaitingFirstMessage, mayStillBeToStart, newConversationActivity == .unknown,
+                context.activity == .idle
+            {
                 newConversationActivity = .idle
             }
             let searchesEveryProject =
-                !isFirstLookAtARunningSession && (!isNew || context.activity != newConversationActivity)
-            if !searchesEveryProject, newConversationActivity == nil {
+                !isNewLaunchFirstLook && (!isNew || context.activity != newConversationActivity)
+            if isNewLaunchFirstLook {
                 newConversationActivity = context.activity
             }
             if isNew, searchesEveryProject { newConversationActivity = context.activity }
