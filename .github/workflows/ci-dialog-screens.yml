@@ -1,0 +1,145 @@
+name: Chat dialog screen matrix
+
+on:
+  schedule:
+    - cron: '47 20 * * *'
+  workflow_dispatch:
+    inputs:
+      omp_version:
+        description: 'Oh My Pi npm version or tag (e.g. latest or 19.5.1)'
+        required: false
+        default: 'latest'
+        type: string
+      widths:
+        description: 'Comma-separated tmux pane widths'
+        required: false
+        default: '40,62,67,120'
+        type: string
+
+concurrency:
+  group: ci-dialog-screens-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  capture-omp:
+    name: Capture Oh My Pi dialog screens
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+
+      - name: Install tmux and Oh My Pi CLI
+        env:
+          OMP_VERSION: ${{ inputs.omp_version || 'latest' }}
+        run: |
+          command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
+          tmux -V
+          mkdir -p "${RUNNER_TEMP}/omp-cli"
+          cd "${RUNNER_TEMP}/omp-cli"
+          bun init -y >/dev/null 2>&1 || true
+          bun add "@oh-my-pi/pi-coding-agent@${OMP_VERSION}"
+          ./node_modules/.bin/omp --version
+
+      - name: Capture Oh My Pi dialog screen matrix
+        env:
+          WIDTHS: ${{ inputs.widths || '40,62,67,120' }}
+        run: |
+          python3 scripts/capture-omp-dialog-screens.py \
+            --omp "${RUNNER_TEMP}/omp-cli/node_modules/.bin/omp" \
+            --output-dir "${RUNNER_TEMP}/omp-captures" \
+            --widths "${WIDTHS}"
+
+      - name: Upload captured screens
+        uses: actions/upload-artifact@v4
+        with:
+          name: omp-dialog-screens-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/omp-captures
+          retention-days: 14
+
+  check-omp:
+    name: Parse Oh My Pi dialog screens (HeelerChatCore)
+    needs: capture-omp
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Download captured screens
+        uses: actions/download-artifact@v4
+        with:
+          name: omp-dialog-screens-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/omp-captures
+
+      - name: Normalize SwiftPM source mtimes
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          paths = ["Packages/HeelerKit", "Packages/HeelerSSH"]
+          tracked = set(
+              subprocess.check_output(["git", "ls-files", "-z", "--", *paths])
+              .decode("utf-8", "surrogateescape")
+              .split("\0")
+          )
+          tracked.discard("")
+          raw = subprocess.check_output(
+              ["git", "log", "-m", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
+          )
+          mtimes = {}
+          cur_ts = None
+          for token in raw.split(b"\0"):
+              part = token.lstrip(b"\n")
+              if not part:
+                  continue
+              if part.startswith(b"\x01"):
+                  cur_ts = int(part[1:].strip())
+                  continue
+              name = part.decode("utf-8", "surrogateescape")
+              if name in tracked and name not in mtimes and cur_ts is not None:
+                  mtimes[name] = cur_ts
+                  if len(mtimes) == len(tracked):
+                      break
+          for path, ts in mtimes.items():
+              if os.path.lexists(path):
+                  os.utime(path, (ts, ts), follow_symlinks=False)
+          PY
+
+      - name: Restore HeelerKit build cache
+        id: heelerkit-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: Packages/HeelerKit/.build
+          key: macos-heelerkit-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          restore-keys: |
+            macos-heelerkit-build-v1-${{ runner.arch }}-
+
+      - name: Run HeelerChatCore parser check on captured screens
+        env:
+          HEELER_OMP_CAPTURE_DIR: ${{ runner.temp }}/omp-captures
+        run: |
+          swift test --package-path Packages/HeelerKit --filter OMPDialogScreenMatrixTests
+
+      - name: Save HeelerKit build cache
+        if: ${{ success() && steps.heelerkit-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: Packages/HeelerKit/.build
+          key: ${{ steps.heelerkit-cache.outputs.cache-primary-key }}

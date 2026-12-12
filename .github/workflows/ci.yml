@@ -198,12 +198,12 @@ jobs:
           elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
             base="${{ github.event.pull_request.base.sha }}"
             git diff --quiet "$base...HEAD" -- \
-              Packages/HeelerKit Packages/HeelerSSH .github/workflows/ci.yml || run=true
+              Packages/HeelerKit Packages/HeelerSSH Tests/HeelerTests/ChatFixtures .github/workflows/ci.yml || run=true
           elif [[ "${{ github.event.before }}" =~ ^0+$ ]]; then
             run=true
           else
             git diff --quiet "${{ github.event.before }}...${{ github.sha }}" -- \
-              Packages/HeelerKit Packages/HeelerSSH .github/workflows/ci.yml || run=true
+              Packages/HeelerKit Packages/HeelerSSH Tests/HeelerTests/ChatFixtures .github/workflows/ci.yml || run=true
           fi
           printf 'run=%s\n' "$run" >> "$GITHUB_OUTPUT"
 
