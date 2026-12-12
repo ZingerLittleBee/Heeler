@@ -55,6 +55,7 @@ package actor RexInventoryFollower {
     private var ending: Ending?
     private var waiter: CheckedContinuation<Ending, Never>?
     private var refreshCompletions: [@Sendable () -> Void] = []
+    private var receivedEventCount: UInt64 = 0
 
     /// Whether an inventory was published on this link.
     package var hasPublished: Bool { published != nil }
@@ -162,6 +163,7 @@ package actor RexInventoryFollower {
     // MARK: Events
 
     private func receive(_ update: RexControlUpdate) {
+        receivedEventCount &+= 1
         guard ending == nil else { return }
         observe(update)
         switch update {
@@ -240,7 +242,7 @@ package actor RexInventoryFollower {
     /// Lists again when the book needs it, sends what it asks for, and
     /// publishes what settled.
     private func advance() {
-        guard ending == nil else { return }
+        guard ending == nil, receivedEventCount >= link.yieldedEventCount else { return }
         if book.needsListing, listing == nil {
             startListing()
             return

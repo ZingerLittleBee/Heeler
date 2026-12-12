@@ -32,10 +32,10 @@ package extension OpenCodeProbe {
         if case .recentSessions(let directory, let limit) = query.kind {
             return [versionStatement, tablesStatement, layoutStatement, recentSessions(directory, limit: limit)]
         }
-        if case .savedSessions(let since, let limit) = query.kind {
+        if case .savedSessions(let since, let before, let limit) = query.kind {
             return query.tables == .v2
-                ? [versionStatement, tablesStatement, savedSessions(since: since, limit: limit, tables: .v2)]
-                : [versionStatement, savedSessions(since: since, limit: limit, tables: .v1)]
+                ? [versionStatement, tablesStatement, savedSessions(since: since, before: before, limit: limit, tables: .v2)]
+                : [versionStatement, savedSessions(since: since, before: before, limit: limit, tables: .v1)]
         }
         let session = "'\(query.session?.rawValue ?? "")'"
         let store = Store(query.tables, session: session)
@@ -143,12 +143,22 @@ package extension OpenCodeProbe {
             """
     }
 
-    private static func savedSessions(since: Int64, limit: Int, tables: OpenCodeQuery.Tables) -> String {
+    private static func savedSessions(
+        since: Int64, before: OpenCodeSessionCursor?, limit: Int, tables: OpenCodeQuery.Tables
+    ) -> String {
         let (table, archived) = tables == .v2 ? ("session_v2", " AND time_archived IS NULL") : ("session", "")
+        let cursorClause: String
+        if let before {
+            let hex = before.id.utf8.map { String(format: "%02x", $0) }.joined()
+            let updated = max(0, before.updated)
+            cursorClause = " AND (time_updated < \(updated) OR (time_updated = \(updated) AND id < CAST(x'\(hex)' AS TEXT)))"
+        } else {
+            cursorClause = ""
+        }
         return """
             SELECT 'Q ' || json_object('id',id,'title',substr(title,1,512),'updated',time_updated,'directory',substr(directory,1,4096))
-              FROM \(table) WHERE parent_id IS NULL\(archived) AND time_updated >= \(max(0, since))
-             ORDER BY time_updated DESC LIMIT \(max(0, limit))
+              FROM \(table) WHERE parent_id IS NULL\(archived) AND time_updated >= \(max(0, since))\(cursorClause)
+             ORDER BY time_updated DESC, id DESC LIMIT \(max(0, limit))
             """
     }
 

@@ -113,13 +113,11 @@ package enum HerdrCoreOrganization {
                         number: tabPosition + 1, paneCount: members[tabPosition].count,
                         tabID: tab.id, workspaceID: workspace.id))
                 for record in members[tabPosition] {
-                    var agent = HerdrCoreAgentRule.agent(in: record)
-                    if doneTerminals.contains(record.address) { agent = agent?.markedDone }
-                    panes.append(pane(record, agent: agent, tabID: tab.id, workspaceID: workspace.id))
-                    if let agent {
-                        agents.append(
-                            agentInfo(record, agent: agent, tabID: tab.id, workspaceID: workspace.id))
-                    }
+                    let row = rowInfo(
+                        record, tabID: tab.id, workspaceID: workspace.id,
+                        isDone: doneTerminals.contains(record.address))
+                    panes.append(row.pane)
+                    if let agent = row.agent { agents.append(agent) }
                 }
             }
             workspaces.append(
@@ -167,6 +165,10 @@ package enum HerdrCoreOrganization {
 
     private static func hasDesktopLabel(_ record: HerdrCoreTerminalRecord) -> Bool {
         record.labels.keys.contains { $0.hasPrefix("herdr.") }
+    }
+
+    static func hasSamePlacementLabels(_ previous: [String: String], _ next: [String: String]) -> Bool {
+        previous.filter { $0.key.hasPrefix("herdr.") } == next.filter { $0.key.hasPrefix("herdr.") }
     }
 
     private static func desktopLabel(
@@ -335,7 +337,7 @@ package enum HerdrCoreOrganization {
 
     /// Where the desktop app looks for a Terminal's folder, and an Agent's
     /// directory: what runs there now, else where it launched.
-    private static func liveDirectory(of record: HerdrCoreTerminalRecord) -> String {
+    static func liveDirectory(of record: HerdrCoreTerminalRecord) -> String {
         if let directory = record.foreground?.cwd, !directory.isEmpty { return directory }
         return record.cwd
     }
@@ -375,6 +377,16 @@ package enum HerdrCoreOrganization {
         let name = String(parts[2])
         guard !name.isEmpty, AgentName.validationError(name) == nil else { return nil }
         return name
+    }
+
+    static func rowInfo(
+        _ record: HerdrCoreTerminalRecord, tabID: String, workspaceID: String, isDone: Bool
+    ) -> (pane: PaneInfo, agent: AgentInfo?) {
+        var agent = HerdrCoreAgentRule.agent(in: record)
+        if isDone { agent = agent?.markedDone }
+        return (
+            pane(record, agent: agent, tabID: tabID, workspaceID: workspaceID),
+            agent.map { agentInfo(record, agent: $0, tabID: tabID, workspaceID: workspaceID) })
     }
 
     /// An Agent with no title yet reads as its program, so its first row says

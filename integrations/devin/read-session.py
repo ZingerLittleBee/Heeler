@@ -264,12 +264,20 @@ def read(db, request):
 
 def listing(db, spec):
     since, limit, directories = spec["since"], spec["limit"], spec["directories"]
-    if (not isinstance(since, int) or not 0 <= since < 2**40 or not isinstance(limit, int) or not 1 <= limit <= 50
+    before_updated, before_id = spec.get("beforeUpdated"), spec.get("beforeID")
+    if (not isinstance(since, int) or isinstance(since, bool) or not 0 <= since < 2**40
+            or not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 50
             or not isinstance(directories, list) or len(directories) > 8
-            or not all(isinstance(d, str) for d in directories)):
+            or not all(isinstance(d, str) for d in directories)
+            or (before_updated is not None and (not isinstance(before_updated, int) or isinstance(before_updated, bool) or not 0 <= before_updated < 2**40))
+            or (before_id is not None and (not isinstance(before_id, str) or len(before_id) > 128))
+            or ((before_updated is None) != (before_id is None))):
         raise ValueError("invalid listing")
     columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
     where, values = ["last_activity_at >= ?"], [since]
+    if before_updated is not None:
+        where.append("(last_activity_at < ? OR (last_activity_at = ? AND id < ?))")
+        values += [before_updated, before_updated, before_id]
     if "hidden" in columns:
         where.append("hidden = 0")
     if directories:
@@ -278,7 +286,7 @@ def listing(db, spec):
     sessions = []
     for session, title, directory, updated in db.execute(
             "SELECT id, title, working_directory, last_activity_at FROM sessions WHERE " + " AND ".join(where)
-            + " ORDER BY last_activity_at DESC, id LIMIT ?", values + [limit]):
+            + " ORDER BY last_activity_at DESC, id DESC LIMIT ?", values + [limit]):
         if not isinstance(session, str) or not isinstance(updated, int):
             continue
         sessions.append(dict(id=session, title=title[:512] if isinstance(title, str) and title else None,

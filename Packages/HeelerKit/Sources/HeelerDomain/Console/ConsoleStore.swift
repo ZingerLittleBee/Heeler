@@ -2738,7 +2738,9 @@ package final class ConsoleStore {
     package func hasForegroundChatInitialLoad(on hostID: Host.ID) -> Bool {
         chatStores.contains {
             $0.key.hostID == hostID
-                && ($0.value.isPerformingForegroundInitialLoad || $0.value.isPerformingVisibleStep)
+                && ($0.value.isPerformingForegroundInitialLoad
+                    || $0.value.isPerformingVisibleStep
+                    || $0.value.hasPendingPreemptingVisibleRead)
         }
     }
 
@@ -2791,7 +2793,10 @@ package final class ConsoleStore {
             stillLoading = withObservationTracking {
                 var loading = false
                 for (id, store) in chatStores where id.hostID == hostID {
-                    if store.isPerformingForegroundInitialLoad || store.isPerformingVisibleStep {
+                    if store.isPerformingForegroundInitialLoad
+                        || store.isPerformingVisibleStep
+                        || store.hasPendingPreemptingVisibleRead
+                    {
                         loading = true
                     }
                 }
@@ -2856,7 +2861,7 @@ package final class ConsoleStore {
     private func preemptBackgroundPrefetchForVisibleChat(_ visibleAgentID: ConsoleAgent.ID) {
         let hostID = visibleAgentID.hostID
         guard let chat = chatStores[visibleAgentID],
-            chat.isPerformingForegroundInitialLoad || chat.isPerformingVisibleStep
+            chat.shouldPreemptBackgroundPrefetch
         else { return }
         var preemptedPrefetch = false
         if let runningTask = chatPrefetchTasks[hostID],
@@ -3946,6 +3951,10 @@ package final class ConsoleStore {
     package func requestRebuildForBench() {
         scheduleRebuild()
     }
+
+    package func flushRebuildForBench() {
+        flushScheduledRebuild()
+    }
     #endif
 
     private func scheduleRebuild(hostID: Host.ID? = nil) {
@@ -4037,7 +4046,10 @@ package final class ConsoleStore {
         }
         let previousConnected = previousStatuses.mapValues { $0 == .connected }
         let previousWidgetReadable = Dictionary(
-            uniqueKeysWithValues: current.map { ($0.host.id, canReadUsageForWidgets($0.host.id)) })
+            uniqueKeysWithValues: current.map {
+                let id = $0.host.id
+                return (id, canReadUsageForWidgets(id, status: previousStatuses[id]))
+            })
         _ = updateHostFacet(
             \.status, notifying: \.hostStatuses,
             from: nextStatuses.mapValues(Optional.some), defaultValue: nil)
@@ -4048,7 +4060,10 @@ package final class ConsoleStore {
         }
         let nextConnected = nextStatuses.mapValues { $0 == .connected }
         let nextWidgetReadable = Dictionary(
-            uniqueKeysWithValues: current.map { ($0.host.id, canReadUsageForWidgets($0.host.id)) })
+            uniqueKeysWithValues: current.map {
+                let id = $0.host.id
+                return (id, canReadUsageForWidgets(id, status: nextStatuses[id]))
+            })
         if nextConnected != previousConnected {
             publishUsageWidgets()
             publishedUsageWidgetsInRebuild = true
@@ -4848,7 +4863,12 @@ package final class ConsoleStore {
     }
 
     private func canReadUsageForWidgets(_ id: Host.ID) -> Bool {
-        switch hostStatuses[id] {
+        PerfTrace.count("console.widget-status-map")
+        return canReadUsageForWidgets(id, status: hostStatuses[id])
+    }
+
+    private func canReadUsageForWidgets(_ id: Host.ID, status: EventsSessionStatus?) -> Bool {
+        switch status {
         case .connected:
             true
         case .reconnecting(_, _, .herdrCoreNotRunning), .failed(.hostFeatureUnavailable):

@@ -41,6 +41,8 @@ package struct ChatTimelineInput: Equatable, Sendable {
 /// counter, so a row that leaves and comes back can never match a height
 /// measured for its earlier content.
 package actor ChatRowBuilder {
+    nonisolated let epoch = UUID()
+
     private enum Source: Equatable {
         case entry(ChatEntry.Content)
         case pending(ChatPendingEcho)

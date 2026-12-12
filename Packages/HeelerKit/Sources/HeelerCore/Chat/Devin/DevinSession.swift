@@ -70,18 +70,27 @@ package struct DevinSessionQuery: Encodable, Sendable {
         package var since: Int
         package var limit: Int
         package var directories: [String]
+        package var beforeUpdated: Int?
+        package var beforeID: String?
 
-        package init(since: Int, limit: Int, directories: [String]) {
+        package init(since: Int, limit: Int, directories: [String], beforeUpdated: Int? = nil, beforeID: String? = nil) {
             self.since = since
             self.limit = limit
             self.directories = directories
+            self.beforeUpdated = beforeUpdated
+            self.beforeID = beforeID
         }
     }
 
-    package static func listing(root: String, since: Int, limit: Int, directories: [String] = []) -> DevinSessionQuery {
+    package static func listing(
+        root: String, since: Int, limit: Int, directories: [String] = [],
+        beforeUpdated: Int? = nil, beforeID: String? = nil
+    ) -> DevinSessionQuery {
         DevinSessionQuery(
             session: "", root: root, limit: limit,
-            listing: Listing(since: since, limit: limit, directories: directories))
+            listing: Listing(
+                since: since, limit: limit, directories: directories,
+                beforeUpdated: beforeUpdated, beforeID: beforeID))
     }
 
     package func script() throws -> Data {
