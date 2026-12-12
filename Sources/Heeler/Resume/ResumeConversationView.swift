@@ -603,7 +603,7 @@ private struct ResumeConversationRow: View {
                         }
                         if let directoryLabel {
                             if listed.conversation.modified != nil {
-                                Text("·")
+                                Text(verbatim: "·")
                                     .foregroundStyle(.tertiary)
                             }
                             Text(directoryLabel)

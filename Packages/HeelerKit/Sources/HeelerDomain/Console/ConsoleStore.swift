@@ -66,6 +66,8 @@ package final class ConsoleStore {
     @ObservationIgnored private var deferredClosePreviouslyDoneIDs: Set<ResumableConversation.ID> = []
     @ObservationIgnored private var committingDeferredCloseAgents: [ConsoleAgent.ID: ConsoleAgent] = [:]
     @ObservationIgnored private var committingDeferredCloseInFlight: Set<ConsoleAgent.ID> = []
+    @ObservationIgnored private var deferredCloseAwaitingRecovery:
+        [ConsoleAgent.ID: (pending: PendingAgentClose, previouslyDone: Set<ResumableConversation.ID>)] = [:]
     @ObservationIgnored private var deferredCloseBackgroundToken: BackgroundExecutionToken?
     private struct AgentViewer {
         let agent: ConsoleAgent.ID
@@ -3222,6 +3224,7 @@ package final class ConsoleStore {
 
     private var deferredCloseAgents: [ConsoleAgent] {
         var result = Array(committingDeferredCloseAgents.values)
+        result.append(contentsOf: deferredCloseAwaitingRecovery.values.map(\.pending.agent))
         if let pending = pendingAgentClose {
             result.append(pending.agent)
         }
@@ -3230,6 +3233,7 @@ package final class ConsoleStore {
 
     private var deferredCloseHiddenIDs: Set<ConsoleAgent.ID> {
         var ids = Set(committingDeferredCloseAgents.keys)
+        ids.formUnion(deferredCloseAwaitingRecovery.keys)
         if let pending = pendingAgentClose {
             ids.insert(pending.agent.id)
         }
@@ -3238,7 +3242,10 @@ package final class ConsoleStore {
 
     package func scheduleDeferredClose(_ agent: ConsoleAgent, title: String) {
         let live = rawLiveAgent(for: agent.id) ?? agent
-        if pendingAgentClose?.agent.id == live.id || committingDeferredCloseAgents[live.id] != nil {
+        if pendingAgentClose?.agent.id == live.id
+            || committingDeferredCloseAgents[live.id] != nil
+            || deferredCloseAwaitingRecovery[live.id] != nil
+        {
             return
         }
         if pendingAgentClose != nil {
@@ -3391,21 +3398,27 @@ package final class ConsoleStore {
 
     private func commitDeferredClose(
         _ pending: PendingAgentClose,
-        previouslyDone: Set<ResumableConversation.ID>
+        previouslyDone: Set<ResumableConversation.ID>,
+        shouldRebuild: Bool = true
     ) {
         guard let live = rawLiveAgent(for: pending.agent.id) else {
-            rebuild()
+            if isDeferredCloseHostRecovering(pending.agent.hostID) {
+                deferredCloseAwaitingRecovery[pending.agent.id] = (pending, previouslyDone)
+            } else if !isHostSettledConnected(pending.agent.hostID) {
+                revertMarkedDoneIfNeeded(pending, previouslyDone: previouslyDone)
+            }
+            if shouldRebuild { rebuild() }
             return
         }
         if live.agent.status == .working || live.agent.status == .blocked || closesWorkspaceWithTab(of: live) {
             revertMarkedDoneIfNeeded(pending, previouslyDone: previouslyDone)
-            rebuild()
+            if shouldRebuild { rebuild() }
             return
         }
         let agentID = live.id
         committingDeferredCloseAgents[agentID] = live
         committingDeferredCloseInFlight.insert(agentID)
-        rebuild()
+        if shouldRebuild { rebuild() }
         Task { [weak self] in
             guard let self else { return }
             defer {
@@ -3416,10 +3429,13 @@ package final class ConsoleStore {
             }
             do {
                 try await self.closeAgent(live)
-                if self.rawLiveAgent(for: agentID) == nil {
+                self.committingDeferredCloseInFlight.remove(agentID)
+                if self.rawLiveAgent(for: agentID) == nil, self.isHostSettledConnected(agentID.hostID) {
                     self.committingDeferredCloseAgents.removeValue(forKey: agentID)
+                    self.rebuild()
                 }
             } catch {
+                self.committingDeferredCloseInFlight.remove(agentID)
                 self.committingDeferredCloseAgents.removeValue(forKey: agentID)
                 self.revertMarkedDoneIfNeeded(pending, previouslyDone: previouslyDone)
                 self.rebuild()
@@ -3442,16 +3458,55 @@ package final class ConsoleStore {
         return applyingBackgroundWork(to: applyingClientTitles(to: row))
     }
 
+    private func isDeferredCloseHostRecovering(_ hostID: Host.ID) -> Bool {
+        guard let projection = hostStates[hostID]?.projection else { return false }
+        if isRecoveringHost(projection) { return true }
+        return (hostStatuses[hostID] ?? projection.status) == .suspended
+    }
+
+    private func isHostSettledConnected(_ hostID: Host.ID) -> Bool {
+        guard let projection = hostStates[hostID]?.projection else { return false }
+        return (hostStatuses[hostID] ?? projection.status) == .connected && !projection.isAwaitingSnapshot
+    }
+
     private func reconcileDeferredCloses(against rawAgents: [ConsoleAgent]) {
         let rawByID = Dictionary(uniqueKeysWithValues: rawAgents.map { ($0.id, $0) })
         for id in Array(committingDeferredCloseAgents.keys) {
-            if rawByID[id] == nil && !committingDeferredCloseInFlight.contains(id) {
+            if rawByID[id] == nil
+                && !committingDeferredCloseInFlight.contains(id)
+                && !isDeferredCloseHostRecovering(id.hostID)
+            {
                 committingDeferredCloseAgents.removeValue(forKey: id)
+            }
+        }
+        for (id, waiting) in Array(deferredCloseAwaitingRecovery) {
+            if rawByID[id] != nil {
+                if isHostSettledConnected(id.hostID) {
+                    deferredCloseAwaitingRecovery.removeValue(forKey: id)
+                    commitDeferredClose(
+                        waiting.pending,
+                        previouslyDone: waiting.previouslyDone,
+                        shouldRebuild: false)
+                }
+            } else if isDeferredCloseHostRecovering(id.hostID) {
+                continue
+            } else {
+                deferredCloseAwaitingRecovery.removeValue(forKey: id)
+                if !isHostSettledConnected(id.hostID) {
+                    revertMarkedDoneIfNeeded(waiting.pending, previouslyDone: waiting.previouslyDone)
+                }
             }
         }
         guard let pending = pendingAgentClose else { return }
         guard let live = rawByID[pending.agent.id] else {
+            if isDeferredCloseHostRecovering(pending.agent.hostID) {
+                return
+            }
+            let previouslyDone = deferredClosePreviouslyDoneIDs
             clearPendingCloseState()
+            if !isHostSettledConnected(pending.agent.hostID) {
+                revertMarkedDoneIfNeeded(pending, previouslyDone: previouslyDone)
+            }
             return
         }
         if live.agent.status == .working || live.agent.status == .blocked || closesWorkspaceWithTab(of: live) {
@@ -4339,7 +4394,6 @@ package final class ConsoleStore {
                 projection.inventoryCore.map { (projection.host.id, Optional($0)) }
             })
         _ = updateHostFacet(\.core, notifying: \.hostCores, from: nextCores, defaultValue: nil)
-        endedResumes.retainSeeds(listed: listedAgentIDs)
         reconcileTerminalConnections(targetProjections)
         requestHostPlatforms(targetProjections)
         let previousStatuses = hostStatuses
@@ -4566,12 +4620,13 @@ package final class ConsoleStore {
         publishChatAgents(scopedHostIDs: scopedHostIDs, targetProjections: targetProjections)
         syncCachedChats(targetProjections)
         rebuildAgentOrder()
+        endedResumes.retainSeeds(listed: listedAgentIDs.union(deferredCloseHiddenIDs))
         pruneComposerSessions(scopedHostIDs: scopedHostIDs)
         pruneUnsentText(scopedHostIDs: scopedHostIDs)
         publishAgentStatuses(scopedHostIDs: scopedHostIDs)
         reconcileChatPrefetches(targetProjections)
         reconcilePendingTitleRenames()
-        let liveAgents = Set(agents.map(\.id))
+        let liveAgents = Set(agents.map(\.id)).union(deferredCloseHiddenIDs)
         let awaiting = hostsAwaitingSnapshot
         let awaitingForeground = panesAwaitingForeground
         rowChanges.retain {
@@ -4598,11 +4653,13 @@ package final class ConsoleStore {
         guard !composerSessions.isEmpty else { return }
         let departedIDs = Set(departedAgents.map(\.id))
         let shownIDs = Set(agentViewers.values.map(\.agent))
+        let hiddenDeferred = deferredCloseHiddenIDs
         for (id, session) in Array(composerSessions) {
             if let scopedHostIDs, !scopedHostIDs.contains(id.hostID) { continue }
             guard hostStatuses[id.hostID] == .connected,
                 !hostsAwaitingSnapshot.contains(id.hostID),
                 !listedAgentIDs.contains(id),
+                !hiddenDeferred.contains(id),
                 !departedIDs.contains(id),
                 !panesAwaitingForeground.contains(id),
                 !shownIDs.contains(id),
@@ -4622,8 +4679,8 @@ package final class ConsoleStore {
         let readySet = Set(readyHostIDs)
         let hostIDs = unsentText.hostIDs.filter { readySet.contains($0) }
         guard !hostIDs.isEmpty else { return }
-        let present = listedAgentIDs.union(departedAgents.map(\.id)).union(panesAwaitingForeground)
-            .union(composerSessions.keys).union(chatStores.keys)
+        let present = listedAgentIDs.union(deferredCloseHiddenIDs).union(departedAgents.map(\.id))
+            .union(panesAwaitingForeground).union(composerSessions.keys).union(chatStores.keys)
         for hostID in hostIDs {
             unsentText.retainAgents(Set(present.lazy.filter { $0.hostID == hostID }.map(\.paneID)), on: hostID)
         }
