@@ -296,6 +296,7 @@ struct ShellTerminalStoreTests {
         let latestRecoveryID = store.terminalID
         #expect(latestRecoveryID != recoveryID)
         #expect(await transport.attachRequests.count == 2)
+        try #require(await eventually { await !transport.hasLiveAttachSession })
 
         let thirdSessionGate = ScriptedTransportCallGate()
         await transport.gateNextAttachSession(using: thirdSessionGate)
@@ -467,6 +468,7 @@ struct ShellTerminalStoreTests {
         let latestRecoveryID = store.terminalID
         #expect(latestRecoveryID != recoveryID)
         #expect(await transport.attachRequests.count == 2)
+        try #require(await eventually { await !transport.hasLiveAttachSession })
 
         await generation.set(3)
         let thirdSessionGate = ScriptedTransportCallGate()
