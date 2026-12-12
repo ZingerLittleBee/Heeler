@@ -6,14 +6,27 @@ import { join, resolve } from "node:path";
 export const DAY = 86_400_000;
 export const RETENTION = 31 * DAY;
 
+const expandHome = (value, home) => value === "~" ? home : value.startsWith("~/") ? join(home, value.slice(2)) : value;
+const validProfile = value => typeof value === "string" && value !== "" && value !== "default" && /^[A-Za-z0-9._-]+$/.test(value);
+
 export function usageRoots(runtime) {
   const env = runtime.env;
   const home = env.HOME;
-  const absolute = value => resolve(home, value);
+  const absolute = value => resolve(home, expandHome(value, home));
+  const ompBase = typeof env.PI_CONFIG_DIR === "string" && env.PI_CONFIG_DIR ? absolute(env.PI_CONFIG_DIR) : join(home, ".omp");
+  const ompDefault = join(ompBase, "agent");
+  const ompRoots = validProfile(env.OMP_PROFILE)
+    ? [...new Set([join(ompBase, "profiles", env.OMP_PROFILE, "agent"), ompDefault])]
+    : [ompDefault];
+  const piRoot = typeof env.PI_CODING_AGENT_DIR === "string" && env.PI_CODING_AGENT_DIR
+    ? absolute(env.PI_CODING_AGENT_DIR)
+    : join(home, ".pi", "agent");
   return {
     claude: [...new Set([env.CLAUDE_CONFIG_DIR || join(home, ".claude"), join(env.XDG_CONFIG_HOME || join(home, ".config"), "claude")].map(absolute))],
     codex: [absolute(env.CODEX_HOME || join(home, ".codex"))],
     agy: [absolute(join(home, ".gemini", "antigravity-cli"))],
+    omp: ompRoots,
+    pi: [piRoot],
   };
 }
 

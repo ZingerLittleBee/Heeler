@@ -170,7 +170,7 @@ struct TerminalFullKeyboard: View {
 
     private func characterKey(_ character: Character, title: String? = nil) -> some View {
         TerminalKeyboardKeyCap(
-            title: title ?? modifiers.characterText(character).uppercased(),
+            title: title ?? modifiers.characterText(character),
             label: character == " " ? String(localized: "Space") : modifiers.characterText(character),
             isEnabled: isEnabled,
             fontSize: title == nil ? 15 : 13

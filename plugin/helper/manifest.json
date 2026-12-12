@@ -1,5 +1,5 @@
 {
-  "version": "0.5.23",
+  "version": "0.5.24",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -146,6 +146,10 @@
       "sha256": "0032fee4074611a725c769cbd5c87e7334e09f90fad26419b76bbc8c35b34b45"
     },
     {
+      "path": "shared/usage/adapters.js",
+      "sha256": "f5a097d59cb810b400c073844b56dbb7168d3008dd7704123784abdf880cde5f"
+    },
+    {
       "path": "shared/usage/agent-directories.js",
       "sha256": "1476e1b20cb0daeae63a60b1e2fe3c620f97e9514908c9005d8341b22747c93d"
     },
@@ -159,15 +163,15 @@
     },
     {
       "path": "shared/usage/buckets.js",
-      "sha256": "9061e36effe9114139df3570494906e0f7fa96e2d0544861f401c733eb9737bd"
+      "sha256": "0b4ede6a25840f0a1ba6ee1ab336aa614144c35aa02c6e9192f89e34ad0e52af"
     },
     {
       "path": "shared/usage/cache.js",
-      "sha256": "3ad0ca5ef2a04e7be7ac421523c299a93d62325da29a716cf6e13aefb30bb7f0"
+      "sha256": "a3efc1ebc18ce90a171a433597175ecd74568214fee7e5630341b5461ce1d6b2"
     },
     {
       "path": "shared/usage/checkpoint.js",
-      "sha256": "f55d3f9b9e1515e60c76a89a0119a113654b8486230bc6921c6c20a40f081992"
+      "sha256": "4353080061c71aab0721bd349f453ef1458de3b75e08f0acb5c7cf24679c93e3"
     },
     {
       "path": "shared/usage/claude-limits.js",
@@ -206,12 +210,16 @@
       "sha256": "a3fc662ad861974278481977ed4d1624e4e59631c8e4154d8e8f6cc47c1e1079"
     },
     {
+      "path": "shared/usage/pi-omp-scanner.js",
+      "sha256": "7a4adf274fb562ff90165e3af1482a20981da94dd7167fa743ce208aacf7e006"
+    },
+    {
       "path": "shared/usage/pricing.LICENSE",
       "sha256": "ffc002f1bdb3bed8f6349b8ec04c682eb90819b71dbaa53b77c1bf6683aa5572"
     },
     {
       "path": "shared/usage/pricing.js",
-      "sha256": "76a046b1fab174ddd8f81dc6aa77d15ac33294fd74b232b9bf5f666cc5666ca6"
+      "sha256": "3281f788d383c613ca1842f7a37c532b690a9b9198585d3071a1341fb3a80759"
     },
     {
       "path": "shared/usage/pricing.json",
@@ -223,11 +231,11 @@
     },
     {
       "path": "shared/usage/programs.js",
-      "sha256": "f903d873292153c5a8e5d861f4305c9d2a4afa6c99a91f0c7fd459c83a56a597"
+      "sha256": "48cfdb6263c7034d6df756b381d817e43abac0a8a56e4544243c450cb2286f1f"
     },
     {
       "path": "shared/usage/query.js",
-      "sha256": "2230660f1e47eb61684cf1ddb886cfd3115fccd3453d0c438076e53b54942da3"
+      "sha256": "d72ef2f1791393b6bd0d45c10a6f3b9198b1ba0d2e5a90c9ca28e93c834a7169"
     },
     {
       "path": "shared/usage/repositories.js",
@@ -235,15 +243,15 @@
     },
     {
       "path": "shared/usage/runtime-record.js",
-      "sha256": "c9d3f079f41562f7034766cf32caf0a03a49b8a9b7d9d2870f17b947fd12e9f7"
+      "sha256": "10009fe5d54e6a97456c182f24c81367ace41d8fc0f2026daa69573b809b995c"
     },
     {
       "path": "shared/usage/scan-worker.js",
-      "sha256": "8c33295a33f5b7c42df579158541bc20b433fc8246cb2c01fdf825e4e4bbc4db"
+      "sha256": "cb27323e45cf2a3465e288721911503ede89ea7e63357a96adbd6c5e52990c5f"
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "d3020eee8685fbe94dc4982dfd72b73af855f7ca3d3c8854c9afc8e7d4f215c0"
+      "sha256": "291292e86bdb46fdca6afbcb1a8fe04240c543bf646a7a080d64cd20cc8d0efe"
     },
     {
       "path": "tmux/client.js",
@@ -327,7 +335,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "9594757cef5d62291658c42a33b9459bfcde85b6e1d691e5c2020a406ba055fa"
+      "sha256": "76e1963f0d16521f7657f7c4c6b5696b80b15a3bc2e14338b042bbebd2b227a8"
     }
   ]
 }
