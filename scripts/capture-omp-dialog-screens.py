@@ -788,6 +788,12 @@ def wait_for_stable_screen(
     raise TimeoutError(f"Timed out after {timeout_seconds:.1f}s waiting for screen condition.\nLast screen:\n{latest_plain}")
 
 
+def resolve_executable(value: str) -> str:
+    if os.sep in value or (os.altsep and os.altsep in value):
+        return os.path.abspath(value)
+    return shutil.which(value) or value
+
+
 def detect_omp_version(omp_bin: str) -> str:
     completed = subprocess.run(
         [omp_bin, "--version"],
@@ -824,6 +830,8 @@ def run_capture_matrix(
     scenario_filter: set[str] | None,
     timeout_seconds: float,
 ) -> dict[str, Any]:
+    omp_bin = resolve_executable(omp_bin)
+    tmux_bin = resolve_executable(tmux_bin)
     widths = list(dict.fromkeys(widths))
     all_scenarios = build_scenarios()
     scenarios = [s for s in all_scenarios if not scenario_filter or s.name in scenario_filter]

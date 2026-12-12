@@ -113,6 +113,10 @@ class CaptureOMPDialogScreensTests(unittest.TestCase):
     def test_parse_widths_deduplicates_preserving_order(self) -> None:
         self.assertEqual(MODULE.parse_widths("40, 62, 62, 120, 40"), [40, 62, 120])
 
+    def test_resolve_executable_expands_relative_path(self) -> None:
+        resolved = MODULE.resolve_executable("./node_modules/.bin/omp")
+        self.assertEqual(resolved, os.path.abspath("./node_modules/.bin/omp"))
+
     def test_text_input_short_step_is_not_ready_on_placeholder_screen(self) -> None:
         scenarios = {s.name: s for s in MODULE.build_scenarios()}
         fixtures_dir = SCRIPT_PATH.resolve().parent.parent / "Tests" / "HeelerTests" / "ChatFixtures" / "screens" / "omp"
