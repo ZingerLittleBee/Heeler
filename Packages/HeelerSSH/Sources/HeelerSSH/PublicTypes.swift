@@ -82,11 +82,8 @@ public struct SSHExecResult: Sendable, Equatable {
 /// resulting signature bytes.
 public typealias SSHSigningClosure = @Sendable (Data) throws -> Data
 
-/// One prompt of a keyboard-interactive challenge (RFC 4256), such as a Duo
-/// menu or a one-time-code request.
 public struct SSHKeyboardInteractivePrompt: Sendable, Equatable {
     public let text: String
-    /// False when the server asks that the answer not be shown.
     public let echo: Bool
 
     public init(text: String, echo: Bool) {
@@ -95,7 +92,6 @@ public struct SSHKeyboardInteractivePrompt: Sendable, Equatable {
     }
 }
 
-/// One round of a keyboard-interactive conversation.
 public struct SSHKeyboardInteractiveChallenge: Sendable, Equatable {
     public let name: String
     public let instruction: String

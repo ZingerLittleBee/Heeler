@@ -13,12 +13,9 @@ package struct HostKeyCandidate: Sendable, Equatable {
     }
 }
 
-/// One round of a server's keyboard-interactive login: its instruction and
-/// the prompts to answer, such as a Duo menu or a one-time-code request.
 package struct KeyboardInteractiveChallenge: Sendable, Equatable {
     package struct Prompt: Sendable, Equatable {
         package let text: String
-        /// False for an answer the server asks not to show.
         package let echo: Bool
 
         package init(text: String, echo: Bool) {
@@ -78,10 +75,6 @@ package struct HostKeyPolicy: Sendable {
     /// the connection with `.hostKeyRejected` and stores nothing.
     package var confirmFirstConnect: @Sendable (HostKeyCandidate) async -> Bool
 
-    /// Answers the prompts of a second login step the server asks for after
-    /// accepting the key, such as Duo or a one-time code (#1182), with one
-    /// answer per prompt; nil cancels. Implemented by the UI. Without it,
-    /// such a Host fails authentication as before.
     package var answerKeyboardInteractive:
         (@Sendable (KeyboardInteractiveChallenge) async -> [String]?)? = nil
 

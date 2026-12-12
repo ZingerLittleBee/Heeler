@@ -405,8 +405,6 @@ actor SessionDriver {
         }
     }
 
-    /// Asks the server, with a `none` request, which methods it still
-    /// accepts. Empty when that request itself authenticated the session.
     func authenticationMethods(username: String, timeout: Duration) async throws -> [String] {
         try await withDiagnosticPhase("authentication method list") {
             await acquireOperation()

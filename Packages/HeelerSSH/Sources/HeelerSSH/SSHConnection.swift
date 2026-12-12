@@ -301,9 +301,6 @@ public final class SSHConnection: Sendable {
             timeout: timeout)
     }
 
-    /// The methods the server still accepts for `username`. After a key it
-    /// accepted with partial success, these are the steps left, such as
-    /// `keyboard-interactive` for a second factor.
     public func authenticationMethods(
         username: String,
         timeout: Duration
