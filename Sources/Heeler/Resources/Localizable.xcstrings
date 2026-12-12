@@ -80871,28 +80871,6 @@
         }
       }
     },
-    "The second verification step timed out. Try again when you're ready to sign in." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2段階目の確認がタイムアウトしました。サインインの準備ができたらもう一度お試しください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "第二步验证已超时。准备好登录后再试。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "第二步驗證已逾時。準備好登入後再試一次。"
-          }
-        }
-      }
-    },
     "The SFTP channel closed" : {
       "comment" : "Detail of a connection error.",
       "localizations" : {
@@ -84942,6 +84920,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取已儲存的覆蓋網路，因此不知道此主機的網路。請更新 Heeler，然後再次執行檢查。"
+          }
+        }
+      }
+    },
+    "The second verification step timed out. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2段階目の確認がタイムアウトしました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步验证已超时。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步驗證已逾時。準備好登入後再試一次。"
           }
         }
       }
