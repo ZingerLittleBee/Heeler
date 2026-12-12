@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Sort and manually reorder Hosts from the **Hosts** toolbar. Choose **Manual**, **Name (A–Z)**, or **Name (Z–A)**, or tap **Reorder Hosts** to drag Hosts into a custom order; the chosen order persists across launches and applies everywhere Hosts appear in Heeler, including **Agents**, **Terminals**, pickers, **Usage**, **GitHub**, **Settings**, and widgets. (#1168)
 - Give a new Agent its first prompt on the **New Agent** screen. A **Prompt (optional)** field under **Agent** sends the text to Claude Code, Codex, or Gemini CLI when it starts, with no quoting. Line breaks are sent as spaces. A prompt over about 3,000 bytes is saved as a file on the Host, line breaks kept, and the Agent is told to read it. (#989)
 - Load older conversations in **Resume Conversation** beyond the newest 20 per program. Each directory section shows a compact **Show More** row when earlier conversations within the last 30 days may exist, expanding only that directory in place without jumping other groups, and a **Show Earlier Folders** control at the bottom appends older folders on demand while reopening the sheet still starts fast with the newest 20. (#1169)
 - Inspect, export, and clear local redacted SSH diagnostics and MetricKit reports in **Settings › Diagnostics**. Diagnostics stay on the device, redact hostnames, IP addresses, usernames, paths, commands, and credentials before storage, and export as a single JSON report.

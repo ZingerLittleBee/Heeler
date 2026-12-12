@@ -1745,6 +1745,169 @@ struct HostStoreTests {
         removal.dismissError()
         #expect(removal.errorMessage == nil)
     }
+
+    @Test func sortOrderPersistsAndOrdersByNameWithNaturalTieBreaking() throws {
+        let defaults = InMemoryUserDefaults()
+        let secrets = InMemorySecretStore()
+        let store = HostStore(defaults: defaults, secrets: secrets)
+        let host10 = Host.fixture(name: "Host 10", address: "ten.example")
+        let alphaZ = Host.fixture(name: "Alpha", address: "z.example")
+        let host2 = Host.fixture(name: "Host 2", address: "two.example")
+        let alphaA = Host.fixture(name: "Alpha", address: "a.example")
+        for host in [host10, alphaZ, host2, alphaA] { try store.add(host) }
+
+        store.setSortOrder(.nameAscending)
+        #expect(store.sortOrder == .nameAscending)
+        #expect(store.hosts.map(\.id) == [alphaA.id, alphaZ.id, host2.id, host10.id])
+
+        let reloadedAsc = HostStore(defaults: defaults, secrets: secrets)
+        #expect(reloadedAsc.sortOrder == .nameAscending)
+        #expect(reloadedAsc.hosts.map(\.id) == [alphaA.id, alphaZ.id, host2.id, host10.id])
+
+        reloadedAsc.setSortOrder(.nameDescending)
+        #expect(reloadedAsc.hosts.map(\.id) == [host10.id, host2.id, alphaA.id, alphaZ.id])
+
+        let reloadedDesc = HostStore(defaults: defaults, secrets: secrets)
+        #expect(reloadedDesc.sortOrder == .nameDescending)
+        #expect(reloadedDesc.hosts.map(\.id) == [host10.id, host2.id, alphaA.id, alphaZ.id])
+    }
+
+    @Test func switchingAutomaticAndManualPreservesCustomOrderWithoutMutatingKindCatalogOrder() throws {
+        let defaults = InMemoryUserDefaults()
+        let secrets = InMemorySecretStore()
+        let store = HostStore(defaults: defaults, secrets: secrets)
+        let first = Host.fixture(name: "Zulu", address: "zulu.example")
+        let core = coreHost(name: "Alpha", address: "alpha.example")
+        let third = Host.fixture(name: "Mike", address: "mike.example")
+        for host in [first, core, third] { try store.add(host) }
+
+        store.moveMachines(fromOffsets: IndexSet(integer: 2), toOffset: 0)
+        #expect(store.sortOrder == .manual)
+        #expect(store.hosts.map(\.id) == [third.id, first.id, core.id])
+
+        store.setSortOrder(.nameAscending)
+        #expect(store.hosts.map(\.id) == [core.id, third.id, first.id])
+
+        var renamedCore = core
+        renamedCore.name = "Aardvark"
+        try store.update(renamedCore)
+        let coreData = try #require(defaults.data(forKey: Self.coreKey))
+        let coreJSON = try #require(JSONSerialization.jsonObject(with: coreData) as? [String: Any])
+        let persistedOrder = try #require(coreJSON["order"] as? [String])
+        #expect(persistedOrder == [first.id.uuidString, core.id.uuidString, third.id.uuidString])
+
+        store.setSortOrder(.manual)
+        #expect(store.hosts.map(\.id) == [third.id, first.id, core.id])
+
+        let reloaded = HostStore(defaults: defaults, secrets: secrets)
+        #expect(reloaded.sortOrder == .manual)
+        #expect(reloaded.hosts.map(\.id) == [third.id, first.id, core.id])
+    }
+
+    @Test func movingMultiServerMachineKeepsMembersContiguousAndMetadataIntact() throws {
+        let defaults = InMemoryUserDefaults()
+        let secrets = InMemorySecretStore()
+        let store = HostStore(defaults: defaults, secrets: secrets)
+        let alphaTUI = Host(name: "Alpha", address: "alpha.example", username: "dev", serverKind: .herdrTUI)
+        let beta = Host(name: "Beta", address: "beta.example", username: "dev", serverKind: .herdrTUI)
+        let alphaCore = Host(
+            name: "Alpha", address: "alpha.example", username: "dev", serverKind: .herdrCore, sessionName: "default")
+        for host in [alphaTUI, beta, alphaCore] { try store.add(host) }
+
+        store.moveMachines(fromOffsets: IndexSet(integer: 1), toOffset: 0)
+        #expect(store.machines.map(\.name) == ["Beta", "Alpha"])
+        #expect(store.hosts.map(\.id) == [beta.id, alphaTUI.id, alphaCore.id])
+        let movedAlpha = try #require(store.machines.last)
+        #expect(movedAlpha.representative.id == alphaTUI.id)
+        #expect(movedAlpha.members.map(\.id) == [alphaTUI.id, alphaCore.id])
+        #expect(movedAlpha.members.allSatisfy { $0.serverLabel != nil })
+
+        store.setSortOrder(.nameAscending)
+        #expect(store.machines.map(\.name) == ["Alpha", "Beta"])
+        #expect(store.hosts.map(\.id) == [alphaTUI.id, alphaCore.id, beta.id])
+    }
+
+    @Test func turnOnAndHoldHostPreserveManualSlot() throws {
+        let defaults = InMemoryUserDefaults()
+        let secrets = InMemorySecretStore()
+        let store = HostStore(defaults: defaults, secrets: secrets)
+        let hostA = Host.fixture(name: "Alpha", address: "a.example")
+        let hostB = Host.fixture(name: "Beta", address: "b.example")
+        let hostC = Host.fixture(name: "Charlie", address: "c.example")
+        for host in [hostA, hostB, hostC] { try store.add(host) }
+
+        store.moveMachines(fromOffsets: IndexSet(integer: 2), toOffset: 0)
+        #expect(store.machines.map(\.name) == ["Charlie", "Alpha", "Beta"])
+
+        let charlieCore = try store.turnOn(HostServerKey(kind: .herdrCore, name: ""), onHostOf: hostC.id)
+        #expect(store.machines.map(\.name) == ["Charlie", "Alpha", "Beta"])
+        #expect(store.hosts.map(\.id) == [hostC.id, charlieCore.id, hostA.id, hostB.id])
+
+        try store.remove(hostC.id)
+        #expect(store.machines.map(\.name) == ["Charlie", "Alpha", "Beta"])
+        #expect(store.hosts.map(\.id) == [charlieCore.id, hostA.id, hostB.id])
+
+        let heldAlpha = try #require(try store.holdHost(beyond: hostA.id))
+        try store.remove(hostA.id)
+        #expect(store.machines.map(\.name) == ["Charlie", "Alpha", "Beta"])
+        #expect(store.hosts.map(\.id) == [charlieCore.id, heldAlpha.id, hostB.id])
+
+        let reloaded = HostStore(defaults: defaults, secrets: secrets)
+        #expect(reloaded.machines.map(\.name) == ["Charlie", "Alpha", "Beta"])
+        #expect(reloaded.hosts.map(\.id) == [charlieCore.id, heldAlpha.id, hostB.id])
+    }
+
+    @Test func renamingHostReordersImmediatelyWhenSortedByName() throws {
+        let defaults = InMemoryUserDefaults()
+        let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
+        let beta = Host.fixture(name: "Beta", address: "beta.example")
+        var gamma = Host.fixture(name: "Gamma", address: "gamma.example")
+        try store.add(beta)
+        try store.add(gamma)
+        store.setSortOrder(.nameAscending)
+        #expect(store.machines.map(\.name) == ["Beta", "Gamma"])
+
+        gamma.name = "Alpha"
+        try store.updateHost(with: gamma)
+        #expect(store.machines.map(\.name) == ["Alpha", "Beta"])
+    }
+
+    @Test func movingMachinesWhileSortedByNameSwitchesToManualFromDisplayedOrder() throws {
+        let defaults = InMemoryUserDefaults()
+        let store = HostStore(defaults: defaults, secrets: InMemorySecretStore())
+        let charlie = Host.fixture(name: "Charlie", address: "c.example")
+        let alpha = Host.fixture(name: "Alpha", address: "a.example")
+        let beta = Host.fixture(name: "Beta", address: "b.example")
+        for host in [charlie, alpha, beta] { try store.add(host) }
+
+        store.setSortOrder(.nameAscending)
+        #expect(store.machines.map(\.name) == ["Alpha", "Beta", "Charlie"])
+
+        store.moveMachines(fromOffsets: IndexSet(integer: 2), toOffset: 0)
+        #expect(store.sortOrder == .manual)
+        #expect(store.machines.map(\.name) == ["Charlie", "Alpha", "Beta"])
+    }
+
+    @Test func updatingHostRouteKeepsManualOrderByHostID() throws {
+        let defaults = InMemoryUserDefaults()
+        let secrets = InMemorySecretStore()
+        let store = HostStore(defaults: defaults, secrets: secrets)
+        let first = Host.fixture(name: "First", address: "first.example")
+        var second = Host.fixture(name: "Second", address: "second.example")
+        try store.add(first)
+        try store.add(second)
+
+        store.moveMachines(fromOffsets: IndexSet(integer: 1), toOffset: 0)
+        #expect(store.hosts.map(\.id) == [second.id, first.id])
+
+        second.routes[0].address = "renamed.example"
+        second.routes[0].port = 2222
+        try store.updateHost(with: second)
+
+        #expect(store.hosts.map(\.id) == [second.id, first.id])
+        let reloaded = HostStore(defaults: defaults, secrets: secrets)
+        #expect(reloaded.hosts.map(\.id) == [second.id, first.id])
+    }
 }
 
 /// What a confirmed removal did, in order.

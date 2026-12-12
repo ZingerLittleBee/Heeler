@@ -36,6 +36,8 @@ package enum HostStoreError: Error, Equatable {
 @Observable
 package final class HostStore {
     private static let defaultsKey = "hosts"
+    private static let sortOrderKey = "hostsSortOrder"
+    private static let manualOrderKey = "hostsManualOrder"
     private static let catalogVersion = 1
     private static let catalogInitializedKey = "hostsCatalogInitialized"
     private static let sharedCatalogInitializedKey = "hostsSharedCatalogInitialized"
@@ -183,6 +185,7 @@ package final class HostStore {
     }
 
     package private(set) var hosts: [Host]
+    package private(set) var sortOrder: HostSortOrder = .manual
     /// The shared catalog could not be read, so no Host is shown or written.
     package private(set) var catalogLoadError: HostStoreError?
     /// Protected data was unavailable when the process started (for example a
@@ -203,6 +206,8 @@ package final class HostStore {
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults?
     @ObservationIgnored private let secrets: any SecretStore
     @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
+    @ObservationIgnored private var catalogHosts: [Host] = []
+    @ObservationIgnored private var manualOrder: [Host.ID] = []
     @ObservationIgnored private var catalogEntries: [PersistedHosts.Entry]
     @ObservationIgnored private var kindCatalogEntries: [KindCatalog: [PersistedHosts.Entry]] = [:]
     /// Catalog keys this instance observed on disk or wrote itself, so a store
@@ -282,10 +287,12 @@ package final class HostStore {
                 defaults.set(try Self.encodedCatalog(entries: shared), forKey: Self.defaultsKey)
             }
             let entries = kinds.mapValues(\.hosts.entries)
-            hosts = Self.mergedHosts(
+            catalogHosts = Self.mergedHosts(
                 shared: shared,
                 kinds: KindCatalog.allCases.flatMap { entries[$0] ?? [] },
                 orders: KindCatalog.allCases.reversed().compactMap { kinds[$0]?.order })
+            sortOrder = Self.loadSortOrder(from: defaults)
+            manualOrder = Self.loadManualOrder(from: defaults)
             catalogEntries = shared
             kindCatalogEntries = entries
             kindCatalogLoadErrors = errors
@@ -298,7 +305,7 @@ package final class HostStore {
                     defaults.set(true, forKey: Self.sharedCatalogInitializedKey)
                 }
             }
-            labelServers()
+            labelServersAndRefreshHosts()
             if hosts.isEmpty && errors.isEmpty {
                 let reason = presentKeys.isEmpty ? "freshInstall" : "decodedEmpty"
                 let outOfSightCount = hostsOutOfSight?.count ?? 0
@@ -308,6 +315,9 @@ package final class HostStore {
             }
         } catch {
             hosts = []
+            catalogHosts = []
+            sortOrder = .manual
+            manualOrder = []
             catalogEntries = []
             kindCatalogEntries = [:]
             kindCatalogLoadErrors = [:]
@@ -389,7 +399,10 @@ package final class HostStore {
         defaults = nil
         secrets = VolatileSecretStore()
         isProtectedDataAvailable = { true }
+        catalogHosts = volatileHosts
         hosts = volatileHosts
+        sortOrder = .manual
+        manualOrder = []
         catalogEntries = volatileHosts.filter { KindCatalog($0.serverKind) == nil }
             .map(PersistedHosts.Entry.known)
         for catalog in KindCatalog.allCases {
@@ -398,15 +411,46 @@ package final class HostStore {
         }
         catalogLoadError = nil
         isAwaitingProtectedData = false
-        labelServers()
+        labelServersAndRefreshHosts()
+    }
+
+    package func setSortOrder(_ order: HostSortOrder) {
+        guard !isCatalogUnavailable, sortOrder != order else { return }
+        sortOrder = order
+        persistSortOrder()
+        refreshHosts()
+    }
+
+    package func moveMachines(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard !isCatalogUnavailable else { return }
+        var ordered = machines
+        let validSource = IndexSet(source.filter { ordered.indices.contains($0) })
+        guard !validSource.isEmpty else { return }
+        let clampedDestination = min(max(destination, 0), ordered.count)
+        let moved = validSource.map { ordered[$0] }
+        let adjustedDestination = clampedDestination - validSource.count(in: 0..<clampedDestination)
+        for index in validSource.reversed() {
+            ordered.remove(at: index)
+        }
+        ordered.insert(contentsOf: moved, at: adjustedDestination)
+        let knownIDs = Set(catalogHosts.map(\.id))
+        let retainedHidden = hostsOutOfSight ?? Set(manualOrder).subtracting(knownIDs)
+        let preservedHidden = manualOrder.filter { !knownIDs.contains($0) && retainedHidden.contains($0) }
+        manualOrder = ordered.flatMap { $0.members.map(\.id) } + preservedHidden
+        sortOrder = .manual
+        persistSortOrder()
+        persistManualOrder()
+        refreshHosts()
     }
 
     /// Adds a Host, storing `password` in the secret store when given.
     package func add(_ host: Host, password: String? = nil) throws {
         try ensureCatalogIsWritable()
         var host = host
+        let previousCatalogMachines = HostMachine.grouped(catalogHosts)
         let connection = HostMachine.Connection(host)
-        if let joined = machines.first(where: { $0.id == connection }) {
+        let joined = previousCatalogMachines.first(where: { $0.id == connection })
+        if let joined {
             host.icon = joined.icon
         }
         let own = KindCatalog(host.serverKind)
@@ -417,8 +461,26 @@ package final class HostStore {
             try ensureNoUnexpectedPersistedSharedData()
         }
         try applyPassword(password, to: host)
-        hosts.append(host)
-        labelServers()
+        catalogHosts.append(host)
+        if !manualOrder.isEmpty {
+            if let joined {
+                if let anchor = manualOrder.lastIndex(where: { joined.contains($0) }),
+                    !manualOrder.contains(host.id)
+                {
+                    manualOrder.insert(host.id, at: anchor + 1)
+                    persistManualOrder()
+                }
+            } else if !manualOrder.contains(host.id) {
+                let existingIDs = Set(manualOrder)
+                let missingExisting = previousCatalogMachines
+                    .flatMap { $0.members.map(\.id) }
+                    .filter { !existingIDs.contains($0) }
+                manualOrder.append(contentsOf: missingExisting)
+                manualOrder.append(host.id)
+                persistManualOrder()
+            }
+        }
+        labelServersAndRefreshHosts()
         if let own {
             kindCatalogEntries[own, default: []].append(.known(host))
             try persist(own)
@@ -433,10 +495,10 @@ package final class HostStore {
     /// editing unrelated fields never requires re-entering it.
     package func update(_ host: Host, password: String? = nil) throws {
         try ensureCatalogIsWritable()
-        guard let index = hosts.firstIndex(where: { $0.id == host.id }) else {
+        guard let index = catalogHosts.firstIndex(where: { $0.id == host.id }) else {
             throw HostStoreError.unknownHost
         }
-        guard hosts[index].serverKind == host.serverKind else {
+        guard catalogHosts[index].serverKind == host.serverKind else {
             throw HostStoreError.serverKindChanged
         }
         try applyPassword(password, to: host)
@@ -445,8 +507,8 @@ package final class HostStore {
 
     /// Writes `host` over its entry, in whichever catalog holds it.
     private func replaceEntry(of host: Host, at index: Int) throws {
-        hosts[index] = host
-        labelServers()
+        catalogHosts[index] = host
+        labelServersAndRefreshHosts()
         if let own = KindCatalog.allCases.first(where: { holds(host.id, in: $0) }),
             let entryIndex = kindCatalogEntries[own]?.firstIndex(where: { $0.knownHostID == host.id })
         {
@@ -474,10 +536,10 @@ package final class HostStore {
         rexSocket: RexSocket? = nil
     ) throws -> Host {
         try ensureCatalogIsWritable()
-        guard let index = hosts.firstIndex(where: { $0.id == id }) else {
+        guard let index = catalogHosts.firstIndex(where: { $0.id == id }) else {
             throw HostStoreError.unknownHost
         }
-        guard hosts[index].serverKind == .unconfirmed else {
+        guard catalogHosts[index].serverKind == .unconfirmed else {
             throw HostStoreError.serverKindAlreadyConfirmed
         }
         guard kind.isConfirmed else {
@@ -488,20 +550,20 @@ package final class HostStore {
             try ensureIsWritable(own)
             try ensureNoUnexpectedPersistedData(for: own)
         }
-        let name = sessionName ?? hosts[index].sessionName
+        let name = sessionName ?? catalogHosts[index].sessionName
         if let reason = kind.sessionNameRefusal(name) {
             throw HostStoreError.sessionNameRefused(reason: reason)
         }
         guard let entryIndex = catalogEntries.firstIndex(where: { $0.knownHostID == id }) else {
             throw HostStoreError.catalogUnreadable
         }
-        var confirmed = hosts[index]
+        var confirmed = catalogHosts[index]
         confirmed.serverKind = kind
         confirmed.sessionName = kind.storedSessionName(name)
         confirmed.tmuxPaths = kind == .tmux ? tmuxPaths : nil
         confirmed.rexSocket = kind == .rex ? rexSocket : nil
-        hosts[index] = confirmed
-        labelServers()
+        catalogHosts[index] = confirmed
+        labelServersAndRefreshHosts()
         if let own {
             kindCatalogEntries[own, default: []].append(.known(confirmed))
             try persist(own)
@@ -510,7 +572,7 @@ package final class HostStore {
             catalogEntries[entryIndex] = .known(confirmed)
         }
         try persistSharedCatalog()
-        return hosts[index]
+        return catalogHosts[index]
     }
 
     /// Stores what a tmux Host's login shell last resolved, for its next
@@ -518,14 +580,14 @@ package final class HostStore {
     /// Host already holds write nothing.
     package func noteTmuxPaths(_ paths: TmuxPaths, for id: Host.ID) throws {
         try ensureCatalogIsWritable()
-        guard let index = hosts.firstIndex(where: { $0.id == id }) else {
+        guard let index = catalogHosts.firstIndex(where: { $0.id == id }) else {
             throw HostStoreError.unknownHost
         }
-        guard hosts[index].serverKind == .tmux else {
+        guard catalogHosts[index].serverKind == .tmux else {
             throw HostStoreError.serverKindChanged
         }
-        guard hosts[index].tmuxPaths != paths else { return }
-        var host = hosts[index]
+        guard catalogHosts[index].tmuxPaths != paths else { return }
+        var host = catalogHosts[index]
         host.tmuxPaths = paths
         try replaceEntry(of: host, at: index)
     }
@@ -535,14 +597,14 @@ package final class HostStore {
     /// a socket keeps it.
     package func noteRexSocket(_ socket: RexSocket, for id: Host.ID) throws {
         try ensureCatalogIsWritable()
-        guard let index = hosts.firstIndex(where: { $0.id == id }) else {
+        guard let index = catalogHosts.firstIndex(where: { $0.id == id }) else {
             throw HostStoreError.unknownHost
         }
-        guard hosts[index].serverKind == .rex else {
+        guard catalogHosts[index].serverKind == .rex else {
             throw HostStoreError.serverKindChanged
         }
-        guard hosts[index].rexSocket == nil else { return }
-        var host = hosts[index]
+        guard catalogHosts[index].rexSocket == nil else { return }
+        var host = catalogHosts[index]
         host.rexSocket = socket
         try replaceEntry(of: host, at: index)
     }
@@ -696,13 +758,20 @@ package final class HostStore {
     /// for it.
     package func remove(_ id: Host.ID) throws {
         try ensureCatalogIsWritable()
-        guard let index = hosts.firstIndex(where: { $0.id == id }) else {
+        guard let index = catalogHosts.firstIndex(where: { $0.id == id }) else {
             throw HostStoreError.unknownHost
         }
         try secrets.removeSecret(account: Self.passwordAccount(for: id))
         if let defaults { AgentUsageSettings.removeChoice(for: id, in: defaults) }
-        hosts.remove(at: index)
-        labelServers()
+        catalogHosts.remove(at: index)
+        if !manualOrder.isEmpty {
+            let previousCount = manualOrder.count
+            manualOrder.removeAll { $0 == id }
+            if manualOrder.count != previousCount {
+                persistManualOrder()
+            }
+        }
+        labelServersAndRefreshHosts()
         if let own = KindCatalog.allCases.first(where: { holds(id, in: $0) }) {
             kindCatalogEntries[own]?.removeAll { $0.knownHostID == id }
             try persist(own)
@@ -741,14 +810,38 @@ package final class HostStore {
     /// Words each record among its Host's Servers, and gives it its Host's
     /// name where its own is not that. Only a label or name that moved is
     /// written, so a change elsewhere in the catalog leaves the rest as it was.
-    private func labelServers() {
-        let labels = HostMachine.serverLabels(for: hosts)
-        let names = HostMachine.sharedNames(for: hosts)
-        for index in hosts.indices {
-            let id = hosts[index].id
-            if hosts[index].serverLabel != labels[id] { hosts[index].serverLabel = labels[id] }
-            if hosts[index].sharedHostName != names[id] { hosts[index].sharedHostName = names[id] }
+    private func labelServersAndRefreshHosts() {
+        let labels = HostMachine.serverLabels(for: catalogHosts)
+        let names = HostMachine.sharedNames(for: catalogHosts)
+        for index in catalogHosts.indices {
+            let id = catalogHosts[index].id
+            if catalogHosts[index].serverLabel != labels[id] { catalogHosts[index].serverLabel = labels[id] }
+            if catalogHosts[index].sharedHostName != names[id] { catalogHosts[index].sharedHostName = names[id] }
         }
+        refreshHosts()
+    }
+
+    private func refreshHosts() {
+        let ordered = HostSortOrder.orderedHosts(catalogHosts, by: sortOrder, manualOrder: manualOrder)
+        if hosts != ordered {
+            hosts = ordered
+        }
+    }
+
+    private static func loadSortOrder(from defaults: UserDefaults) -> HostSortOrder {
+        defaults.string(forKey: sortOrderKey).flatMap(HostSortOrder.init(rawValue:)) ?? .manual
+    }
+
+    private static func loadManualOrder(from defaults: UserDefaults) -> [Host.ID] {
+        (defaults.stringArray(forKey: manualOrderKey) ?? []).compactMap(Host.ID.init(uuidString:))
+    }
+
+    private func persistSortOrder() {
+        defaults?.set(sortOrder.rawValue, forKey: Self.sortOrderKey)
+    }
+
+    private func persistManualOrder() {
+        defaults?.set(manualOrder.map(\.uuidString), forKey: Self.manualOrderKey)
     }
 
     private func ensureCatalogIsWritable() throws {
@@ -807,7 +900,7 @@ package final class HostStore {
     private func persist(_ catalog: KindCatalog) throws {
         guard let defaults else { return }
         defaults.set(
-            try Self.encodedCatalog(entries: kindCatalogEntries[catalog] ?? [], order: hosts.map(\.id)),
+            try Self.encodedCatalog(entries: kindCatalogEntries[catalog] ?? [], order: catalogHosts.map(\.id)),
             forKey: catalog.defaultsKey)
         observedPersistedKeys.insert(catalog.defaultsKey)
         if !defaults.bool(forKey: Self.catalogInitializedKey) {

@@ -157,7 +157,7 @@ jobs:
           base="${{ github.event.pull_request.base.sha }}"
           run=false
           git diff --quiet "$base...HEAD" -- \
-            scripts adhoc-host integrations plugin AGENTS.md .agents Makefile .github || run=true
+            scripts adhoc-host integrations plugin AGENTS.md .agents Makefile .github '*.xcstrings' || run=true
           printf 'run=%s\n' "$run" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v6
@@ -189,6 +189,30 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Compute HeelerKit build cache key
+        id: heelerkit-key
+        env:
+          SOURCES_HASH: ${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+        run: |
+          prefix="macos-heelerkit-build-v2-${{ runner.arch }}"
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            base=$(git rev-parse HEAD^1:Packages/HeelerKit HEAD^1:Packages/HeelerSSH | git hash-object --stdin)
+            printf 'key=%s\n' "$prefix-pr-$base-$SOURCES_HASH" >> "$GITHUB_OUTPUT"
+            printf 'restore-keys<<EOF\n%s\n%s\nEOF\n' "$prefix-pr-$base-" "$prefix-branch-" >> "$GITHUB_OUTPUT"
+          else
+            printf 'key=%s\n' "$prefix-branch-$SOURCES_HASH" >> "$GITHUB_OUTPUT"
+            printf 'restore-keys=%s\n' "$prefix-branch-" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Look up the build cache for this source tree
+        id: heelerkit-lookup
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@v4
+        with:
+          path: Packages/HeelerKit/.build
+          key: ${{ steps.heelerkit-key.outputs.key }}
+          lookup-only: true
+
       - name: Detect changed macOS unit test inputs
         id: scope
         run: |
@@ -204,6 +228,7 @@ jobs:
           else
             git diff --quiet "${{ github.event.before }}...${{ github.sha }}" -- \
               Packages/HeelerKit Packages/HeelerSSH Tests/HeelerTests/ChatFixtures .github/workflows/ci.yml || run=true
+            [[ "${{ steps.heelerkit-lookup.outputs.cache-hit }}" == "true" ]] || run=true
           fi
           printf 'run=%s\n' "$run" >> "$GITHUB_OUTPUT"
 
@@ -220,7 +245,7 @@ jobs:
           )
           tracked.discard("")
           raw = subprocess.check_output(
-              ["git", "log", "-m", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
+              ["git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
           )
           mtimes = {}
           cur_ts = None
@@ -247,17 +272,18 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: Packages/HeelerKit/.build
-          key: macos-heelerkit-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
-          restore-keys: |
-            macos-heelerkit-build-v1-${{ runner.arch }}-
+          key: ${{ steps.heelerkit-key.outputs.key }}
+          restore-keys: ${{ steps.heelerkit-key.outputs.restore-keys }}
 
       - name: Run HeelerKit unit tests
         if: steps.scope.outputs.run == 'true'
         timeout-minutes: 20
+        env:
+          HEELER_CI_BUILD_COMPLETE_MARKER: ${{ github.workspace }}/.ci/heelerkit-build-complete
         run: make test-ci-macos-unit
 
       - name: Save HeelerKit build cache
-        if: ${{ success() && steps.scope.outputs.run == 'true' && steps.heelerkit-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.heelerkit-cache.outputs.cache-hit != 'true' && hashFiles('.ci/heelerkit-build-complete') != '' }}
         uses: actions/cache/save@v4
         with:
           path: Packages/HeelerKit/.build
