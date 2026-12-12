@@ -2187,8 +2187,11 @@ package final class ConsoleStore {
         if program.pinsComposerToSession, let tui = hostProjection as? HostConsoleProjection {
             source.sessionEvidence = { try await tui.droidSessionEvidence(paneID: paneID, program: program) }
         }
-        source.resumedSession = { [weak self] in
-            self?.resumeSeed(for: ConsoleAgent.ID(hostID: hostID, paneID: paneID))
+        source.sessionSeed = { [weak self] in
+            self?.sessionSeed(for: ConsoleAgent.ID(hostID: hostID, paneID: paneID))
+        }
+        source.onConversationFollowed = { [weak self] in
+            self?.endedResumes.clearNewLaunch(ConsoleAgent.ID(hostID: hostID, paneID: paneID))
         }
         source.rememberSwitch = { [weak self] reported, target in
             self?.rememberSwitch(
@@ -2966,8 +2969,12 @@ package final class ConsoleStore {
         return stream
     }
 
+    package func sessionSeed(for id: ConsoleAgent.ID) -> AgentSessionSeed? {
+        endedResumes.seed(for: id)
+    }
+
     package func resumeSeed(for id: ConsoleAgent.ID) -> AgentSessionInfo? {
-        endedResumes.seeds[id]
+        endedResumes.seed(for: id)?.session
     }
 
     private func switchedAway(of row: ConsoleAgent) -> ConversationReference? {
@@ -2986,13 +2993,73 @@ package final class ConsoleStore {
         if followRecords.record(for: id)?.kind == .resume { followRecords.remove(id) }
     }
 
+    private struct PreparedTUILaunch {
+        let request: AgentLaunchRequest
+        let program: ChatProgram
+        let sessionID: String
+        let transcriptRoot: String?
+    }
+
+    private func prepareTUILaunch(_ request: AgentLaunchRequest, on hostID: Host.ID) -> PreparedTUILaunch? {
+        guard hostStates[hostID]?.projection is HostConsoleProjection,
+            let kind = SupportedAgentKind(rawValue: request.kind),
+            let launch = HerdrCoreLaunch.tuiSessionStart(kind: kind, arguments: request.arguments)
+        else { return nil }
+        var modified = request
+        modified.arguments = launch.flags + request.arguments
+        return PreparedTUILaunch(
+            request: modified,
+            program: launch.program,
+            sessionID: launch.sessionID,
+            transcriptRoot: Self.launchTranscriptRoot(for: launch.program, environment: request.environment))
+    }
+
+    private func recordTUILaunchSeed(_ prepared: PreparedTUILaunch?, for agent: Agent, on hostID: Host.ID) {
+        guard let prepared else { return }
+        let id = ConsoleAgent.ID(hostID: hostID, paneID: agent.paneID)
+        let naming = prepared.program.sessionNaming
+        endedResumes.seed(
+            id,
+            with: AgentSessionInfo(agent: naming.agent, kind: .id, source: naming.source, value: prepared.sessionID),
+            isNewLaunch: true,
+            transcriptRoot: prepared.transcriptRoot)
+        chatStores[id]?.resumedSessionMayHaveChanged()
+    }
+
+    package nonisolated static func normalizedTranscriptRoot(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        var path = RemoteFilePath.windowsForSFTP(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return RemoteFilePath.isAcceptable(path) ? path : nil
+    }
+
+    package nonisolated static func launchTranscriptRoot(
+        for program: ChatProgram, environment: [String: String]
+    ) -> String? {
+        switch program {
+        case .claude:
+            return normalizedTranscriptRoot(environment["CLAUDE_CONFIG_DIR"])
+        case .pi:
+            if let flat = normalizedTranscriptRoot(environment["PI_CODING_AGENT_SESSION_DIR"]) {
+                return flat
+            }
+            return normalizedTranscriptRoot(environment["PI_CODING_AGENT_DIR"]).map {
+                RemoteFilePath.join($0, "sessions")
+            }
+        default:
+            return nil
+        }
+    }
+
     @discardableResult
     package func startAgent(
         _ request: AgentLaunchRequest,
         on hostID: Host.ID
     ) async throws -> Agent {
-        let request = DevinSession.localLaunch(request, platform: hostPlatforms[hostID])
-        let agent = try await projection(for: hostID).startAgent(request)
+        let base = DevinSession.localLaunch(request, platform: hostPlatforms[hostID])
+        let prepared = prepareTUILaunch(base, on: hostID)
+        let agent = try await projection(for: hostID).startAgent(prepared?.request ?? base)
+        recordTUILaunchSeed(prepared, for: agent, on: hostID)
         flushScheduledRebuild()
         return agent
     }
@@ -3055,9 +3122,11 @@ package final class ConsoleStore {
         worktree: WorktreeSpec,
         on hostID: Host.ID
     ) async throws -> Agent {
-        let request = DevinSession.localLaunch(request, platform: hostPlatforms[hostID])
+        let base = DevinSession.localLaunch(request, platform: hostPlatforms[hostID])
+        let prepared = prepareTUILaunch(base, on: hostID)
         let agent = try await projection(for: hostID).startAgentInNewWorktree(
-            request, worktree: worktree)
+            prepared?.request ?? base, worktree: worktree)
+        recordTUILaunchSeed(prepared, for: agent, on: hostID)
         flushScheduledRebuild()
         return agent
     }
@@ -3068,9 +3137,11 @@ package final class ConsoleStore {
         workspace: NewWorkspaceSpec,
         on hostID: Host.ID
     ) async throws -> Agent {
-        let request = DevinSession.localLaunch(request, platform: hostPlatforms[hostID])
+        let base = DevinSession.localLaunch(request, platform: hostPlatforms[hostID])
+        let prepared = prepareTUILaunch(base, on: hostID)
         let agent = try await projection(for: hostID).startAgentInNewWorkspace(
-            request, workspace: workspace)
+            prepared?.request ?? base, workspace: workspace)
+        recordTUILaunchSeed(prepared, for: agent, on: hostID)
         flushScheduledRebuild()
         return agent
     }
