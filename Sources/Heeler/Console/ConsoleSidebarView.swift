@@ -743,6 +743,9 @@ extension ConsoleView {
                 .overlay(alignment: .bottomTrailing) {
                     MainActorContent { agentHostIssueCornerOverlay }
                 }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    AgentCloseUndoOverlay(console: console)
+                }
                 .modifier(ConsoleListSearch(
                     text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
                     focus: $focusedSearch, tab: .agents,

@@ -34,6 +34,8 @@ package final class ResumeConversationStore {
             case directory(String)
             case antigravity
             case noDirectory
+            case all
+            case program(ResumableProgram)
         }
 
         package let kind: Kind
@@ -462,14 +464,67 @@ package final class ResumeConversationStore {
         programsWithMore.contains { loadMoreFailures[$0] != nil }
     }
 
+    package var sortOrder: ResumeConversationSortOrder {
+        get { console.doneConversations.sortOrder }
+        set {
+            guard console.doneConversations.sortOrder != newValue else { return }
+            console.doneConversations.sortOrder = newValue
+            resetVisibleFrontier()
+        }
+    }
+
+    package var hideDone: Bool {
+        get { console.doneConversations.hideDone }
+        set {
+            guard console.doneConversations.hideDone != newValue else { return }
+            console.doneConversations.hideDone = newValue
+            resetVisibleFrontier()
+        }
+    }
+
+    package var showsDirectoryInRow: Bool {
+        sortOrder == .titleAscending || sortOrder == .program
+    }
+
+    package func isDone(_ listed: ListedConversation) -> Bool {
+        guard let connection = selectedHostConnection else { return false }
+        return console.doneConversations.isDone(listed.id, on: connection)
+    }
+
+    package func toggleDone(_ listed: ListedConversation) {
+        guard let connection = selectedHostConnection else { return }
+        console.doneConversations.toggleDone(listed.id, on: connection)
+        if hideDone, !hasUserExpanded {
+            rebuildInitialFrontier()
+        }
+    }
+
+    package var hiddenDoneCount: Int {
+        guard hideDone, let connection = selectedHostConnection else { return 0 }
+        let doneIDs = console.doneConversations.doneIDs(on: connection)
+        guard !doneIDs.isEmpty else { return 0 }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return unfilteredActiveConversations().count { listed in
+            doneIDs.contains(listed.id) && (query.isEmpty || matches(listed, query))
+        }
+    }
+
+    package var hasHiddenDoneConversations: Bool {
+        hiddenDoneCount > 0
+    }
+
+    package var hasActiveDisplayCustomization: Bool {
+        sortOrder != .recentActivity || hasHiddenDoneConversations
+    }
+
     package func canLoadMore(for kind: ConversationGroup.Kind) -> Bool {
-        guard !isSearching, !isLoading else { return false }
+        guard sortOrder == .recentActivity, !isSearching, !isLoading else { return false }
         if !bufferedConversations(for: kind).isEmpty { return true }
         return !candidatePrograms(for: kind).isEmpty
     }
 
     package var canLoadMoreFolders: Bool {
-        guard !isSearching, !isLoading else { return false }
+        guard sortOrder == .recentActivity, !isSearching, !isLoading else { return false }
         return !unrevealedGroups().isEmpty || !programsWithMore.isEmpty
     }
 
@@ -705,6 +760,8 @@ package final class ResumeConversationStore {
             switch kind {
             case .antigravity: !program.keepsDirectory
             case .directory, .noDirectory: program.keepsDirectory
+            case .all: true
+            case .program(let target): program == target
             }
         }
     }
@@ -740,7 +797,7 @@ package final class ResumeConversationStore {
         return Self.grouped(activeConversations()).filter { !revealed.contains($0.kind) }
     }
 
-    private func activeConversations() -> [ListedConversation] {
+    private func unfilteredActiveConversations() -> [ListedConversation] {
         ResumableProgram.allCases
             .filter { programFilter == nil || programFilter == $0 }
             .flatMap { program -> [ListedConversation] in
@@ -748,6 +805,14 @@ package final class ResumeConversationStore {
                 return conversations
             }
             .sorted(by: Self.isNewer)
+    }
+
+    private func activeConversations() -> [ListedConversation] {
+        let all = unfilteredActiveConversations()
+        guard hideDone, let connection = selectedHostConnection else { return all }
+        let doneIDs = console.doneConversations.doneIDs(on: connection)
+        guard !doneIDs.isEmpty else { return all }
+        return all.filter { !doneIDs.contains($0.id) }
     }
 
     private static func grouped(_ conversations: [ListedConversation]) -> [ConversationGroup] {
@@ -958,17 +1023,66 @@ package final class ResumeConversationStore {
     package var groups: [ConversationGroup] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let all = activeConversations()
-        if !query.isEmpty {
-            return Self.grouped(all.filter { matches($0, query) })
+        let filtered = query.isEmpty ? all : all.filter { matches($0, query) }
+        switch sortOrder {
+        case .recentActivity:
+            if !query.isEmpty {
+                return Self.grouped(filtered)
+            }
+            guard !revealedGroupOrder.isEmpty else {
+                return Self.grouped(filtered)
+            }
+            let byID = Dictionary(filtered.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return revealedGroupOrder.compactMap { kind in
+                let rows = (revealedIDsByGroup[kind] ?? []).compactMap { byID[$0] }
+                guard !rows.isEmpty else { return nil }
+                return ConversationGroup(kind: kind, conversations: rows)
+            }
+        case .titleAscending:
+            let sorted = filtered.sorted { lhs, rhs in
+                let comparison = title(of: lhs).localizedStandardCompare(title(of: rhs))
+                if comparison != .orderedSame { return comparison == .orderedAscending }
+                return Self.isNewer(lhs, than: rhs)
+            }
+            return sorted.isEmpty ? [] : [ConversationGroup(kind: .all, conversations: sorted)]
+        case .directoryAscending:
+            return Self.grouped(filtered).sorted { lhs, rhs in
+                compareDirectoryKinds(lhs.kind, rhs.kind)
+            }
+        case .program:
+            var byProgram: [ResumableProgram: [ListedConversation]] = [:]
+            for listed in filtered {
+                byProgram[listed.conversation.program, default: []].append(listed)
+            }
+            let orderedPrograms = byProgram.keys.sorted {
+                $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+            }
+            return orderedPrograms.compactMap { program in
+                guard let rows = byProgram[program], !rows.isEmpty else { return nil }
+                return ConversationGroup(kind: .program(program), conversations: rows)
+            }
         }
-        guard !revealedGroupOrder.isEmpty else {
-            return Self.grouped(all)
-        }
-        let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return revealedGroupOrder.compactMap { kind in
-            let rows = (revealedIDsByGroup[kind] ?? []).compactMap { byID[$0] }
-            guard !rows.isEmpty else { return nil }
-            return ConversationGroup(kind: kind, conversations: rows)
+    }
+
+    private func compareDirectoryKinds(
+        _ lhs: ConversationGroup.Kind,
+        _ rhs: ConversationGroup.Kind
+    ) -> Bool {
+        switch (lhs, rhs) {
+        case (.directory(let left), .directory(let right)):
+            let leftName = RemoteHostPath.lastComponent(of: left)
+            let rightName = RemoteHostPath.lastComponent(of: right)
+            let nameOrder = leftName.localizedStandardCompare(rightName)
+            if nameOrder != .orderedSame { return nameOrder == .orderedAscending }
+            return displayPath(left).localizedStandardCompare(displayPath(right)) == .orderedAscending
+        case (.directory, _):
+            return true
+        case (_, .directory):
+            return false
+        case (.antigravity, .noDirectory):
+            return true
+        default:
+            return false
         }
     }
 
@@ -1012,7 +1126,7 @@ package final class ResumeConversationStore {
     }
 
     package var searchesUntitled: Bool {
-        isSearching && !isLoading
+        (isSearching || sortOrder == .titleAscending) && !isLoading
     }
 
     private var untitledConversations: [ListedConversation] {
@@ -1204,6 +1318,9 @@ package final class ResumeConversationStore {
                 resumeState = .failed(
                     listed.id, StartAgentStore.launchFailureMessage(for: ProgramEndedAtLaunch(exit: exit), starting: kind))
             } else {
+                if let connection = selectedHostConnection {
+                    console.doneConversations.unmarkDone(listed.id, on: connection)
+                }
                 resumeState = .started(startedID)
             }
         } catch {
