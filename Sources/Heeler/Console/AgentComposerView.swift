@@ -14,42 +14,19 @@ extension AgentComposerKeyboardPresentation {
 struct AgentComposerActions {
     let canBegin: Bool
     let attachLinkCount: Int
-    /// Nil hides the entry, as it does for every optional action here: a Host
-    /// that does not offer it.
     let addImage: (() -> Void)?
-    /// Stages the clipboard's image as Add Image would. Nil hides the entry.
     var pasteImage: (() -> Void)? = nil
     var takePhoto: (() -> Void)? = nil
     let addFile: (() -> Void)?
     let showAttachLinks: () -> Void
-    let openTerminal: (() -> Void)?
-    let isOpeningTerminal: Bool
-    /// Opens the Changes of the Checkout containing the Agent's directory.
-    /// Nil when the Agent has no directory, which hides the entry; it is
-    /// never gated on the Agent's worktree metadata.
-    let showChanges: (() -> Void)?
     let startAgent: (() -> Void)?
     let manageSnippets: () -> Void
-    /// Opens the explicit Skill picker. Nil for agent kinds without a skills
-    /// source catalog, which hides the More-menu entry entirely rather than
-    /// offering a dead button.
     let showSkills: (() -> Void)?
     let showWorktreeDetails: (() -> Void)?
     let renameAgent: (() -> Void)?
     let renameWorkspace: (() -> Void)?
     let closeAgent: (() -> Void)?
-    /// Leaves the Agent: back to the Console list, or out to the sidebar
-    /// beside a regular-width detail column.
-    let backToConsole: () -> Void
-    /// Swaps the detail to Chat or back to the Agent terminal. Nil hides the
-    /// entry: the surface already showing it, or an Agent without Chat.
-    var showChat: (() -> Void)? = nil
-    var showAgentTerminal: (() -> Void)? = nil
-    /// Close Agent's confirmation, set only on the More menu that is on
-    /// screen so the dialog has a single anchor.
     var closeConfirmation: AgentCloseConfirmation? = nil
-    /// A saved Chat entry has no pane to close while its Host is away: the
-    /// close entry removes it from this device instead.
     var removesSavedChat = false
 }
 
