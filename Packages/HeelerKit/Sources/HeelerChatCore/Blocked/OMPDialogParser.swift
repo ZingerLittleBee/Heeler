@@ -691,8 +691,8 @@ package enum OMPDialogParser {
         var beforeCaret = ""
         var afterEmptyCaret = ""
         var sawLeadingEmptyCaret = false
-        var sawMutedContent = false
-        var sawUnstyledContent = false
+        var sawPlaceholderContent = false
+        var sawTypedContent = false
 
         let runs = line.row.runs
         for (runIndex, run) in runs.enumerated() {
@@ -746,10 +746,16 @@ package enum OMPDialogParser {
             } else {
                 beforeCaret += segment
                 if !segment.trimmingCharacters(in: .whitespaces).isEmpty {
-                    if run.style.foreground != nil || run.style.isDim {
-                        sawMutedContent = true
+                    let isPlaceholderStyle =
+                        (run.style.foreground != nil || run.style.isDim)
+                        && !run.style.isBold
+                        && !run.style.isItalic
+                        && !run.style.isReverse
+                        && run.style.background == nil
+                    if isPlaceholderStyle {
+                        sawPlaceholderContent = true
                     } else {
-                        sawUnstyledContent = true
+                        sawTypedContent = true
                     }
                 }
             }
@@ -760,7 +766,7 @@ package enum OMPDialogParser {
             return (nil, ph.isEmpty ? nil : ph)
         }
         let typed = beforeCaret.trimmingCharacters(in: .whitespaces)
-        if !typed.isEmpty, sawMutedContent, !sawUnstyledContent {
+        if !typed.isEmpty, sawPlaceholderContent, !sawTypedContent {
             return (nil, typed)
         }
         return (typed.isEmpty ? nil : typed, nil)

@@ -741,6 +741,14 @@ struct OMPDialogParserTests {
         #expect(empty195.options.first?.input == .placeholder("e.g. 2.1.0"))
         #expect(empty195.fingerprint == wrappedText.fingerprint)
 
+        let imageChipOnly = try dialog("omp-57-html-form-text-image-chip-19-5-62")
+        #expect(imageChipOnly.kind == .ompQuestion)
+        #expect(imageChipOnly.title == "Release version")
+        #expect(imageChipOnly.focus.focusedOrdinal == 1)
+        #expect(imageChipOnly.focus.inputText == "📷 #1")
+        #expect(imageChipOnly.options.first?.input == .text("📷 #1"))
+        #expect(imageChipOnly.fingerprint == empty195.fingerprint)
+
         let foldedWrapped = try dialog("omp-55-html-form-folded-question-wrapped-40")
         #expect(foldedWrapped.kind == .ompQuestionReview)
         #expect(foldedWrapped.title == "Review answers")

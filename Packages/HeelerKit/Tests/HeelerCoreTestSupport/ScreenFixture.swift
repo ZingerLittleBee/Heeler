@@ -90,6 +90,7 @@ package enum ScreenFixture {
         "omp-52-html-form-note-wrapped-62", "omp-53-html-form-intro-submit-62",
         "omp-54-html-form-text-empty-19-5-62", "omp-55-html-form-folded-question-wrapped-40",
         "omp-56-html-form-folded-question-wrapped-catppuccin-40",
+        "omp-57-html-form-text-image-chip-19-5-62",
     ]
 
     package static let grok = [
