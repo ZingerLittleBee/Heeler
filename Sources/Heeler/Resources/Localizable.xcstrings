@@ -52526,6 +52526,28 @@
         }
       }
     },
+    "Oh My Pi" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi"
+          }
+        }
+      }
+    },
     "Oh My Pi opens a menu for pastes of 100 lines or more. Shorten the message or paste it in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -57894,6 +57916,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在這裡拍攝的照片不會存入照片圖庫。"
+          }
+        }
+      }
+    },
+    "Pi" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi"
           }
         }
       }
