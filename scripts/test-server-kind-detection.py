@@ -24,6 +24,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
     ROOT / "Packages/HeelerKit/Sources/HeelerCore/Hosts/ServerKindDetectionScript.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Hosts/HerdrSavedMachine.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Hosts/SSHConfigResolution.swift",
     ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreLocator.swift",
     ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreSessionName.swift",
     ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HerdrCore/HerdrCoreWindowsLocator.swift",
@@ -41,6 +43,34 @@ SESSIONS = '{\n  "sessions": [\n    {"name": "default", "default": true, "runnin
 
 MAIN = """
 import Foundation
+
+package struct HostServerKey: Hashable, Sendable {
+    package enum Kind: Hashable, Sendable {
+        case herdrTUI
+    }
+
+    package let kind: Kind
+    package let name: String
+
+    package init(kind: Kind, name: String) {
+        self.kind = kind
+        self.name = name
+    }
+}
+
+package enum HerdrSessionName {
+    package static let maximumUTF8Length = 64
+
+    package static func isValid(_ name: String) -> Bool {
+        guard !name.isEmpty, name != ".", name != ".." else { return false }
+        guard name.utf8.count <= maximumUTF8Length else { return false }
+        return name.utf8.allSatisfy { byte in
+            (0x30...0x39).contains(byte) || (0x41...0x5A).contains(byte)
+                || (0x61...0x7A).contains(byte)
+                || byte == 0x2E || byte == 0x5F || byte == 0x2D
+        }
+    }
+}
 
 let arguments = CommandLine.arguments
 let nonce = "%s"
