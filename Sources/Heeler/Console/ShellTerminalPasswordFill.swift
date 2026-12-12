@@ -13,7 +13,8 @@ import HeelerCore
 /// shows the same screen with blank rows, or rows at the top, added or taken
 /// away. So screens compare by their lines with text, the shorter being the
 /// tail of the longer. A retry prompt is new output: it adds lines at the
-/// bottom even when they repeat the ones before.
+/// bottom even when they repeat the ones before, so a screen that holds more
+/// prompt lines than the filled one is not the same screen.
 @MainActor
 @Observable
 final class ShellTerminalPasswordPrompts {
@@ -53,7 +54,15 @@ final class ShellTerminalPasswordPrompts {
 
     private static func isSameScreen(_ a: [String], _ b: [String]) -> Bool {
         let (longer, shorter) = a.count >= b.count ? (a, b) : (b, a)
-        return longer.suffix(shorter.count).elementsEqual(shorter)
+        guard longer.suffix(shorter.count).elementsEqual(shorter) else { return false }
+        // A rejected try prints the prompt again below the filled one, so a
+        // screen with a filled prompt as its only line is the tail of the retry
+        // screen. The retry holds one more prompt line than the filled screen did.
+        return promptLineCount(longer) == promptLineCount(shorter)
+    }
+
+    private static func promptLineCount(_ lines: [String]) -> Int {
+        lines.filter { TerminalPasswordPrompt.asksForPassword($0) }.count
     }
 }
 
