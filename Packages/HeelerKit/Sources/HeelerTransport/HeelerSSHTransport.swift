@@ -966,15 +966,32 @@ package actor HeelerSSHTransport: Transport {
         answerKeyboardInteractive: (@Sendable (KeyboardInteractiveChallenge) async -> [String]?)?,
         timeout: Duration
     ) async throws {
+        let signed = Mutex(false)
         do {
             try await authenticate(
-                connection, username: username, credentials: credentials, timeout: timeout)
+                connection,
+                username: username,
+                credentials: credentials,
+                onSign: { signed.withLock { $0 = true } },
+                timeout: timeout)
         } catch SSHError.authenticationFailed {
             guard let answerKeyboardInteractive else { throw SSHError.authenticationFailed }
             let tried: String
-            if case .password = credentials { tried = "password" } else { tried = "publickey" }
-            let methods = try await connection.authenticationMethods(
-                username: username, timeout: timeout)
+            if case .password = credentials {
+                tried = "password"
+            } else {
+                guard signed.withLock({ $0 }) else { throw SSHError.authenticationFailed }
+                tried = "publickey"
+            }
+            let methods: [String]
+            do {
+                methods = try await connection.authenticationMethods(
+                    username: username, timeout: timeout)
+            } catch SSHError.cancelled {
+                throw SSHError.cancelled
+            } catch {
+                throw SSHError.authenticationFailed
+            }
             guard methods.contains("keyboard-interactive"), !methods.contains(tried) else {
                 throw SSHError.authenticationFailed
             }
@@ -1014,6 +1031,7 @@ package actor HeelerSSHTransport: Transport {
         _ connection: SSHConnection,
         username: String,
         credentials: SSHCredentials,
+        onSign: @escaping @Sendable () -> Void,
         timeout: Duration
     ) async throws {
         switch credentials {
@@ -1027,20 +1045,32 @@ package actor HeelerSSHTransport: Transport {
             try await connection.authenticate(
                 username: username,
                 publicKey: deviceKey.publicKeyBlob,
-                signer: { data in try deviceKey.privateKey.signature(for: data) },
+                signer: { data in
+                    let signature = try deviceKey.privateKey.signature(for: data)
+                    onSign()
+                    return signature
+                },
                 timeout: timeout)
         case .ed25519Certificate(let privateKey, let certificateBlob):
             try await connection.authenticate(
                 username: username,
                 publicKey: certificateBlob,
-                signer: { data in try privateKey.signature(for: data) },
+                signer: { data in
+                    let signature = try privateKey.signature(for: data)
+                    onSign()
+                    return signature
+                },
                 timeout: timeout)
         case .rsaSHA512(let rsaKey):
             do {
                 try await connection.authenticate(
                     username: username,
                     publicKey: rsaKey.publicKeyBlob,
-                    signer: { data in try rsaKey.signature(for: data) },
+                    signer: { data in
+                        let signature = try rsaKey.signature(for: data)
+                        onSign()
+                        return signature
+                    },
                     timeout: timeout)
             } catch SSHError.algorithmNegotiationFailed {
                 // The handshake already succeeded, so during authentication
