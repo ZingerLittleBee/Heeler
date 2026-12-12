@@ -13,6 +13,35 @@ package struct HostKeyCandidate: Sendable, Equatable {
     }
 }
 
+package struct KeyboardInteractiveChallenge: Sendable, Equatable {
+    package struct Prompt: Sendable, Equatable {
+        package let text: String
+        package let echo: Bool
+
+        package init(text: String, echo: Bool) {
+            self.text = text
+            self.echo = echo
+        }
+    }
+
+    package let name: String
+    package let instruction: String
+    package let prompts: [Prompt]
+    package let jumpHost: String?
+
+    package init(
+        name: String,
+        instruction: String,
+        prompts: [Prompt],
+        jumpHost: String? = nil
+    ) {
+        self.name = name
+        self.instruction = instruction
+        self.prompts = prompts
+        self.jumpHost = jumpHost
+    }
+}
+
 /// Where a hop's trusted host-key fingerprints live in `KnownHostsStore`.
 package enum HostKeyTrust: Sendable, Equatable {
     /// Keyed by the endpoint dialled, as OpenSSH's known_hosts is: Jump
@@ -52,6 +81,9 @@ package struct HostKeyPolicy: Sendable {
     /// candidate, returns whether the user trusts it. Returning false fails
     /// the connection with `.hostKeyRejected` and stores nothing.
     package var confirmFirstConnect: @Sendable (HostKeyCandidate) async -> Bool
+
+    package var answerKeyboardInteractive:
+        (@Sendable (KeyboardInteractiveChallenge) async -> [String]?)? = nil
 
     package init(
         knownHosts: any KnownHostsStore,

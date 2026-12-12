@@ -646,6 +646,7 @@ extension HostHelperStore {
         return HostHelperStore(
             connect: {
                 let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+                    .answeringKeyboardInteractive(hostName: host.displayName)
                 let settings = SSHTransportSettings(
                     host: host, credentials: try credentials.credentials(for: host),
                     hostKeyPolicy: policy, overlays: overlays)

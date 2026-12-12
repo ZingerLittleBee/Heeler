@@ -301,6 +301,24 @@ public final class SSHConnection: Sendable {
             timeout: timeout)
     }
 
+    public func authenticationMethods(
+        username: String,
+        timeout: Duration
+    ) async throws -> [String] {
+        try await driver.authenticationMethods(username: username, timeout: timeout)
+    }
+
+    public func authenticate(
+        username: String,
+        keyboardInteractive responder: @escaping SSHKeyboardInteractiveResponder,
+        timeout: Duration
+    ) async throws {
+        try await driver.authenticate(
+            username: username,
+            keyboardInteractive: responder,
+            timeout: timeout)
+    }
+
     public func execute(
         _ command: String,
         input: Data = Data(),

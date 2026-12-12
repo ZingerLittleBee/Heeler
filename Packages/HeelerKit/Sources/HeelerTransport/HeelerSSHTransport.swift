@@ -609,6 +609,7 @@ package actor HeelerSSHTransport: Transport {
                     connection,
                     username: settings.username,
                     credentials: settings.credentials,
+                    answerKeyboardInteractive: settings.hostKeyPolicy.answerKeyboardInteractive,
                     timeout: settings.connectTimeout ?? settings.requestTimeout)
             }
         } catch {
@@ -656,6 +657,7 @@ package actor HeelerSSHTransport: Transport {
         let candidates = candidates.filter(settings.routes.indices.contains)
         guard !candidates.isEmpty else { return nil }
         var probe = settings
+        probe.hostKeyPolicy.answerKeyboardInteractive = nil
         probe.requestTimeout = min(settings.requestTimeout, routeProbeTimeout)
         probe.connectTimeout = settings.connectTimeout.map { min($0, routeProbeTimeout) }
         let gate = HostKeyVerificationGate()
@@ -748,13 +750,25 @@ package actor HeelerSSHTransport: Transport {
         }
 
         let jumpEndpoint = try endpoint(host: jump.host, port: jump.port)
+        let jumpAddress = jump.port == 22 ? jump.host : "\(jump.host):\(jump.port)"
+        var jumpPolicy = settings.hostKeyPolicy
+        if let answer = settings.hostKeyPolicy.answerKeyboardInteractive {
+            jumpPolicy.answerKeyboardInteractive = { challenge in
+                await answer(
+                    KeyboardInteractiveChallenge(
+                        name: challenge.name,
+                        instruction: challenge.instruction,
+                        prompts: challenge.prompts,
+                        jumpHost: jumpAddress))
+            }
+        }
         let jumpConnection: SSHConnection
         do {
             jumpConnection = try await connectDirect(
                 endpoint: jumpEndpoint,
                 username: jump.username,
                 credentials: jump.credentials,
-                policy: settings.hostKeyPolicy,
+                policy: jumpPolicy,
                 gate: gate,
                 timeout: dialTimeout,
                 overlay: route.overlay)
@@ -893,6 +907,7 @@ package actor HeelerSSHTransport: Transport {
                     connection,
                     username: username,
                     credentials: credentials,
+                    answerKeyboardInteractive: policy.answerKeyboardInteractive,
                     timeout: timeout)
             }
             return connection
@@ -954,10 +969,94 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
+    static let keyboardInteractiveTimeout: Duration = .seconds(115)
+
     private static func authenticate(
         _ connection: SSHConnection,
         username: String,
         credentials: SSHCredentials,
+        answerKeyboardInteractive: (@Sendable (KeyboardInteractiveChallenge) async -> [String]?)?,
+        timeout: Duration
+    ) async throws {
+        let signed = Mutex(false)
+        do {
+            try await authenticate(
+                connection,
+                username: username,
+                credentials: credentials,
+                onSign: { signed.withLock { $0 = true } },
+                timeout: timeout)
+        } catch SSHError.authenticationFailed {
+            guard let answerKeyboardInteractive else { throw SSHError.authenticationFailed }
+            let tried: String
+            if case .password = credentials {
+                tried = "password"
+            } else {
+                guard signed.withLock({ $0 }) else { throw SSHError.authenticationFailed }
+                tried = "publickey"
+            }
+            let methods: [String]
+            do {
+                methods = try await connection.authenticationMethods(
+                    username: username, timeout: timeout)
+            } catch SSHError.cancelled {
+                throw SSHError.cancelled
+            } catch {
+                throw SSHError.authenticationFailed
+            }
+            guard methods.contains("keyboard-interactive"), !methods.contains(tried) else {
+                throw SSHError.authenticationFailed
+            }
+            let userCancelled = Mutex(false)
+            do {
+                try await connection.authenticate(
+                    username: username,
+                    keyboardInteractive: { challenge in
+                        let answers = await answerKeyboardInteractive(
+                            KeyboardInteractiveChallenge(
+                                name: challenge.name,
+                                instruction: challenge.instruction,
+                                prompts: challenge.prompts.map {
+                                    .init(text: $0.text, echo: $0.echo)
+                                }))
+                        if answers == nil, !Task.isCancelled {
+                            userCancelled.withLock { $0 = true }
+                        }
+                        return answers
+                    },
+                    timeout: max(timeout, keyboardInteractiveTimeout))
+            } catch SSHError.cancelled {
+                if userCancelled.withLock({ $0 }) {
+                    throw TransportError.secondFactorCancelled
+                }
+                throw SSHError.cancelled
+            } catch SSHError.authenticationFailed {
+                if userCancelled.withLock({ $0 }) {
+                    throw TransportError.secondFactorCancelled
+                }
+                throw TransportError.secondFactorFailed
+            } catch SSHError.timedOut {
+                if userCancelled.withLock({ $0 }) {
+                    throw TransportError.secondFactorCancelled
+                }
+                throw TransportError.secondFactorTimedOut
+            } catch {
+                if userCancelled.withLock({ $0 }) {
+                    throw TransportError.secondFactorCancelled
+                }
+                if Task.isCancelled {
+                    throw SSHError.cancelled
+                }
+                throw TransportError.secondFactorTimedOut
+            }
+        }
+    }
+
+    private static func authenticate(
+        _ connection: SSHConnection,
+        username: String,
+        credentials: SSHCredentials,
+        onSign: @escaping @Sendable () -> Void,
         timeout: Duration
     ) async throws {
         switch credentials {
@@ -971,20 +1070,32 @@ package actor HeelerSSHTransport: Transport {
             try await connection.authenticate(
                 username: username,
                 publicKey: deviceKey.publicKeyBlob,
-                signer: { data in try deviceKey.privateKey.signature(for: data) },
+                signer: { data in
+                    let signature = try deviceKey.privateKey.signature(for: data)
+                    onSign()
+                    return signature
+                },
                 timeout: timeout)
         case .ed25519Certificate(let privateKey, let certificateBlob):
             try await connection.authenticate(
                 username: username,
                 publicKey: certificateBlob,
-                signer: { data in try privateKey.signature(for: data) },
+                signer: { data in
+                    let signature = try privateKey.signature(for: data)
+                    onSign()
+                    return signature
+                },
                 timeout: timeout)
         case .rsaSHA512(let rsaKey):
             do {
                 try await connection.authenticate(
                     username: username,
                     publicKey: rsaKey.publicKeyBlob,
-                    signer: { data in try rsaKey.signature(for: data) },
+                    signer: { data in
+                        let signature = try rsaKey.signature(for: data)
+                        onSign()
+                        return signature
+                    },
                     timeout: timeout)
             } catch SSHError.algorithmNegotiationFailed {
                 // The handshake already succeeded, so during authentication

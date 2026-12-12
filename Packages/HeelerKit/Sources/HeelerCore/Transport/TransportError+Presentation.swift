@@ -81,6 +81,21 @@ package extension TransportError {
                 summary: String(localized: "Authentication failed"),
                 detail: nil,
                 recoverySuggestion: String(localized: "Update this Host's credentials or authorized key."))
+        case .secondFactorFailed:
+            TransportErrorPresentation(
+                summary: String(localized: "Verification failed"),
+                detail: nil,
+                recoverySuggestion: String(localized: "Check your verification code or approval and try again."))
+        case .secondFactorCancelled:
+            TransportErrorPresentation(
+                summary: String(localized: "Sign-in cancelled"),
+                detail: nil,
+                recoverySuggestion: String(localized: "Try again when you're ready to complete the second step."))
+        case .secondFactorTimedOut:
+            TransportErrorPresentation(
+                summary: String(localized: "Verification timed out"),
+                detail: nil,
+                recoverySuggestion: String(localized: "Try again when you're ready to complete the second step."))
         case .deviceKeyCorrupt:
             TransportErrorPresentation(
                 summary: String(localized: "The Device Key is corrupted"),
@@ -530,6 +545,13 @@ package extension TransportError {
                 detail: detail,
                 recoverySuggestion: presentation.recoverySuggestion)
         }
+        if let secondFactor = failures.first(where: \.isSecondFactorFailure) {
+            let presentation = secondFactor.error.presentation
+            return TransportErrorPresentation(
+                summary: presentation.summary,
+                detail: detail,
+                recoverySuggestion: presentation.recoverySuggestion)
+        }
         return TransportErrorPresentation(
             summary: String(localized: "No route reached the Host"),
             detail: detail,
@@ -623,6 +645,24 @@ package extension TransportError {
                 detail: nil,
                 recoverySuggestion:
                     String(localized: "Update the Jump Host's credentials or authorized key."))
+        case .secondFactorFailed:
+            TransportErrorPresentation(
+                summary: String(localized: "Jump Host verification failed"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized: "Check your verification code or approval for the Jump Host and try again."))
+        case .secondFactorCancelled:
+            TransportErrorPresentation(
+                summary: String(localized: "Jump Host sign-in cancelled"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized: "Try again when you're ready to complete the second step."))
+        case .secondFactorTimedOut:
+            TransportErrorPresentation(
+                summary: String(localized: "Jump Host verification timed out"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized: "Try again when you're ready to complete the second step."))
         case .hostKeyRejected:
             TransportErrorPresentation(
                 summary: String(localized: "The Jump Host's key is not trusted"),

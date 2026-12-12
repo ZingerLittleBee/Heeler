@@ -12032,6 +12032,28 @@
         }
       }
     },
+    "Answer" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答"
+          }
+        }
+      }
+    },
     "Answer Questions" : {
       "localizations" : {
         "ja" : {
@@ -17311,6 +17333,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請檢查此主機的工作階段。"
+          }
+        }
+      }
+    },
+    "Check your verification code or approval and try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認コードまたは承認を確認してもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查验证码或登录批准后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查驗證碼或核准狀態後再試一次。"
+          }
+        }
+      }
+    },
+    "Check your verification code or approval for the Jump Host and try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの確認コードまたは承認を確認してもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查跳板机的验证码或登录批准后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查跳板主機的驗證碼或核准狀態後再試一次。"
           }
         }
       }
@@ -42936,6 +43002,28 @@
         }
       }
     },
+    "Jump Host %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホスト %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機 %@"
+          }
+        }
+      }
+    },
     "Jump Host address (optional)" : {
       "localizations" : {
         "ja" : {
@@ -43024,6 +43112,28 @@
         }
       }
     },
+    "Jump Host sign-in cancelled" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストのサインインがキャンセルされました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消跳板机登录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消跳板主機登入"
+          }
+        }
+      }
+    },
     "Jump Host unavailable" : {
       "localizations" : {
         "ja" : {
@@ -43064,6 +43174,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳板主機使用者（留空＝與主機相同）"
+          }
+        }
+      }
+    },
+    "Jump Host verification failed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの確認に失敗しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机验证失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機驗證失敗"
+          }
+        }
+      }
+    },
+    "Jump Host verification timed out" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの確認がタイムアウトしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机验证超时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機驗證逾時"
           }
         }
       }
@@ -70930,6 +71084,28 @@
         }
       }
     },
+    "Sign-in cancelled" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインがキャンセルされました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消登录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消登入"
+          }
+        }
+      }
+    },
     "Sign-in failed: %@" : {
       "localizations" : {
         "ja" : {
@@ -79496,6 +79672,28 @@
         }
       }
     },
+    "The Host rejected the second verification step. Try again with a fresh code or approval." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストが2段階目の確認を拒否しました。新しいコードまたは承認でもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机拒绝了第二步验证。请使用新的验证码或重新批准后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機拒絕了第二步驗證。請使用新的驗證碼或重新核准後再試一次。"
+          }
+        }
+      }
+    },
     "The Host rejected the username or password." : {
       "localizations" : {
         "zh-Hans" : {
@@ -80267,6 +80465,28 @@
         }
       }
     },
+    "The Jump Host rejected the second verification step. Try again with a fresh code or approval." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストが2段階目の確認を拒否しました。新しいコードまたは承認でもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机拒绝了第二步验证。请使用新的验证码或重新批准后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機拒絕了第二步驗證。請使用新的驗證碼或重新核准後再試一次。"
+          }
+        }
+      }
+    },
     "The Jump Host's key changed" : {
       "localizations" : {
         "ja" : {
@@ -80339,6 +80559,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳板机密钥未确认。请重试并确认指纹。"
+          }
+        }
+      }
+    },
+    "The Jump Host's second verification step timed out. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの2段階目の確認がタイムアウトしました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机的第二步验证已超时。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機的第二步驗證已逾時。準備好登入後再試一次。"
+          }
+        }
+      }
+    },
+    "The Jump Host's second verification step was cancelled. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの2段階目の確認がキャンセルされました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机的第二步验证已取消。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機的第二步驗證已取消。準備好登入後再試一次。"
           }
         }
       }
@@ -80559,6 +80823,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找到的 Rex 套接字路径 Heeler 无法使用。"
+          }
+        }
+      }
+    },
+    "The second verification step timed out. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2段階目の確認がタイムアウトしました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步验证已超时。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步驗證已逾時。準備好登入後再試一次。"
           }
         }
       }
@@ -84590,6 +84876,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取已儲存的覆蓋網路，因此不知道此主機的網路。請更新 Heeler，然後再次執行檢查。"
+          }
+        }
+      }
+    },
+    "The second verification step was cancelled. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2段階目の確認がキャンセルされました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步验证已取消。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步驗證已取消。準備好登入後再試一次。"
           }
         }
       }
@@ -91180,6 +91488,28 @@
         }
       }
     },
+    "Try again when you're ready to complete the second step." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2段階目の確認を完了する準備ができたら、もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "准备好完成第二步验证后再重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "準備好完成第二步驗證後再試一次。"
+          }
+        }
+      }
+    },
     "Trying" : {
       "comment" : "Hosts list group heading: Hosts that are connecting.",
       "localizations" : {
@@ -94704,6 +95034,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "值來自每個終端機的標籤，並以純文字顯示。"
+          }
+        }
+      }
+    },
+    "Verification failed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認に失敗しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證失敗"
+          }
+        }
+      }
+    },
+    "Verification timed out" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認がタイムアウトしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证超时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證逾時"
           }
         }
       }

@@ -167,10 +167,13 @@ package final class HostServerScanner {
                     message: String(localized: "Could not load this Host's credentials. (\(String(describing: error)))")))
         }
 
-        let policy = HostKeyPolicy(knownHosts: knownHosts) { [weak self] candidate in
+        let basePolicy = HostKeyPolicy(knownHosts: knownHosts) { [weak self] candidate in
             guard asksToTrust else { return false }
             return await self?.awaitFingerprintDecision(for: candidate, look: look) ?? false
         }
+        let policy = asksToTrust
+            ? basePolicy.answeringKeyboardInteractive(hostName: host.displayName)
+            : basePolicy
         let settings = SSHTransportSettings(
             host: host, credentials: resolved, hostKeyPolicy: policy, overlays: overlays)
         let connection: any ServerKindDetectionConnection

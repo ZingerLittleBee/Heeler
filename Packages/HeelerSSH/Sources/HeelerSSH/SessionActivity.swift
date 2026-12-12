@@ -24,6 +24,8 @@ final class SessionActivity: @unchecked Sendable {
     private let _receiveCalls = Atomic<UInt64>(0)
     private let _sendCalls = Atomic<UInt64>(0)
     private let _transportReceiveFailed = Atomic<Bool>(false)
+    private let _transportAborted = Atomic<Bool>(false)
+    let keyboardInteractive = Mutex<KeyboardInteractiveContext?>(nil)
 
     var wireBytesReceived: UInt64 { _wireBytesReceived.load(ordering: .relaxed) }
     var wireBytesSent: UInt64 { _wireBytesSent.load(ordering: .relaxed) }
@@ -31,6 +33,11 @@ final class SessionActivity: @unchecked Sendable {
     var sendCalls: UInt64 { _sendCalls.load(ordering: .relaxed) }
     var currentReceiveCount: UInt64 { _receiveCount.load(ordering: .acquiring) }
     var transportReceiveFailed: Bool { _transportReceiveFailed.load(ordering: .acquiring) }
+    var isTransportAborted: Bool { _transportAborted.load(ordering: .acquiring) }
+
+    func abortTransport() {
+        _transportAborted.store(true, ordering: .releasing)
+    }
 
     var timeSinceLastReceive: Duration? {
         let last = _lastReceiveUptimeNanos.load(ordering: .relaxed)
@@ -170,11 +177,15 @@ private func sessionReceive(
     _ flags: Int32,
     _ abstract: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
 ) -> Int {
-    let received = Darwin.recv(socket, buffer, length, flags)
-    let code = errno
     let context = abstract?.pointee.map {
         Unmanaged<SessionActivity>.fromOpaque($0).takeUnretainedValue()
     }
+    if context?.isTransportAborted == true {
+        context?.recordReceiveFailure()
+        return -Int(ECONNRESET)
+    }
+    let received = Darwin.recv(socket, buffer, length, flags)
+    let code = errno
     guard received > 0 else {
         if received < 0 {
             if code == EINTR { return -Int(EAGAIN) }
@@ -194,6 +205,12 @@ private func sessionSend(
     _ flags: Int32,
     _ abstract: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
 ) -> Int {
+    let context = abstract?.pointee.map {
+        Unmanaged<SessionActivity>.fromOpaque($0).takeUnretainedValue()
+    }
+    if context?.isTransportAborted == true {
+        return -Int(ECONNRESET)
+    }
     let sent = Darwin.send(socket, buffer, length, flags)
     guard sent >= 0 else {
         let code = errno
@@ -201,9 +218,8 @@ private func sessionSend(
         if code == EAGAIN || code == EWOULDBLOCK { return -Int(EAGAIN) }
         return -Int(code)
     }
-    if sent > 0, let context = abstract?.pointee {
-        Unmanaged<SessionActivity>.fromOpaque(context).takeUnretainedValue()
-            .recordSend(bytes: sent)
+    if sent > 0 {
+        context?.recordSend(bytes: sent)
     }
     return sent
 }
