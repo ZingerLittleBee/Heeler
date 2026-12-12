@@ -64,6 +64,7 @@ package final class ConsoleStore {
     @ObservationIgnored private var deferredCloseTask: Task<Void, Never>?
     @ObservationIgnored private var deferredCloseSessionEnrichTask: Task<Void, Never>?
     @ObservationIgnored private var deferredClosePreviouslyDoneIDs: Set<ResumableConversation.ID> = []
+    @ObservationIgnored private var deferredCloseDidToggleDone = false
     @ObservationIgnored private var committingDeferredCloseAgents: [ConsoleAgent.ID: ConsoleAgent] = [:]
     @ObservationIgnored private var committingDeferredCloseInFlight: Set<ConsoleAgent.ID> = []
     @ObservationIgnored private var deferredCloseAwaitingRecovery:
@@ -3364,6 +3365,7 @@ package final class ConsoleStore {
             conversationIDs: conversationIDs,
             isMarkedDone: !conversationIDs.isEmpty && previouslyDone.count == conversationIDs.count)
         deferredClosePreviouslyDoneIDs = previouslyDone
+        deferredCloseDidToggleDone = false
         pendingAgentClose = pending
         armDeferredCloseTimer(for: pending.id, delay: deferredCloseDelay)
         enrichDeferredCloseConversations(for: pending)
@@ -3376,11 +3378,11 @@ package final class ConsoleStore {
             let hostConnection = pending.hostConnection
         else { return }
         pending.isMarkedDone.toggle()
+        deferredCloseDidToggleDone = true
         if pending.isMarkedDone {
             doneConversations.markDone(pending.conversationIDs, on: hostConnection)
         } else {
-            let toUnmark = pending.conversationIDs.filter { !deferredClosePreviouslyDoneIDs.contains($0) }
-            doneConversations.unmarkDone(toUnmark, on: hostConnection)
+            doneConversations.unmarkDone(pending.conversationIDs, on: hostConnection)
         }
         pendingAgentClose = pending
         armDeferredCloseTimer(for: pending.id, delay: max(deferredCloseDelay / 2, .milliseconds(1)))
@@ -3467,6 +3469,8 @@ package final class ConsoleStore {
                 }
                 if current.isMarkedDone {
                     self.doneConversations.markDone(resolvedID, on: connection)
+                } else if self.deferredCloseDidToggleDone {
+                    self.doneConversations.unmarkDone(resolvedID, on: connection)
                 } else if self.deferredClosePreviouslyDoneIDs.count == current.conversationIDs.count {
                     current.isMarkedDone = true
                 }
@@ -3482,15 +3486,23 @@ package final class ConsoleStore {
         deferredCloseSessionEnrichTask = nil
         pendingAgentClose = nil
         deferredClosePreviouslyDoneIDs = []
+        deferredCloseDidToggleDone = false
     }
 
     private func revertMarkedDoneIfNeeded(
         _ pending: PendingAgentClose,
         previouslyDone: Set<ResumableConversation.ID>
     ) {
-        guard pending.isMarkedDone, let hostConnection = pending.hostConnection else { return }
-        let toUnmark = pending.conversationIDs.filter { !previouslyDone.contains($0) }
-        doneConversations.unmarkDone(toUnmark, on: hostConnection)
+        guard let hostConnection = pending.hostConnection else { return }
+        if pending.isMarkedDone {
+            let toUnmark = pending.conversationIDs.filter { !previouslyDone.contains($0) }
+            doneConversations.unmarkDone(toUnmark, on: hostConnection)
+        } else {
+            let toRestore = pending.conversationIDs.filter {
+                previouslyDone.contains($0) && !doneConversations.isDone($0, on: hostConnection)
+            }
+            doneConversations.markDone(toRestore, on: hostConnection)
+        }
     }
 
     private func commitDeferredClose(
