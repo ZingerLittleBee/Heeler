@@ -700,6 +700,55 @@ struct OMPDialogParserTests {
         #expect(checkboxEdit.focus.checked == [2])
     }
 
+    @Test func htmlFormWrappedAnswersIntroSubmitAndOMP195PlaceholdersParseCleanly() throws {
+        let wrappedOther = try dialog("omp-50-html-form-other-wrapped-62")
+        #expect(wrappedOther.kind == .ompQuestion)
+        #expect(wrappedOther.title == "Which package should we refactor first?")
+        #expect(wrappedOther.focus.focusedOrdinal == 3)
+        #expect(wrappedOther.focus.inputText == "custom fallback answer that wraps across narrow rows")
+        #expect(wrappedOther.options[2].input == .text("custom fallback answer that wraps across narrow rows"))
+
+        let wrappedText = try dialog("omp-51-html-form-text-wrapped-62")
+        #expect(wrappedText.kind == .ompQuestion)
+        #expect(wrappedText.title == "Release version")
+        #expect(wrappedText.focus.focusedOrdinal == 1)
+        #expect(wrappedText.focus.inputText == "release candidate build tag with extra details for narrow phone panes")
+        #expect(
+            wrappedText.options.first?.input
+                == .text("release candidate build tag with extra details for narrow phone panes"))
+
+        let wrappedNote = try dialog("omp-52-html-form-note-wrapped-62")
+        #expect(wrappedNote.kind == .ompQuestion)
+        #expect(wrappedNote.title == "Which package should we refactor first?")
+        #expect(wrappedNote.focus.focusedOrdinal == 1)
+        #expect(wrappedNote.subject.ompNoteTarget == "Core")
+        #expect(wrappedNote.focus.notesText == "needs extra verification before shipping across narrow phone panes")
+
+        let introSubmit = try dialog("omp-53-html-form-intro-submit-62")
+        #expect(introSubmit.kind == .ompQuestionReview)
+        #expect(introSubmit.title == "Review answers")
+        #expect(introSubmit.options.map(\.label) == ["Submit"])
+        #expect(introSubmit.focus.focusedOrdinal == 1)
+        #expect(introSubmit.subject.reviewAnswers.count == 1)
+        #expect(introSubmit.subject.reviewAnswers[0].question == "Which package should we refactor first?")
+        #expect(introSubmit.subject.reviewAnswers[0].answer.hasPrefix("Other: custom"))
+
+        let empty195 = try dialog("omp-54-html-form-text-empty-19-5-62")
+        #expect(empty195.kind == .ompQuestion)
+        #expect(empty195.title == "Release version")
+        #expect(empty195.focus.focusedOrdinal == 1)
+        #expect(empty195.focus.inputText == nil)
+        #expect(empty195.options.first?.input == .placeholder("e.g. 2.1.0"))
+        #expect(empty195.fingerprint == wrappedText.fingerprint)
+
+        let foldedWrapped = try dialog("omp-55-html-form-folded-question-wrapped-40")
+        #expect(foldedWrapped.kind == .ompQuestionReview)
+        #expect(foldedWrapped.title == "Review answers")
+        #expect(foldedWrapped.subject.reviewAnswers.count == 1)
+        #expect(foldedWrapped.subject.reviewAnswers[0].question == "Which package should we refactor first?")
+        #expect(foldedWrapped.subject.reviewAnswers[0].answer.hasPrefix("Other: custom"))
+    }
+
     /// An unknown single-section `Ask` panel with no recognized HTML form
     /// control stays `.unrecognized` with borderless `displayLines`.
     @Test func htmlFormUnknownLayoutStaysUnrecognizedWithDisplayLines() throws {

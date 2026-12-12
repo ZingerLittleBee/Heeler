@@ -310,6 +310,15 @@ file keeps the capture's number and name behind the `pi-` or `omp-` prefix.
   name or the note above says otherwise, Oh My Pi's 120.
 - The shell rows of `pi-03`, `pi-06`, `omp-21` and `omp-33` keep the probe's
   `SOCK=`/`HOME=` echo and the shell prompt.
+- `omp-50` through `omp-55` come from Oh My Pi 19.5.1 driven against the local
+  fake OpenAI-completions model server by `scripts/capture-omp-dialog-screens.py`
+  in isolated tmux panes (2026-12-12, `C.UTF-8`, 62×32 and 40×32): wrapped
+  `Other:` answer (`omp-50`), wrapped single-line text input (`omp-51`),
+  wrapped inline option note (`omp-52`), Submit review page of a form with
+  leading intro text (`omp-53`), OMP 19.5.1 empty single-line text placeholder
+  without a reverse-video block cursor (`omp-54`), and a 40-column folded
+  question wrapping onto two rows on the Submit review page (`omp-55`). Nothing
+  needed scrubbing.
 
 Scrubbing replaced the account name as above and the shell prompt's
 `user@host` with `developer@probe-host-placeholder-01`, both with

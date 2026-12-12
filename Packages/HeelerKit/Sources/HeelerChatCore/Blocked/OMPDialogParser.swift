@@ -691,6 +691,8 @@ package enum OMPDialogParser {
         var beforeCaret = ""
         var afterEmptyCaret = ""
         var sawLeadingEmptyCaret = false
+        var sawMutedContent = false
+        var sawUnstyledContent = false
 
         let runs = line.row.runs
         for (runIndex, run) in runs.enumerated() {
@@ -743,6 +745,13 @@ package enum OMPDialogParser {
                 afterEmptyCaret += segment
             } else {
                 beforeCaret += segment
+                if !segment.trimmingCharacters(in: .whitespaces).isEmpty {
+                    if run.style.foreground != nil || run.style.isDim {
+                        sawMutedContent = true
+                    } else {
+                        sawUnstyledContent = true
+                    }
+                }
             }
         }
 
@@ -751,6 +760,9 @@ package enum OMPDialogParser {
             return (nil, ph.isEmpty ? nil : ph)
         }
         let typed = beforeCaret.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty, sawMutedContent, !sawUnstyledContent {
+            return (nil, typed)
+        }
         return (typed.isEmpty ? nil : typed, nil)
     }
 
@@ -1003,6 +1015,19 @@ package enum OMPDialogParser {
         return false
     }
 
+    private static func isUnstyledContentLine(_ line: OMPPanel.Line) -> Bool {
+        var sawContent = false
+        for run in line.row.runs {
+            let trimmed = run.text.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed == "│" { continue }
+            sawContent = true
+            if run.style.foreground != nil || run.style.background != nil || run.style.isDim {
+                return false
+            }
+        }
+        return sawContent
+    }
+
     private struct FoldedHTMLQuestion {
         let question: String
         let answer: String
@@ -1027,13 +1052,22 @@ package enum OMPDialogParser {
         // `○` marks an empty answer, so a text field's summary row is its
         // placeholder, drawn in a muted color like a typed answer's.
         let isUnanswered = questionLine.text.first == "○"
-        let question = questionLine.text.dropFirst().trimmingCharacters(in: .whitespaces)
+        var questionParts = [questionLine.text.dropFirst().trimmingCharacters(in: .whitespaces)]
+        var summaryStart = markIndex + 1
+        while summaryStart + 1 < block.count,
+            block[summaryStart].indent == questionLine.indent + 2,
+            isUnstyledContentLine(block[summaryStart])
+        {
+            questionParts.append(block[summaryStart].text)
+            summaryStart += 1
+        }
+        let question = questionParts.filter { !$0.isEmpty }.joined(separator: " ")
         guard !question.isEmpty else { return nil }
 
         // Answer summary rows follow the question (pills with background fill,
         // or plain answer text; an error-flagged field puts its error line
         // after the answer line).
-        let summaryLines = Array(block[(markIndex + 1)...])
+        let summaryLines = Array(block[summaryStart...])
         var chosenPills: [String] = []
         var sawPills = false
         for line in summaryLines {
