@@ -201,9 +201,6 @@ struct AgentTerminalView: View {
     /// dismiss — the owner clears the sidebar selection instead, which also
     /// pops the collapsed stack on iPhone.
     private let onClosed: () -> Void
-    private let canOpenTerminal: Bool
-    private let isOpeningTerminal: Bool
-    private let openTerminal: () -> Void
     /// Opens Changes in place of this screen; nil hides the menu entry.
     private let showChanges: (() -> Void)?
     /// Opens Files over this screen; nil hides the menu entry.
@@ -298,7 +295,6 @@ struct AgentTerminalView: View {
     @Environment(\.sceneWindow) private var sceneWindow
     @Environment(\.detailCrossfade) private var detailCrossfade
     @Environment(\.consoleHostFilter) private var hostFilter
-    @Environment(\.revealDetailSidebar) private var revealDetailSidebar
     @Environment(\.showsDetailBackButton) private var showsBackButton
     @Environment(\.usesVerticalToolbar) private var usesVerticalToolbar
     /// Whether the back header is out, or folded into its one button.
@@ -350,9 +346,6 @@ struct AgentTerminalView: View {
         isCommandOnStage: (() -> Bool)? = nil,
         onSwitch: @escaping (ConsoleAgent.ID) -> Void,
         onClosed: @escaping () -> Void,
-        canOpenTerminal: Bool = false,
-        isOpeningTerminal: Bool = false,
-        openTerminal: @escaping () -> Void = {},
         showChanges: (() -> Void)? = nil,
         showFiles: (() -> Void)? = nil,
         showArtifacts: (() -> Void)? = nil,
@@ -382,9 +375,6 @@ struct AgentTerminalView: View {
         self.isCommandOnStage = isCommandOnStage ?? isOnStage
         self.onSwitch = onSwitch
         self.onClosed = onClosed
-        self.canOpenTerminal = canOpenTerminal
-        self.isOpeningTerminal = isOpeningTerminal
-        self.openTerminal = openTerminal
         self.showChanges = showChanges
         self.showFiles = showFiles
         self.showArtifacts = showArtifacts
@@ -996,13 +986,6 @@ struct AgentTerminalView: View {
                 ? { sharedModals.isTakingPhoto = true } : nil,
             addFile: offers.attachments ? { sharedModals.isSelectingFile = true } : nil,
             showAttachLinks: { attachLinksOrigin = .composerChip },
-            openTerminal: canOpenTerminal
-                ? {
-                    armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-                    openTerminal()
-                } : nil,
-            isOpeningTerminal: isOpeningTerminal,
-            showChanges: showChanges,
             startAgent: offers.newAgent ? { sharedModals.isStartingAgent = true } : nil,
             manageSnippets: { sharedModals.isManagingSnippets = true },
             showSkills: skills != nil ? { sharedModals.isShowingSkillsPicker = true } : nil,
@@ -1025,15 +1008,6 @@ struct AgentTerminalView: View {
                     closeRequest = request
                     isConfirmingClose = true
                 } : nil,
-            backToConsole: { backToConsole() },
-            showChat: showChat.map { showChat in
-                {
-                    // Chat takes over in place, so a raised keyboard moves
-                    // to its Composer rather than going down.
-                    armSameAgentKeyboardHandoffIfKeyboardIsUp()
-                    showChat()
-                }
-            },
             closeConfirmation: offers.close
                 ? AgentCloseConfirmation(
                     title: title,
@@ -1044,12 +1018,6 @@ struct AgentTerminalView: View {
                     closeAgent: { Task { await performClose() } })
                 : nil,
             removesSavedChat: removesSavedChat)
-    }
-
-    /// The More menu's Back to Console: the sidebar beside a detail that
-    /// stands next to its list, the list otherwise.
-    private func backToConsole() {
-        if let revealDetailSidebar { revealDetailSidebar() } else { dismiss() }
     }
 
     private func makeWorktreeStore(checkout: RepositoryCheckout) -> WorktreeDetailStore {
@@ -1222,7 +1190,7 @@ struct AgentTerminalView: View {
                         isExpanded: $isBackHeaderExpanded,
                         onBack: showsBackButton && !usesVerticalToolbar ? { dismiss() } : nil,
                         actions: backHeaderActions,
-                        agentActions: headerAgentActions,
+                        agentActions: composerActions,
                         surfaceSwitch: chatSurfaceSwitch,
                         title: AgentDetailHeaderTitle(agent),
                         status: connectionRecoveryTitle.map { AgentDetailHeaderStatus(title: $0) },
@@ -1273,7 +1241,7 @@ struct AgentTerminalView: View {
             palette: themePalette,
             isExpanded: $isBackHeaderExpanded,
             actions: { backHeaderActions },
-            agentActions: { headerAgentActions },
+            agentActions: { composerActions },
             surfaceSwitch: chatSurfaceSwitch,
             onBack: showsBackButton && usesVerticalToolbar ? { dismiss() } : nil))
         .prioritizesVerticalDetailToolbar()
@@ -1292,10 +1260,6 @@ struct AgentTerminalView: View {
 
     private var backHeaderTop: CGFloat {
         AgentDetailHeader.top(outputTop: terminalTopInset, barRow: barRow)
-    }
-
-    private var headerAgentActions: AgentComposerActions? {
-        isDirectInput || directToComposerHandoffID != nil ? nil : composerActions
     }
 
     private var backHeaderActions: [AgentDetailHeaderAction] {
@@ -1994,12 +1958,6 @@ struct AgentTerminalView: View {
     private func armSameAgentKeyboardHandoffIfKeyboardIsUp() {
         guard keyboardIsUpForHandoff else { return }
         keyboardHandoff.arm(for: agent.id, mode: .text)
-    }
-
-    /// A Shell Terminal opened from here comes up with the keyboard in the
-    /// state this screen leaves it: up stays up, down stays down.
-    private func armShellTerminalKeyboardHandoffIfKeyboardIsUp() {
-        armShellTerminalKeyboardHandoff(keyboardIsUpForHandoff)
     }
 
     private func armShellTerminalKeyboardHandoff(_ carriesKeyboard: Bool) {
