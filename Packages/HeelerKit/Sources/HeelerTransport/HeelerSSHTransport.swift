@@ -750,13 +750,25 @@ package actor HeelerSSHTransport: Transport {
         }
 
         let jumpEndpoint = try endpoint(host: jump.host, port: jump.port)
+        let jumpAddress = jump.port == 22 ? jump.host : "\(jump.host):\(jump.port)"
+        var jumpPolicy = settings.hostKeyPolicy
+        if let answer = settings.hostKeyPolicy.answerKeyboardInteractive {
+            jumpPolicy.answerKeyboardInteractive = { challenge in
+                await answer(
+                    KeyboardInteractiveChallenge(
+                        name: challenge.name,
+                        instruction: challenge.instruction,
+                        prompts: challenge.prompts,
+                        jumpHost: jumpAddress))
+            }
+        }
         let jumpConnection: SSHConnection
         do {
             jumpConnection = try await connectDirect(
                 endpoint: jumpEndpoint,
                 username: jump.username,
                 credentials: jump.credentials,
-                policy: settings.hostKeyPolicy,
+                policy: jumpPolicy,
                 gate: gate,
                 timeout: dialTimeout,
                 overlay: route.overlay)
@@ -957,7 +969,7 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
-    static let keyboardInteractiveTimeout: Duration = .seconds(180)
+    static let keyboardInteractiveTimeout: Duration = .seconds(115)
 
     private static func authenticate(
         _ connection: SSHConnection,
@@ -1023,6 +1035,19 @@ package actor HeelerSSHTransport: Transport {
                     throw TransportError.secondFactorCancelled
                 }
                 throw TransportError.secondFactorFailed
+            } catch SSHError.timedOut {
+                if userCancelled.withLock({ $0 }) {
+                    throw TransportError.secondFactorCancelled
+                }
+                throw TransportError.secondFactorTimedOut
+            } catch {
+                if userCancelled.withLock({ $0 }) {
+                    throw TransportError.secondFactorCancelled
+                }
+                if Task.isCancelled {
+                    throw SSHError.cancelled
+                }
+                throw TransportError.secondFactorTimedOut
             }
         }
     }

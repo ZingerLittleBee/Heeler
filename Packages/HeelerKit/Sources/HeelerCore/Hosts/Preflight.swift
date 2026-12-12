@@ -113,6 +113,9 @@ package struct PreflightReport: Equatable, Sendable {
         case .secondFactorCancelled:
             check = .connection
             hint = String(localized: "The second verification step was cancelled. Try again when you're ready to sign in.")
+        case .secondFactorTimedOut:
+            check = .connection
+            hint = String(localized: "The second verification step timed out. Try again when you're ready to sign in.")
         case .deviceKeyCorrupt:
             check = .connection
             hint =
@@ -332,6 +335,8 @@ package struct PreflightReport: Equatable, Sendable {
             String(localized: "The Jump Host rejected the second verification step. Try again with a fresh code or approval.")
         case .secondFactorCancelled:
             String(localized: "The Jump Host's second verification step was cancelled. Try again when you're ready to sign in.")
+        case .secondFactorTimedOut:
+            String(localized: "The Jump Host's second verification step timed out. Try again when you're ready to sign in.")
         case .hostKeyRejected:
             String(localized: "The Jump Host's key was not confirmed. Try again and confirm the fingerprint.")
         case .hostKeyMismatch(let known, let presented):

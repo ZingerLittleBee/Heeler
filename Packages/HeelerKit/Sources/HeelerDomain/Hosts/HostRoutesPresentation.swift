@@ -23,7 +23,7 @@ extension TransportError {
             .hostFileUnreadable, .hostStoreUnreadable, .attachExited:
             true
         case .sshUnreachable, .jumpHostFailed, .overlayFailed, .noRouteReached,
-            .tcpForwardingUnavailable, .authenticationFailed, .secondFactorFailed, .secondFactorCancelled,
+            .tcpForwardingUnavailable, .authenticationFailed, .secondFactorFailed, .secondFactorCancelled, .secondFactorTimedOut,
             .deviceKeyCorrupt,
             .deviceCertificateExpired, .deviceCertificateNotYetValid, .deviceCertificateMissing, .deviceCertificateCorrupt, .rsaKeyCorrupt,
             .rsaSignatureUnsupported, .hostKeyRejected, .hostKeyMismatch, .timedOut, .cancelled,
@@ -203,7 +203,11 @@ package struct HostRoutesPresentation: Equatable {
             return failure.presentation(usesHerdrEndpoint: false, usesCertificate: usesCertificate).message
         }
         // A changed key leads its own presentation: it is not an outage.
-        if reached.contains(where: \.isHostKeySecurityFailure) { return failure.presentation.message }
+        if reached.contains(where: \.isHostKeySecurityFailure)
+            || reached.contains(where: \.isSecondFactorFailure)
+        {
+            return failure.presentation.message
+        }
         if reached.count == routeCount, routeCount > 1 {
             return String(
                 localized:

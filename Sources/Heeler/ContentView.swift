@@ -471,8 +471,13 @@ private struct KeyboardInteractivePromptSheet: View {
             Form {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: request.hostName)
-                            .font(.headline)
+                        if let jumpHost = request.challenge.jumpHost {
+                            Text("Jump Host \(jumpHost)")
+                                .font(.headline)
+                        } else {
+                            Text(verbatim: request.hostName)
+                                .font(.headline)
+                        }
                         if !request.challenge.name.isEmpty {
                             Text(verbatim: request.challenge.name)
                                 .font(.subheadline)

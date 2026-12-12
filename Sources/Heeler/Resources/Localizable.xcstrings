@@ -42980,6 +42980,28 @@
         }
       }
     },
+    "Jump Host %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホスト %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機 %@"
+          }
+        }
+      }
+    },
     "Jump Host address (optional)" : {
       "localizations" : {
         "ja" : {
@@ -43152,6 +43174,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳板主機驗證失敗"
+          }
+        }
+      }
+    },
+    "Jump Host verification timed out" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの確認がタイムアウトしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机验证超时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機驗證逾時"
           }
         }
       }
@@ -80409,6 +80453,28 @@
         }
       }
     },
+    "The Jump Host's second verification step timed out. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの2段階目の確認がタイムアウトしました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机的第二步验证已超时。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機的第二步驗證已逾時。準備好登入後再試一次。"
+          }
+        }
+      }
+    },
     "The Jump Host's second verification step was cancelled. Try again when you're ready to sign in." : {
       "localizations" : {
         "ja" : {
@@ -80647,6 +80713,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找到的 Rex 套接字路径 Heeler 无法使用。"
+          }
+        }
+      }
+    },
+    "The second verification step timed out. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2段階目の確認がタイムアウトしました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步验证已超时。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步驗證已逾時。準備好登入後再試一次。"
           }
         }
       }
@@ -94858,6 +94946,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "驗證失敗"
+          }
+        }
+      }
+    },
+    "Verification timed out" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認がタイムアウトしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证超时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證逾時"
           }
         }
       }

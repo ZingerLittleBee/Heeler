@@ -27,11 +27,18 @@ package struct KeyboardInteractiveChallenge: Sendable, Equatable {
     package let name: String
     package let instruction: String
     package let prompts: [Prompt]
+    package let jumpHost: String?
 
-    package init(name: String, instruction: String, prompts: [Prompt]) {
+    package init(
+        name: String,
+        instruction: String,
+        prompts: [Prompt],
+        jumpHost: String? = nil
+    ) {
         self.name = name
         self.instruction = instruction
         self.prompts = prompts
+        self.jumpHost = jumpHost
     }
 }
 
