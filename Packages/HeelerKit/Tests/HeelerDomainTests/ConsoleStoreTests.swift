@@ -371,7 +371,7 @@ struct ConsoleStoreTests {
     ) async throws {
         var budget = PollBudget(timeout)
         while budget.hasTimeLeft {
-            if await condition() { break }
+            if await condition() { return }
             try await budget.nextPoll()
         }
         #expect(await condition(), comment, sourceLocation: sourceLocation)
@@ -3538,8 +3538,10 @@ struct ConsoleStoreTests {
         try await waitUntil("both linked-worktree Agents should arrive") {
             guard store.agents.count == 2 else { return false }
             guard let subscriptions = await transport.capturedSubscriptions.last else { return false }
+            let settled = await transport.snapshotFetchCount >= 2
             return subscriptions.contains(.pane(.agentStatusChanged, paneID: "w1:p1"))
                 && subscriptions.contains(.pane(.agentStatusChanged, paneID: "w2:p1"))
+                && settled
         }
         let first = try #require(store.agents.first { $0.agent.workspaceID == "w1" })
         let checkout = try #require(first.repositoryCheckout)
@@ -3639,8 +3641,10 @@ struct ConsoleStoreTests {
         await store.resume()
         try await waitUntil("the original linked-worktree Agent should arrive") {
             guard store.agents.first?.isLinkedWorktree == true else { return false }
-            return await transport.capturedSubscriptions.last?.contains(
+            let subscribed = await transport.capturedSubscriptions.last?.contains(
                 .pane(.agentStatusChanged, paneID: "w1:p1")) == true
+            let settled = await transport.snapshotFetchCount >= 2
+            return subscribed && settled
         }
         let agent = try #require(store.agents.first)
         let request = WorktreeRemovalRequest(
@@ -3783,7 +3787,13 @@ struct ConsoleStoreTests {
         let store = makeStore(transports: [host.id: transport])
         store.setHosts([host])
         await store.resume()
-        try await waitUntil("the Agent should arrive") { store.agents.count == 1 }
+        try await waitUntil("the Agent should arrive") {
+            guard store.agents.count == 1 else { return false }
+            let subscribed = await transport.capturedSubscriptions.last?.contains(
+                .pane(.agentStatusChanged, paneID: "w1:p1")) == true
+            let settled = await transport.snapshotFetchCount >= 2
+            return subscribed && settled
+        }
         let agent = try #require(store.agents.first)
         let checkout = try #require(agent.repositoryCheckout)
 
