@@ -33,7 +33,7 @@ package extension OpenCodeProbe {
             return [versionStatement, tablesStatement, layoutStatement, recentSessions(directory, limit: limit)]
         }
         if case .savedSessions(let since, let before, let limit) = query.kind {
-            return query.tables == .v2
+            return query.tables != .v1
                 ? [versionStatement, tablesStatement, savedSessions(since: since, before: before, limit: limit, tables: .v2)]
                 : [versionStatement, savedSessions(since: since, before: before, limit: limit, tables: .v1)]
         }
@@ -72,11 +72,11 @@ package extension OpenCodeProbe {
             ]
         case .row(let seq, let outputLimit):
             let rows = """
-                SELECT s.id, s.type, s.seq, s.time_created, s.time_updated, s.data
+                SELECT s.id, s.type, s.seq, s.time_created, \(rowTimeUpdated(session, hasParts: store.hasParts)) AS time_updated, s.data
                   FROM session_message s WHERE s.session_id = \(session) AND s.seq = \(seq)
                 """
             statements.append("""
-                \(with(store.messages, slimmed(rows, outputLimit: max(0, outputLimit))))SELECT 'R ' || \(rowObject(dataLimit: nil)) FROM r
+                \(with(store.messages, slimmed(rows, session: session, hasParts: store.hasParts, outputLimit: max(0, outputLimit))))SELECT 'R ' || \(rowObject(dataLimit: nil)) FROM r
                 """)
         case .recentSessions, .savedSessions:
             break
@@ -89,22 +89,36 @@ package extension OpenCodeProbe {
     /// the inbox, and for 1.x a `session_message` that stands in for 2's.
     private struct Store {
         var checks: [String]
-        /// An integer that moves whenever the session changes, or NULL.
         var counter: String
-        /// A CTE named `session_message`, or empty to read the table.
         var messages: String
+        var hasParts: Bool
         var sessionStatement: (_ changed: String) -> String
         var inboxStatements: (_ changed: String) -> [String]
 
         init(_ tables: OpenCodeQuery.Tables, session: String) {
             switch tables {
             case .v2:
+                hasParts = false
                 counter = "(SELECT seq FROM event_sequence WHERE aggregate_id = \(session))"
                 messages = ""
                 checks = [
                     OpenCodeProbe.tablesStatement, OpenCodeProbe.layoutStatement,
                     "SELECT 'E ' || coalesce(\(counter), '')",
-                    // `M 1` when 1.x tables are there too, which may hold it.
+                    """
+                    SELECT 'M' || CASE WHEN EXISTS (SELECT 1 FROM sqlite_master
+                        WHERE type = 'table' AND name = 'message') THEN ' 1' ELSE '' END
+                     WHERE NOT EXISTS (SELECT 1 FROM session_v2 WHERE id = \(session))
+                    """,
+                ]
+                sessionStatement = { OpenCodeProbe.sessionStatement(session, changed: $0) }
+                inboxStatements = { [OpenCodeProbe.inboxStatement(session, changed: $0)] }
+            case .v2Parts:
+                hasParts = true
+                counter = OpenCodeProbe.v2PartsCounter(session)
+                messages = ""
+                checks = [
+                    OpenCodeProbe.tablesStatement, OpenCodeProbe.v2PartsLayoutStatement,
+                    "SELECT 'E ' || coalesce(\(counter), '')",
                     """
                     SELECT 'M' || CASE WHEN EXISTS (SELECT 1 FROM sqlite_master
                         WHERE type = 'table' AND name = 'message') THEN ' 1' ELSE '' END
@@ -114,6 +128,7 @@ package extension OpenCodeProbe {
                 sessionStatement = { OpenCodeProbe.sessionStatement(session, changed: $0) }
                 inboxStatements = { [OpenCodeProbe.inboxStatement(session, changed: $0)] }
             case .v1:
+                hasParts = false
                 counter = OpenCodeProbe.v1Counter(session)
                 let messages = OpenCodeProbe.v1Messages(session)
                 self.messages = messages
@@ -169,8 +184,11 @@ package extension OpenCodeProbe {
     /// OpenCode 1.x tables, printed only when `session_v2` is absent.
     static let tablesStatement = """
         SELECT 'T ' || m FROM (SELECT group_concat(name, ',') AS m FROM sqlite_master
-          WHERE type = 'table' AND name IN ('session', 'message', 'part')
-            AND NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'))
+          WHERE type = 'table' AND (
+            (name IN ('session', 'message', 'part')
+             AND NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'))
+            OR (name = 'session_part'
+             AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'))))
          WHERE m IS NOT NULL
         """
 
@@ -193,6 +211,33 @@ package extension OpenCodeProbe {
           WHERE NOT EXISTS (SELECT 1 FROM pragma_table_info(need.t) p WHERE p.name = need.c))
          WHERE m IS NOT NULL
         """
+
+    static let v2PartsLayoutStatement = """
+        WITH need(t, c) AS (VALUES
+          ('session_v2','id'),('session_v2','parent_id'),('session_v2','title'),('session_v2','version'),
+          ('session_v2','directory'),('session_v2','revert'),('session_v2','time_updated'),
+          ('session_message','id'),('session_message','session_id'),('session_message','type'),
+          ('session_message','seq'),('session_message','time_created'),('session_message','time_updated'),
+          ('session_message','data'),('session_part','message_id'),('session_part','session_id'),
+          ('session_part','ordinal'),('session_part','time_updated'),('session_part','data'),
+          ('event_sequence','aggregate_id'),('event_sequence','seq'),
+          ('session_inbox','id'),('session_inbox','session_id'),('session_inbox','type'),
+          ('session_inbox','payload'),('session_inbox','delivery'),('session_inbox','enqueued_seq'),
+          ('session_inbox','time_created'))
+        SELECT 'L ' || m FROM (SELECT group_concat(t || '.' || c, ',') AS m FROM need
+          WHERE NOT EXISTS (SELECT 1 FROM pragma_table_info(need.t) p WHERE p.name = need.c))
+         WHERE m IS NOT NULL
+        """
+
+    fileprivate static func v2PartsCounter(_ session: String) -> String {
+        """
+        (SELECT CASE WHEN p.pt IS NULL THEN e.seq
+                     ELSE max(p.pt, 0) * 1048576 + (coalesce(e.seq, 0) % 1024) * 1024 + (p.pn + p.pb) % 1024 END
+           FROM (SELECT (SELECT seq FROM event_sequence WHERE aggregate_id = \(session)) AS seq) e,
+                (SELECT max(time_updated) AS pt, count(*) AS pn, coalesce(sum(length(data)), 0) AS pb
+                   FROM session_part WHERE session_id = \(session)) p)
+        """
+    }
 
     // MARK: Session, first row and inbox
 
@@ -240,43 +285,62 @@ package extension OpenCodeProbe {
     /// The newest rows within `budget` bytes of slimmed JSON, below `below`
     /// when given, printed oldest first. The newest row always prints. A
     /// prefilter on the stored length bounds how many rows are slimmed.
+    private static func rowTimeUpdated(_ session: String, hasParts: Bool) -> String {
+        guard hasParts else { return "s.time_updated" }
+        return "max(s.time_updated, coalesce((SELECT max(p.time_updated) FROM session_part p WHERE p.session_id = \(session) AND p.message_id = s.id), 0))"
+    }
+
     private static func newestRows(_ session: String, below: Int64?, budget: Int, in store: Store) -> String {
         let bound = below.map { " AND seq < \($0)" } ?? ""
         let rows = """
-            SELECT s.id, s.type, s.seq, s.time_created, s.time_updated, s.data
+            SELECT s.id, s.type, s.seq, s.time_created, \(rowTimeUpdated(session, hasParts: store.hasParts)) AS time_updated, s.data
               FROM session_message s JOIN raw ON raw.seq = s.seq
              WHERE s.session_id = \(session) AND raw.racc - raw.rlen < 4 * \(budget)
             """
-        let raw = """
-            raw AS (SELECT seq, length(data) AS rlen,
-                           sum(length(data)) OVER (ORDER BY seq DESC ROWS UNBOUNDED PRECEDING) AS racc
-                      FROM session_message WHERE session_id = \(session)\(bound))
-            """
+        let raw: String
+        if store.hasParts {
+            let qualifiedBound = below.map { " AND sm.seq < \($0)" } ?? ""
+            raw = """
+                raw AS (SELECT sm.seq, length(sm.data) + coalesce(sp.plen, 0) AS rlen,
+                               sum(length(sm.data) + coalesce(sp.plen, 0)) OVER (ORDER BY sm.seq DESC ROWS UNBOUNDED PRECEDING) AS racc
+                          FROM session_message sm
+                          LEFT JOIN (SELECT message_id, sum(length(data)) AS plen
+                                       FROM session_part WHERE session_id = \(session) GROUP BY message_id) sp
+                            ON sp.message_id = sm.id
+                         WHERE sm.session_id = \(session)\(qualifiedBound))
+                """
+        } else {
+            raw = """
+                raw AS (SELECT seq, length(data) AS rlen,
+                               sum(length(data)) OVER (ORDER BY seq DESC ROWS UNBOUNDED PRECEDING) AS racc
+                          FROM session_message WHERE session_id = \(session)\(bound))
+                """
+        }
         let window = """
             w AS (SELECT *, length(CAST(d AS BLOB)) AS len,
                          sum(length(CAST(d AS BLOB))) OVER (ORDER BY seq DESC ROWS UNBOUNDED PRECEDING) AS acc
                     FROM r)
             """
         return """
-            \(with(store.messages, raw, slimmed(rows, outputLimit: toolOutputLimit), window))\
+            \(with(store.messages, raw, slimmed(rows, session: session, hasParts: store.hasParts, outputLimit: toolOutputLimit), window))\
             SELECT 'R ' || \(rowObject(dataLimit: rowDataLimit))
               FROM w WHERE acc - len < \(budget) ORDER BY seq
             """
     }
 
-    /// The rows a poll reads, oldest first with a running total and where
-    /// the row before each starts: newer than the window, still open, or
-    /// updated inside it since the last read.
     private static func pollWindow(
         _ session: String, cursor: OpenCodePollCursor, changed: String, in store: Store
     ) -> String {
         let open = cursor.openRows.prefix(openRowLimit).map(String.init).joined(separator: ",")
+        let updatedPredicate = store.hasParts
+            ? "(s.time_updated >= \(cursor.updatedSince) OR EXISTS (SELECT 1 FROM session_part p WHERE p.session_id = \(session) AND p.message_id = s.id AND p.time_updated >= \(cursor.updatedSince)))"
+            : "s.time_updated >= \(cursor.updatedSince)"
         let rows = """
-            SELECT s.id, s.type, s.seq, s.time_created, s.time_updated, s.data
+            SELECT s.id, s.type, s.seq, s.time_created, \(rowTimeUpdated(session, hasParts: store.hasParts)) AS time_updated, s.data
               FROM session_message s
              WHERE s.session_id = \(session) AND \(changed)
                AND (s.seq > \(cursor.highSeq) OR s.seq IN (\(open.isEmpty ? "NULL" : open))
-                    OR (s.seq >= \(cursor.lowSeq) AND s.time_updated >= \(cursor.updatedSince)))
+                    OR (s.seq >= \(cursor.lowSeq) AND \(updatedPredicate)))
             """
         let window = """
             w AS (SELECT *, length(CAST(d AS BLOB)) AS len,
@@ -285,32 +349,47 @@ package extension OpenCodeProbe {
                            OVER (ORDER BY seq ROWS BETWEEN UNBOUNDED PRECEDING AND 2 PRECEDING) AS previous_start
                     FROM r)
             """
-        return with(store.messages, slimmed(rows, outputLimit: toolOutputLimit), window)
+        return with(store.messages, slimmed(rows, session: session, hasParts: store.hasParts, outputLimit: toolOutputLimit), window)
     }
 
-    /// The CTEs that slim the rows `rows` selects from `session_message`:
-    /// `m` holds those rows; `items` each step's content items, with a tool
-    /// call's output text, the image it returned and its changed files read
-    /// out; `slim_items` each item
-    /// as Chat reads it; and `r` each row as Chat reads it, as `f` and `d`.
-    ///
-    /// SQLite before 3.46 parses on a fixed stack of 100 entries and fails
-    /// a statement nested deeper with "parser stack overflow" (Debian 12 and
-    /// Ubuntu 24.04 ship such SQLite). So an item is built at the top of its
-    /// own CTE rather than inside its row's expression, and a step gathers
-    /// its items by `seq`, in `json_each` order.
-    private static func slimmed(_ rows: String, outputLimit: Int) -> String {
-        """
-        m AS (\(rows)),
-        items AS (SELECT m.seq, c.key AS i, CASE WHEN c.type = 'object' THEN c.value END AS v,
-                         \(toolOutput) AS out, \(toolImage) AS image, \(changedFiles) AS files
+    private static func slimmed(_ rows: String, session: String, hasParts: Bool, outputLimit: Int) -> String {
+        let itemSource: String
+        if hasParts {
+            itemSource = """
+                raw_items AS (
+                  SELECT m.seq, c.key AS i, CASE WHEN c.type = 'object' THEN c.value END AS v
                     FROM m, json_each(CASE WHEN m.type = 'assistant' AND json_valid(m.data) THEN m.data END,
-                                      '$.content') c),
-        slim_items AS (SELECT seq, i, \(item(outputLimit: outputLimit)) AS item FROM items),
-        r AS (SELECT m.id, m.type, m.seq, m.time_created AS tc, m.time_updated AS tu,
-                     \(finalFlag) AS f, \(slim) AS d
-                FROM m)
-        """
+                                      '$.content') c
+                  UNION ALL
+                  SELECT m.seq, p.ordinal AS i,
+                         CASE WHEN json_valid(p.data) THEN CASE WHEN json_type(p.data) = 'object' THEN p.data END END AS v
+                    FROM m JOIN session_part p ON p.message_id = m.id AND p.session_id = \(session)
+                   WHERE m.type = 'assistant' AND json_valid(m.data)
+                     AND coalesce(json_type(CASE WHEN json_valid(m.data) THEN m.data END, '$.content'), 'array') = 'array'
+                     AND coalesce(json_array_length(CASE WHEN json_valid(m.data) THEN m.data END, '$.content'), 0) = 0
+                ),
+                items AS (SELECT c.seq, c.i, c.v,
+                                 \(toolOutput(of: "c.v")) AS out, \(toolImage(of: "c.v")) AS image, \(changedFiles(of: "c.v")) AS files
+                            FROM raw_items c
+                           ORDER BY c.seq, c.i),
+                """
+        } else {
+            let itemObject = "CASE WHEN c.type = 'object' THEN c.value END"
+            itemSource = """
+                items AS (SELECT m.seq, c.key AS i, \(itemObject) AS v,
+                                 \(toolOutput(of: itemObject)) AS out, \(toolImage(of: itemObject)) AS image, \(changedFiles(of: itemObject)) AS files
+                            FROM m, json_each(CASE WHEN m.type = 'assistant' AND json_valid(m.data) THEN m.data END,
+                                              '$.content') c),
+                """
+        }
+        return """
+            m AS (\(rows)),
+            \(itemSource)
+            slim_items AS (SELECT seq, i, \(item(outputLimit: outputLimit)) AS item FROM items),
+            r AS (SELECT m.id, m.type, m.seq, m.time_created AS tc, m.time_updated AS tu,
+                         \(finalFlag) AS f, \(slim) AS d
+                    FROM m)
+            """
     }
 
     /// One `{"k":"row",…}` line from the `w` columns. Over `dataLimit` the
@@ -406,26 +485,25 @@ package extension OpenCodeProbe {
         """
     }
 
-    /// A tool call's output texts joined by newlines, from an `items` row.
-    private static let toolOutput = """
+    private static func toolOutput(of object: String) -> String {
+        """
         (SELECT group_concat(json_extract(o.value, '$.text'), char(10))
-           FROM json_each(CASE WHEN c.type = 'object' THEN c.value END, '$.state.content') o
+           FROM json_each(\(object), '$.state.content') o
           WHERE o.type = 'object')
         """
+    }
 
-    /// The path of the first image a tool call returned, from an `items` row.
-    /// OpenCode 2.0.32's read returns an image as a `file` item named with
-    /// the path it read, which may differ from its input's in case.
-    private static let toolImage = """
+    private static func toolImage(of object: String) -> String {
+        """
         (SELECT json_extract(o.value, '$.name')
-           FROM json_each(CASE WHEN c.type = 'object' THEN c.value END, '$.state.content') o
+           FROM json_each(\(object), '$.state.content') o
           WHERE o.type = 'object' AND json_extract(o.value, '$.type') = 'file'
             AND json_extract(o.value, '$.mime') LIKE 'image/%' LIMIT 1)
         """
+    }
 
-    /// The files a tool call changed, from an `items` row, each patch cut at
-    /// 64 Ki characters.
-    private static let changedFiles = """
+    private static func changedFiles(of object: String) -> String {
+        """
         (SELECT json_group_array(json_object(
             'file', coalesce(json_extract(f.value, '$.file'), json_extract(f.value, '$.relativePath'),
                              json_extract(f.value, '$.filePath')),
@@ -434,9 +512,10 @@ package extension OpenCodeProbe {
             'deletions', json_extract(f.value, '$.deletions'),
             'patch', substr(coalesce(json_extract(f.value, '$.patch'), json_extract(f.value, '$.diff')),
                             1, 65536)))
-           FROM json_each(CASE WHEN c.type = 'object' THEN c.value END, '$.state.metadata.files') f
+           FROM json_each(\(object), '$.state.metadata.files') f
           WHERE f.type = 'object')
         """
+    }
 
     /// An input of 8 KiB or less whole; a larger one keeps the fields a row
     /// names; a text input as a string.
