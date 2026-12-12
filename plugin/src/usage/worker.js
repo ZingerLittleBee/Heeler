@@ -4,17 +4,18 @@ import { join, sep } from "node:path";
 import { setPriority } from "node:os";
 import { readUsageRuntime } from "./runtime-record.js";
 import { cacheDirectory, readJSON, writeJSON, releaseWorker, activeLock, activeLimitsLock, recordFailure, clearFailures, RETENTION } from "./cache.js";
-import { claudeFiles, claudeContribution, claudeLineFilter, forEachTranscriptEntry } from "./claude-scanner.js";
+import { forEachTranscriptEntry } from "./claude-scanner.js";
 import { loadCheckpointMeta, loadCheckpointLog, loadSelectiveCheckpointLog, hydrateBucketsFromSnapshot, truncateCheckpointLog, startLog, openLog, saveCheckpoint, matchFiles, fileStatesEqual, removeAbandonedTemporaries } from "./checkpoint.js";
 import { changeBucket } from "./buckets.js";
 import { priceContribution, pricingVersion } from "./pricing.js";
-import { codexFiles, codexLineFilter, codexTokenCountFilter, forEachCodexLine, readCodexFirstLine, ArchiveUnavailableError } from "./codex-files.js";
-import { createCodexState, consumeCodexLine, finishCodexRead, codexTotalSignature } from "./codex-scanner.js";
+import { codexLineFilter, codexTokenCountFilter, forEachCodexLine, readCodexFirstLine, ArchiveUnavailableError } from "./codex-files.js";
+import { consumeCodexLine, finishCodexRead, codexTotalSignature } from "./codex-scanner.js";
 import { codexRolloutLimits } from "./codex-limits.js";
-import { agyFiles, agyDirectories, agyLineFilter, consumeAgyLine } from "./agy-scanner.js";
+import { agyDirectories } from "./agy-scanner.js";
+import { adapterFor } from "./adapters.js";
 import { programAccounts, readAccountFiles } from "./accounts.js";
 import { homeCandidates } from "./account-suggestions.js";
-import { ACCOUNT_PROGRAMS } from "./programs.js";
+import { ACCOUNT_PROGRAMS, TOKEN_USAGE_PROGRAMS, USAGE_PROGRAMS } from "./programs.js";
 import { scanFilesInPool } from "./scan-worker.js";
 import { bucketDirectories, directoryRepositories } from "./repositories.js";
 import {
@@ -118,32 +119,55 @@ export async function runUsageWorker() {
     const accountsByProgram = Object.fromEntries(
       ACCOUNT_PROGRAMS.map(program => [program, programAccounts(runtime, accountFiles[program], program)]),
     );
-    const accounts = accountsByProgram.claude.filter(account => account.state === "ok");
-    const counted = new Set(accounts.map(account => account.id));
-    const codexAccounts = accountsByProgram.codex.filter(account => account.state === "ok");
-    const codexCounted = new Set(codexAccounts.map(account => account.id));
-    const addedCodexAccounts = codexAccounts.filter(account => !account.isDefault);
-    const agyAccounts = accountsByProgram.agy.filter(account => account.state === "ok");
-    const agyCounted = new Set(agyAccounts.map(account => account.id));
+    const okAccountsByProgram = Object.fromEntries(
+      ACCOUNT_PROGRAMS.map(program => [program, accountsByProgram[program].filter(account => account.state === "ok")]),
+    );
+    const countedByProgram = Object.fromEntries(
+      ACCOUNT_PROGRAMS.map(program => [program, new Set(okAccountsByProgram[program].map(account => account.id))]),
+    );
+    const counted = countedByProgram.claude;
+    const codexCounted = countedByProgram.codex;
+    const addedCodexAccounts = okAccountsByProgram.codex.filter(account => !account.isDefault);
+    const agyAccounts = okAccountsByProgram.agy;
+    const agyCounted = countedByProgram.agy;
     const claudeCandidates = homeCandidates(runtime);
     const codexCandidates = homeCandidates(runtime, "codex");
     const agyCandidates = homeCandidates(runtime, "agy");
 
-    const leaving = record => record.program === "claude" ? !counted.has(record.account)
-      : record.program === "codex" ? (record.account !== undefined && !codexCounted.has(record.account))
-      : record.program === "agy" && record.account !== undefined && !agyCounted.has(record.account);
+    const leaving = record => {
+      const set = countedByProgram[record.program];
+      if (!set) return false;
+      if (record.program === "claude") return !set.has(record.account);
+      return record.account !== undefined && !set.has(record.account);
+    };
 
-    const claudeReason = "Could not read the Claude Code Transcripts.";
-    const codexReason = "Could not read the Codex Transcripts.";
-    const agyReason = "Could not read the Antigravity Transcripts.";
-    const sourceSpecs = [
-      ...accounts.map(({ id, roots: accountRoots }) => ({ source: `claude:${id}`, program: "claude", account: id,
-        list: () => claudeFiles(accountRoots, cutoff), reason: claudeReason })),
-      ...codexAccounts.map(({ id, isDefault, roots: accountRoots }) => ({ source: `codex:${id}`, program: "codex",
-        account: isDefault ? undefined : id, list: () => codexFiles(accountRoots, cutoff), reason: codexReason })),
-      ...agyAccounts.map(({ id, isDefault, roots: accountRoots }) => ({ source: `agy:${id}`, program: "agy",
-        account: isDefault ? undefined : id, list: () => agyFiles(accountRoots, cutoff), reason: agyReason })),
-    ];
+    const sourceSpecs = [];
+    for (const program of TOKEN_USAGE_PROGRAMS) {
+      const entry = USAGE_PROGRAMS[program];
+      const adapter = adapterFor(program);
+      if (!adapter) continue;
+      if (entry.capabilities.accounts) {
+        for (const { id, isDefault, roots: accountRoots } of okAccountsByProgram[program]) {
+          sourceSpecs.push({
+            source: `${program}:${id}`,
+            program,
+            account: program === "claude" ? id : (isDefault ? undefined : id),
+            list: () => adapter.listFiles(accountRoots, cutoff, runtime),
+            reason: entry.readError,
+          });
+        }
+      } else {
+        const roots = entry.defaultRoots(runtime);
+        sourceSpecs.push({
+          source: `${program}:default`,
+          program,
+          account: undefined,
+          list: () => adapter.listFiles(roots, cutoff, runtime),
+          reason: entry.readError,
+        });
+      }
+    }
+
     const listings = await Promise.all(sourceSpecs.map(async spec => {
       try { return await spec.list(); } catch { return { files: [], unreadable: [], rootFailed: true, older: false }; }
     }));
@@ -166,9 +190,16 @@ export async function runUsageWorker() {
       for (const path of listing.unreadable) if (!unlistedPaths.includes(path)) unlistedPaths.push(path);
       if (listing.rootFailed) { failedSources.add(source); errors[source] = reason; }
     }
-    if (accounts.every(({ id }) => failedSources.has(`claude:${id}`))) errors.claude = claudeReason;
-    if (codexAccounts.every(({ id }) => failedSources.has(`codex:${id}`))) errors.codex = codexReason;
-    if (agyAccounts.every(({ id }) => failedSources.has(`agy:${id}`))) errors.agy = agyReason;
+    for (const program of TOKEN_USAGE_PROGRAMS) {
+      const entry = USAGE_PROGRAMS[program];
+      if (entry.capabilities.accounts) {
+        if (okAccountsByProgram[program].every(({ id }) => failedSources.has(`${program}:${id}`))) {
+          errors[program] = entry.readError;
+        }
+      } else if (failedSources.has(`${program}:default`)) {
+        errors[program] = entry.readError;
+      }
+    }
     const unlisted = (path, state) => failedSources.has(`${state.program}:${state.account ?? "default"}`)
       || unlistedPaths.some(item => path === item || path.startsWith(item + sep));
 
@@ -249,6 +280,7 @@ export async function runUsageWorker() {
       }
       return agyDirectoriesByAccount.get(key);
     };
+    const scanContext = { agyDirectoriesFor };
 
     const agyWorktrees = agyAccounts.flatMap(({ id, roots }) => roots.flatMap(root => {
       let real = root;
@@ -292,6 +324,19 @@ export async function runUsageWorker() {
       };
     };
 
+    const createFileState = (file, logicalPath) => ({
+      dev: file.dev,
+      ino: file.ino,
+      size: file.size,
+      mtimeMs: file.mtimeMs,
+      program: file.program,
+      ...(file.account ? { account: file.account } : {}),
+      compressed: Boolean(file.compressed),
+      offset: 0,
+      finished: false,
+      carry: adapterFor(file.program)?.createCarry(logicalPath) ?? {},
+    });
+
     if (canAvoidFullLog && !hasUnfinishedFiles) {
       cacheWrite(() => truncateCheckpointLog(directory, meta.keyBytes, meta.logSize));
       const fileStates = match.states;
@@ -317,10 +362,14 @@ export async function runUsageWorker() {
       for (let i = 0; i < unfinishedFiles.length; i++) {
         const file = unfinishedFiles[i];
         const logicalPath = file.logicalPath || file.path;
-        const state = stagedStates[logicalPath] ||= { dev: file.dev, ino: file.ino, size: file.size, mtimeMs: file.mtimeMs,
-          program: file.program, ...(file.account ? { account: file.account } : {}), compressed: Boolean(file.compressed), offset: 0, finished: false,
-          carry: file.program === "codex" ? createCodexState(logicalPath) : {} };
-        if (file.program === "codex") {
+        const state = stagedStates[logicalPath] ||= createFileState(file, logicalPath);
+        const adapter = adapterFor(file.program);
+        if (!adapter) {
+          state.finished = true;
+          state.unreadable = false;
+          continue;
+        }
+        if (adapter.kind === "codex") {
           const carry = state.carry;
           const account = state.account;
           if (carry.inheritance === "fork" && !carry.inheritedEnded) { canUseSelective = false; break; }
@@ -359,44 +408,19 @@ export async function runUsageWorker() {
             state.skipped = error instanceof ArchiveUnavailableError;
             state.unreadable = !state.skipped;
           }
-        } else if (file.program === "agy") {
-          const conversationId = file.conversationId || file.path.split(sep).at(-4)?.toLowerCase() || file.path;
-          const directories = agyDirectoriesFor(file.account);
-          try {
-            if (!state.finished) {
-              await forEachTranscriptEntry(file.path, {
-                start: state.offset,
-                onChunk: maintainHeartbeat,
-                shouldParse: agyLineFilter(state),
-                onSkipped: offset => { state.offset = offset; },
-                onLine: (line, offset) => {
-                  state.offset = offset;
-                  noteFirstRecord(state, line);
-                  const contribution = consumeAgyLine(state.carry, line, conversationId, file.account, cutoff, directories);
-                  if (contribution) stagedContributions.push({ program: "agy", candidate: priceContribution(contribution) });
-                },
-              });
-            }
-            state.finished = true;
-            state.unreadable = false;
-          } catch (error) {
-            if (runFailure(error)) throw error;
-            state.unreadable = true;
-          }
         } else {
           try {
             if (!state.finished) {
               await forEachTranscriptEntry(file.path, {
                 start: state.offset,
                 onChunk: maintainHeartbeat,
-                shouldParse: claudeLineFilter(state),
+                shouldParse: adapter.lineFilter(state),
                 onSkipped: offset => { state.offset = offset; },
                 onLine: (line, offset) => {
                   state.offset = offset;
                   noteFirstRecord(state, line);
-                  if (typeof line?.cwd === "string") state.carry.directory = line.cwd;
-                  const contribution = claudeContribution(line, file.path, file.account, cutoff, state.carry.directory);
-                  if (contribution) stagedContributions.push({ program: "claude", candidate: priceContribution(contribution) });
+                  const contribution = adapter.consumeLine(state, line, file, cutoff, scanContext);
+                  if (contribution) stagedContributions.push({ program: file.program, candidate: priceContribution(contribution) });
                 },
               });
             }
@@ -415,7 +439,7 @@ export async function runUsageWorker() {
         for (let i = 0; i < stagedContributions.length; i++) {
           const { program, candidate } = stagedContributions[i];
           targetKeys.push(candidate.key);
-          if (program === "claude") targetGroups.push(candidate.group);
+          if (adapterFor(program)?.dedupMode === "claude") targetGroups.push(candidate.group);
         }
         const selective = stagedContributions.length === 0
           ? { keys: new Map(), groups: new Map(), buckets: hydrateBucketsFromSnapshot(previousSnapshot), generation: meta.generation, earliestLogAt: meta.earliestLogAt }
@@ -431,7 +455,7 @@ export async function runUsageWorker() {
           const { keys, groups, buckets } = selective;
           for (let i = 0; i < stagedContributions.length; i++) {
             const { program, candidate } = stagedContributions[i];
-            if (program === "claude") {
+            if (adapterFor(program)?.dedupMode === "claude") {
               let peers = groups.get(candidate.group);
               if (peers === undefined && !keys.has(candidate.key)) {
                 const set = new Set();
@@ -670,6 +694,13 @@ export async function runUsageWorker() {
       appendKey(removed.length ? { ...candidate, replaces: removed } : candidate);
     };
 
+    const applyKeyCandidate = candidate => {
+      if (keys.has(candidate.key)) return;
+      keys.set(candidate.key, candidate);
+      changeBucket(buckets, candidate, 1);
+      appendKey(candidate);
+    };
+
     const scanCodexMainThread = async (file, state) => {
       const carry = state.carry;
       const account = state.account;
@@ -680,10 +711,7 @@ export async function runUsageWorker() {
           const contribution = contributions[i];
           const candidate = priceContribution(account === undefined ? contribution
             : { ...contribution, account, key: JSON.stringify([account, contribution.key]) });
-          if (keys.has(candidate.key)) continue;
-          keys.set(candidate.key, candidate);
-          changeBucket(buckets, candidate, 1);
-          appendKey(candidate);
+          applyKeyCandidate(candidate);
         }
       };
       try {
@@ -722,9 +750,7 @@ export async function runUsageWorker() {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const logicalPath = file.logicalPath || file.path;
-      const state = fileStates[logicalPath] ||= { dev: file.dev, ino: file.ino, size: file.size, mtimeMs: file.mtimeMs,
-        program: file.program, ...(file.account ? { account: file.account } : {}), compressed: Boolean(file.compressed), offset: 0, finished: false,
-        carry: file.program === "codex" ? createCodexState(logicalPath) : {} };
+      const state = fileStates[logicalPath] ||= createFileState(file, logicalPath);
       if (state.finished && !state.carry.pending?.length) continue;
       pendingBytes += Math.max(0, file.size - (file.compressed ? 0 : state.offset));
       pendingTasks.push({ index: pendingTasks.length, file, logicalPath, state });
@@ -754,16 +780,10 @@ export async function runUsageWorker() {
               if (!threads.has(key)) threads.set(key, task.file);
             }
             const contributions = result.contributions;
-            if (task.file.program === "claude") {
+            if (adapterFor(task.file.program)?.dedupMode === "claude") {
               for (let j = 0; j < contributions.length; j++) applyClaudeCandidate(contributions[j]);
             } else {
-              for (let j = 0; j < contributions.length; j++) {
-                const candidate = contributions[j];
-                if (keys.has(candidate.key)) continue;
-                keys.set(candidate.key, candidate);
-                changeBucket(buckets, candidate, 1);
-                appendKey(candidate);
-              }
+              for (let j = 0; j < contributions.length; j++) applyKeyCandidate(contributions[j]);
               if (task.file.program === "codex") pendingPrefix ||= result.state.carry.pending.length > 0;
             }
             snapshotDue();
@@ -776,40 +796,13 @@ export async function runUsageWorker() {
     } else {
       for (let i = 0; i < pendingTasks.length; i++) {
         const { file, state } = pendingTasks[i];
-        if (file.program === "agy") {
-          const conversationId = file.conversationId || file.path.split(sep).at(-4)?.toLowerCase() || file.path;
-          const directories = agyDirectoriesFor(file.account);
-          try {
-            if (!state.finished) {
-              await forEachTranscriptEntry(file.path, {
-                start: state.offset,
-                onChunk: maintainHeartbeat,
-                shouldParse: agyLineFilter(state),
-                onSkipped: offset => { state.offset = offset; },
-                onLine: (line, offset) => {
-                  snapshotDue();
-                  state.offset = offset;
-                  noteFirstRecord(state, line);
-                  const contribution = consumeAgyLine(state.carry, line, conversationId, file.account, cutoff, directories);
-                  if (!contribution) return;
-                  const candidate = priceContribution(contribution);
-                  if (keys.has(candidate.key)) return;
-                  keys.set(candidate.key, candidate);
-                  changeBucket(buckets, candidate, 1);
-                  appendKey(candidate);
-                },
-              });
-            }
-            state.finished = true;
-            state.unreadable = false;
-          } catch (error) {
-            if (runFailure(error)) throw error;
-            state.unreadable = true;
-          }
-          snapshotDue();
+        const adapter = adapterFor(file.program);
+        if (!adapter) {
+          state.finished = true;
+          state.unreadable = false;
           continue;
         }
-        if (file.program === "codex") {
+        if (adapter.kind === "codex") {
           await scanCodexMainThread(file, state);
           continue;
         }
@@ -818,16 +811,17 @@ export async function runUsageWorker() {
             await forEachTranscriptEntry(file.path, {
               start: state.offset,
               onChunk: maintainHeartbeat,
-              shouldParse: claudeLineFilter(state),
+              shouldParse: adapter.lineFilter(state),
               onSkipped: offset => { state.offset = offset; },
               onLine: (line, offset) => {
                 snapshotDue();
                 state.offset = offset;
                 noteFirstRecord(state, line);
-                if (typeof line?.cwd === "string") state.carry.directory = line.cwd;
-                const contribution = claudeContribution(line, file.path, file.account, cutoff, state.carry.directory);
+                const contribution = adapter.consumeLine(state, line, file, cutoff, scanContext);
                 if (!contribution) return;
-                applyClaudeCandidate(priceContribution(contribution));
+                const candidate = priceContribution(contribution);
+                if (adapter.dedupMode === "claude") applyClaudeCandidate(candidate);
+                else applyKeyCandidate(candidate);
               },
             });
           }
