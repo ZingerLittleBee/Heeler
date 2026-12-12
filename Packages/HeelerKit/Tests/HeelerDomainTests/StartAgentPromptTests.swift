@@ -50,7 +50,7 @@ struct StartAgentPromptTests {
     @Test(arguments: [
         (SupportedAgentKind.claude, ["--", "fix the tests"]),
         (.codex, ["--", "fix the tests"]),
-        (.gemini, ["--prompt-interactive", "fix the tests"]),
+        (.gemini, ["--prompt-interactive=fix the tests"]),
     ])
     func thePromptFollowsTheArguments(kind: SupportedAgentKind, expected: [String]) async throws {
         let launches = Launches()
@@ -74,6 +74,18 @@ struct StartAgentPromptTests {
         #expect(
             try #require(launches.requests.last).arguments
                 == ["--", "-v isn't \"verbose\" here check $HOME"])
+    }
+
+    @Test func aGeminiPromptStartingWithADashUsesInlineFlagValue() async throws {
+        let launches = Launches()
+        let form = await form(.gemini, recording: launches)
+        form.prompt = "- fix X\n- add tests"
+
+        await form.submit()
+
+        #expect(
+            try #require(launches.requests.last).arguments
+                == ["--prompt-interactive=- fix X - add tests"])
     }
 
     /// herdr refuses an argument holding any of these, which pasted terminal

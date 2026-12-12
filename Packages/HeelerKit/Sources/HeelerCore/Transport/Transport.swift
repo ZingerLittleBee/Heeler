@@ -432,7 +432,7 @@ package enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, E
     package func firstPromptArguments(_ prompt: String) -> [String]? {
         switch self {
         case .claude, .codex: ["--", prompt]
-        case .gemini: ["--prompt-interactive", prompt]
+        case .gemini: ["--prompt-interactive=\(prompt)"]
         default: nil
         }
     }
