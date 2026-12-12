@@ -424,6 +424,18 @@ package enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, E
         default: nil
         }
     }
+
+    /// The launch arguments that hand `prompt` to this Agent as its first
+    /// prompt, or nil where Heeler does not know a way to do it. Positional
+    /// prompts come after `--` so a prompt that starts with a dash, or
+    /// follows a variadic flag typed in Arguments, still reads as a prompt.
+    package func firstPromptArguments(_ prompt: String) -> [String]? {
+        switch self {
+        case .claude, .codex: ["--", prompt]
+        case .gemini: ["--prompt-interactive=\(prompt)"]
+        default: nil
+        }
+    }
 }
 
 /// App-domain request for launching a fresh coding agent.

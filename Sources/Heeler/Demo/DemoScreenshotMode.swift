@@ -144,6 +144,10 @@ import HeelerDomain
             .environment(voiceInput)
             // The app reads a Host's plugin as its connection comes up.
             .task(id: reachableHosts) { await hostUpdates.hostsDidConnect(Array(reachableHosts)) }
+            .onChange(of: hosts.hosts) { _, updated in
+                console.setHosts(updated)
+                notificationPreferences.setHosts(updated)
+            }
             .task {
                 console.setHosts(hosts.hosts)
                 notificationPreferences.setHosts(hosts.hosts)

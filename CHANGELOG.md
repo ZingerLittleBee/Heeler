@@ -10,6 +10,8 @@ Entries reference the pull request that made the change.
 ### Added
 
 - Count Oh My Pi (`omp`) and Pi (`pi`) sessions in **Usage** alongside Claude Code, Codex, and Antigravity CLI, backed by a registry-driven adapter pipeline with self-describing program metadata, transcript-recorded cost fallback for models outside the bundled price table, single-file rescanning on in-place or atomic rewrites, and a footer note naming Chat Agents not counted in Token Usage yet. (#1023)
+- Sort and manually reorder Hosts from the **Hosts** toolbar. Choose **Manual**, **Name (A–Z)**, or **Name (Z–A)**, or tap **Reorder Hosts** to drag Hosts into a custom order; the chosen order persists across launches and applies everywhere Hosts appear in Heeler, including **Agents**, **Terminals**, pickers, **Usage**, **GitHub**, **Settings**, and widgets. (#1168)
+- Give a new Agent its first prompt on the **New Agent** screen. A **Prompt (optional)** field under **Agent** sends the text to Claude Code, Codex, or Gemini CLI when it starts, with no quoting. Line breaks are sent as spaces. A prompt over about 3,000 bytes is saved as a file on the Host, line breaks kept, and the Agent is told to read it. (#989)
 - Load older conversations in **Resume Conversation** beyond the newest 20 per program. Each directory section shows a compact **Show More** row when earlier conversations within the last 30 days may exist, expanding only that directory in place without jumping other groups, and a **Show Earlier Folders** control at the bottom appends older folders on demand while reopening the sheet still starts fast with the newest 20. (#1169)
 - Inspect, export, and clear local redacted SSH diagnostics and MetricKit reports in **Settings › Diagnostics**. Diagnostics stay on the device, redact hostnames, IP addresses, usernames, paths, commands, and credentials before storage, and export as a single JSON report.
 - Keep the message you sent in view while you read the Agent's reply in **Chat**. When you scroll past your last message, a band under the header shows it on one line, with a long or multi-line message cut in the middle. Touch and hold the band to read the whole message and **Copy Message**. (PR #1136)
@@ -37,6 +39,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep a long **Chat** smooth while the Agent replies. Each new line of the reply reprocessed the whole loaded conversation; Chat now reuses the earlier turns and redoes only the newest one. (PR #1184)
 - Keep the **Agents** list smooth while Agents on a herdr-core Host change status. One Agent's status, turn or foreground change rebuilt the whole Host's rows; it now updates only that Agent's rows unless the pane moved, changed folder or changed program. (PR #1183)
 - Open a terminal with long colored history with less work before it shows. Heeler checked every color code in the history for terminal modes one byte at a time; it now steps over them. (PR #1185)
 - Let background **Chat** prefetches for other Agents on the same Host finish while a **Chat** stays open over a slow connection. Routine polls of the visible **Chat** no longer cancel and restart an in-flight prefetch; only its initial load and user-requested reads preempt background prefetches. (#1171)
