@@ -4,9 +4,10 @@ import { basename, join } from "node:path";
 import { writeJSON, DAY } from "./cache.js";
 import { bucketKey, changeBucket } from "./buckets.js";
 import { pricingFingerprint } from "./pricing.js";
+import { USAGE_PROGRAMS } from "./programs.js";
 
 export const CHECKPOINT_VERSION = 3;
-export const SCANNER_VERSION = 6;
+export const SCANNER_VERSION = 7;
 const CHUNK = 1 << 20;
 
 const digest = text => createHash("sha256").update(text).digest("hex");
@@ -398,12 +399,33 @@ export function matchFiles(files, previous, now, unlisted = () => false) {
     const old = previous[oldPath];
     const sameIdentity = old.dev === file.dev && old.ino === file.ino;
     const representationChanged = file.program === "codex" && old.compressed !== file.compressed;
+    const rewritable = Boolean(USAGE_PROGRAMS[file.program]?.rewritable);
+    const rewritten = !representationChanged && (
+      !sameIdentity || file.size < old.size || file.mtimeMs < old.mtimeMs
+      || (file.mtimeMs !== old.mtimeMs && file.size === old.size)
+      || (file.compressed && file.size !== old.size)
+    );
     if (representationChanged) {
       if (!file.compressed && file.size < old.offset) rebuild = true;
-    } else if (!sameIdentity || file.size < old.size || file.mtimeMs < old.mtimeMs
-        || (file.mtimeMs !== old.mtimeMs && file.size === old.size)
-        || (file.compressed && file.size !== old.size)) rebuild = true;
+    } else if (rewritten && !rewritable) {
+      rebuild = true;
+    }
     const nextCompressed = Boolean(file.compressed);
+    if (rewritten && rewritable) {
+      const { firstAt: _firstAt, ...rest } = old;
+      states[path] = {
+        ...rest,
+        dev: file.dev,
+        ino: file.ino,
+        size: file.size,
+        mtimeMs: file.mtimeMs,
+        compressed: nextCompressed,
+        offset: 0,
+        finished: false,
+        carry: {},
+      };
+      continue;
+    }
     const finished = old.finished && (representationChanged
       ? file.compressed && Math.abs(file.mtimeMs - old.mtimeMs) < 1 : file.size === old.size);
     states[path] = { ...old, dev: file.dev, ino: file.ino, size: file.size, mtimeMs: file.mtimeMs, compressed: nextCompressed, finished };

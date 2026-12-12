@@ -3,19 +3,11 @@ import UIKit
 import HeelerCore
 import HeelerDomain
 
-/// Shared Agent action-menu items for Composer and Direct Input. Ordering and
-/// sectioning stay identical across both surfaces; Direct Input only adds a
-/// restore-Composer hop for draft-owned actions.
 enum AgentActionMenuItem: Equatable, Hashable, Sendable, CaseIterable {
-    case backToConsole
     case addImage
     case takePhoto
     case pasteImage
     case addFile
-    case showChat
-    case showAgentTerminal
-    case openTerminal
-    case changes
     case newAgent
     case skills
     case snippets
@@ -26,15 +18,10 @@ enum AgentActionMenuItem: Equatable, Hashable, Sendable, CaseIterable {
 
     var title: String {
         switch self {
-        case .backToConsole: String(localized: "Back to Console")
         case .addImage: String(localized: "Add Image")
         case .takePhoto: String(localized: "Take Photo")
         case .pasteImage: String(localized: "Paste Image")
         case .addFile: String(localized: "Add File")
-        case .showChat: AgentDetailSurface.chat.showTitle
-        case .showAgentTerminal: AgentDetailSurface.terminal.showTitle
-        case .openTerminal: String(localized: "Open Terminal")
-        case .changes: String(localized: "Changes")
         case .newAgent: String(localized: "New Agent")
         case .skills: String(localized: "Skills")
         case .snippets: String(localized: "Snippets")
@@ -47,15 +34,10 @@ enum AgentActionMenuItem: Equatable, Hashable, Sendable, CaseIterable {
 
     var glyph: AgentGlyph {
         switch self {
-        case .backToConsole: .symbol("chevron.left")
         case .addImage: .symbol("photo")
         case .takePhoto: .symbol("camera")
         case .pasteImage: .symbol("doc.on.clipboard")
         case .addFile: .symbol("doc")
-        case .showChat: AgentDetailSurface.chat.showGlyph
-        case .showAgentTerminal: AgentDetailSurface.terminal.showGlyph
-        case .openTerminal: .symbol("macwindow.badge.plus")
-        case .changes: .symbol("plus.forwardslash.minus")
         case .newAgent: .symbol("plus")
         case .skills: .symbol("sparkles")
         case .snippets: .symbol("quote.bubble")
@@ -73,40 +55,28 @@ enum AgentActionMenuItem: Equatable, Hashable, Sendable, CaseIterable {
         }
     }
 
-    /// Draft-owned: Skills, Snippets, and Add touch the Composer draft, so
-    /// Direct Input restores Composer before running them (ADR 0016).
     var isDraftOwned: Bool {
         switch self {
         case .addImage, .takePhoto, .pasteImage, .addFile, .skills, .snippets:
             true
-        case .backToConsole, .showChat, .showAgentTerminal, .openTerminal, .changes, .newAgent,
-            .worktreeDetails, .renameAgent, .renameWorkspace, .closeAgent:
+        case .newAgent, .worktreeDetails, .renameAgent, .renameWorkspace, .closeAgent:
             false
         }
     }
 }
 
 enum AgentActionMenuSection: Equatable, Hashable, Sendable, CaseIterable {
-    /// Leaving the Agent, which the edge swipe also does; spelled out so the
-    /// way back is discoverable without knowing the gesture.
-    case navigation
-    /// Attachments for the draft.
     case addAttachments
-    /// Session tools: the Chat/terminal switch first, then the rest.
     case sessionTools
-    /// Skills before Snippets matches the Keys keyboard tab order.
     case draftTools
-    /// Rename / close / worktree lifecycle.
     case agentLifecycle
 
     var items: [AgentActionMenuItem] {
         switch self {
-        case .navigation:
-            [.backToConsole]
         case .addAttachments:
             [.addImage, .takePhoto, .pasteImage, .addFile]
         case .sessionTools:
-            [.showChat, .showAgentTerminal, .openTerminal, .changes, .newAgent]
+            [.newAgent]
         case .draftTools:
             [.skills, .snippets]
         case .agentLifecycle:
@@ -115,17 +85,9 @@ enum AgentActionMenuSection: Equatable, Hashable, Sendable, CaseIterable {
     }
 }
 
-/// Availability and visibility rules shared by Composer Add and Direct
-/// Input's combined More menu.
 enum AgentActionMenuPolicy {
     static let composerAddSections: [AgentActionMenuSection] = [.addAttachments, .draftTools]
     static let headerAgentSections: [AgentActionMenuSection] = [.sessionTools, .agentLifecycle]
-    static let headerAgentHiddenItems: Set<AgentActionMenuItem> = [
-        .showChat, .showAgentTerminal, .openTerminal, .changes,
-    ]
-    static let directInputMoreSections: [AgentActionMenuSection] = [
-        .navigation, .addAttachments, .sessionTools, .draftTools, .agentLifecycle,
-    ]
 
     static func offersItems(
         in sections: [AgentActionMenuSection],
@@ -136,7 +98,6 @@ enum AgentActionMenuPolicy {
         }
     }
 
-    /// Optional entries hide entirely when their action is absent.
     static func isVisible(
         _ item: AgentActionMenuItem,
         actions: AgentComposerActions
@@ -154,12 +115,6 @@ enum AgentActionMenuPolicy {
             actions.startAgent != nil
         case .closeAgent:
             actions.closeAgent != nil
-        case .showChat:
-            actions.showChat != nil
-        case .showAgentTerminal:
-            actions.showAgentTerminal != nil
-        case .changes:
-            actions.showChanges != nil
         case .skills:
             actions.showSkills != nil
         case .worktreeDetails:
@@ -168,7 +123,7 @@ enum AgentActionMenuPolicy {
             actions.renameAgent != nil
         case .renameWorkspace:
             actions.renameWorkspace != nil
-        default:
+        case .snippets:
             true
         }
     }
@@ -187,8 +142,6 @@ enum AgentActionMenuPolicy {
         switch item {
         case .addImage, .takePhoto, .pasteImage, .addFile:
             actions.canBegin
-        case .openTerminal:
-            actions.openTerminal != nil && !actions.isOpeningTerminal
         default:
             true
         }
@@ -199,8 +152,6 @@ enum AgentActionMenuPolicy {
         actions: AgentComposerActions
     ) {
         switch item {
-        case .backToConsole:
-            actions.backToConsole()
         case .addImage:
             actions.addImage?()
         case .takePhoto:
@@ -209,14 +160,6 @@ enum AgentActionMenuPolicy {
             actions.pasteImage?()
         case .addFile:
             actions.addFile?()
-        case .showChat:
-            actions.showChat?()
-        case .showAgentTerminal:
-            actions.showAgentTerminal?()
-        case .openTerminal:
-            actions.openTerminal?()
-        case .changes:
-            actions.showChanges?()
         case .newAgent:
             actions.startAgent?()
         case .skills:
@@ -234,8 +177,6 @@ enum AgentActionMenuPolicy {
         }
     }
 
-    /// Production dispatch for menu taps. Direct Input supplies
-    /// `restoreComposerThen` so draft-owned actions restore Composer first.
     static func dispatch(
         _ item: AgentActionMenuItem,
         actions: AgentComposerActions,
@@ -267,12 +208,11 @@ struct AgentActionMenuSnapshot: Equatable, Sendable {
     @MainActor
     init(
         actions: AgentComposerActions,
-        sections: [AgentActionMenuSection],
-        hiddenItems: Set<AgentActionMenuItem> = []
+        sections: [AgentActionMenuSection]
     ) {
         groups = sections.compactMap { section in
             let entries = section.items
-                .filter { !hiddenItems.contains($0) && AgentActionMenuPolicy.isVisible($0, actions: actions) }
+                .filter { AgentActionMenuPolicy.isVisible($0, actions: actions) }
                 .map { item in
                     Entry(
                         item: item,

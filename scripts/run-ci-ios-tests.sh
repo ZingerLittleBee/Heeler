@@ -416,6 +416,10 @@ run_swift_test() {
     else
         status=$?
     fi
+    if [[ -n "${HEELER_CI_BUILD_COMPLETE_MARKER:-}" ]] && grep -q 'Build complete!' "$log"; then
+        mkdir -p "$(dirname "$HEELER_CI_BUILD_COMPLETE_MARKER")"
+        printf 'complete\n' > "$HEELER_CI_BUILD_COMPLETE_MARKER"
+    fi
     echo "::endgroup::"
     echo "==> $label: $((SECONDS - started))s (status $status)"
     if [[ "$status" -ne 0 ]]; then
