@@ -30,7 +30,8 @@ package struct AgentChatSource: Sendable {
     package var processInfo: (@Sendable () async throws -> PaneProcessInfo)?
     package var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
     package var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
-    package var resumedSession: @MainActor @Sendable () -> AgentSessionInfo? = { nil }
+    package var sessionSeed: @MainActor @Sendable () -> AgentSessionSeed? = { nil }
+    package var onConversationFollowed: (@MainActor @Sendable () -> Void)? = nil
     package var rememberSwitch: (@MainActor @Sendable (_ reported: String?, _ target: String) -> Void)? = nil
     package var forgetSwitch: (@MainActor @Sendable () -> Void)? = nil
     /// The Agent's pane, which a Blocked card reads and answers.
@@ -75,7 +76,8 @@ package struct AgentChatSource: Sendable {
         processInfo: (@Sendable () async throws -> PaneProcessInfo)? = nil,
         codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)? = nil,
         isSavedChat: (@MainActor @Sendable () -> Bool)? = nil,
-        resumedSession: @escaping @MainActor @Sendable () -> AgentSessionInfo? = { nil },
+        sessionSeed: @escaping @MainActor @Sendable () -> AgentSessionSeed? = { nil },
+        onConversationFollowed: (@MainActor @Sendable () -> Void)? = nil,
         rememberSwitch: (@MainActor @Sendable (_ reported: String?, _ target: String) -> Void)? = nil,
         forgetSwitch: (@MainActor @Sendable () -> Void)? = nil,
         screen: BlockedScreenIO = .unavailable,
@@ -102,7 +104,8 @@ package struct AgentChatSource: Sendable {
         self.processInfo = processInfo
         self.codexThreadHold = codexThreadHold
         self.isSavedChat = isSavedChat
-        self.resumedSession = resumedSession
+        self.sessionSeed = sessionSeed
+        self.onConversationFollowed = onConversationFollowed
         self.rememberSwitch = rememberSwitch
         self.forgetSwitch = forgetSwitch
         self.screen = screen
@@ -1092,9 +1095,10 @@ package final class AgentChatStore {
         self.timing = timing
         self.now = now
         self.lastAgentSnapshotAt = now()
+        self.hasReportedSession = source.sessionEvidence == nil && agent.agentSession != nil
         let resolution: ConversationReference.Resolution = source.sessionEvidence != nil
             ? .noSession
-            : Self.resolve(agent.agentSession, resumed: source.resumedSession(), program: program)
+            : Self.resolve(agent.agentSession, seeded: source.sessionSeed()?.session, program: program)
         self.resolution = resolution
         conversation = ChatConversationSnapshot()
         blocked = BlockedCardStore(program: program, io: source.screen)
@@ -2975,14 +2979,18 @@ package final class AgentChatStore {
     }
 
     private var codexCatalogScope: String {
-        source.sessionEvidence == nil ? "tui" : (evidenceRoot ?? "default")
+        source.sessionEvidence == nil
+            ? (followed.flatMap(activeSessionSeed(for:))?.transcriptRoot ?? "tui")
+            : (evidenceRoot ?? "default")
     }
 
     package func refreshCodexModelCatalogIfNeeded() {
         guard program == .codex, isVisible, !isSuspended, isHostConnected else { return }
         let scope = codexCatalogScope
         guard loadedCodexCatalogScope != scope, codexCatalogTask == nil else { return }
-        let configRoot = source.sessionEvidence == nil ? nil : evidenceRoot
+        let configRoot = source.sessionEvidence == nil
+            ? followed.flatMap(activeSessionSeed(for:))?.transcriptRoot
+            : evidenceRoot
         let files = source.files
         codexCatalogTask = Task { [weak self] in
             do {
@@ -3148,13 +3156,23 @@ package final class AgentChatStore {
 
     private func reportedResolution(_ session: AgentSessionInfo?) -> ConversationReference.Resolution {
         guard !hasReportedSession, source.sessionEvidence == nil else { return ConversationReference.resolve(session) }
-        return Self.resolve(session, resumed: source.resumedSession(), program: program)
+        return Self.resolve(session, seeded: source.sessionSeed()?.session, program: program)
+    }
+
+    private func activeSessionSeed(for reference: ConversationReference) -> AgentSessionSeed? {
+        guard source.sessionEvidence == nil,
+            let seed = source.sessionSeed(),
+            case .bound(let seeded) = ConversationReference.resolve(seed.session),
+            seeded.program == program,
+            reference.namesSameSession(as: seeded)
+        else { return nil }
+        return seed
     }
 
     private static func resolve(
-        _ session: AgentSessionInfo?, resumed: AgentSessionInfo?, program: ChatProgram
+        _ session: AgentSessionInfo?, seeded: AgentSessionInfo?, program: ChatProgram
     ) -> ConversationReference.Resolution {
-        guard session == nil, case .bound(let launched) = ConversationReference.resolve(resumed),
+        guard session == nil, case .bound(let launched) = ConversationReference.resolve(seeded),
             launched.program == program
         else { return ConversationReference.resolve(session) }
         return .bound(launched)
@@ -3309,7 +3327,9 @@ package final class AgentChatStore {
             !agySessionFamily.contains(reported.sessionID)
         else { return }
         let recordRevision = sessionRecordRevision
-        let configRoot = source.sessionEvidence == nil ? nil : evidenceRoot
+        let configRoot = source.sessionEvidence == nil
+            ? followed.flatMap(activeSessionSeed(for:))?.transcriptRoot
+            : evidenceRoot
         do {
             switch try await AgyTranscriptLocator(files: source.files).locate(
                 sessionID: reported.sessionID, configRoot: configRoot)
@@ -3356,13 +3376,22 @@ package final class AgentChatStore {
             return
         }
         if let engine { Task { await engine.save(force: true) } }
-        let unfollowedGeneration = followed == nil ? conversationGeneration : nil
+        let previousFollowed = followed
+        let previousPhase = conversation.phase
+        let sameSession = target.map { previousFollowed?.namesSameSession(as: $0) == true } == true
+        let unfollowedGeneration =
+            (previousFollowed == nil || (sameSession && !hasReadLive)) ? conversationGeneration : nil
         followed = target
+        let seed = target.flatMap(activeSessionSeed(for:))
+        let startsAwaitingFirstMessage =
+            seed?.isNewLaunch == true
+            && !hasReadLive
+            && (previousFollowed == nil
+                || (sameSession && previousPhase == .unavailable(.awaitingFirstMessage(program))))
         blocked.displayedInputSessionChanged()
         droidTaskStops.removeAll()
         agyRootSessionID = nil
         agySessionFamily = []
-        // What was sent went into the last conversation.
         pickGuardSends = []
         pickGuardTurnEnd = nil
         transcriptReadFailure = nil
@@ -3372,15 +3401,14 @@ package final class AgentChatStore {
             shellCommands = ChatShellCommandHistory()
         }
         noteFollow()
-        // herdr reports another session: whatever went astray, Chat follows
-        // the one the Agent is in now.
         sessionConcern = nil
         lastReadStartedAt = nil
         readToEndStartedAt = nil
         cancelPostOpenSecondary()
         postOpenSaveTask = nil
-        engine = target.map(makeEngine)
-        restored = false
+        engine = target.map { makeEngine($0, seed: seed, startsAwaitingFirstMessage: startsAwaitingFirstMessage) }
+        restored = startsAwaitingFirstMessage
+        if startsAwaitingFirstMessage, isReadingSavedCopy { isReadingSavedCopy = false }
         appliedRevision = nil
         claimedImageRevision = 0
         withdrawnSends = []
@@ -3423,7 +3451,8 @@ package final class AgentChatStore {
         if target == nil {
             showUnavailable()
         } else {
-            conversation = ChatConversationSnapshot()
+            conversation = ChatConversationSnapshot(
+                phase: startsAwaitingFirstMessage ? .unavailable(.awaitingFirstMessage(program)) : .locating)
             if let unfollowedGeneration { adoptSends(of: unfollowedGeneration) }
             if isAwaitingSession { conversation.phase = .unavailable(awaitingReason) }
             updateReadFailure()
@@ -3487,9 +3516,14 @@ package final class AgentChatStore {
         return base + "/devin-store:" + evidenceRoot
     }
 
-    private func makeEngine(_ reference: ConversationReference) -> ChatConversationEngine {
+    private func makeEngine(
+        _ reference: ConversationReference,
+        seed: AgentSessionSeed? = nil,
+        startsAwaitingFirstMessage: Bool = false
+    ) -> ChatConversationEngine {
         var agyLimits = AgyBackgroundWorkFollower.Limits()
         agyLimits.subagentIdleSettle = timing.agySubagentIdleSettle
+        let resolvedSeed = seed ?? activeSessionSeed(for: reference)
         return ChatConversationEngine(
             reference: reference,
             cacheKey: ChatCacheKey(
@@ -3497,8 +3531,9 @@ package final class AgentChatStore {
                 coreScope: transcriptCacheScope),
             files: source.files, cache: source.cache, adapter: source.adapter,
             agyBackgroundWorkLimits: agyLimits,
-            transcriptRoot: source.sessionEvidence == nil ? nil : evidenceRoot,
-            sessionMayPrecedeItsStore: source.sessionEvidence != nil, now: now)
+            transcriptRoot: source.sessionEvidence == nil ? resolvedSeed?.transcriptRoot : evidenceRoot,
+            sessionMayPrecedeItsStore: source.sessionEvidence != nil || resolvedSeed?.isNewLaunch == true,
+            startsAwaitingFirstMessage: startsAwaitingFirstMessage, now: now)
     }
 
     // MARK: Candidates
@@ -3612,6 +3647,9 @@ package final class AgentChatStore {
 
     private func switchTranscriptRoot() async throws -> String? {
         if source.sessionEvidence != nil, let evidenceRoot { return evidenceRoot }
+        if let seededRoot = followed.flatMap(activeSessionSeed(for:))?.transcriptRoot {
+            return seededRoot
+        }
         if case .following(let path) = conversation.phase,
             let root = ChatSwitchList.transcriptRoot(ofTranscript: path, program: program)
         {
@@ -4165,11 +4203,14 @@ package final class AgentChatStore {
                 source.onAgyConversationBound?(AgyTranscriptLocator.root(ofTranscript: path), rootID)
             }
         }
-        if case .following = next.phase, !waitingOutputs.isEmpty {
-            let waiting = waitingOutputs
-            waitingOutputs = []
-            for id in waiting {
-                loadOutput(id)
+        if case .following = next.phase {
+            source.onConversationFollowed?()
+            if !waitingOutputs.isEmpty {
+                let waiting = waitingOutputs
+                waitingOutputs = []
+                for id in waiting {
+                    loadOutput(id)
+                }
             }
         }
         if let linked = snapshot.transcript.links.continuedInSessionID
