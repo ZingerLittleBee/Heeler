@@ -27,13 +27,23 @@ struct OpenCodeStoreQueryTests {
         let session = try #require(fixture.sessionID)
         let harness = try OpenCodeSQLiteHarness(fixture, schema: schema)
 
-        let tail = try harness.records(Self.tail(session))
+        let tables: OpenCodeQuery.Tables
+        if version == "2.2.5" {
+            #expect(try harness.response(Self.tail(session)) == .sessionParts)
+            tables = .v2Parts
+        } else {
+            tables = .v2
+        }
+
+        let tail = try harness.records(OpenCodeQuery(session: session, kind: .tail(budget: 524_288), tables: tables))
         #expect(tail.rows.map(\.seq) == fixture.rows.map(\.seq))
         let cursor = try Self.cursor(after: tail)
-        #expect(try harness.response(OpenCodeQuery(session: session, kind: .poll(cursor))) == .unchanged(eventSeq: 12))
+        #expect(
+            try harness.response(OpenCodeQuery(session: session, kind: .poll(cursor), tables: tables))
+                == .unchanged(eventSeq: 12))
         let other = try #require(OpenCodeSessionID("ses_e6a000000001Abcdefghijklmn"))
         #expect(
-            try harness.response(OpenCodeQuery(session: other, kind: .tail(budget: 1024)))
+            try harness.response(OpenCodeQuery(session: other, kind: .tail(budget: 1024), tables: tables))
                 == .sessionMissing(otherStores: []))
     }
 
