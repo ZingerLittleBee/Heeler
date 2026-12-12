@@ -202,6 +202,7 @@ def build_scenarios() -> list[Scenario]:
                 keys=("C-u",),
                 text_input=RADIO_LONG_OTHER,
                 wait_contains=("Other:", "narrow"),
+                wait_absent=("networking",),
                 fingerprint_group=group,
                 expected={
                     "kind": "ompQuestion",
@@ -250,6 +251,7 @@ def build_scenarios() -> list[Scenario]:
                 keys=(),
                 text_input="2.1.0",
                 wait_contains=("2.1.0",),
+                wait_absent=("e.g. 2.1.0",),
                 fingerprint_group=group,
                 expected={
                     "kind": "ompQuestion",
@@ -263,6 +265,7 @@ def build_scenarios() -> list[Scenario]:
                 keys=("C-u",),
                 text_input=TEXT_LONG_VALUE,
                 wait_contains=("panes",),
+                wait_absent=("2.1.0",),
                 fingerprint_group=group,
                 expected={
                     "kind": "ompQuestion",
@@ -343,6 +346,7 @@ def build_scenarios() -> list[Scenario]:
                     keys=("C-u",),
                     text_input=NOTE_LONG_VALUE,
                     wait_contains=("Note for Core", "panes"),
+                    wait_absent=("short note",),
                     fingerprint_group="option-note-open",
                     expected={
                         "kind": "ompQuestion",
@@ -696,10 +700,17 @@ class FakeModelServer:
 
 
 class TmuxHarness:
-    def __init__(self, tmux_bin: str, socket_name: str, session_name: str = "omp") -> None:
+    def __init__(
+        self,
+        tmux_bin: str,
+        socket_name: str,
+        session_name: str = "omp",
+        subprocess_env: dict[str, str] | None = None,
+    ) -> None:
         self.tmux_bin = tmux_bin
         self.socket_name = socket_name
         self.session_name = session_name
+        self.subprocess_env = dict(subprocess_env) if subprocess_env is not None else None
 
     def _run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -707,9 +718,12 @@ class TmuxHarness:
             check=check,
             capture_output=True,
             text=True,
+            env=self.subprocess_env,
         )
 
     def start_session(self, cols: int, rows: int, cwd: Path, env: dict[str, str], command: list[str]) -> None:
+        if self.subprocess_env is None:
+            self.subprocess_env = dict(env)
         cmd_args = [
             "new-session",
             "-d",
@@ -810,6 +824,7 @@ def run_capture_matrix(
     scenario_filter: set[str] | None,
     timeout_seconds: float,
 ) -> dict[str, Any]:
+    widths = list(dict.fromkeys(widths))
     all_scenarios = build_scenarios()
     scenarios = [s for s in all_scenarios if not scenario_filter or s.name in scenario_filter]
     if not scenarios:
@@ -972,9 +987,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def parse_widths(raw: str) -> list[int]:
+    return list(dict.fromkeys(int(part.strip()) for part in raw.split(",") if part.strip()))
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    widths = [int(part.strip()) for part in args.widths.split(",") if part.strip()]
+    widths = parse_widths(args.widths)
     if not widths or any(w < 40 for w in widths):
         print("Widths must be integers >= 40", file=sys.stderr)
         return 2
