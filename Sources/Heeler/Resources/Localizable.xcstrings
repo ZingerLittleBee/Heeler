@@ -8284,28 +8284,6 @@
         }
       }
     },
-    "All Conversations Marked Done" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべての会話が完了済みです"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有对话均已标记为完成"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有對話皆已標記為完成"
-          }
-        }
-      }
-    },
     "API Key" : {
       "localizations" : {
         "ja" : {
@@ -11061,6 +11039,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所有 Agent"
+          }
+        }
+      }
+    },
+    "All Conversations Marked Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての会話が完了済みです"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有对话均已标记为完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有對話皆已標記為完成"
           }
         }
       }
@@ -15323,50 +15323,6 @@
         }
       }
     },
-    "Closed %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ を閉じました"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已关闭 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已關閉 %@"
-          }
-        }
-      }
-    },
-    "Couldn't save the long prompt on the Host. Try again, or shorten it." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "長いプロンプトをホストに保存できませんでした。もう一度試すか、短くしてください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法将长提示词保存到主机。请重试或缩短。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法將長提示詞儲存到主機。請重試或縮短。"
-          }
-        }
-      }
-    },
     "CPU %@" : {
       "comment" : "VoiceOver, Hosts list: a Host's CPU usage, as a percentage such as 42%",
       "localizations" : {
@@ -19274,6 +19230,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请在 Droid 终端中关闭技能选择器以返回对话。"
+          }
+        }
+      }
+    },
+    "Closed %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を閉じました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已關閉 %@"
           }
         }
       }
@@ -23960,6 +23938,28 @@
         }
       }
     },
+    "Couldn't save the long prompt on the Host. Try again, or shorten it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長いプロンプトをホストに保存できませんでした。もう一度試すか、短くしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将长提示词保存到主机。请重试或缩短。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將長提示詞儲存到主機。請重試或縮短。"
+          }
+        }
+      }
+    },
     "Couldn't take the photo. Try again." : {
       "localizations" : {
         "ja" : {
@@ -26725,28 +26725,6 @@
         }
       }
     },
-    "Done conversations are hidden by the filter." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完了済みの会話はフィルターで非表示になっています。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已完成的对话已被过滤隐藏。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已完成的對話已被篩選隱藏。"
-          }
-        }
-      }
-    },
     "Done Editing Routes" : {
       "localizations" : {
         "ja" : {
@@ -26765,6 +26743,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完成編輯路由"
+          }
+        }
+      }
+    },
+    "Done conversations are hidden by the filter." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了済みの会話はフィルターで非表示になっています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成的对话已被过滤隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成的對話已被篩選隱藏。"
           }
         }
       }
@@ -33924,28 +33924,6 @@
         }
       }
     },
-    "Hide Done" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完了済みを非表示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐藏已完成"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隱藏已完成"
-          }
-        }
-      }
-    },
     "HTTP exposes the device token and notification metadata. Use HTTPS except for local development." : {
       "localizations" : {
         "ja" : {
@@ -39364,6 +39342,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏详情"
+          }
+        }
+      }
+    },
+    "Hide Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了済みを非表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏已完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏已完成"
           }
         }
       }
@@ -47067,50 +47067,6 @@
         }
       }
     },
-    "Name (A–Z)" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名前（A–Z）"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名称（A–Z）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名稱（A–Z）"
-          }
-        }
-      }
-    },
-    "Name (Z–A)" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名前（Z–A）"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名称（Z–A）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名稱（Z–A）"
-          }
-        }
-      }
-    },
     "NAS" : {
       "comment" : "A Host icon choice in Edit Host: network-attached storage",
       "localizations" : {
@@ -47196,6 +47152,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此主機的帳號設定中指定 %@ 的資料夾變數名稱，即可啟動其中一個帳號。"
+          }
+        }
+      }
+    },
+    "Name (A–Z)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前（A–Z）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称（A–Z）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名稱（A–Z）"
+          }
+        }
+      }
+    },
+    "Name (Z–A)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前（Z–A）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称（Z–A）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名稱（Z–A）"
           }
         }
       }
@@ -60546,28 +60546,6 @@
         }
       }
     },
-    "Reorder Hosts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストを並べ替え"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新排列主机"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新排列主機"
-          }
-        }
-      }
-    },
     "RSA Key" : {
       "localizations" : {
         "ja" : {
@@ -63459,6 +63437,28 @@
         }
       }
     },
+    "Reorder Hosts" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを並べ替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新排列主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新排列主機"
+          }
+        }
+      }
+    },
     "Repair" : {
       "comment" : "Host Helper action button: repairs the Host Helper.",
       "localizations" : {
@@ -66300,28 +66300,6 @@
         }
       }
     },
-    "Sent to the Agent as its first prompt. Line breaks become spaces. A long prompt is saved as a file on the Host for the Agent to read." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最初のプロンプトとしてエージェントに送られます。改行はスペースになります。長いプロンプトはホスト上のファイルに保存され、エージェントが読み込みます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作为第一条提示词发送给 Agent。换行会变为空格。较长的提示词会存为主机上的文件，供 Agent 读取。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作為第一則提示詞傳送給 Agent。換行會變為空格。較長的提示詞會存成主機上的檔案，供 Agent 讀取。"
-          }
-        }
-      }
-    },
     "SFTP failed with status %llu." : {
       "localizations" : {
         "ja" : {
@@ -66407,138 +66385,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SFTP 狀態碼 %llu"
-          }
-        }
-      }
-    },
-    "Show %lld Done" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 件の完了済みを表示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示 %lld 条已完成"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示 %lld 則已完成"
-          }
-        }
-      }
-    },
-    "Show Done" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完了済みを表示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示已完成"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示已完成"
-          }
-        }
-      }
-    },
-    "Show Earlier Conversations" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以前の会話を表示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示更早的对话"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示更早的對話"
-          }
-        }
-      }
-    },
-    "Shows conversations from the last %lld days." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "直近 %lld 日間の会話を表示します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示最近 %lld 天的对话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示最近 %lld 天的對話。"
-          }
-        }
-      }
-    },
-    "Sort and Filter" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "並び替えとフィルター"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "排序和筛选"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "排序與篩選"
-          }
-        }
-      }
-    },
-    "Sort Hosts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストを並び替え"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机排序"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主機排序"
           }
         }
       }
@@ -68525,6 +68371,28 @@
         }
       }
     },
+    "Sent to the Agent as its first prompt. Line breaks become spaces. A long prompt is saved as a file on the Host for the Agent to read." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初のプロンプトとしてエージェントに送られます。改行はスペースになります。長いプロンプトはホスト上のファイルに保存され、エージェントが読み込みます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作为第一条提示词发送给 Agent。换行会变为空格。较长的提示词会存为主机上的文件，供 Agent 读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作為第一則提示詞傳送給 Agent。換行會變為空格。較長的提示詞會存成主機上的檔案，供 Agent 讀取。"
+          }
+        }
+      }
+    },
     "Sent to the background" : {
       "localizations" : {
         "ja" : {
@@ -69360,6 +69228,28 @@
         }
       }
     },
+    "Show %lld Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件の完了済みを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示 %lld 条已完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示 %lld 則已完成"
+          }
+        }
+      }
+    },
     "Show Agent Terminal" : {
       "localizations" : {
         "ja" : {
@@ -69626,6 +69516,28 @@
         }
       }
     },
+    "Show Done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了済みを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示已完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示已完成"
+          }
+        }
+      }
+    },
     "Show Dot Folders" : {
       "localizations" : {
         "ja" : {
@@ -69644,6 +69556,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示以點開頭的資料夾"
+          }
+        }
+      }
+    },
+    "Show Earlier Conversations" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前の会話を表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示更早的对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示更早的對話"
           }
         }
       }
@@ -70641,6 +70575,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示最近 %lld 天內的對話，依最新優先排序。"
+          }
+        }
+      }
+    },
+    "Shows conversations from the last %lld days." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直近 %lld 日間の会話を表示します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示最近 %lld 天的对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示最近 %lld 天的對話。"
           }
         }
       }
@@ -71940,6 +71896,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "排序方式"
+          }
+        }
+      }
+    },
+    "Sort Hosts" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを並び替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机排序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機排序"
+          }
+        }
+      }
+    },
+    "Sort and Filter" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "並び替えとフィルター"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序和筛选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序與篩選"
           }
         }
       }
@@ -80817,28 +80817,6 @@
         }
       }
     },
-    "The prompt is too long. Shorten it, or attach it as a file after the Agent starts." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロンプトが長すぎます。短くするか、エージェントの起動後にファイルとして添付してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提示词过长。请缩短，或在 Agent 启动后作为文件附加。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提示詞過長。請縮短，或在 Agent 啟動後以檔案附加。"
-          }
-        }
-      }
-    },
     "The RSA Key is corrupted" : {
       "localizations" : {
         "ja" : {
@@ -84139,6 +84117,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「進階要求欄位」中的提示詞會取代此自訂模型的這個提示詞。"
+          }
+        }
+      }
+    },
+    "The prompt is too long. Shorten it, or attach it as a file after the Agent starts." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロンプトが長すぎます。短くするか、エージェントの起動後にファイルとして添付してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示词过长。请缩短，或在 Agent 启动后作为文件附加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示詞過長。請縮短，或在 Agent 啟動後以檔案附加。"
           }
         }
       }
