@@ -10,7 +10,7 @@ package enum AgentUsageFixture {
     package static func data() throws -> Data {
         var object = try #require(JSONSerialization.jsonObject(with: vectorData()) as? [String: Any])
         var programs = try #require(object["programs"] as? [[String: Any]])
-        programs.removeAll { $0["program"] as? String == "agy" }
+        programs.removeAll { !["claude", "codex"].contains($0["program"] as? String ?? "") }
         for index in programs.indices where programs[index]["program"] as? String == "codex" {
             programs[index].removeValue(forKey: "accounts")
             programs[index].removeValue(forKey: "accountSuggestions")
@@ -27,7 +27,7 @@ package enum AgentUsageFixture {
     package static func codexAccountsReport() throws -> AgentUsageReport {
         var object = try #require(JSONSerialization.jsonObject(with: vectorData()) as? [String: Any])
         var programs = try #require(object["programs"] as? [[String: Any]])
-        programs.removeAll { $0["program"] as? String == "agy" }
+        programs.removeAll { !["claude", "codex"].contains($0["program"] as? String ?? "") }
         object["programs"] = programs
         return try AgentUsageReport.decode(JSONSerialization.data(withJSONObject: object))
     }

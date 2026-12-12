@@ -15301,28 +15301,6 @@
         }
       }
     },
-    "Couldn't save the long prompt on the Host. Try again, or shorten it." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "長いプロンプトをホストに保存できませんでした。もう一度試すか、短くしてください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法将长提示词保存到主机。请重试或缩短。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法將長提示詞儲存到主機。請重試或縮短。"
-          }
-        }
-      }
-    },
     "CPU %@" : {
       "comment" : "VoiceOver, Hosts list: a Host's CPU usage, as a percentage such as 42%",
       "localizations" : {
@@ -23912,6 +23890,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取對話。%@"
+          }
+        }
+      }
+    },
+    "Couldn't save the long prompt on the Host. Try again, or shorten it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長いプロンプトをホストに保存できませんでした。もう一度試すか、短くしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将长提示词保存到主机。请重试或缩短。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將長提示詞儲存到主機。請重試或縮短。"
           }
         }
       }
@@ -46847,50 +46847,6 @@
         }
       }
     },
-    "Name (A–Z)" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名前（A–Z）"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名称（A–Z）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名稱（A–Z）"
-          }
-        }
-      }
-    },
-    "Name (Z–A)" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名前（Z–A）"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名称（Z–A）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "名稱（Z–A）"
-          }
-        }
-      }
-    },
     "NAS" : {
       "comment" : "A Host icon choice in Edit Host: network-attached storage",
       "localizations" : {
@@ -46976,6 +46932,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此主機的帳號設定中指定 %@ 的資料夾變數名稱，即可啟動其中一個帳號。"
+          }
+        }
+      }
+    },
+    "Name (A–Z)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前（A–Z）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称（A–Z）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名稱（A–Z）"
+          }
+        }
+      }
+    },
+    "Name (Z–A)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前（Z–A）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称（Z–A）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名稱（Z–A）"
           }
         }
       }
@@ -51278,6 +51278,28 @@
         }
       }
     },
+    "Not counted in Token Usage: %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トークン使用量に含まれていません: %@。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未计入 Token 用量：%@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未計入 Token 用量：%@。"
+          }
+        }
+      }
+    },
     "Not delivered. It's no longer in the Agent's input box." : {
       "localizations" : {
         "ja" : {
@@ -52500,6 +52522,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "離線，讀取於昨天"
+          }
+        }
+      }
+    },
+    "Oh My Pi" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi"
           }
         }
       }
@@ -57876,6 +57920,28 @@
         }
       }
     },
+    "Pi" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi"
+          }
+        }
+      }
+    },
     "Pi session without a supported v2/v3 tree" : {
       "comment" : "Noun phrase inserted into “Chat can't read %@.”",
       "localizations" : {
@@ -60300,28 +60366,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "支援引號與反斜線跳脫。\n例如 %@"
-          }
-        }
-      }
-    },
-    "Reorder Hosts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストを並べ替え"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新排列主机"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新排列主機"
           }
         }
       }
@@ -63217,6 +63261,28 @@
         }
       }
     },
+    "Reorder Hosts" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを並べ替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新排列主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新排列主機"
+          }
+        }
+      }
+    },
     "Repair" : {
       "comment" : "Host Helper action button: repairs the Host Helper.",
       "localizations" : {
@@ -66058,28 +66124,6 @@
         }
       }
     },
-    "Sent to the Agent as its first prompt. Line breaks become spaces. A long prompt is saved as a file on the Host for the Agent to read." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最初のプロンプトとしてエージェントに送られます。改行はスペースになります。長いプロンプトはホスト上のファイルに保存され、エージェントが読み込みます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作为第一条提示词发送给 Agent。换行会变为空格。较长的提示词会存为主机上的文件，供 Agent 读取。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作為第一則提示詞傳送給 Agent。換行會變為空格。較長的提示詞會存成主機上的檔案，供 Agent 讀取。"
-          }
-        }
-      }
-    },
     "SFTP failed with status %llu." : {
       "localizations" : {
         "ja" : {
@@ -66165,28 +66209,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SFTP 狀態碼 %llu"
-          }
-        }
-      }
-    },
-    "Sort Hosts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストを並び替え"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机排序"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主機排序"
           }
         }
       }
@@ -68169,6 +68191,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將此按鍵傳給終端機"
+          }
+        }
+      }
+    },
+    "Sent to the Agent as its first prompt. Line breaks become spaces. A long prompt is saved as a file on the Host for the Agent to read." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初のプロンプトとしてエージェントに送られます。改行はスペースになります。長いプロンプトはホスト上のファイルに保存され、エージェントが読み込みます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作为第一条提示词发送给 Agent。换行会变为空格。较长的提示词会存为主机上的文件，供 Agent 读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作為第一則提示詞傳送給 Agent。換行會變為空格。較長的提示詞會存成主機上的檔案，供 Agent 讀取。"
           }
         }
       }
@@ -71588,6 +71632,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "排序方式"
+          }
+        }
+      }
+    },
+    "Sort Hosts" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを並び替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机排序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機排序"
           }
         }
       }
@@ -80465,28 +80531,6 @@
         }
       }
     },
-    "The prompt is too long. Shorten it, or attach it as a file after the Agent starts." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロンプトが長すぎます。短くするか、エージェントの起動後にファイルとして添付してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提示词过长。请缩短，或在 Agent 启动后作为文件附加。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提示詞過長。請縮短，或在 Agent 啟動後以檔案附加。"
-          }
-        }
-      }
-    },
     "The RSA Key is corrupted" : {
       "localizations" : {
         "ja" : {
@@ -83787,6 +83831,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「進階要求欄位」中的提示詞會取代此自訂模型的這個提示詞。"
+          }
+        }
+      }
+    },
+    "The prompt is too long. Shorten it, or attach it as a file after the Agent starts." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロンプトが長すぎます。短くするか、エージェントの起動後にファイルとして添付してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示词过长。请缩短，或在 Agent 启动后作为文件附加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示詞過長。請縮短，或在 Agent 啟動後以檔案附加。"
           }
         }
       }

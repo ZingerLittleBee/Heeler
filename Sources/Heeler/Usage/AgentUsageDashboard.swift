@@ -1214,6 +1214,9 @@ struct AgentUsageDashboard: View {
             }
             Text(Self.coverage(hosts: scope.included.map { ($0.name, $0.report) }, locale: locale,
                 calendar: calendar))
+            if let note = uncountedChatProgramsNote(scope) {
+                Text(note)
+            }
             ForEach(scope.loading) { host in
                 Text("\(host.name): Loading Usage…")
             }
@@ -1222,6 +1225,13 @@ struct AgentUsageDashboard: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 4)
         .padding(.top, 14)
+    }
+
+    private func uncountedChatProgramsNote(_ scope: AgentUsageScope) -> String? {
+        let missing = scope.uncountedChatPrograms
+        guard !missing.isEmpty else { return nil }
+        let names = missing.map(\.chatName).formatted(.list(type: .and).locale(locale))
+        return String(localized: "Not counted in Token Usage: \(names).")
     }
 
     private var loadingFooter: some View {

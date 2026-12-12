@@ -192,7 +192,12 @@ test("the query suggests a running Codex Agent's CODEX_HOME and the home listing
       const result = run("usage-query.js", ["--tz", "UTC"]);
       assert.equal(result.status, 0, result.stderr);
       const report = JSON.parse(result.stdout);
-      if (!report.refreshing) return Object.fromEntries(report.programs.map(program => [program.program, program.accountSuggestions]));
+      if (!report.refreshing) {
+        return Object.fromEntries(
+          report.programs.filter(program => program.accountSuggestions !== undefined)
+            .map(program => [program.program, program.accountSuggestions]),
+        );
+      }
       await sleep(15);
     }
     assert.fail("worker did not finish");

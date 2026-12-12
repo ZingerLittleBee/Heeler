@@ -1,12 +1,10 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { sep } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
-import { claudeContribution, claudeLineFilter } from "./claude-scanner.js";
+import { adapterFor } from "./adapters.js";
 import { ArchiveUnavailableError, codexLineFilter, forEachCodexLine } from "./codex-files.js";
 import { consumeCodexLine, finishCodexRead } from "./codex-scanner.js";
 import { codexRolloutLimits } from "./codex-limits.js";
-import { agyLineFilter, consumeAgyLine } from "./agy-scanner.js";
 import { priceContribution } from "./pricing.js";
 
 const SYNC_CHUNK = 2 << 20;
@@ -63,39 +61,14 @@ function forEachPlainFileLineSync(path, start, buffer, shouldParse, onLine, onSk
 
 async function scanSingleTask(task, cutoff, runtime, agyDirsByAccount, readBuffer) {
   const { index, file, state } = task;
-  if (file.program === "agy") {
-    const conversationId = file.conversationId || file.path.split(sep).at(-4)?.toLowerCase() || file.path;
-    const directories = agyDirsByAccount.get(file.account ?? "default") || null;
-    const seenKeys = new Set();
-    const contributions = [];
-    try {
-      if (!state.finished) {
-        forEachPlainFileLineSync(
-          file.path,
-          state.offset,
-          readBuffer,
-          agyLineFilter(state),
-          (line, offset) => {
-            state.offset = offset;
-            noteFirstRecord(state, line);
-            const contribution = consumeAgyLine(state.carry, line, conversationId, file.account, cutoff, directories);
-            if (!contribution) return;
-            if (seenKeys.has(contribution.key)) return;
-            seenKeys.add(contribution.key);
-            contributions.push(priceContribution(contribution));
-          },
-          offset => { state.offset = offset; },
-        );
-      }
-      state.finished = true;
-      state.unreadable = false;
-    } catch {
-      state.unreadable = true;
-    }
-    return { index, state, contributions };
+  const adapter = adapterFor(file.program);
+  if (!adapter) {
+    state.finished = true;
+    state.unreadable = false;
+    return { index, state, contributions: [] };
   }
 
-  if (file.program === "codex") {
+  if (adapter.kind === "codex") {
     const carry = state.carry;
     const account = state.account;
     const initialState = structuredClone(state);
@@ -162,31 +135,70 @@ async function scanSingleTask(task, cutoff, runtime, agyDirsByAccount, readBuffe
     return { index, state, contributions };
   }
 
-  const byKey = new Map();
-  const order = [];
+  const scanContext = {
+    agyDirectoriesFor: account => agyDirsByAccount.get(account ?? "default") || null,
+  };
+
+  if (adapter.dedupMode === "claude") {
+    const byKey = new Map();
+    const order = [];
+    try {
+      if (!state.finished) {
+        forEachPlainFileLineSync(
+          file.path,
+          state.offset,
+          readBuffer,
+          adapter.lineFilter(state),
+          (line, offset) => {
+            state.offset = offset;
+            noteFirstRecord(state, line);
+            const contribution = adapter.consumeLine(state, line, file, cutoff, scanContext);
+            if (!contribution) return;
+            const candidate = priceContribution(contribution);
+            const existing = byKey.get(candidate.key);
+            if (existing === undefined) {
+              byKey.set(candidate.key, candidate);
+              order.push(candidate.key);
+            } else if (existing.group === candidate.group && existing.sidechain === candidate.sidechain) {
+              if (preferredClaude(candidate, existing) >= 0) byKey.set(candidate.key, candidate);
+            } else {
+              order.push(candidate);
+            }
+          },
+          offset => { state.offset = offset; },
+        );
+      }
+      state.finished = true;
+      state.unreadable = false;
+    } catch {
+      state.unreadable = true;
+    }
+    const contributions = [];
+    for (let i = 0; i < order.length; i++) {
+      const item = order[i];
+      if (typeof item === "string") contributions.push(byKey.get(item));
+      else contributions.push(item);
+    }
+    return { index, state, contributions };
+  }
+
+  const seenKeys = new Set();
+  const contributions = [];
   try {
     if (!state.finished) {
       forEachPlainFileLineSync(
         file.path,
         state.offset,
         readBuffer,
-        claudeLineFilter(state),
+        adapter.lineFilter(state),
         (line, offset) => {
           state.offset = offset;
           noteFirstRecord(state, line);
-          if (typeof line?.cwd === "string") state.carry.directory = line.cwd;
-          const contribution = claudeContribution(line, file.path, file.account, cutoff, state.carry.directory);
+          const contribution = adapter.consumeLine(state, line, file, cutoff, scanContext);
           if (!contribution) return;
-          const candidate = priceContribution(contribution);
-          const existing = byKey.get(candidate.key);
-          if (existing === undefined) {
-            byKey.set(candidate.key, candidate);
-            order.push(candidate.key);
-          } else if (existing.group === candidate.group && existing.sidechain === candidate.sidechain) {
-            if (preferredClaude(candidate, existing) >= 0) byKey.set(candidate.key, candidate);
-          } else {
-            order.push(candidate);
-          }
+          if (seenKeys.has(contribution.key)) return;
+          seenKeys.add(contribution.key);
+          contributions.push(priceContribution(contribution));
         },
         offset => { state.offset = offset; },
       );
@@ -195,12 +207,6 @@ async function scanSingleTask(task, cutoff, runtime, agyDirsByAccount, readBuffe
     state.unreadable = false;
   } catch {
     state.unreadable = true;
-  }
-  const contributions = [];
-  for (let i = 0; i < order.length; i++) {
-    const item = order[i];
-    if (typeof item === "string") contributions.push(byKey.get(item));
-    else contributions.push(item);
   }
   return { index, state, contributions };
 }

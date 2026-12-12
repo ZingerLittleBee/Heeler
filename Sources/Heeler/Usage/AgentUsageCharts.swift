@@ -76,7 +76,9 @@ struct AgentUsageDailyChart: View {
                     Text(verbatim: "Claude Code")
                 }
                 .hidden()
-                HStack(spacing: 14) { legendPrograms }
+                AgentUsageLegendFlowLayout(horizontalSpacing: 14, verticalSpacing: 5) {
+                    legendPrograms
+                }
             }
             legendHint
         }
@@ -675,10 +677,56 @@ struct AgentUsageTokenLegend: View {
 }
 
 extension Calendar {
-    /// The plugin's days are already in the report's time zone.
     static let gmt: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         return calendar
     }()
+}
+
+private struct AgentUsageLegendFlowLayout: Layout {
+    let horizontalSpacing: CGFloat
+    let verticalSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var lineWidth: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        var totalHeight: CGFloat = 0
+        var totalWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if lineWidth > 0 && lineWidth + horizontalSpacing + size.width > maxWidth {
+                totalWidth = max(totalWidth, lineWidth)
+                totalHeight += lineHeight + verticalSpacing
+                lineWidth = size.width
+                lineHeight = size.height
+            } else {
+                lineWidth = lineWidth > 0 ? lineWidth + horizontalSpacing + size.width : size.width
+                lineHeight = max(lineHeight, size.height)
+            }
+        }
+        totalWidth = max(totalWidth, lineWidth)
+        totalHeight += lineHeight
+        return CGSize(width: totalWidth, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var lineHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += lineHeight + verticalSpacing
+                lineHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + horizontalSpacing
+            lineHeight = max(lineHeight, size.height)
+        }
+    }
 }

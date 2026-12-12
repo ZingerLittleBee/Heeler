@@ -75,9 +75,113 @@ struct AgentUsageScopeTests {
             "Could not read Usage", "Not connected",
         ])
         #expect(scope.loading.map(\.name) == ["Mini"])
-        // Unpriced throughout stays unpriced instead of reading $0.00.
         #expect(scope.total(.last30Days).estimatedCostUSD == nil)
         #expect(scope.total(.last30Days).unpricedTokens == 5)
+    }
+
+    @Test func sharedVectorIncludesOmpAndPiWithCapabilitiesAndNoActiveLimitsCards() throws {
+        let report = try AgentUsageFixture.antigravityReport()
+        let programs = try #require(report.programs)
+        #expect(programs.map(\.program) == ["claude", "codex", "agy", "omp", "pi"])
+
+        let omp = try #require(programs.first { $0.program == "omp" })
+        #expect(omp.displayName == "Oh My Pi")
+        #expect(omp.capabilities == .init(tokenUsage: true, accounts: false, usageLimits: false))
+        #expect(!omp.supportsUsageLimits)
+        #expect(omp.usageLimits.state == "disabled")
+        #expect(omp.tokenUsage.totals?.today.tokens.total == 12_900)
+
+        let pi = try #require(programs.first { $0.program == "pi" })
+        #expect(pi.displayName == "Pi")
+        #expect(pi.capabilities == .init(tokenUsage: true, accounts: false, usageLimits: false))
+        #expect(!pi.supportsUsageLimits)
+        #expect(pi.usageLimits.state == "disabled")
+        #expect(pi.tokenUsage.totals?.today.tokens.total == 800)
+
+        let activeLimitPrograms = Set(AgentUsageLimitsCard.activeReadings(for: report).map(\.program))
+        #expect(!activeLimitPrograms.contains("omp"))
+        #expect(!activeLimitPrograms.contains("pi"))
+
+        let scope = AgentUsageScope(readings: [.init(id: UUID(), name: "Studio Mac", state: .available(report))])
+        #expect(scope.programs.map(\.program) == ["claude", "codex", "agy", "omp", "pi"])
+        #expect(scope.programs.map(\.displayName) == ["Claude Code", "Codex", "Antigravity", "Oh My Pi", "Pi"])
+        #expect(scope.uncountedChatPrograms == [.amp, .devin, .droid, .grok, .opencode])
+    }
+
+    @Test func mixedVersionHostsDoNotMarkCountedProgramsAsUncounted() throws {
+        let newer = try AgentUsageFixture.antigravityReport()
+        let older = try Self.report(timeZone: "UTC", days: [("2026-10-26", 10, 0.1)])
+        let mixedScope = AgentUsageScope(readings: [
+            .init(id: UUID(), name: "Studio Mac", state: .available(newer)),
+            .init(id: UUID(), name: "Build Box", state: .available(older)),
+        ])
+
+        let omp = try #require(mixedScope.programs.first { $0.program == "omp" })
+        let pi = try #require(mixedScope.programs.first { $0.program == "pi" })
+        #expect(omp.totals.last30Days.tokens.total > 0)
+        #expect(pi.totals.last30Days.tokens.total > 0)
+        #expect(mixedScope.uncountedChatPrograms == [.amp, .devin, .droid, .grok, .opencode])
+
+        let olderOnlyScope = AgentUsageScope(readings: [
+            .init(id: UUID(), name: "Build Box", state: .available(older)),
+        ])
+        #expect(olderOnlyScope.uncountedChatPrograms.contains(.omp))
+        #expect(olderOnlyScope.uncountedChatPrograms.contains(.pi))
+    }
+
+    @Test func selfDescribingFutureProgramUsesReportedDisplayNameWithoutLimitsCard() throws {
+        let json = """
+        {
+          "version": 1,
+          "runtime": "recorded",
+          "generatedAt": "2026-10-26T09:00:00Z",
+          "timeZone": "UTC",
+          "refreshing": false,
+          "pricingVersion": "2026-12-03",
+          "scan": { "state": "complete", "coveredFrom": "2026-10-26", "skippedArchives": 0 },
+          "programs": [
+            {
+              "program": "future_agent",
+              "displayName": "Future Agent",
+              "capabilities": { "tokenUsage": true, "accounts": false, "usageLimits": false },
+              "usageLimits": { "state": "disabled" },
+              "tokenUsage": {
+                "state": "ok",
+                "totals": {
+                  "today": { "tokens": { "input": 100, "cacheRead": 0, "cacheWrite": 0, "output": 20, "reasoning": 0, "total": 120 }, "estimatedCostUSD": 0.05, "unpricedTokens": 0 },
+                  "last7Days": { "tokens": { "input": 100, "cacheRead": 0, "cacheWrite": 0, "output": 20, "reasoning": 0, "total": 120 }, "estimatedCostUSD": 0.05, "unpricedTokens": 0 },
+                  "last30Days": { "tokens": { "input": 100, "cacheRead": 0, "cacheWrite": 0, "output": 20, "reasoning": 0, "total": 120 }, "estimatedCostUSD": 0.05, "unpricedTokens": 0 }
+                },
+                "daily": [
+                  { "date": "2026-10-26", "tokens": { "input": 100, "cacheRead": 0, "cacheWrite": 0, "output": 20, "reasoning": 0, "total": 120 }, "estimatedCostUSD": 0.05, "unpricedTokens": 0 }
+                ]
+              }
+            }
+          ]
+        }
+        """
+        let report = try AgentUsageReport.decode(Data(json.utf8))
+        let program = try #require(report.programs?.first)
+        #expect(program.displayName == "Future Agent")
+        #expect(!program.supportsUsageLimits)
+        #expect(AgentUsageLimitsCard.activeReadings(for: report).isEmpty)
+
+        let scope = AgentUsageScope(readings: [.init(id: UUID(), name: "Studio Mac", state: .available(report))])
+        #expect(scope.programs.first?.displayName == "Future Agent")
+        #expect(scope.displayName(for: "future_agent") == "Future Agent")
+    }
+
+    @Test func everyChatProgramClassifiesUsageSupportAndCountedOnesAppearInVector() throws {
+        let vectorPrograms = Set((try AgentUsageFixture.antigravityReport().programs ?? []).map(\.program))
+        for program in ChatProgram.allCases {
+            switch program.usageSupport {
+            case .counted:
+                #expect(vectorPrograms.contains(program.rawValue))
+            case .notCounted(let reason):
+                #expect(!reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                #expect(!vectorPrograms.contains(program.rawValue))
+            }
+        }
     }
 
     private static func report(

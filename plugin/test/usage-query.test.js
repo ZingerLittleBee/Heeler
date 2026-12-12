@@ -55,6 +55,7 @@ test("startup records only the runtime environment in private atomic files", (t)
   assert.equal(runtime.codex, join(f.bin, "codex"));
   assert.equal(runtime.claude, join(f.bin, "claude"));
   assert.deepEqual(runtime.env, Object.fromEntries(["PATH", "HOME", "USER", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME",
+    "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR", "PI_CONFIG_DIR", "OMP_PROFILE",
     "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
     "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CODEX_CA_CERTIFICATE"].map(key => [key, f.env[key] ?? null])));
   assert.equal(runtime.env.HTTPS_PROXY, "http://proxy.invalid:3128");
@@ -143,18 +144,25 @@ test("query returns the empty cache without exposing runtime paths", async (t) =
     refreshing: false,
     scan: { state: "complete", coveredFrom: null, coveredThrough: "2026-10-23T12:34:56.000Z", skippedArchives: 0, unreadableFiles: 0 },
     programs: [
-      { program: "claude", tokenUsage: { state: "noData" }, usageLimits: { state: "error", reason: "requestFailed" },
+      { program: "claude", displayName: "Claude Code", capabilities: { tokenUsage: true, accounts: true, usageLimits: true },
+        tokenUsage: { state: "noData" }, usageLimits: { state: "error", reason: "requestFailed" },
         accounts: [{ id: "default", isDefault: true, name: null, directory: f.env.CLAUDE_CONFIG_DIR, state: "ok",
           tokenUsage: { state: "noData" }, usageLimits: { state: "error", reason: "requestFailed" } }],
         accountSuggestions: [] },
-      { program: "codex", tokenUsage: { state: "noData" }, usageLimits: { state: "error", reason: "requestFailed" },
+      { program: "codex", displayName: "Codex", capabilities: { tokenUsage: true, accounts: true, usageLimits: true },
+        tokenUsage: { state: "noData" }, usageLimits: { state: "error", reason: "requestFailed" },
         accounts: [{ id: "default", isDefault: true, name: null, directory: f.env.CODEX_HOME, state: "ok",
           tokenUsage: { state: "noData" }, usageLimits: { state: "error", reason: "requestFailed" } }],
         accountSuggestions: [] },
-      { program: "agy", tokenUsage: { state: "noData" }, usageLimits: { state: "unavailable", reason: "programMissing" },
+      { program: "agy", displayName: "Antigravity", capabilities: { tokenUsage: true, accounts: true, usageLimits: true },
+        tokenUsage: { state: "noData" }, usageLimits: { state: "unavailable", reason: "programMissing" },
         accounts: [{ id: "default", isDefault: true, name: null, directory: agyDirectory, state: "ok",
           tokenUsage: { state: "noData" }, usageLimits: { state: "unavailable", reason: "programMissing" } }],
         accountSuggestions: [] },
+      { program: "omp", displayName: "Oh My Pi", capabilities: { tokenUsage: true, accounts: false, usageLimits: false },
+        tokenUsage: { state: "noData" }, usageLimits: { state: "disabled" } },
+      { program: "pi", displayName: "Pi", capabilities: { tokenUsage: true, accounts: false, usageLimits: false },
+        tokenUsage: { state: "noData" }, usageLimits: { state: "disabled" } },
     ],
   };
   assert.deepEqual(report, expected);
@@ -260,7 +268,7 @@ test("a cached 30-day report with 60480 buckets completes within the SSH deadlin
   const report = JSON.parse(result.stdout);
   assert.equal(report.refreshing, false);
   assert.equal(report.scan.coveredFrom, new Date(start).toISOString().slice(0, 10));
-  for (const [index, { tokenUsage }] of report.programs.entries()) {
+  for (const [index, { tokenUsage }] of report.programs.slice(0, 3).entries()) {
     const hourly = 14 * (index + 1);
     assert.equal(tokenUsage.state, "ok");
     assert.equal(tokenUsage.totals.today.tokens.total, hourly * 24);

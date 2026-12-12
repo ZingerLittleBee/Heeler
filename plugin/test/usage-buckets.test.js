@@ -12,7 +12,7 @@ const accountUsage = usage => {
 
 function snapshotFor(timestamps) {
   return { complete: true, coveredSince: Date.parse(timestamps[0]), buckets: timestamps.flatMap(timestamp =>
-    ["claude", "codex", "agy"].flatMap(program =>
+    ["claude", "codex", "agy", "omp", "pi"].flatMap(program =>
       [{ model: "model" }, { directory: "/project" }].map(dimension => ({
         timestamp, program, ...dimension,
         tokens: { input: 1, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, total: 1 },
