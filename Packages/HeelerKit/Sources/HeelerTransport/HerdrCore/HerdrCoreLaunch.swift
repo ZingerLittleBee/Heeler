@@ -90,6 +90,34 @@ package enum HerdrCoreLaunch {
         }
     }
 
+    package struct TUISessionLaunch: Equatable, Sendable {
+        package let flags: [String]
+        package let sessionID: String
+        package let program: ChatProgram
+
+        package init(flags: [String], sessionID: String, program: ChatProgram) {
+            self.flags = flags
+            self.sessionID = sessionID
+            self.program = program
+        }
+    }
+
+    package static func tuiSessionStart(
+        kind: SupportedAgentKind, arguments: [String]
+    ) -> TUISessionLaunch? {
+        guard !picksASession(arguments, kind: kind) else { return nil }
+        switch kind {
+        case .claude:
+            let id = newSessionUUID()
+            return TUISessionLaunch(flags: ["--session-id", id], sessionID: id, program: .claude)
+        case .pi:
+            let id = newSessionUUID()
+            return TUISessionLaunch(flags: ["--session-id", id], sessionID: id, program: .pi)
+        default:
+            return nil
+        }
+    }
+
     package static func agentStart(
         kind: SupportedAgentKind, arguments: [String], environment: [String: String] = [:],
         openCodeVersion: String?
