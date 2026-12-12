@@ -3209,17 +3209,43 @@ package final class ConsoleStore {
     /// the whole tab and that tab is the workspace's last one (shell tabs
     /// count), which herdr turns into a workspace close.
     package func closesWorkspaceWithTab(of agent: ConsoleAgent) -> Bool {
-        guard closesTab(of: agent) else { return false }
-        var closingTabIDs: Set<String> = []
-        for pending in deferredCloseAgents {
+        guard closesTabAccountingForDeferredCloses(of: agent) else { return false }
+        var pendingPanesByOtherTab: [String: (paneCount: Int, paneIDs: Set<String>)] = [:]
+        for pending in liveDeferredCloseAgents {
             guard pending.hostID == agent.hostID,
                 pending.agent.workspaceID == agent.agent.workspaceID,
-                pending.agent.tabID != agent.agent.tabID,
-                closesTab(of: pending)
+                pending.agent.tabID != agent.agent.tabID
             else { continue }
-            closingTabIDs.insert(pending.agent.tabID)
+            var entry = pendingPanesByOtherTab[pending.agent.tabID] ?? (pending.tabPaneCount, [])
+            entry.paneCount = min(entry.paneCount, pending.tabPaneCount)
+            entry.paneIDs.insert(pending.agent.paneID)
+            pendingPanesByOtherTab[pending.agent.tabID] = entry
         }
-        return agent.workspaceTabCount - closingTabIDs.count <= 1
+        let closingTabCount = pendingPanesByOtherTab.values
+            .filter { $0.paneCount - $0.paneIDs.count <= 0 }
+            .count
+        return agent.workspaceTabCount - closingTabCount <= 1
+    }
+
+    private var liveDeferredCloseAgents: [ConsoleAgent] {
+        deferredCloseAgents.compactMap { pending in
+            if let live = rawLiveAgent(for: pending.id) {
+                return live
+            }
+            return isDeferredCloseHostRecovering(pending.hostID) ? pending : nil
+        }
+    }
+
+    private func closesTabAccountingForDeferredCloses(of agent: ConsoleAgent) -> Bool {
+        var otherPendingPaneIDs: Set<String> = []
+        for pending in liveDeferredCloseAgents {
+            guard pending.hostID == agent.hostID,
+                pending.agent.tabID == agent.agent.tabID,
+                pending.agent.paneID != agent.agent.paneID
+            else { continue }
+            otherPendingPaneIDs.insert(pending.agent.paneID)
+        }
+        return agent.tabPaneCount - otherPendingPaneIDs.count <= 1
     }
 
     private var deferredCloseAgents: [ConsoleAgent] {
@@ -3248,10 +3274,10 @@ package final class ConsoleStore {
         {
             return
         }
+        guard closeRequest(for: live) == .closeAgent(losing: []) else { return }
         if pendingAgentClose != nil {
             commitPendingAgentCloseNow()
         }
-        guard closeRequest(for: live) == .closeAgent(losing: []) else { return }
         let hostConnection = (hostStates[live.hostID]?.projection.host).map(HostMachine.Connection.init)
         let conversationIDs = synchronousConversationIDs(for: live)
         let previouslyDone: Set<ResumableConversation.ID> =
@@ -3556,17 +3582,54 @@ package final class ConsoleStore {
     /// resync refreshes the list.
     package func closeAgent(_ agent: ConsoleAgent) async throws {
         guard closingAgentIDs.insert(agent.id).inserted else { return }
+        let isDirectClose = !committingDeferredCloseInFlight.contains(agent.id)
+        let closesWholeTabWithPending =
+            isDirectClose
+            && closesWorkspaceWithTab(of: agent)
+            && !closesTab(of: agent)
+            && pendingAgentClose.map {
+                $0.agent.hostID == agent.hostID && $0.agent.agent.tabID == agent.agent.tabID
+            } == true
+            && !committingDeferredCloseInFlight.contains {
+                $0.hostID == agent.hostID
+                    && committingDeferredCloseAgents[$0]?.agent.tabID == agent.agent.tabID
+            }
+        if closesWholeTabWithPending {
+            deferredCloseTask?.cancel()
+            deferredCloseTask = nil
+        } else if isDirectClose,
+            let pending = pendingAgentClose,
+            pending.agent.hostID == agent.hostID,
+            pending.agent.agent.workspaceID == agent.agent.workspaceID,
+            closesWorkspaceWithTab(of: agent)
+        {
+            commitPendingAgentCloseNow()
+        }
         do {
-            try await closePaneOrTab(of: agent)
+            try await closePaneOrTab(of: agent, closingWholeTab: closesWholeTabWithPending)
+            if closesWholeTabWithPending,
+                pendingAgentClose?.agent.hostID == agent.hostID,
+                pendingAgentClose?.agent.agent.tabID == agent.agent.tabID
+            {
+                clearPendingCloseState()
+                rebuild()
+            }
         } catch {
+            if closesWholeTabWithPending, let pending = pendingAgentClose {
+                armDeferredCloseTimer(for: pending.id, delay: max(deferredCloseDelay / 2, .milliseconds(1)))
+            }
             closingAgentIDs.remove(agent.id)
             throw error
         }
     }
 
-    private func closePaneOrTab(of agent: ConsoleAgent) async throws {
+    private func closePaneOrTab(of agent: ConsoleAgent, closingWholeTab: Bool = false) async throws {
         let hostID = agent.hostID
-        guard closesTab(of: agent) else {
+        let closesWholeTab =
+            closingWholeTab
+            || closesTab(of: agent)
+            || (rawLiveAgent(for: agent.id)?.tabPaneCount ?? Int.max) <= 1
+        guard closesWholeTab else {
             let paneID = agent.agent.paneID
             try await projection(for: hostID).closePane(paneID)
             pins.removePin(hostID: hostID, paneID: paneID)
@@ -3575,15 +3638,15 @@ package final class ConsoleStore {
             return
         }
         let tabID = agent.agent.tabID
-        let closing = agents.filter { $0.hostID == hostID && $0.agent.tabID == tabID }
-        let pinnedPaneIDs = closing
-            .map(\.agent.paneID)
+        let liveInTab = hostStates[hostID]?.projection.agentsByPane.values.filter { $0.agent.tabID == tabID } ?? []
+        let closing = agents.filter { $0.hostID == hostID && $0.agent.tabID == tabID } + liveInTab + [agent]
+        let pinnedPaneIDs = Set(closing.map(\.agent.paneID))
             .filter { pins.isPinned(hostID: hostID, paneID: $0) }
         try await projection(for: hostID).closeTab(tabID)
         for paneID in pinnedPaneIDs {
             pins.removePin(hostID: hostID, paneID: paneID)
         }
-        forgetFiles(openedBy: terminalIDs(of: closing + [agent]), on: hostID)
+        forgetFiles(openedBy: terminalIDs(of: closing), on: hostID)
         rebuild()
     }
 
