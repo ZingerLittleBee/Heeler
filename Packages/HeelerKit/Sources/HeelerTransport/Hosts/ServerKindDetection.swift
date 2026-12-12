@@ -70,6 +70,7 @@ package struct ServerKindDetection: Equatable, Sendable {
     package let tmux: TmuxFinding
     package let rex: RexFinding
     package let runningNamedCoreSessions: [String]
+    package let savedMachines: [HerdrSavedMachine]
     /// What the probe read, for the paths a confirmed tmux Host stores.
     private let tmuxReport: TmuxProbe.Report?
     /// The one fact a refused session name still leaves: which exec this Host took.
@@ -80,8 +81,19 @@ package struct ServerKindDetection: Equatable, Sendable {
     private static let herdrRead =
         "\(HerdrHostPath.pathExport); exec \(SSHTransportSettings.defaultSessionListCommand)"
 
-    package static func script(session: String, nonce: String) -> Data {
-        ServerKindDetectionScript.script(session: session, nonce: nonce, herdrRead: herdrRead)
+    private static func herdrMachinesRead(launcher: HerdrLauncher?) -> String {
+        if let launcher {
+            return launcher.machineListCommand
+        }
+        return "\(HerdrHostPath.pathExport); exec \(SSHTransportSettings.defaultMachineListCommand)"
+    }
+
+    package static func script(session: String, nonce: String, herdrLauncher: HerdrLauncher? = nil) -> Data {
+        ServerKindDetectionScript.script(
+            session: session,
+            nonce: nonce,
+            herdrRead: herdrRead,
+            herdrMachinesRead: herdrMachinesRead(launcher: herdrLauncher))
     }
 
     /// The one exec. It throws when the exec failed or its output was cut short,
@@ -89,6 +101,7 @@ package struct ServerKindDetection: Equatable, Sendable {
     /// never asked about tmux; Rex is looked for by its named pipe.
     package static func run(
         over connection: any ServerKindDetectionConnection, session: String,
+        herdrLauncher: HerdrLauncher? = nil,
         nonce: String = UUID().uuidString
     ) async throws -> ServerKindDetection {
         let platform = try await connection.corePlatform()
@@ -96,7 +109,8 @@ package struct ServerKindDetection: Equatable, Sendable {
             platform == .nativeWindows
             ? try await connection.runWindowsCommand(
                 ServerKindDetectionScript.windowsCommand(session: session, nonce: nonce), for: .serverKindDetection)
-            : try await connection.runServerKindDetection(script(session: session, nonce: nonce))
+            : try await connection.runServerKindDetection(
+                script(session: session, nonce: nonce, herdrLauncher: herdrLauncher))
         guard result.exitStatus == 0 else {
             throw TransportError.malformedResponse(
                 String(localized: "Server Kind detection exited with status \(result.exitStatus)."))
@@ -119,6 +133,7 @@ package struct ServerKindDetection: Equatable, Sendable {
         tmux = Self.tmux(output.tmux, isNativeWindows: isNativeWindows)
         rex = Self.rex(output.rex)
         runningNamedCoreSessions = output.runningNamedCoreSessions
+        savedMachines = output.savedMachines
     }
 
     private struct SessionList: Decodable {
@@ -207,7 +222,8 @@ package struct ServerKindDetection: Equatable, Sendable {
         rex: RexFinding,
         tmuxReport: TmuxProbe.Report? = nil,
         isNativeWindows: Bool,
-        runningNamedCoreSessions: [String] = []
+        runningNamedCoreSessions: [String] = [],
+        savedMachines: [HerdrSavedMachine] = []
     ) {
         self.herdrTUI = herdrTUI
         self.herdrCore = herdrCore
@@ -216,6 +232,7 @@ package struct ServerKindDetection: Equatable, Sendable {
         self.tmuxReport = tmuxReport
         self.isNativeWindows = isNativeWindows
         self.runningNamedCoreSessions = runningNamedCoreSessions
+        self.savedMachines = savedMachines
     }
 }
 

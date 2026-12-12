@@ -100513,6 +100513,186 @@
     },
     "−%lld" : {
       "shouldTranslate" : false
+    },
+    "%@ already connects through a Jump Host, so Heeler cannot add machines through it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已通过跳板机连接，因此 Heeler 无法通过它添加机器。"
+          }
+        }
+      }
+    },
+    "After saving this Host, open it to add these herdr saved machines through it as a Jump Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存此主机后，打开它即可将这些 herdr 已保存的机器通过它作为跳板机添加。"
+          }
+        }
+      }
+    },
+    "Could Not Add Machine" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加机器"
+          }
+        }
+      }
+    },
+    "Could not determine this machine's address from %@'s SSH config." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从 %@ 的 SSH 配置中确定此机器的地址。"
+          }
+        }
+      }
+    },
+    "Could not load credentials for %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载 %@ 的凭据。"
+          }
+        }
+      }
+    },
+    "Could not read SSH config for this machine on %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在 %@ 上读取此机器的 SSH 配置。"
+          }
+        }
+      }
+    },
+    "Could not read SSH config on %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 %@ 上的 SSH 配置。"
+          }
+        }
+      }
+    },
+    "Disabled" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停用"
+          }
+        }
+      }
+    },
+    "Machines saved in herdr on %@. Adding one creates a Host reached through %@ as a Jump Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@ 的 herdr 中保存的机器。添加后会创建一个通过 %2$@ 作为跳板机连接的主机。"
+          }
+        }
+      }
+    },
+    "Machines saved in herdr on %@. Adding one creates a Host reached through %@ as a Jump Host using the same password." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@ 的 herdr 中保存的机器。添加后会创建一个通过 %2$@ 作为跳板机连接的主机，并使用相同密码。"
+          }
+        }
+      }
+    },
+    "Machines saved in herdr on %@. Adding one creates a Host reached through %@ as a Jump Host using the same SSH certificate." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@ 的 herdr 中保存的机器。添加后会创建一个通过 %2$@ 作为跳板机连接的主机，并使用相同 SSH 证书。"
+          }
+        }
+      }
+    },
+    "No password is saved for %@. Edit the Host and enter one." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未为 %@ 保存密码。请编辑该主机并输入密码。"
+          }
+        }
+      }
+    },
+    "OpenSSH (ssh) is not available on %@ to read its SSH config." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上没有可用的 OpenSSH（ssh），无法读取其 SSH 配置。"
+          }
+        }
+      }
+    },
+    "Saved Machines" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的机器"
+          }
+        }
+      }
+    },
+    "SSH on %@ reaches this machine through ProxyJump (%@). Heeler supports a single Jump Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 上的 SSH 通过 ProxyJump（%2$@）连接此机器。Heeler 仅支持单跳跳板机。"
+          }
+        }
+      }
+    },
+    "SSH on %@ uses a custom ProxyCommand for this machine, which Heeler cannot forward through a Jump Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上的 SSH 为此机器配置了自定义 ProxyCommand，Heeler 无法通过跳板机转发。"
+          }
+        }
+      }
+    },
+    "This Host connects through a Jump Host, so its herdr saved machines cannot be added through it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机通过跳板机连接，因此无法通过它添加其 herdr 已保存的机器。"
+          }
+        }
+      }
+    },
+    "This saved machine has an unsupported SSH target." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此已保存机器的 SSH 目标不受支持。"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"
