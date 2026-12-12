@@ -42,7 +42,7 @@ jobs:
           )
           tracked.discard("")
           raw = subprocess.check_output(
-              ["git", "log", "-m", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
+              ["git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
           )
           mtimes = {}
           cur_ts = None
@@ -68,16 +68,18 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: Packages/HeelerKit/.build
-          key: macos-heelerkit-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          key: macos-heelerkit-build-v2-${{ runner.arch }}-branch-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
           restore-keys: |
-            macos-heelerkit-build-v1-${{ runner.arch }}-
+            macos-heelerkit-build-v2-${{ runner.arch }}-branch-
 
       - name: Run HeelerKit unit tests
         timeout-minutes: 20
+        env:
+          HEELER_CI_BUILD_COMPLETE_MARKER: ${{ github.workspace }}/.ci/heelerkit-build-complete
         run: make test-ci-macos-unit
 
       - name: Save HeelerKit build cache
-        if: ${{ success() && steps.heelerkit-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.heelerkit-cache.outputs.cache-hit != 'true' && hashFiles('.ci/heelerkit-build-complete') != '' }}
         uses: actions/cache/save@v4
         with:
           path: Packages/HeelerKit/.build
@@ -118,7 +120,7 @@ jobs:
           )
           tracked.discard("")
           raw = subprocess.check_output(
-              ["git", "log", "-m", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
+              ["git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
           )
           mtimes = {}
           cur_ts = None
@@ -143,18 +145,18 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: Packages/HeelerKit/.build
-          key: macos-heelerkit-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          key: macos-heelerkit-build-v2-${{ runner.arch }}-branch-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
           restore-keys: |
-            macos-heelerkit-build-v1-${{ runner.arch }}-
+            macos-heelerkit-build-v2-${{ runner.arch }}-branch-
 
       - name: Restore HeelerSSH build cache
         id: heelerssh-cache
         uses: actions/cache/restore@v4
         with:
           path: Packages/HeelerSSH/.build
-          key: macos-heelerssh-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerSSH/**') }}
+          key: macos-heelerssh-build-v2-${{ runner.arch }}-${{ hashFiles('Packages/HeelerSSH/**') }}
           restore-keys: |
-            macos-heelerssh-build-v1-${{ runner.arch }}-
+            macos-heelerssh-build-v2-${{ runner.arch }}-
 
       - name: Cache pinned herdr-core archive
         uses: actions/cache@v4
@@ -211,7 +213,7 @@ jobs:
           )
           tracked.discard("")
           raw = subprocess.check_output(
-              ["git", "log", "-m", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
+              ["git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--format=%x01%ct", "--name-only", "-z", "--", *paths]
           )
           mtimes = {}
           cur_ts = None
@@ -236,9 +238,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: Packages/HeelerKit/.build
-          key: macos-heelerkit-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          key: macos-heelerkit-build-v2-${{ runner.arch }}-branch-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
           restore-keys: |
-            macos-heelerkit-build-v1-${{ runner.arch }}-
+            macos-heelerkit-build-v2-${{ runner.arch }}-branch-
 
       - name: Install tmux for the tmux Host suite
         env:
