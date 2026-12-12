@@ -38,6 +38,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show OpenCode 2.4.3 replies in **Chat** as they stream and complete by reading assistant text, reasoning, and tool parts from `session_part` when `session_message.data.content` is empty, while keeping inline `content` support for older sessions in the same database. (#1153)
 - Keep a long **Chat** smooth while the Agent replies. Each new line of the reply reprocessed the whole loaded conversation; Chat now reuses the earlier turns and redoes only the newest one. (PR #1184)
 - Keep the **Agents** list smooth while Agents on a herdr-core Host change status. One Agent's status, turn or foreground change rebuilt the whole Host's rows; it now updates only that Agent's rows unless the pane moved, changed folder or changed program. (PR #1183)
 - Open a terminal with long colored history with less work before it shows. Heeler checked every color code in the history for terminal modes one byte at a time; it now steps over them. (PR #1185)

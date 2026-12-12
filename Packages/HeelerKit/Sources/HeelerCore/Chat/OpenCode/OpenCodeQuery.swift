@@ -28,8 +28,7 @@ package struct OpenCodeQuery: Equatable, Sendable {
         /// OpenCode 2's `session_v2` and `session_message`, where 2.x also keeps
         /// the sessions it imported from 1.x.
         case v2
-        /// OpenCode 1.x's `session`, `message` and `part`, for a session no
-        /// OpenCode 2 has imported.
+        case v2Parts
         case v1
     }
 
@@ -90,6 +89,7 @@ package enum OpenCodeQueryResponse: Equatable, Sendable {
     /// The event counter has not moved since the cursor's read.
     case unchanged(eventSeq: Int64?)
     case records(OpenCodeRecords)
+    case sessionParts
     /// The store has no such session. `otherStores` names the store files
     /// beside the default one (`opencode-<channel>.db`), on tail reads only.
     case sessionMissing(otherStores: [String])
