@@ -44,6 +44,10 @@ struct HostMachineDetailView: View {
     @State private var didCopyDeviceKey = false
     @State private var isFailureDetailExpanded = false
     @State private var isConfirmingHostKeyReplacement = false
+    @State private var resolvingSavedMachineID: String?
+    @State private var savedMachineResolveTask: Task<Void, Never>?
+    @State private var savedMachineDraft: HerdrSavedMachineDraft?
+    @State private var savedMachineFailure: String?
     /// Updates, opened on the item whose failed row asked why.
     @State private var updatesRequest: HostUpdatesRequest?
     @Environment(\.hostRemovalDependencies) private var removalDependencies
@@ -126,7 +130,12 @@ struct HostMachineDetailView: View {
             guard let machine else { return }
             Task { await console.redialAfterLook(at: machine) }
         }
-        .onDisappear { scanner.cancel() }
+        .onDisappear {
+            scanner.cancel()
+            savedMachineResolveTask?.cancel()
+            savedMachineResolveTask = nil
+            resolvingSavedMachineID = nil
+        }
     }
 
     private var connectionAsksForKey: Bool {
@@ -152,6 +161,7 @@ struct HostMachineDetailView: View {
         List {
             expiredCertificateSection(machine)
             serversSection(machine)
+            savedMachinesSection(machine)
             routesSection(machine)
             if let replacement = scanner.pendingHostKeyReplacement {
                 HostKeyReplacementSection(replacement: replacement) {
@@ -181,8 +191,9 @@ struct HostMachineDetailView: View {
         }
         .modifier(
             HostMachineDetailSheets(
-                catalog: catalog, machine: machine, scan: scan, isEditing: $isEditing,
-                isAddingByName: $isAddingByName, setupGuideBackend: $setupGuideBackend,
+                catalog: catalog, discoveries: discoveries, dependencies: dependencies, machine: machine, scan: scan,
+                isEditing: $isEditing, isAddingByName: $isAddingByName, setupGuideBackend: $setupGuideBackend,
+                savedMachineDraft: $savedMachineDraft, savedMachineFailure: $savedMachineFailure,
                 turnOn: { turnOn($0) }))
         .modifier(HostUpdatesSheet(store: updates, request: $updatesRequest))
         .alert("Trust this Host?", isPresented: fingerprintAlertPresented, presenting: scanner.pendingFingerprint) { _ in
@@ -496,6 +507,150 @@ struct HostMachineDetailView: View {
         .padding(.vertical, 2)
     }
 
+    @ViewBuilder
+    private func savedMachinesSection(_ machine: HostMachine) -> some View {
+        let machines = savedMachines(for: machine)
+        if !machines.isEmpty {
+            let sourceBlock = HerdrSavedMachineImporter.sourceBlock(for: machine)
+            let certBlocked = isCertificateBlocked(machine)
+            Section {
+                ForEach(machines) { @Sendable savedMachine in
+                    MainActorContent {
+                        savedMachineRow(
+                            savedMachine,
+                            on: machine,
+                            sourceBlock: sourceBlock,
+                            certBlocked: certBlocked)
+                    }
+                }
+            } header: {
+                Text("Saved Machines")
+            } footer: {
+                savedMachinesFooter(machine: machine, sourceBlock: sourceBlock)
+            }
+            .accessibilityIdentifier("hosts.host.savedMachines")
+        }
+    }
+
+    private func savedMachines(for machine: HostMachine) -> [HerdrSavedMachine] {
+        scan?.savedMachines ?? discoveries.savedMachines(on: machine.id)
+    }
+
+    @ViewBuilder
+    private func savedMachineRow(
+        _ savedMachine: HerdrSavedMachine,
+        on machine: HostMachine,
+        sourceBlock: HerdrSavedMachineImportBlock?,
+        certBlocked: Bool
+    ) -> some View {
+        if let existing = HerdrSavedMachineImporter.matchingMachine(
+            for: savedMachine, on: machine, in: catalog.machines)
+        {
+            NavigationLink(value: HostDetailDestination.host(existing.representative.id, isRequested: false)) {
+                HStack(spacing: 12) {
+                    savedMachineTitle(savedMachine, dimmed: false)
+                    Spacer(minLength: 0)
+                    Text("Added")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("hosts.host.savedMachine.added.\(savedMachine.id)")
+        } else if sourceBlock != nil {
+            savedMachineTitle(savedMachine, dimmed: true)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("hosts.host.savedMachine.blocked.\(savedMachine.id)")
+        } else {
+            let isResolving = resolvingSavedMachineID == savedMachine.id
+            Button {
+                resolveSavedMachine(savedMachine, on: machine)
+            } label: {
+                HStack(spacing: 12) {
+                    savedMachineTitle(savedMachine, dimmed: false)
+                    Spacer(minLength: 0)
+                    if isResolving {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Text("Add")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.tint)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(resolvingSavedMachineID != nil || certBlocked)
+            .accessibilityIdentifier("hosts.host.savedMachine.add.\(savedMachine.id)")
+        }
+    }
+
+    private func savedMachineTitle(_ savedMachine: HerdrSavedMachine, dimmed: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(savedMachine.displayName)
+                .foregroundStyle(dimmed ? Color.secondary : Color.primary)
+            Text(savedMachineSubtitle(savedMachine))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func savedMachineSubtitle(_ savedMachine: HerdrSavedMachine) -> String {
+        var parts = [savedMachine.target]
+        if let session = savedMachine.session {
+            parts.append(session)
+        }
+        if !savedMachine.enabled {
+            parts.append(String(localized: "Disabled"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private func savedMachinesFooter(
+        machine: HostMachine,
+        sourceBlock: HerdrSavedMachineImportBlock?
+    ) -> some View {
+        if let sourceBlock {
+            Text(sourceBlock.message(sourceHostName: machine.name))
+        } else if machine.representative.authMethod == .password {
+            Text(
+                "Machines saved in herdr on \(machine.name). Adding one creates a Host reached through \(machine.name) as a Jump Host using the same password."
+            )
+        } else if machine.representative.authMethod == .deviceKey,
+            machine.representative.certificateProfileID != nil
+        {
+            Text(
+                "Machines saved in herdr on \(machine.name). Adding one creates a Host reached through \(machine.name) as a Jump Host using the same SSH certificate."
+            )
+        } else {
+            Text(
+                "Machines saved in herdr on \(machine.name). Adding one creates a Host reached through \(machine.name) as a Jump Host."
+            )
+        }
+    }
+
+    private func resolveSavedMachine(_ savedMachine: HerdrSavedMachine, on machine: HostMachine) {
+        guard resolvingSavedMachineID == nil else { return }
+        resolvingSavedMachineID = savedMachine.id
+        let deps = dependencies
+        savedMachineResolveTask = Task {
+            let result = await HerdrSavedMachineImporter.resolve(
+                savedMachine, on: machine, dependencies: deps)
+            guard !Task.isCancelled else { return }
+            resolvingSavedMachineID = nil
+            savedMachineResolveTask = nil
+            switch result {
+            case .success(let draft):
+                savedMachineDraft = draft
+            case .failure(let error):
+                savedMachineFailure = error.message(sourceHostName: machine.name)
+            }
+        }
+    }
+
     // MARK: Connection
 
     private var deviceCertificate: DeviceKeyCertificate? {
@@ -807,12 +962,22 @@ struct HostMachineDetailView: View {
 /// chain exceeds Xcode 26.6's type-checking limit.
 private struct HostMachineDetailSheets: ViewModifier {
     let catalog: HostStore
+    let discoveries: HostServerDiscoveryStore
+    let dependencies: HostOnboardingDependencies
     let machine: HostMachine
     let scan: HostServerScan?
     @Binding var isEditing: Bool
     @Binding var isAddingByName: Bool
     @Binding var setupGuideBackend: HostSetupBackend?
+    @Binding var savedMachineDraft: HerdrSavedMachineDraft?
+    @Binding var savedMachineFailure: String?
     let turnOn: (HostServerKey) -> Void
+
+    private var savedMachineFailurePresented: Binding<Bool> {
+        Binding(
+            get: { savedMachineFailure != nil },
+            set: { if !$0 { savedMachineFailure = nil } })
+    }
 
     func body(content: Content) -> some View {
         content
@@ -830,6 +995,20 @@ private struct HostMachineDetailSheets: ViewModifier {
                         alreadyConnected: true,
                         onClose: { setupGuideBackend = nil })
                 }
+            }
+            .sheet(item: $savedMachineDraft) { item in
+                NewHostWizardView(
+                    catalog: catalog,
+                    discoveries: discoveries,
+                    dependencies: dependencies,
+                    prefill: item.draft,
+                    preferredServer: item.preferredServer
+                ) { _ in }
+            }
+            .alert("Could Not Add Machine", isPresented: savedMachineFailurePresented) {
+                Button("OK", role: .cancel) { savedMachineFailure = nil }
+            } message: {
+                Text(savedMachineFailure ?? "")
             }
     }
 }

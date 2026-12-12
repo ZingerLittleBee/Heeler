@@ -184,7 +184,10 @@ package final class HostServerScanner {
         }
         let outcome: Result<HostServerScan, Failure>
         do {
-            outcome = .success(HostServerScan(try await ServerKindDetection.run(over: connection, session: "")))
+            outcome = .success(
+                HostServerScan(
+                    try await ServerKindDetection.run(
+                        over: connection, session: "", herdrLauncher: settings.herdrLauncher)))
         } catch {
             outcome = .failure(Failure(error, host: host))
         }

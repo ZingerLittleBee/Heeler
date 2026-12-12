@@ -4,6 +4,7 @@ import HeelerCore
 /// How to reach one Host, authenticate against it, and find its herdr socket.
 package struct SSHTransportSettings: Sendable {
     package static let defaultSessionListCommand = "herdr session list --json"
+    package static let defaultMachineListCommand = "herdr machine list --json"
     package static let defaultStageDirectoryCommand =
         "/bin/sh -c 'umask 077; "
         + "directory=$(mktemp -d \"${TMPDIR:-/tmp}/heeler.XXXXXXXX\") || exit 1; "
