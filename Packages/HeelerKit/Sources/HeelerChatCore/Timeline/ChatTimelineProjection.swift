@@ -57,8 +57,6 @@ package enum ChatTimelineProjection {
         }
     }
 
-    /// Memoizes settled turn segments so 1-second streaming updates on the
-    /// newest turn skip re-projecting and re-summarizing unchanged earlier turns.
     package final class Cache {
         package struct Key: Hashable {
             package let segmentDigest: Int
@@ -99,6 +97,12 @@ package enum ChatTimelineProjection {
         }
 
         private var entries: [ChatRowID: (key: Key, entry: Entry)] = [:]
+        private var identity: ChatTimelineState.Identity?
+        fileprivate var prefix: SettledPrefix?
+
+#if DEBUG
+        package fileprivate(set) var lastPartitionedRowCount = 0
+#endif
 
         package init() {}
 
@@ -111,8 +115,16 @@ package enum ChatTimelineProjection {
             entries[id] = (key, entry)
         }
 
+        package func prepare(for identity: ChatTimelineState.Identity) {
+            guard self.identity != identity else { return }
+            removeAll()
+            self.identity = identity
+        }
+
         package func removeAll() {
             entries.removeAll()
+            prefix = nil
+            identity = nil
         }
     }
 
@@ -126,6 +138,7 @@ package enum ChatTimelineProjection {
     }
 
     private struct Segment {
+        let start: Int
         /// The prompt or notice that opened the turn.
         var head: ChatRow?
         var body: [ChatRow] = []
@@ -147,112 +160,226 @@ package enum ChatTimelineProjection {
         }
     }
 
+    private struct Partition {
+        var segments: [Segment] = []
+        var olderRows: [ChatRow] = []
+        var olderEnd = 0
+        var pending: [ChatRow] = []
+        var hasOlder = false
+    }
+
+    fileprivate struct SettledPrefix {
+        let output: Output
+        let tailStart: Int
+        let rowIDs: Set<ChatRowID>
+        let turns: [ChatTurn]
+        let records: [ChatRowID: ChatTurn]
+        let precedingTurnEnd: ChatTurnEnd?
+        let signals: ChatTurnSignals
+        var rows: [ChatRow]
+        var open: Set<ChatRowID>
+    }
+
     package static func project(
         _ rows: [ChatRow], turns: [ChatTurn], precedingTurnEnd: ChatTurnEnd? = nil, signals: ChatTurnSignals,
         open: Set<ChatRowID>, cache: Cache? = nil
     ) -> Output {
-        var output = Output(rows: [], owners: [:])
-        output.rows.reserveCapacity(rows.count)
-        var segments: [Segment] = []
-        var pending: [ChatRow] = []
-        var hasOlder = false
+#if DEBUG
+        cache?.lastPartitionedRowCount = 0
+#endif
+        if let cache, let prefix = cache.prefix,
+            prefix.turns == turns, prefix.precedingTurnEnd == precedingTurnEnd, prefix.signals == signals,
+            let output = reprojectTail(rows, prefix: prefix, open: open, cache: cache)
+        {
+            cache.prefix?.rows = rows
+            cache.prefix?.open = open
+            return output
+        }
+        cache?.prefix = nil
         let records = Dictionary(turns.map { (ChatRowID.entry($0.firstEntryID), $0) }, uniquingKeysWith: { _, last in last })
-        for var row in rows {
+        let full = partition(
+            rows[...], records: records, precedingTurnEnd: precedingTurnEnd, signals: signals, cache: cache)
+        let headersByEntry = cache == nil ? [:] : indexOpenHeaders(open)
+        var output = Output(rows: full.olderRows, owners: [:])
+        output.rows.reserveCapacity(rows.count)
+        var firstUnspacedRow = 0
+        for (index, segment) in full.segments.enumerated() {
+            let isNewest = index == full.segments.count - 1
+            let phase = isNewest ? newestPhase(of: segment, signals: signals) : .settled
+            let isPartial =
+                index == 0 && segment.head == nil && segment.record == nil && full.hasOlder
+                && !signals.olderAwaitsUser
+            if let cache, isNewest, index > 0, phase != .settled,
+                full.olderEnd <= segment.start,
+                rows.suffix(full.pending.count).allSatisfy(isPending)
+            {
+                applySpacing(to: &output.rows, startingAt: 0)
+                firstUnspacedRow = output.rows.count
+                cache.prefix = SettledPrefix(
+                    output: output, tailStart: segment.start, rowIDs: Set(rows[..<segment.start].map(\.id)),
+                    turns: turns, records: records, precedingTurnEnd: precedingTurnEnd, signals: signals,
+                    rows: rows, open: open)
+            }
+            appendSegment(
+                segment, phase: phase, folds: !isPartial, signals: signals, open: open,
+                headersByEntry: headersByEntry, cache: cache, into: &output)
+        }
+        output.rows.append(contentsOf: full.pending)
+        applySpacing(to: &output.rows, startingAt: firstUnspacedRow)
+        return output
+    }
+
+    private static func reprojectTail(
+        _ rows: [ChatRow], prefix: SettledPrefix, open: Set<ChatRowID>, cache: Cache
+    ) -> Output? {
+        let start = prefix.tailStart
+        let previousEnd = transcriptEnd(in: prefix.rows)
+        let end = transcriptEnd(in: rows)
+        guard end >= previousEnd,
+            !open.symmetricDifference(prefix.open).contains(where: { header in
+                entryRowID(for: header).map { prefix.rowIDs.contains($0) } ?? false
+            }),
+            rows[start..<previousEnd].elementsEqual(prefix.rows[start..<previousEnd], by: matchesTailRow),
+            rows[previousEnd..<end].allSatisfy(canAppendTailRow),
+            rows[..<start].elementsEqual(prefix.rows[..<start], by: {
+                $0.id == $1.id && $0.revision == $1.revision && $0.isNested == $1.isNested && $0.isMuted == $1.isMuted
+            })
+        else { return nil }
+
+        let tail = partition(
+            rows[start...], records: prefix.records, precedingTurnEnd: nil, signals: prefix.signals, cache: cache)
+        guard tail.segments.count == 1, let segment = tail.segments.first,
+            segment.start == start, segment.head != nil || segment.record != nil
+        else { return nil }
+        let phase = newestPhase(of: segment, signals: prefix.signals)
+        guard phase != .settled else { return nil }
+
+        var output = prefix.output
+        appendSegment(
+            segment, phase: phase, folds: true, signals: prefix.signals, open: open,
+            headersByEntry: [:], cache: nil, into: &output)
+        output.rows.append(contentsOf: tail.pending)
+        applySpacing(to: &output.rows, startingAt: prefix.output.rows.count)
+        return output
+    }
+
+    private static func transcriptEnd(in rows: [ChatRow]) -> Int {
+        var end = rows.endIndex
+        while end > 0, isPending(rows[end - 1]) { end -= 1 }
+        return end
+    }
+
+    private static func matchesTailRow(_ row: ChatRow, _ previous: ChatRow) -> Bool {
+        guard row.id == previous.id else { return false }
+        switch (row.content, previous.content) {
+        case (.divider, .divider): return row.revision == previous.revision
+        case (_, .divider): return false
+        default: return canAppendTailRow(row)
+        }
+    }
+
+    private static func canAppendTailRow(_ row: ChatRow) -> Bool {
+        switch row.content {
+        case .olderHistory, .pending, .divider: false
+        default: true
+        }
+    }
+
+    private static func isPending(_ row: ChatRow) -> Bool {
+        if case .pending = row.content { return true }
+        return false
+    }
+
+    private static func partition(
+        _ rows: ArraySlice<ChatRow>, records: [ChatRowID: ChatTurn], precedingTurnEnd: ChatTurnEnd?,
+        signals: ChatTurnSignals, cache: Cache?
+    ) -> Partition {
+#if DEBUG
+        cache?.lastPartitionedRowCount += rows.count
+#endif
+        var partition = Partition()
+        for index in rows.indices {
+            var row = rows[index]
             if !signals.isLive { row = lastSeen(row) }
             if case .olderHistory(let older) = row.content {
-                hasOlder = older != .reachedStart
-                output.rows.append(row)
+                partition.hasOlder = older != .reachedStart
+                partition.olderRows.append(row)
+                partition.olderEnd = index + 1
                 continue
             }
             // A message sent from Chat opens no turn of its own: one the
             // program holds, or that never arrived, would otherwise settle
             // the turn still running above it. It follows every turn.
-            if case .pending = row.content {
-                pending.append(row)
+            if isPending(row) {
+                partition.pending.append(row)
             } else if let record = records[row.id] {
                 let isHead = holdsHead(row)
-                segments.append(Segment(head: isHead ? row : nil, body: isHead ? [] : [row], record: record))
-            } else if turns.isEmpty, case .user(let message) = row.content, message.delivery == .direct {
+                partition.segments.append(
+                    Segment(start: index, head: isHead ? row : nil, body: isHead ? [] : [row], record: record))
+            } else if records.isEmpty, case .user(let message) = row.content, message.delivery == .direct {
                 // Without the program's turns, a prompt opens one, unless it
                 // joined the running turn or still waits for it.
-                segments.append(Segment(head: row))
-            } else if segments.isEmpty {
+                partition.segments.append(Segment(start: index, head: row))
+            } else if partition.segments.isEmpty {
                 // Rows above the first loaded opener belong to a turn whose
                 // start is further up. The end the loaded lines record for
                 // it counts once earlier messages wait for the user.
-                segments.append(Segment(body: [row], precedingEnd: signals.olderAwaitsUser ? precedingTurnEnd : nil))
+                partition.segments.append(
+                    Segment(start: index, body: [row], precedingEnd: signals.olderAwaitsUser ? precedingTurnEnd : nil))
             } else {
-                segments[segments.count - 1].body.append(row)
+                partition.segments[partition.segments.count - 1].body.append(row)
             }
         }
-        for index in segments.indices {
-            let segment = segments[index]
-            let phase = index == segments.count - 1 ? newestPhase(of: segment, signals: signals) : .settled
-            // Rows of a turn whose start is still to load show as they
-            // arrive: folded, each page would add nothing to see. Once
-            // earlier messages wait for the user, the turn reads as finished
-            // as far as it is loaded.
-            let isPartial =
-                index == 0 && segment.head == nil && segment.record == nil && hasOlder
-                && !signals.olderAwaitsUser
-            let folds = !isPartial
+        return partition
+    }
 
-            if phase == .settled, let cache, let cacheID = segment.head?.id ?? segment.body.first?.id {
-                let key = segmentCacheKey(
-                    segment, folds: folds, foldsFinishedTurns: signals.foldsFinishedTurns,
-                    isLive: signals.isLive, open: open)
-                if let hit = cache.lookup(id: cacheID, key: key) {
-                    output.rows.append(contentsOf: hit.rows)
-                    for (owned, owner) in hit.owners {
-                        output.owners[owned] = owner
-                    }
-                    output.trajectories.append(hit.trajectory)
-                    continue
-                }
+    private static func appendSegment(
+        _ segment: Segment, phase: Phase, folds: Bool, signals: ChatTurnSignals, open: Set<ChatRowID>,
+        headersByEntry: [ChatRowID: Set<ChatRowID>], cache: Cache?, into output: inout Output
+    ) {
+        if phase == .settled, let cache, let cacheID = segment.head?.id ?? segment.body.first?.id {
+            let key = segmentCacheKey(segment, folds: folds, signals: signals, headersByEntry: headersByEntry)
+            let entry: Cache.Entry
+            if let hit = cache.lookup(id: cacheID, key: key) {
+                entry = hit
+            } else {
                 var local = Output(rows: [], owners: [:])
                 emit(segment, phase: phase, folds: folds, signals: signals, open: open, into: &local)
-                var members = Set(segment.body.map(\.id))
-                if let head = segment.head { members.insert(head.id) }
-                members.formUnion(local.rows.map(\.id))
-                let trajectory = Trajectory(
-                    rowIDs: members, shownIDs: local.rows.map(\.id),
-                    turnHeader: local.rows.first(where: {
-                        if case .turnHeader(let header) = $0.content { return header.isFoldable }
-                        return false
-                    })?.id)
-                cache.store(
-                    id: cacheID, key: key,
-                    entry: Cache.Entry(
-                        rows: local.rows,
-                        owners: Array(local.owners),
-                        trajectory: trajectory))
-                output.rows.append(contentsOf: local.rows)
-                for (owned, owner) in local.owners {
-                    output.owners[owned] = owner
-                }
-                output.trajectories.append(trajectory)
-                continue
+                entry = Cache.Entry(
+                    rows: local.rows, owners: Array(local.owners),
+                    trajectory: trajectory(of: segment, shown: local.rows[...]))
+                cache.store(id: cacheID, key: key, entry: entry)
             }
-
+            output.rows.append(contentsOf: entry.rows)
+            for (owned, owner) in entry.owners {
+                output.owners[owned] = owner
+            }
+            output.trajectories.append(entry.trajectory)
+        } else {
             let first = output.rows.count
             emit(segment, phase: phase, folds: folds, signals: signals, open: open, into: &output)
-            let shown = output.rows[first...]
-            var members = Set(segment.body.map(\.id))
-            if let head = segment.head { members.insert(head.id) }
-            members.formUnion(shown.map(\.id))
-            output.trajectories.append(Trajectory(
-                rowIDs: members, shownIDs: shown.map(\.id),
-                turnHeader: shown.first(where: {
-                    if case .turnHeader(let header) = $0.content { return header.isFoldable }
-                    return false
-                })?.id))
+            output.trajectories.append(trajectory(of: segment, shown: output.rows[first...]))
         }
-        output.rows.append(contentsOf: pending)
-        for index in output.rows.indices {
-            output.rows[index].topSpacing = ChatRowBuilder.spacing(
-                before: output.rows[index].content, after: index > 0 ? output.rows[index - 1].content : nil)
+    }
+
+    private static func trajectory(of segment: Segment, shown: ArraySlice<ChatRow>) -> Trajectory {
+        var members = Set(segment.body.map(\.id))
+        if let head = segment.head { members.insert(head.id) }
+        let shownIDs = shown.map(\.id)
+        members.formUnion(shownIDs)
+        return Trajectory(
+            rowIDs: members, shownIDs: shownIDs,
+            turnHeader: shown.first(where: {
+                if case .turnHeader(let header) = $0.content { return header.isFoldable }
+                return false
+            })?.id)
+    }
+
+    private static func applySpacing(to rows: inout [ChatRow], startingAt start: Int) {
+        for index in start..<rows.count {
+            rows[index].topSpacing = ChatRowBuilder.spacing(
+                before: rows[index].content, after: index > 0 ? rows[index - 1].content : nil)
         }
-        return output
     }
 
     /// Projects `rows` while keeping a newly settled `.turn` or `.group` open
@@ -304,20 +431,45 @@ package enum ChatTimelineProjection {
         return output
     }
 
+    private static func entryRowID(for header: ChatRowID) -> ChatRowID? {
+        switch header {
+        case .turn(let id), .group(let id), .liveGroup(let id): .entry(id)
+        default: nil
+        }
+    }
+
+    private static func indexOpenHeaders(_ open: Set<ChatRowID>) -> [ChatRowID: Set<ChatRowID>] {
+        var headersByEntry: [ChatRowID: Set<ChatRowID>] = [:]
+        for header in open {
+            if let entry = entryRowID(for: header) {
+                headersByEntry[entry, default: []].insert(header)
+            }
+        }
+        return headersByEntry
+    }
+
     private static func segmentCacheKey(
-        _ segment: Segment, folds: Bool, foldsFinishedTurns: Bool, isLive: Bool, open: Set<ChatRowID>
+        _ segment: Segment, folds: Bool, signals: ChatTurnSignals, headersByEntry: [ChatRowID: Set<ChatRowID>]
     ) -> Cache.Key {
         var hasher = Hasher()
         if let head = segment.head {
             hasher.combine(head.id)
             hasher.combine(head.revision)
+            hasher.combine(head.isNested)
+            hasher.combine(head.isMuted)
         } else {
             hasher.combine(0)
         }
         hasher.combine(segment.body.count)
+        var segmentOpen: Set<ChatRowID> = []
         for row in segment.body {
             hasher.combine(row.id)
             hasher.combine(row.revision)
+            hasher.combine(row.isNested)
+            hasher.combine(row.isMuted)
+            if !headersByEntry.isEmpty, let headers = headersByEntry[row.id] {
+                segmentOpen.formUnion(headers)
+            }
         }
         hasher.combine(segment.record?.firstEntryID)
         hasher.combine(segment.record?.startedAt)
@@ -327,28 +479,11 @@ package enum ChatTimelineProjection {
         hasher.combine(segment.precedingEnd?.endedAt)
         hasher.combine(segment.precedingEnd?.duration)
 
-        var segmentOpen: Set<ChatRowID> = []
-        if !open.isEmpty {
-            let entryIDs = Set(segment.body.compactMap { row -> ChatEntryID? in
-                if case .entry(let id) = row.id { return id }
-                return nil
-            })
-            for header in open {
-                switch header {
-                case .turn(let id), .group(let id), .liveGroup(let id):
-                    if entryIDs.contains(id) {
-                        segmentOpen.insert(header)
-                    }
-                default:
-                    break
-                }
-            }
-        }
         return Cache.Key(
             segmentDigest: hasher.finalize(),
             folds: folds,
-            foldsFinishedTurns: foldsFinishedTurns,
-            isLive: isLive,
+            foldsFinishedTurns: signals.foldsFinishedTurns,
+            isLive: signals.isLive,
             openHeaders: segmentOpen)
     }
 

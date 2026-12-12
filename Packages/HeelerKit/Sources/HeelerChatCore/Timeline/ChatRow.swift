@@ -572,18 +572,26 @@ package struct ChatTurnSignals: Equatable, Sendable {
 /// What the timeline shows. `generation` changes when the conversation does,
 /// which reloads the list at its end instead of diffing into it.
 package struct ChatTimelineState: Sendable {
-    package var generation: Int
+    package struct Identity: Equatable, Sendable {
+        let rowBuilderEpoch: UUID
+        let generation: Int
+    }
+
+    package let rowBuilderEpoch: UUID
+    package var generation = 0
     /// Bumped on every change, so an unchanged state applies as nothing.
-    package var revision: Int
+    package var revision = 0
     /// One row per entry and pending message, before any fold.
-    package var rows: [ChatRow]
+    package var rows: [ChatRow] = []
     /// True once the first content (saved or read from the Host) is in.
-    package var isReady: Bool
+    package var isReady = false
     /// The turns the transcript records, oldest first.
     package var turns: [ChatTurn] = []
     /// How the turn the rows open inside ended, when they record it.
     package var precedingTurnEnd: ChatTurnEnd?
     package var signals = ChatTurnSignals()
 
-    package static let empty = ChatTimelineState(generation: 0, revision: 0, rows: [], isReady: false)
+    package var identity: Identity {
+        Identity(rowBuilderEpoch: rowBuilderEpoch, generation: generation)
+    }
 }

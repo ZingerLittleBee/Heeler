@@ -15323,6 +15323,28 @@
         }
       }
     },
+    "Couldn't save the long prompt on the Host. Try again, or shorten it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長いプロンプトをホストに保存できませんでした。もう一度試すか、短くしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将长提示词保存到主机。请重试或缩短。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將長提示詞儲存到主機。請重試或縮短。"
+          }
+        }
+      }
+    },
     "CPU %@" : {
       "comment" : "VoiceOver, Hosts list: a Host's CPU usage, as a percentage such as 42%",
       "localizations" : {
@@ -59749,6 +59771,28 @@
         }
       }
     },
+    "Prompt (optional)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロンプト（省略可）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示词（可选）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示詞（選填）"
+          }
+        }
+      }
+    },
     "Provisioner (optional)" : {
       "localizations" : {
         "ja" : {
@@ -66032,6 +66076,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Agent 的終端機中執行 Shell 指令"
+          }
+        }
+      }
+    },
+    "Sent to the Agent as its first prompt. Line breaks become spaces. A long prompt is saved as a file on the Host for the Agent to read." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初のプロンプトとしてエージェントに送られます。改行はスペースになります。長いプロンプトはホスト上のファイルに保存され、エージェントが読み込みます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作为第一条提示词发送给 Agent。换行会变为空格。较长的提示词会存为主机上的文件，供 Agent 读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作為第一則提示詞傳送給 Agent。換行會變為空格。較長的提示詞會存成主機上的檔案，供 Agent 讀取。"
           }
         }
       }
@@ -80483,6 +80549,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此窗格已离开当前工作区。"
+          }
+        }
+      }
+    },
+    "The prompt is too long. Shorten it, or attach it as a file after the Agent starts." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロンプトが長すぎます。短くするか、エージェントの起動後にファイルとして添付してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示词过长。请缩短，或在 Agent 启动后作为文件附加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示詞過長。請縮短，或在 Agent 啟動後以檔案附加。"
           }
         }
       }
