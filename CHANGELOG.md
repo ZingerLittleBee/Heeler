@@ -20,6 +20,8 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Use one **More** menu layout across **Chat**, the Agent terminal (in both Composer and Direct Input modes), and Shell Terminals. Top-right **More** now includes **Back to Console** (or **Back to Agent** on a Shell Terminal opened from an Agent) whenever the screen can navigate back, even while the header is collapsed, and always keeps the **Agent** submenu (including **Close Agent**, **New Agent**, **Rename Agent**, **Rename Workspace**, and **Worktree Details**) in Direct Input instead of moving it to the shortcut strip. Direct Input's trailing shortcut-strip key now acts as **Add** (`+`) for attachments, **Skills**, and **Snippets**, matching the Composer. (#1090)
+- Open **Chat** straight to **No Messages Yet** with the Composer ready when starting a new Claude Code or Pi Agent on a Herdr TUI Host, instead of pausing on **Waiting for Conversation** and **Looking for the conversation…**. Heeler now passes a session ID up front, scopes transcript lookup to the launch directory and any Launch Preset Account folder until messages arrive, and checks all configured Claude Code Account roots in a single remote lookup when opening an uncached existing conversation. (#1154)
 - Open **Chat** on the message you sent last. When the Agent's newest turn was longer than what Chat reads on opening, Chat showed only that turn's steps. It now reads back to your message, up to 4 MiB of earlier history. A turn longer than that stays folded as far as it is loaded, and **Load Earlier Messages** reads the rest. (PR #1170)
 - Read at most 4 MiB of earlier history by itself in a Claude Code or Codex **Chat** whose messages do not fill the screen, where Chat kept reading until it reached the start of the turn above. A turn that starts further back stays folded as far as it is loaded, and **Load Earlier Messages** reads the rest. (PR #1170)
 - Show a Claude Code conversation's newest messages sooner when **Chat** opens it over a slow connection. Heeler now finds the conversation, checks it against the messages kept on the device, and reads its newest messages in one request to the Host, sent ahead of background work, where it made up to a dozen requests one after another. (PR #1170)
@@ -39,6 +41,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show lowercase letters on the **Keys** keyboard until Shift is armed. The letter keys always showed capitals while sending lowercase; they now follow Shift like the iOS keyboard, and go back to lowercase after the next key. (#1159; PR #1200)
 - Keep a long **Chat** smooth while the Agent replies. Each new line of the reply reprocessed the whole loaded conversation; Chat now reuses the earlier turns and redoes only the newest one. (PR #1184)
 - Keep the **Agents** list smooth while Agents on a herdr-core Host change status. One Agent's status, turn or foreground change rebuilt the whole Host's rows; it now updates only that Agent's rows unless the pane moved, changed folder or changed program. (PR #1183)
 - Open a terminal with long colored history with less work before it shows. Heeler checked every color code in the history for terminal modes one byte at a time; it now steps over them. (PR #1185)
