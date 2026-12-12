@@ -26931,6 +26931,28 @@
         }
       }
     },
+    "Drag Hosts to set their order across Heeler." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストをドラッグして Heeler 全体での並び順を設定します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖动主机以设置它们在 Heeler 中的顺序。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖動主機以設定它們在 Heeler 中的順序。"
+          }
+        }
+      }
+    },
     "Droid Chat Hook" : {
       "localizations" : {
         "zh-Hans" : {
@@ -46825,6 +46847,50 @@
         }
       }
     },
+    "Name (A–Z)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前（A–Z）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称（A–Z）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名稱（A–Z）"
+          }
+        }
+      }
+    },
+    "Name (Z–A)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前（Z–A）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称（Z–A）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名稱（Z–A）"
+          }
+        }
+      }
+    },
     "NAS" : {
       "comment" : "A Host icon choice in Edit Host: network-attached storage",
       "localizations" : {
@@ -60238,6 +60304,28 @@
         }
       }
     },
+    "Reorder Hosts" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを並べ替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新排列主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新排列主機"
+          }
+        }
+      }
+    },
     "RSA Key" : {
       "localizations" : {
         "ja" : {
@@ -66077,6 +66165,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SFTP 狀態碼 %llu"
+          }
+        }
+      }
+    },
+    "Sort Hosts" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを並び替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机排序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機排序"
           }
         }
       }
