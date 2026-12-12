@@ -747,6 +747,13 @@ struct OMPDialogParserTests {
         #expect(foldedWrapped.subject.reviewAnswers.count == 1)
         #expect(foldedWrapped.subject.reviewAnswers[0].question == "Which package should we refactor first?")
         #expect(foldedWrapped.subject.reviewAnswers[0].answer.hasPrefix("Other: custom"))
+
+        let foldedWrappedThemed = try dialog("omp-56-html-form-folded-question-wrapped-catppuccin-40")
+        #expect(foldedWrappedThemed.kind == .ompQuestionReview)
+        #expect(foldedWrappedThemed.title == "Review answers")
+        #expect(foldedWrappedThemed.subject.reviewAnswers.count == 1)
+        #expect(foldedWrappedThemed.subject.reviewAnswers[0].question == "Which package should we refactor first?")
+        #expect(foldedWrappedThemed.subject.reviewAnswers[0].answer.hasPrefix("Other: custom"))
     }
 
     /// An unknown single-section `Ask` panel with no recognized HTML form

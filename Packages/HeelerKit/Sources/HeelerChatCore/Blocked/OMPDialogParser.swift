@@ -1015,13 +1015,36 @@ package enum OMPDialogParser {
         return false
     }
 
-    private static func isUnstyledContentLine(_ line: OMPPanel.Line) -> Bool {
+    private static func foldedQuestionTextStyle(in line: OMPPanel.Line) -> ScreenStyle? {
+        guard let mark = line.text.first else { return nil }
+        var sawMark = false
+        for run in line.row.runs {
+            if !sawMark {
+                guard let markIndex = run.text.firstIndex(of: mark) else { continue }
+                sawMark = true
+                let tail = run.text[run.text.index(after: markIndex)...]
+                    .trimmingCharacters(in: .whitespaces)
+                if !tail.isEmpty, tail != "│" {
+                    return run.style
+                }
+            } else {
+                let trimmed = run.text.trimmingCharacters(in: .whitespaces)
+                if trimmed.isEmpty || trimmed == "│" { continue }
+                return run.style
+            }
+        }
+        return nil
+    }
+
+    private static func isFoldedQuestionContinuationLine(
+        _ line: OMPPanel.Line, foreground: ScreenColor?
+    ) -> Bool {
         var sawContent = false
         for run in line.row.runs {
             let trimmed = run.text.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty || trimmed == "│" { continue }
             sawContent = true
-            if run.style.foreground != nil || run.style.background != nil || run.style.isDim {
+            if run.style.foreground != foreground || run.style.background != nil || run.style.isDim {
                 return false
             }
         }
@@ -1054,12 +1077,16 @@ package enum OMPDialogParser {
         let isUnanswered = questionLine.text.first == "○"
         var questionParts = [questionLine.text.dropFirst().trimmingCharacters(in: .whitespaces)]
         var summaryStart = markIndex + 1
-        while summaryStart + 1 < block.count,
-            block[summaryStart].indent == questionLine.indent + 2,
-            isUnstyledContentLine(block[summaryStart])
+        if let questionStyle = foldedQuestionTextStyle(in: questionLine),
+            questionStyle.background == nil, !questionStyle.isDim
         {
-            questionParts.append(block[summaryStart].text)
-            summaryStart += 1
+            while summaryStart + 1 < block.count,
+                block[summaryStart].indent == questionLine.indent + 2,
+                isFoldedQuestionContinuationLine(block[summaryStart], foreground: questionStyle.foreground)
+            {
+                questionParts.append(block[summaryStart].text)
+                summaryStart += 1
+            }
         }
         let question = questionParts.filter { !$0.isEmpty }.joined(separator: " ")
         guard !question.isEmpty else { return nil }
