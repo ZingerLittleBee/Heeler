@@ -157,7 +157,7 @@ jobs:
           base="${{ github.event.pull_request.base.sha }}"
           run=false
           git diff --quiet "$base...HEAD" -- \
-            scripts adhoc-host integrations plugin AGENTS.md .agents Makefile .github || run=true
+            scripts adhoc-host integrations plugin AGENTS.md .agents Makefile .github '*.xcstrings' || run=true
           printf 'run=%s\n' "$run" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v6
