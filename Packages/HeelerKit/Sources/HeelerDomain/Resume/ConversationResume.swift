@@ -194,16 +194,35 @@ extension ConsoleStore {
         }
         seedResume(
             ConsoleAgent.ID(hostID: hostID, paneID: started.paneID), program: conversation.program,
-            sessionID: conversation.sessionID)
+            sessionID: conversation.sessionID,
+            transcriptRoot: Self.resumeTranscriptRoot(
+                for: conversation.program.chatProgram, accountDirectory: conversation.accountDirectory))
         rememberResume(
             of: started, on: hostID, program: conversation.program.chatProgram, sessionID: conversation.sessionID)
         return started
     }
 
-    package func seedResume(_ id: ConsoleAgent.ID, program: ResumableProgram, sessionID: String) {
+    package func seedResume(
+        _ id: ConsoleAgent.ID, program: ResumableProgram, sessionID: String, transcriptRoot: String? = nil
+    ) {
         let naming = program.chatProgram.sessionNaming
         endedResumes.seed(
-            id, with: AgentSessionInfo(agent: naming.agent, kind: .id, source: naming.source, value: sessionID))
+            id,
+            with: AgentSessionInfo(agent: naming.agent, kind: .id, source: naming.source, value: sessionID),
+            isNewLaunch: false,
+            transcriptRoot: transcriptRoot)
+    }
+
+    private static func resumeTranscriptRoot(for program: ChatProgram, accountDirectory: String?) -> String? {
+        guard let root = normalizedTranscriptRoot(accountDirectory) else { return nil }
+        switch program {
+        case .claude, .codex, .grok, .agy:
+            return root
+        case .pi, .omp:
+            return RemoteFilePath.join(root, "sessions")
+        case .opencode, .droid, .devin, .amp:
+            return nil
+        }
     }
 
     private func rootDirectory(ofWorkspace workspaceID: String, on hostID: Host.ID) -> String? {

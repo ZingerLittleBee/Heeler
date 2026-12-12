@@ -553,6 +553,7 @@ package actor ChatConversationEngine {
     private var isCacheBacked = false
     /// A transcript was followed: one missing now has gone, not yet to come.
     private var hasFollowed = false
+    private var hasAttemptedLocate = false
     /// What herdr reported the Agent doing when a search of every Claude
     /// project directory last looked for the new conversation's file. It
     /// comes with a prompt, under a directory the Agent reports, so until
@@ -650,11 +651,16 @@ package actor ChatConversationEngine {
         claudeArtifactBackscanLimits: ClaudeArtifactBackscan.Limits = ClaudeArtifactBackscan.Limits(),
         transcriptRoot: String? = nil,
         sessionMayPrecedeItsStore: Bool = false,
+        startsAwaitingFirstMessage: Bool = false,
         localization: String = ChatCacheDocument.currentLocalization,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.transcriptRoot = transcriptRoot
         self.sessionMayPrecedeItsStore = sessionMayPrecedeItsStore
+        if startsAwaitingFirstMessage {
+            self.snapshot = ChatConversationSnapshot(
+                phase: .unavailable(.awaitingFirstMessage(reference.program)))
+        }
         self.localization = localization
         self.reference = reference
         self.cacheKey = cacheKey
@@ -2127,18 +2133,24 @@ package actor ChatConversationEngine {
         case .claude:
             let candidates = claudeDirectories
             let isNew = !lostAMessage && snapshot.phase == .unavailable(.awaitingFirstMessage(.claude))
-            let isFirstLookAtARunningSession = mayStillBeToStart && snapshot.phase == .locating
+            let isFirstLookAtARunningSession = mayStillBeToStart && !hasAttemptedLocate
+            hasAttemptedLocate = true
+            if mayStillBeToStart, newConversationActivity == .unknown, context.activity == .idle {
+                newConversationActivity = .idle
+            }
             let searchesEveryProject =
                 !isFirstLookAtARunningSession && (!isNew || context.activity != newConversationActivity)
-            // Once per activity, so a search that fails is not repeated
-            // every pass.
+            if !searchesEveryProject, newConversationActivity == nil {
+                newConversationActivity = context.activity
+            }
             if isNew, searchesEveryProject { newConversationActivity = context.activity }
             switch try await ClaudeTranscriptLocator(files: files).locate(
                 sessionID: reference.sessionID, directories: candidates, searchesEveryProject: searchesEveryProject,
                 configRoot: transcriptRoot)
             {
             case .success(let location): return .found(location.transcriptPath)
-            case .failure(.notFound) where !searchesEveryProject:
+            case .failure(.notFound) where !searchesEveryProject || mayStillBeToStart:
+                newConversationActivity = context.activity
                 return .unavailable(.awaitingFirstMessage(.claude))
             case .failure(.notFound(let searchedAll)):
                 return .unavailable(.notFound(searchedAll: searchedAll))
@@ -2166,15 +2178,23 @@ package actor ChatConversationEngine {
             }
         case .pi, .omp:
             let isNew = !lostAMessage && snapshot.phase == .unavailable(.awaitingFirstMessage(reference.program))
-            // Once per activity, as for Claude Code: a wait looks on every pass.
+            let isFirstLookAtARunningSession = mayStillBeToStart && !hasAttemptedLocate
+            hasAttemptedLocate = true
+            if mayStillBeToStart, newConversationActivity == .unknown, context.activity == .idle {
+                newConversationActivity = .idle
+            }
+            let searchesEveryProject =
+                !isFirstLookAtARunningSession && (!isNew || context.activity != newConversationActivity)
+            if !searchesEveryProject, newConversationActivity == nil {
+                newConversationActivity = context.activity
+            }
+            if isNew, searchesEveryProject { newConversationActivity = context.activity }
             switch try await PiTranscriptLocator(files: files).locate(
                 reference: reference, directories: directories, sessionsRoot: transcriptRoot,
-                searchesEveryProject: !isNew || context.activity != newConversationActivity)
+                searchesEveryProject: searchesEveryProject)
             {
             case .success(let path): return .found(path)
-            case .failure(.notFound) where mayStillBeToStart:
-                // The Agent's own evidence names this id, and nothing is saved
-                // under it yet: a conversation still to start, as with a path.
+            case .failure(.notFound) where !searchesEveryProject || mayStillBeToStart:
                 newConversationActivity = context.activity
                 return .unavailable(.awaitingFirstMessage(reference.program))
             case .failure(.notFound(let searchedAll)): return .unavailable(.notFound(searchedAll: searchedAll))

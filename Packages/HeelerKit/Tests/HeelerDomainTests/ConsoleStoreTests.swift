@@ -2368,7 +2368,14 @@ struct ConsoleStoreTests {
         #expect(started.status == .working)
         let starts = await transport.agentStarts
         #expect(starts.map(\.kind) == ["claude"])
-        #expect(starts.map(\.arguments) == [[]])
+        let forwarded = try #require(starts.first?.arguments)
+        #expect(forwarded.count == 2)
+        #expect(forwarded[0] == "--session-id")
+        #expect(ConversationReference.canonicalUUID(forwarded[1]) == forwarded[1])
+        let startedID = ConsoleAgent.ID(hostID: host.id, paneID: started.paneID)
+        let seed = try #require(store.sessionSeed(for: startedID))
+        #expect(seed.isNewLaunch)
+        #expect(seed.session.value == forwarded[1])
         #expect(starts.first?.workspaceID == "w1")
         try await waitUntil("the resync should surface the new pane") {
             store.agents.map(\.agent.paneID) == ["w1:pnew", "w1:p1"]

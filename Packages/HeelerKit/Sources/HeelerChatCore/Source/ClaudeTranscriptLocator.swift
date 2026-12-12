@@ -276,19 +276,30 @@ package struct ClaudeTranscriptLocator: Sendable {
     package static let chainRecordProbe = #"[{,]"uuid":""#
     package static let headProbeLimit = 64 << 10
     package static let candidateLimit = 8
+    package static let predictedPathLimit = 32
 
     package func predictedPaths(
         sessionID: String, directories: [String], configRoot: String? = nil
     ) async throws -> [String] {
-        let keys = Self.plan(directories: directories).exactKeys.prefix(Self.candidateLimit)
+        let keys = Array(Self.plan(directories: directories).exactKeys.prefix(Self.candidateLimit))
         guard !keys.isEmpty else { return [] }
-        let config: String
+        let configs: [String]
         if let configRoot {
-            config = configRoot
+            configs = [configRoot]
         } else {
-            config = RemoteFilePath.join(try await files.home(), ".claude")
+            let home = try await files.home()
+            configs = try await files.configRoots(
+                for: .claude, defaultRoot: RemoteFilePath.join(home, ".claude"))
         }
-        return keys.map { RemoteFilePath.join(config, "projects", $0, "\(sessionID).jsonl") }
+        var paths: [String] = []
+        paths.reserveCapacity(min(configs.count * keys.count, Self.predictedPathLimit))
+        for key in keys {
+            for config in configs {
+                paths.append(RemoteFilePath.join(config, "projects", key, "\(sessionID).jsonl"))
+                if paths.count >= Self.predictedPathLimit { return paths }
+            }
+        }
+        return paths
     }
 
     /// Whether Claude Code started the session under `config`: its
