@@ -46,7 +46,7 @@ struct AgentDirectInputChromeContext {
 struct AgentDirectInputChrome: View {
     let context: AgentDirectInputChromeContext
     @Environment(\.colorScheme) private var colorScheme
-    @State private var moreMenuDispatcher = AgentActionMenuDispatcher()
+    @State private var addMenuDispatcher = AgentActionMenuDispatcher()
 
     private let strip = InputShortcutStripPresentation()
 
@@ -101,7 +101,7 @@ struct AgentDirectInputChrome: View {
             case .paste:
                 pasteKeyButton
             case .more:
-                moreMenu
+                addMenu
             case .key:
                 EmptyView()
             }
@@ -130,27 +130,26 @@ struct AgentDirectInputChrome: View {
         .accessibilityHint("Pastes the clipboard into the Agent")
     }
 
-    private var moreMenu: some View {
+    private var addMenu: some View {
         let snapshot = AgentActionMenuSnapshot(
-            actions: interactions.actions, sections: AgentActionMenuPolicy.directInputMoreSections)
-        let dispatcher = moreMenuDispatcher
+            actions: interactions.actions, sections: AgentActionMenuPolicy.composerAddSections)
+        let dispatcher = addMenuDispatcher
         dispatcher.update(
             actions: interactions.actions, restoreComposerThen: interactions.restoreComposerThen)
         return KeyedContent(key: snapshot) {
             Menu {
                 AgentActionMenuContent(snapshot: snapshot, dispatcher: dispatcher)
             } label: {
-                Image(systemName: "ellipsis")
+                Image(systemName: "plus")
                     .font(.system(size: 12, weight: .semibold))
                     .inputShortcutKeyCap()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.rect)
             .buttonStyle(TerminalKeyboardButtonStyle())
-            .accessibilityLabel("More")
-            .accessibilityHint("Opens Agent actions")
+            .accessibilityLabel("Add")
+            .accessibilityHint("Adds an image, a file, a skill or a snippet to the draft")
         }
         .equatable()
-        .agentCloseConfirmation(interactions.actions.closeConfirmation)
     }
 }

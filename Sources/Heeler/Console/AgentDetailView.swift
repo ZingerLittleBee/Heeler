@@ -270,16 +270,6 @@ struct AgentDetailView: View {
             .terminalAccess(sceneRouting?.terminalAccess(for: agent.hostID))
     }
 
-    /// Whether Open Terminal has anywhere to go: a Shell Terminal already in
-    /// this Workspace, or a new one on a Host that can start it.
-    private var canOpenTerminal: Bool {
-        guard terminalAccess == .holds else { return false }
-        if console.capabilities(for: agent.hostID).startsTerminals {
-            return !workspaceShells.isEmpty || openTerminal.canOpen
-        }
-        return onSelectTerminal != nil && !workspaceShells.isEmpty
-    }
-
     /// One per window, so a detail SwiftUI remounts, as a size-class change
     /// does, takes its predecessor's place instead of outliving it.
     private var presenceKey: UUID {
@@ -571,15 +561,12 @@ struct AgentDetailView: View {
             } else if let attach {
                 MainActorContent {
                     let drawer = workspaceDrawer
-                    let canOpen = canOpenTerminal
                     let hasTerminalArtifacts = console.existingChatStore(for: agent.id)?.artifacts.isEmpty == false
                     KeyedContent(
                         key: AgentTerminalSurfaceKey(
                             pass: contentPass.number,
                             attachID: ObjectIdentifier(attach),
                             retainedEntryID: retainedAgent.map(ObjectIdentifier.init),
-                            canOpenTerminal: canOpen,
-                            isOpeningTerminal: openTerminal.isOpening || isResolvingTerminal,
                             hasArtifacts: hasTerminalArtifacts,
                             drawer: drawer)
                     ) {
@@ -600,9 +587,6 @@ struct AgentDetailView: View {
                             },
                             onSwitch: onSwitch,
                             onClosed: onClosed,
-                            canOpenTerminal: canOpen,
-                            isOpeningTerminal: openTerminal.isOpening || isResolvingTerminal,
-                            openTerminal: { openWorkspaceTerminal() },
                             showChanges: offersChanges ? { changes.open() } : nil,
                             showFiles: offersFiles ? { showFiles() } : nil,
                             showArtifacts: hasTerminalArtifacts ? { isShowingTerminalArtifacts = true } : nil,
@@ -882,17 +866,6 @@ struct AgentDetailView: View {
             .filter { !$0.isAgent }
     }
 
-    private func openWorkspaceTerminal() {
-        guard onSelectTerminal != nil else { openTerminal.open(); return }
-        _ = createdTerminal.resolve(in: console.terminals, hostID: agent.hostID)
-        if createdTerminal.identity != nil { createWorkspaceTerminal(); return }
-        switch workspaceShells.count {
-        case 0: createWorkspaceTerminal()
-        case 1: showWorkspaceTerminal(workspaceShells[0])
-        default: isChoosingTerminal = true
-        }
-    }
-
     /// Open Terminal's destination: pushed over this Agent when the detail
     /// stands alone, selected in the list beside it otherwise. The drawer's
     /// picks always go through the list.
@@ -1057,8 +1030,6 @@ private struct AgentTerminalSurfaceKey: Equatable, Sendable {
     let pass: Int
     let attachID: ObjectIdentifier
     let retainedEntryID: ObjectIdentifier?
-    let canOpenTerminal: Bool
-    let isOpeningTerminal: Bool
     let hasArtifacts: Bool
     let terminals: [ConsoleTerminal]?
     let selectedPaneID: String?
@@ -1070,16 +1041,12 @@ private struct AgentTerminalSurfaceKey: Equatable, Sendable {
         pass: Int,
         attachID: ObjectIdentifier,
         retainedEntryID: ObjectIdentifier?,
-        canOpenTerminal: Bool,
-        isOpeningTerminal: Bool,
         hasArtifacts: Bool,
         drawer: WorkspaceTerminalDrawer?
     ) {
         self.pass = pass
         self.attachID = attachID
         self.retainedEntryID = retainedEntryID
-        self.canOpenTerminal = canOpenTerminal
-        self.isOpeningTerminal = isOpeningTerminal
         self.hasArtifacts = hasArtifacts
         terminals = drawer?.terminals
         selectedPaneID = drawer?.selectedPaneID

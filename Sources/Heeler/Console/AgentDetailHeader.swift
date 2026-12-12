@@ -56,6 +56,7 @@ struct AgentDetailHeader: View {
     @Binding var isExpanded: Bool
     /// Nil where the detail stands beside the list rather than over it.
     let onBack: (() -> Void)?
+    var backMenuAction: AgentDetailHeaderBackAction? = nil
     var actions: [AgentDetailHeaderAction] = []
     var agentActions: AgentComposerActions?
     /// Nil for a screen with one surface, such as a shell terminal.
@@ -138,6 +139,14 @@ struct AgentDetailHeader: View {
         }
     }
 
+    private var resolvedBackMenuAction: AgentDetailHeaderBackAction? {
+        if let backMenuAction { return backMenuAction }
+        guard let onBack else { return nil }
+        return AgentDetailHeaderBackAction(
+            title: String(localized: "Back to Console"),
+            perform: onBack)
+    }
+
     @ViewBuilder
     private var trailingControls: some View {
         switch controlPlacement {
@@ -150,7 +159,8 @@ struct AgentDetailHeader: View {
         case .floating:
             AgentDetailHeaderTrailingControls(
                 palette: palette, isExpanded: $isExpanded, actions: actions,
-                agentActions: agentActions, surfaceSwitch: surfaceSwitch)
+                agentActions: agentActions, surfaceSwitch: surfaceSwitch,
+                backAction: resolvedBackMenuAction)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
                 trailingWidth = $0
             }
@@ -592,30 +602,29 @@ struct AgentDetailHeaderBarControls: ToolbarContent {
     var actions: [AgentDetailHeaderAction] = []
     var agentActions: AgentComposerActions?
     var surfaceSwitch: AgentDetailSurfaceSwitch?
+    var backAction: AgentDetailHeaderBackAction? = nil
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             AgentDetailHeaderTrailingControls(
                 palette: palette, isExpanded: $isExpanded, actions: actions,
-                agentActions: agentActions, surfaceSwitch: surfaceSwitch)
+                agentActions: agentActions, surfaceSwitch: surfaceSwitch,
+                backAction: backAction)
         }
         .toolbarItemBackground(.hidden)
     }
 }
 
-/// The horizontal header's far end on its own glass: the surface button and
-/// the More menu sharing a capsule, or the menu alone on a circle.
 struct AgentDetailHeaderTrailingControls: View {
     let palette: TerminalThemePalette
     @Binding var isExpanded: Bool
     let actions: [AgentDetailHeaderAction]
     var agentActions: AgentComposerActions?
     let surfaceSwitch: AgentDetailSurfaceSwitch?
+    var backAction: AgentDetailHeaderBackAction? = nil
 
     @State private var menuPerformers = AgentDetailHeaderMenuPerformers()
 
-    /// A bar button's glyph size and weight, as Show Sidebar beside these
-    /// draws it, so the symbols keep the balance SF Symbols gives them.
     static let glyphFont = Font.system(size: 17)
 
     var body: some View {
@@ -639,16 +648,16 @@ struct AgentDetailHeaderTrailingControls: View {
         }
     }
 
-    /// Stays at the far end in both states: the screen's actions, then the
-    /// item that folds or unfolds the header.
     private func moreMenu(width: CGFloat) -> some View {
         let key = AgentDetailHeaderMoreMenuKey(
             snapshot: AgentDetailHeaderMenuSnapshot(
-                actions: actions, agentActions: agentActions, isExpanded: isExpanded),
+                backAction: backAction, actions: actions, agentActions: agentActions,
+                isExpanded: isExpanded),
             foreground: palette.foreground,
             width: width)
         let performers = menuPerformers
-        performers.update(actions: actions, agentActions: agentActions)
+        performers.update(
+            backAction: backAction, actions: actions, agentActions: agentActions)
         let expansion = $isExpanded
         return KeyedContent(key: key) {
             Menu {
@@ -661,7 +670,6 @@ struct AgentDetailHeaderTrailingControls: View {
                     .frame(width: key.width, height: AgentDetailHeader.controlSize)
                     .contentShape(.rect)
             }
-            // Plain, or a bar pads the menu as one of its own buttons.
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
@@ -673,6 +681,11 @@ struct AgentDetailHeaderTrailingControls: View {
 }
 
 private struct AgentDetailHeaderMenuSnapshot: Equatable, Sendable {
+    struct BackAction: Equatable, Sendable {
+        let title: String
+        let isDisabled: Bool
+    }
+
     struct Action: Equatable, Sendable {
         let index: Int
         let id: String
@@ -681,16 +694,21 @@ private struct AgentDetailHeaderMenuSnapshot: Equatable, Sendable {
         let showsInRow: Bool
     }
 
+    let backAction: BackAction?
     let actions: [Action]
     let agent: AgentActionMenuSnapshot?
     let isExpanded: Bool
 
     @MainActor
     init(
+        backAction: AgentDetailHeaderBackAction?,
         actions: [AgentDetailHeaderAction],
         agentActions: AgentComposerActions?,
         isExpanded: Bool
     ) {
+        self.backAction = backAction.map {
+            BackAction(title: $0.title, isDisabled: $0.isDisabled)
+        }
         self.actions = actions.enumerated().map { item in
             Action(
                 index: item.offset,
@@ -702,8 +720,7 @@ private struct AgentDetailHeaderMenuSnapshot: Equatable, Sendable {
         agent = agentActions.map {
             AgentActionMenuSnapshot(
                 actions: $0,
-                sections: AgentActionMenuPolicy.headerAgentSections,
-                hiddenItems: AgentActionMenuPolicy.headerAgentHiddenItems)
+                sections: AgentActionMenuPolicy.headerAgentSections)
         }
         self.isExpanded = isExpanded
     }
@@ -719,10 +736,20 @@ private struct AgentDetailHeaderMoreMenuKey: Equatable, Sendable {
 private final class AgentDetailHeaderMenuPerformers {
     let agent = AgentActionMenuDispatcher()
     private var actions: [AgentDetailHeaderAction] = []
+    private var backAction: AgentDetailHeaderBackAction?
 
-    func update(actions: [AgentDetailHeaderAction], agentActions: AgentComposerActions?) {
+    func update(
+        backAction: AgentDetailHeaderBackAction?,
+        actions: [AgentDetailHeaderAction],
+        agentActions: AgentComposerActions?
+    ) {
+        self.backAction = backAction
         self.actions = actions
         agent.update(actions: agentActions)
+    }
+
+    func performBack() {
+        backAction?.perform()
     }
 
     func title(of entry: AgentDetailHeaderMenuSnapshot.Action) -> LocalizedStringKey? {
@@ -798,10 +825,20 @@ private struct AgentDetailHeaderMenuItems: View {
                 }
             }
         }
+        if let backAction = snapshot.backAction {
+            Section {
+                Button {
+                    performers.performBack()
+                } label: {
+                    Label(backAction.title, systemImage: "chevron.left")
+                }
+                .disabled(backAction.isDisabled)
+            }
+        }
         ForEach(snapshot.actions.filter { !$0.showsInRow }, id: \.index) { @Sendable entry in
             MainActorContent { AgentDetailHeaderMenuButton(entry: entry, performers: performers) }
         }
-        if let agent = snapshot.agent {
+        if let agent = snapshot.agent, !agent.groups.isEmpty {
             Menu {
                 AgentActionMenuContent(snapshot: agent, dispatcher: performers.agent)
             } label: {
@@ -810,8 +847,6 @@ private struct AgentDetailHeaderMenuItems: View {
         }
         Button(
             snapshot.isExpanded ? "Collapse" : "Expand",
-            // A window's top bar, which is what this shows and hides: put
-            // away while it is out, filled in while it is folded.
             systemImage: snapshot.isExpanded
                 ? "menubar.arrow.up.rectangle" : "inset.filled.topthird.rectangle"
         ) {
@@ -880,10 +915,11 @@ private struct AgentDetailHeaderOverflowItems: View {
     @State private var performers = AgentDetailHeaderMenuPerformers()
 
     var body: some View {
-        let _ = performers.update(actions: actions, agentActions: agentActions)
+        let _ = performers.update(backAction: nil, actions: actions, agentActions: agentActions)
         AgentDetailHeaderMenuItems(
             snapshot: AgentDetailHeaderMenuSnapshot(
-                actions: actions, agentActions: agentActions, isExpanded: isExpanded),
+                backAction: nil, actions: actions, agentActions: agentActions,
+                isExpanded: isExpanded),
             performers: performers,
             isExpanded: $isExpanded)
     }
@@ -935,6 +971,13 @@ struct AgentDetailSurfaceSwitch {
         case .terminal: .chat
         }
     }
+}
+
+@MainActor
+struct AgentDetailHeaderBackAction {
+    let title: String
+    var isDisabled = false
+    let perform: () -> Void
 }
 
 @MainActor
@@ -1059,7 +1102,8 @@ extension View {
         actions: [AgentDetailHeaderAction],
         agentActions: AgentComposerActions? = nil,
         surfaceSwitch: AgentDetailSurfaceSwitch? = nil,
-        onBack: (() -> Void)? = nil
+        onBack: (() -> Void)? = nil,
+        backMenuAction: AgentDetailHeaderBackAction? = nil
     ) -> some View {
         toolbar {
             #if compiler(>=6.4)
@@ -1070,13 +1114,15 @@ extension View {
             } else if placement == .horizontalToolbar {
                 AgentDetailHeaderBarControls(
                     palette: palette, isExpanded: isExpanded, actions: actions,
-                    agentActions: agentActions, surfaceSwitch: surfaceSwitch)
+                    agentActions: agentActions, surfaceSwitch: surfaceSwitch,
+                    backAction: backMenuAction)
             }
             #else
             if placement == .horizontalToolbar {
                 AgentDetailHeaderBarControls(
                     palette: palette, isExpanded: isExpanded, actions: actions,
-                    agentActions: agentActions, surfaceSwitch: surfaceSwitch)
+                    agentActions: agentActions, surfaceSwitch: surfaceSwitch,
+                    backAction: backMenuAction)
             }
             #endif
         }
