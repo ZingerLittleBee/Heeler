@@ -3501,7 +3501,8 @@ package final class ConsoleStore {
             title: title,
             hostConnection: hostConnection,
             conversationIDs: conversationIDs,
-            isMarkedDone: !conversationIDs.isEmpty && previouslyDone.count == conversationIDs.count)
+            isMarkedDone: !conversationIDs.isEmpty && previouslyDone.count == conversationIDs.count,
+            undoWindow: Self.seconds(deferredCloseDelay))
         deferredClosePreviouslyDoneIDs = previouslyDone
         deferredCloseDidToggleDone = false
         pendingAgentClose = pending
@@ -3561,6 +3562,9 @@ package final class ConsoleStore {
 
     private func armDeferredCloseTimer(for pendingID: UUID, delay: Duration) {
         deferredCloseTask?.cancel()
+        if pendingAgentClose?.id == pendingID {
+            pendingAgentClose?.undoDeadline = Date.now.addingTimeInterval(Self.seconds(delay))
+        }
         deferredCloseTask = Task { [weak self, deferredCloseSleep] in
             do {
                 try await deferredCloseSleep(delay)
@@ -3570,6 +3574,11 @@ package final class ConsoleStore {
             guard !Task.isCancelled, let self, self.pendingAgentClose?.id == pendingID else { return }
             self.commitPendingAgentCloseNow()
         }
+    }
+
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        let parts = duration.components
+        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
     }
 
     private func enrichDeferredCloseConversations(for pending: PendingAgentClose) {

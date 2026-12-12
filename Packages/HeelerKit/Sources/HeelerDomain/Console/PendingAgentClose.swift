@@ -8,6 +8,8 @@ package struct PendingAgentClose: Identifiable, Equatable, Sendable {
     package let hostConnection: HostMachine.Connection?
     package var conversationIDs: [ResumableConversation.ID]
     package var isMarkedDone: Bool
+    package var undoDeadline: Date?
+    package var undoWindow: TimeInterval
 
     package var canMarkDone: Bool {
         hostConnection != nil && !conversationIDs.isEmpty
@@ -19,7 +21,9 @@ package struct PendingAgentClose: Identifiable, Equatable, Sendable {
         title: String,
         hostConnection: HostMachine.Connection?,
         conversationIDs: [ResumableConversation.ID],
-        isMarkedDone: Bool = false
+        isMarkedDone: Bool = false,
+        undoDeadline: Date? = nil,
+        undoWindow: TimeInterval = 5
     ) {
         self.id = id
         self.agent = agent
@@ -27,5 +31,7 @@ package struct PendingAgentClose: Identifiable, Equatable, Sendable {
         self.hostConnection = hostConnection
         self.conversationIDs = conversationIDs
         self.isMarkedDone = isMarkedDone
+        self.undoDeadline = undoDeadline
+        self.undoWindow = undoWindow
     }
 }

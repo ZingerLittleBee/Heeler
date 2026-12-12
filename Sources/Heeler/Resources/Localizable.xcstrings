@@ -10360,6 +10360,28 @@
         }
       }
     },
+    "Agent Closed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントを閉じました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已關閉 Agent"
+          }
+        }
+      }
+    },
     "Agent Directory" : {
       "localizations" : {
         "ja" : {
@@ -19948,6 +19970,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已關閉 %@"
+          }
+        }
+      }
+    },
+    "Closed %@. Undo available." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を閉じました。取り消せます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭 %@。可以撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已關閉 %@。可以復原。"
           }
         }
       }
@@ -47567,6 +47611,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已標記完成"
+          }
+        }
+      }
+    },
+    "Marks this Agent's conversation Done in Resume Conversation." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このエージェントの会話を「会話を再開」で完了にします。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“恢复对话”中把这个 Agent 的对话标为完成。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「恢復對話」中把這個 Agent 的對話標為完成。"
           }
         }
       }

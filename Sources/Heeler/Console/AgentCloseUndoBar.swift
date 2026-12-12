@@ -26,6 +26,7 @@ struct AgentCloseUndoOverlay: View {
                         }
                     }
                 )
+                .id(pending.id)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -41,60 +42,86 @@ private struct AgentCloseUndoBar: View {
 
     @State private var dragOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.themeColors) private var themeColors
+
+    private static let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Text("Closed \(pending.title)")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                HStack(spacing: 12) {
+                    AgentKindBadge(mark: AgentKindMark(kind: pending.agent.agent.kind), size: 34)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(pending.title)
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Text("Agent Closed")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Closed \(pending.title)"))
                 Spacer(minLength: 8)
-                Button("Undo", action: onUndo)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.tint)
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("console.closeUndoBar.undo")
+                Button(action: onUndo) {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                        .font(.subheadline.weight(.semibold))
+                        .labelStyle(AgentCloseUndoLabelStyle())
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(.tint.opacity(0.15), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+                .hoverEffect(.highlight)
+                .accessibilityIdentifier("console.closeUndoBar.undo")
             }
             if pending.canMarkDone {
-                HStack(spacing: 8) {
-                    Button(action: onToggleDone) {
-                        Label(
-                            pending.isMarkedDone
-                                ? String(localized: "Marked Done")
-                                : String(localized: "Mark Done"),
-                            systemImage: pending.isMarkedDone
-                                ? "checkmark.circle.fill"
-                                : "checkmark.circle"
-                        )
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(pending.isMarkedDone ? Color.green : Color.primary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            pending.isMarkedDone
-                                ? AnyShapeStyle(Color.green.opacity(0.16))
-                                : AnyShapeStyle(.fill.tertiary),
-                            in: Capsule()
-                        )
-                        .contentShape(Capsule())
+                Toggle(isOn: Binding(get: { pending.isMarkedDone }, set: { _ in onToggleDone() })) {
+                    Label {
+                        Text(pending.isMarkedDone ? "Marked Done" : "Mark Done")
+                    } icon: {
+                        Image(systemName: pending.isMarkedDone ? "checkmark.circle.fill" : "checkmark.circle")
+                            .foregroundStyle(pending.isMarkedDone ? Color.green : Color.secondary)
+                            .accessibilityHidden(true)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(pending.isMarkedDone ? .isSelected : [])
-                    .accessibilityIdentifier("console.closeUndoBar.markDone")
-                    Spacer(minLength: 0)
+                    .font(.subheadline.weight(.medium))
+                    .labelStyle(AgentCloseUndoLabelStyle())
+                    .foregroundStyle(pending.isMarkedDone ? Color.green : Color.primary)
+                    .padding(.leading, 9)
+                    .padding(.trailing, 12)
+                    .frame(minHeight: 32)
+                    .background(
+                        pending.isMarkedDone
+                            ? AnyShapeStyle(Color.green.opacity(0.16))
+                            : AnyShapeStyle(.fill.tertiary),
+                        in: Capsule()
+                    )
+                    .contentShape(Capsule())
                 }
+                .toggleStyle(.button)
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .accessibilityLabel(Text("Mark Done"))
+                .accessibilityHint(Text("Marks this Agent's conversation Done in Resume Conversation."))
+                .accessibilityIdentifier("console.closeUndoBar.markDone")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(.regularMaterial, in: .rect(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
+        .padding(.vertical, 12)
+        .overlay(alignment: .bottomLeading) {
+            if let deadline = pending.undoDeadline {
+                AgentCloseUndoCountdown(deadline: deadline, window: pending.undoWindow)
+            }
         }
-        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+        .clipShape(Self.shape)
+        .themeGlass(in: Self.shape, theme: themeColors)
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         .frame(maxWidth: 520)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
@@ -116,5 +143,47 @@ private struct AgentCloseUndoBar: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("console.closeUndoBar")
+        .onAppear {
+            AccessibilityNotification.Announcement(
+                String(localized: "Closed \(pending.title). Undo available.")
+            ).post()
+        }
+    }
+}
+
+private struct AgentCloseUndoLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+private struct AgentCloseUndoCountdown: View {
+    let deadline: Date
+    let window: TimeInterval
+    @State private var remaining: Double = 1
+
+    var body: some View {
+        GeometryReader { proxy in
+            Rectangle()
+                .fill(.tint.opacity(0.7))
+                .frame(width: proxy.size.width * remaining, height: 3)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task(id: deadline) {
+            let left = max(0, deadline.timeIntervalSinceNow)
+            var start = Transaction()
+            start.disablesAnimations = true
+            withTransaction(start) {
+                remaining = window > 0 ? min(1, left / window) : 0
+            }
+            withAnimation(.linear(duration: left)) {
+                remaining = 0
+            }
+        }
     }
 }

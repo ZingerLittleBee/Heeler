@@ -458,6 +458,7 @@ private struct ResumeHiddenDoneSection: View {
                 Button(action: showDone) {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark.circle")
+                            .accessibilityHidden(true)
                         Text("Show \(count) Done")
                     }
                     .font(.footnote.weight(.medium))
@@ -668,6 +669,18 @@ private struct ResumeConversationRow: View {
     var body: some View {
         HStack(spacing: 12) {
             AgentKindBadge(kind: listed.conversation.program.agentKind, size: 28)
+                .overlay(alignment: .bottomTrailing) {
+                    if isDone {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, .green)
+                            .padding(1.5)
+                            .background(Circle().fill(Color(uiColor: .secondarySystemGroupedBackground)))
+                            .offset(x: 5, y: 5)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .foregroundStyle(isDone ? .secondary : .primary)
@@ -704,19 +717,6 @@ private struct ResumeConversationRow: View {
                                 .foregroundStyle(.secondary)
                                 .truncationMode(.middle)
                         }
-                        if isDone {
-                            HStack(spacing: 3) {
-                                Image(systemName: "checkmark.circle.fill")
-                                Text("Done")
-                            }
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.green)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(
-                                Color.green.opacity(0.14),
-                                in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                        }
                         if let accountName {
                             Text(accountName)
                                 .font(.caption)
@@ -731,7 +731,24 @@ private struct ResumeConversationRow: View {
                 }
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(accessibilityDescription))
+    }
+
+    private var accessibilityDescription: String {
+        var parts = [title]
+        if isDone { parts.append(String(localized: "Done")) }
+        if let holderName {
+            parts.append(String(localized: "Open in Agent \(holderName)"))
+            if let holderServer { parts.append(holderServer) }
+        } else {
+            if let modified = listed.conversation.modified {
+                parts.append(modified.formatted(.relative(presentation: .named)))
+            }
+            if let directoryLabel { parts.append(directoryLabel) }
+            if let accountName { parts.append(accountName) }
+        }
+        return parts.joined(separator: ", ")
     }
 }
 
