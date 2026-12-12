@@ -41,6 +41,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Voice Input now inserts streamed dictation at the caret instead of the end of the draft. The live recorder shows the heard words at the caret, and the caret ends after them. (#1204)
 - Read empty **Oh My Pi** 19.5 single-line text fields as placeholders instead of typed answers when the reverse-video caret is absent, join folded questions that wrap onto two rows at 40 columns on the **Review answers** page, and add automated Oh My Pi dialog screen capture and nightly CI parser verification across narrow and wide panes. (#1104)
 - Show lowercase letters on the **Keys** keyboard until Shift is armed. The letter keys always showed capitals while sending lowercase; they now follow Shift like the iOS keyboard, and go back to lowercase after the next key. (#1159; PR #1200)
 - Keep a long **Chat** smooth while the Agent replies. Each new line of the reply reprocessed the whole loaded conversation; Chat now reuses the earlier turns and redoes only the newest one. (PR #1184)
