@@ -76,7 +76,8 @@ struct StartAgentView: View {
                 serverAvailability: { console.launchAvailability(of: $0) },
                 redialServer: { await console.redialForLaunch($0) },
                 presets: { console.launchPresets.presets },
-                accountVariable: { hostID, kind in try await console.accountVariable(for: kind, on: hostID) })
+                accountVariable: { hostID, kind in try await console.accountVariable(for: kind, on: hostID) },
+                stagePrompt: { try await console.stagePrompt($0, on: $1) })
         }
     }
 
@@ -326,6 +327,24 @@ struct StartAgentView: View {
                             Text(store.discoversThroughUserShell
                                 ? String(localized: "Agents your own shell on this Host can run. Launch Presets live in Settings › Agents & Accounts.")
                                 : String(localized: "Agents installed and launchable from this Host's PATH. Launch Presets live in Settings › Agents & Accounts."))
+                        }
+                    }
+
+                    if store.offersPrompt {
+                        Section {
+                            TextField(
+                                String(localized: "Prompt (optional)"),
+                                text: $store.prompt, axis: .vertical)
+                                .lineLimit(1...8)
+                                .accessibilityIdentifier("startAgent.prompt")
+                        } header: {
+                            Text("Prompt")
+                        } footer: {
+                            if let message = store.promptErrorMessage {
+                                Text(message).foregroundStyle(.red)
+                            } else {
+                                Text("Sent to the Agent as its first prompt. Line breaks become spaces. A long prompt is saved as a file on the Host for the Agent to read.")
+                            }
                         }
                     }
 
