@@ -108,6 +108,27 @@ struct AgentUsageScopeTests {
         #expect(scope.uncountedChatPrograms == [.amp, .devin, .droid, .grok, .opencode])
     }
 
+    @Test func mixedVersionHostsDoNotMarkCountedProgramsAsUncounted() throws {
+        let newer = try AgentUsageFixture.antigravityReport()
+        let older = try Self.report(timeZone: "UTC", days: [("2026-10-26", 10, 0.1)])
+        let mixedScope = AgentUsageScope(readings: [
+            .init(id: UUID(), name: "Studio Mac", state: .available(newer)),
+            .init(id: UUID(), name: "Build Box", state: .available(older)),
+        ])
+
+        let omp = try #require(mixedScope.programs.first { $0.program == "omp" })
+        let pi = try #require(mixedScope.programs.first { $0.program == "pi" })
+        #expect(omp.totals.last30Days.tokens.total > 0)
+        #expect(pi.totals.last30Days.tokens.total > 0)
+        #expect(mixedScope.uncountedChatPrograms == [.amp, .devin, .droid, .grok, .opencode])
+
+        let olderOnlyScope = AgentUsageScope(readings: [
+            .init(id: UUID(), name: "Build Box", state: .available(older)),
+        ])
+        #expect(olderOnlyScope.uncountedChatPrograms.contains(.omp))
+        #expect(olderOnlyScope.uncountedChatPrograms.contains(.pi))
+    }
+
     @Test func selfDescribingFutureProgramUsesReportedDisplayNameWithoutLimitsCard() throws {
         let json = """
         {

@@ -617,7 +617,7 @@ package struct AgentUsageScope: Equatable {
         guard !included.isEmpty else { return [] }
         return ChatProgram.allCases
             .filter { candidate in
-                !included.allSatisfy { host in
+                !included.contains { host in
                     host.programs.contains { $0.program == candidate.rawValue }
                 }
             }
