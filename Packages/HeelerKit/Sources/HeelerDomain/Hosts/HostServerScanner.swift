@@ -51,6 +51,7 @@ package final class HostServerScanner {
     @ObservationIgnored private let connector: any TransportConnector
     @ObservationIgnored private let knownHosts: any KnownHostsStore
     @ObservationIgnored private let credentials: HostCredentialsProvider
+    @ObservationIgnored private let borrowConnection: @Sendable (Host) async -> (any ServerKindDetectionConnection)?
     @ObservationIgnored private let overlays: any OverlayRouteResolver
     /// The transport has no confirmation timeout of its own; an unanswered
     /// candidate is declined.
@@ -71,6 +72,7 @@ package final class HostServerScanner {
         connector = dependencies.connector
         knownHosts = dependencies.knownHosts
         credentials = dependencies.credentials
+        borrowConnection = dependencies.borrowDetectionConnection
         self.overlays = overlays
         self.fingerprintTimeout = fingerprintTimeout
     }
@@ -176,6 +178,21 @@ package final class HostServerScanner {
             : basePolicy
         let settings = SSHTransportSettings(
             host: host, credentials: resolved, hostKeyPolicy: policy, overlays: overlays)
+        if typedPassword == nil, let borrowed = await borrowConnection(host) {
+            do {
+                return .success(
+                    HostServerScan(
+                        try await ServerKindDetection.run(
+                            over: borrowed, session: "", herdrLauncher: settings.herdrLauncher)))
+            } catch let error as TransportError {
+                if case .malformedResponse = error {
+                    return .failure(Failure(error, host: host))
+                }
+            } catch {}
+            if Task.isCancelled {
+                return .failure(Failure(TransportError.cancelled, host: host))
+            }
+        }
         let connection: any ServerKindDetectionConnection
         do {
             connection = try await connector.connectForDetection(settings: settings)
