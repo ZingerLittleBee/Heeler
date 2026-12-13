@@ -283,6 +283,8 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
 
 export default async function heelerSession(program) {
   const terminal = process.env.HC_TERMINAL_ID;
+  // The answers need no terminal: Chat leaves a file, so a plain herdr pane takes them too.
+  const inherdr = Boolean(process.env.HERDR_ENV || process.env.HERDR_PANE_ID);
   if (!terminal) {
     const pane = tmuxPane(process.env);
     if (pane) {
@@ -293,7 +295,9 @@ export default async function heelerSession(program) {
     if (file) {
       bridgeQuestionAnswers(program);
       await reportToRex(program, file);
+      return;
     }
+    if (inherdr) bridgeQuestionAnswers(program);
     return;
   }
   bridgeQuestionAnswers(program);

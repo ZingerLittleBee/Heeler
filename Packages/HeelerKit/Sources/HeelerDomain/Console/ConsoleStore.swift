@@ -2173,10 +2173,12 @@ package final class ConsoleStore {
                     guard let self else { throw TransportError.cancelled }
                     try await self.pasteIntoAgent(text, paneID: paneID, on: hostID)
                 }))
-        if program == .pi, let tui = hostProjection as? HostConsoleProjection {
+        // Rex Hosts have no exec for it, so their Pi question stays without a card.
+        if program == .pi, !(hostProjection is RexConsoleProjection) {
+            let projection = hostProjection
             source.screen.answerPiQuestion = { callID, payload in
                 let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
-                let output = try await tui.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
                 return PiQuestionAnswer.outcome(stdout: output)
             }
         }

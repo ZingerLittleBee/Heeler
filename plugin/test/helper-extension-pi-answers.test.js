@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const EXTENSION = fileURLToPath(new URL("../helper/extensions/heeler-session.js", import.meta.url));
-const { answerStem, answersFolder, bridgeQuestionAnswers } = await import(pathToFileURL(EXTENSION).href);
+const { default: heelerSession, answerStem, answersFolder, bridgeQuestionAnswers } = await import(pathToFileURL(EXTENSION).href);
 
 const root = mkdtempSync(join(tmpdir(), "heeler-pi-answers-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -168,5 +168,23 @@ suite("answers for Pi's question add-on", () => {
     prompt(events, "call-8");
     await until(() => existsSync(join(folder, "call-8.open")), "open marker");
     assert.equal(existsSync(old), false);
+  });
+
+  test("the extension listens for questions in a plain herdr pane, and nowhere else", async () => {
+    const listening = async (env) => {
+      const saved = { ...process.env };
+      for (const name of ["HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "TMUX", "TMUX_PANE", "REX_SESSION"]) delete process.env[name];
+      Object.assign(process.env, env);
+      const names = [];
+      try {
+        await heelerSession({ events: { on: (name) => names.push(name), emit() {} }, on() {} });
+      } finally {
+        for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+        Object.assign(process.env, saved);
+      }
+      return names.includes("rpiv:ask-user:prompt");
+    };
+    assert.equal(await listening({ HERDR_ENV: "1" }), true);
+    assert.equal(await listening({}), false);
   });
 });
