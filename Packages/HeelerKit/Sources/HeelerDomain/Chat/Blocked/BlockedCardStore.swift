@@ -682,8 +682,8 @@ package final class BlockedCardStore {
         await waitOutGrace(for: page)
         waitingWhenSent = waitingCalls(answering: page)
         if form.sendsAllKeysAtOnce {
-            // Oh My Pi: every answer's keys in one request, then the review.
-            guard let keys = form.batchKeys(for: answers), page.focus.focusedOrdinal == 1,
+            // Oh My Pi: every answer's keys (and pastes) back to back, then the review.
+            guard let batch = form.batchSteps(for: answers), page.focus.focusedOrdinal == 1,
                 page.focus.checked.isEmpty, !page.answersHeld
             else {
                 finish(notice: String(localized: "Oh My Pi's form isn't at its first question. Answer it in the terminal."))
@@ -695,7 +695,7 @@ package final class BlockedCardStore {
                 localized: "Heeler sent the answers and can't read Oh My Pi's review. Finish here or in the terminal.")
             guard
                 case .sent(let turned) = await send(
-                    [.keys(keys), .expect(.page(OMPDialogParser.reviewTitle))], to: page.fingerprint,
+                    batch + [.expect(.page(OMPDialogParser.reviewTitle))], to: page.fingerprint,
                     stopReason: stopped, turnedReason: answered),
                 let turned, let review = turned.result.dialog
             else {

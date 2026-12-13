@@ -65,27 +65,40 @@ package struct QuestionForm: Equatable, Sendable {
     package var writesInWithSelection: Bool { program == .agy }
 
     /// Whether the card offers a field for an answer of the user's own.
-    /// Oh My Pi's Other row needs a paste into a field Heeler doesn't plan
-    /// for here, so its form takes the options only.
-    package var takesTypedAnswers: Bool { program != .omp }
+    /// Oh My Pi's radio groups end in an `Other: type your own` row, which
+    /// the batch reaches with Down keys and a paste.
+    package var takesTypedAnswers: Bool { true }
 
     /// Oh My Pi takes the whole form's keys in one request (Oh My Pi 19.4.3
     /// reads a batch of Down, Space and Enter as it does one at a time),
     /// then the review page is checked against the answers before Submit.
     package var sendsAllKeysAtOnce: Bool { program == .omp }
 
-    /// The keys that answer every question of Oh My Pi's form, from its
+    /// The steps that answer every question of Oh My Pi's form, from its
     /// first field with the highlight on the first option: Down to an
     /// option, then Enter on a radio group (it picks and moves on) or Space
-    /// on each checkbox and Enter after them. Nil where an answer needs
-    /// more than option picks.
-    package func batchKeys(for answers: [QuestionFormAnswer]) -> [String]? {
+    /// on each checkbox and Enter after them. A typed answer goes to the
+    /// group's last row, `Other: type your own`: Down past the options, the
+    /// paste, then Enter. Nothing is read between the steps, so a link that
+    /// drops part-way costs a few requests, not one per key. Nil where an
+    /// answer needs more than that.
+    package func batchSteps(for answers: [QuestionFormAnswer]) -> [DialogStep]? {
         guard answers.count == questions.count else { return nil }
+        var steps: [DialogStep] = []
         var keys: [String] = []
+        func flush() {
+            if !keys.isEmpty { steps.append(.keys(keys)) }
+            keys = []
+        }
         for (question, answer) in zip(questions, answers) {
             switch answer {
             case .option(let option) where !question.isMultiSelect && question.options.indices.contains(option):
                 keys += Array(repeating: "down", count: option)
+                keys.append("enter")
+            case .text(let text) where !question.isMultiSelect && !question.options.isEmpty:
+                keys += Array(repeating: "down", count: question.options.count)
+                flush()
+                steps.append(.paste(text))
                 keys.append("enter")
             case .options(let options, nil)
             where question.isMultiSelect && !options.isEmpty && options.allSatisfy(question.options.indices.contains):
@@ -99,6 +112,18 @@ package struct QuestionForm: Equatable, Sendable {
             default:
                 return nil
             }
+        }
+        flush()
+        return steps
+    }
+
+    /// The same keys as one list, where no answer is typed.
+    package func batchKeys(for answers: [QuestionFormAnswer]) -> [String]? {
+        guard let steps = batchSteps(for: answers) else { return nil }
+        var keys: [String] = []
+        for step in steps {
+            guard case .keys(let more) = step else { return nil }
+            keys += more
         }
         return keys
     }
@@ -183,8 +208,25 @@ package struct QuestionForm: Equatable, Sendable {
         }.map(ReviewDifference.question)
     }
 
+    package func reviewMatches(_ shown: String, _ answer: QuestionFormAnswer, for question: ChatQuestion) -> Bool {
+        review(shown, reads: answer, for: question)
+    }
+
     private func review(_ shown: String, reads answer: QuestionFormAnswer, for question: ChatQuestion) -> Bool {
         let expected = text(of: answer, for: question)
+        if program == .omp, case .text = answer {
+            // Oh My Pi's review reads `Other: <text>` and cuts a long text
+            // short with an ellipsis. A review that doesn't show the text
+            // ("Not answered") doesn't match.
+            var read = shown.trimmingCharacters(in: .whitespaces)
+            if read.hasPrefix("Other:") { read = String(read.dropFirst("Other:".count)) }
+            read = read.trimmingCharacters(in: .whitespaces)
+            let cut = read.hasSuffix("…")
+            if cut { read = String(read.dropLast()).trimmingCharacters(in: .whitespaces) }
+            let want = DialogRowScanner.comparable(expected)
+            let got = DialogRowScanner.comparable(read)
+            return !got.isEmpty && (cut ? want.hasPrefix(got) : want == got)
+        }
         guard case .options = answer else {
             return DialogRowScanner.comparable(shown) == DialogRowScanner.comparable(expected)
         }

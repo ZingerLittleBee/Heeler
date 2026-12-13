@@ -500,7 +500,7 @@ struct QuestionFormTests {
     @Test func ompFormStartsOnTheFirstFieldOfAChoiceOnlyForm() throws {
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
         #expect(form.sendsAllKeysAtOnce)
-        #expect(!form.takesTypedAnswers)
+        #expect(form.takesTypedAnswers)
         #expect(!form.writesInWithSelection)
         // A later field keeps the card it shows.
         #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-b-q2", Self.ompRequest)) == nil)
@@ -521,11 +521,38 @@ struct QuestionFormTests {
         #expect(
             multi.batchKeys(for: [.option(1), .options([2, 0])])
                 == ["down", "enter", "space", "down", "down", "space", "enter"])
-        // Typed answers, skips and an empty set stay with the terminal.
+        // Skips and an empty set stay with the terminal; a typed answer has no key-only batch.
         #expect(form.batchKeys(for: [.text("x"), .option(0)]) == nil)
         #expect(form.batchKeys(for: [.skipped, .option(0)]) == nil)
         #expect(multi.batchKeys(for: [.option(0), .options([])]) == nil)
         #expect(form.batchKeys(for: [.option(0)]) == nil)
+    }
+
+    @Test func ompTypedOtherAnswerGoesDownPastTheOptionsPastesThenEnters() throws {
+        let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
+        // Two options, so Other is the third row: Down twice, paste, Enter; then the next field.
+        #expect(
+            form.batchSteps(for: [.text("my own"), .option(1)])
+                == [.keys(["down", "down"]), .paste("my own"), .keys(["enter", "down", "enter"])])
+        #expect(
+            form.batchSteps(for: [.option(0), .text("later")])
+                == [.keys(["enter", "down", "down"]), .paste("later"), .keys(["enter"])])
+        // A typed answer on a multi-select question stays in the terminal.
+        var checks = Self.ompRequest
+        checks.questions[1].isMultiSelect = true
+        let multi = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", checks)))
+        #expect(multi.batchSteps(for: [.option(0), .text("x")]) == nil)
+    }
+
+    @Test func ompReviewReadsATypedOtherAnswerEvenWhenOhMyPiCutsItShort() throws {
+        let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
+        let typed = QuestionFormAnswer.text("there seems to be no point")
+        let question = form.questions[0]
+        #expect(form.reviewMatches("Other: there seems to be no point", typed, for: question))
+        #expect(form.reviewMatches("Other: there seems…", typed, for: question))
+        #expect(!form.reviewMatches("Other: something else…", typed, for: question))
+        // The review of a 67-column pane shows no text; that is not a match.
+        #expect(!form.reviewMatches("Not answered", typed, for: question))
     }
 
     @Test func ompReviewIsCheckedAgainstTheAnswers() throws {
