@@ -147,7 +147,7 @@ npx -y heeler-pair@latest --port 2222 --address 192.168.1.10
 | 现象 | 处理方法 |
 | --- | --- |
 | 终端显示 **no Herdr server is running** | 先运行 `herdr`，再在它的某个窗格中运行该命令。 |
-| 二维码底部显示不全，或显示 **This terminal is too small for the Pairing Code.** | 调大窗口或缩小终端字号。如果二维码没有自动出现，请按 `q` 并重新运行该命令。 |
+| 二维码底部显示不全，或显示 **This terminal is too small for the QR code** | 调大窗口或缩小终端字号。如果二维码没有自动出现，请按 `q` 并重新运行该命令。也可以把提示下方打印出的配对码（插件 0.14.0 及更新版本）传到 iPhone 或 iPad，在 **Scan to Pair** 中轻点 **Paste Pairing Code**。 |
 | **No SSH host key found under /etc/ssh.**（弹窗） | 开启“远程登录”（Remote Login），或运行 `sudo ssh-keygen -A`，然后重新运行该命令。 |
 | **No routable network address found.**（弹窗） | 将机器连接到 Wi-Fi、以太网或 VPN，然后重新运行该命令。 |
 | 弹窗中没有 iPhone 或 iPad 能访问到的地址，例如只有 `172.17.x.x` 这样的容器地址 | Herdr 位于端口映射或 NAT 之后。按[通过端口映射配对](#通过端口映射配对)的说明，把 iPhone 或 iPad 能访问到的地址写入 `pair.json`，然后重新运行该命令。 |

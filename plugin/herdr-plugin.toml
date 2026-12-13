@@ -1,12 +1,12 @@
 id = "heeler"
 name = "heeler"
-version = "0.13.0"
+version = "0.14.0"
 min_herdr_version = "0.7.5"
 description = "Pair a Heeler device by scanning a QR Pairing Code"
 platforms = ["linux", "macos"]
 
 [[build]]
-command = ["npm", "ci"]
+command = ["npm", "ci", "--omit=dev"]
 
 [[startup]]
 command = ["node", "src/sidebar-hook.js"]

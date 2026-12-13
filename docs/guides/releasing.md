@@ -308,9 +308,9 @@ make plugin SOURCE=<commit>
 Users install `herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes`.
 The branch contains runtime files plus the repository license, not the whole
 app. [publish-plugin.sh](../../scripts/publish-plugin.sh) assembles a commit on
-`origin/main`, checks its version and runtime tree, runs `npm ci` and tests,
-then asks before appending a commit and pushing without force. Earlier commits
-remain installable. Development and tests stay under `plugin/` on `main`;
+`origin/main`, checks its version and runtime tree, runs `npm ci --omit=dev`
+and tests, then asks before appending a commit and pushing without force.
+Earlier commits remain installable. Development and tests stay under `plugin/` on `main`;
 `plugin/helper/` never reaches the branch, since the Host Helper ships inside
 the app.
 
