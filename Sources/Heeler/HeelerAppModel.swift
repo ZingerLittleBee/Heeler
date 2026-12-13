@@ -179,6 +179,10 @@ final class HeelerAppModel {
             borrowHostHelperConnection: { [weak console] host in
                 await console?.liveHostHelperConnection(
                     for: HostMachine.Connection(host), preferring: host.id)
+            },
+            borrowDetectionConnection: { [weak console] host in
+                await console?.liveDetectionConnection(
+                    for: HostMachine.Connection(host), preferring: host.id)
             })
         // The in-app foreground banner (#77): presented-Agent suppression
         // reads the key window's Agent at fire time; the preference gate
