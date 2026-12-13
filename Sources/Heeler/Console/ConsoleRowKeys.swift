@@ -133,10 +133,17 @@ struct ConsoleDetailBuilderStamp: Equatable {
 
 @MainActor
 final class ConsolePassTracker {
+    private struct PresentationKey: Equatable {
+        let agent: ConsoleAgent
+        let layout: AgentRowLayout
+        let hiding: Set<AgentRowToken>
+    }
+
     private var lastRowStamp: ConsoleRowBuilderStamp?
     private var rowGeneration = 0
     private var lastDetailStamp: ConsoleDetailBuilderStamp?
     private var detailGeneration = 0
+    private var cachedPresentations: [ConsoleAgent.ID: (key: PresentationKey, value: AgentCardPresentation)] = [:]
 
     func rowPass(for stamp: ConsoleRowBuilderStamp) -> Int {
         if lastRowStamp != stamp {
@@ -152,6 +159,25 @@ final class ConsolePassTracker {
             detailGeneration &+= 1
         }
         return detailGeneration
+    }
+
+    func presentation(
+        for agent: ConsoleAgent, layout: AgentRowLayout, hiding: Set<AgentRowToken>
+    ) -> AgentCardPresentation {
+        let key = PresentationKey(agent: agent, layout: layout, hiding: hiding)
+        if let cached = cachedPresentations[agent.id], cached.key == key {
+            return cached.value
+        }
+        let presentation = AgentCardPresentation(
+            agent: agent, layout: layout, hiding: hiding, leadsWithMark: true)
+        cachedPresentations[agent.id] = (key, presentation)
+        return presentation
+    }
+
+    func prunePresentationsIfNeeded(keeping liveCount: Int, liveIDs: () -> Set<ConsoleAgent.ID>) {
+        guard cachedPresentations.count > liveCount * 2 + 16 else { return }
+        let kept = liveIDs()
+        cachedPresentations = cachedPresentations.filter { kept.contains($0.key) }
     }
 }
 
@@ -169,6 +195,8 @@ struct ConsoleAgentRowDisplay: Equatable, Sendable {
     let checkout: RepositoryCheckout?
     let presentation: AgentCardPresentation
     let offersHandOff: Bool
+    let renamesExistingTabs: Bool
+    let copyablePaneID: String?
     let closeActionTitle: String
 }
 
@@ -222,6 +250,8 @@ struct ConsoleAgentRowKey: Equatable, Sendable {
             checkout: agent.repositoryCheckout,
             presentation: presentation,
             offersHandOff: false,
+            renamesExistingTabs: false,
+            copyablePaneID: nil,
             closeActionTitle: TerminalCloseScope.tab.actionTitle)
         return Self(
             pass: pass,
@@ -306,6 +336,13 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
             renamesTitle: Bool,
             offers: ConsoleAgentRowOffers,
             newAgentOrigin: StartAgentStore.LaunchOrigin?)
+
+        var agentDisplay: ConsoleAgentRowDisplay? {
+            if case .agent(let display, _, _, _, _, _, _, _, _, _, _, _, _, _) = self {
+                return display
+            }
+            return nil
+        }
     }
 
     let pass: Int
@@ -361,6 +398,8 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
                 checkout: agent.repositoryCheckout,
                 presentation: presentation,
                 offersHandOff: false,
+                renamesExistingTabs: false,
+                copyablePaneID: nil,
                 closeActionTitle: TerminalCloseScope.tab.actionTitle)
             let headingTitle = standsAlone ? ConsoleCheckoutTitle(title: section.title) : nil
             let offers = ConsoleAgentRowOffers(opensInNewWindow: false, closes: true)

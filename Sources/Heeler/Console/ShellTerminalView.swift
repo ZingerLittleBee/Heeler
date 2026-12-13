@@ -125,7 +125,7 @@ struct ShellTerminalView: View {
     /// The status bar height of the window this terminal is in; see
     /// `AgentTerminalView.statusBarInset`.
     private var statusBarInset: CGFloat {
-        (sceneWindow?.window ?? mountedWindow.window)?.safeAreaInsets.top ?? 0
+        sceneWindow?.topSafeAreaInset ?? mountedWindow.topSafeAreaInset ?? 0
     }
 
     private var terminalScreen: TerminalScreenView {

@@ -94,7 +94,9 @@ package final class MetricKitPayloadStore: Sendable {
         periodEnd: Date? = nil
     ) -> MetricKitPayloadRecord? {
         guard let directory else { return nil }
-        let normalized = Self.normalizePayload(data, maxBytes: maxPayloadBytes)
+        let maxBytes = maxPayloadBytes
+        let normalized = Self.onLargeStack { Self.normalizePayload(data, maxBytes: maxBytes) }
+            ?? Self.truncatedPayload()
         let capturedAt = now()
         let fingerprint = Self.makeFingerprint(
             kind: kind,
@@ -262,35 +264,64 @@ package final class MetricKitPayloadStore: Sendable {
         }
     }
 
+    private static let largeStackSize = 16 * 1024 * 1024
+
+    private final class LargeStackResult<Value: Sendable>: Sendable {
+        let value = Mutex<Value?>(nil)
+    }
+
+    private static func onLargeStack<Value: Sendable>(_ work: @escaping @Sendable () -> Value) -> Value? {
+        let result = LargeStackResult<Value>()
+        let finished = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            let value = work()
+            result.value.withLock { $0 = value }
+            finished.signal()
+        }
+        thread.name = "dev.bybee.heeler.metrickit-payload"
+        thread.stackSize = largeStackSize
+        thread.start()
+        finished.wait()
+        return result.value.withLock { $0 }
+    }
+
+    private static func truncatedPayload() -> (jsonString: String, byteCount: Int) {
+        let text = "{\"truncated\":true}"
+        return (text, text.utf8.count)
+    }
+
     private static func normalizePayload(_ data: Data, maxBytes: Int) -> (jsonString: String, byteCount: Int) {
         let redactedData = SSHDiagnosticRedactor.redactJSONData(data)
-        if redactedData.count <= maxBytes,
-           let text = String(data: redactedData, encoding: .utf8),
-           (try? JSONSerialization.jsonObject(with: redactedData, options: [.fragmentsAllowed])) != nil
+        if let redactedData,
+           redactedData.count <= maxBytes,
+           let text = String(data: redactedData, encoding: .utf8)
         {
             return (text, redactedData.count)
         }
 
         var topLevelKeys: [String] = []
-        if let object = try? JSONSerialization.jsonObject(with: redactedData) as? [String: Any] {
+        if let redactedData,
+           let object = try? JSONSerialization.jsonObject(with: redactedData) as? [String: Any]
+        {
             topLevelKeys = object.keys.sorted()
         }
-        let previewBudget = max(128, min(512, maxBytes / 4))
-        let rawText = String(decoding: redactedData.prefix(previewBudget), as: UTF8.self)
-        let summary: [String: Any] = [
+        var summary: [String: Any] = [
             "originalBytes": data.count,
-            "preview": SSHDiagnosticRedactor.redact(rawText, maxLength: previewBudget),
             "topLevelKeys": topLevelKeys,
             "truncated": true,
         ]
+        if let redactedData {
+            let previewBudget = max(128, min(512, maxBytes / 4))
+            let rawText = String(decoding: redactedData.prefix(previewBudget), as: UTF8.self)
+            summary["preview"] = SSHDiagnosticRedactor.redact(rawText, maxLength: previewBudget)
+        }
         if let summaryData = try? JSONSerialization.data(
             withJSONObject: summary, options: [.sortedKeys, .withoutEscapingSlashes]),
            let summaryText = String(data: summaryData, encoding: .utf8)
         {
             return (summaryText, summaryData.count)
         }
-        let fallback = "{\"truncated\":true}"
-        return (fallback, fallback.utf8.count)
+        return truncatedPayload()
     }
 
     private static func makeFingerprint(

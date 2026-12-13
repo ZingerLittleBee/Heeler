@@ -1,7 +1,7 @@
 {
-  "pricingVersion": "2026-12-03",
+  "pricingVersion": "2026-12-13",
   "source": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
-  "sourceSHA256": "b0ac3c0472824df122ae73b37f0c2d8995fe4bf4e3b059a60710464bc0b11498",
+  "sourceSHA256": "2f9ea8b298344c6878e44f5c3c9bceaaaeb75762986e44d5957002015864be63",
   "license": "MIT",
   "models": {
     "claude-fable-5": {
@@ -2146,6 +2146,35 @@
           "input": 0.000008,
           "output": 0.00003,
           "cacheRead": 4e-7
+        }
+      }
+    },
+    "gpt-6.3-astra": {
+      "base": {
+        "input": 0.000008,
+        "output": 0.00004,
+        "cacheRead": 4e-7,
+        "cacheWrite": 0.00001
+      },
+      "fast": {
+        "input": 0.000016,
+        "output": 0.00008,
+        "cacheRead": 8e-7,
+        "cacheWrite": 0.00002
+      },
+      "longContext": {
+        "threshold": 272000,
+        "base": {
+          "input": 0.000016,
+          "output": 0.00006,
+          "cacheRead": 8e-7,
+          "cacheWrite": 0.00002
+        },
+        "fast": {
+          "input": 0.000032,
+          "output": 0.00012,
+          "cacheRead": 0.0000016,
+          "cacheWrite": 0.00004
         }
       }
     },

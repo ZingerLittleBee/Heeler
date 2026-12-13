@@ -62,7 +62,10 @@ package final class AgentRowChanges {
     /// Rows on screen per Agent, across windows, kept apart from the stores
     /// so a row shown before its Agent reports a directory still counts.
     @ObservationIgnored private var visibleRows: [ConsoleAgent.ID: Int] = [:]
+    @ObservationIgnored private var deferredAppearances: [ConsoleAgent.ID: ConsoleAgent] = [:]
+    @ObservationIgnored private var unseededStoreIDs: Set<ConsoleAgent.ID> = []
     @ObservationIgnored private var isScrollActive = false
+    @ObservationIgnored package var onScrollActiveChanged: (@MainActor (Bool) -> Void)?
     @ObservationIgnored private var deferredForegroundHosts: [Host.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var bypassedForegroundYieldUntil: [Host.ID: ContinuousClock.Instant] = [:]
     @ObservationIgnored private let reads: @MainActor (ConsoleAgent) -> Bool
@@ -90,14 +93,21 @@ package final class AgentRowChanges {
         for waiter in deferredForegroundHosts.values { waiter.cancel() }
     }
 
-    /// Defers automatic row git reads while the user is actively scrolling,
-    /// flushing any waiting reads for visible rows as soon as scrolling settles.
     package func setScrollActive(_ active: Bool) {
         guard isScrollActive != active else { return }
         isScrollActive = active
+        onScrollActiveChanged?(active)
         if !active {
-            for id in visibleRows.keys {
-                entries[id]?.store.runPendingAutomaticRefresh()
+            let pending = deferredAppearances
+            deferredAppearances.removeAll(keepingCapacity: true)
+            for (id, agent) in pending where visibleRows[id] != nil {
+                activateVisibleRow(agent)
+            }
+            for id in visibleRows.keys where pending[id] == nil {
+                if let entry = entries[id] {
+                    seedEntryIfNeeded(entry, for: id)
+                    entry.store.runPendingAutomaticRefresh()
+                }
             }
         }
     }
@@ -114,38 +124,49 @@ package final class AgentRowChanges {
         return nil
     }
 
-    /// The row's store, made on first use; nil for an Agent that has not
-    /// reported a directory, which has nothing to read yet, and for one whose
-    /// row reads nothing.
     package func store(for agent: ConsoleAgent) -> ChangesStore? {
-        entry(for: agent)?.store
+        entry(for: agent, adoptsSiblings: !isScrollActive)?.store
     }
 
-    /// A row showing the Agent came on screen. The first starts following;
-    /// a row returning runs the read an exit left waiting.
     package func rowAppeared(_ agent: ConsoleAgent) {
         let count = (visibleRows[agent.id] ?? 0) + 1
         visibleRows[agent.id] = count
-        guard let entry = entry(for: agent) else { return }
-        if followings[agent.id] == nil {
-            startFollowing(entry, for: agent.id)
-        } else if count == 1 {
-            entry.store.runPendingAutomaticRefresh()
+        if isScrollActive {
+            deferredAppearances[agent.id] = agent
+            return
         }
+        activateVisibleRow(agent, isFirstVisible: count == 1)
     }
 
     package func rowDisappeared(_ id: ConsoleAgent.ID) {
         guard let count = visibleRows[id] else { return }
-        visibleRows[id] = count > 1 ? count - 1 : nil
+        if count > 1 {
+            visibleRows[id] = count - 1
+        } else {
+            visibleRows[id] = nil
+            deferredAppearances[id] = nil
+        }
     }
 
-    /// An Agent on screen that had no directory reported one: its row
-    /// starts reading as if it had just appeared.
     package func agentReportedDirectory(_ agent: ConsoleAgent) {
-        guard visibleRows[agent.id] != nil, followings[agent.id] == nil,
-            let entry = entry(for: agent)
-        else { return }
+        guard visibleRows[agent.id] != nil, followings[agent.id] == nil else { return }
+        if isScrollActive {
+            deferredAppearances[agent.id] = agent
+            return
+        }
+        guard let entry = entry(for: agent, adoptsSiblings: true) else { return }
+        seedEntryIfNeeded(entry, for: agent.id)
         startFollowing(entry, for: agent.id)
+    }
+
+    private func activateVisibleRow(_ agent: ConsoleAgent, isFirstVisible: Bool = true) {
+        guard let entry = entry(for: agent, adoptsSiblings: true) else { return }
+        seedEntryIfNeeded(entry, for: agent.id)
+        if followings[agent.id] == nil {
+            startFollowing(entry, for: agent.id)
+        } else if isFirstVisible {
+            entry.store.runPendingAutomaticRefresh()
+        }
     }
 
     package func readsBegan(for agents: [ConsoleAgent]) {
@@ -179,10 +200,16 @@ package final class AgentRowChanges {
             followings.removeValue(forKey: id)?.cancel()
             entry.store.stopFollowingForRowTotals()
             entries[id] = nil
+            unseededStoreIDs.remove(id)
+            deferredAppearances[id] = nil
             if branchesByAgent[id] != nil {
                 branchesByAgent[id] = nil
             }
         }
+        for id in Array(deferredAppearances.keys) where !isCurrent(id) {
+            deferredAppearances[id] = nil
+        }
+        unseededStoreIDs = unseededStoreIDs.filter(isCurrent)
         let activeHosts = Set(entries.keys.map(\.hostID))
         for hostID in Array(deferredForegroundHosts.keys) where !activeHosts.contains(hostID) {
             deferredForegroundHosts.removeValue(forKey: hostID)?.cancel()
@@ -225,8 +252,13 @@ package final class AgentRowChanges {
         }
     }
 
-    private func entry(for agent: ConsoleAgent) -> Entry? {
-        if let entry = entries[agent.id] { return entry }
+    private func entry(for agent: ConsoleAgent, adoptsSiblings: Bool) -> Entry? {
+        if let entry = entries[agent.id] {
+            if adoptsSiblings {
+                seedEntryIfNeeded(entry, for: agent.id)
+            }
+            return entry
+        }
         guard agent.directory != nil, reads(agent) else { return nil }
         let store = makeStore(agent)
         store.announcesAutomaticUpdates = false
@@ -243,15 +275,29 @@ package final class AgentRowChanges {
             self?.recordBranch(from: completed, for: id)
             self?.shareCompletedRead(from: completed, hostID: id.hostID)
         }
-        for (siblingID, siblingEntry) in entries where siblingID.hostID == id.hostID {
+        entries[agent.id] = entry
+        if adoptsSiblings {
+            seedEntry(entry, for: id)
+        } else {
+            unseededStoreIDs.insert(id)
+        }
+        return entry
+    }
+
+    private func seedEntryIfNeeded(_ entry: Entry, for id: ConsoleAgent.ID) {
+        guard unseededStoreIDs.remove(id) != nil else { return }
+        seedEntry(entry, for: id)
+    }
+
+    private func seedEntry(_ entry: Entry, for id: ConsoleAgent.ID) {
+        let store = entry.store
+        for (siblingID, siblingEntry) in entries where siblingID.hostID == id.hostID && siblingID != id {
             if siblingEntry.store.isFreshForSeed {
                 store.adoptFreshSiblingRead(of: siblingEntry.store)
                 if store.readAt != nil { break }
             }
         }
         recordBranch(from: store, for: id)
-        entries[agent.id] = entry
-        return entry
     }
 
     /// Shares a just-completed row read with sibling rows on the same Host
