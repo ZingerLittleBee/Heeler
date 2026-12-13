@@ -64,6 +64,45 @@ package struct QuestionForm: Equatable, Sendable {
     /// Code's Other row on such a page stays in the terminal.
     package var writesInWithSelection: Bool { program == .agy }
 
+    /// Whether the card offers a field for an answer of the user's own.
+    /// Oh My Pi's Other row needs a paste into a field Heeler doesn't plan
+    /// for here, so its form takes the options only.
+    package var takesTypedAnswers: Bool { program != .omp }
+
+    /// Oh My Pi takes the whole form's keys in one request (Oh My Pi 19.4.3
+    /// reads a batch of Down, Space and Enter as it does one at a time),
+    /// then the review page is checked against the answers before Submit.
+    package var sendsAllKeysAtOnce: Bool { program == .omp }
+
+    /// The keys that answer every question of Oh My Pi's form, from its
+    /// first field with the highlight on the first option: Down to an
+    /// option, then Enter on a radio group (it picks and moves on) or Space
+    /// on each checkbox and Enter after them. Nil where an answer needs
+    /// more than option picks.
+    package func batchKeys(for answers: [QuestionFormAnswer]) -> [String]? {
+        guard answers.count == questions.count else { return nil }
+        var keys: [String] = []
+        for (question, answer) in zip(questions, answers) {
+            switch answer {
+            case .option(let option) where !question.isMultiSelect && question.options.indices.contains(option):
+                keys += Array(repeating: "down", count: option)
+                keys.append("enter")
+            case .options(let options, nil)
+            where question.isMultiSelect && !options.isEmpty && options.allSatisfy(question.options.indices.contains):
+                var row = 0
+                for option in options.sorted() {
+                    keys += Array(repeating: "down", count: option - row)
+                    keys.append("space")
+                    row = option
+                }
+                keys.append("enter")
+            default:
+                return nil
+            }
+        }
+        return keys
+    }
+
     /// Whether `dialog` is the page asking question `index`, with the
     /// options the call lists.
     package func page(_ dialog: BlockedDialog, shows index: Int) -> Bool {
@@ -81,6 +120,15 @@ package struct QuestionForm: Equatable, Sendable {
             guard dialog.progress == "Question \(index + 1)/\(questions.count)",
                 dialog.isMultiSelect == question.isMultiSelect
             else { return false }
+        case .ompQuestion:
+            // Oh My Pi 19's HTML form: the open field is the page, and only a
+            // radio or checkbox group (no text box or dropdown) has options.
+            guard dialog.questionPage.map({ $0.index == index + 1 && $0.count == questions.count }) == true,
+                dialog.isMultiSelect == question.isMultiSelect
+            else { return false }
+            if let kind = dialog.subject.ompFieldKind {
+                guard case .choice = kind else { return false }
+            }
         default:
             return false
         }
@@ -123,7 +171,8 @@ package struct QuestionForm: Equatable, Sendable {
 
     package func reviewDifference(_ dialog: BlockedDialog, from answers: [QuestionFormAnswer]) -> ReviewDifference? {
         let shown = dialog.subject.reviewAnswers
-        guard dialog.kind == .claudeQuestionReview, shown.count == questions.count, answers.count == questions.count
+        guard dialog.kind == .claudeQuestionReview || dialog.kind == .ompQuestionReview,
+            shown.count == questions.count, answers.count == questions.count
         else { return .page }
         return questions.indices.first { index in
             let named = DialogRowScanner.comparable(shown[index].question)

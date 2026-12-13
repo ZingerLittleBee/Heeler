@@ -486,4 +486,114 @@ struct QuestionFormTests {
         _ = try #require(QuestionForm(card: card))
         return store
     }
+
+    // MARK: Oh My Pi's HTML form
+
+    private static let ompRequest = ChatPendingRequest(
+        entryID: ChatEntryID("omp:ask"), callID: "omp:ask", kind: .question, toolName: "ask",
+        summary: "Pick a fruit",
+        questions: [
+            ChatQuestion(text: "Pick a fruit", options: ["apple", "pear"].map { .init(label: $0) }),
+            ChatQuestion(text: "Pick a size", options: ["small", "large"].map { .init(label: $0) }),
+        ])
+
+    @Test func ompFormStartsOnTheFirstFieldOfAChoiceOnlyForm() throws {
+        let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
+        #expect(form.sendsAllKeysAtOnce)
+        #expect(!form.takesTypedAnswers)
+        #expect(!form.writesInWithSelection)
+        // A later field keeps the card it shows.
+        #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-b-q2", Self.ompRequest)) == nil)
+        // Options that differ from the call's are not this form.
+        var other = Self.ompRequest
+        other.questions[0].options = ["apple", "plum"]
+        #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", other)) == nil)
+    }
+
+    @Test func ompKeysAnswerEveryFieldInOneBatch() throws {
+        let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
+        #expect(form.batchKeys(for: [.option(1), .option(0)]) == ["down", "enter", "enter"])
+        // The real Oh My Pi 19.4.3 took `Down Enter Space Down Space Enter Enter` for a radio group and two checks.
+        var checks = Self.ompRequest
+        checks.questions[1].isMultiSelect = true
+        checks.questions[1].options = ["red", "blue", "green"].map { .init(label: $0) }
+        let multi = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", checks)))
+        #expect(
+            multi.batchKeys(for: [.option(1), .options([2, 0])])
+                == ["down", "enter", "space", "down", "down", "space", "enter"])
+        // Typed answers, skips and an empty set stay with the terminal.
+        #expect(form.batchKeys(for: [.text("x"), .option(0)]) == nil)
+        #expect(form.batchKeys(for: [.skipped, .option(0)]) == nil)
+        #expect(multi.batchKeys(for: [.option(0), .options([])]) == nil)
+        #expect(form.batchKeys(for: [.option(0)]) == nil)
+    }
+
+    @Test func ompReviewIsCheckedAgainstTheAnswers() throws {
+        let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
+        let review = try Self.dialog("omp-39-html-form-multiq-c-submit")
+        // The capture answers pear and small.
+        #expect(form.reviewDifference(review, from: [.option(1), .option(0)]) == nil)
+        #expect(form.reviewDifference(review, from: [.option(0), .option(0)]) == .question(0))
+        #expect(form.reviewDifference(review, from: [.option(1), .option(1)]) == .question(1))
+    }
+
+    @Test func ompSubmitSendsOneBatchThenChecksTheReviewBeforeSubmit() async throws {
+        let host = OmpFormHost()
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await host.read() }, sendKeys: { await host.send($0) }, paste: { _ in }),
+            clock: ManualClock().clock)
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [Self.ompRequest]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card, got \(store.content)")
+            return
+        }
+        _ = try #require(QuestionForm(card: card))
+        await store.submit([.option(1), .option(0)], shownCard: card)
+        #expect(await host.sent == [["down", "enter", "enter"], ["enter"]])
+        #expect(store.notice == nil)
+    }
+
+    @Test func ompSubmitStopsAtAReviewThatDoesNotShowTheAnswers() async throws {
+        let host = OmpFormHost()
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await host.read() }, sendKeys: { await host.send($0) }, paste: { _ in }),
+            clock: ManualClock().clock)
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [Self.ompRequest]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        // The fake review shows pear and small; these answers differ.
+        await store.submit([.option(0), .option(1)], shownCard: card)
+        #expect(await host.sent == [["enter", "down", "enter"]])
+        #expect(store.notice != nil)
+    }
+
+    /// Oh My Pi 19's form: the first field, then after the keys the review
+    /// (as captured: pear and small), then nothing once Enter submits it.
+    private actor OmpFormHost {
+        var sent: [[String]] = []
+        private var stage = 0
+
+        func read() throws -> ANSIScreen {
+            switch stage {
+            case 0: try ScreenFixture.screen("omp-39-html-form-multiq-a-q1")
+            case 1: try ScreenFixture.screen("omp-39-html-form-multiq-c-submit")
+            default: ScreenFixture.synthetic(["", " Done.", ""])
+            }
+        }
+
+        func send(_ keys: [String]) {
+            sent.append(keys)
+            stage = min(stage + 1, 2)
+        }
+    }
 }
