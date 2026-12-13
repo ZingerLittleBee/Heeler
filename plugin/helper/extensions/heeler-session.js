@@ -6,7 +6,7 @@
 // only Node built-ins, since it runs from that folder.
 
 import { execFile } from "node:child_process";
-import { readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -145,15 +145,158 @@ function sendSessionLabel(socket, terminal, session, file, notSent) {
   }).catch(() => {});
 }
 
+// Answers for Pi's question add-on. @juicesharp/rpiv-ask-user-question publishes
+// `rpiv:ask-user:*` events (an append-only contract) so a phone or web bridge can
+// answer an open questionnaire without keystrokes. Chat's side is a file: it
+// writes `<name>.json` ({ answers, globalNote?, cancel? }) in this folder, and the
+// extension hands it to the add-on and writes the verdict to `<name>.result.json`.
+// While the add-on has the questionnaire open, `<name>.open` exists.
+const ASK_PROMPT = "rpiv:ask-user:prompt";
+const ASK_BLOCKED = "rpiv:ask-user:blocked";
+const ASK_ANSWER = "rpiv:ask-user:answer";
+const ASK_RESULT = "rpiv:ask-user:answer-result";
+const ANSWER_POLL_MS = 200;
+/** A questionnaire nobody answered for this long is dropped. */
+const ANSWER_OPEN_LIMIT_MS = 6 * 60 * 60 * 1000;
+const ANSWER_STALE_MS = 24 * 60 * 60 * 1000;
+
+/** Where Chat leaves answers. HEELER_PI_ANSWERS_DIR is for tests. */
+export function answersFolder(env = process.env) {
+  return env.HEELER_PI_ANSWERS_DIR || join(homedir(), ".heeler", "pi-answers");
+}
+
+/** The file stem for a tool call id: every other character becomes `_`. Chat spells it the same way. */
+export function answerStem(toolCallId) {
+  return String(toolCallId).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120);
+}
+
+/**
+ * Hands answers Chat left in `folder` to the question add-on. A program with no
+ * event bus, or with no add-on, never emits the prompt, so this does nothing.
+ * Never throws.
+ */
+export function bridgeQuestionAnswers(program, folder = answersFolder()) {
+  try {
+    const events = program?.events;
+    if (typeof events?.on !== "function" || typeof events?.emit !== "function") return;
+    const openQuestionnaires = new Map();
+    const requests = new Map();
+    let swept = false;
+
+    const finish = (stem) => {
+      const entry = openQuestionnaires.get(stem);
+      if (!entry) return;
+      clearInterval(entry.timer);
+      openQuestionnaires.delete(stem);
+      for (const name of [`${stem}.open`, `${stem}.json`]) rmSync(join(folder, name), { force: true });
+    };
+
+    const writeResult = async (stem, verdict) => {
+      const path = join(folder, `${stem}.result.json`);
+      await writeFile(`${path}.tmp`, JSON.stringify(verdict), { mode: 0o600 });
+      await rename(`${path}.tmp`, path);
+    };
+
+    const take = (stem, toolCallId) => {
+      const path = join(folder, `${stem}.json`);
+      let value;
+      try {
+        value = JSON.parse(readFileSync(path, "utf8"));
+      } catch (error) {
+        // Chat renames the file into place, so a missing one is just not there yet.
+        if (error?.code === "ENOENT") return;
+        value = null;
+      }
+      rmSync(path, { force: true });
+      const requestId = `heeler-${stem}-${Date.now().toString(36)}`;
+      requests.set(requestId, stem);
+      if (value === null || typeof value !== "object") {
+        requests.delete(requestId);
+        return void writeResult(stem, { ok: false, code: "invalid_payload", reason: "unreadable answer" }).catch(() => {});
+      }
+      const payload = { toolCallId, requestId };
+      if (Array.isArray(value.answers)) payload.answers = value.answers;
+      if (typeof value.globalNote === "string") payload.globalNote = value.globalNote;
+      if (value.cancel === true) payload.cancel = true;
+      events.emit(ASK_ANSWER, payload);
+    };
+
+    events.on(ASK_RESULT, (verdict) => {
+      try {
+        const stem = requests.get(verdict?.requestId);
+        if (!stem) return;
+        requests.delete(verdict.requestId);
+        const { ok = false, code, reason } = verdict;
+        writeResult(stem, { ok, ...(code ? { code } : {}), ...(reason ? { reason } : {}) })
+          .catch(() => {})
+          // A refused answer that could be fixed leaves the questionnaire open.
+          .then(() => {
+            if (ok || code === "not_found" || code === "unsupported_host") finish(stem);
+          });
+      } catch {
+        // Nothing here is worth disturbing the program for.
+      }
+    });
+    events.on(ASK_BLOCKED, (state) => {
+      try {
+        if (state?.active === false && state.toolCallId) setTimeout(() => finish(answerStem(state.toolCallId)), 2000).unref();
+      } catch {
+        // As above.
+      }
+    });
+    events.on(ASK_PROMPT, async (prompt) => {
+      try {
+        if (!prompt?.toolCallId) return;
+        const toolCallId = String(prompt.toolCallId);
+        const stem = answerStem(toolCallId);
+        await mkdir(folder, { recursive: true, mode: 0o700 });
+        if (!swept) {
+          swept = true;
+          for (const name of readdirSync(folder)) {
+            const path = join(folder, name);
+            if (Date.now() - statSync(path).mtimeMs > ANSWER_STALE_MS) rmSync(path, { force: true });
+          }
+        }
+        // A new questionnaire under the same id never reads an old verdict or answer.
+        for (const name of [`${stem}.json`, `${stem}.result.json`]) rmSync(join(folder, name), { force: true });
+        await writeFile(join(folder, `${stem}.open`), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
+        const opened = Date.now();
+        clearInterval(openQuestionnaires.get(stem)?.timer);
+        const timer = setInterval(() => {
+          try {
+            if (Date.now() - opened > ANSWER_OPEN_LIMIT_MS) return finish(stem);
+            take(stem, toolCallId);
+          } catch {
+            // The next tick tries again.
+          }
+        }, ANSWER_POLL_MS);
+        timer.unref();
+        openQuestionnaires.set(stem, { timer });
+      } catch {
+        // Nothing here is worth disturbing the program for.
+      }
+    });
+  } catch {
+    // The add-on's own dialog still works without this.
+  }
+}
+
 export default async function heelerSession(program) {
   const terminal = process.env.HC_TERMINAL_ID;
   if (!terminal) {
     const pane = tmuxPane(process.env);
-    if (pane) return reportToTmux(program, pane);
+    if (pane) {
+      bridgeQuestionAnswers(program);
+      return reportToTmux(program, pane);
+    }
     const file = rexSessionFile(process.env);
-    if (file) await reportToRex(program, file);
+    if (file) {
+      bridgeQuestionAnswers(program);
+      await reportToRex(program, file);
+    }
     return;
   }
+  bridgeQuestionAnswers(program);
   const socket = process.env.HC_TERMINAL_SOCKET;
 
   let reported;
