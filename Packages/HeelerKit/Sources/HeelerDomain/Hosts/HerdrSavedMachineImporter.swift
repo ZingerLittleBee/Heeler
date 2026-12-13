@@ -195,6 +195,7 @@ package enum HerdrSavedMachineImporter {
         }
 
         let policy = HostKeyPolicy(knownHosts: dependencies.knownHosts) { _ in false }
+            .answeringKeyboardInteractive(hostName: source.name)
         let settings = SSHTransportSettings(
             host: host, credentials: resolvedCredentials, hostKeyPolicy: policy, overlays: overlays)
         let connection: any ServerKindDetectionConnection
