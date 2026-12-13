@@ -38,6 +38,7 @@ struct NewHostWizardView: View {
         discoveries: HostServerDiscoveryStore,
         dependencies: HostOnboardingDependencies,
         prefill: HostDraft? = nil,
+        preferredServer: HostServerKey? = nil,
         onAdded: @escaping @MainActor (Host.ID) -> Void
     ) {
         self.catalog = catalog
@@ -45,7 +46,11 @@ struct NewHostWizardView: View {
         self.dependencies = dependencies
         self.onAdded = onAdded
         _wizard = State(
-            initialValue: NewHostWizard(catalog: catalog, dependencies: dependencies, prefill: prefill))
+            initialValue: NewHostWizard(
+                catalog: catalog,
+                dependencies: dependencies,
+                prefill: prefill,
+                preferredServer: preferredServer))
     }
 
     /// Add Host from the step `wizard` is on: Scan to Pair hands over one that
@@ -511,7 +516,46 @@ struct NewHostWizardView: View {
                         .accessibilityIdentifier("hosts.wizard.name")
                 }
             }
+            if !scan.savedMachines.isEmpty {
+                Section {
+                    ForEach(scan.savedMachines) { @Sendable savedMachine in
+                        MainActorContent {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(savedMachine.displayName)
+                                Text(savedMachineSubtitle(savedMachine))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                } header: {
+                    Text("Saved Machines")
+                } footer: {
+                    if wizard.draft.routes.allSatisfy(\.usesJumpHost) {
+                        Text(
+                            "This Host connects through a Jump Host, so its herdr saved machines cannot be added through it."
+                        )
+                    } else {
+                        Text(
+                            "After saving this Host, open it to add these herdr saved machines through it as a Jump Host."
+                        )
+                    }
+                }
+                .accessibilityIdentifier("hosts.wizard.savedMachines")
+            }
         }
+    }
+
+    private func savedMachineSubtitle(_ savedMachine: HerdrSavedMachine) -> String {
+        var parts = [savedMachine.target]
+        if let session = savedMachine.session {
+            parts.append(session)
+        }
+        if !savedMachine.enabled {
+            parts.append(String(localized: "Disabled"))
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func serverRow(_ server: FoundServer) -> some View {
