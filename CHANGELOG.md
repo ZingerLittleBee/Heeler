@@ -42,6 +42,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show the same latency for a Herdr TUI Host after every reconnect. The reading sometimes also counted the wait for the Host's events channel to open first, about one round trip more; the latency check now opens its channel first. (#1021; PR #TBD)
 - Show OpenCode 2.4.3 replies in **Chat** as they stream and complete by reading assistant text, reasoning, and tool parts from `session_part` when `session_message.data.content` is empty, while keeping inline `content` support for older sessions in the same database. (#1153)
 - Disable **Send** in the Composer while a file or image picked through **Add File**, pasted, dropped, or handed off is still uploading, so messages cannot be sent without their staged attachment path. (#1208)
 - Read empty **Oh My Pi** 19.5 single-line text fields as placeholders instead of typed answers when the reverse-video caret is absent, join folded questions that wrap onto two rows at 40 columns on the **Review answers** page, and add automated Oh My Pi dialog screen capture and nightly CI parser verification across narrow and wide panes. (#1104)
