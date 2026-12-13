@@ -205,7 +205,7 @@ private struct BlockedDialogCard: View {
             } else if !subject.changeLines.isEmpty {
                 BlockedChangeBox(lines: subject.changeLines, marksChanges: true)
             }
-        case .devinQuestion, .droidQuestion, .droidQuestionReview:
+        case .devinQuestion, .droidQuestion, .droidQuestionReview, .piQuestion:
             BlockedCardText(dialog.body.joined(separator: "\n"))
         case .devinPlan, .droidSpec, .droidSpecAutonomy, .droidSpecFeedback:
             BlockedPlanBox(text: card.request?.summary ?? dialog.body.joined(separator: "\n"))
@@ -1295,7 +1295,7 @@ extension BlockedDialog {
         case .claudeFetch, .codexNetwork: "globe"
         case .claudePlan, .devinPlan, .droidSpec, .droidSpecAutonomy, .droidSpecFeedback: "list.bullet"
         case .claudeQuestion, .claudeQuestionReview, .codexQuestion, .codexAsyncCollapsed, .codexAsyncQuestion,
-            .ompQuestion, .ompQuestionReview, .grokQuestion, .openCodeQuestion, .agyQuestion, .devinQuestion, .droidQuestion, .droidQuestionReview:
+            .ompQuestion, .ompQuestionReview, .grokQuestion, .openCodeQuestion, .agyQuestion, .devinQuestion, .droidQuestion, .droidQuestionReview, .piQuestion:
             "questionmark.circle"
         case .claudeWorkspaceTrust, .codexWorkspaceTrust, .agyWorkspaceTrust, .devinWorkspaceTrust, .droidWorkspaceTrust: "folder"
         case .grokCancelTurn, .grokFork: "arrow.triangle.branch"
