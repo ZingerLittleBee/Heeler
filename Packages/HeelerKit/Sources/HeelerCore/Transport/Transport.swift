@@ -17,6 +17,8 @@ package protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
     /// Its soft deadline must not cancel a still-recoverable SSH channel open.
     func ping(timeout: Duration) async throws -> ServerInfo
 
+    func ping(onRequestWritten: @escaping @Sendable () async -> Void) async throws -> ServerInfo
+
     /// Lists the local herdr sessions visible to this SSH account. This is a
     /// Host-level capability and does not depend on the currently selected
     /// API socket, so onboarding can recover from a stale manual selection.
@@ -269,6 +271,11 @@ package extension Transport {
 
     func ping(timeout: Duration) async throws -> ServerInfo {
         try await ping()
+    }
+
+    func ping(onRequestWritten: @escaping @Sendable () async -> Void) async throws -> ServerInfo {
+        await onRequestWritten()
+        return try await ping()
     }
 
     /// Test doubles and alternative transports that do not expose Host-level
