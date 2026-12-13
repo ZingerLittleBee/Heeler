@@ -746,7 +746,7 @@ the app's update notice installs from that branch. See
   looked whole and never scanned. It says how many rows and columns the code
   needs, paints the code once the pane is large enough, and repaints it when
   the pane is resized.
-- The bundled price table is dated 2026-12-03 (also in Host Helper 0.5.17).
+- The bundled price table is dated 2026-11-21 (also in Host Helper 0.5.12).
 
 ### Updating to 0.11.0
 
@@ -794,8 +794,9 @@ the app's update notice installs from that branch. See
 
 ## Usage
 
-Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts, and
-plugin 0.10.0 (and Host Helper 0.5.8) adds Antigravity CLI (`agy`).
+Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts,
+plugin 0.10.0 (and Host Helper 0.5.8) adds Antigravity CLI (`agy`), and
+plugin 0.14.0 (and Host Helper 0.5.24) adds Oh My Pi (`omp`) and Pi (`pi`).
 Open the Host's Usage section in Heeler, then **View Usage Details** for
 today, 7-day and 30-day Token Usage, a daily chart, per-model totals and the
 top 10 working directories, for each day and range from plugin 0.11.0 and
@@ -872,12 +873,18 @@ come from a running Codex Agent's `CODEX_HOME` (kept in
 `usage/codex-agents.json`) and from `.codex*` directories in `$HOME` that
 hold `auth.json` or `sessions/`. Each program's variable, Default Account
 and markers come from one table in `src/usage/programs.js`.
+Oh My Pi Transcripts are read from `~/.omp/agent/sessions` (`$PI_CONFIG_DIR`
+replaces `~/.omp`) and from each profile's `agent/sessions` under
+`profiles/`; Pi Transcripts from `~/.pi/agent/sessions`
+(`$PI_CODING_AGENT_DIR` replaces `~/.pi/agent`) and from
+`$PI_CODING_AGENT_SESSION_DIR`.
 
 Token Usage covers at most 30 days and only the Transcripts still on the
 Host. The page reports coverage, skipped compressed archives and Transcripts
 it could not read. **Estimated API cost** uses a bundled price table, not
 subscription billing; the page shows its date and any unpriced tokens. Models or service tiers without a
-known price stay unpriced.
+known price stay unpriced, except that Oh My Pi and Pi use the cost their
+Transcripts record.
 
 ### Maintaining the price table
 

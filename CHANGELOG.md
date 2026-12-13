@@ -42,6 +42,8 @@ Entries reference the pull request that made the change.
 - Line a Host's icon up with its name in the **Hosts** list instead of centring it on the row. (PR #1175)
 - Reach a Herdr TUI Host sooner the first time it connects after Heeler was closed. The home directory an earlier connection read is now kept across launches, so the first requests no longer wait while Heeler asks the Host for it. Heeler still reads the home again once the first screen is up. (#1021; PR #1217)
 - Price `gpt-6.3-astra` in Token Usage (price table 2026-12-13, in plugin 0.14.0 and Host Helper 0.5.25). (PR #1222)
+- Show **Max 5x** or **Max 20x** for a Claude Max sign-in and group Antigravity CLI windows in **Usage Limits** on Herdr TUI Hosts too, as Herdr Core, tmux and Rex Hosts do with Host Helper 0.5.23. Needs plugin 0.14.0. (PR #1222)
+- Show the Pairing Code as text to paste in Heeler when herdr's pairing popup is too small for the QR code, and suggest adding a reachable address to `pair.json` when the popup finds only private addresses. Needs plugin 0.14.0. (PR #1222)
 
 ### Fixed
 
