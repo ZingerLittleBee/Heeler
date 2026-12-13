@@ -1147,6 +1147,13 @@ package actor HeelerSSHTransport: Transport {
         return try Self.serverInfo(from: pong)
     }
 
+    package func ping(onRequestWritten: @escaping @Sendable () async -> Void) async throws -> ServerInfo {
+        let pong = try await request(
+            method: "ping", params: HerdrWire.EmptyParams(),
+            decoding: PongResponse.self, onDispatched: onRequestWritten, priority: .interactive)
+        return try Self.serverInfo(from: pong)
+    }
+
     package static func serverInfo(from pong: PongResponse) throws -> ServerInfo {
         guard pong.protocolVersion >= Self.minimumProtocolVersion else {
             throw TransportError.protocolVersionMismatch(

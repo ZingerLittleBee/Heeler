@@ -890,8 +890,10 @@ package actor EventsSession {
             throw TransportError.cancelled
         }
         let requestedSubscriptions = subscriptions
-        async let latencyProbe = measureLatency(on: transport)
+        let (pingWritten, pingWrittenSignal) = AsyncStream<Void>.makeStream()
+        async let latencyProbe = measureLatency(on: transport, onRequestWritten: { pingWrittenSignal.finish() })
         async let subscribeAttempt: Result<HerdrEventStream, any Error> = {
+            for await _ in pingWritten {}
             do { return .success(try await transport.subscribeToEvents(requestedSubscriptions)) }
             catch { return .failure(SubscribeFailure(underlying: error)) }
         }()
@@ -1180,9 +1182,13 @@ package actor EventsSession {
     /// Measures only the herdr `ping` request on an established Transport.
     /// SSH connection setup is deliberately excluded, so Hosts remain
     /// comparable across reconnects and authentication methods.
-    private func measureLatency(on transport: any Transport) async throws -> Duration {
+    private func measureLatency(
+        on transport: any Transport,
+        onRequestWritten: @escaping @Sendable () -> Void
+    ) async throws -> Duration {
+        defer { onRequestWritten() }
         let started = ContinuousClock.now
-        _ = try await transport.ping()
+        _ = try await transport.ping(onRequestWritten: onRequestWritten)
         return started.duration(to: .now)
     }
 
