@@ -444,6 +444,15 @@ package enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, E
         default: nil
         }
     }
+
+    /// Pi and Oh My Pi attach a message that starts with `@` as a file, so
+    /// such a prompt cannot go on the launch line as typed.
+    package var readsLeadingAtSignAsFile: Bool {
+        switch self {
+        case .pi, .omp: true
+        default: false
+        }
+    }
 }
 
 /// App-domain request for launching a fresh coding agent.

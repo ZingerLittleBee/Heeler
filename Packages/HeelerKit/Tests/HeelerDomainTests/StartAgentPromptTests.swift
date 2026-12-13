@@ -104,6 +104,31 @@ struct StartAgentPromptTests {
                 == ["--", "[31mred[0m abc \u{1F469}\u{200D}\u{1F4BB}"])
     }
 
+    @Test(arguments: [SupportedAgentKind.pi, .omp])
+    func aPromptStartingWithAtIsSavedForAgentsThatReadItAsAFile(kind: SupportedAgentKind) async throws {
+        let launches = Launches()
+        let form = await form(kind, recording: launches)
+        form.prompt = "@notes.md summarize\nthis"
+
+        await form.submit()
+
+        #expect(launches.staged == ["@notes.md summarize\nthis"])
+        #expect(
+            try #require(launches.requests.last).arguments
+                == ["--", "Read /tmp/heeler.test/prompt.md and follow the instructions in it."])
+    }
+
+    @Test func aPromptStartingWithAtGoesInlineForClaude() async throws {
+        let launches = Launches()
+        let form = await form(.claude, recording: launches)
+        form.prompt = "@notes.md summarize"
+
+        await form.submit()
+
+        #expect(launches.staged.isEmpty)
+        #expect(try #require(launches.requests.last).arguments == ["--", "@notes.md summarize"])
+    }
+
     @Test func aLongPromptIsSavedOnTheHostWithItsLineBreaks() async throws {
         let launches = Launches()
         let form = await form(.claude, recording: launches)
