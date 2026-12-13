@@ -19,6 +19,7 @@ package final class ConsoleChatCache {
     package private(set) var sidebarSnapshots: [Host.ID: AgentRowLayoutSnapshot] = [:]
     package private(set) var restoringHosts: Set<Host.ID> = []
     @ObservationIgnored package var onChange: (@MainActor (Host.ID?) -> Void)?
+    @ObservationIgnored package var yieldBeforePublish: (@MainActor @Sendable () async -> Void)?
     @ObservationIgnored private let cache: any ChatTranscriptCache
     @ObservationIgnored private let writeDebounce: Duration
     @ObservationIgnored private var hosts: [Host.ID: Host] = [:]
@@ -148,7 +149,11 @@ package final class ConsoleChatCache {
                 restoringHosts.insert(host.id)
                 loads[host.id] = Task(priority: .userInitiated) { [weak self, cache] in
                     let saved = await Self.readAgentDirectory(cache, for: host)
-                    guard !Task.isCancelled, let self, matchesHost(host),
+                    guard !Task.isCancelled, let self else { return }
+                    if let yieldBeforePublish = self.yieldBeforePublish {
+                        await yieldBeforePublish()
+                    }
+                    guard !Task.isCancelled, matchesHost(host),
                         revisions[host.id, default: 0] == revision else { return }
                     let changedLoaded =
                         records[host.id] != saved.agents || structures[host.id] != saved.workspaces
@@ -181,7 +186,11 @@ package final class ConsoleChatCache {
         loads[host.id] = Task(priority: .utility) { [weak self, cache, write = writes[host.id]] in
             await write?.value
             let belongs = await Self.checkAgentDirectoryBelongs(cache, to: host)
-            guard !Task.isCancelled, let self, matchesHost(host),
+            guard !Task.isCancelled, let self else { return }
+            if let yieldBeforePublish = self.yieldBeforePublish {
+                await yieldBeforePublish()
+            }
+            guard !Task.isCancelled, matchesHost(host),
                 revisions[host.id, default: 0] == revision else { return }
             loads[host.id] = nil
             var cleared = false
