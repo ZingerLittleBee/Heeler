@@ -772,6 +772,26 @@ the app's update notice installs from that branch. See
 - The report is built from the cache the plugin already keeps: the update
   reads no Transcript again.
 
+### Updating to 0.14.0
+
+- Plugin 0.14.0 (and Host Helper 0.5.24) counts Oh My Pi (`omp`) and Pi
+  (`pi`) sessions in Token Usage beside Claude Code, Codex and Antigravity
+  CLI, and names each program it reports with its capabilities, so Heeler
+  lists a program without knowing it in advance. Older plugins report only
+  Claude Code, Codex and Antigravity CLI.
+- The first report after the update reads the Transcripts again to rebuild
+  the plugin's Usage cache.
+- **Usage Limits** reads **Max 5x** or **Max 20x** for a Claude Max sign-in
+  instead of **Max**, and each Antigravity CLI window names its group, as
+  Host Helper 0.5.23 does.
+- When the pane is too small for the QR code, the pairing popup shows the
+  Pairing Code as text to paste in Heeler. When it finds only private
+  addresses, it suggests adding a reachable one.
+- The install runs `npm ci --omit=dev`, so herdr skips the plugin's
+  development tools.
+- The bundled price table is dated 2026-12-13 (also in Host Helper 0.5.25)
+  and prices `gpt-6.3-astra`.
+
 ## Usage
 
 Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts, and
