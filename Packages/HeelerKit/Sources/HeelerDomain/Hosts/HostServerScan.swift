@@ -147,6 +147,20 @@ package struct HostServerScan: Equatable, Sendable {
 
     package var isNativeWindows: Bool { detection.isNativeWindows }
 
+    package var savedMachines: [HerdrSavedMachine] { detection.savedMachines }
+
+    package func including(_ preferredServer: HostServerKey) -> HostServerScan {
+        guard preferredServer.kind == .herdrTUI,
+            !servers.contains(where: { $0.key == preferredServer }),
+            let lastHerdrIndex = servers.lastIndex(where: { $0.key.kind == .herdrTUI })
+        else { return self }
+        var scan = self
+        scan.servers.insert(
+            FoundServer(key: preferredServer, isRunning: false, version: nil),
+            at: lastHerdrIndex + 1)
+        return scan
+    }
+
     /// The same look at a Host known to run Herdr TUI: a Pairing Code shown
     /// inside one says so (ADR 0057) even where the look found no herdr, as
     /// from a login shell without it on PATH. Its default session is listed as
@@ -200,13 +214,20 @@ package final class HostServerDiscoveryStore {
         var shown: Set<HostServerKey>
     }
 
+    private struct SavedMachinesShare: Codable {
+        var connection: HostMachine.Connection
+        var machines: [HerdrSavedMachine]
+    }
+
     /// The app's own, which every Hosts list and Add Host wizard shares.
     package static let shared = HostServerDiscoveryStore()
 
     private static let defaultsKey = "host-server-discoveries"
     private static let rexDefaultsKey = "host-server-discoveries-rex"
+    private static let savedMachinesDefaultsKey = "host-herdr-saved-machines"
 
     private var entries: [Entry]
+    private var savedMachinesByHost: [HostMachine.ID: [HerdrSavedMachine]]
     /// When each Host was last looked at in the background, found or not. Not
     /// kept across launches: a new launch may look again.
     @ObservationIgnored private var attempts: [HostMachine.ID: Date] = [:]
@@ -230,11 +251,23 @@ package final class HostServerDiscoveryStore {
             entries[index].shown.formUnion(share.shown)
         }
         self.entries = entries
+        let savedShares =
+            defaults?.data(forKey: Self.savedMachinesDefaultsKey)
+            .flatMap { try? JSONDecoder().decode([SavedMachinesShare].self, from: $0) } ?? []
+        var savedMap: [HostMachine.ID: [HerdrSavedMachine]] = [:]
+        for share in savedShares where !share.machines.isEmpty {
+            savedMap[share.connection] = share.machines
+        }
+        self.savedMachinesByHost = savedMap
     }
 
     /// The Servers the last look at `host` found, none before the first.
     package func found(on host: HostMachine.ID) -> [FoundServer] {
         entry(for: host)?.found ?? []
+    }
+
+    package func savedMachines(on host: HostMachine.ID) -> [HerdrSavedMachine] {
+        savedMachinesByHost[host] ?? []
     }
 
     package func lastLook(at host: HostMachine.ID) -> Date? {
@@ -272,6 +305,11 @@ package final class HostServerDiscoveryStore {
         var entry = entry(for: host) ?? Entry(connection: host, found: [], shown: [], lookedAt: date)
         entry.found = scan.servers
         entry.lookedAt = date
+        if scan.savedMachines.isEmpty {
+            savedMachinesByHost.removeValue(forKey: host)
+        } else {
+            savedMachinesByHost[host] = scan.savedMachines
+        }
         put(entry)
         if shown { markShown(on: host) }
     }
@@ -290,8 +328,13 @@ package final class HostServerDiscoveryStore {
     /// next look starts over.
     package func retain(_ hosts: some Sequence<HostMachine.ID>) {
         let kept = Set(hosts)
-        guard entries.contains(where: { !kept.contains($0.connection) }) else { return }
+        let removesEntry = entries.contains(where: { !kept.contains($0.connection) })
+        let removesSaved = savedMachinesByHost.keys.contains(where: { !kept.contains($0) })
+        guard removesEntry || removesSaved else { return }
         entries.removeAll { !kept.contains($0.connection) }
+        for host in savedMachinesByHost.keys where !kept.contains(host) {
+            savedMachinesByHost.removeValue(forKey: host)
+        }
         persist()
     }
 
@@ -328,6 +371,15 @@ package final class HostServerDiscoveryStore {
             defaults.removeObject(forKey: Self.rexDefaultsKey)
         } else if let data = try? encoder.encode(rexShares) {
             defaults.set(data, forKey: Self.rexDefaultsKey)
+        }
+        let savedShares = savedMachinesByHost.compactMap { connection, machines -> SavedMachinesShare? in
+            guard !machines.isEmpty else { return nil }
+            return SavedMachinesShare(connection: connection, machines: machines)
+        }
+        if savedShares.isEmpty {
+            defaults.removeObject(forKey: Self.savedMachinesDefaultsKey)
+        } else if let data = try? encoder.encode(savedShares) {
+            defaults.set(data, forKey: Self.savedMachinesDefaultsKey)
         }
     }
 }
