@@ -82,6 +82,31 @@ public struct SSHExecResult: Sendable, Equatable {
 /// resulting signature bytes.
 public typealias SSHSigningClosure = @Sendable (Data) throws -> Data
 
+public struct SSHKeyboardInteractivePrompt: Sendable, Equatable {
+    public let text: String
+    public let echo: Bool
+
+    public init(text: String, echo: Bool) {
+        self.text = text
+        self.echo = echo
+    }
+}
+
+public struct SSHKeyboardInteractiveChallenge: Sendable, Equatable {
+    public let name: String
+    public let instruction: String
+    public let prompts: [SSHKeyboardInteractivePrompt]
+
+    public init(name: String, instruction: String, prompts: [SSHKeyboardInteractivePrompt]) {
+        self.name = name
+        self.instruction = instruction
+        self.prompts = prompts
+    }
+}
+
+public typealias SSHKeyboardInteractiveResponder =
+    @Sendable (SSHKeyboardInteractiveChallenge) async -> [String]?
+
 public enum SSHError: Error, Sendable, Equatable {
     case invalidEndpoint
     case connectionFailed

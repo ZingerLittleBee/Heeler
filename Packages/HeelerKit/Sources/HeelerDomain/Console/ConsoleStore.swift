@@ -7413,10 +7413,12 @@ extension ConsoleStore {
             }
             throw error
         }
+        let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+            .answeringKeyboardInteractive(hostName: host.displayName)
         return SSHTransportSettings(
             host: host,
             credentials: resolved,
-            hostKeyPolicy: HostKeyPolicy(knownHosts: knownHosts) { _ in false },
+            hostKeyPolicy: policy,
             overlays: overlays)
     }
 }

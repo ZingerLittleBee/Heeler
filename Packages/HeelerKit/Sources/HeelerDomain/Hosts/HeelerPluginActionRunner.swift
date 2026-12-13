@@ -93,6 +93,7 @@ package struct HeelerPluginActionRunner: Sendable {
         // The preflight already settled the Host key, so a key that still
         // needs trusting is declined rather than asked about mid-change.
         let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+            .answeringKeyboardInteractive(hostName: host.displayName)
         let settings = SSHTransportSettings(
             host: host, credentials: resolved, hostKeyPolicy: policy, overlays: overlays)
         do {
