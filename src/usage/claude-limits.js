@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { readJSON, writeJSON } from "./cache.js";
 import { runLimitsRequest } from "./limits-process.js";
 
@@ -11,8 +11,21 @@ const object = value => value !== null && typeof value === "object" && !Array.is
 export const strings = env => Object.fromEntries(Object.entries(env).filter(([, value]) => typeof value === "string"));
 const knownWindows = { five_hour: ["fiveHour", 300], seven_day: ["sevenDay", 10080],
   seven_day_opus: ["sevenDayOpus", 10080], seven_day_sonnet: ["sevenDaySonnet", 10080] };
+const MAX_TIER = /^default_claude_max_(\d+)x$/;
 
-function readingFrom(body) {
+function planName(plan, env) {
+  if (plan !== "max") return plan;
+  const configDir = typeof env?.CLAUDE_CONFIG_DIR === "string" ? env.CLAUDE_CONFIG_DIR.trim() : "";
+  const root = configDir || env?.HOME;
+  if (typeof root !== "string" || !isAbsolute(root)) return plan;
+  const account = readJSON(join(root, ".claude.json"))?.oauthAccount;
+  const tier = object(account)
+    ? [account.userRateLimitTier, account.organizationRateLimitTier].find(value => typeof value === "string") : null;
+  const multiple = tier ? MAX_TIER.exec(tier)?.[1] : null;
+  return multiple ? `max ${multiple}x` : plan;
+}
+
+function readingFrom(body, env) {
   if (!object(body)) return failed("invalidResponse");
   if (body.rate_limits_available === false) return unavailable("noPlanLimits");
   if (body.rate_limits_available !== true || !object(body.rate_limits)) return failed("invalidResponse");
@@ -43,7 +56,7 @@ function readingFrom(body) {
     }
   } catch { return failed("invalidResponse"); }
   return { state: "ok", source: "service", observedAt: new Date().toISOString(),
-    ...(typeof body.subscription_type === "string" ? { plan: body.subscription_type } : {}), windows };
+    ...(typeof body.subscription_type === "string" ? { plan: planName(body.subscription_type, env) } : {}), windows };
 }
 
 // Claude Code 2.1.12 and earlier leave an unknown control request unanswered,
@@ -145,7 +158,7 @@ function requestClaudeLimits(runtime, directory) {
           ? unavailable("programTooOld") : failed("requestFailed"));
       } else if (response.subtype !== "success") finish(failed("invalidResponse"));
       else if (stage === "init") { stage = "usage"; send(stage, { subtype: "get_usage", skip_behaviors: true }); }
-      else finish(readingFrom(response.response));
+      else finish(readingFrom(response.response, runtime.env));
     };
   });
 }

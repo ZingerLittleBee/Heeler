@@ -141,7 +141,7 @@ export function decryptActivityEnvelope(envelope, key) {
       decipher.final(),
     ]);
   } catch {
-    fail("decrypt_failed", "activity envelope failed authentication");
+    throw new ActivityEnvelopeError("decrypt_failed", "activity envelope failed authentication");
   }
   let payload;
   try {

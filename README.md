@@ -59,7 +59,7 @@ The `plugin` branch holds only the files the plugin runs, published from
 `plugin/` on `main`, so the install skips the rest of the repository.
 
 Herdr stores the plugin in its managed checkout and runs the manifest's
-`npm ci` build command automatically. Verify that the plugin is installed and
+`npm ci --omit=dev` build command automatically. Verify that the plugin is installed and
 enabled:
 
 ```bash
@@ -343,7 +343,7 @@ A herdr run with its own `XDG_CONFIG_HOME`, such as a per-project instance or
 a profile started by a wrapper script, keeps its socket and this plugin's
 config dir apart from `~/.config/herdr/plugins/config/<id>`. The pairing popup
 detects that from `HERDR_PLUGIN_CONFIG_DIR` and emits a Pairing Code v2 whose `sock` is its
-`HERDR_SOCKET_PATH` ([ADR 0029](../docs/adr/0029-plugin-generates-the-herdr-endpoint-launcher.md)):
+`HERDR_SOCKET_PATH`:
 
 - The herdr must also run with its own `XDG_STATE_HOME`, so its
   `HERDR_PLUGIN_STATE_DIR` is not `~/.local/state/herdr/plugins/<id>` (see the
@@ -746,7 +746,7 @@ the app's update notice installs from that branch. See
   looked whole and never scanned. It says how many rows and columns the code
   needs, paints the code once the pane is large enough, and repaints it when
   the pane is resized.
-- The bundled price table is dated 2026-12-03 (also in Host Helper 0.5.17).
+- The bundled price table is dated 2026-11-21 (also in Host Helper 0.5.12).
 
 ### Updating to 0.11.0
 
@@ -772,10 +772,31 @@ the app's update notice installs from that branch. See
 - The report is built from the cache the plugin already keeps: the update
   reads no Transcript again.
 
+### Updating to 0.14.0
+
+- Plugin 0.14.0 (and Host Helper 0.5.24) counts Oh My Pi (`omp`) and Pi
+  (`pi`) sessions in Token Usage beside Claude Code, Codex and Antigravity
+  CLI, and names each program it reports with its capabilities, so Heeler
+  lists a program without knowing it in advance. Older plugins report only
+  Claude Code, Codex and Antigravity CLI.
+- The first report after the update reads the Transcripts again to rebuild
+  the plugin's Usage cache.
+- **Usage Limits** reads **Max 5x** or **Max 20x** for a Claude Max sign-in
+  instead of **Max**, and each Antigravity CLI window names its group, as
+  Host Helper 0.5.23 does.
+- When the pane is too small for the QR code, the pairing popup shows the
+  Pairing Code as text to paste in Heeler. When it finds only private
+  addresses, it suggests adding a reachable one.
+- The install runs `npm ci --omit=dev`, so herdr skips the plugin's
+  development tools.
+- The bundled price table is dated 2026-12-13 (also in Host Helper 0.5.25)
+  and prices `gpt-6.3-astra`.
+
 ## Usage
 
-Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts, and
-plugin 0.10.0 (and Host Helper 0.5.8) adds Antigravity CLI (`agy`).
+Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts,
+plugin 0.10.0 (and Host Helper 0.5.8) adds Antigravity CLI (`agy`), and
+plugin 0.14.0 (and Host Helper 0.5.24) adds Oh My Pi (`omp`) and Pi (`pi`).
 Open the Host's Usage section in Heeler, then **View Usage Details** for
 today, 7-day and 30-day Token Usage, a daily chart, per-model totals and the
 top 10 working directories, for each day and range from plugin 0.11.0 and
@@ -805,8 +826,6 @@ Code limits and leaves Token Usage and Codex limits available. On macOS,
 Claude Code's sign-in is in the login keychain, which SSH sessions cannot
 use, so the plugin's `usage-claude-limits` action reads the limits in
 herdr's session. Start herdr from a terminal on the Mac, not over SSH.
-Current terms remain a pre-release check in the
-[design's open questions](../docs/design/agent-usage.md#open-questions).
 
 **Codex limits** is on by default per Host on the device, with a toggle in
 Usage Limits to turn it off (`--no-codex-limits`, Host Helper 0.5.9). Turning
@@ -842,9 +861,7 @@ Heeler suggests directories to add, and counts none until the user adds it:
   `${XDG_CONFIG_HOME:-~/.config}` that hold Claude Code's `.claude.json` or
   `projects/`, from one listing of each per refresh.
 
-Dismissed suggestions stay in the file's `ignored` list. See
-[Accounts](../docs/design/agent-usage.md#accounts) in the design and
-[ADR 0030](../docs/adr/0030-usage-counts-the-accounts-the-user-adds.md).
+Dismissed suggestions stay in the file's `ignored` list.
 
 **Codex Accounts** (plugin 0.9.0) follow the same rules from the file's
 `programs.codex` section. The Default Account is `${CODEX_HOME:-~/.codex}`
@@ -856,14 +873,18 @@ come from a running Codex Agent's `CODEX_HOME` (kept in
 `usage/codex-agents.json`) and from `.codex*` directories in `$HOME` that
 hold `auth.json` or `sessions/`. Each program's variable, Default Account
 and markers come from one table in `src/usage/programs.js`.
+Oh My Pi Transcripts are read from `~/.omp/agent/sessions` (`$PI_CONFIG_DIR`
+replaces `~/.omp`) and from each profile's `agent/sessions` under
+`profiles/`; Pi Transcripts from `~/.pi/agent/sessions`
+(`$PI_CODING_AGENT_DIR` replaces `~/.pi/agent`) and from
+`$PI_CODING_AGENT_SESSION_DIR`.
 
 Token Usage covers at most 30 days and only the Transcripts still on the
 Host. The page reports coverage, skipped compressed archives and Transcripts
 it could not read. **Estimated API cost** uses a bundled price table, not
 subscription billing; the page shows its date and any unpriced tokens. Models or service tiers without a
-known price stay unpriced. See the [design](../docs/design/agent-usage.md)
-and [ADR 0028](../docs/adr/0028-plugin-collects-agent-usage-on-the-host.md)
-for collection, cache and privacy boundaries.
+known price stay unpriced, except that Oh My Pi and Pi use the cost their
+Transcripts record.
 
 ### Maintaining the price table
 
@@ -904,11 +925,8 @@ node --test plugin/test/helper-closure.test.js
 ```
 
 Review the shared [usage-v1 vector](test-vectors/usage-v1.json) diff and the
-Swift literal price expectations in
-[AgentUsageTests](../Tests/HeelerTests/AgentUsageTests.swift).
-If fixture costs change, update and run `AgentUsageStoreTests` using
-[the app test lane](../docs/agents/testing.md#focused-app-tests); keep the
-producer, vector and Swift expectations synchronized.
+Swift usage tests. If fixture costs change, update the Swift expectations so
+the producer, vector, and Swift tests stay synchronized.
 
 ## Sidebar layout snapshot (v1)
 
@@ -1149,8 +1167,8 @@ resolves workspace labels best-effort through `herdr workspace list`, and drives
 one Live Activity per Host. Eligible statuses are **Working**,
 **Blocked**, and **Done**; idle and unknown panes are hidden. The encrypted
 details envelope uses the same Notification Key as alerts, sealed under AAD
-`HERDR-ACTIVITY:1` (see `docs/agents/live-activity-contract.md` and
-`test-vectors/live-activity-content-v1.json`).
+`HERDR-ACTIVITY:1` (see
+[live-activity-content-v1.json](test-vectors/live-activity-content-v1.json)).
 
 Anti-noise, in order:
 

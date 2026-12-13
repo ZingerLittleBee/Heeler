@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { readJSON, writeJSON } from "./cache.js";
+import { cacheDirectory, readJSON, writeJSON } from "./cache.js";
 import { claudeLimitsEntries, nextClaudeRead } from "./claude-limits.js";
 import { codexLimitsEntries, codexLimitsWithFallback, expireLimitWindows, nextCodexRead } from "./codex-limits.js";
 import { nextAgyRead } from "./agy-limits.js";
+import { agyExecutable, readUsageRuntime } from "./runtime-record.js";
 
 export const LIMITS_SNAPSHOT = "limits-snapshot.json";
 export const LIMITS_PREFS = "limits-prefs.json";
@@ -94,6 +95,25 @@ export function registerRuntimeDirectory(directory, runtimeDirectory) {
     writeJSON(join(directory, RUNTIME_DIRS), updated);
   } catch {}
   return updated;
+}
+
+const hasProgram = {
+  claude: runtime => typeof runtime.claude === "string" && isAbsolute(runtime.claude),
+  codex: runtime => typeof runtime.codex === "string" && isAbsolute(runtime.codex),
+  agy: runtime => Boolean(agyExecutable(runtime)),
+};
+
+export function limitsRuntimes(runtime, directory, runtimeDirectories = readRuntimeDirectories(directory)) {
+  let siblings;
+  const runtimeFor = program => {
+    if (hasProgram[program](runtime)) return runtime;
+    siblings ??= runtimeDirectories
+      .map(readUsageRuntime)
+      .filter(sibling => sibling && cacheDirectory(sibling) === directory)
+      .sort((a, b) => String(b.recordedAt ?? "").localeCompare(String(a.recordedAt ?? "")));
+    return siblings.find(hasProgram[program]) ?? runtime;
+  };
+  return { claude: runtimeFor("claude"), codex: runtimeFor("codex"), agy: runtimeFor("agy") };
 }
 
 export function effectiveCodexReport(entry, fallback) {

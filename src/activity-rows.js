@@ -86,7 +86,7 @@ export function strippedSidebarTitle(raw) {
   const [first] = [...trimmed];
   if (!first) return trimmed;
   const scalar = first.codePointAt(0);
-  if (!(scalar >= 0x2800 && scalar <= 0x28ff) && !"·✢✳✶✻✽◐◓◑◒".includes(first)) return trimmed;
+  if (scalar === undefined || (!(scalar >= 0x2800 && scalar <= 0x28ff) && !"·✢✳✶✻✽◐◓◑◒".includes(first))) return trimmed;
   const rest = trimmed.slice(first.length);
   return rest.length === 0 || /^\s/u.test(rest) ? rest.trim() : trimmed;
 }

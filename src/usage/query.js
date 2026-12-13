@@ -20,7 +20,7 @@ import { readUsageRuntime } from "./runtime-record.js";
 import { programAccounts, readAccountFiles } from "./accounts.js";
 import { accountSuggestions } from "./account-suggestions.js";
 import { agentDirectories } from "./agent-directories.js";
-import { ACCOUNT_PROGRAMS } from "./programs.js";
+import { ACCOUNT_PROGRAMS, TOKEN_USAGE_PROGRAMS } from "./programs.js";
 import {
   buildLimitsSnapshot,
   hasDueLimits,
@@ -245,9 +245,7 @@ export function usageReport({
   const served = failed ? {
     ...withLimits,
     errors: {
-      claude: failed,
-      codex: failed,
-      agy: failed,
+      ...Object.fromEntries(TOKEN_USAGE_PROGRAMS.map(program => [program, failed])),
       ...Object.fromEntries(counted.map(id => [`claude:${id}`, failed])),
       ...Object.fromEntries(codexCounted.map(id => [`codex:${id}`, failed])),
       ...Object.fromEntries(agyCounted.map(id => [`agy:${id}`, failed])),

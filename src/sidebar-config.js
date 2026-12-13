@@ -204,14 +204,16 @@ function writeAtomic(path, contents) {
 export function refreshSidebarSnapshot(configDir, { env = process.env, now = Date.now } = {}) {
   const path = resolveConfigPath(env);
   const destination = join(configDir, "sidebar.json");
-  const source = { path, found: false, mtime_ms: null };
+  let found = false;
+  let mtimeMs = null;
   let readError = false;
   try {
-    source.mtime_ms = statSync(path).mtimeMs;
-    source.found = true;
+    mtimeMs = statSync(path).mtimeMs;
+    found = true;
   } catch (error) {
     readError = error.code !== "ENOENT";
   }
+  const source = { path, found, mtime_ms: mtimeMs };
   let previous;
   if (!readError) {
     try {

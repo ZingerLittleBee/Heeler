@@ -54,6 +54,10 @@ export function publicLineFromSeed(seed) {
 export function generateBootstrapKey() {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   // JWK "d" is the raw Ed25519 seed, base64url.
-  const seed = Buffer.from(privateKey.export({ format: "jwk" }).d, "base64url");
+  const d = privateKey.export({ format: "jwk" }).d;
+  if (typeof d !== "string") {
+    throw new Error("Ed25519 private key export did not include JWK d");
+  }
+  const seed = Buffer.from(d, "base64url");
   return { seed, publicLine: publicLineFromRawPublicKey(rawPublicKeyOf(publicKey)) };
 }
