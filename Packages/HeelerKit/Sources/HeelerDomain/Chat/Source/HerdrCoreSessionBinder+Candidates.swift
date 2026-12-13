@@ -494,7 +494,7 @@ extension HerdrCoreSessionBinder {
             case .records(let answer): records = answer
             case .unavailable(let problem): throw OpenCodeRecordSource.unavailable(problem)
             // A listing names no session and has no cursor, so these aren't its answers.
-            case .unchanged, .sessionMissing: continue
+            case .unchanged, .sessionMissing, .sessionParts: continue
             }
             for row in records.recentSessions {
                 guard let session = OpenCodeSessionID(row.id) else { continue }

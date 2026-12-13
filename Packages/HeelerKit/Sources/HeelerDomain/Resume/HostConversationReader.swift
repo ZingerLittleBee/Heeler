@@ -1050,7 +1050,7 @@ package struct HostConversationReader: Sendable {
                 return SectionPage(conversations: [])
             case .unavailable(let problem):
                 throw OpenCodeRecordSource.unavailable(problem)
-            case .unchanged, .sessionMissing:
+            case .unchanged, .sessionMissing, .sessionParts:
                 return SectionPage(conversations: [])
             }
         }
