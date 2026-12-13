@@ -150,7 +150,10 @@ final class HeelerAppModel {
         let hostUpdates = HostUpdatesStore(
             hosts: { [weak hostStore] in hostStore?.hosts ?? [] },
             isReachable: { [weak console] in console?.canReachNotificationFiles($0) == true },
-            work: hostUpdatesWork)
+            work: hostUpdatesWork,
+            yieldBeforePublish: { [weak console] in
+                await console?.yieldToActiveAgentListScroll()
+            })
         self.hostUpdates = hostUpdates
         notificationPreferences.onHostHelperRead = { [weak hostUpdates] id, reading in
             hostUpdates?.noteHelper(reading, for: id)
@@ -500,13 +503,25 @@ final class HeelerAppModel {
         }
         observeChange({ Set(hostStore.hosts.map(\.id).filter(console.canReachNotificationFiles)) }) { old, new in
             let arrived = new.subtracting(old)
-            guard !arrived.isEmpty else { return }
+            if arrived.isEmpty {
+                if console.isAgentListScrollActive {
+                    Task {
+                        await console.yieldToActiveAgentListScroll()
+                        hostUpdates.reachabilityDidChange()
+                    }
+                } else {
+                    hostUpdates.reachabilityDidChange()
+                }
+                return
+            }
             Task {
                 for id in arrived {
                     await console.yieldToForegroundChatLoad(on: id)
                 }
                 try? await Task.sleep(for: Self.hostUpdatesConnectSettleDelay)
+                await console.yieldToActiveAgentListScroll()
                 guard !Task.isCancelled else { return }
+                hostUpdates.reachabilityDidChange()
                 let reachable = arrived.filter { console.canReachNotificationFiles($0) }
                 guard !reachable.isEmpty else { return }
                 await hostUpdates.hostsDidConnect(Array(reachable))
@@ -544,6 +559,7 @@ final class HeelerAppModel {
                     await console.yieldToForegroundChatLoad(on: id)
                 }
                 try? await Task.sleep(for: Self.notificationRegistrationConnectSettleDelay)
+                await console.yieldToActiveAgentListScroll()
                 guard !Task.isCancelled else { return }
                 let reachable = changed.filter { console.canReachNotificationFiles($0) }
                 guard !reachable.isEmpty else { return }

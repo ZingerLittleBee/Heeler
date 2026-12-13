@@ -85,6 +85,7 @@ final class ConsoleViewState {
     var hasVisitedTerminals = false
     var didMountAuxiliaryHosts = false
     var visitedTabs: Set<ConsoleTab> = []
+    var hostsTabBadge: HostUpdatesSnapshot.Badge? = nil
 
     @ObservationIgnored var isInBackground = false
     @ObservationIgnored var initialListTab: ConsoleTab? = nil
@@ -94,6 +95,7 @@ final class ConsoleViewState {
     @ObservationIgnored let detailCores = ConsoleDetailCores()
     @ObservationIgnored let commandRegistry = ConsoleCommandRegistry()
     @ObservationIgnored let listPresentation = ConsoleListPresentationStore()
+    @ObservationIgnored let agentListScrollActivity = ConsoleScrollActivity()
     @ObservationIgnored let keyboardHandoff = TerminalKeyboardHandoff(hardwareKeyboard: .system)
     @ObservationIgnored let detailCrossfade = DetailCrossfade()
     @ObservationIgnored let agentSwitcherScroll = TerminalAgentSwitcherScroll()
@@ -136,7 +138,6 @@ struct ConsoleView: View {
     @Environment(\.openWindow) var openWindow
     @Environment(\.supportsMultipleWindows) var supportsMultipleWindows
     @Environment(\.agentSceneRouting) var sceneRouting
-    @Environment(HostUpdatesStore.self) var hostUpdates: HostUpdatesStore?
     @Environment(\.openURL) var openURL
 
     init(
@@ -473,46 +474,51 @@ struct ConsoleView: View {
                 }
             }
             .background {
-                ConsoleDeferredAuxiliaryHost(
-                    deps: deps,
-                    ui: ui,
-                    usesSidebarNavigation: usesSidebarNavigation,
-                    currentTab: { currentTab },
-                    shownListTab: { shownListTab },
-                    settingsUnderHosts: { settingsUnderHosts },
-                    isPresentingOverConsole: { isPresentingOverConsole },
-                    onPickFromList: { pickFromList($0) },
-                    onRouterPathChanged: { old, path in handleRouterPathChanged(old: old, path: path) },
-                    onRepeatLandings: { bringAgentForward(parking: parkedSelection) },
-                    onUsesSidebarChanged: { handleUsesSidebarChanged($0) },
-                    onSelectTab: { selectedTab.wrappedValue = $0 },
-                    onSelectAgent: { selectAgent($0) },
-                    onOpenStartedAgent: { id in
-                        if currentTab != .agents { selectedTab.wrappedValue = .agents }
-                        openAnew(.agent(id))
-                        notificationRouter.path = [id]
-                        detailDidOpenFromSidebar()
-                    },
-                    onOpenStartedTerminal: { terminal in
-                        selectTerminal(terminal)
-                        detailDidOpenFromSidebar()
-                    },
-                    onFollowMovedAgent: { request, paneID in followMovedAgent(request, to: paneID) },
-                    onOpenUsage: { openUsage(for: $0) },
-                    onOpenHostFromSettings: { id, opensHelper in
-                        openHostFromSettings(id, opensHostHelper: opensHelper)
-                    },
-                    onPresentHosts: { id, opensHelper in presentHosts(id, opensHostHelper: opensHelper) },
-                    onReconnectHost: { await reconnectHost($0) },
-                    onReconnectMachine: { await reconnectMachine($0) },
-                    onRetryConnection: { await retryConnection(ofHostContaining: $0) },
-                    onStopConnecting: { await stopConnecting(hostContaining: $0) },
-                    onLeaveUsage: { leaveUsage() },
-                    onLeaveGitHub: { leaveGitHub() },
-                    onMoveSettings: { moveSettings(underHosts: $0) },
-                    onCloseAgent: { closeTabNow($0) },
-                    onRemoveSavedChat: { removeSavedChat($0) },
-                    onWhatsNewAction: { performWhatsNewAction($0) })
+                ZStack {
+                    if !usesSidebarNavigation {
+                        ConsoleHostUpdatesBadgeObserver(ui: ui)
+                    }
+                    ConsoleDeferredAuxiliaryHost(
+                        deps: deps,
+                        ui: ui,
+                        usesSidebarNavigation: usesSidebarNavigation,
+                        currentTab: { currentTab },
+                        shownListTab: { shownListTab },
+                        settingsUnderHosts: { settingsUnderHosts },
+                        isPresentingOverConsole: { isPresentingOverConsole },
+                        onPickFromList: { pickFromList($0) },
+                        onRouterPathChanged: { old, path in handleRouterPathChanged(old: old, path: path) },
+                        onRepeatLandings: { bringAgentForward(parking: parkedSelection) },
+                        onUsesSidebarChanged: { handleUsesSidebarChanged($0) },
+                        onSelectTab: { selectedTab.wrappedValue = $0 },
+                        onSelectAgent: { selectAgent($0) },
+                        onOpenStartedAgent: { id in
+                            if currentTab != .agents { selectedTab.wrappedValue = .agents }
+                            openAnew(.agent(id))
+                            notificationRouter.path = [id]
+                            detailDidOpenFromSidebar()
+                        },
+                        onOpenStartedTerminal: { terminal in
+                            selectTerminal(terminal)
+                            detailDidOpenFromSidebar()
+                        },
+                        onFollowMovedAgent: { request, paneID in followMovedAgent(request, to: paneID) },
+                        onOpenUsage: { openUsage(for: $0) },
+                        onOpenHostFromSettings: { id, opensHelper in
+                            openHostFromSettings(id, opensHostHelper: opensHelper)
+                        },
+                        onPresentHosts: { id, opensHelper in presentHosts(id, opensHostHelper: opensHelper) },
+                        onReconnectHost: { await reconnectHost($0) },
+                        onReconnectMachine: { await reconnectMachine($0) },
+                        onRetryConnection: { await retryConnection(ofHostContaining: $0) },
+                        onStopConnecting: { await stopConnecting(hostContaining: $0) },
+                        onLeaveUsage: { leaveUsage() },
+                        onLeaveGitHub: { leaveGitHub() },
+                        onMoveSettings: { moveSettings(underHosts: $0) },
+                        onCloseAgent: { closeTabNow($0) },
+                        onRemoveSavedChat: { removeSavedChat($0) },
+                        onWhatsNewAction: { performWhatsNewAction($0) })
+                }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
@@ -539,7 +545,7 @@ struct ConsoleView: View {
     }
 
     var hostUpdatesBadge: Text? {
-        switch hostUpdates?.snapshot.badge {
+        switch ui.hostsTabBadge {
         case .count(let count): Text(verbatim: "\(count)")
         case .failed: Text(verbatim: "!")
         case nil: nil
@@ -1203,6 +1209,32 @@ private struct ConsoleCommandTargetHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content.focusedSceneValue(\.consoleCommandTarget, makeTarget())
+    }
+}
+
+private struct ConsoleHostUpdatesBadgeObserver: View {
+    let ui: ConsoleViewState
+    @Environment(HostUpdatesStore.self) private var hostUpdates: HostUpdatesStore?
+
+    private static let idleKey = "console.hostsTabBadge"
+
+    var body: some View {
+        let next = hostUpdates?.snapshot.badge
+        Color.clear
+            .onChange(of: next, initial: true) { _, badge in
+                if ui.hostsTabBadge == badge {
+                    ui.agentListScrollActivity.cancelIdle(key: Self.idleKey)
+                    return
+                }
+                ui.agentListScrollActivity.runWhenIdle(key: Self.idleKey) {
+                    if ui.hostsTabBadge != badge {
+                        ui.hostsTabBadge = badge
+                    }
+                }
+            }
+            .onDisappear {
+                ui.agentListScrollActivity.cancelIdle(key: Self.idleKey)
+            }
     }
 }
 

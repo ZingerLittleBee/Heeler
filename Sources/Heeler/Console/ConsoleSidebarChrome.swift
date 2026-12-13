@@ -14,6 +14,36 @@ extension ToolbarContent {
     }
 }
 
+@MainActor
+final class ConsoleScrollActivity {
+    private(set) var isScrolling = false
+    private var idleActions: [String: @MainActor () -> Void] = [:]
+
+    func setScrolling(_ active: Bool) {
+        guard isScrolling != active else { return }
+        isScrolling = active
+        guard !active, !idleActions.isEmpty else { return }
+        let actions = idleActions
+        idleActions.removeAll(keepingCapacity: true)
+        for action in actions.values {
+            action()
+        }
+    }
+
+    func runWhenIdle(key: String, _ action: @escaping @MainActor () -> Void) {
+        if isScrolling {
+            idleActions[key] = action
+        } else {
+            idleActions.removeValue(forKey: key)
+            action()
+        }
+    }
+
+    func cancelIdle(key: String) {
+        idleActions.removeValue(forKey: key)
+    }
+}
+
 struct ConsoleListSearch: ViewModifier {
     @Binding var text: String
     @Binding var isPresented: Bool
@@ -21,10 +51,13 @@ struct ConsoleListSearch: ViewModifier {
     let tab: ConsoleTab
     let prompt: LocalizedStringKey
     let showsField: Bool
+    var scrollActivity: ConsoleScrollActivity? = nil
 
     @Environment(\.isSidebarColumn) private var isSidebarColumn
     @State private var listHidesField = false
     @State private var isSearchReady = false
+
+    private var idleKey: String { "console.searchReady.\(tab.rawValue)" }
 
     private var defersUntilAppeared: Bool {
         !isSidebarColumn && UIDevice.current.userInterfaceIdiom == .phone
@@ -41,7 +74,17 @@ struct ConsoleListSearch: ViewModifier {
     private var markReady: (@MainActor @Sendable () -> Void)? {
         guard defersUntilAppeared, allowsSearch, !attachesSearch else { return nil }
         let ready = $isSearchReady
-        return { ready.wrappedValue = true }
+        let scrollActivity = scrollActivity
+        let key = idleKey
+        return {
+            if let scrollActivity {
+                scrollActivity.runWhenIdle(key: key) {
+                    ready.wrappedValue = true
+                }
+            } else {
+                ready.wrappedValue = true
+            }
+        }
     }
 
     func body(content: Content) -> some View {
@@ -58,16 +101,26 @@ struct ConsoleListSearch: ViewModifier {
                 }
             }
             .onChange(of: isPresented) { _, presented in
-                if presented { isSearchReady = true }
+                if presented {
+                    scrollActivity?.cancelIdle(key: idleKey)
+                    isSearchReady = true
+                }
             }
             .onChange(of: text.isEmpty) { _, isEmpty in
-                if !isEmpty { isSearchReady = true }
+                if !isEmpty {
+                    scrollActivity?.cancelIdle(key: idleKey)
+                    isSearchReady = true
+                }
             }
             .onPreferenceChange(ConsoleListHidesSearch.self) { hides in
                 listHidesField = hides
                 if hides, text.isEmpty, !isPresented {
+                    scrollActivity?.cancelIdle(key: idleKey)
                     isSearchReady = false
                 }
+            }
+            .onDisappear {
+                scrollActivity?.cancelIdle(key: idleKey)
             }
     }
 }
@@ -511,6 +564,7 @@ struct ConsoleAgentListScrollFreeze: ViewModifier {
     let presentation: ConsoleListPresentationStore
     let rowChanges: AgentRowChanges
     let mode: ConsoleListPresentationMode
+    var scrollActivity: ConsoleScrollActivity? = nil
 
     private nonisolated static func scrollPosition(for geometry: ScrollGeometry) -> ConsoleListScrollPosition {
         let offsetFromTop = geometry.contentOffset.y + geometry.contentInsets.top
@@ -530,11 +584,13 @@ struct ConsoleAgentListScrollFreeze: ViewModifier {
                 rowChanges.setScrollActive(active)
                 let position = Self.scrollPosition(for: context.geometry)
                 if active {
+                    scrollActivity?.setScrolling(true)
                     presentation.setScrollActive(true, userInitiated: newPhase == .interacting)
                     presentation.updateScrollPosition(position)
                 } else {
                     presentation.updateScrollPosition(position)
                     presentation.setScrollActive(false)
+                    scrollActivity?.setScrolling(false)
                 }
             }
             .onScrollGeometryChange(for: ConsoleListScrollPosition.self) { geometry in
@@ -545,10 +601,12 @@ struct ConsoleAgentListScrollFreeze: ViewModifier {
             .onDisappear {
                 rowChanges.setScrollActive(false)
                 presentation.resetScrollTracking()
+                scrollActivity?.setScrolling(false)
             }
             .onChange(of: mode) { _, _ in
                 rowChanges.setScrollActive(false)
                 presentation.resetScrollTracking()
+                scrollActivity?.setScrolling(false)
             }
     }
 }

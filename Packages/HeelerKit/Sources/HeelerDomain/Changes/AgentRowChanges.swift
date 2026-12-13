@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 import HeelerCore
 
 /// The Agents list's Changes totals, read by the list itself: one store per
@@ -64,7 +65,33 @@ package final class AgentRowChanges {
     @ObservationIgnored private var visibleRows: [ConsoleAgent.ID: Int] = [:]
     @ObservationIgnored private var deferredAppearances: [ConsoleAgent.ID: ConsoleAgent] = [:]
     @ObservationIgnored private var unseededStoreIDs: Set<ConsoleAgent.ID> = []
+    private final class ScrollWaiterBox: Sendable {
+        private let state = Mutex<[UUID: CheckedContinuation<Void, Never>]>([:])
+
+        func register(_ continuation: CheckedContinuation<Void, Never>, id: UUID) -> Bool {
+            state.withLock { current in
+                guard !Task.isCancelled else { return false }
+                current[id] = continuation
+                return true
+            }
+        }
+
+        func take(_ id: UUID) -> CheckedContinuation<Void, Never>? {
+            state.withLock { $0.removeValue(forKey: id) }
+        }
+
+        func takeAll() -> [CheckedContinuation<Void, Never>] {
+            state.withLock { current in
+                guard !current.isEmpty else { return [] }
+                let pending = Array(current.values)
+                current.removeAll(keepingCapacity: true)
+                return pending
+            }
+        }
+    }
+
     @ObservationIgnored private var isScrollActive = false
+    @ObservationIgnored private let scrollWaiters = ScrollWaiterBox()
     @ObservationIgnored package var onScrollActiveChanged: (@MainActor (Bool) -> Void)?
     @ObservationIgnored private var deferredForegroundHosts: [Host.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var bypassedForegroundYieldUntil: [Host.ID: ContinuousClock.Instant] = [:]
@@ -91,6 +118,7 @@ package final class AgentRowChanges {
     deinit {
         for following in followings.values { following.cancel() }
         for waiter in deferredForegroundHosts.values { waiter.cancel() }
+        for continuation in scrollWaiters.takeAll() { continuation.resume() }
     }
 
     package func setScrollActive(_ active: Bool) {
@@ -98,6 +126,9 @@ package final class AgentRowChanges {
         isScrollActive = active
         onScrollActiveChanged?(active)
         if !active {
+            for continuation in scrollWaiters.takeAll() {
+                continuation.resume()
+            }
             let pending = deferredAppearances
             deferredAppearances.removeAll(keepingCapacity: true)
             for (id, agent) in pending where visibleRows[id] != nil {
@@ -108,6 +139,26 @@ package final class AgentRowChanges {
                     seedEntryIfNeeded(entry, for: id)
                     entry.store.runPendingAutomaticRefresh()
                 }
+            }
+        }
+    }
+
+    private func yieldToActiveScroll() async {
+        while !Task.isCancelled, isScrollActive {
+            let waiterID = UUID()
+            let waiters = scrollWaiters
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    guard !Task.isCancelled, isScrollActive else {
+                        continuation.resume()
+                        return
+                    }
+                    if !waiters.register(continuation, id: waiterID) {
+                        continuation.resume()
+                    }
+                }
+            } onCancel: {
+                waiters.take(waiterID)?.resume()
             }
         }
     }
@@ -270,6 +321,12 @@ package final class AgentRowChanges {
                 return true
             }
             return self.shouldDeferForForegroundLoad(on: id.hostID)
+        }
+        store.shouldDeferAutomaticApply = { [weak self] in
+            self?.isScrollActive == true
+        }
+        store.yieldBeforeAutomaticApply = { [weak self] in
+            await self?.yieldToActiveScroll()
         }
         store.onReadCompleted = { [weak self] completed in
             self?.recordBranch(from: completed, for: id)

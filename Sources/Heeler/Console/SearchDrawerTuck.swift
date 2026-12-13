@@ -45,6 +45,7 @@ private struct SearchDrawerReadyProbe: UIViewControllerRepresentable {
         private(set) var hasAppeared = false
         private var awaitsTransition = false
         private var hasScheduledNotify = false
+        private var hasScheduledScrollRetry = false
 
         init(onReady: (@MainActor @Sendable () -> Void)?) {
             self.onReady = onReady
@@ -83,6 +84,16 @@ private struct SearchDrawerReadyProbe: UIViewControllerRepresentable {
             }
         }
 
+        private func scheduleScrollRetry() {
+            guard hasAppeared, onReady != nil, !hasScheduledScrollRetry else { return }
+            hasScheduledScrollRetry = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80)) { [weak self] in
+                guard let self else { return }
+                self.hasScheduledScrollRetry = false
+                self.notifyIfSettled()
+            }
+        }
+
         private func notifyIfSettled() {
             guard hasAppeared, let onReady, view.window != nil,
                 let owner = owningNavigationItemController()
@@ -102,6 +113,13 @@ private struct SearchDrawerReadyProbe: UIViewControllerRepresentable {
                     guard !context.isCancelled else { return }
                     self?.scheduleNotify()
                 }
+                return
+            }
+            if let ownerView = owner.viewIfLoaded,
+                let scrollView = firstScrollView(in: ownerView),
+                scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating
+            {
+                scheduleScrollRetry()
                 return
             }
             onReady()
@@ -156,7 +174,7 @@ private struct LargeTitleRestorer: UIViewRepresentable {
         private func restore() {
             guard let controller = searchingController(),
                 let searchController = controller.navigationItem.searchController,
-                let scrollView = Self.firstScrollView(in: controller.view)
+                let scrollView = firstScrollView(in: controller.view)
             else { return }
             if let coordinator = controller.transitionCoordinator {
                 guard !awaitsTransition else { return }
@@ -192,15 +210,16 @@ private struct LargeTitleRestorer: UIViewRepresentable {
             }
             return nil
         }
-
-        private static func firstScrollView(in root: UIView) -> UIScrollView? {
-            var queue = [root]
-            while !queue.isEmpty {
-                let view = queue.removeFirst()
-                if let scrollView = view as? UIScrollView { return scrollView }
-                queue.append(contentsOf: view.subviews)
-            }
-            return nil
-        }
     }
+}
+
+@MainActor
+private func firstScrollView(in root: UIView) -> UIScrollView? {
+    var queue = [root]
+    while !queue.isEmpty {
+        let view = queue.removeFirst()
+        if let scrollView = view as? UIScrollView { return scrollView }
+        queue.append(contentsOf: view.subviews)
+    }
+    return nil
 }
