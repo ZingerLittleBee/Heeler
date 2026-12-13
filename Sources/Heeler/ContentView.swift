@@ -100,6 +100,7 @@ struct ContentView: View {
     private static let linkEventPrefix = "\(AgentActivityLink.scheme)://"
 
     private func sceneDidBecomeActive() {
+        KeyboardInteractivePromptPresenter.shared.sync()
         guard session.activation.sceneDidBecomeActive() else { return }
         app.sceneDirectory.sceneDidBecomeActive(sceneID: session.sceneID)
     }
@@ -187,6 +188,10 @@ private struct ContentViewObservers: View {
                     }
                     app.sceneDirectory.sceneRouteDidChange(sceneID: session.sceneID)
                 }
+            Color.clear
+                .onChange(of: KeyboardInteractivePrompts.shared.current?.id, initial: true) { _, _ in
+                    KeyboardInteractivePromptPresenter.shared.sync()
+                }
             if session.pendingRestoredAgentID != nil {
                 Color.clear
                     .modifier(RestoredAgentReconciler(
@@ -272,4 +277,278 @@ private struct RestoredAgentReconciler: ViewModifier {
         app: HeelerAppModel(
             pushRegistration: PushRegistrationStore(), sceneDirectory: AgentSceneDirectory()),
         windowRoute: .constant(nil))
+}
+
+@MainActor
+private final class KeyboardInteractivePromptPresenter {
+    static let shared = KeyboardInteractivePromptPresenter()
+
+    private enum Phase {
+        case idle
+        case presenting(requestID: KeyboardInteractivePrompts.Request.ID)
+        case dismissing
+    }
+
+    private weak var activeController: KeyboardInteractiveHostingController?
+    private var phase: Phase = .idle
+    private var retryTask: Task<Void, Never>?
+
+    func sync() {
+        retryTask?.cancel()
+        retryTask = nil
+
+        let target = KeyboardInteractivePrompts.shared.current
+
+        if activeController == nil {
+            phase = .idle
+        }
+
+        switch phase {
+        case .dismissing:
+            if let controller = activeController,
+                controller.presentingViewController != nil || controller.isBeingDismissed
+            {
+                return
+            }
+            activeController = nil
+            phase = .idle
+
+        case .presenting(let requestID):
+            guard let controller = activeController else {
+                phase = .idle
+                break
+            }
+            if controller.presentingViewController == nil && !controller.isBeingPresented {
+                activeController = nil
+                phase = .idle
+                break
+            }
+            if requestID == target?.id {
+                return
+            }
+            if controller.isBeingPresented {
+                scheduleRetry()
+                return
+            }
+            guard let presentingVC = controller.presentingViewController else {
+                activeController = nil
+                phase = .idle
+                break
+            }
+            if presentingVC.isBeingDismissed {
+                scheduleRetry()
+                return
+            }
+            phase = .dismissing
+            presentingVC.dismiss(animated: true) { [weak self, weak controller] in
+                guard let self else { return }
+                if self.activeController === controller || self.activeController == nil {
+                    self.activeController = nil
+                    self.phase = .idle
+                }
+                self.sync()
+            }
+            return
+
+        case .idle:
+            break
+        }
+
+        guard let target else { return }
+        guard let presenter = Self.topmostPresenter() else {
+            scheduleRetry()
+            return
+        }
+        if presenter.isBeingPresented || presenter.isBeingDismissed {
+            scheduleRetry()
+            return
+        }
+
+        let controller = KeyboardInteractiveHostingController(
+            rootView: KeyboardInteractivePromptSheet(request: target),
+            onDisappear: { [weak self] disappeared in
+                self?.controllerDidDisappear(disappeared)
+            })
+        controller.modalPresentationStyle = .pageSheet
+        controller.isModalInPresentation = true
+        activeController = controller
+        phase = .presenting(requestID: target.id)
+        presenter.present(controller, animated: true) { [weak self] in
+            self?.sync()
+        }
+        if controller.presentingViewController == nil && !controller.isBeingPresented {
+            activeController = nil
+            phase = .idle
+            scheduleRetry()
+        }
+    }
+
+    private func controllerDidDisappear(_ controller: KeyboardInteractiveHostingController) {
+        guard activeController === controller, case .presenting = phase else { return }
+        activeController = nil
+        phase = .idle
+        sync()
+    }
+
+    private func scheduleRetry() {
+        retryTask?.cancel()
+        retryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            self?.sync()
+        }
+    }
+
+    private static func topmostPresenter() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let orderedScenes = scenes.sorted { lhs, rhs in
+            priority(lhs.activationState) < priority(rhs.activationState)
+        }
+        for scene in orderedScenes {
+            let windows = scene.windows.filter { !$0.isHidden && $0.rootViewController != nil }
+            let candidateWindow = windows.first(where: \.isKeyWindow) ?? windows.first
+            guard let root = candidateWindow?.rootViewController else { continue }
+            var current = root
+            while let next = current.presentedViewController {
+                if next.isBeingDismissed {
+                    return nil
+                }
+                current = next
+            }
+            return current
+        }
+        return nil
+    }
+
+    private static func priority(_ state: UIScene.ActivationState) -> Int {
+        switch state {
+        case .foregroundActive: 0
+        case .foregroundInactive: 1
+        case .background: 2
+        case .unattached: 3
+        @unknown default: 4
+        }
+    }
+}
+
+private final class KeyboardInteractiveHostingController: UIHostingController<KeyboardInteractivePromptSheet> {
+    private let onDisappear: (KeyboardInteractiveHostingController) -> Void
+
+    init(
+        rootView: KeyboardInteractivePromptSheet,
+        onDisappear: @escaping (KeyboardInteractiveHostingController) -> Void
+    ) {
+        self.onDisappear = onDisappear
+        super.init(rootView: rootView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if presentingViewController == nil {
+            onDisappear(self)
+        }
+    }
+}
+
+private struct KeyboardInteractivePromptSheet: View {
+    let request: KeyboardInteractivePrompts.Request
+    @State private var answers: [String]
+    @State private var hasResponded = false
+    @FocusState private var focusedPrompt: Int?
+
+    init(request: KeyboardInteractivePrompts.Request) {
+        self.request = request
+        _answers = State(initialValue: Array(repeating: "", count: request.challenge.prompts.count))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let jumpHost = request.challenge.jumpHost {
+                            Text("Jump Host \(jumpHost)")
+                                .font(.headline)
+                        } else {
+                            Text(verbatim: request.hostName)
+                                .font(.headline)
+                        }
+                        if !request.challenge.name.isEmpty {
+                            Text(verbatim: request.challenge.name)
+                                .font(.subheadline)
+                        }
+                        if !request.challenge.instruction.isEmpty,
+                            request.challenge.instruction != request.challenge.name
+                        {
+                            Text(verbatim: request.challenge.instruction)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                ForEach(request.challenge.prompts.indices, id: \.self) { index in
+                    let prompt = request.challenge.prompts[index]
+                    Section {
+                        Group {
+                            if prompt.echo {
+                                TextField("Answer", text: $answers[index])
+                            } else {
+                                SecureField("Answer", text: $answers[index])
+                            }
+                        }
+                        .focused($focusedPrompt, equals: index)
+                        .textContentType(.oneTimeCode)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit {
+                            if index + 1 < request.challenge.prompts.count {
+                                focusedPrompt = index + 1
+                            } else {
+                                submit()
+                            }
+                        }
+                    } header: {
+                        Text(verbatim: prompt.text)
+                            .textCase(nil)
+                    }
+                }
+            }
+            .navigationTitle("Sign In")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: cancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Continue", action: submit)
+                }
+            }
+        }
+        .interactiveDismissDisabled()
+        .onAppear {
+            if !request.challenge.prompts.isEmpty {
+                focusedPrompt = 0
+            }
+        }
+    }
+
+    private func cancel() {
+        respond(with: nil)
+    }
+
+    private func submit() {
+        respond(with: answers)
+    }
+
+    private func respond(with response: [String]?) {
+        guard !hasResponded else { return }
+        hasResponded = true
+        KeyboardInteractivePrompts.shared.answer(request.id, with: response)
+        KeyboardInteractivePromptPresenter.shared.sync()
+    }
 }
