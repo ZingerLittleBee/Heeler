@@ -439,17 +439,23 @@ package enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, E
     /// Pi and Oh My Pi take their messages the same way, after `--`.
     package func firstPromptArguments(_ prompt: String) -> [String]? {
         switch self {
-        case .claude, .codex, .pi, .omp: ["--", prompt]
-        case .gemini: ["--prompt-interactive=\(prompt)"]
+        case .claude, .codex, .pi, .omp, .devin: ["--", prompt]
+        case .droid: [prompt]
+        case .gemini, .qwen, .qodercli: ["--prompt-interactive=\(prompt)"]
+        case .copilot: ["--interactive=\(prompt)"]
+        case .opencode, .kilo: ["--prompt=\(prompt)"]
         default: nil
         }
     }
 
-    /// Pi and Oh My Pi attach a message that starts with `@` as a file, so
-    /// such a prompt cannot go on the launch line as typed.
-    package var readsLeadingAtSignAsFile: Bool {
+    /// Whether this Agent would misread `prompt` on the launch line, so it must
+    /// go as a saved file instead. Pi and Oh My Pi attach a message that
+    /// starts with `@` as a file; Droid takes its prompt as a bare argument,
+    /// where a leading dash reads as a flag.
+    package func cannotCarryOnLaunchLine(_ prompt: String) -> Bool {
         switch self {
-        case .pi, .omp: true
+        case .pi, .omp: prompt.hasPrefix("@")
+        case .droid: prompt.hasPrefix("-")
         default: false
         }
     }

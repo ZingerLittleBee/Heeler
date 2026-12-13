@@ -53,6 +53,13 @@ struct StartAgentPromptTests {
         (.pi, ["--", "fix the tests"]),
         (.omp, ["--", "fix the tests"]),
         (.gemini, ["--prompt-interactive=fix the tests"]),
+        (.qwen, ["--prompt-interactive=fix the tests"]),
+        (.qodercli, ["--prompt-interactive=fix the tests"]),
+        (.copilot, ["--interactive=fix the tests"]),
+        (.opencode, ["--prompt=fix the tests"]),
+        (.kilo, ["--prompt=fix the tests"]),
+        (.devin, ["--", "fix the tests"]),
+        (.droid, ["fix the tests"]),
     ])
     func thePromptFollowsTheArguments(kind: SupportedAgentKind, expected: [String]) async throws {
         let launches = Launches()
@@ -116,6 +123,24 @@ struct StartAgentPromptTests {
         #expect(
             try #require(launches.requests.last).arguments
                 == ["--", "Read /tmp/heeler.test/prompt.md and follow the instructions in it."])
+    }
+
+    @Test func aDashPromptIsSavedForDroidAndInlineForDevin() async throws {
+        let droid = Launches()
+        let droidForm = await form(.droid, recording: droid)
+        droidForm.prompt = "- fix X\n- add tests"
+        await droidForm.submit()
+        #expect(droid.staged == ["- fix X\n- add tests"])
+        #expect(
+            try #require(droid.requests.last).arguments
+                == ["Read /tmp/heeler.test/prompt.md and follow the instructions in it."])
+
+        let devin = Launches()
+        let devinForm = await form(.devin, recording: devin)
+        devinForm.prompt = "- fix X"
+        await devinForm.submit()
+        #expect(devin.staged.isEmpty)
+        #expect(try #require(devin.requests.last).arguments == ["--", "- fix X"])
     }
 
     @Test func aPromptStartingWithAtGoesInlineForClaude() async throws {
@@ -192,7 +217,7 @@ struct StartAgentPromptTests {
 
     @Test func anAgentWithNoKnownWayGetsNoPrompt() async throws {
         let launches = Launches()
-        let form = await form(.amp, recording: launches)
+        let form = await form(.cursor, recording: launches)
         form.prompt = "left over from another Agent"
 
         #expect(!form.offersPrompt)
