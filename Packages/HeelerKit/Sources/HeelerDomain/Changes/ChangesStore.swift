@@ -97,6 +97,8 @@ package final class ChangesStore {
     /// the Checkout it would read are reading it in its place. A waiting
     /// read runs once the row shows again or those Changes close.
     @ObservationIgnored package var defersAutomaticRefresh: (@MainActor () -> Bool)?
+    @ObservationIgnored package var shouldDeferAutomaticApply: (@MainActor () -> Bool)?
+    @ObservationIgnored package var yieldBeforeAutomaticApply: (@MainActor () async -> Void)?
     /// Told of each document this store takes, from its own read or from
     /// another store's.
     @ObservationIgnored package var onLoaded: (@MainActor (CheckoutChanges) -> Void)?
@@ -223,7 +225,14 @@ package final class ChangesStore {
         }
     }
 
-    /// Starts a read owned by the store; nil while one is running.
+    private struct DeferredReadOutcome: Sendable {
+        let directory: String
+        let id: UUID
+        let automatic: Bool
+        let dispatchedSequence: UInt64
+        let result: Result<CheckoutChangesRead, any Error>
+    }
+
     @discardableResult
     package func startRead(automatic: Bool = false, requestedSequence: UInt64? = nil) -> Task<Void, Never>? {
         guard activeRead == nil, !Task.isCancelled else { return nil }
@@ -236,113 +245,138 @@ package final class ChangesStore {
         readID = id
         activeReadIsAutomatic = automatic
         activeReadRequestedSequence = requestedSequence ?? Self.nextEventSequence()
-        isRefreshing = phase != .loading
+        let nextRefreshing = phase != .loading
+        if isRefreshing != nextRefreshing {
+            isRefreshing = nextRefreshing
+        }
         let task = Task { [weak self, gate] in
             guard let self else { return }
+            var deferred: DeferredReadOutcome?
             do {
                 if let gate {
-                    // Publish the list and invalidate obsolete lazy requests
-                    // before handing the Host slot to the next queued read.
-                    try await gate.run(priority: automatic ? .normal : .interactive) {
+                    deferred = try await gate.run(priority: automatic ? .normal : .interactive) {
                         await self.readAndApply(directory: directory, id: id, automatic: automatic)
                     }
                 } else {
-                    await self.readAndApply(directory: directory, id: id, automatic: automatic)
+                    deferred = await self.readAndApply(directory: directory, id: id, automatic: automatic)
                 }
             } catch {
-                // Cancellation while waiting never enters the Transport.
+            }
+            if let deferred {
+                await self.yieldBeforeAutomaticApply?()
+                if !Task.isCancelled {
+                    self.applyReadOutcome(deferred)
+                }
             }
             guard self.readID == id else { return }
             self.activeRead = nil
-            self.isRefreshing = false
+            if self.isRefreshing {
+                self.isRefreshing = false
+            }
             if !Task.isCancelled { self.runPendingAutomaticRefresh() }
         }
         activeRead = task
         return task
     }
 
-    /// Called inside the Host gate, which is released on local completion.
-    private func readAndApply(directory: String, id: UUID, automatic: Bool) async {
-        guard !Task.isCancelled, readID == id else { return }
+    private func readAndApply(directory: String, id: UUID, automatic: Bool) async -> DeferredReadOutcome? {
+        guard !Task.isCancelled, readID == id else { return nil }
         autoRefresh.readSawWorking = autoRefresh.status == .working
         dispatchedReadID = id
         let dispatchedSequence = Self.nextEventSequence()
         let trace = PerfTrace.beginInterval("changes.read", "automatic=\(automatic)")
         defer { PerfTrace.endInterval(trace) }
+        let readResult: Result<CheckoutChangesRead, any Error>
         do {
             let result = try await read(ChangesReadRequest(directory: directory))
             try Task.checkCancellation()
-            guard readID == id else { return }
+            readResult = .success(result)
+        } catch is CancellationError, TransportError.cancelled {
+            return nil
+        } catch {
+            readResult = .failure(error)
+        }
+        guard readID == id, !Task.isCancelled else { return nil }
+        let outcome = DeferredReadOutcome(
+            directory: directory,
+            id: id,
+            automatic: automatic,
+            dispatchedSequence: dispatchedSequence,
+            result: readResult)
+        if automatic, shouldDeferAutomaticApply?() == true {
+            return outcome
+        }
+        applyReadOutcome(outcome)
+        return nil
+    }
+
+    private func applyReadOutcome(_ outcome: DeferredReadOutcome) {
+        guard readID == outcome.id, !Task.isCancelled else { return }
+        switch outcome.result {
+        case .success(let result):
             let span = PerfTrace.begin("changes.apply")
             defer { PerfTrace.end(span) }
             let previous = phase
             let hadRead = hasRead
             untrackedDirectories.collapseAll()
             phase = .loaded(result.changes)
-            readDirectory = directory
+            readDirectory = outcome.directory
             directoryPrefix = result.directoryPrefix
             timedOutKeepingContent = false
             hasRead = true
             readAt = now()
-            readDispatchedSequence = dispatchedSequence
+            readDispatchedSequence = outcome.dispatchedSequence
             autoRefresh.readWasWhileWorking = autoRefresh.readSawWorking || autoRefresh.status == .working
             fileDiff.listDidRefresh(result.changes)
             history.noteChanges(result.changes)
             onLoaded?(result.changes)
             onReadCompleted?(self)
-            if automatic, hadRead, announcesAutomaticUpdates {
+            if outcome.automatic, hadRead, announcesAutomaticUpdates {
                 let previousFiles: [ChangedFile]?
                 if case .loaded(let old) = previous { previousFiles = old.files } else { previousFiles = nil }
                 if previousFiles != result.changes.files { announce(String(localized: "Checkout Changes updated.")) }
             }
-        } catch is CancellationError, TransportError.cancelled {
-            // Left mid-read: nothing from it is shown, and the next
-            // appearance reads again.
-        } catch let error as ChangesReadError {
-            guard readID == id, !Task.isCancelled else { return }
-            dropPendingAutomaticRefresh()
-            hasRead = true
-            directoryPrefix = Data()
-            timedOutKeepingContent = false
-            // The Agent's directory is in no Checkout now, so a diff left
-            // open would describe one that is gone and hide this state. Other
-            // failures say nothing about the Checkout and keep it.
-            if error == .notAGitWorkingTree || error == .directoryMissing {
-                fileDiff.close()
-            }
-            if error == .notAGitWorkingTree {
-                phase = .notAGitWorkingTree
-            } else if error == .gitMissing {
-                phase = .gitMissing
-            } else if case .gitTooOld(let version) = error {
-                phase = .gitTooOld(version)
-            } else if error == .notOwnedByAccount {
-                phase = .notOwnedByAccount
-            } else if error == .directoryMissing {
-                phase = .directoryMissing
-            } else if error == .incomplete {
-                phase = .incomplete
+        case .failure(let error):
+            if let error = error as? ChangesReadError {
+                dropPendingAutomaticRefresh()
+                hasRead = true
+                directoryPrefix = Data()
+                timedOutKeepingContent = false
+                if error == .notAGitWorkingTree || error == .directoryMissing {
+                    fileDiff.close()
+                }
+                if error == .notAGitWorkingTree {
+                    phase = .notAGitWorkingTree
+                } else if error == .gitMissing {
+                    phase = .gitMissing
+                } else if case .gitTooOld(let version) = error {
+                    phase = .gitTooOld(version)
+                } else if error == .notOwnedByAccount {
+                    phase = .notOwnedByAccount
+                } else if error == .directoryMissing {
+                    phase = .directoryMissing
+                } else if error == .incomplete {
+                    phase = .incomplete
+                } else {
+                    phase = .failed(error.message)
+                }
+            } else if let error = error as? TransportError {
+                dropPendingAutomaticRefresh()
+                hasRead = true
+                if error == .gitTimedOut, case .loaded = phase {
+                    timedOutKeepingContent = true
+                } else {
+                    timedOutKeepingContent = false
+                    directoryPrefix = Data()
+                    phase = error == .gitTimedOut ? .timedOut : .failed(error.presentation.explanation)
+                }
             } else {
-                phase = .failed(error.message)
-            }
-        } catch let error as TransportError {
-            guard readID == id, !Task.isCancelled else { return }
-            dropPendingAutomaticRefresh()
-            hasRead = true
-            if error == .gitTimedOut, case .loaded = phase {
-                timedOutKeepingContent = true
-            } else {
+                dropPendingAutomaticRefresh()
+                hasRead = true
                 timedOutKeepingContent = false
                 directoryPrefix = Data()
-                phase = error == .gitTimedOut ? .timedOut : .failed(error.presentation.explanation)
+                phase = .failed(error.localizedDescription)
             }
-        } catch {
-            guard readID == id, !Task.isCancelled else { return }
-            dropPendingAutomaticRefresh()
-            hasRead = true
-            timedOutKeepingContent = false
-            directoryPrefix = Data()
-            phase = .failed(error.localizedDescription)
         }
     }
 

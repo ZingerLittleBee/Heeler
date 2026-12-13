@@ -63,6 +63,7 @@ package struct AgentChatSource: Sendable {
     package var yieldToVisibleChat: (@MainActor @Sendable () async -> Void)? = nil
     /// Whether any Chat on this Host is currently visible on screen.
     package var hasVisibleChatOnHost: (@MainActor @Sendable () -> Bool)? = nil
+    package var yieldBeforeBackgroundPublish: (@MainActor @Sendable () async -> Void)? = nil
 
     package init(
         hostID: Host.ID,
@@ -91,7 +92,8 @@ package struct AgentChatSource: Sendable {
         onDidBecomeVisible: (@MainActor @Sendable () -> Void)? = nil,
         onWillPerformVisibleRead: (@MainActor @Sendable () -> Void)? = nil,
         yieldToVisibleChat: (@MainActor @Sendable () async -> Void)? = nil,
-        hasVisibleChatOnHost: (@MainActor @Sendable () -> Bool)? = nil
+        hasVisibleChatOnHost: (@MainActor @Sendable () -> Bool)? = nil,
+        yieldBeforeBackgroundPublish: (@MainActor @Sendable () async -> Void)? = nil
     ) {
         self.hostID = hostID
         self.socketLocation = socketLocation
@@ -120,6 +122,7 @@ package struct AgentChatSource: Sendable {
         self.onWillPerformVisibleRead = onWillPerformVisibleRead
         self.yieldToVisibleChat = yieldToVisibleChat
         self.hasVisibleChatOnHost = hasVisibleChatOnHost
+        self.yieldBeforeBackgroundPublish = yieldBeforeBackgroundPublish
     }
 }
 
@@ -1353,7 +1356,14 @@ package final class AgentChatStore {
                 self.isRunningUnviewedPrefetch = false
                 await self.engine?.save(force: true)
                 if warmTimeline, !Task.isCancelled {
-                    await self.warmTimelineFromPrefetch()
+                    if !self.isVisible,
+                        let yieldBeforeBackgroundPublish = self.source.yieldBeforeBackgroundPublish
+                    {
+                        await yieldBeforeBackgroundPublish()
+                    }
+                    if !Task.isCancelled, !self.isVisible {
+                        await self.warmTimelineFromPrefetch()
+                    }
                 }
             }
             guard self.loopID == id else { return }
@@ -1390,6 +1400,9 @@ package final class AgentChatStore {
             }
         } catch {
             return .unchecked
+        }
+        if !isVisible, let yieldBeforeBackgroundPublish = source.yieldBeforeBackgroundPublish {
+            await yieldBeforeBackgroundPublish()
         }
         guard !hasEnded, !Task.isCancelled, !isSuspended, !isVisible, loop == nil,
             recordRevision == sessionRecordRevision
@@ -2104,6 +2117,10 @@ package final class AgentChatStore {
             guard !Task.isCancelled else { return }
         }
         guard let engine, !isAwaitingSession else {
+            if !isVisible, let yieldBeforeBackgroundPublish = source.yieldBeforeBackgroundPublish {
+                await yieldBeforeBackgroundPublish()
+                guard !Task.isCancelled else { return }
+            }
             matchSends()
             refreshBackgroundWork()
             if !backingOff, launchCheckIsDue { await checkLaunch() }
@@ -2158,6 +2175,9 @@ package final class AgentChatStore {
             engineRead,
             "kind=\(readOlder ? "older" : polled ? "poll" : opened ? "open" : "reproject") entries=\(snapshot.transcript.entries.count)"
         )
+        if !isVisible, let yieldBeforeBackgroundPublish = source.yieldBeforeBackgroundPublish {
+            await yieldBeforeBackgroundPublish()
+        }
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
         if didRead { stepReadTheHost = true }
         if readOlder, snapshot.older != .loading {
@@ -2213,6 +2233,9 @@ package final class AgentChatStore {
         guard engine === self.engine, !isAwaitingSession else { return }
         await runSecondaryBackgroundWorkScans(
             engine: engine, snapshot: snapshot, polled: polled, opened: opened)
+        if !isVisible, let yieldBeforeBackgroundPublish = source.yieldBeforeBackgroundPublish {
+            await yieldBeforeBackgroundPublish()
+        }
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
         refreshBackgroundWork()
         guard !Task.isCancelled else { return }
@@ -4510,10 +4533,10 @@ package final class AgentChatStore {
         guard !freshEvidence.isEmpty else { return }
 
         if freshEvidence.values.contains(where: { $0.endedState != nil }) {
-            // Re-poll once before recording an ended state so a task or
-            // subagent that just wrote its `SYSTEM_MESSAGE` takes its real
-            // outcome from the transcript instead of `.stopped`.
             let repolled = await engine.poll(context: projectionContext)
+            if !isVisible, let yieldBeforeBackgroundPublish = source.yieldBeforeBackgroundPublish {
+                await yieldBeforeBackgroundPublish()
+            }
             guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
             apply(repolled, from: engine)
             matchSends()

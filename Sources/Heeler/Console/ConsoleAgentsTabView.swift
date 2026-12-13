@@ -88,7 +88,8 @@ extension ConsoleView {
                     ConsoleAgentListScrollFreeze(
                         presentation: listPresentation,
                         rowChanges: console.rowChanges,
-                        mode: mode))
+                        mode: mode,
+                        scrollActivity: ui.agentListScrollActivity))
                 .searchDrawerStartsTucked()
             }
         }
@@ -118,11 +119,14 @@ extension ConsoleView {
             ConsoleHostIssueCornerBadge(
                 issues: issues,
                 onOpenHost: { openHostIssue($0) },
-                onShowAll: { isShowingHostIssues = true }
+                onShowAll: { isShowingHostIssues = true },
+                scrollActivity: ui.agentListScrollActivity
             )
             .padding(.trailing, 13)
             .padding(.bottom, 9)
-            .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: issues.isEmpty)
+            .animation(
+                reduceMotion || ui.agentListScrollActivity.isScrolling ? nil : .snappy(duration: 0.24),
+                value: issues.isEmpty)
         }
     }
 
