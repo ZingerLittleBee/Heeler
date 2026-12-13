@@ -41,6 +41,7 @@ Entries reference the pull request that made the change.
 - Reconnect to a Herdr TUI Host sooner when you come back to Heeler. A new connection reuses the home directory an earlier one read to reach the Host's Herdr session, instead of asking the Host for it before its first request, and reads the home again once the first screen is up, following it if it changed, or at once if the session is not where that home says. It then subscribes to the Host's events and reads its session once, with the panes it had when you left, instead of twice; if a pane closed while you were away, it falls back to the usual two steps on the same connection. The Heeler plugin's config directory, which the sidebar, Usage and notifications read, is now asked for at the same time as the plugin list instead of after it. (PR #1142; PR #1157)
 - Line a Host's icon up with its name in the **Hosts** list instead of centring it on the row. (PR #1175)
 - Reach a Herdr TUI Host sooner the first time it connects after Heeler was closed. The home directory an earlier connection read is now kept across launches, so the first requests no longer wait while Heeler asks the Host for it. Heeler still reads the home again once the first screen is up. (#1021; PR #1217)
+- Price `gpt-6.3-astra` in Token Usage (price table 2026-12-13, in plugin 0.14.0 and Host Helper 0.5.25). (PR #TBD)
 
 ### Fixed
 
