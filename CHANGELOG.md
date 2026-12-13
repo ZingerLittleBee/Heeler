@@ -47,6 +47,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep the **Agents** list from snapping back to the top and dropping frames while you scroll. Background title loading and row updates now wait until scrolling stops, and rows cache their icons, layout, and saved-chat lookups to avoid main-thread stalls.
 - Show the same latency for a Herdr TUI Host after every reconnect. The reading sometimes also counted the wait for the Host's events channel to open first, about one round trip more; the latency check now opens its channel first. (#1021; PR #1217)
 - Show OpenCode 2.4.3 replies in **Chat** as they stream and complete by reading assistant text, reasoning, and tool parts from `session_part` when `session_message.data.content` is empty, while keeping inline `content` support for older sessions in the same database. (#1153)
 - Disable **Send** in the Composer while a file or image picked through **Add File**, pasted, dropped, or handed off is still uploading, so messages cannot be sent without their staged attachment path. (#1208)

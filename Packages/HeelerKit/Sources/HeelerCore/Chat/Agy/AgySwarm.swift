@@ -468,26 +468,23 @@ package struct AgySwarmSnapshot: Equatable, Sendable {
     }
 
     package var activeTaskWorkers: [Member] {
-        taskWorkers.filter { $0.status == .working }
+        members.filter { $0.status == .working && !$0.isCoordinator && !$0.isRoleWorker }
     }
 
     package var waitingTaskWorkers: [Member] {
-        taskWorkers.filter { $0.status == .waiting }
+        members.filter { $0.status == .waiting && !$0.isCoordinator && !$0.isRoleWorker }
     }
 
     package var hasActiveWorkers: Bool {
-        !activeTaskWorkers.isEmpty
+        members.contains { $0.status == .working && !$0.isCoordinator && !$0.isRoleWorker }
     }
 
     package var hasSystemAlerts: Bool {
         !systemAlerts.isEmpty
     }
 
-    /// Keeps Chat polling at its active 1-second pace and promotes an Idle/Done
-    /// Antigravity CLI Agent's displayed status to Working while task workers
-    /// actively run.
     package var holdsActivePace: Bool {
-        isLive && activeTaskWorkers.contains { !$0.isStuck }
+        isLive && members.contains { $0.status == .working && !$0.isStuck && !$0.isCoordinator && !$0.isRoleWorker }
     }
 
     package var latestPost: BoardMessage? {
@@ -671,16 +668,36 @@ package enum AgySwarmParser {
         }
     }
 
+    private static func matchedRoleWorkerBase(_ name: String) -> String? {
+        let bytes = name.utf8
+        let base: String
+        let rest: String.UTF8View.SubSequence
+        if bytes.starts(with: "narrator".utf8) {
+            base = "narrator"
+            rest = bytes.dropFirst(8)
+        } else if bytes.starts(with: "monitor".utf8) {
+            base = "monitor"
+            rest = bytes.dropFirst(7)
+        } else {
+            return nil
+        }
+        guard let first = rest.first else { return base }
+        guard first == 0x2D else { return nil }
+        let digits = rest.dropFirst()
+        guard !digits.isEmpty, digits.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }) else { return nil }
+        return base
+    }
+
     package static func isRoleWorkerName(_ name: String) -> Bool {
-        name.wholeMatch(of: #/^(?:narrator|monitor)(?:-\d+)?$/#) != nil
+        matchedRoleWorkerBase(name) != nil
     }
 
     package static func effectiveRole(name: String, storedRole: String) -> String {
         if !storedRole.isEmpty, storedRole != "worker" {
             return storedRole
         }
-        if let match = name.wholeMatch(of: #/^(narrator|monitor)(?:-\d+)?$/#) {
-            return String(match.1)
+        if let matched = matchedRoleWorkerBase(name) {
+            return matched
         }
         return storedRole.isEmpty ? "worker" : storedRole
     }
