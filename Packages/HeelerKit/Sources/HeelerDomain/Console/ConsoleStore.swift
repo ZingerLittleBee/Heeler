@@ -513,27 +513,31 @@ package final class ConsoleStore {
             hostStates.removeValue(forKey: id)
         }
     }
-    /// The Agents list's Changes totals, one store per Agent, shared by
-    /// every window's rows and by nothing else.
-    @ObservationIgnored package private(set) lazy var rowChanges = AgentRowChanges(
-        reads: { [unowned self] agent in capabilities(for: agent.hostID).rowsReadChanges },
-        defersForForegroundLoad: { [weak self] hostID in
-            self?.hasForegroundChatInitialLoad(on: hostID) == true
-        },
-        yieldToForegroundLoad: { [weak self] hostID in
-            await self?.yieldToForegroundChatLoad(on: hostID)
+    @ObservationIgnored package private(set) lazy var rowChanges: AgentRowChanges = {
+        let changes = AgentRowChanges(
+            reads: { [unowned self] agent in capabilities(for: agent.hostID).rowsReadChanges },
+            defersForForegroundLoad: { [weak self] hostID in
+                self?.hasForegroundChatInitialLoad(on: hostID) == true
+            },
+            yieldToForegroundLoad: { [weak self] hostID in
+                await self?.yieldToForegroundChatLoad(on: hostID)
+            }
+        ) { [unowned self] agent in
+            let store = makeChangesStore(
+                agentID: agent.id, hostID: agent.hostID, openingDirectory: agent.directory)
+            store.onLoaded = { [weak self] changes in
+                guard let self, let host = hostStates[agent.hostID]?.projection.host else { return }
+                cachedChats.record(
+                    changes.head.branch, atCheckoutPath: String(decoding: changes.checkout.topLevel, as: UTF8.self),
+                    on: host)
+            }
+            return store
         }
-    ) { [unowned self] agent in
-        let store = makeChangesStore(
-            agentID: agent.id, hostID: agent.hostID, openingDirectory: agent.directory)
-        store.onLoaded = { [weak self] changes in
-            guard let self, let host = hostStates[agent.hostID]?.projection.host else { return }
-            cachedChats.record(
-                changes.head.branch, atCheckoutPath: String(decoding: changes.checkout.topLevel, as: UTF8.self),
-                on: host)
+        changes.onScrollActiveChanged = { [weak self] active in
+            self?.setAgentListScrollActive(active)
         }
-        return store
-    }
+        return changes
+    }()
     /// Composer ownership sits above the detail branch so a failed Host's
     /// missing-Agent placeholder cannot destroy a draft, and
     /// no view's lifetime decides an upload's.
@@ -633,9 +637,15 @@ package final class ConsoleStore {
     }
 
     @ObservationIgnored private let rebuildWaiters = RebuildWaiterBox()
+    @ObservationIgnored private let agentListScrollWaiters = RebuildWaiterBox()
+    @ObservationIgnored private var isAgentListScrollActive = false
+    @ObservationIgnored private var hasDeferredAgentListPublication = false
 
     deinit {
         for continuation in rebuildWaiters.takeAll() {
+            continuation.resume()
+        }
+        for continuation in agentListScrollWaiters.takeAll() {
             continuation.resume()
         }
     }
@@ -731,7 +741,7 @@ package final class ConsoleStore {
         retryDelay: chatPrefetchRetryDelay
     ) { [weak self] in
         guard let self, !self.isRebuilding else { return }
-        self.rebuild()
+        self.scheduleRebuild()
     }
     @ObservationIgnored private let pendingTitleRenames: PendingAgentTitleRenameStore
     @ObservationIgnored private let unsentText: UnsentTextStore
@@ -862,7 +872,7 @@ package final class ConsoleStore {
                 }
                 if !hasUnresolvedAgy { return }
             }
-            self.rebuildAgentOrder()
+            self.rebuildAgentOrder(deferListPublicationIfScrolling: true)
         }
         sidebarSnapshots.onLoaded = { [weak self] hostID, snapshot in
             guard let self, let host = hostStates[hostID]?.projection.host else { return }
@@ -1123,6 +1133,9 @@ package final class ConsoleStore {
             async let suspendAgentTerminals: Void = agentTerminals.suspend()
             _ = await (suspendTerminals, suspendAgentTerminals)
             agyTitles.suspendAll()
+            for continuation in agentListScrollWaiters.takeAll() {
+                continuation.resume()
+            }
             sidebarSnapshots.invalidateAll()
             rebuild()
             await withTaskGroup(of: Host.ID.self) { group in
@@ -2329,7 +2342,7 @@ package final class ConsoleStore {
                     generation: projection.transportGeneration,
                     root: root, rootID: rootID)
                 if hadCachedTitle, !hadAgyTitle, !self.isRebuilding {
-                    self.rebuild(scopedHostIDs: [hostID])
+                    self.scheduleRebuild(hostID: hostID)
                 }
                 self.reconcileAgyAnnotationTitles()
             }
@@ -2337,7 +2350,7 @@ package final class ConsoleStore {
         if program.promotesBackgroundWorkToWorking {
             source.onRunningBackgroundWorkChanged = { [weak self] _ in
                 guard let self, !self.isRebuilding else { return }
-                self.rebuild()
+                self.scheduleRebuild(hostID: hostID)
             }
         }
         source.onDidBecomeVisible = { [weak self] in
@@ -4288,13 +4301,13 @@ package final class ConsoleStore {
                     self.pendingTitleRenames.markCompleted(id)
                     self.scheduleCompletedPendingTitleRenameCleanup(for: id)
                 }
-                if !self.isRebuilding { self.rebuild() }
+                if !self.isRebuilding { self.scheduleRebuild(hostID: id.hostID) }
                 return
             }
             if self.pendingTitleRenames.isDispatched(id) {
                 self.pendingTitleRenameDeclinedKeys[id] = nil
                 self.pendingTitleRenames.remove(id)
-                if !self.isRebuilding { self.rebuild() }
+                if !self.isRebuilding { self.scheduleRebuild(hostID: id.hostID) }
                 return
             }
             guard !Task.isCancelled else { return }
@@ -4311,7 +4324,7 @@ package final class ConsoleStore {
                     }
                 } else {
                     self.pendingTitleRenames.remove(id)
-                    if !self.isRebuilding { self.rebuild() }
+                    if !self.isRebuilding { self.scheduleRebuild(hostID: id.hostID) }
                 }
             }
         }
@@ -4327,7 +4340,7 @@ package final class ConsoleStore {
             guard !Task.isCancelled, self.pendingTitleRenameCleanupTasks[id]?.token == token else { return }
             self.pendingTitleRenameCleanupTasks[id] = nil
             if self.pendingTitleRenames.isCompleted(id), self.pendingTitleRenames.remove(id), !self.isRebuilding {
-                self.rebuild()
+                self.scheduleRebuild(hostID: id.hostID)
             }
         }
         pendingTitleRenameCleanupTasks[id] = (token, task)
@@ -4468,6 +4481,44 @@ package final class ConsoleStore {
     }
     #endif
 
+    private func setAgentListScrollActive(_ active: Bool) {
+        guard isAgentListScrollActive != active else { return }
+        isAgentListScrollActive = active
+        guard !active else { return }
+        let waiters = agentListScrollWaiters.takeAll()
+        let hadTitleChange = agyTitles.consumePendingReconcileChange()
+        if hadTitleChange {
+            hasDeferredAgentListPublication = false
+            rebuildAgentOrder(deferListPublicationIfScrolling: false)
+            scheduleRebuild()
+        } else if hasDeferredAgentListPublication {
+            hasDeferredAgentListPublication = false
+            rebuildChatDisplayAgents(deferIfScrolling: false)
+        }
+        for continuation in waiters {
+            continuation.resume()
+        }
+    }
+
+    private func yieldToActiveAgentListScroll() async {
+        guard !Task.isCancelled, isActive, isAgentListScrollActive else { return }
+        let waiterID = UUID()
+        let waiters = agentListScrollWaiters
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                guard !Task.isCancelled, isActive, isAgentListScrollActive else {
+                    continuation.resume()
+                    return
+                }
+                if !waiters.register(continuation, id: waiterID) {
+                    continuation.resume()
+                }
+            }
+        } onCancel: {
+            waiters.take(waiterID)?.resume()
+        }
+    }
+
     private func scheduleRebuild(hostID: Host.ID? = nil) {
         if let hostID {
             dirtyHostIDs.insert(hostID)
@@ -4479,21 +4530,21 @@ package final class ConsoleStore {
             await Task.yield()
             guard let self, !Task.isCancelled else { return }
             self.rebuildCoalesceTask = nil
-            self.rebuildFromScheduled()
+            self.rebuildFromScheduled(deferListPublicationIfScrolling: true)
         }
     }
 
     private func flushScheduledRebuild() {
         guard rebuildCoalesceTask != nil else { return }
-        rebuildFromScheduled()
+        rebuildFromScheduled(deferListPublicationIfScrolling: false)
     }
 
-    private func rebuildFromScheduled() {
+    private func rebuildFromScheduled(deferListPublicationIfScrolling: Bool) {
         let scoped: Set<Host.ID>? = needsFullRebuild || dirtyHostIDs.isEmpty ? nil : dirtyHostIDs
-        rebuild(scopedHostIDs: scoped)
+        rebuild(scopedHostIDs: scoped, deferListPublicationIfScrolling: deferListPublicationIfScrolling)
     }
 
-    private func rebuild(scopedHostIDs: Set<Host.ID>? = nil) {
+    private func rebuild(scopedHostIDs: Set<Host.ID>? = nil, deferListPublicationIfScrolling: Bool = false) {
         dirtyHostIDs.removeAll()
         needsFullRebuild = false
         rebuildCoalesceTask?.cancel()
@@ -4740,7 +4791,7 @@ package final class ConsoleStore {
                 await self.yieldToForegroundChatLoad(on: hostID)
             }
         ) { [weak self] in
-            self?.rebuildAgentOrder()
+            self?.rebuildAgentOrder(deferListPublicationIfScrolling: true)
         }
         let nextTerminals = current.flatMap { $0.terminalsByPane.values }.sorted { lhs, rhs in
             if lhs.hostName != rhs.hostName { return lhs.hostName < rhs.hostName }
@@ -4765,7 +4816,7 @@ package final class ConsoleStore {
         if departedAgents != nextDeparted { departedAgents = nextDeparted }
         publishChatAgents(scopedHostIDs: scopedHostIDs, targetProjections: targetProjections)
         syncCachedChats(targetProjections)
-        rebuildAgentOrder()
+        rebuildAgentOrder(deferListPublicationIfScrolling: deferListPublicationIfScrolling)
         endedResumes.retainSeeds(listed: listedAgentIDs.union(deferredCloseHiddenIDs))
         pruneComposerSessions(scopedHostIDs: scopedHostIDs)
         pruneUnsentText(scopedHostIDs: scopedHostIDs)
@@ -5508,7 +5559,7 @@ package final class ConsoleStore {
         Dictionary(catalog.enumerated().map { ($0.element.id, $0.offset) }) { first, _ in first }
     }
 
-    private func rebuildAgentOrder() {
+    private func rebuildAgentOrder(deferListPublicationIfScrolling: Bool = false) {
         let span = PerfTrace.begin("console.rebuild.order")
         defer { PerfTrace.end(span) }
         let rawUnsorted = hostStates.values.map(\.projection).flatMap { $0.agentsByPane.values }
@@ -5528,7 +5579,7 @@ package final class ConsoleStore {
         closingAgentIDs.formIntersection(Set(rawUnsorted.map(\.id)))
         reconcileRecoveryGrace(liveAgents: nextAgents)
         reconcileInitialConnectGrace()
-        rebuildChatDisplayAgents()
+        rebuildChatDisplayAgents(deferIfScrolling: deferListPublicationIfScrolling)
     }
 
     private func rebuildCapabilities() {
@@ -5556,7 +5607,7 @@ package final class ConsoleStore {
         if updateHostFacet(\.capabilities, notifying: \.hostCapabilities, from: next, defaultValue: nil) {
             gitHub.refreshHosts()
             if !beganReading.isEmpty {
-                rowChanges.readsBegan(for: chatDisplayAgents.filter { beganReading.contains($0.hostID) })
+                rowChanges.readsBegan(for: agents.filter { beganReading.contains($0.hostID) })
             }
         }
     }
@@ -5706,7 +5757,7 @@ package final class ConsoleStore {
                                 guard !Task.isCancelled, let self else { return }
                                 self.recoveryGraceTasks[hostID] = nil
                                 self.recoveryGraceExpiredHosts.insert(hostID)
-                                self.rebuildAgentOrder()
+                                self.rebuildAgentOrder(deferListPublicationIfScrolling: true)
                             }
                         }
                     }
@@ -5749,7 +5800,7 @@ package final class ConsoleStore {
                             guard !Task.isCancelled, let self else { return }
                             self.initialConnectGraceTasks[hostID] = nil
                             self.initialConnectGraceExpiredHosts.insert(hostID)
-                            self.rebuildAgentOrder()
+                            self.rebuildAgentOrder(deferListPublicationIfScrolling: true)
                         }
                     }
                 }
@@ -5798,13 +5849,17 @@ package final class ConsoleStore {
         guard !recoveryGraceHostIDs.contains(projection.host.id) else { return false }
         let host = projection.host
         if awaitingForegrounds {
-            let awaiting = projection.panesAwaitingForeground
-            return cachedChats.agents(on: host).contains { awaiting.contains($0.agent.paneID) }
+            return cachedChats.containsAnyAgent(withPaneIDs: projection.panesAwaitingForeground, on: host)
         }
-        return capabilities(for: host.id).chat || !cachedChats.agents(on: host).isEmpty
+        return capabilities(for: host.id).chat || cachedChats.hasAgents(on: host)
     }
 
-    private func rebuildChatDisplayAgents() {
+    private func rebuildChatDisplayAgents(deferIfScrolling: Bool = false) {
+        if deferIfScrolling, isAgentListScrollActive {
+            hasDeferredAgentListPublication = true
+            return
+        }
+        hasDeferredAgentListPublication = false
         let span = PerfTrace.begin("console.chat-display-agents")
         defer { PerfTrace.end(span) }
         let live = listedAgentIDs
@@ -5976,7 +6031,7 @@ package final class ConsoleStore {
             return shown
         }
         guard panesAwaitingForeground.contains(id), let projection = hostStates[id.hostID]?.projection else { return nil }
-        return cachedChats.agents(on: projection.host).first { $0.id == id }.map { pendingTitleRenames.applying(to: $0) }
+        return cachedChats.agent(for: id, on: projection.host).map { pendingTitleRenames.applying(to: $0) }
     }
 
     package func hostName(for hostID: Host.ID) -> String? {
@@ -6022,20 +6077,17 @@ package final class ConsoleStore {
         }
     }
 
-    /// One row's answer to `savedChatEntries`, cheap enough for a detail
-    /// screen to ask on every render. It asks who is listed, not what they
-    /// are doing, so a detail that asks is left alone by other Agents'
-    /// status changes.
     package func isSavedChat(_ id: ConsoleAgent.ID) -> Bool {
-        guard let projection = hostStates[id.hostID]?.projection, showsSavedChats(for: projection),
-            !listedAgentIDs.contains(id)
+        guard !listedAgentIDs.contains(id),
+            let projection = hostStates[id.hostID]?.projection,
+            showsSavedChats(for: projection)
         else { return false }
         if isAwaitingAgentForegrounds(for: projection),
             !projection.panesAwaitingForeground.contains(id.paneID)
         {
             return false
         }
-        return cachedChats.agents(on: projection.host).contains { $0.id == id }
+        return cachedChats.containsAgent(id, on: projection.host)
     }
 
     /// The branch the latest Changes read of the Host's checkout at `path`
@@ -6323,6 +6375,12 @@ package final class ConsoleStore {
             awaitForegroundReady: { [weak self] hostID in
                 await self?.yieldToForegroundChatLoad(on: hostID)
             },
+            shouldDeferPublish: { [weak self] in
+                self?.isAgentListScrollActive == true
+            },
+            awaitPublishReady: { [weak self] in
+                await self?.yieldToActiveAgentListScroll()
+            },
             onReconcileNeeded: { [weak self] in
                 self?.reconcileAgyAnnotationTitles()
             })
@@ -6608,6 +6666,7 @@ package final class ConsoleStore {
                     guard let program = ChatProgram(rawValue: agent.agent.kind) else { continue }
                     if processBound, chatStores[agent.id]?.isVisible != true {
                         await yieldToForegroundChatLoad(on: host.id)
+                        await yieldToActiveAgentListScroll()
                         guard !Task.isCancelled, isActive, hostStates[host.id]?.projection === projection,
                             projection.status == .connected, !projection.isAwaitingSnapshot,
                             projection.transportGeneration == generation, projection.chatCacheScope == scope,
@@ -6618,6 +6677,7 @@ package final class ConsoleStore {
                     guard let chat = chatStore(for: agent, program: program) else { continue }
                     if !processBound, !chat.isVisible {
                         await yieldToForegroundChatLoad(on: host.id)
+                        await yieldToActiveAgentListScroll()
                         guard !Task.isCancelled, isActive, hostStates[host.id]?.projection === projection,
                             projection.status == .connected, !projection.isAwaitingSnapshot,
                             projection.transportGeneration == generation else { break }

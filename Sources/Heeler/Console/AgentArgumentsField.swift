@@ -45,6 +45,7 @@ struct AgentArgumentsTextView: UIViewRepresentable {
         context.coordinator.text = $text
         if textView.text != text {
             textView.text = text
+            textView.undoManager?.removeAllActions()
         }
     }
 
@@ -107,6 +108,9 @@ struct AgentArgumentsTextView: UIViewRepresentable {
                 location: range.location + (normalized as NSString).length,
                 length: 0)
             textViewDidChange(textView)
+            DispatchQueue.main.async { [weak textView] in
+                textView?.undoManager?.removeAllActions()
+            }
             return false
         }
     }

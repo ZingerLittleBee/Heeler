@@ -78,7 +78,7 @@ extension AgentKindMark {
         return drawn.withRenderingMode(.alwaysTemplate)
     }
 
-    private static func fittedRect(for imageSize: CGSize, in bounds: CGRect) -> CGRect {
+    fileprivate static func fittedRect(for imageSize: CGSize, in bounds: CGRect) -> CGRect {
         guard imageSize.width > 0, imageSize.height > 0 else { return bounds }
         let scale = min(bounds.width / imageSize.width, bounds.height / imageSize.height)
         let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
@@ -97,15 +97,31 @@ private struct AgentKindMarkImage: View {
     let mark: AgentKindMark
     let size: CGFloat
     let monogramSize: CGFloat
-    /// The status ring style's brand tint in place of the program's art.
     var isTinted = false
-    /// Applies the program's brand tint to a template-only mark (such as Kimi)
-    /// when `isTinted` is false and no multi-color art exists.
     var usesBrandTintFallback = false
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         if let artwork = mark.artwork {
-            if !isTinted, let art = artwork.art {
+            if let image = AgentKindMarkImageCache.image(
+                for: artwork,
+                size: size,
+                scale: displayScale,
+                style: colorScheme == .dark ? .dark : .light,
+                isTinted: isTinted,
+                usesBrandTintFallback: usesBrandTintFallback)
+            {
+                if image.renderingMode == .alwaysTemplate {
+                    Image(uiImage: image)
+                        .foregroundStyle(.primary)
+                        .frame(width: size, height: size)
+                } else {
+                    Image(uiImage: image)
+                        .frame(width: size, height: size)
+                }
+            } else if !isTinted, let art = artwork.art {
                 Image(art)
                     .resizable()
                     .scaledToFit()
@@ -129,6 +145,77 @@ private struct AgentKindMarkImage: View {
 
     private static func color(_ tint: AgentKindMark.Tint) -> Color {
         Color(light: UIColor(rgb: tint.light), dark: UIColor(rgb: tint.dark))
+    }
+}
+
+@MainActor
+private enum AgentKindMarkImageCache {
+    struct Key: Hashable {
+        let assetName: String
+        let size: CGFloat
+        let scale: CGFloat
+        let style: UIUserInterfaceStyle
+        let tintRGB: UInt32?
+        let isTemplate: Bool
+    }
+
+    private static var images: [Key: UIImage] = [:]
+
+    static func image(
+        for artwork: AgentKindMark.Artwork,
+        size: CGFloat,
+        scale: CGFloat,
+        style: UIUserInterfaceStyle,
+        isTinted: Bool,
+        usesBrandTintFallback: Bool
+    ) -> UIImage? {
+        guard size > 0 else { return nil }
+        let effectiveScale = max(scale, 1)
+        let usesArt = !isTinted && artwork.art != nil
+        let assetName = usesArt ? (artwork.art ?? artwork.template) : artwork.template
+        let tintRGB: UInt32? = if usesArt {
+            nil
+        } else if isTinted || usesBrandTintFallback {
+            artwork.tint.map { style == .dark ? $0.dark : $0.light }
+        } else {
+            nil
+        }
+        let isTemplate = !usesArt && tintRGB == nil
+        let key = Key(
+            assetName: assetName,
+            size: size,
+            scale: effectiveScale,
+            style: style,
+            tintRGB: tintRGB,
+            isTemplate: isTemplate)
+        if let cached = images[key] { return cached }
+        let traits = UITraitCollection(traitsFrom: [
+            UITraitCollection(displayScale: effectiveScale),
+            UITraitCollection(userInterfaceStyle: style),
+        ])
+        guard let rawSource = UIImage(named: assetName, in: nil, compatibleWith: traits) else {
+            return nil
+        }
+        let source: UIImage
+        if let tintRGB {
+            source = rawSource.withTintColor(UIColor(rgb: tintRGB), renderingMode: .alwaysOriginal)
+        } else if isTemplate {
+            source = rawSource.withTintColor(.black, renderingMode: .alwaysOriginal)
+        } else {
+            source = rawSource
+        }
+        let canvas = CGSize(width: size, height: size)
+        let format = UIGraphicsImageRendererFormat(for: traits)
+        format.scale = effectiveScale
+        format.opaque = false
+        let drawn = UIGraphicsImageRenderer(size: canvas, format: format).image { _ in
+            source.draw(
+                in: AgentKindMark.fittedRect(
+                    for: source.size, in: CGRect(origin: .zero, size: canvas)))
+        }
+        let result = drawn.withRenderingMode(isTemplate ? .alwaysTemplate : .alwaysOriginal)
+        images[key] = result
+        return result
     }
 }
 
@@ -264,6 +351,25 @@ struct SpinningArcLayerView: UIViewRepresentable {
     let period: CFTimeInterval
     let isSpinning: Bool
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    init(
+        lineWidth: CGFloat,
+        strokeColor: UIColor,
+        startAngle: CGFloat,
+        trimFraction: CGFloat,
+        period: CFTimeInterval,
+        isSpinning: Bool
+    ) {
+        self.lineWidth = lineWidth
+        self.strokeColor = strokeColor
+        self.startAngle = startAngle
+        self.trimFraction = trimFraction
+        self.period = period
+        self.isSpinning = isSpinning
+    }
+
     func makeUIView(context: Context) -> ArcView {
         ArcView(
             lineWidth: lineWidth,
@@ -271,7 +377,9 @@ struct SpinningArcLayerView: UIViewRepresentable {
             startAngle: startAngle,
             trimFraction: trimFraction,
             period: period,
-            isSpinning: isSpinning)
+            isSpinning: isSpinning,
+            colorScheme: colorScheme,
+            colorSchemeContrast: colorSchemeContrast)
     }
 
     func updateUIView(_ view: ArcView, context: Context) {
@@ -281,7 +389,9 @@ struct SpinningArcLayerView: UIViewRepresentable {
             startAngle: startAngle,
             trimFraction: trimFraction,
             period: period,
-            isSpinning: isSpinning)
+            isSpinning: isSpinning,
+            colorScheme: colorScheme,
+            colorSchemeContrast: colorSchemeContrast)
     }
 
     func sizeThatFits(
@@ -300,6 +410,9 @@ struct SpinningArcLayerView: UIViewRepresentable {
         private var trimFraction: CGFloat
         private var period: CFTimeInterval
         private var isSpinning: Bool
+        private var colorScheme: ColorScheme
+        private var colorSchemeContrast: ColorSchemeContrast
+        private var hasResolvedColorForWindow = false
         private var lastBoundsSize: CGSize = .zero
 
         init(
@@ -308,7 +421,9 @@ struct SpinningArcLayerView: UIViewRepresentable {
             startAngle: CGFloat,
             trimFraction: CGFloat,
             period: CFTimeInterval,
-            isSpinning: Bool
+            isSpinning: Bool,
+            colorScheme: ColorScheme,
+            colorSchemeContrast: ColorSchemeContrast
         ) {
             self.lineWidth = lineWidth
             self.strokeColor = strokeColor
@@ -316,20 +431,18 @@ struct SpinningArcLayerView: UIViewRepresentable {
             self.trimFraction = trimFraction
             self.period = period
             self.isSpinning = isSpinning
+            self.colorScheme = colorScheme
+            self.colorSchemeContrast = colorSchemeContrast
             super.init(frame: .zero)
             isUserInteractionEnabled = false
+            isOpaque = false
+            clearsContextBeforeDrawing = false
             backgroundColor = .clear
             shapeLayer.fillColor = nil
             shapeLayer.lineCap = .round
             shapeLayer.lineWidth = lineWidth
             layer.addSublayer(shapeLayer)
             updateStrokeColor()
-            registerForTraitChanges([
-                UITraitUserInterfaceStyle.self,
-                UITraitAccessibilityContrast.self,
-            ]) { (self: Self, _) in
-                self.updateStrokeColor()
-            }
         }
 
         @available(*, unavailable)
@@ -341,7 +454,9 @@ struct SpinningArcLayerView: UIViewRepresentable {
             startAngle: CGFloat,
             trimFraction: CGFloat,
             period: CFTimeInterval,
-            isSpinning: Bool
+            isSpinning: Bool,
+            colorScheme: ColorScheme,
+            colorSchemeContrast: ColorSchemeContrast
         ) {
             if self.lineWidth != lineWidth
                 || self.startAngle != startAngle
@@ -354,8 +469,14 @@ struct SpinningArcLayerView: UIViewRepresentable {
                 lastBoundsSize = .zero
                 setNeedsLayout()
             }
-            if self.strokeColor !== strokeColor && !self.strokeColor.isEqual(strokeColor) {
+            let appearanceChanged =
+                self.colorScheme != colorScheme || self.colorSchemeContrast != colorSchemeContrast
+            let colorChanged =
+                self.strokeColor !== strokeColor && !self.strokeColor.isEqual(strokeColor)
+            if colorChanged || appearanceChanged {
                 self.strokeColor = strokeColor
+                self.colorScheme = colorScheme
+                self.colorSchemeContrast = colorSchemeContrast
                 updateStrokeColor()
             }
             if self.period != period {
@@ -371,7 +492,20 @@ struct SpinningArcLayerView: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            syncAnimation()
+            if window != nil {
+                if !hasResolvedColorForWindow {
+                    hasResolvedColorForWindow = true
+                    updateStrokeColor()
+                }
+                if bounds.width > 0, bounds.height > 0 {
+                    syncAnimation()
+                }
+            } else {
+                hasResolvedColorForWindow = false
+                if shapeLayer.animation(forKey: Self.animationKey) != nil {
+                    shapeLayer.removeAnimation(forKey: Self.animationKey)
+                }
+            }
         }
 
         override func layoutSubviews() {
@@ -381,16 +515,11 @@ struct SpinningArcLayerView: UIViewRepresentable {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             shapeLayer.frame = bounds
-            let radius = max(0, min(bounds.width, bounds.height) / 2 - lineWidth / 2)
-            let center = CGPoint(x: bounds.midX, y: bounds.midY)
-            let endAngle = startAngle + trimFraction * .pi * 2
-            shapeLayer.path = UIBezierPath(
-                arcCenter: center,
-                radius: radius,
+            shapeLayer.path = SpinningArcPathCache.path(
+                bounds: bounds,
+                lineWidth: lineWidth,
                 startAngle: startAngle,
-                endAngle: endAngle,
-                clockwise: true
-            ).cgPath
+                trimFraction: trimFraction)
             CATransaction.commit()
             syncAnimation()
         }
@@ -420,6 +549,43 @@ struct SpinningArcLayerView: UIViewRepresentable {
                 shapeLayer.removeAnimation(forKey: Self.animationKey)
             }
         }
+    }
+}
+
+@MainActor
+private enum SpinningArcPathCache {
+    struct Key: Hashable {
+        let width: CGFloat
+        let height: CGFloat
+        let lineWidth: CGFloat
+        let startAngle: CGFloat
+        let trimFraction: CGFloat
+    }
+
+    private static var paths: [Key: CGPath] = [:]
+
+    static func path(
+        bounds: CGRect, lineWidth: CGFloat, startAngle: CGFloat, trimFraction: CGFloat
+    ) -> CGPath {
+        let key = Key(
+            width: bounds.width,
+            height: bounds.height,
+            lineWidth: lineWidth,
+            startAngle: startAngle,
+            trimFraction: trimFraction)
+        if let cached = paths[key] { return cached }
+        let radius = max(0, min(bounds.width, bounds.height) / 2 - lineWidth / 2)
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let endAngle = startAngle + trimFraction * .pi * 2
+        let path = UIBezierPath(
+            arcCenter: center,
+            radius: radius,
+            startAngle: startAngle,
+            endAngle: endAngle,
+            clockwise: true
+        ).cgPath
+        paths[key] = path
+        return path
     }
 }
 

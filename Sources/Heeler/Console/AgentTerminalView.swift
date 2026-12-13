@@ -330,7 +330,7 @@ struct AgentTerminalView: View {
     /// window's inset is wrong under Stage Manager, where windows sit at
     /// different distances from the status bar.
     private var statusBarInset: CGFloat {
-        (sceneWindow?.window ?? mountedWindow.window)?.safeAreaInsets.top ?? 0
+        sceneWindow?.topSafeAreaInset ?? mountedWindow.topSafeAreaInset ?? 0
     }
 
     init(

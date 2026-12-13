@@ -1173,6 +1173,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     /// Folds this turn's groups, reasoning, tool output and file diffs in
     /// one update. Other turns keep their disclosures and measurements.
     func collapseCurrentTrajectory() {
+        settleHeldStateForCommand()
         guard let target = collapseTarget, let dataSource else { return }
         let scope = target.trajectory
         let offset = max(0, rowTop(target.row))
@@ -1816,6 +1817,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
 
     /// Expands or folds a row, keeping its top edge where it is.
     func toggle(_ id: ChatRowID) {
+        settleHeldStateForCommand()
         guard rowsByID[id]?.isExpandable == true else { return }
         if id.isHeader {
             toggleFold(id)
@@ -1831,6 +1833,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     /// Opens or closes one changed file's diff in a tool row, keeping the
     /// row's top edge where it is.
     func toggleFile(_ id: ChatRowID, path: String) {
+        settleHeldStateForCommand()
         guard case .tool(let tool)? = rowsByID[id]?.content,
             tool.fileChanges?.files.contains(where: { $0.path == path }) == true
         else { return }
@@ -1858,7 +1861,9 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         disclosures[id] = lastDisclosure
         if wantsOutput(id, retrying: true) { requestOutput(id) }
         var snapshot = dataSource.snapshot()
-        snapshot.reconfigureItems([id])
+        if snapshot.indexOfItem(id) != nil {
+            snapshot.reconfigureItems([id])
+        }
         UIView.performWithoutAnimation {
             dataSource.apply(snapshot, animatingDifferences: false)
             collectionView.layoutIfNeeded()
@@ -1904,11 +1909,15 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         }
     }
 
-    private func beginDisclosure(_ id: ChatRowID) -> ScrollAnchor {
+    private func settleHeldStateForCommand() {
         if latch.isUserScrolling, !collectionView.isTracking {
             latch.userScrollEnded(isAtEnd: false)
         }
         flushHeldStateForCommand()
+    }
+
+    private func beginDisclosure(_ id: ChatRowID) -> ScrollAnchor {
+        settleHeldStateForCommand()
         let anchor = ScrollAnchor.rows([(id, rowTop(id))])
         disclosureAnchor = id
         activeMessageJumpTarget = nil

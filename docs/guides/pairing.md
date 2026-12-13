@@ -147,7 +147,7 @@ The port must lead to the OpenSSH server of the machine that runs Herdr, because
 | What you see | What to do |
 | --- | --- |
 | **no Herdr server is running** in the terminal | Run `herdr` first, then run the command in one of its panes. |
-| The bottom of the QR code is cut off, or **This terminal is too small for the Pairing Code.** | Make the window larger, or zoom out the terminal. If the code doesn't appear by itself, press `q` and run the command again. |
+| The bottom of the QR code is cut off, or **This terminal is too small for the QR code** | Make the window larger, or zoom out the terminal. If the code doesn't appear by itself, press `q` and run the command again. Or copy the Pairing Code printed below the message (plugin 0.14.0 or newer) to your iPhone or iPad and tap **Paste Pairing Code** in **Scan to Pair**. |
 | **No SSH host key found under /etc/ssh.** (popup) | Turn on Remote Login, or run `sudo ssh-keygen -A`, then run the command again. |
 | **No routable network address found.** (popup) | Connect the machine to Wi-Fi, Ethernet, or a VPN, then run the command again. |
 | The popup lists no address your iPhone or iPad can reach, for example only a `172.17.x.x` container address | Herdr is behind a port mapping or NAT. Add the address your iPhone or iPad reaches to `pair.json`, as [Pair through a port mapping](#pair-through-a-port-mapping) describes, then run the command again. |
