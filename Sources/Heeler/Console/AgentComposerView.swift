@@ -1545,6 +1545,7 @@ private struct AgentComposerTextEditor: UIViewRepresentable {
         textView.updateVisuallyHidden(isVisuallyHidden)
         if textView.text != text {
             textView.text = text
+            textView.undoManager?.removeAllActions()
         }
         if textView.selectedRange != selectedRange {
             textView.selectedRange = selectedRange
