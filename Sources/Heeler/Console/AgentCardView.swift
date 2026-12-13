@@ -68,41 +68,69 @@ struct AgentCardView: View {
         let _ = PerfTrace.count("AgentCardView.body")
         let presentation = presentation
         let lines = resolvedLines(for: presentation)
-        // The ring says the status unless the row's capsule does.
         let speaksStatus = !lines.places(.statusBadge)
+        let trailingContext = AgentCardTrailingContext(
+            hostName: agent.hostName,
+            saved: saved,
+            status: agent.agent.status,
+            totalsSource: totalsSource)
         Group {
             if let heading, lead == .card {
-                // A card of its own: its checkout's symbol on the heading's
-                // line, and the mark beside the Agent's own lines below it.
                 VStack(alignment: .leading, spacing: 6) {
-                    // Centered on the heading's line, not on its baseline:
-                    // the line's baseline can come from the pin beside the
-                    // title, which lifts the symbol above the title.
                     HStack(alignment: .center, spacing: cardColumn.spacing) {
                         ConsoleWorkspaceCardIcon(systemName: heading.systemImage)
-                        titleLine(presentation, trailing: lines.title)
+                        AgentCardTitleLine(
+                            heading: heading,
+                            titleTokens: presentation.rows.first ?? [],
+                            qualifier: qualifier,
+                            isPinned: isPinned,
+                            isSaved: saved != nil,
+                            isOnCard: true,
+                            trailing: lines.title,
+                            trailingContext: trailingContext)
                     }
                     HStack(alignment: .center, spacing: cardColumn.spacing) {
-                        markView(side: cardColumn.value, speaksStatus: speaksStatus)
+                        AgentCardMarkView(
+                            mark: mark,
+                            status: agent.agent.status,
+                            side: cardColumn.value,
+                            speaksStatus: speaksStatus)
                         VStack(alignment: .leading, spacing: 6) {
-                            detailLineViews(
-                                lines.details,
-                                titleLine: lines.details.firstIndex { !$0.leading.isEmpty })
+                            AgentCardDetailLines(
+                                lines: lines.details,
+                                titleLine: lines.details.firstIndex { !$0.leading.isEmpty },
+                                isSaved: saved != nil,
+                                trailingContext: trailingContext)
                         }
                     }
                 }
             } else {
                 HStack(alignment: .center, spacing: lead == .card ? cardColumn.spacing : Self.rowLeadSpacing) {
-                    markView(side: leadSide, speaksStatus: speaksStatus)
+                    AgentCardMarkView(
+                        mark: mark,
+                        status: agent.agent.status,
+                        side: leadSide,
+                        speaksStatus: speaksStatus)
                     VStack(alignment: .leading, spacing: 6) {
-                        titleLine(presentation, trailing: lines.title)
-                        detailLineViews(lines.details)
+                        AgentCardTitleLine(
+                            heading: heading,
+                            titleTokens: presentation.rows.first ?? [],
+                            qualifier: qualifier,
+                            isPinned: isPinned,
+                            isSaved: saved != nil,
+                            isOnCard: lead == .card,
+                            trailing: lines.title,
+                            trailingContext: trailingContext)
+                        AgentCardDetailLines(
+                            lines: lines.details,
+                            titleLine: nil,
+                            isSaved: saved != nil,
+                            trailingContext: trailingContext)
                     }
                 }
             }
         }
         .padding(.vertical, 4)
-        // Terminal blank rows become bounded extra card spacing on a phone.
         .padding(.bottom, CGFloat(min(layout.rowGap, 3)) * 8)
     }
 
@@ -113,51 +141,6 @@ struct AgentCardView: View {
         }
     }
 
-    /// The avatar, which VoiceOver reads first as the program and, where
-    /// `speaksStatus`, the status.
-    private func markView(side: CGFloat, speaksStatus: Bool) -> some View {
-        let mark = mark
-        let status = agent.agent.status
-        let spoken = speaksStatus ? status.displayTitle : nil
-        return AgentStatusAvatar(mark: mark, status: status, diameter: side)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: [mark.label, spoken].compactMap { $0 }.joined(separator: ", ")))
-    }
-
-    /// Row 1, or the heading in its place, with the pin, its right side,
-    /// and a saved entry's badge after it.
-    private func titleLine(
-        _ presentation: AgentCardPresentation, trailing: [AgentCardTrailing]
-    ) -> some View {
-        // Centered, not baseline-aligned: the status capsule is smaller
-        // type with padding, so baseline alignment drops it below Row 1.
-        HStack(alignment: .center) {
-            if let heading {
-                ConsoleCheckoutTitleText(title: heading.title, font: heading.font, isQuiet: !heading.isProminent)
-            } else {
-                AgentCardTitle(
-                    tokens: presentation.rows.first ?? [], qualifier: qualifier, isSaved: saved != nil,
-                    isOnCard: lead == .card)
-            }
-            if isPinned {
-                Image(systemName: "pin.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .layoutPriority(1)
-                    .accessibilityLabel("Pinned")
-            }
-            Spacer(minLength: 8)
-            if !trailing.isEmpty { trailingView(trailing) }
-            if saved != nil {
-                SavedChatBadge()
-                    .fixedSize()
-            }
-        }
-        .modifier(AgentTitleLineMinHeight())
-    }
-
-    /// Whether the totals have anything to show; a line that would hold
-    /// only them appears only then.
     private var showsTotals: Bool {
         totalsSource.map { ChangesRowTotals(source: $0).hasTotals } ?? false
     }
@@ -192,105 +175,244 @@ struct AgentCardView: View {
         }
         return true
     }
+}
+
+@MainActor
+private struct AgentCardTrailingContext {
+    let hostName: String
+    let saved: HostReadiness?
+    let status: AgentStatus
+    let totalsSource: ChangesRowTotals.Source?
+}
+
+private struct AgentCardMarkView: View {
+    let mark: AgentKindMark
+    let status: AgentStatus
+    let side: CGFloat
+    let speaksStatus: Bool
+
+    var body: some View {
+        let spoken = speaksStatus ? status.displayTitle : nil
+        AgentStatusAvatar(mark: mark, status: status, diameter: side)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: [mark.label, spoken].compactMap { $0 }.joined(separator: ", ")))
+    }
+}
+
+private struct AgentCardTitleLine: View {
+    let heading: AgentCardHeading?
+    let titleTokens: [RenderedToken]
+    let qualifier: String?
+    let isPinned: Bool
+    let isSaved: Bool
+    let isOnCard: Bool
+    let trailing: [AgentCardTrailing]
+    let trailingContext: AgentCardTrailingContext
+
+    var body: some View {
+        HStack(alignment: .center) {
+            if let heading {
+                ConsoleCheckoutTitleText(title: heading.title, font: heading.font, isQuiet: !heading.isProminent)
+            } else {
+                AgentCardTitle(
+                    tokens: titleTokens,
+                    qualifier: qualifier,
+                    isSaved: isSaved,
+                    isOnCard: isOnCard)
+            }
+            if isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .layoutPriority(1)
+                    .accessibilityLabel("Pinned")
+            }
+            Spacer(minLength: 8)
+            if !trailing.isEmpty {
+                AgentCardTrailingView(entries: trailing, isOwnLine: false, context: trailingContext)
+            }
+            if isSaved {
+                SavedChatBadge()
+                    .fixedSize()
+            }
+        }
+        .modifier(AgentTitleLineMinHeight())
+    }
+}
+
+private struct AgentCardDetailLines: View {
+    let lines: [AgentCardLines.Line]
+    let titleLine: Int?
+    let isSaved: Bool
+    let trailingContext: AgentCardTrailingContext
 
     @ViewBuilder
-    func detailLineViews(
-        _ lines: [AgentCardLines.Line], titleLine: Int? = nil
-    ) -> some View {
+    var body: some View {
         if lines.count <= 3 {
             if !lines.isEmpty {
-                detailLineRow(lines[0], isTitle: titleLine == 0)
+                AgentCardDetailLineRow(
+                    line: lines[0],
+                    isTitle: titleLine == 0,
+                    isSaved: isSaved,
+                    trailingContext: trailingContext)
             }
             if lines.count > 1 {
-                detailLineRow(lines[1], isTitle: titleLine == 1)
+                AgentCardDetailLineRow(
+                    line: lines[1],
+                    isTitle: titleLine == 1,
+                    isSaved: isSaved,
+                    trailingContext: trailingContext)
             }
             if lines.count > 2 {
-                detailLineRow(lines[2], isTitle: titleLine == 2)
+                AgentCardDetailLineRow(
+                    line: lines[2],
+                    isTitle: titleLine == 2,
+                    isSaved: isSaved,
+                    trailingContext: trailingContext)
             }
         } else {
             ForEach(Array(lines.enumerated()), id: \.offset) { @Sendable index, line in
-                let isTitle = index == titleLine
                 MainActorContent {
-                    detailLineRow(line, isTitle: isTitle)
+                    AgentCardDetailLineRow(
+                        line: line,
+                        isTitle: index == titleLine,
+                        isSaved: isSaved,
+                        trailingContext: trailingContext)
                 }
             }
         }
     }
+}
 
-    private func detailLineRow(_ line: AgentCardLines.Line, isTitle: Bool) -> some View {
+private struct AgentCardDetailLineRow: View {
+    let line: AgentCardLines.Line
+    let isTitle: Bool
+    let isSaved: Bool
+    let trailingContext: AgentCardTrailingContext
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             if !line.leading.isEmpty {
-                AgentRowText(tokens: line.leading, isSecondary: !isTitle || saved != nil)
-                    .font(isTitle ? Self.cardTitleFont : .caption)
+                AgentRowText(tokens: line.leading, isSecondary: !isTitle || isSaved)
+                    .font(isTitle ? AgentCardView.cardTitleFont : .caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             if !line.trailing.isEmpty {
                 Spacer(minLength: line.leading.isEmpty ? 0 : 8)
-                trailingView(line.trailing, isOwnLine: line.leading.isEmpty)
+                AgentCardTrailingView(
+                    entries: line.trailing,
+                    isOwnLine: line.leading.isEmpty,
+                    context: trailingContext)
             }
         }
     }
+}
+
+private struct AgentCardTrailingView: View {
+    let entries: [AgentCardTrailing]
+    let isOwnLine: Bool
+    let context: AgentCardTrailingContext
 
     @ViewBuilder
-    private func trailingView(_ entries: [AgentCardTrailing], isOwnLine: Bool = false) -> some View {
+    var body: some View {
         if entries.count == 1, let entry = entries.first {
-            trailingEntry(entry)
+            AgentCardTrailingEntry(entry: entry, context: context)
                 .layoutPriority(1)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
-                trailingEntryViews(entries, isOwnLine: isOwnLine)
+                AgentCardTrailingEntryList(
+                    entries: entries,
+                    isOwnLine: isOwnLine,
+                    context: context)
             }
             .layoutPriority(1)
         }
     }
+}
+
+private struct AgentCardTrailingEntryList: View {
+    let entries: [AgentCardTrailing]
+    let isOwnLine: Bool
+    let context: AgentCardTrailingContext
 
     @ViewBuilder
-    func trailingEntryViews(
-        _ entries: [AgentCardTrailing], isOwnLine: Bool = false
-    ) -> some View {
+    var body: some View {
         if entries.count <= 3 {
             if !entries.isEmpty {
-                trailingEntryItem(entries[0], index: 0, entries: entries, isOwnLine: isOwnLine)
+                AgentCardTrailingEntryItem(
+                    entry: entries[0],
+                    index: 0,
+                    followsText: false,
+                    isOwnLine: isOwnLine,
+                    context: context)
             }
             if entries.count > 1 {
-                trailingEntryItem(entries[1], index: 1, entries: entries, isOwnLine: isOwnLine)
+                AgentCardTrailingEntryItem(
+                    entry: entries[1],
+                    index: 1,
+                    followsText: entries[0].isText && entries[1].isText,
+                    isOwnLine: isOwnLine,
+                    context: context)
             }
             if entries.count > 2 {
-                trailingEntryItem(entries[2], index: 2, entries: entries, isOwnLine: isOwnLine)
+                AgentCardTrailingEntryItem(
+                    entry: entries[2],
+                    index: 2,
+                    followsText: entries[1].isText && entries[2].isText,
+                    isOwnLine: isOwnLine,
+                    context: context)
             }
         } else {
             ForEach(Array(entries.enumerated()), id: \.offset) { @Sendable index, entry in
                 MainActorContent {
-                    trailingEntryItem(entry, index: index, entries: entries, isOwnLine: isOwnLine)
+                    AgentCardTrailingEntryItem(
+                        entry: entry,
+                        index: index,
+                        followsText: index > 0 && entries[index - 1].isText && entry.isText,
+                        isOwnLine: isOwnLine,
+                        context: context)
                 }
             }
         }
     }
+}
 
-    private func trailingEntryItem(
-        _ entry: AgentCardTrailing, index: Int, entries: [AgentCardTrailing], isOwnLine: Bool
-    ) -> some View {
-        let followsText = index > 0 && entries[index - 1].isText && entry.isText
-        let priority: Double = switch entry {
+private struct AgentCardTrailingEntryItem: View {
+    let entry: AgentCardTrailing
+    let index: Int
+    let followsText: Bool
+    let isOwnLine: Bool
+    let context: AgentCardTrailingContext
+
+    private var priority: Double {
+        switch entry {
         case .fields: 0
         case .host: isOwnLine ? 0 : 1
         case .statusBadge, .changes: 1
         }
-        return HStack(alignment: .firstTextBaseline, spacing: 0) {
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
             if followsText {
                 Text(verbatim: RenderedToken.separator.text)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            trailingEntry(entry)
+            AgentCardTrailingEntry(entry: entry, context: context)
         }
         .padding(.leading, index > 0 && !followsText ? 8 : 0)
         .layoutPriority(priority)
     }
+}
+
+private struct AgentCardTrailingEntry: View {
+    let entry: AgentCardTrailing
+    let context: AgentCardTrailingContext
 
     @ViewBuilder
-    private func trailingEntry(_ entry: AgentCardTrailing) -> some View {
+    var body: some View {
         switch entry {
         case .fields(let tokens):
             AgentRowText(tokens: tokens, isSecondary: true)
@@ -298,18 +420,24 @@ struct AgentCardView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         case .host:
-            hostText
+            AgentCardHostText(hostName: context.hostName, saved: context.saved)
         case .statusBadge:
-            // Whole at any text size; the line's text truncates instead.
-            AgentStatusBadge(status: agent.agent.status)
+            AgentStatusBadge(status: context.status)
                 .fixedSize()
         case .changes:
-            if let totalsSource { ChangesRowTotals(source: totalsSource) }
+            if let totalsSource = context.totalsSource {
+                ChangesRowTotals(source: totalsSource)
+            }
         }
     }
+}
 
-    private var hostText: some View {
-        Text(verbatim: agent.hostName)
+private struct AgentCardHostText: View {
+    let hostName: String
+    let saved: HostReadiness?
+
+    var body: some View {
+        Text(verbatim: hostName)
             .font(.caption)
             .foregroundStyle(saved?.tone.tint ?? .secondary)
             .lineLimit(1)
@@ -322,7 +450,7 @@ struct AgentCardView: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
-                Text(verbatim: saved.map { "\(agent.hostName), \($0.text)" } ?? agent.hostName))
+                Text(verbatim: saved.map { "\(hostName), \($0.text)" } ?? hostName))
     }
 }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import HeelerCore
 import HeelerDomain
 
@@ -421,6 +422,7 @@ struct ConsoleHostIssueCornerBadge: View {
     var accessibilityID: String
     var autoCollapseDelay: Duration = .seconds(3)
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    var scrollActivity: ConsoleScrollActivity? = nil
 
     @State private var isExpanded: Bool
     @State private var seenAttentionKeys: Set<ConsoleHostIssueCornerPresentation.AttentionKey> = []
@@ -431,6 +433,8 @@ struct ConsoleHostIssueCornerBadge: View {
     private static let cornerRadius: CGFloat = 12
     private static let tileSide: CGFloat = 38
     private static let hitTargetOutset: CGFloat = 3
+    private static let expandIdleKey = "console.hostIssueBadge.expand"
+    private static let collapseIdleKey = "console.hostIssueBadge.collapse"
 
     init(
         issues: [ConsoleHostStatusPresentation],
@@ -440,7 +444,8 @@ struct ConsoleHostIssueCornerBadge: View {
         autoCollapseDelay: Duration = .seconds(3),
         sleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
-        }
+        },
+        scrollActivity: ConsoleScrollActivity? = nil
     ) {
         self.issues = issues
         self.onOpenHost = onOpenHost
@@ -448,6 +453,7 @@ struct ConsoleHostIssueCornerBadge: View {
         self.accessibilityID = accessibilityID
         self.autoCollapseDelay = autoCollapseDelay
         self.sleep = sleep
+        self.scrollActivity = scrollActivity
         _isExpanded = State(initialValue: !issues.isEmpty)
     }
 
@@ -472,6 +478,8 @@ struct ConsoleHostIssueCornerBadge: View {
         }
         .onChange(of: attentionKeys, initial: true) { _, next in
             guard !next.isEmpty else {
+                scrollActivity?.cancelIdle(key: Self.expandIdleKey)
+                scrollActivity?.cancelIdle(key: Self.collapseIdleKey)
                 seenAttentionKeys = []
                 isExpanded = false
                 collapseGeneration += 1
@@ -480,20 +488,34 @@ struct ConsoleHostIssueCornerBadge: View {
             let hasNewAttention = !next.subtracting(seenAttentionKeys).isEmpty
             seenAttentionKeys = next
             if hasNewAttention {
-                expandTemporarily()
+                expandTemporarily(deferWhileScrolling: true)
             }
         }
         .task(id: collapseGeneration) {
-            guard isExpanded, collapseGeneration > 0 else { return }
+            let generation = collapseGeneration
+            guard isExpanded, generation > 0 else { return }
             do {
                 try await sleep(autoCollapseDelay)
             } catch {
                 return
             }
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
-                isExpanded = false
+            if let scrollActivity, scrollActivity.isScrolling {
+                scrollActivity.runWhenIdle(key: Self.collapseIdleKey) {
+                    guard collapseGeneration == generation, isExpanded else { return }
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                        isExpanded = false
+                    }
+                }
+            } else {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                    isExpanded = false
+                }
             }
+        }
+        .onDisappear {
+            scrollActivity?.cancelIdle(key: Self.expandIdleKey)
+            scrollActivity?.cancelIdle(key: Self.collapseIdleKey)
         }
     }
 
@@ -579,21 +601,37 @@ struct ConsoleHostIssueCornerBadge: View {
         case .openHost(let hostID):
             onOpenHost(hostID)
         case .toggleExpanded:
+            scrollActivity?.cancelIdle(key: Self.expandIdleKey)
+            scrollActivity?.cancelIdle(key: Self.collapseIdleKey)
             if isExpanded {
                 collapseGeneration += 1
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
                     isExpanded = false
                 }
             } else {
-                expandTemporarily()
+                expandTemporarily(deferWhileScrolling: false)
             }
         }
     }
 
-    private func expandTemporarily() {
+    private func expandTemporarily(deferWhileScrolling: Bool) {
+        scrollActivity?.cancelIdle(key: Self.collapseIdleKey)
+        if deferWhileScrolling, !isExpanded, let scrollActivity, scrollActivity.isScrolling {
+            scrollActivity.runWhenIdle(key: Self.expandIdleKey) {
+                guard !seenAttentionKeys.isEmpty else { return }
+                collapseGeneration += 1
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                    isExpanded = true
+                }
+            }
+            return
+        }
+        scrollActivity?.cancelIdle(key: Self.expandIdleKey)
         collapseGeneration += 1
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
-            isExpanded = true
+        if !isExpanded {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                isExpanded = true
+            }
         }
     }
 
@@ -621,65 +659,236 @@ private struct ConsoleHostIssueCornerButtonStyle: ButtonStyle {
     }
 }
 
-/// The linear bottom status strip on `ConsoleHostIssueCornerBadge`: slides
-/// back and forth from the clock while a Host is actively connecting or
-/// reconnecting (without leaking a repeating SwiftUI animation), and stays
-/// solid on a stationary failure or pause.
 private struct ConsoleHostIssueBottomBar: View {
     let tone: HostConnectionTone
     let animates: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @State private var isOnScreen = false
+    @Environment(\.isSidebarListShown) private var isSidebarListShown
 
     private static let height: CGFloat = 2.5
-    private static let cycleSeconds: Double = 1.6
+    private static let cycleSeconds: CFTimeInterval = 1.6
 
-    private var barColor: Color {
+    private var barUIColor: UIColor {
         switch tone {
-        case .unavailable: .red.opacity(0.9)
-        case .paused, .connected: .secondary.opacity(0.55)
-        case .pending, .reconnecting, .warning: .orange.opacity(0.9)
+        case .unavailable: UIColor.systemRed.withAlphaComponent(0.9)
+        case .paused, .connected: UIColor.secondaryLabel.withAlphaComponent(0.55)
+        case .pending, .reconnecting, .warning: UIColor.systemOrange.withAlphaComponent(0.9)
+        }
+    }
+
+    private var trackUIColor: UIColor {
+        switch tone {
+        case .unavailable: UIColor.systemRed.withAlphaComponent(0.9 * 0.22)
+        case .paused, .connected: UIColor.secondaryLabel.withAlphaComponent(0.55 * 0.22)
+        case .pending, .reconnecting, .warning: UIColor.systemOrange.withAlphaComponent(0.9 * 0.22)
         }
     }
 
     var body: some View {
         if animates && !reduceMotion {
-            TimelineView(.animation(
-                minimumInterval: 1.0 / 30,
-                paused: !isOnScreen || scenePhase != .active
-            )) { context in
-                GeometryReader { proxy in
-                    let width = proxy.size.width
-                    let thumbWidth = max(width * 0.52, min(width, 10))
-                    let travel = max(width - thumbWidth, 0)
-                    let phase =
-                        context.date.timeIntervalSinceReferenceDate
-                        .truncatingRemainder(dividingBy: Self.cycleSeconds) / Self.cycleSeconds
-                    let progress = 0.5 * (1 - cos(2 * .pi * phase))
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(barColor.opacity(0.22))
-                        Capsule()
-                            .fill(barColor)
-                            .frame(width: thumbWidth)
-                            .offset(x: travel * progress)
-                    }
-                    .clipShape(Capsule())
-                }
-            }
-            .onAppear { isOnScreen = true }
-            .onDisappear { isOnScreen = false }
-            .frame(height: Self.height)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        } else {
-            Capsule()
-                .fill(barColor)
+            ConsoleHostIssueIndeterminateBar(
+                fillColor: barUIColor,
+                trackColor: trackUIColor,
+                cycleSeconds: Self.cycleSeconds,
+                isAnimating: scenePhase == .active && isSidebarListShown)
                 .frame(height: Self.height)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        } else {
+            Capsule()
+                .fill(Color(uiColor: barUIColor))
+                .frame(height: Self.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct ConsoleHostIssueIndeterminateBar: UIViewRepresentable {
+    let fillColor: UIColor
+    let trackColor: UIColor
+    let cycleSeconds: CFTimeInterval
+    let isAnimating: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    func makeUIView(context: Context) -> BarView {
+        BarView(
+            fillColor: fillColor,
+            trackColor: trackColor,
+            cycleSeconds: cycleSeconds,
+            isAnimating: isAnimating,
+            colorScheme: colorScheme,
+            colorSchemeContrast: colorSchemeContrast)
+    }
+
+    func updateUIView(_ view: BarView, context: Context) {
+        view.configure(
+            fillColor: fillColor,
+            trackColor: trackColor,
+            cycleSeconds: cycleSeconds,
+            isAnimating: isAnimating,
+            colorScheme: colorScheme,
+            colorSchemeContrast: colorSchemeContrast)
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize, uiView: BarView, context: Context
+    ) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 0, height: 2.5))
+    }
+
+    final class BarView: UIView {
+        private static let animationKey = "heeler.hostIssueBar.slide"
+
+        private let trackLayer = CALayer()
+        private let thumbLayer = CALayer()
+        private var fillColor: UIColor
+        private var trackColor: UIColor
+        private var cycleSeconds: CFTimeInterval
+        private var isAnimating: Bool
+        private var colorScheme: ColorScheme
+        private var colorSchemeContrast: ColorSchemeContrast
+        private var hasResolvedColorForWindow = false
+        private var lastBoundsSize: CGSize = .zero
+
+        init(
+            fillColor: UIColor,
+            trackColor: UIColor,
+            cycleSeconds: CFTimeInterval,
+            isAnimating: Bool,
+            colorScheme: ColorScheme,
+            colorSchemeContrast: ColorSchemeContrast
+        ) {
+            self.fillColor = fillColor
+            self.trackColor = trackColor
+            self.cycleSeconds = cycleSeconds
+            self.isAnimating = isAnimating
+            self.colorScheme = colorScheme
+            self.colorSchemeContrast = colorSchemeContrast
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            isAccessibilityElement = false
+            isOpaque = false
+            clearsContextBeforeDrawing = false
+            backgroundColor = .clear
+            clipsToBounds = true
+            layer.addSublayer(trackLayer)
+            layer.addSublayer(thumbLayer)
+            updateColors()
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+        func configure(
+            fillColor: UIColor,
+            trackColor: UIColor,
+            cycleSeconds: CFTimeInterval,
+            isAnimating: Bool,
+            colorScheme: ColorScheme,
+            colorSchemeContrast: ColorSchemeContrast
+        ) {
+            let appearanceChanged =
+                self.colorScheme != colorScheme || self.colorSchemeContrast != colorSchemeContrast
+            let fillChanged = self.fillColor !== fillColor && !self.fillColor.isEqual(fillColor)
+            let trackChanged = self.trackColor !== trackColor && !self.trackColor.isEqual(trackColor)
+            if fillChanged || trackChanged || appearanceChanged {
+                self.fillColor = fillColor
+                self.trackColor = trackColor
+                self.colorScheme = colorScheme
+                self.colorSchemeContrast = colorSchemeContrast
+                updateColors()
+            }
+            let cycleChanged = self.cycleSeconds != cycleSeconds
+            if cycleChanged {
+                self.cycleSeconds = cycleSeconds
+            }
+            let animatingChanged = self.isAnimating != isAnimating
+            if animatingChanged {
+                self.isAnimating = isAnimating
+            }
+            if cycleChanged || animatingChanged {
+                syncAnimation(forceRestart: cycleChanged)
+            }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                if !hasResolvedColorForWindow {
+                    hasResolvedColorForWindow = true
+                    updateColors()
+                }
+                if bounds.width > 0, bounds.height > 0 {
+                    syncAnimation(forceRestart: false)
+                }
+            } else {
+                hasResolvedColorForWindow = false
+                if thumbLayer.animation(forKey: Self.animationKey) != nil {
+                    thumbLayer.removeAnimation(forKey: Self.animationKey)
+                }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.size != lastBoundsSize else { return }
+            lastBoundsSize = bounds.size
+            let width = bounds.width
+            let height = bounds.height
+            let radius = height / 2
+            let thumbWidth = max(width * 0.52, min(width, 10))
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.cornerRadius = radius
+            trackLayer.frame = bounds
+            trackLayer.cornerRadius = radius
+            thumbLayer.bounds = CGRect(x: 0, y: 0, width: thumbWidth, height: height)
+            thumbLayer.position = CGPoint(x: thumbWidth / 2, y: height / 2)
+            thumbLayer.cornerRadius = radius
+            CATransaction.commit()
+            syncAnimation(forceRestart: true)
+        }
+
+        private func updateColors() {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            trackLayer.backgroundColor = trackColor.resolvedColor(with: traitCollection).cgColor
+            thumbLayer.backgroundColor = fillColor.resolvedColor(with: traitCollection).cgColor
+            CATransaction.commit()
+        }
+
+        private func syncAnimation(forceRestart: Bool) {
+            let width = bounds.width
+            let thumbWidth = max(width * 0.52, min(width, 10))
+            let travel = max(width - thumbWidth, 0)
+            let shouldAnimate =
+                isAnimating && window != nil && width > 0 && bounds.height > 0 && travel > 0 && cycleSeconds > 0
+            if shouldAnimate {
+                if forceRestart {
+                    thumbLayer.removeAnimation(forKey: Self.animationKey)
+                }
+                guard thumbLayer.animation(forKey: Self.animationKey) == nil else { return }
+                let slide = CABasicAnimation(keyPath: "position.x")
+                slide.fromValue = thumbWidth / 2
+                slide.toValue = thumbWidth / 2 + travel
+                slide.duration = cycleSeconds / 2
+                slide.autoreverses = true
+                slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                slide.repeatCount = .infinity
+                slide.isRemovedOnCompletion = false
+                let mediaNow = CACurrentMediaTime()
+                let layerNow = thumbLayer.convertTime(mediaNow, from: nil)
+                let phase = mediaNow.truncatingRemainder(dividingBy: cycleSeconds)
+                slide.beginTime = layerNow - phase
+                thumbLayer.add(slide, forKey: Self.animationKey)
+            } else if thumbLayer.animation(forKey: Self.animationKey) != nil {
+                thumbLayer.removeAnimation(forKey: Self.animationKey)
+            }
         }
     }
 }
