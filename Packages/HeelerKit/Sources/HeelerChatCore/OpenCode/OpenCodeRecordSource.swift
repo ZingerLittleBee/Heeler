@@ -121,6 +121,11 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
         switch try await query(files, .poll(cursor)) {
         case .unchanged:
             return .unchanged
+        case .sessionParts where tables == .v2:
+            tables = .v2Parts
+            return try await startOver(files)
+        case .sessionParts:
+            throw Self.unexpectedSessionParts
         case .sessionMissing:
             return .missing
         case .unavailable(let problem):
@@ -165,6 +170,11 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
                     olderSearchRead += row.line.count
                 }
                 return .lines(records.rows.map { ChatLine(offset: Self.offset($0.seq), data: $0.line) })
+            case .sessionParts where tables == .v2:
+                tables = .v2Parts
+                return try await loadOlder(files, length: length, limit: limit)
+            case .sessionParts:
+                throw Self.unexpectedSessionParts
             case .sessionMissing:
                 return .missing
             case .unavailable(let problem):
@@ -185,13 +195,20 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
     /// over the output cap at a quarter of that is too long to show.
     package func line(at reference: ChatOutputReference, files: ChatHostFiles) async throws -> ChatLine? {
         let seq = Int64(clamping: reference.offset)
+        var activeTables = tables
         var limit = budgets.outputLimit
-        for _ in 0..<Self.attempts {
-            switch try await query(files, .row(seq: seq, outputLimit: limit)) {
+        var attempts = 0
+        while attempts < Self.attempts {
+            switch try await query(files, .row(seq: seq, outputLimit: limit), tables: activeTables) {
             case .records(let records) where records.overflow:
                 limit /= 2
+                attempts += 1
             case .records(let records):
                 return records.rows.first { $0.seq == seq }.map { ChatLine(offset: reference.offset, data: $0.line) }
+            case .sessionParts where activeTables == .v2:
+                activeTables = .v2Parts
+            case .sessionParts:
+                throw Self.unexpectedSessionParts
             case .sessionMissing:
                 return nil
             case .unavailable(let problem):
@@ -238,12 +255,15 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
                     hold(row, isNewer: true)
                 }
                 return .lines(chatLines(records))
+            case .sessionParts where tables == .v2:
+                tables = .v2Parts
+                return try await readTail(files)
+            case .sessionParts:
+                throw Self.unexpectedSessionParts
             case .sessionMissing(let otherStores):
-                // OpenCode 2 writes a new session with its first message.
                 tables = .v2
                 return .missing(otherStores: otherStores)
-            case .unavailable(.olderOpenCode) where tables == .v2:
-                // Only OpenCode 1.x's tables can hold it (ADR 0025).
+            case .unavailable(.olderOpenCode) where tables != .v1:
                 tables = .v1
                 return try await readTail(files)
             case .unavailable(let problem):
@@ -289,11 +309,16 @@ package struct OpenCodeRecordSource: ChatTranscriptSource {
     private static let unexpectedUnchanged = TransportError.malformedResponse(
         String(localized: "OpenCode's store answered a read with an unchanged counter"))
 
-    private func query(_ files: ChatHostFiles, _ kind: OpenCodeQuery.Kind) async throws -> OpenCodeQueryResponse {
+    private static let unexpectedSessionParts = TransportError.malformedResponse(
+        String(localized: "OpenCode's store answered a read with an unexpected table layout"))
+
+    private func query(
+        _ files: ChatHostFiles, _ kind: OpenCodeQuery.Kind, tables: OpenCodeQuery.Tables? = nil
+    ) async throws -> OpenCodeQueryResponse {
         guard let queryOpenCode = files.queryOpenCode else {
             throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
         }
-        return try await queryOpenCode(OpenCodeQuery(session: session, kind: kind, tables: tables))
+        return try await queryOpenCode(OpenCodeQuery(session: session, kind: kind, tables: tables ?? self.tables))
     }
 
     /// Chat shows a subagent's session only inside its parent's.

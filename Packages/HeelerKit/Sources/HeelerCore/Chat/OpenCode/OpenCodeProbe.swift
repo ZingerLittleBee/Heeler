@@ -219,26 +219,24 @@ package enum OpenCodeProbe {
             return .unavailable(.layout(missing: missing))
         }
         if output.sessionMissing {
-            // Only a tail goes on to 1.x's tables; a session that goes missing
-            // later is missing.
-            if output.olderTablesBeside, case .tail = query.kind, query.tables == .v2 {
+            if output.olderTablesBeside, case .tail = query.kind, query.tables != .v1 {
                 return .unavailable(.olderOpenCode)
             }
             return .sessionMissing(otherStores: output.otherStores.filter(isStoreName))
         }
-        guard let exitLine = output.exitLine else {
-            // `head -c` cut the reader's output, its exit line with it.
-            // Short of the cap, a missing exit line is a script that went
-            // wrong, not a conversation too large to read.
+        if let exitLine = output.exitLine, exitLine != 0 {
+            return try readerFailure(
+                stderr: stderr, status: exitLine, version: output.version, walPresent: output.walPresent)
+        }
+        if output.hasSessionParts, query.tables == .v2, query.session != nil {
+            return .sessionParts
+        }
+        guard output.exitLine != nil else {
             guard output.readerBytes >= outputCap else {
                 throw TransportError.malformedResponse(
                     String(localized: "OpenCode's store query printed no exit status (exit status \(exitStatus))"))
             }
             return .records(output.records(overflow: true))
-        }
-        if exitLine != 0 {
-            return try readerFailure(
-                stderr: stderr, status: exitLine, version: output.version, walPresent: output.walPresent)
         }
         if case .poll(let cursor) = query.kind, let counter = cursor.eventSeq,
             output.eventSeq == counter
@@ -253,6 +251,7 @@ package enum OpenCodeProbe {
         var version: String?
         var problem: String?
         var olderTables: String?
+        var hasSessionParts = false
         var missingColumns: [String]?
         var eventSeq: Int64?
         var sessionMissing = false
@@ -311,7 +310,12 @@ package enum OpenCodeProbe {
             switch Character(UnicodeScalar(tag)) {
             case "V": version = text
             case "P": problem = text
-            case "T": olderTables = text
+            case "T":
+                if text == "session_part" {
+                    hasSessionParts = true
+                } else {
+                    olderTables = text
+                }
             case "L": missingColumns = text.split(separator: ",").map(String.init)
             case "E":
                 guard text.isEmpty || Int64(text) != nil else { return false }
