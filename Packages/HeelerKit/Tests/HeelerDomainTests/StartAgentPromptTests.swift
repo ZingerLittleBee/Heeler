@@ -54,6 +54,7 @@ struct StartAgentPromptTests {
         (.omp, ["--", "fix the tests"]),
         (.gemini, ["--prompt-interactive=fix the tests"]),
         (.qwen, ["--prompt-interactive=fix the tests"]),
+        (.antigravity, ["--prompt-interactive=fix the tests"]),
         (.qodercli, ["--prompt-interactive=fix the tests"]),
         (.copilot, ["--interactive=fix the tests"]),
         (.opencode, ["--prompt=fix the tests"]),
@@ -218,7 +219,7 @@ struct StartAgentPromptTests {
 
     @Test func anAgentWithNoKnownWayGetsNoPrompt() async throws {
         let launches = Launches()
-        let form = await form(.cursor, recording: launches)
+        let form = await form(.amp, recording: launches)
         form.prompt = "left over from another Agent"
 
         #expect(!form.offersPrompt)
