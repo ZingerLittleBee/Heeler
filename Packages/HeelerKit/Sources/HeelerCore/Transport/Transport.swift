@@ -436,7 +436,6 @@ package enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, E
     /// prompt, or nil where Heeler does not know a way to do it. Positional
     /// prompts come after `--` so a prompt that starts with a dash, or
     /// follows a variadic flag typed in Arguments, still reads as a prompt.
-    /// Pi and Oh My Pi take their messages the same way, after `--`.
     package func firstPromptArguments(_ prompt: String) -> [String]? {
         switch self {
         case .claude, .codex, .pi, .omp, .devin: ["--", prompt]
@@ -449,10 +448,6 @@ package enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, E
         }
     }
 
-    /// Whether this Agent would misread `prompt` on the launch line, so it must
-    /// go as a saved file instead. Pi and Oh My Pi attach a message that
-    /// starts with `@` as a file; Droid takes its prompt as a bare argument,
-    /// where a leading dash reads as a flag.
     package func cannotCarryOnLaunchLine(_ prompt: String) -> Bool {
         switch self {
         case .pi, .omp: prompt.hasPrefix("@")

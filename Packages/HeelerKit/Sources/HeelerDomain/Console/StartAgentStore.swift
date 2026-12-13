@@ -1362,8 +1362,6 @@ package final class StartAgentStore {
         if case .kind(let kind, _, _) = launch, !firstPrompt.isEmpty, kind.firstPromptArguments("") != nil {
             var argument = firstPrompt
             // The shell quoting turns each apostrophe into four bytes.
-            // A prompt the Agent would misread on the launch line (Pi's "@",
-            // Droid's leading dash) goes the way a long one does.
             if firstPrompt.utf8.count + 3 * firstPrompt.utf8.filter({ $0 == UInt8(ascii: "'") }).count
                 > Self.inlinePromptByteLimit
                 || kind.cannotCarryOnLaunchLine(firstPrompt)
