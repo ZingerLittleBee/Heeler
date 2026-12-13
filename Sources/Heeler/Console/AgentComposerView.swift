@@ -864,7 +864,7 @@ struct AgentComposerView: View {
     private var primaryControl: AgentComposerPrimaryControl {
         AgentComposerPrimaryControl(
             status: status, draft: store.draft,
-            hasAttachments: !store.imageAttachments.isEmpty,
+            hasAttachments: !store.imageAttachments.isEmpty || store.hasPendingAttachments,
             canStop: store.acceptsDelivery && interrupt != nil && !store.stop.isHeldAfterSend
                 && !store.isWorkingInBackgroundOnly,
             alsoWhileBlocked: store.offersStopWhileBlocked)
@@ -910,6 +910,7 @@ struct AgentComposerView: View {
             ComposerLiveVoiceRecorder(
                 voice: store.voice,
                 draft: store.draft,
+                blocksSend: store.hasPendingAttachments,
                 stop: { voiceInput.stop(store.voice) },
                 send: { store.sendVoice(using: voiceInput, policy: sendPolicy) },
                 downloadModel: { voiceInput.downloadModel(store.voice) },
