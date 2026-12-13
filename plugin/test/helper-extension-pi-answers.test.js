@@ -170,21 +170,16 @@ suite("answers for Pi's question add-on", () => {
     assert.equal(existsSync(old), false);
   });
 
-  test("the extension listens for questions in a plain herdr pane, and nowhere else", async () => {
-    const listening = async (env) => {
-      const saved = { ...process.env };
-      for (const name of ["HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "TMUX", "TMUX_PANE", "REX_SESSION"]) delete process.env[name];
-      Object.assign(process.env, env);
-      const names = [];
-      try {
-        await heelerSession({ events: { on: (name) => names.push(name), emit() {} }, on() {} });
-      } finally {
-        for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
-        Object.assign(process.env, saved);
-      }
-      return names.includes("rpiv:ask-user:prompt");
-    };
-    assert.equal(await listening({ HERDR_ENV: "1" }), true);
-    assert.equal(await listening({}), false);
+  test("every session listens for questions, whatever terminal it runs in", async () => {
+    const saved = { ...process.env };
+    for (const name of ["HC_TERMINAL_ID", "TMUX", "TMUX_PANE", "REX_SESSION"]) delete process.env[name];
+    const names = [];
+    try {
+      await heelerSession({ events: { on: (name) => names.push(name), emit() {} }, on() {} });
+    } finally {
+      for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+      Object.assign(process.env, saved);
+    }
+    assert.equal(names.includes("rpiv:ask-user:prompt"), true);
   });
 });

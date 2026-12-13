@@ -282,25 +282,17 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
 }
 
 export default async function heelerSession(program) {
+  // Answers need no terminal: Chat leaves a file, and nothing happens unless the
+  // add-on emits its prompt, so every session takes them.
+  bridgeQuestionAnswers(program);
   const terminal = process.env.HC_TERMINAL_ID;
-  // The answers need no terminal: Chat leaves a file, so a plain herdr pane takes them too.
-  const inherdr = Boolean(process.env.HERDR_ENV || process.env.HERDR_PANE_ID);
   if (!terminal) {
     const pane = tmuxPane(process.env);
-    if (pane) {
-      bridgeQuestionAnswers(program);
-      return reportToTmux(program, pane);
-    }
+    if (pane) return reportToTmux(program, pane);
     const file = rexSessionFile(process.env);
-    if (file) {
-      bridgeQuestionAnswers(program);
-      await reportToRex(program, file);
-      return;
-    }
-    if (inherdr) bridgeQuestionAnswers(program);
+    if (file) await reportToRex(program, file);
     return;
   }
-  bridgeQuestionAnswers(program);
   const socket = process.env.HC_TERMINAL_SOCKET;
 
   let reported;
