@@ -2173,6 +2173,13 @@ package final class ConsoleStore {
                     guard let self else { throw TransportError.cancelled }
                     try await self.pasteIntoAgent(text, paneID: paneID, on: hostID)
                 }))
+        if program == .pi, let tui = hostProjection as? HostConsoleProjection {
+            source.screen.answerPiQuestion = { callID, payload in
+                let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
+                let output = try await tui.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                return PiQuestionAnswer.outcome(stdout: output)
+            }
+        }
         source.requiresIndependentInputSession = hostProjection is RexConsoleProjection
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
