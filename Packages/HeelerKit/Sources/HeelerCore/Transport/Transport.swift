@@ -441,6 +441,7 @@ package enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, E
         switch self {
         case .claude, .codex, .pi, .omp, .devin: ["--", prompt]
         case .droid: [prompt]
+        case .hermes: ["chat", "--query=\(prompt)"]
         case .gemini, .qwen, .qodercli: ["--prompt-interactive=\(prompt)"]
         case .copilot: ["--interactive=\(prompt)"]
         case .opencode, .kilo: ["--prompt=\(prompt)"]

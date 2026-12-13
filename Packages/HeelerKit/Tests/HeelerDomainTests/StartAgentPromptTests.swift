@@ -60,6 +60,7 @@ struct StartAgentPromptTests {
         (.kilo, ["--prompt=fix the tests"]),
         (.devin, ["--", "fix the tests"]),
         (.droid, ["fix the tests"]),
+        (.hermes, ["chat", "--query=fix the tests"]),
     ])
     func thePromptFollowsTheArguments(kind: SupportedAgentKind, expected: [String]) async throws {
         let launches = Launches()
