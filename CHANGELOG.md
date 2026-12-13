@@ -42,6 +42,7 @@ Entries reference the pull request that made the change.
 ### Fixed
 
 - Confirm when **Fill Password** enters a password in a **Shell Terminal** and offer **Fill Password** again after a rejected try. After tapping **Insert**, the terminal now shows **Password entered, press Return** until you press Return or new output arrives, shows an error in the sheet if the password could not be written, and re-offers **Fill Password** when new lines appear below a repeating prompt. (#1160)
+- Disable **Send** in the Composer while a file or image picked through **Add File**, pasted, dropped, or handed off is still uploading, so messages cannot be sent without their staged attachment path. (#1208)
 - Read empty **Oh My Pi** 19.5 single-line text fields as placeholders instead of typed answers when the reverse-video caret is absent, join folded questions that wrap onto two rows at 40 columns on the **Review answers** page, and add automated Oh My Pi dialog screen capture and nightly CI parser verification across narrow and wide panes. (#1104)
 - Show lowercase letters on the **Keys** keyboard until Shift is armed. The letter keys always showed capitals while sending lowercase; they now follow Shift like the iOS keyboard, and go back to lowercase after the next key. (#1159; PR #1200)
 - Keep a long **Chat** smooth while the Agent replies. Each new line of the reply reprocessed the whole loaded conversation; Chat now reuses the earlier turns and redoes only the newest one. (PR #1184)

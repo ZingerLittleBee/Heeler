@@ -95758,6 +95758,28 @@
         }
       }
     },
+    "Waiting for file…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルを待っています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待文件…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待檔案…"
+          }
+        }
+      }
+    },
     "Waiting for image…" : {
       "localizations" : {
         "ja" : {
