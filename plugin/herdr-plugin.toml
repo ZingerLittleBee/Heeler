@@ -6,7 +6,7 @@ description = "Pair a Heeler device by scanning a QR Pairing Code"
 platforms = ["linux", "macos"]
 
 [[build]]
-command = ["npm", "ci"]
+command = ["npm", "ci", "--omit=dev"]
 
 [[startup]]
 command = ["node", "src/sidebar-hook.js"]

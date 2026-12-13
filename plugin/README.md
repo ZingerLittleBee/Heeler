@@ -59,7 +59,7 @@ The `plugin` branch holds only the files the plugin runs, published from
 `plugin/` on `main`, so the install skips the rest of the repository.
 
 Herdr stores the plugin in its managed checkout and runs the manifest's
-`npm ci` build command automatically. Verify that the plugin is installed and
+`npm ci --omit=dev` build command automatically. Verify that the plugin is installed and
 enabled:
 
 ```bash

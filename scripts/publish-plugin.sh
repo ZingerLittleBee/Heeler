@@ -38,6 +38,7 @@ HELPER_ONLY="helper claude-code"
 # scripts/publish-pair-cli.sh publishes over src and a plugin test reads.
 # Optional likewise.
 NPM_ONLY="pair-cli"
+TOOLING=".oxlintrc.json tsconfig.wire.json"
 # Repository tools the plugin tests run, placed where they sit on main.
 TEST_TOOLS="scripts/generate-usage-pricing.mjs"
 
@@ -121,8 +122,8 @@ while IFS= read -r line; do
         entries="$entries$line"$'\n'
     elif listed "$name" "$HELPER_ONLY $NPM_ONLY"; then
         test_inputs="$test_inputs $name"
-    elif ! listed "$name" "$DEV_ONLY"; then
-        die "$PLUGIN_DIR/$name is neither shipped nor dev-only nor helper-only; add it to SHIPPED, DEV_ONLY, HELPER_ONLY or NPM_ONLY in scripts/publish-plugin.sh"
+    elif ! listed "$name" "$DEV_ONLY $TOOLING"; then
+        die "$PLUGIN_DIR/$name is neither shipped nor dev-only nor helper-only; add it to SHIPPED, DEV_ONLY, HELPER_ONLY, NPM_ONLY or TOOLING in scripts/publish-plugin.sh"
     fi
 done <<<"$listing"
 for name in $SHIPPED; do
