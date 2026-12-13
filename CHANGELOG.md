@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Count Oh My Pi (`omp`) and Pi (`pi`) sessions in **Usage** alongside Claude Code, Codex, and Antigravity CLI, backed by a registry-driven adapter pipeline with self-describing program metadata, transcript-recorded cost fallback for models outside the bundled price table, single-file rescanning on in-place or atomic rewrites, and a footer note naming Chat Agents not counted in Token Usage yet. (#1023)
 - Sort and manually reorder Hosts from the **Hosts** toolbar. Choose **Manual**, **Name (A–Z)**, or **Name (Z–A)**, or tap **Reorder Hosts** to drag Hosts into a custom order; the chosen order persists across launches and applies everywhere Hosts appear in Heeler, including **Agents**, **Terminals**, pickers, **Usage**, **GitHub**, **Settings**, and widgets. (#1168)
 - Give a new Agent its first prompt on the **New Agent** screen. A **Prompt (optional)** field under **Agent** sends the text to Claude Code, Codex, or Gemini CLI when it starts, with no quoting. Line breaks are sent as spaces. A prompt over about 3,000 bytes is saved as a file on the Host, line breaks kept, and the Agent is told to read it. (#989)
 - Load older conversations in **Resume Conversation** beyond the newest 20 per program. Each directory section shows a compact **Show More** row when earlier conversations within the last 30 days may exist, expanding only that directory in place without jumping other groups, and a **Show Earlier Folders** control at the bottom appends older folders on demand while reopening the sheet still starts fast with the newest 20. (#1169)
@@ -41,6 +42,7 @@ Entries reference the pull request that made the change.
 ### Fixed
 
 - Show OpenCode 2.4.3 replies in **Chat** as they stream and complete by reading assistant text, reasoning, and tool parts from `session_part` when `session_message.data.content` is empty, while keeping inline `content` support for older sessions in the same database. (#1153)
+- Disable **Send** in the Composer while a file or image picked through **Add File**, pasted, dropped, or handed off is still uploading, so messages cannot be sent without their staged attachment path. (#1208)
 - Read empty **Oh My Pi** 19.5 single-line text fields as placeholders instead of typed answers when the reverse-video caret is absent, join folded questions that wrap onto two rows at 40 columns on the **Review answers** page, and add automated Oh My Pi dialog screen capture and nightly CI parser verification across narrow and wide panes. (#1104)
 - Show lowercase letters on the **Keys** keyboard until Shift is armed. The letter keys always showed capitals while sending lowercase; they now follow Shift like the iOS keyboard, and go back to lowercase after the next key. (#1159; PR #1200)
 - Keep a long **Chat** smooth while the Agent replies. Each new line of the reply reprocessed the whole loaded conversation; Chat now reuses the earlier turns and redoes only the newest one. (PR #1184)

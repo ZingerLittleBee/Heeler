@@ -51278,6 +51278,28 @@
         }
       }
     },
+    "Not counted in Token Usage: %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トークン使用量に含まれていません: %@。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未计入 Token 用量：%@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未計入 Token 用量：%@。"
+          }
+        }
+      }
+    },
     "Not delivered. It's no longer in the Agent's input box." : {
       "localizations" : {
         "ja" : {
@@ -52500,6 +52522,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "離線，讀取於昨天"
+          }
+        }
+      }
+    },
+    "Oh My Pi" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi"
           }
         }
       }
@@ -57872,6 +57916,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在這裡拍攝的照片不會存入照片圖庫。"
+          }
+        }
+      }
+    },
+    "Pi" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi"
           }
         }
       }
@@ -95600,6 +95666,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等待授權"
+          }
+        }
+      }
+    },
+    "Waiting for file…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルを待っています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待文件…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待檔案…"
           }
         }
       }
