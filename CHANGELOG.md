@@ -47,6 +47,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep the Agent strip under the Composer still when you open an Agent that was **Done**. Opening it marks it seen, which moves its chip to a new place in the strip, and the strip slid every chip past while it scrolled there; it now shows the chip at its new place at once. A reorder that keeps the open Agent's chip in view still slides.
 - Keep scrolling the **Agents** list smooth on fresh launch and while Hosts connect, load, or reconnect. Host status, update badge, background Chat prefetch, Changes read, and search drawer updates now wait until active scrolling stops, Agent rows use a flatter view hierarchy, and the Host loading indicator animates on Core Animation instead of redrawing on the main thread.
 - Keep the **Agents** list from snapping back to the top and dropping frames while you scroll. Background title loading and row updates now wait until scrolling stops, and rows cache their icons, layout, and saved-chat lookups to avoid main-thread stalls.
 - Show the same latency for a Herdr TUI Host after every reconnect. The reading sometimes also counted the wait for the Host's events channel to open first, about one round trip more; the latency check now opens its channel first. (#1021; PR #1217)
