@@ -50,6 +50,8 @@ struct StartAgentPromptTests {
     @Test(arguments: [
         (SupportedAgentKind.claude, ["--", "fix the tests"]),
         (.codex, ["--", "fix the tests"]),
+        (.pi, ["--", "fix the tests"]),
+        (.omp, ["--", "fix the tests"]),
         (.gemini, ["--prompt-interactive=fix the tests"]),
     ])
     func thePromptFollowsTheArguments(kind: SupportedAgentKind, expected: [String]) async throws {

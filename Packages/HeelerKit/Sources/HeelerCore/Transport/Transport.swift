@@ -436,9 +436,10 @@ package enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, E
     /// prompt, or nil where Heeler does not know a way to do it. Positional
     /// prompts come after `--` so a prompt that starts with a dash, or
     /// follows a variadic flag typed in Arguments, still reads as a prompt.
+    /// Pi and Oh My Pi take their messages the same way, after `--`.
     package func firstPromptArguments(_ prompt: String) -> [String]? {
         switch self {
-        case .claude, .codex: ["--", prompt]
+        case .claude, .codex, .pi, .omp: ["--", prompt]
         case .gemini: ["--prompt-interactive=\(prompt)"]
         default: nil
         }
