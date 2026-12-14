@@ -19,13 +19,16 @@ import HeelerExtensionCore
 struct HerdrCoreOrganizationTests {
     private static func record(
         _ address: String, cwd: String = "/work/app", labels: [String: String] = [:],
-        parent: String? = nil, state: String = "live", foregroundCwd: String? = nil
+        parent: String? = nil, state: String = "live", foregroundCwd: String? = nil, title: String? = nil,
+        argv: [String] = []
     ) throws -> HerdrCoreTerminalRecord {
         var fields: [String: JSONValue] = [
             "address": .string(address), "cwd": .string(cwd), "state": .string(state),
             "labels": .object(labels.mapValues(JSONValue.string)),
         ]
         if let parent { fields["parent"] = .string(parent) }
+        if let title { fields["title"] = .string(title) }
+        if !argv.isEmpty { fields["argv"] = .array(argv.map(JSONValue.string)) }
         if let foregroundCwd {
             fields["foreground"] = .object([
                 "pid": .number(9), "name": .string("zsh"), "cwd": .string(foregroundCwd),
@@ -135,6 +138,31 @@ struct HerdrCoreOrganizationTests {
         // The third of three, though the first has no Terminal here.
         #expect(rows["t1"]?.displayTabTitle == "Tab 3")
         #expect(rows["t2"]?.displayTabTitle == "Tab \u{201C}review\u{201D}")
+    }
+
+    @Test func anUnnamedTabReadsItsLeadTerminalsTitleLikeTheDesktopApp() throws {
+        let document = try Self.document([
+            CoreDesktopJSON.space("s1", name: "Alpha", tabs: [
+                CoreDesktopJSON.tab("tb1"), CoreDesktopJSON.tab("tb2"), CoreDesktopJSON.tab("tb3"),
+                CoreDesktopJSON.tab("tb4", name: "review"), CoreDesktopJSON.tab("tb5", name: "zsh"),
+            ])
+        ])
+        let result = Self.build(
+            [
+                try Self.record("t1", labels: Self.desktop("s1", "tb1"), title: "Knowledge Agent notes"),
+                try Self.record("t2", labels: Self.desktop("s1", "tb2"), title: "~/work/app"),
+                try Self.record("t3", labels: Self.desktop("s1", "tb3")),
+                try Self.record("t4", labels: Self.desktop("s1", "tb4"), title: "Something else"),
+                try Self.record("t5", labels: Self.desktop("s1", "tb5"), title: "Build log", argv: ["/bin/zsh"]),
+            ], document: document)
+        let labels = Dictionary(uniqueKeysWithValues: result.snapshot.tabs.map { ($0.tabID, $0.label) })
+        let ids = result.snapshot.tabs.map(\.tabID)
+        #expect(ids.count == 5)
+        #expect(labels[ids[0]] == "Knowledge Agent notes")
+        #expect(labels[ids[1]] == "") // A path-only title falls through to "Tab N".
+        #expect(labels[ids[2]] == "") // No title yet.
+        #expect(labels[ids[3]] == "review") // A name the user gave is kept.
+        #expect(labels[ids[4]] == "Build log") // A name equal to the program reads as unnamed.
     }
 
     @Test func aSpaceWithNoTerminalHereIsNotListed() throws {
