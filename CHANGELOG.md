@@ -49,6 +49,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep an Agent's expanded title clear of the sidebar button in **Chat** and the Agent terminal on an iPhone Duo's inner display in landscape. With the sidebar hidden, the title started under the button at the top left, with its rounded end showing beside it; it now leaves room for the button and stays centred. (PR #1234)
 - Keep the Agent strip under the Composer still when you open an Agent that was **Done**. Opening it marks it seen, which moves its chip to a new place in the strip, and the strip slid every chip past while it scrolled there; it now shows the chip at its new place at once. A reorder that keeps the open Agent's chip in view still slides. (PR #1228)
 - Keep scrolling the **Agents** list smooth on fresh launch and while Hosts connect, load, or reconnect. Host status, update badge, background Chat prefetch, Changes read, and search drawer updates now wait until active scrolling stops, Agent rows use a flatter view hierarchy, and the Host loading indicator animates on Core Animation instead of redrawing on the main thread.
 - Keep the **Agents** list from snapping back to the top and dropping frames while you scroll. Background title loading and row updates now wait until scrolling stops, and rows cache their icons, layout, and saved-chat lookups to avoid main-thread stalls.
