@@ -33,11 +33,11 @@ FOOTNOTE = "Live terminals and Chat on all four."
 
 IPHONE = (1320, 2868)
 # The Hosts list's row, and the Host page from its Servers heading to the footer.
-IPHONE_ROW = (60, 636, 1260, 854)
+IPHONE_ROW = (60, 636, 1260, 909)
 IPHONE_SERVERS = (30, 376, 1290, 1735)
 IPAD = (2064, 2752)
-IPAD_ROW = (484, 1098, 1580, 1244)
-IPAD_SERVERS = (452, 778, 1612, 1843)
+IPAD_ROW = (484, 984, 1580, 1167)
+IPAD_SERVERS = (452, 664, 1612, 1729)
 
 Box = tuple[int, int, int, int]
 
