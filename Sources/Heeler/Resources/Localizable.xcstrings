@@ -482,6 +482,16 @@
         }
       }
     },
+    "%@ already connects through a Jump Host, so Heeler cannot add machines through it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已通过跳板机连接，因此 Heeler 无法通过它添加机器。"
+          }
+        }
+      }
+    },
     "%@ already has this conversation open. Go to that Agent instead." : {
       "localizations" : {
         "zh-Hans" : {
@@ -10192,6 +10202,16 @@
         }
       }
     },
+    "After saving this Host, open it to add these herdr saved machines through it as a Jump Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存此主机后，打开它即可将这些 herdr 已保存的机器通过它作为跳板机添加。"
+          }
+        }
+      }
+    },
     "Agent" : {
       "localizations" : {
         "ja" : {
@@ -12028,6 +12048,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此主機上已開啟另一個終端機。"
+          }
+        }
+      }
+    },
+    "Answer" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答"
           }
         }
       }
@@ -17293,6 +17335,50 @@
         }
       }
     },
+    "Check your verification code or approval and try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認コードまたは承認を確認してもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查验证码或登录批准后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查驗證碼或核准狀態後再試一次。"
+          }
+        }
+      }
+    },
+    "Check your verification code or approval for the Jump Host and try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの確認コードまたは承認を確認してもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查跳板机的验证码或登录批准后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查跳板主機的驗證碼或核准狀態後再試一次。"
+          }
+        }
+      }
+    },
     "Checked" : {
       "comment" : "VoiceOver: a task in a message's or description's checklist that is done.",
       "localizations" : {
@@ -22350,6 +22436,16 @@
         }
       }
     },
+    "Could Not Add Machine" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加机器"
+          }
+        }
+      }
+    },
     "Could Not Close" : {
       "localizations" : {
         "ja" : {
@@ -22612,6 +22708,16 @@
         }
       }
     },
+    "Could not determine this machine's address from %@'s SSH config." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从 %@ 的 SSH 配置中确定此机器的地址。"
+          }
+        }
+      }
+    },
     "Could not discover Herdr sessions. You can still enter a session name manually." : {
       "localizations" : {
         "ja" : {
@@ -22674,6 +22780,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法載入裝置金鑰。"
+          }
+        }
+      }
+    },
+    "Could not load credentials for %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载 %@ 的凭据。"
           }
         }
       }
@@ -22896,6 +23012,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取 GitHub"
+          }
+        }
+      }
+    },
+    "Could not read SSH config for this machine on %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在 %@ 上读取此机器的 SSH 配置。"
+          }
+        }
+      }
+    },
+    "Could not read SSH config on %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 %@ 上的 SSH 配置。"
           }
         }
       }
@@ -26326,6 +26462,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目錄：主機的家目錄"
+          }
+        }
+      }
+    },
+    "Disabled" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停用"
           }
         }
       }
@@ -31391,6 +31537,28 @@
         }
       }
     },
+    "Forget Sign-In Answer" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインの回答を削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除登录回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忘記登入回答"
+          }
+        }
+      }
+    },
     "Forget node ID %@?" : {
       "localizations" : {
         "ja" : {
@@ -34193,6 +34361,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 已回答第 %lld 題，但無法讀取第 %lld 題。請在此處或終端機中完成。"
+          }
+        }
+      }
+    },
+    "Heeler answers for you the next time this question is asked. An answer that doesn't sign you in is forgotten, and you can forget it on the Host's page." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次回この質問が表示されたときは Heeler が代わりに回答します。サインインできなかった回答は削除されます。ホストのページから削除することもできます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次遇到这个问题时，Heeler 会替你回答。没能登录的回答会被移除，你也可以在主机页面中移除它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次遇到這個問題時，Heeler 會替你回答。未能登入的回答會被忘記，你也可以在主機頁面中忘記它。"
           }
         }
       }
@@ -42936,6 +43126,28 @@
         }
       }
     },
+    "Jump Host %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホスト %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機 %@"
+          }
+        }
+      }
+    },
     "Jump Host address (optional)" : {
       "localizations" : {
         "ja" : {
@@ -43024,6 +43236,28 @@
         }
       }
     },
+    "Jump Host sign-in cancelled" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストのサインインがキャンセルされました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消跳板机登录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消跳板主機登入"
+          }
+        }
+      }
+    },
     "Jump Host unavailable" : {
       "localizations" : {
         "ja" : {
@@ -43064,6 +43298,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳板主機使用者（留空＝與主機相同）"
+          }
+        }
+      }
+    },
+    "Jump Host verification failed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの確認に失敗しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机验证失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機驗證失敗"
+          }
+        }
+      }
+    },
+    "Jump Host verification timed out" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの確認がタイムアウトしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机验证超时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機驗證逾時"
           }
         }
       }
@@ -45605,6 +45883,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "機器"
+          }
+        }
+      }
+    },
+    "Machines saved in herdr on %@. Adding one creates a Host reached through %@ as a Jump Host using the same SSH certificate." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@ 的 herdr 中保存的机器。添加后会创建一个通过 %2$@ 作为跳板机连接的主机，并使用相同 SSH 证书。"
+          }
+        }
+      }
+    },
+    "Machines saved in herdr on %@. Adding one creates a Host reached through %@ as a Jump Host using the same password." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@ 的 herdr 中保存的机器。添加后会创建一个通过 %2$@ 作为跳板机连接的主机，并使用相同密码。"
+          }
+        }
+      }
+    },
+    "Machines saved in herdr on %@. Adding one creates a Host reached through %@ as a Jump Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@ 的 herdr 中保存的机器。添加后会创建一个通过 %2$@ 作为跳板机连接的主机。"
           }
         }
       }
@@ -50062,6 +50370,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有輸出。"
+          }
+        }
+      }
+    },
+    "No password is saved for %@. Edit the Host and enter one." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未为 %@ 保存密码。请编辑该主机并输入密码。"
           }
         }
       }
@@ -54943,6 +55261,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法清除 OpenCode 的標題欄位。"
+          }
+        }
+      }
+    },
+    "OpenSSH (ssh) is not available on %@ to read its SSH config." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上没有可用的 OpenSSH（ssh），无法读取其 SSH 配置。"
           }
         }
       }
@@ -62156,6 +62484,28 @@
         }
       }
     },
+    "Remember Answer" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を記憶"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记住回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記住回答"
+          }
+        }
+      }
+    },
     "Removal Unconfirmed" : {
       "localizations" : {
         "ja" : {
@@ -66623,6 +66973,26 @@
         }
       }
     },
+    "SSH on %@ reaches this machine through ProxyJump (%@). Heeler supports a single Jump Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 上的 SSH 通过 ProxyJump（%2$@）连接此机器。Heeler 仅支持单跳跳板机。"
+          }
+        }
+      }
+    },
+    "SSH on %@ uses a custom ProxyCommand for this machine, which Heeler cannot forward through a Jump Host." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上的 SSH 为此机器配置了自定义 ProxyCommand，Heeler 无法通过跳板机转发。"
+          }
+        }
+      }
+    },
     "SSH unavailable" : {
       "localizations" : {
         "ja" : {
@@ -66838,6 +67208,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "收藏的資料夾"
+          }
+        }
+      }
+    },
+    "Saved Machines" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的机器"
           }
         }
       }
@@ -70970,6 +71350,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要登出 %@ 嗎？"
+          }
+        }
+      }
+    },
+    "Sign-In Answer" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインの回答"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入回答"
+          }
+        }
+      }
+    },
+    "Sign-in cancelled" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインがキャンセルされました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消登录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消登入"
           }
         }
       }
@@ -79562,6 +79986,28 @@
         }
       }
     },
+    "The Host rejected the second verification step. Try again with a fresh code or approval." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストが2段階目の確認を拒否しました。新しいコードまたは承認でもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机拒绝了第二步验证。请使用新的验证码或重新批准后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機拒絕了第二步驗證。請使用新的驗證碼或重新核准後再試一次。"
+          }
+        }
+      }
+    },
     "The Host rejected the username or password." : {
       "localizations" : {
         "zh-Hans" : {
@@ -80333,6 +80779,28 @@
         }
       }
     },
+    "The Jump Host rejected the second verification step. Try again with a fresh code or approval." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストが2段階目の確認を拒否しました。新しいコードまたは承認でもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机拒绝了第二步验证。请使用新的验证码或重新批准后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機拒絕了第二步驗證。請使用新的驗證碼或重新核准後再試一次。"
+          }
+        }
+      }
+    },
     "The Jump Host's key changed" : {
       "localizations" : {
         "ja" : {
@@ -80405,6 +80873,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳板机密钥未确认。请重试并确认指纹。"
+          }
+        }
+      }
+    },
+    "The Jump Host's second verification step timed out. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの2段階目の確認がタイムアウトしました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机的第二步验证已超时。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機的第二步驗證已逾時。準備好登入後再試一次。"
+          }
+        }
+      }
+    },
+    "The Jump Host's second verification step was cancelled. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ジャンプホストの2段階目の確認がキャンセルされました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机的第二步验证已取消。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板主機的第二步驗證已取消。準備好登入後再試一次。"
           }
         }
       }
@@ -84660,6 +85172,50 @@
         }
       }
     },
+    "The second verification step timed out. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2段階目の確認がタイムアウトしました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步验证已超时。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步驗證已逾時。準備好登入後再試一次。"
+          }
+        }
+      }
+    },
+    "The second verification step was cancelled. Try again when you're ready to sign in." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2段階目の確認がキャンセルされました。サインインの準備ができたらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步验证已取消。准备好登录后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第二步驗證已取消。準備好登入後再試一次。"
+          }
+        }
+      }
+    },
     "The selected file exceeds the 64 MiB upload limit." : {
       "localizations" : {
         "ja" : {
@@ -86756,6 +87312,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機指令在原生 Windows 上無法使用"
+          }
+        }
+      }
+    },
+    "This Host connects through a Jump Host, so its herdr saved machines cannot be added through it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机通过跳板机连接，因此无法通过它添加其 herdr 已保存的机器。"
           }
         }
       }
@@ -89526,6 +90092,16 @@
         }
       }
     },
+    "This saved machine has an unsupported SSH target." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此已保存机器的 SSH 目标不受支持。"
+          }
+        }
+      }
+    },
     "This server is already on." : {
       "localizations" : {
         "zh-Hans" : {
@@ -91242,6 +91818,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待它們恢復後再重試。"
+          }
+        }
+      }
+    },
+    "Try again when you're ready to complete the second step." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2段階目の確認を完了する準備ができたら、もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "准备好完成第二步验证后再重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "準備好完成第二步驗證後再試一次。"
           }
         }
       }
@@ -94774,6 +95372,50 @@
         }
       }
     },
+    "Verification failed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認に失敗しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證失敗"
+          }
+        }
+      }
+    },
+    "Verification timed out" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認がタイムアウトしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证超时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證逾時"
+          }
+        }
+      }
+    },
     "Verify it before reconnecting." : {
       "localizations" : {
         "ja" : {
@@ -95666,6 +96308,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等待授權"
+          }
+        }
+      }
+    },
+    "Waiting for file…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルを待っています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待文件…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待檔案…"
           }
         }
       }

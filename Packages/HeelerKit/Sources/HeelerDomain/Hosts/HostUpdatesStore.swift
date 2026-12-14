@@ -89,12 +89,13 @@ package final class HostUpdatesStore {
     /// The prompt is due: Hosts read since launch hold versions older than
     /// the ones this app carries, which no prompt has been shown for yet.
     package private(set) var isPromptDue = false
+    package private(set) var snapshot = HostUpdatesSnapshot()
+    package private(set) var badge: HostUpdatesSnapshot.Badge? = nil
 
-    private var plugins: [Host.ID: HeelerPluginStatus] = [:]
-    private var helpers: [HostMachine.ID: HostHelperReading] = [:]
-    /// What an update is doing, or did, to an item since its last reading.
-    private var progress: [HostUpdateItem.ID: HostUpdateItem.State] = [:]
-    private var run = HostUpdatesSnapshot.Run.idle
+    @ObservationIgnored private var plugins: [Host.ID: HeelerPluginStatus] = [:]
+    @ObservationIgnored private var helpers: [HostMachine.ID: HostHelperReading] = [:]
+    @ObservationIgnored private var progress: [HostUpdateItem.ID: HostUpdateItem.State] = [:]
+    @ObservationIgnored private var run = HostUpdatesSnapshot.Run.idle
 
     private struct Job {
         let id: HostUpdateItem.ID
@@ -119,6 +120,7 @@ package final class HostUpdatesStore {
     @ObservationIgnored private let bundledPlugin: PluginVersion
     @ObservationIgnored private let bundledHelper: PluginVersion
     @ObservationIgnored private let promptTiming: PromptTiming
+    @ObservationIgnored private let yieldBeforePublish: (@MainActor @Sendable () async -> Void)?
 
     /// How long a finished run reads All Up to Date before the card goes.
     package static let finishedLinger = Duration.seconds(2.4)
@@ -134,7 +136,8 @@ package final class HostUpdatesStore {
         defaults: UserDefaults = .standard,
         bundledPlugin: PluginVersion = HeelerPluginCompatibility.bundled,
         bundledHelper: PluginVersion = HostHelperCompatibility.bundled,
-        promptTiming: PromptTiming = PromptTiming()
+        promptTiming: PromptTiming = PromptTiming(),
+        yieldBeforePublish: (@MainActor @Sendable () async -> Void)? = nil
     ) {
         self.hosts = hosts
         self.isReachable = isReachable
@@ -143,11 +146,10 @@ package final class HostUpdatesStore {
         self.bundledPlugin = bundledPlugin
         self.bundledHelper = bundledHelper
         self.promptTiming = promptTiming
+        self.yieldBeforePublish = yieldBeforePublish
     }
 
-    // MARK: Reading
-
-    package var snapshot: HostUpdatesSnapshot {
+    private func computeSnapshot() -> HostUpdatesSnapshot {
         if plugins.isEmpty, helpers.isEmpty, run == .idle {
             return HostUpdatesSnapshot(groups: [], run: .idle)
         }
@@ -156,6 +158,22 @@ package final class HostUpdatesStore {
             return items.isEmpty ? nil : HostUpdatesSnapshot.Group(id: machine.id, name: machine.name, items: items)
         }
         return HostUpdatesSnapshot(groups: groups, run: run)
+    }
+
+    private func publishSnapshot() {
+        let next = computeSnapshot()
+        if snapshot != next {
+            snapshot = next
+        }
+        let nextBadge = next.badge
+        if badge != nextBadge {
+            badge = nextBadge
+        }
+    }
+
+    package func reachabilityDidChange() {
+        guard !helpers.isEmpty else { return }
+        publishSnapshot()
     }
 
     /// The Host's items as its last readings alone say them.
@@ -215,8 +233,11 @@ package final class HostUpdatesStore {
             guard hosts().contains(where: { HostMachine.Connection($0) == machine && $0.serverKind.usesHostHelper }) else {
                 return
             }
-            helpers[machine] = reading
             helperNotedAt[machine] = .now
+            if helpers[machine] != reading {
+                helpers[machine] = reading
+                publishSnapshot()
+            }
             if readsInFlight == 0 { wakePromptWaiter() }
             return
         }
@@ -227,12 +248,27 @@ package final class HostUpdatesStore {
         }
     }
 
-    package func notePlugin(_ status: HeelerPluginStatus, for id: Host.ID) {
+    @discardableResult
+    private func applyPlugin(_ status: HeelerPluginStatus, for id: Host.ID) -> Bool {
         switch status {
         case .installed, .notInstalled, .unsupportedPlatform:
-            guard hosts().contains(where: { $0.id == id }) else { return }
-            plugins[id] = status
+            guard hosts().contains(where: { $0.id == id }) else { return false }
             pluginNotedAt[id] = .now
+            guard plugins[id] != status else { return false }
+            plugins[id] = status
+            return true
+        case .checking, .unsupportedServerKind, .unavailable:
+            return false
+        }
+    }
+
+    package func notePlugin(_ status: HeelerPluginStatus, for id: Host.ID) {
+        let changed = applyPlugin(status, for: id)
+        if changed {
+            publishSnapshot()
+        }
+        switch status {
+        case .installed, .notInstalled, .unsupportedPlatform:
             if readsInFlight == 0 { wakePromptWaiter() }
         case .checking, .unsupportedServerKind, .unavailable:
             break
@@ -242,8 +278,11 @@ package final class HostUpdatesStore {
     package func noteHelper(_ reading: HostHelperReading, for id: Host.ID) {
         guard let record = hosts().first(where: { $0.id == id && $0.serverKind.usesHostHelper }) else { return }
         let machine = HostMachine.Connection(record)
-        helpers[machine] = reading
         helperNotedAt[machine] = .now
+        if helpers[machine] != reading {
+            helpers[machine] = reading
+            publishSnapshot()
+        }
         if readsInFlight == 0 { wakePromptWaiter() }
     }
 
@@ -251,16 +290,20 @@ package final class HostUpdatesStore {
         let hosts = hosts()
         let records = Set(hosts.map(\.id))
         let machines = Set(hosts.map(HostMachine.Connection.init))
-        plugins = plugins.filter { records.contains($0.key) }
-        helpers = helpers.filter { machines.contains($0.key) }
+        let nextPlugins = plugins.filter { records.contains($0.key) }
+        if nextPlugins != plugins { plugins = nextPlugins }
+        let nextHelpers = helpers.filter { machines.contains($0.key) }
+        if nextHelpers != helpers { helpers = nextHelpers }
         pluginNotedAt = pluginNotedAt.filter { records.contains($0.key) }
         helperNotedAt = helperNotedAt.filter { machines.contains($0.key) }
-        progress = progress.filter { entry in
+        let nextProgress = progress.filter { entry in
             switch entry.key {
             case .plugin(let id): records.contains(id)
             case .helper(let machine): machines.contains(machine)
             }
         }
+        if nextProgress != progress { progress = nextProgress }
+        publishSnapshot()
     }
 
     private enum Read: Sendable {
@@ -296,24 +339,42 @@ package final class HostUpdatesStore {
             if readsInFlight == 0 { wakePromptWaiter() }
         }
         let work = work
-        await withTaskGroup(of: Read.self) { group in
+        let results: [Read] = await withTaskGroup(of: Read.self) { group in
             for record in pluginRecords {
                 group.addTask { .plugin(record.id, await work.readPlugin(record.id)) }
             }
             for (machine, record) in helperRecords {
                 group.addTask { .helper(machine, await work.readHelper(record.id)) }
             }
+            var collected: [Read] = []
             for await read in group {
-                switch read {
-                case .plugin(let id, let status):
-                    notePlugin(status, for: id)
-                case .helper(let machine, let reading):
-                    if let reading, hosts().contains(where: { HostMachine.Connection($0) == machine }) {
+                collected.append(read)
+            }
+            return collected
+        }
+        if let yieldBeforePublish {
+            await yieldBeforePublish()
+        }
+        guard !Task.isCancelled else { return }
+        var changed = false
+        for read in results {
+            switch read {
+            case .plugin(let id, let status):
+                if applyPlugin(status, for: id) {
+                    changed = true
+                }
+            case .helper(let machine, let reading):
+                if let reading, hosts().contains(where: { HostMachine.Connection($0) == machine }) {
+                    helperNotedAt[machine] = .now
+                    if helpers[machine] != reading {
                         helpers[machine] = reading
-                        helperNotedAt[machine] = .now
+                        changed = true
                     }
                 }
             }
+        }
+        if changed {
+            publishSnapshot()
         }
     }
 
@@ -349,17 +410,20 @@ package final class HostUpdatesStore {
         } else {
             run = .running(done: 0, total: started)
         }
+        publishSnapshot()
         for machine in queues.keys where workers[machine] == nil {
             workers[machine] = Task { await drain(machine) }
         }
     }
 
-    /// One Host's updates, in turn.
     private func drain(_ machine: HostMachine.ID) async {
         while let job = queues[machine]?.first {
             queues[machine]?.removeFirst()
             await perform(job, on: machine)
-            if case .running(let done, let total) = run { run = .running(done: done + 1, total: total) }
+            if case .running(let done, let total) = run {
+                run = .running(done: done + 1, total: total)
+                publishSnapshot()
+            }
         }
         queues[machine] = nil
         workers[machine] = nil
@@ -369,11 +433,12 @@ package final class HostUpdatesStore {
     private func perform(_ job: Job, on machine: HostMachine.ID) async {
         guard let item = snapshot.item(job.id)?.item, let record = hosts().first(where: { $0.id == item.record })
         else {
-            // Its Host left the catalog while it waited.
             progress[job.id] = nil
+            publishSnapshot()
             return
         }
         progress[job.id] = .updating
+        publishSnapshot()
         switch job.id {
         case .plugin(let id):
             let outcome = await work.updatePlugin(record)
@@ -381,6 +446,7 @@ package final class HostUpdatesStore {
             var wasRead = true
             if outcome.isUncertain {
                 progress[job.id] = .readingBack
+                publishSnapshot()
                 await work.sleep(Self.readBackDelay)
                 let status = await work.readPlugin(id)
                 notePlugin(status, for: id)
@@ -396,6 +462,7 @@ package final class HostUpdatesStore {
                 for: item, base: base,
                 failure: outcome.failure.map { HostUpdateFailure(message: $0.message, detail: $0.detail) },
                 isUncertain: outcome.isUncertain, wasRead: wasRead)
+            publishSnapshot()
         case .helper:
             let outcome =
                 if let updateWithReading = work.updateHelperWithReading {
@@ -404,39 +471,45 @@ package final class HostUpdatesStore {
                     await work.updateHelper(record, job.repairing)
                 }
             if let reading = outcome.readBack {
-                helpers[machine] = reading
                 helperNotedAt[machine] = .now
+                if helpers[machine] != reading {
+                    helpers[machine] = reading
+                    publishSnapshot()
+                }
             }
             var wasRead = true
             if outcome.isUncertain {
                 progress[job.id] = .readingBack
+                publishSnapshot()
                 await work.sleep(Self.readBackDelay)
                 if let reading = await work.readHelper(record.id) {
-                    helpers[machine] = reading
                     helperNotedAt[machine] = .now
+                    if helpers[machine] != reading {
+                        helpers[machine] = reading
+                        publishSnapshot()
+                    }
                 } else {
                     wasRead = false
                 }
             }
             let reading = helpers[machine]
             if wasRead, let reading, reading.installAction == .repair {
-                // The update put something there that does not stand.
                 let said = reading.presentation
                 progress[job.id] = .damaged(
                     HostUpdateFailure(
                         message: String(localized: "\(said.value.asSentence) \(said.detail)"),
                         detail: outcome.failure))
+                publishSnapshot()
                 return
             }
             let base = HostUpdateItem.helper(reading, on: machine, through: record, scope: item.scope)
-            // An update that ended without an answer is worded here, so what
-            // the connection said goes under it.
             progress[job.id] = conclusion(
                 for: item, base: base,
                 failure: outcome.failure.map {
                     HostUpdateFailure(message: $0, detail: outcome.isUncertain ? $0 : nil)
                 },
                 isUncertain: outcome.isUncertain, wasRead: wasRead)
+            publishSnapshot()
         }
     }
 
@@ -476,25 +549,25 @@ package final class HostUpdatesStore {
             : nil
     }
 
-    /// Every Host has finished its turn.
     private func settle() {
         guard workers.isEmpty else { return }
         guard snapshot.outstanding.isEmpty else {
             run = .idle
+            publishSnapshot()
             return
         }
         run = .finished
+        publishSnapshot()
         let sleep = work.sleep
         Task {
             await sleep(Self.finishedLinger)
             guard run == .finished else { return }
             run = .idle
             if openPages == 0 { forgetUpdated() }
+            publishSnapshot()
         }
     }
 
-    /// An Updates page is showing: what updated keeps its check mark while
-    /// the page stays up.
     package func pageDidOpen() {
         openPages += 1
     }
@@ -505,7 +578,11 @@ package final class HostUpdatesStore {
     }
 
     private func forgetUpdated() {
-        progress = progress.filter { $0.value != .updated }
+        let next = progress.filter { $0.value != .updated }
+        if next != progress {
+            progress = next
+            publishSnapshot()
+        }
     }
 
     // MARK: Prompt
@@ -646,6 +723,7 @@ extension HostHelperStore {
         return HostHelperStore(
             connect: {
                 let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+                    .answeringKeyboardInteractive(hostName: host.displayName)
                 let settings = SSHTransportSettings(
                     host: host, credentials: try credentials.credentials(for: host),
                     hostKeyPolicy: policy, overlays: overlays)

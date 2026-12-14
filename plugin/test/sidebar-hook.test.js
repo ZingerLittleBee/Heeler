@@ -55,7 +55,7 @@ suite("sidebar hook process boundary", () => {
     // smol-toml 1.9 returns null-prototype objects, so compare plain copies.
     const plain = (value) => JSON.parse(JSON.stringify(value));
     assert.deepEqual(plain(manifest.startup), [{ command: ["node", "src/sidebar-hook.js"] }]);
-    assert.deepEqual(plain(manifest.build), [{ command: ["npm", "ci"] }]);
+    assert.deepEqual(plain(manifest.build), [{ command: ["npm", "ci", "--omit=dev"] }]);
   });
 
   test("startup needs no event, state directory or herdr binary", () => {

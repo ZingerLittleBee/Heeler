@@ -215,7 +215,7 @@ struct OpenCodeProbeTests {
                         #expect(statement == OpenCodeProbe.tablesStatement)
                         #expect(
                             Set(literals).isSubset(of: [
-                                "T ", ",", "table", "session", "message", "part", "session_v2",
+                                "T ", ",", "table", "session", "message", "part", "session_v2", "session_part",
                             ]))
                     }
                 }

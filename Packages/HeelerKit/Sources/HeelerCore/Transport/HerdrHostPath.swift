@@ -150,6 +150,10 @@ package struct HerdrLauncher: Sendable, Equatable {
         herdrCommand(arguments: "plugin list --json")
     }
 
+    package var machineListCommand: String {
+        herdrCommand(arguments: "machine list --json")
+    }
+
     /// The endpoint's counterpart to
     /// `SSHTransportSettings.defaultNotificationConfigDirCommand`: the same
     /// marker and plugin id token, with the launcher in place of `herdr`.

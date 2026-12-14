@@ -12,6 +12,7 @@ struct ComposerLiveVoiceRecorder: View {
     /// The draft, with what is heard joined at the caret.
     let draft: String
     let selection: NSRange
+    var blocksSend = false
     let stop: () -> Void
     let send: () -> Void
     let downloadModel: () -> Void
@@ -138,7 +139,7 @@ struct ComposerLiveVoiceRecorder: View {
     }
 
     private var canSend: Bool {
-        voice.isRecording
+        !blocksSend && voice.isRecording
             && (!voice.heard.text.isEmpty || draft.contains(where: { !$0.isWhitespace }))
     }
 

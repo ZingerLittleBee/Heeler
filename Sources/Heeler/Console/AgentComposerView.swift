@@ -864,7 +864,7 @@ struct AgentComposerView: View {
     private var primaryControl: AgentComposerPrimaryControl {
         AgentComposerPrimaryControl(
             status: status, draft: store.draft,
-            hasAttachments: !store.imageAttachments.isEmpty,
+            hasAttachments: !store.imageAttachments.isEmpty || store.hasPendingAttachments,
             canStop: store.acceptsDelivery && interrupt != nil && !store.stop.isHeldAfterSend
                 && !store.isWorkingInBackgroundOnly,
             alsoWhileBlocked: store.offersStopWhileBlocked)
@@ -911,6 +911,7 @@ struct AgentComposerView: View {
                 voice: store.voice,
                 draft: store.draft,
                 selection: store.draftSelection,
+                blocksSend: store.hasPendingAttachments,
                 stop: { voiceInput.stop(store.voice) },
                 send: { store.sendVoice(using: voiceInput, policy: sendPolicy) },
                 downloadModel: { voiceInput.downloadModel(store.voice) },
@@ -1545,6 +1546,7 @@ private struct AgentComposerTextEditor: UIViewRepresentable {
         textView.updateVisuallyHidden(isVisuallyHidden)
         if textView.text != text {
             textView.text = text
+            textView.undoManager?.removeAllActions()
         }
         if textView.selectedRange != selectedRange {
             textView.selectedRange = selectedRange

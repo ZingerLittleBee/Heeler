@@ -51,16 +51,18 @@ package final class NewHostWizard {
     /// A Pairing Code shown inside Herdr TUI vouches for one on the Host it
     /// named, whatever a look finds there.
     @ObservationIgnored private var runsHerdrTUI = false
+    @ObservationIgnored private let preferredServer: HostServerKey?
 
     package init(
         catalog: HostStore, dependencies: HostOnboardingDependencies = HostOnboardingDependencies(),
-        prefill: HostDraft? = nil
+        prefill: HostDraft? = nil, preferredServer: HostServerKey? = nil
     ) {
         var draft = prefill ?? HostDraft()
         // The first step edits the primary route in place.
         if draft.routes.isEmpty { draft.routes = [HostRouteDraft()] }
         self.draft = draft
         self.catalog = catalog
+        self.preferredServer = preferredServer
         scanner = HostServerScanner(dependencies: dependencies)
         knownHosts = dependencies.knownHosts
     }
@@ -155,6 +157,9 @@ package final class NewHostWizard {
         if let found {
             scan = found
             checked = Set(found.servers.filter(\.startsChecked).map(\.key))
+            if let preferredServer, found.servers.contains(where: { $0.key == preferredServer }) {
+                checked.insert(preferredServer)
+            }
             replacesTrustedKey = await catalogTrustsAnotherKey()
         } else {
             scan = nil
@@ -167,7 +172,9 @@ package final class NewHostWizard {
 
     /// What a look found, with the Herdr TUI a Pairing Code vouched for.
     private func vouchedFor(_ found: HostServerScan) -> HostServerScan {
-        runsHerdrTUI ? found.assumingHerdrTUI() : found
+        let withVouch = runsHerdrTUI ? found.assumingHerdrTUI() : found
+        guard let preferredServer else { return withVouch }
+        return withVouch.including(preferredServer)
     }
 
     /// Whether a record of the Host in the catalog trusts a key the look, which
@@ -222,6 +229,11 @@ package final class NewHostWizard {
             // What is newly found starts as the rest did.
             checked.formUnion(
                 found.servers.filter { $0.startsChecked && !before.contains($0.key) }.map(\.key))
+            if let preferredServer, !before.contains(preferredServer),
+                found.servers.contains(where: { $0.key == preferredServer })
+            {
+                checked.insert(preferredServer)
+            }
         } else if case .failed(let failure) = scanner.phase {
             scan = nil
             replacesTrustedKey = false

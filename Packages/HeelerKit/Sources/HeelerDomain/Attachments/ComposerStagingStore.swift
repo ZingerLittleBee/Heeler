@@ -45,13 +45,17 @@ package final class ComposerStagingStore {
         case backgroundInterrupted(Failure)
         case completed(Outcome)
 
-        package var isBusy: Bool {
+        package var busyMedium: Medium? {
             switch self {
-            case .preparing, .uploading:
-                true
+            case .preparing(let medium), .uploading(let medium, _):
+                medium
             case .idle, .failed, .backgroundInterrupted, .completed:
-                false
+                nil
             }
+        }
+
+        package var isBusy: Bool {
+            busyMedium != nil
         }
     }
 
@@ -296,7 +300,15 @@ package final class ComposerStagingStore {
         }
     }
 
-    package private(set) var state: State = .idle
+    package private(set) var state: State = .idle {
+        didSet {
+            let busyMedium = state.busyMedium
+            if activeBusyMedium != busyMedium {
+                activeBusyMedium = busyMedium
+            }
+        }
+    }
+    package private(set) var activeBusyMedium: Medium?
     /// True while the current or most recently settled operation is represented
     /// in the Composer's media pill strip (images and videos).
     package private(set) var activeOperationIsPill = false

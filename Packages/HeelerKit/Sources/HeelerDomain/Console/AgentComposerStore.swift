@@ -180,8 +180,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         draftForeground = session
         guard let session, session != draftOwner else { return }
         if let old = draftOwner {
-            guard !imageAttachments.contains(where: { $0.phase.isPending }), queuedFileSelections.isEmpty,
-                  staging?.canBegin != false else { return }
+            guard !hasPendingAttachments else { return }
             if isCommandMode { setCommandMode(false) }
             if !draft.isEmpty || !imageAttachments.isEmpty {
                 parkedDrafts[old] = .init(text: draft, selection: draftSelection, attachments: imageAttachments)
@@ -313,7 +312,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// Queued video file selections represented as pills in `imageAttachments`.
     @ObservationIgnored private var queuedVideoSelections: [UUID: any FileSelection] = [:]
     /// Queued non-video file selections waiting for `ComposerStagingStore.begin(_:)`.
-    @ObservationIgnored private var queuedFileSelections: [any FileSelection] = []
+    private var queuedFileSelections: [any FileSelection] = []
     /// Maps active `ComposerStagingStore` operation ids to attachment ids.
     @ObservationIgnored private var activeImageOperations: [UInt64: UUID] = [:]
     /// Identifies the queued attachment currently entering `staging.begin(_:)`.
@@ -421,6 +420,10 @@ package final class AgentComposerStore: ComposerDraftOperations {
         imageAttachments.contains(where: \.phase.isPending)
     }
 
+    package var hasPendingAttachments: Bool {
+        hasPendingImages || staging?.activeBusyMedium != nil || !queuedFileSelections.isEmpty
+    }
+
     package var hasPendingDroppedImages: Bool {
         hasPendingImages
     }
@@ -434,6 +437,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             || !queuedImageSelections.isEmpty
             || !queuedVideoSelections.isEmpty
             || !queuedFileSelections.isEmpty
+            || staging?.activeBusyMedium != nil
             || !activeImageOperations.isEmpty
             || voice.blocksSend
             || messages.contains(where: { $0.state == .sending })
@@ -460,12 +464,10 @@ package final class AgentComposerStore: ComposerDraftOperations {
             return acceptsDelivery
                 && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        return acceptsDelivery && !hasPendingImages && !voice.blocksSend
+        return acceptsDelivery && !hasPendingAttachments && !voice.blocksSend
             && (!readyImagePaths.isEmpty || draft.contains(where: { !$0.isWhitespace }))
     }
 
-    /// VoiceOver hint for the Send button. Pending images/videos and Voice Input
-    /// disable Send.
     package var sendAccessibilityHint: String {
         if !isConnectionAvailable {
             return String(localized: "Waiting for the Host connection")
@@ -479,6 +481,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
                 return String(localized: "Waiting for video…")
             }
             return String(localized: "Waiting for image…")
+        }
+        if hasPendingAttachments {
+            if staging?.activeBusyMedium == .image {
+                return String(localized: "Waiting for image…")
+            }
+            return String(localized: "Waiting for file…")
         }
         return voice.blocksSend
             ? String(localized: "Waiting for Voice Input…")

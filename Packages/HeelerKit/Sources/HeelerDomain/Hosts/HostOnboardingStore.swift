@@ -66,6 +66,7 @@ package struct HostOnboardingDependencies: Sendable {
     /// A Rex Host's checks looked its socket up, for the catalog to keep.
     package var noteRexSocket: @MainActor @Sendable (Host.ID, RexSocket) -> Void = { _, _ in }
     package var borrowHostHelperConnection: @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
+    package var borrowDetectionConnection: @Sendable (Host) async -> (any ServerKindDetectionConnection)? = { _ in nil }
 
     package init(
         connector: any TransportConnector = SSHTransportConnector(),
@@ -79,7 +80,8 @@ package struct HostOnboardingDependencies: Sendable {
         noteTmuxPaths: @escaping @MainActor @Sendable (Host.ID, TmuxPaths) -> Void = { _, _ in },
         notePlugin: @escaping @MainActor @Sendable (Host.ID, HeelerPluginStatus) -> Void = { _, _ in },
         noteRexSocket: @escaping @MainActor @Sendable (Host.ID, RexSocket) -> Void = { _, _ in },
-        borrowHostHelperConnection: @escaping @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
+        borrowHostHelperConnection: @escaping @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil },
+        borrowDetectionConnection: @escaping @Sendable (Host) async -> (any ServerKindDetectionConnection)? = { _ in nil }
     ) {
         self.connector = connector
         self.knownHosts = knownHosts
@@ -93,6 +95,7 @@ package struct HostOnboardingDependencies: Sendable {
         self.notePlugin = notePlugin
         self.noteRexSocket = noteRexSocket
         self.borrowHostHelperConnection = borrowHostHelperConnection
+        self.borrowDetectionConnection = borrowDetectionConnection
     }
 }
 
@@ -358,7 +361,7 @@ package final class HostOnboardingStore {
 
         let policy = HostKeyPolicy(knownHosts: knownHosts) { [weak self] candidate in
             await self?.awaitFingerprintDecision(for: candidate, run: run) ?? false
-        }
+        }.answeringKeyboardInteractive(hostName: host.displayName)
         let settings = SSHTransportSettings(
             host: host, credentials: resolved, hostKeyPolicy: policy, overlays: overlays)
         switch host.serverKind {
@@ -613,6 +616,7 @@ package final class HostOnboardingStore {
             connect: { [weak self] in
                 let host = await MainActor.run { self?.host ?? initialHost }
                 let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+                    .answeringKeyboardInteractive(hostName: host.displayName)
                 let resolved: SSHCredentials
                 do {
                     resolved = try credentials.credentials(for: host)
@@ -716,6 +720,7 @@ package final class HostOnboardingStore {
                     localized: "Tmux did not start: Could not load this Host's credentials. (\(String(describing: error)))"))
         }
         let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+            .answeringKeyboardInteractive(hostName: host.displayName)
         let settings = SSHTransportSettings(
             host: host, credentials: resolved, hostKeyPolicy: policy, overlays: overlays)
         let transport: any TmuxTransport
@@ -844,6 +849,7 @@ package final class HostOnboardingStore {
                     localized: "Herdr Core did not start: Could not load this Host's credentials. (\(String(describing: error)))"))
         }
         let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+            .answeringKeyboardInteractive(hostName: host.displayName)
         let settings = SSHTransportSettings(
             host: host, credentials: resolved, hostKeyPolicy: policy, overlays: overlays)
         let transport: any HerdrCoreTransport

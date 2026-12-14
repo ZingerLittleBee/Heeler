@@ -146,16 +146,16 @@ package enum SSHDiagnosticRedactor {
         return result
     }
 
-    package static func redactJSONData(_ data: Data) -> Data {
+    package static func redactJSONData(_ data: Data) -> Data? {
         guard let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
-            return data
+            return nil
         }
         let redacted = redactJSONValue(object)
         guard JSONSerialization.isValidJSONObject(redacted),
               let encoded = try? JSONSerialization.data(
                 withJSONObject: redacted, options: [.sortedKeys, .withoutEscapingSlashes])
         else {
-            return data
+            return nil
         }
         return encoded
     }

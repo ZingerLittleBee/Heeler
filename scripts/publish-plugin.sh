@@ -38,6 +38,7 @@ HELPER_ONLY="helper claude-code"
 # scripts/publish-pair-cli.sh publishes over src and a plugin test reads.
 # Optional likewise.
 NPM_ONLY="pair-cli"
+TOOLING=".oxlintrc.json tsconfig.wire.json"
 # Repository tools the plugin tests run, placed where they sit on main.
 TEST_TOOLS="scripts/generate-usage-pricing.mjs"
 
@@ -121,8 +122,8 @@ while IFS= read -r line; do
         entries="$entries$line"$'\n'
     elif listed "$name" "$HELPER_ONLY $NPM_ONLY"; then
         test_inputs="$test_inputs $name"
-    elif ! listed "$name" "$DEV_ONLY"; then
-        die "$PLUGIN_DIR/$name is neither shipped nor dev-only nor helper-only; add it to SHIPPED, DEV_ONLY, HELPER_ONLY or NPM_ONLY in scripts/publish-plugin.sh"
+    elif ! listed "$name" "$DEV_ONLY $TOOLING"; then
+        die "$PLUGIN_DIR/$name is neither shipped nor dev-only nor helper-only; add it to SHIPPED, DEV_ONLY, HELPER_ONLY, NPM_ONLY or TOOLING in scripts/publish-plugin.sh"
     fi
 done <<<"$listing"
 for name in $SHIPPED; do
@@ -171,7 +172,7 @@ git archive "$tree" | tar -x -C "$check"
 quietly() { (cd "$check" && "$@") >"$log" 2>&1 || { cat "$log" >&2; return 1; }; }
 
 echo "==> Checking the published tree"
-quietly npm ci --no-audit --no-fund || die "npm ci failed in the published tree"
+quietly npm ci --omit=dev --no-audit --no-fund || die "npm ci --omit=dev failed in the published tree"
 for file in "$check"/src/*.js; do
     node --check "$file" || die "${file#"$check"/} does not parse"
 done
@@ -195,7 +196,7 @@ if [ -n "$parent" ]; then
 else
     row "parent" "none: creates $PLUGIN_BRANCH on $REMOTE as an orphan branch"
 fi
-row "checks" "npm ci, node --check src, npm test: passed"
+row "checks" "npm ci --omit=dev, node --check src, npm test: passed"
 row "commit" "$subject"
 row "push" "git push $REMOTE <commit>:refs/heads/$PLUGIN_BRANCH (fast-forward only)"
 echo
