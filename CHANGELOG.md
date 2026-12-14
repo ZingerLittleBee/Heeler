@@ -49,6 +49,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Read **Usage** from the updated Heeler plugin folder immediately after updating the plugin in the app or on the Host. Heeler now drops stale on-disk and in-memory plugin cache entries when a plugin update finishes, when a read-back plugin status reports a different version or folder, and on pull-to-refresh in **Usage**, so newly added agents such as Oh My Pi appear right away. (#1231)
 - Keep the Agent strip under the Composer still when you open an Agent that was **Done**. Opening it marks it seen, which moves its chip to a new place in the strip, and the strip slid every chip past while it scrolled there; it now shows the chip at its new place at once. A reorder that keeps the open Agent's chip in view still slides. (PR #1228)
 - Keep scrolling the **Agents** list smooth on fresh launch and while Hosts connect, load, or reconnect. Host status, update badge, background Chat prefetch, Changes read, and search drawer updates now wait until active scrolling stops, Agent rows use a flatter view hierarchy, and the Host loading indicator animates on Core Animation instead of redrawing on the main thread.
 - Keep the **Agents** list from snapping back to the top and dropping frames while you scroll. Background title loading and row updates now wait until scrolling stops, and rows cache their icons, layout, and saved-chat lookups to avoid main-thread stalls.

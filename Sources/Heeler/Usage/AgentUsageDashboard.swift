@@ -197,7 +197,11 @@ struct AgentUsageDashboard: View {
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.frame(in: .global).minY
         } action: { barBottom = $0 }
-        .refreshable { await refresh() }
+        .refreshable {
+            await Task { @MainActor in
+                await refresh()
+            }.value
+        }
     }
 
     private var isWide: Bool { layoutWidth == .wide }
