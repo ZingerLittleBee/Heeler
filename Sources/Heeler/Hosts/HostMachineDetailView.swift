@@ -912,6 +912,17 @@ struct HostMachineDetailView: View {
                     }
                 }
             }
+            let endpoints = machine.representative.secondFactorEndpoints
+            let savedAnswers = KeyboardInteractivePrompts.shared.savedAnswers(for: endpoints)
+            if !savedAnswers.isEmpty {
+                LabeledContent(
+                    "Sign-In Answer",
+                    value: savedAnswers.map { $0.joined(separator: ", ") }.joined(separator: "; "))
+                Button("Forget Sign-In Answer") {
+                    KeyboardInteractivePrompts.shared.forgetSavedAnswers(for: endpoints)
+                }
+                .accessibilityIdentifier("hosts.host.forgetSignInAnswer")
+            }
         } header: {
             Text("Account")
         } footer: {

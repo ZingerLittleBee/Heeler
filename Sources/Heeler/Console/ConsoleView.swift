@@ -887,6 +887,10 @@ struct ConsoleView: View {
         splitVisibility(for: tab).isSidebarVisible == false ? detailBar.bottom : detailBar.top
     }
 
+    func detailShowsSidebarToggle(for tab: ConsoleTab) -> Bool {
+        horizontalSizeClass == .regular && splitVisibility(for: tab).isSidebarVisible == false
+    }
+
     func compactColumn(for tab: ConsoleTab) -> Binding<NavigationSplitViewColumn> {
         Binding(
             get: {

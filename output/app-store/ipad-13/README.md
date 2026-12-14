@@ -28,18 +28,15 @@ exports and is excluded from Git.
 
 ## Source preservation
 
-- The sources are real captures from the iPad Pro 13-inch (M5) (16GB) simulator
-  on iOS 27.0, UDID `A993BBE0-BD87-4807-8541-34A23C15C6A9`, taken on 2026-11-01.
-  The app connected over SSH to an isolated herdr backend on this Mac
-  (`scripts/isolated-herdr-backend.py`), not demo fixtures. Claude Code and Codex
-  ran real sessions on small demo repositories, so the conversations, approval
-  prompt, Changes, diffs, Skills, and shell output are their real output.
-- `01-console.png` and `05-windowed-console.png` were retaken on 2026-11-22 for
-  the glass Composer, on the same simulator model (UDID
-  `9CAC7E2E-7D4D-4D58-85ED-C30FAA399BD8`) against the `scripts/store-shots.py`
-  rig, from an app built at `a91b5045`.
-- `06-changes.png` was retaken on 2026-12-07 for the Changes and History
-  switch, on the same simulator and rig, from an app built at `e216e482f`.
+- The sources are real captures from the iPad Pro 13-inch (M5) simulator on
+  iOS 27.0 (UDID `9CAC7E2E-7D4D-4D58-85ED-C30FAA399BD8`). The app connected
+  over SSH to the `scripts/store-shots.py` rig, an isolated herdr backend on
+  this Mac, not demo fixtures. Claude Code and Codex ran real sessions on small
+  demo repositories, so the conversations, approval prompt, Changes, diffs,
+  Skills, and shell output are their real output.
+- `06-changes.png` was taken on 2026-12-07 from an app built at `e216e482f`.
+  The other six were retaken on 2026-12-14 for 0.1.28 from an app built at
+  `00b8cd82d` (build 83).
 - The captures are copied to `docs/images/*-ipad.png` for the README and to
   `landing/src/assets/screens/*-ipad.png` for the landing page.
 - Source captures are copied unchanged. The renderer scales each 4:3 capture

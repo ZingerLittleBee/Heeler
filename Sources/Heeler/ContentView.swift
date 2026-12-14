@@ -458,6 +458,7 @@ private final class KeyboardInteractiveHostingController: UIHostingController<Ke
 private struct KeyboardInteractivePromptSheet: View {
     let request: KeyboardInteractivePrompts.Request
     @State private var answers: [String]
+    @State private var remembersAnswer = false
     @State private var hasResponded = false
     @FocusState private var focusedPrompt: Int?
 
@@ -517,6 +518,15 @@ private struct KeyboardInteractivePromptSheet: View {
                             .textCase(nil)
                     }
                 }
+                if request.canRemember {
+                    Section {
+                        Toggle("Remember Answer", isOn: $remembersAnswer)
+                            .accessibilityIdentifier("signIn.rememberAnswer")
+                    } footer: {
+                        Text(
+                            "Heeler answers for you the next time this question is asked. An answer that doesn't sign you in is forgotten, and you can forget it on the Host's page.")
+                    }
+                }
             }
             .navigationTitle("Sign In")
             .navigationBarTitleDisplayMode(.inline)
@@ -542,13 +552,13 @@ private struct KeyboardInteractivePromptSheet: View {
     }
 
     private func submit() {
-        respond(with: answers)
+        respond(with: answers, remembering: remembersAnswer)
     }
 
-    private func respond(with response: [String]?) {
+    private func respond(with response: [String]?, remembering: Bool = false) {
         guard !hasResponded else { return }
         hasResponded = true
-        KeyboardInteractivePrompts.shared.answer(request.id, with: response)
+        KeyboardInteractivePrompts.shared.answer(request.id, with: response, remembering: remembering)
         KeyboardInteractivePromptPresenter.shared.sync()
     }
 }

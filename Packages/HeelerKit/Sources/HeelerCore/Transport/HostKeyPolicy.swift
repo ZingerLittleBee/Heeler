@@ -13,6 +13,26 @@ package struct HostKeyCandidate: Sendable, Equatable {
     }
 }
 
+package struct SecondFactorEndpoint: Hashable, Sendable {
+    package let username: String
+    package let host: String
+    package let port: Int
+
+    package init(username: String, host: String, port: Int) {
+        self.username = username.trimmingCharacters(in: .whitespaces)
+        self.host = host.trimmingCharacters(in: .whitespaces).lowercased()
+        self.port = port
+    }
+
+    package var key: String { "\(username)@\(host):\(port)" }
+}
+
+package enum SecondFactorOutcome: Sendable, Equatable {
+    case succeeded
+    case failed
+    case abandoned
+}
+
 package struct KeyboardInteractiveChallenge: Sendable, Equatable {
     package struct Prompt: Sendable, Equatable {
         package let text: String
@@ -28,17 +48,20 @@ package struct KeyboardInteractiveChallenge: Sendable, Equatable {
     package let instruction: String
     package let prompts: [Prompt]
     package let jumpHost: String?
+    package let endpoint: SecondFactorEndpoint?
 
     package init(
         name: String,
         instruction: String,
         prompts: [Prompt],
-        jumpHost: String? = nil
+        jumpHost: String? = nil,
+        endpoint: SecondFactorEndpoint? = nil
     ) {
         self.name = name
         self.instruction = instruction
         self.prompts = prompts
         self.jumpHost = jumpHost
+        self.endpoint = endpoint
     }
 }
 
@@ -84,6 +107,9 @@ package struct HostKeyPolicy: Sendable {
 
     package var answerKeyboardInteractive:
         (@Sendable (KeyboardInteractiveChallenge) async -> [String]?)? = nil
+
+    package var keyboardInteractiveDidFinish:
+        (@Sendable (SecondFactorEndpoint, SecondFactorOutcome) async -> Void)? = nil
 
     package init(
         knownHosts: any KnownHostsStore,

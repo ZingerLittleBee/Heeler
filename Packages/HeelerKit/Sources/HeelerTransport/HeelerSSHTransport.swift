@@ -609,7 +609,11 @@ package actor HeelerSSHTransport: Transport {
                     connection,
                     username: settings.username,
                     credentials: settings.credentials,
+                    endpoint: SecondFactorEndpoint(
+                        username: settings.username, host: settings.routes[index].host,
+                        port: settings.routes[index].port),
                     answerKeyboardInteractive: settings.hostKeyPolicy.answerKeyboardInteractive,
+                    keyboardInteractiveDidFinish: settings.hostKeyPolicy.keyboardInteractiveDidFinish,
                     timeout: settings.connectTimeout ?? settings.requestTimeout)
             }
         } catch {
@@ -658,6 +662,7 @@ package actor HeelerSSHTransport: Transport {
         guard !candidates.isEmpty else { return nil }
         var probe = settings
         probe.hostKeyPolicy.answerKeyboardInteractive = nil
+        probe.hostKeyPolicy.keyboardInteractiveDidFinish = nil
         probe.requestTimeout = min(settings.requestTimeout, routeProbeTimeout)
         probe.connectTimeout = settings.connectTimeout.map { min($0, routeProbeTimeout) }
         let gate = HostKeyVerificationGate()
@@ -759,7 +764,8 @@ package actor HeelerSSHTransport: Transport {
                         name: challenge.name,
                         instruction: challenge.instruction,
                         prompts: challenge.prompts,
-                        jumpHost: jumpAddress))
+                        jumpHost: jumpAddress,
+                        endpoint: challenge.endpoint))
             }
         }
         let jumpConnection: SSHConnection
@@ -907,7 +913,9 @@ package actor HeelerSSHTransport: Transport {
                     connection,
                     username: username,
                     credentials: credentials,
+                    endpoint: SecondFactorEndpoint(username: username, host: endpoint.host, port: Int(endpoint.port)),
                     answerKeyboardInteractive: policy.answerKeyboardInteractive,
+                    keyboardInteractiveDidFinish: policy.keyboardInteractiveDidFinish,
                     timeout: timeout)
             }
             return connection
@@ -975,7 +983,9 @@ package actor HeelerSSHTransport: Transport {
         _ connection: SSHConnection,
         username: String,
         credentials: SSHCredentials,
+        endpoint: SecondFactorEndpoint,
         answerKeyboardInteractive: (@Sendable (KeyboardInteractiveChallenge) async -> [String]?)?,
+        keyboardInteractiveDidFinish: (@Sendable (SecondFactorEndpoint, SecondFactorOutcome) async -> Void)?,
         timeout: Duration
     ) async throws {
         let signed = Mutex(false)
@@ -1008,6 +1018,8 @@ package actor HeelerSSHTransport: Transport {
                 throw SSHError.authenticationFailed
             }
             let userCancelled = Mutex(false)
+            let failure: any Error
+            var outcome = SecondFactorOutcome.abandoned
             do {
                 try await connection.authenticate(
                     username: username,
@@ -1018,37 +1030,46 @@ package actor HeelerSSHTransport: Transport {
                                 instruction: challenge.instruction,
                                 prompts: challenge.prompts.map {
                                     .init(text: $0.text, echo: $0.echo)
-                                }))
+                                },
+                                endpoint: endpoint))
                         if answers == nil, !Task.isCancelled {
                             userCancelled.withLock { $0 = true }
                         }
                         return answers
                     },
                     timeout: max(timeout, keyboardInteractiveTimeout))
+                await keyboardInteractiveDidFinish?(endpoint, .succeeded)
+                return
             } catch SSHError.cancelled {
                 if userCancelled.withLock({ $0 }) {
-                    throw TransportError.secondFactorCancelled
+                    failure = TransportError.secondFactorCancelled
+                } else {
+                    failure = SSHError.cancelled
                 }
-                throw SSHError.cancelled
             } catch SSHError.authenticationFailed {
                 if userCancelled.withLock({ $0 }) {
-                    throw TransportError.secondFactorCancelled
+                    failure = TransportError.secondFactorCancelled
+                } else {
+                    failure = TransportError.secondFactorFailed
+                    outcome = .failed
                 }
-                throw TransportError.secondFactorFailed
             } catch SSHError.timedOut {
                 if userCancelled.withLock({ $0 }) {
-                    throw TransportError.secondFactorCancelled
+                    failure = TransportError.secondFactorCancelled
+                } else {
+                    failure = TransportError.secondFactorTimedOut
                 }
-                throw TransportError.secondFactorTimedOut
             } catch {
                 if userCancelled.withLock({ $0 }) {
-                    throw TransportError.secondFactorCancelled
+                    failure = TransportError.secondFactorCancelled
+                } else if Task.isCancelled {
+                    failure = SSHError.cancelled
+                } else {
+                    failure = TransportError.secondFactorTimedOut
                 }
-                if Task.isCancelled {
-                    throw SSHError.cancelled
-                }
-                throw TransportError.secondFactorTimedOut
             }
+            await keyboardInteractiveDidFinish?(endpoint, outcome)
+            throw failure
         }
     }
 
