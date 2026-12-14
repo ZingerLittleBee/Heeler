@@ -8294,29 +8294,6 @@
         }
       }
     },
-    "Also rename the Tab" : {
-      "comment" : "Switch in the Rename sheet that also sets the herdr Tab's name to the new title.",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タブの名前も変更"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同时重命名标签页"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同時重新命名分頁"
-          }
-        }
-      }
-    },
     "API Key" : {
       "localizations" : {
         "ja" : {
@@ -11502,6 +11479,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已存在：%@"
+          }
+        }
+      }
+    },
+    "Also rename the Tab" : {
+      "comment" : "Switch in the Rename sheet that also sets the herdr Tab's name to the new title.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タブの名前も変更"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时重命名标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同時重新命名分頁"
           }
         }
       }
@@ -15362,29 +15362,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "CA URL"
-          }
-        }
-      }
-    },
-    "Couldn't rename the Tab: %@ The title was not changed." : {
-      "comment" : "Error shown when the Tab rename that comes before a title rename fails; the title is left as it was.",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タブの名前を変更できませんでした: %@ タイトルは変更されていません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法重命名标签页：%@ 标题未更改。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法重新命名分頁：%@ 標題未變更。"
           }
         }
       }
@@ -24072,6 +24049,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取對話。%@"
+          }
+        }
+      }
+    },
+    "Couldn't rename the Tab: %@ The title was not changed." : {
+      "comment" : "Error shown when the Tab rename that comes before a title rename fails; the title is left as it was.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タブの名前を変更できませんでした: %@ タイトルは変更されていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法重命名标签页：%@ 标题未更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法重新命名分頁：%@ 標題未變更。"
           }
         }
       }
@@ -66520,29 +66520,6 @@
         }
       }
     },
-    "Sets the Tab's name in herdr to this title, so a session needs one rename." : {
-      "comment" : "Footer under the switch that also renames the Tab.",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "herdr のタブ名もこのタイトルに設定するため、セッションの名前変更は一度で済みます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将 herdr 中的标签页名称也设为此标题，这样会话只需重命名一次。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "將 herdr 中的分頁名稱也設為此標題，這樣工作階段只需重新命名一次。"
-          }
-        }
-      }
-    },
     "SFTP failed with status %llu." : {
       "localizations" : {
         "ja" : {
@@ -69211,6 +69188,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將 %@ 設為該帳號的資料夾。請在每個主機的帳號設定中新增帳號，讓用量與對話也能找到它們。"
+          }
+        }
+      }
+    },
+    "Sets the Tab's name in herdr to this title, so a session needs one rename." : {
+      "comment" : "Footer under the switch that also renames the Tab.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "herdr のタブ名もこのタイトルに設定するため、セッションの名前変更は一度で済みます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 herdr 中的标签页名称也设为此标题，这样会话只需重命名一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 herdr 中的分頁名稱也設為此標題，這樣工作階段只需重新命名一次。"
           }
         }
       }
