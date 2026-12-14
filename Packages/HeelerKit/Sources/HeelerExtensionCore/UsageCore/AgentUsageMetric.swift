@@ -54,11 +54,9 @@ package enum AgentUsageStyle {
         let fullShareText: String
 
         init(locale: Locale) {
-            let costStyle = FloatingPointFormatStyle<Double>.Currency(code: "USD").locale(locale)
+            let costStyle = AgentUsageStyle.usd(locale: locale)
             self.costStyle = costStyle
-            self.shortCostStyle = FloatingPointFormatStyle<Double>.Currency(code: "USD")
-                .precision(.fractionLength(0))
-                .locale(locale)
+            self.shortCostStyle = AgentUsageStyle.usd(locale: locale).precision(.fractionLength(0))
             let tokensStyle = IntegerFormatStyle<Int64>.number
                 .notation(.compactName)
                 .precision(.significantDigits(1...3))
@@ -121,6 +119,10 @@ package enum AgentUsageStyle {
             state.lastFormatters = created
             return created
         }
+    }
+
+    package static func usd(locale: Locale) -> FloatingPointFormatStyle<Double>.Currency {
+        FloatingPointFormatStyle<Double>.Currency(code: "USD").presentation(.narrow).locale(locale)
     }
 
     package static func cost(_ value: Double?, locale: Locale) -> String {
