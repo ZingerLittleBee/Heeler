@@ -149,11 +149,15 @@ struct AgentUsageDailyChart: View {
         .chartLegend(.hidden)
         .modifier(AgentUsageChartSelection(selection: selectionBinding, pins: pinsSelection))
         .chartXAxis {
-            AxisMarks(values: axisDates) { value in
-                AxisValueLabel(anchor: value.index == axisDates.count - 1 ? .topTrailing
-                    : value.index == 0 ? .topLeading : .top) {
-                    if let date = value.as(Date.self) { Text(axisText(date)) }
-                }
+            let positions = axisDates.map(drawnDayCenter)
+            AxisMarks(values: Array(positions.prefix(1))) { _ in
+                axisLabel(axisDates.first, anchor: .topLeading)
+            }
+            AxisMarks(preset: .aligned, values: Array(positions.dropFirst().dropLast())) { value in
+                axisLabel(axisDates[value.index + 1], anchor: nil)
+            }
+            AxisMarks(values: Array(positions.dropFirst().suffix(1))) { _ in
+                axisLabel(axisDates.last, anchor: .topTrailing)
             }
         }
         .chartYAxis {
@@ -187,6 +191,17 @@ struct AgentUsageDailyChart: View {
     private func axisText(_ date: Date) -> String {
         AgentUsageCalendarDay.text(Self.day(of: date), locale: locale, calendar: calendar,
             includesYear: false)
+    }
+
+    private func axisLabel(_ date: Date?, anchor: UnitPoint?) -> some AxisMark {
+        AxisValueLabel(anchor: anchor) {
+            if let date { Text(axisText(date)) }
+        }
+    }
+
+    private func drawnDayCenter(_ date: Date) -> Date {
+        guard let day = calendar.dateInterval(of: .day, for: date) else { return date }
+        return day.start.addingTimeInterval(day.duration / 2)
     }
 
     private func axisValue(_ value: Double) -> String {
