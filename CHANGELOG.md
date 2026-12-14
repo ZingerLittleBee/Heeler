@@ -88,6 +88,7 @@ Entries reference the pull request that made the change.
 - Show an Agent's terminal again when herdr restarts and resumes the Agent in the same pane, or when the Host's home moves to another herdr server, while you have the Agent open. Its header stayed but its terminal went black with no message, in the foreground or after you returned to Heeler, until you left the Agent and opened it again. (PR #1161)
 - Show the connecting card on an Agent whose terminal has not drawn yet while its Host reconnects, as a Shell Terminal does. Its terminal stayed blank under the header's status, for example when you opened the Agent while its Host was reconnecting, or when a return to Heeler took longer than the 3 seconds its last screen stays. (#446; PR #1164)
 - Stop **What's New** from showing highlights you have already seen when Heeler was started in the background before the device was first unlocked, such as after a restart. Heeler read its record of seen highlights as empty and saved that, so the sheet came back, and so did the `/resume` tip in **Chat**. (PR #1167)
+- Keep the day labels under the chart in the medium and large **Usage** widgets from running into each other, as in `11 Dec14 Dec` or `SunMon`. The medium widget now names the first and last day, and the large widget centers each label under its day.
 
 ## [0.1.27]
 
