@@ -332,6 +332,17 @@ package struct GitHubItemDetail: Sendable, Equatable {
     package let readAt: Date
     package var comments: [GitHubComment] = []
     package var hasEarlierComments = false
+    /// The pull requests that reference or connect to an issue, in the
+    /// order `GitHubLinkedPullRequest.ordered` gives; empty for a pull request.
+    package var linkedPullRequests: [GitHubLinkedPullRequest] = []
+
+    /// What the account may have missed among the comments read: the ones
+    /// that tag it and the ones a maintainer wrote, newest first.
+    package func commentsForViewer(limit: Int = 3) -> [GitHubComment] {
+        comments.filter { $0.hiddenReason == nil && $0.author != viewer && ($0.isMaintainer || $0.mentions(viewer)) }
+            .sorted { $0.createdAt > $1.createdAt }
+            .prefix(limit).map { $0 }
+    }
 
     /// The account opened it.
     package var isViewers: Bool {
@@ -365,19 +376,69 @@ package struct GitHubComment: Sendable, Equatable, Identifiable {
     package let id: String
     package let author: String?
     package let authorIsApp: Bool
+    /// The repository's owner, a member of its organization or a
+    /// collaborator wrote it.
+    package let isMaintainer: Bool
     package let createdAt: Date
     package let body: String
     package let media: [GitHubMedia]
     package let hiddenReason: HiddenReason?
 
-    package init(id: String, author: String?, authorIsApp: Bool, createdAt: Date, body: String, media: [GitHubMedia], hiddenReason: HiddenReason?) {
+    package init(id: String, author: String?, authorIsApp: Bool, isMaintainer: Bool = false, createdAt: Date, body: String, media: [GitHubMedia], hiddenReason: HiddenReason?) {
         self.id = id
         self.author = author
         self.authorIsApp = authorIsApp
+        self.isMaintainer = isMaintainer
         self.createdAt = createdAt
         self.body = body
         self.media = media
         self.hiddenReason = hiddenReason
+    }
+}
+
+extension GitHubComment {
+    /// The body tags `login` as `@login`, whatever the case, and not as the
+    /// start of a longer name.
+    package func mentions(_ login: String) -> Bool {
+        guard !login.isEmpty else { return false }
+        let name = Array(login.lowercased()), text = Array(body.lowercased())
+        func isLoginCharacter(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "-" }
+        for i in text.indices where text[i] == "@" {
+            let end = i + 1 + name.count
+            guard end <= text.count, Array(text[(i + 1)..<end]) == name else { continue }
+            let before = i == 0 || !isLoginCharacter(text[i - 1])
+            let after = end == text.count || !isLoginCharacter(text[end])
+            if before, after { return true }
+        }
+        return false
+    }
+}
+
+/// A pull request that references or connects to an issue, as its row shows.
+package struct GitHubLinkedPullRequest: Sendable, Equatable, Identifiable {
+    package let item: GitHubItem
+    /// GitHub says merging it closes the issue, or it is connected to it.
+    package let closes: Bool
+    package var id: String { item.id }
+
+    package init(item: GitHubItem, closes: Bool) {
+        self.item = item
+        self.closes = closes
+    }
+
+    /// Open (and draft) before merged before closed, the newest change first.
+    package static func ordered(_ pulls: [GitHubLinkedPullRequest]) -> [GitHubLinkedPullRequest] {
+        func rank(_ state: GitHubItem.State) -> Int {
+            switch state {
+            case .open, .draft: 0
+            case .merged: 1
+            case .closed: 2
+            }
+        }
+        return pulls.sorted {
+            let (a, b) = (rank($0.item.state), rank($1.item.state))
+            return a != b ? a < b : $0.item.updatedAt > $1.item.updatedAt
+        }
     }
 }
 
