@@ -221,8 +221,6 @@ private struct GitHubItemHeader: View {
     }
 }
 
-/// A pull request that references or closes the issue: its list row, which
-/// opens it on GitHub, with whether merging it closes the issue.
 private struct GitHubLinkedPullRequestRow: View {
     let pull: GitHubLinkedPullRequest
     let viewer: String
@@ -248,8 +246,6 @@ private struct GitHubLinkedPullRequestRow: View {
     }
 }
 
-/// A comment that tags the account or a maintainer wrote: who, how long
-/// ago, and its first lines. The whole thread follows below.
 private struct GitHubAttentionCommentRow: View {
     let comment: GitHubComment
 

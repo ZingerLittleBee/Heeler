@@ -332,12 +332,8 @@ package struct GitHubItemDetail: Sendable, Equatable {
     package let readAt: Date
     package var comments: [GitHubComment] = []
     package var hasEarlierComments = false
-    /// The pull requests that reference or connect to an issue, in the
-    /// order `GitHubLinkedPullRequest.ordered` gives; empty for a pull request.
     package var linkedPullRequests: [GitHubLinkedPullRequest] = []
 
-    /// What the account may have missed among the comments read: the ones
-    /// that tag it and the ones a maintainer wrote, newest first.
     package func commentsForViewer(limit: Int = 3) -> [GitHubComment] {
         comments.filter { $0.hiddenReason == nil && $0.author != viewer && ($0.isMaintainer || $0.mentions(viewer)) }
             .sorted { $0.createdAt > $1.createdAt }
@@ -376,8 +372,6 @@ package struct GitHubComment: Sendable, Equatable, Identifiable {
     package let id: String
     package let author: String?
     package let authorIsApp: Bool
-    /// The repository's owner, a member of its organization or a
-    /// collaborator wrote it.
     package let isMaintainer: Bool
     package let createdAt: Date
     package let body: String
@@ -397,8 +391,6 @@ package struct GitHubComment: Sendable, Equatable, Identifiable {
 }
 
 extension GitHubComment {
-    /// The body tags `login` as `@login`, whatever the case, and not as the
-    /// start of a longer name.
     package func mentions(_ login: String) -> Bool {
         guard !login.isEmpty else { return false }
         let name = Array(login.lowercased()), text = Array(body.lowercased())
@@ -414,10 +406,8 @@ extension GitHubComment {
     }
 }
 
-/// A pull request that references or connects to an issue, as its row shows.
 package struct GitHubLinkedPullRequest: Sendable, Equatable, Identifiable {
     package let item: GitHubItem
-    /// GitHub says merging it closes the issue, or it is connected to it.
     package let closes: Bool
     package var id: String { item.id }
 
@@ -426,7 +416,6 @@ package struct GitHubLinkedPullRequest: Sendable, Equatable, Identifiable {
         self.closes = closes
     }
 
-    /// Open (and draft) before merged before closed, the newest change first.
     package static func ordered(_ pulls: [GitHubLinkedPullRequest]) -> [GitHubLinkedPullRequest] {
         func rank(_ state: GitHubItem.State) -> Int {
             switch state {
@@ -437,7 +426,9 @@ package struct GitHubLinkedPullRequest: Sendable, Equatable, Identifiable {
         }
         return pulls.sorted {
             let (a, b) = (rank($0.item.state), rank($1.item.state))
-            return a != b ? a < b : $0.item.updatedAt > $1.item.updatedAt
+            if a != b { return a < b }
+            if $0.item.updatedAt != $1.item.updatedAt { return $0.item.updatedAt > $1.item.updatedAt }
+            return $0.item.id < $1.item.id
         }
     }
 }

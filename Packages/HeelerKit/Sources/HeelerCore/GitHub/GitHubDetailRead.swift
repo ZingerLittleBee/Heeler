@@ -6,8 +6,6 @@ import Foundation
 /// GraphQL limit.
 package enum GitHubDetailRead {
     package static let commentCount = 50
-    /// How many of an issue's newest references and connections are read to
-    /// find its pull requests.
     package static let linkedLookback = 50
 
     package static func request(for item: GitHubItem) -> GitHubCLIRequest {
@@ -126,9 +124,6 @@ package enum GitHubDetailRead {
         var values: [GitHubComment] { (nodes ?? []).compactMap { $0?.value?.comment } }
     }
 
-    /// A timeline entry that may name a pull request: a reference from
-    /// another item (`source`, which is an issue or another type when no
-    /// pull request) or a pull request connected to the issue (`subject`).
     private struct LinkedEvent: Decodable {
         let willCloseTarget: Bool?
         let source: GitHubGraphQL.Lossy<GitHubGraphQL.ItemNode>?
@@ -272,13 +267,9 @@ package enum GitHubDetailRead {
                 linkedPullRequests: kind == .issue ? linkedPullRequests() : [])
         }
 
-        /// The pull requests that reference or connect to an issue, once
-        /// each: one that will close it, then the others, open before
-        /// merged before closed, the newest first.
         private func linkedPullRequests() -> [GitHubLinkedPullRequest] {
             var found: [String: GitHubLinkedPullRequest] = [:]
             for event in (linkedFrom?.values ?? []).compactMap(\.value) {
-                // An issue as the source fails to decode, so only pull requests are left.
                 guard let node = event.source?.value ?? event.subject?.value else { continue }
                 let pull = node.item(kind: .pullRequest)
                 let closes = event.willCloseTarget == true || event.typename == "ConnectedEvent"

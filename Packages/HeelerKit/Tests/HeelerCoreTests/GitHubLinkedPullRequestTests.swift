@@ -3,8 +3,6 @@ import Testing
 
 @testable import HeelerCore
 
-/// An issue's detail read: the pull requests that reference or connect to
-/// it, and the comments that tag the account or a maintainer wrote.
 @Suite("GitHub issue detail: linked pull requests")
 struct GitHubLinkedPullRequestTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -50,7 +48,6 @@ struct GitHubLinkedPullRequestTests {
              "linkedFrom":{"nodes":[\(events.joined(separator: ","))]},
              "latestComments":{"pageInfo":{"hasPreviousPage":false},"nodes":[\(comments.joined(separator: ","))]}}}}
             """
-        // The script's frames, as the Host prints them.
         let nonce = "frame-nonce"
         let stdout = "\n\(nonce) osLinux\n\n\(nonce) route exec\n\n\(nonce) rc0\n\n\(nonce) out\n\(json)\n\(nonce) err\n\n\(nonce) done\n"
         guard let outcome = GitHubCLIOutcome(stdout: Data(stdout.utf8), nonce: nonce) else { return nil }
@@ -68,7 +65,6 @@ struct GitHubLinkedPullRequestTests {
             checks: "[{\"state\":\"SUCCESS\",\"count\":4},{\"state\":\"FAILURE\",\"count\":1}]")
         let draft = pullRequest(id: "PR_d", number: 1301, state: "OPEN", isDraft: true, author: "kevin", updatedAt: "2027-01-15T00:00:00Z")
         let closed = pullRequest(id: "PR_c", number: 1050, state: "CLOSED", author: "other", updatedAt: "2027-01-16T00:00:00Z")
-        // An issue that mentions this one is not a pull request.
         let sibling = """
             {"__typename":"Issue"}
             """
