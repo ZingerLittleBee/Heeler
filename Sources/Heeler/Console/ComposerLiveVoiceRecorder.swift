@@ -160,6 +160,35 @@ struct ComposerLiveVoiceRecorder: View {
             nil
         }
     }
+
+    static func attributedDraft(
+        draft: String,
+        selection: NSRange,
+        heard: VoiceHeard,
+        caret: AttributedString
+    ) -> AttributedString {
+        let characters = draft as NSString
+        let location: Int
+        let end: Int
+        if selection.location == NSNotFound {
+            location = characters.length
+            end = characters.length
+        } else {
+            location = min(max(selection.location, 0), characters.length)
+            end = location + min(max(selection.length, 0), characters.length - location)
+        }
+        let head = characters.substring(to: location)
+        let tail = characters.substring(from: end)
+        let joined = heard.text.isEmpty
+            ? "" : VoiceInputSpacing.fitted(heard.text, after: head.last, before: tail.first)
+        let leading = joined.hasPrefix(" ") && !heard.text.hasPrefix(" ") ? " " : ""
+        let trailing = joined.hasSuffix(" ") && !heard.text.hasSuffix(" ") ? " " : ""
+        let settled = AttributedString(heard.settled)
+        var revising = AttributedString(heard.revising)
+        revising.foregroundColor = .secondary
+        revising.underlineStyle = Text.LineStyle(pattern: .dot)
+        return AttributedString(head + leading) + settled + revising + caret + AttributedString(trailing + tail)
+    }
 }
 
 /// The draft with what has been heard joined at the caret, as the draft
@@ -225,20 +254,8 @@ private struct ComposerLiveVoiceText: View {
     }
 
     private func attributed(caret: AttributedString) -> AttributedString {
-        let characters = draft as NSString
-        let location = selection.location == NSNotFound ? characters.length : min(max(selection.location, 0), characters.length)
-        let end = min(max(NSMaxRange(selection), location), characters.length)
-        let head = characters.substring(to: location)
-        let tail = characters.substring(from: end)
-        let joined = heard.text.isEmpty
-            ? "" : VoiceInputSpacing.fitted(heard.text, after: head.last, before: tail.first)
-        let leading = joined.hasPrefix(" ") ? " " : ""
-        let trailing = joined.hasSuffix(" ") && joined.count > 1 ? " " : ""
-        let settled = AttributedString(heard.settled)
-        var revising = AttributedString(heard.revising)
-        revising.foregroundColor = .secondary
-        revising.underlineStyle = Text.LineStyle(pattern: .dot)
-        return AttributedString(head + leading) + settled + revising + caret + AttributedString(trailing + tail)
+        ComposerLiveVoiceRecorder.attributedDraft(
+            draft: draft, selection: selection, heard: heard, caret: caret)
     }
 
     /// A thin bar in the tint, like the input's caret; clear while it blinks
