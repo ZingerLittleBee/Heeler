@@ -322,7 +322,7 @@ class Rig:
             os.kill(int((self.root / "ssh/sshd.pid").read_text()), signal.SIGHUP)
         # A login fish runs `mise activate`, which can block PTY terminals on Connecting forever.
         watcher = (f'while [ -d "{self.root}" ]; do for f in $(pgrep -f '
-                   f'"fish -c exec /bin/sh {self.root}/force-command.sh"); do '
+                   f'"fish -c exec (/bin/sh )?{self.root}/force-command.sh"); do '
                    'pkill -P "$f" -f "mise activate fish"; done; '
                    "perl -e 'select(undef,undef,undef,0.5)'; done")
         subprocess.Popen(["/bin/bash", "-c", watcher], start_new_session=True,
