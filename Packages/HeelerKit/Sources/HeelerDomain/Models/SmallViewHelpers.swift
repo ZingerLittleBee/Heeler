@@ -2,8 +2,10 @@ import Foundation
 import HeelerCore
 
 package enum AgentTerminalDisplayTitle {
+    /// The Tab's name when the user set one, else the Agent's own title, else
+    /// its program name, so one rename in herdr or Heeler reads the same in both.
     package static func title(for agent: ConsoleAgent) -> String {
-        agent.agent.title.isEmpty ? agent.agent.displayName : agent.agent.title
+        agent.customTabLabel ?? (agent.agent.title.isEmpty ? agent.agent.displayName : agent.agent.title)
     }
 }
 

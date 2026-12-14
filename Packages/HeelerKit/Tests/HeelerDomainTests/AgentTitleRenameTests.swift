@@ -31,6 +31,63 @@ struct AgentTitleRenameTests {
         }
     }
 
+
+    @Test func headerLeadsWithACustomTabName() throws {
+        let rig = try Rig(.claude)
+        func row(_ label: String?, position: Int?) -> ConsoleAgent {
+            ConsoleAgent(
+                hostID: UUID(), hostName: "test", agent: rig.agent(), workspaceLabel: "w1",
+                repositoryCheckout: nil, tabLabel: label, tabPosition: position)
+        }
+        #expect(AgentTerminalDisplayTitle.title(for: row("reviewer", position: 3)) == "reviewer")
+        #expect(AgentTerminalDisplayTitle.title(for: row("  reviewer ", position: nil)) == "reviewer")
+        // herdr's default tab name is its position, which is not a name.
+        #expect(AgentTerminalDisplayTitle.title(for: row("12", position: 12)) == "Original")
+        #expect(AgentTerminalDisplayTitle.title(for: row("", position: 12)) == "Original")
+        #expect(AgentTerminalDisplayTitle.title(for: row(nil, position: nil)) == "Original")
+        #expect(row("12", position: 12).customTabLabel == nil)
+    }
+
+    @Test func renamingTheTabToo() async throws {
+        let rig = try Rig(.claude)
+        var tabNames: [String] = []
+        let store = rig.store(tabRename: .init(isOn: true) { tabNames.append($0) })
+        store.input = "  Updated guide  "
+        await store.save()
+        #expect(store.state == .renamed)
+        #expect(tabNames == ["Updated guide"])
+        #expect(rig.commands == ["/rename Updated guide"])
+    }
+
+    @Test func leavesTheTabAloneWhenTheSwitchIsOff() async throws {
+        let rig = try Rig(.claude)
+        var tabNames: [String] = []
+        let store = rig.store(tabRename: .init(isOn: false) { tabNames.append($0) })
+        store.input = "Updated guide"
+        await store.save()
+        #expect(store.state == .renamed)
+        #expect(tabNames.isEmpty)
+    }
+
+    @Test func tabFailureSendsNothingAndKeepsTheDraft() async throws {
+        let rig = try Rig(.claude)
+        let store = rig.store(tabRename: .init(isOn: true) { _ in throw TransportError.cancelled })
+        store.input = "Updated guide"
+        await store.save()
+        guard case .failed(let message) = store.state else { Issue.record("expected failure"); return }
+        #expect(message.contains("Tab"))
+        #expect(rig.commands.isEmpty)
+        #expect(store.input == "Updated guide")
+    }
+
+    @Test func generatingATitleNeverRenamesTheTab() async throws {
+        let rig = try Rig(.claude)
+        var tabNames: [String] = []
+        let store = rig.store(tabRename: .init(isOn: true) { tabNames.append($0) })
+        await store.generate()
+        #expect(tabNames.isEmpty)
+    }
+
     @Test(arguments: [ChatProgram.claude, .codex, .omp])
     func regeneratesThroughNativeCommand(program: ChatProgram) async throws {
         let rig = try Rig(program)
@@ -360,6 +417,8 @@ struct AgentTitleRenameTests {
         let rename = try #require(store.titleRenameStore(for: initialRow))
         rename.input = "Queued While Running"
         await rename.save()
+        // The Tab is named at once (the switch starts on for a default-named Tab), though the title waits.
+        #expect(await transport.tabRenames.map(\.label) == ["Queued While Running"])
         #expect(rename.deferredSaveConfirmation?.title == "Queued While Running")
         rename.confirmDeferredSave(suppressNextTime: false)
         #expect(rename.state == .renamed)
@@ -493,7 +552,8 @@ struct AgentTitleRenameTests {
             pendingStore: PendingAgentTitleRenameStore? = nil,
             sessionToken: (() -> String?)? = nil,
             expectedSessionToken: String? = nil,
-            queueWhenIdleWithToken: ((Agent, String, String?) -> Void)? = nil
+            queueWhenIdleWithToken: ((Agent, String, String?) -> Void)? = nil,
+            tabRename: AgentTitleRenameStore.TabRenameOption? = nil
         ) -> AgentTitleRenameStore {
             let id = ConsoleAgent.ID(hostID: hostID, paneID: "w1:p1")
             var seeded = agent()
@@ -561,7 +621,7 @@ struct AgentTitleRenameTests {
                 sleep: { _ in },
                 sessionToken: sessionToken,
                 expectedSessionToken: expectedSessionToken,
-                queueWhenIdleWithToken: queueWhenIdleWithToken))
+                queueWhenIdleWithToken: queueWhenIdleWithToken), tabRename: tabRename)
         }
     }
 

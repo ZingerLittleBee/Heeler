@@ -419,8 +419,22 @@ package final class AgentTitleRenameStore: Identifiable {
         }
     }
 
+    /// Lets a title rename also set the herdr Tab's name, so a session needs
+    /// one rename instead of two. `isOn` is where the sheet's switch starts.
+    package struct TabRenameOption {
+        package var isOn: Bool
+        package let rename: (String) async throws -> Void
+
+        package init(isOn: Bool, rename: @escaping (String) async throws -> Void) {
+            self.isOn = isOn
+            self.rename = rename
+        }
+    }
+
     package let program: ChatProgram
     package var input: String
+    /// Nil when the Host cannot rename an existing Tab or the Agent is a saved Chat.
+    package var tabRename: TabRenameOption?
     package private(set) var state: State = .editing
     package private(set) var deferredSaveConfirmation: DeferredSaveConfirmation?
 
@@ -431,8 +445,9 @@ package final class AgentTitleRenameStore: Identifiable {
     package private(set) var outcomeUncertain = false
     private var dispatched = false
 
-    package init(agent: Agent, program: ChatProgram, io: AgentTitleRenameIO) {
+    package init(agent: Agent, program: ChatProgram, io: AgentTitleRenameIO, tabRename: TabRenameOption? = nil) {
         expected = agent
+        self.tabRename = tabRename
         self.program = program
         self.io = io
         let seeded = AgentTitleNaming.title(of: agent, program: program)
@@ -468,6 +483,19 @@ package final class AgentTitleRenameStore: Identifiable {
 
     package func save() async {
         guard canSave else { return }
+        // The Tab name does not depend on the Agent being idle, so it is set
+        // first; a queued or refused title rename then leaves the Tab named.
+        if let tabRename, tabRename.isOn {
+            let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            state = .saving
+            do {
+                try await tabRename.rename(name)
+            } catch {
+                let reason = (error as? AgentTitleRenameError)?.message ?? error.localizedDescription
+                state = .failed(String(localized: "Couldn't rename the Tab: \(reason) The title was not changed."))
+                return
+            }
+        }
         await perform(generating: false)
     }
 

@@ -115,6 +115,15 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
         return tabLabel != String(tabPosition)
     }
 
+    /// The Tab's label when the user named it. herdr's default label is the
+    /// Tab's position, which it renumbers as Tabs close, so a label equal to
+    /// the position reads as unnamed, as `ConsoleTerminal.customTabLabel` does.
+    package var customTabLabel: String? {
+        let label = (tabLabel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty else { return nil }
+        return tabPosition.map { label == String($0) } == true ? nil : label
+    }
+
     package var checkoutPath: String? { repositoryCheckout?.checkoutPath }
 
     /// The Agent's current directory: latest pane foreground cwd, then pane

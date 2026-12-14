@@ -306,6 +306,7 @@ struct ConsoleStoreTests {
             composerSend: true, chat: true, tabNames: true, closeTab: true,
             syncLayoutFromPlugin: true, retainsHiddenTerminals: false, copiesPaneID: true, movesPanes: true)
         expectedTUI.renamesConversationTitles = true
+        expectedTUI.renamesExistingTabs = true
         #expect(store.capabilities(for: tui.id) == expectedTUI)
         #expect(store.capabilities(for: tui.id).renameWorkspace(id: "w1"))
         #expect(!HostCapabilities(serverKind: .herdrTUI, platform: .nativeWindows).retainsHiddenTerminals)

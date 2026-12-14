@@ -109,6 +109,7 @@ package final actor ScriptedTransport: Transport {
     /// rename flows (#98) assert on the params they forwarded.
     package private(set) var agentRenames: [AgentRenameParams] = []
     package private(set) var workspaceRenames: [WorkspaceRenameParams] = []
+    package private(set) var tabRenames: [TabRenameParams] = []
     private var renameFailure: TransportError?
     private var startFailure: TransportError?
     private var startedAgent: AgentInfo?
@@ -806,6 +807,14 @@ package final actor ScriptedTransport: Transport {
     package func renameAgent(_ params: AgentRenameParams) async throws {
         if let renameFailure { throw renameFailure }
         agentRenames.append(params)
+    }
+
+    package func renameTab(_ params: TabRenameParams) async throws -> TabInfoResponse {
+        if let renameFailure { throw renameFailure }
+        tabRenames.append(params)
+        return TabInfoResponse(tab: TabInfo(
+            agentStatus: .unknown, focused: false, label: params.label, number: 1, paneCount: 1,
+            tabID: params.tabID, workspaceID: "w1"))
     }
 
     package func renameWorkspace(_ params: WorkspaceRenameParams) async throws {
