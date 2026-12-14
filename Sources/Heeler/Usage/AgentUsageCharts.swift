@@ -42,8 +42,8 @@ struct AgentUsageDailyChart: View {
                 let start = base[entry.day] ?? 0
                 base[entry.day] = start + value
                 return Point(
-                    program: program.program, name: program.displayName, date: entry.date,
-                    start: start, end: start + value)
+                    program: program.program, name: program.displayName,
+                    date: entry.date.addingTimeInterval(Self.halfDay), start: start, end: start + value)
             }
         }
     }
@@ -102,28 +102,28 @@ struct AgentUsageDailyChart: View {
 
     private var chart: some View {
         let points = self.points
-        let axisDates = self.axisDates
+        let axisTicks = self.axisDates.map { $0.addingTimeInterval(Self.halfDay) }
         let selectedDate = self.selectedDate
         let programNames = self.programNames
         let programColors = self.programColors
         return Chart {
             ForEach(points) { point in
                 AreaMark(
-                    x: .value("Day", point.date, unit: .day),
+                    x: .value("Day", point.date),
                     yStart: .value(metric.title, point.start),
                     yEnd: .value(metric.title, point.end))
                     .interpolationMethod(.monotone)
                     .foregroundStyle(by: .value("Program", point.name))
                     .opacity(fillOpacity(point.program))
                 LineMark(
-                    x: .value("Day", point.date, unit: .day),
+                    x: .value("Day", point.date),
                     y: .value(metric.title, point.end))
                     .interpolationMethod(.monotone)
                     .foregroundStyle(by: .value("Program", point.name))
                     .lineStyle(StrokeStyle(lineWidth: 1.6, lineJoin: .round))
                 if let selectedDate, Calendar.gmt.isDate(selectedDate, inSameDayAs: point.date) {
                     PointMark(
-                        x: .value("Day", point.date, unit: .day),
+                        x: .value("Day", point.date),
                         y: .value(metric.title, point.end))
                         .symbol {
                             Circle()
@@ -134,7 +134,7 @@ struct AgentUsageDailyChart: View {
                 }
             }
             if let selectedDate, let selection {
-                RuleMark(x: .value("Day", selectedDate, unit: .day))
+                RuleMark(x: .value("Day", selectedDate.addingTimeInterval(Self.halfDay)))
                     .foregroundStyle(Color.secondary.opacity(0.6))
                     .lineStyle(StrokeStyle(lineWidth: 1))
                     .annotation(
@@ -146,18 +146,18 @@ struct AgentUsageDailyChart: View {
             }
         }
         .chartForegroundStyleScale(domain: programNames, range: programColors)
+        .chartXScale(domain: dayDomain)
         .chartLegend(.hidden)
         .modifier(AgentUsageChartSelection(selection: selectionBinding, pins: pinsSelection))
         .chartXAxis {
-            let positions = axisDates.map(drawnDayCenter)
-            AxisMarks(values: Array(positions.prefix(1))) { _ in
-                axisLabel(axisDates.first, anchor: .topLeading)
+            AxisMarks(values: Array(axisTicks.prefix(1))) { value in
+                axisLabel(value, anchor: .topLeading)
             }
-            AxisMarks(preset: .aligned, values: Array(positions.dropFirst().dropLast())) { value in
-                axisLabel(axisDates[value.index + 1], anchor: nil)
+            AxisMarks(preset: .aligned, values: Array(axisTicks.dropFirst().dropLast())) { value in
+                axisLabel(value, anchor: nil)
             }
-            AxisMarks(values: Array(positions.dropFirst().suffix(1))) { _ in
-                axisLabel(axisDates.last, anchor: .topTrailing)
+            AxisMarks(values: Array(axisTicks.dropFirst().suffix(1))) { value in
+                axisLabel(value, anchor: .topTrailing)
             }
         }
         .chartYAxis {
@@ -193,15 +193,18 @@ struct AgentUsageDailyChart: View {
             includesYear: false)
     }
 
-    private func axisLabel(_ date: Date?, anchor: UnitPoint?) -> some AxisMark {
+    private func axisLabel(_ value: AxisValue, anchor: UnitPoint?) -> some AxisMark {
         AxisValueLabel(anchor: anchor) {
-            if let date { Text(axisText(date)) }
+            if let date = value.as(Date.self) { Text(axisText(date)) }
         }
     }
 
-    private func drawnDayCenter(_ date: Date) -> Date {
-        guard let day = calendar.dateInterval(of: .day, for: date) else { return date }
-        return day.start.addingTimeInterval(day.duration / 2)
+    private static let halfDay: TimeInterval = 12 * 60 * 60
+
+    private var dayDomain: ClosedRange<Date> {
+        let first = dates.first.flatMap(AgentUsageCalendarDay.date) ?? .now
+        let last = dates.last.flatMap(AgentUsageCalendarDay.date) ?? first
+        return first...max(last, first).addingTimeInterval(2 * Self.halfDay)
     }
 
     private func axisValue(_ value: Double) -> String {
