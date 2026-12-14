@@ -28,8 +28,8 @@ exports and is excluded from Git.
 
 ## Source preservation
 
-- The sources are real captures from the iPad Pro 13-inch (M5) (16GB) simulator
-  on iOS 27.0 (UDID `9CAC7E2E-7D4D-4D58-85ED-C30FAA399BD8`). The app connected
+- The sources are real captures from the iPad Pro 13-inch (M5) simulator on
+  iOS 27.0 (UDID `9CAC7E2E-7D4D-4D58-85ED-C30FAA399BD8`). The app connected
   over SSH to the `scripts/store-shots.py` rig, an isolated herdr backend on
   this Mac, not demo fixtures. Claude Code and Codex ran real sessions on small
   demo repositories, so the conversations, approval prompt, Changes, diffs,
