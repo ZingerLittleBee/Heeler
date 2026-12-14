@@ -1483,11 +1483,11 @@ enum UsageWidgetText {
     }
 
     /// A cost from its cents, or with `cents` off its whole dollars, down
-    /// to "US$1.23M", for a figure that shortens rather than truncates.
+    /// to "$1.23M", for a figure that shortens rather than truncates.
     static func costVariants(_ value: Double?, cents: Bool = true, locale: Locale) -> [String] {
         guard let value else { return [cost(nil, locale: locale)] }
         let compact = value.formatted(
-            .currency(code: "USD").notation(.compactName).precision(.significantDigits(1...3)).locale(locale))
+            AgentUsageStyle.usd(locale: locale).notation(.compactName).precision(.significantDigits(1...3)))
         let whole = AgentUsageStyle.shortCost(value, locale: locale)
         return cents ? [cost(value, locale: locale), whole, compact] : [whole, compact]
     }
@@ -1516,7 +1516,7 @@ enum UsageWidgetText {
         // Compact, so thousands do not squeeze the plot: "$2K".
         case .cost:
             value.formatted(
-                .currency(code: "USD").notation(.compactName).precision(.significantDigits(1...2)).locale(locale))
+                AgentUsageStyle.usd(locale: locale).notation(.compactName).precision(.significantDigits(1...2)))
         case .tokens:
             AgentUsageStyle.tokens(Int64(value), locale: locale)
         }

@@ -194,8 +194,8 @@ struct AgentUsageDailyChart: View {
         case .cost:
             // Cents only for ticks between whole dollars, so $0.50 is not
             // shown as $0.
-            value.formatted(.currency(code: "USD")
-                .precision(.fractionLength(value.rounded() == value ? 0 : 2)).locale(locale))
+            value.formatted(AgentUsageStyle.usd(locale: locale)
+                .precision(.fractionLength(value.rounded() == value ? 0 : 2)))
         case .tokens:
             value.formatted(.number.notation(.compactName).locale(locale))
         }
