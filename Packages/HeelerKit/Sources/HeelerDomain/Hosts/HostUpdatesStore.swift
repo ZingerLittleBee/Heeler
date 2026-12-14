@@ -262,7 +262,12 @@ package final class HostUpdatesStore {
         }
     }
 
+    /// Called with every plugin status noted here, so Usage can drop a plugin
+    /// folder it remembered from before an update.
+    @ObservationIgnored package var onPluginNoted: (@MainActor (HeelerPluginStatus, Host.ID) -> Void)?
+
     package func notePlugin(_ status: HeelerPluginStatus, for id: Host.ID) {
+        onPluginNoted?(status, id)
         let changed = applyPlugin(status, for: id)
         if changed {
             publishSnapshot()

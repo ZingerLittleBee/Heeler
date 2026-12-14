@@ -66,6 +66,14 @@ package final class AgentUsageStore {
             self.version = version
             self.pluginRoot = pluginRoot
         }
+
+        /// Whether `installation` is the plugin this entry resolved. An update
+        /// can leave the previous checkout on disk and still runnable, so a
+        /// remembered `pluginRoot` alone never reveals a newer install.
+        package func matches(version installed: String, pluginRoot installedRoot: String?) -> Bool {
+            guard let installedVersion = PluginVersion(installed) else { return false }
+            return installedVersion == version && installedRoot == pluginRoot
+        }
     }
 
     private actor ResolvedPluginCache {
@@ -712,6 +720,14 @@ package final class AgentUsageStore {
         } else {
             refreshGeneration += 1
         }
+    }
+
+    /// The Host's plugin was installed or updated, so the plugin folder and
+    /// version this store remembered may point at the previous checkout.
+    /// Forgets the in-memory entry and reads again on the next refresh.
+    package func pluginDidChange() {
+        onInvalidateCache?()
+        lastRead = nil
     }
 
     package func invalidate() {

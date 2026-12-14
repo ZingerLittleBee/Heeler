@@ -4839,6 +4839,23 @@ package final class ConsoleStore {
         return store
     }
 
+    /// A plugin install or update was read back for `hostID`. Usage remembers
+    /// the plugin folder it resolved, and herdr can leave the previous
+    /// checkout in place and runnable, so Usage kept reading an old plugin
+    /// (no Oh My Pi after updating to 0.14.0). Forget the remembered entry
+    /// unless it already matches the installed plugin.
+    package func noteUsagePlugin(_ status: HeelerPluginStatus, for hostID: Host.ID) {
+        guard case .installed(let installation) = status else { return }
+        let diskCache = AgentUsageDiskCache.defaultIfEnabled
+        for id in usageRecordIDs(sharingHostWith: hostID) {
+            guard let cached = diskCache?.loadPlugin(for: id),
+                !cached.matches(version: installation.version, pluginRoot: installation.pluginRoot)
+            else { continue }
+            diskCache?.savePlugin(nil, for: id)
+            agentUsageStores[id]?.pluginDidChange()
+        }
+    }
+
     package func agentUsageStoreIfRead(for hostID: Host.ID) -> AgentUsageStore? {
         guard isUsageEnabled, usageSettings.choice(for: usageRecordIDs(sharingHostWith: hostID)).readsUsage else {
             return nil

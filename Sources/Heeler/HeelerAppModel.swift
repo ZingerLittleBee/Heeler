@@ -155,6 +155,9 @@ final class HeelerAppModel {
                 await console?.yieldToActiveAgentListScroll()
             })
         self.hostUpdates = hostUpdates
+        hostUpdates.onPluginNoted = { [weak console] status, id in
+            console?.noteUsagePlugin(status, for: id)
+        }
         notificationPreferences.onHostHelperRead = { [weak hostUpdates] id, reading in
             hostUpdates?.noteHelper(reading, for: id)
         }
