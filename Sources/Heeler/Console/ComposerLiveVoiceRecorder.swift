@@ -9,7 +9,6 @@ import HeelerDomain
 /// until it is dismissed.
 struct ComposerLiveVoiceRecorder: View {
     let voice: ComposerVoiceInput
-    /// The draft, with what is heard joined at the caret.
     let draft: String
     let selection: NSRange
     var blocksSend = false
@@ -191,11 +190,6 @@ struct ComposerLiveVoiceRecorder: View {
     }
 }
 
-/// The draft with what has been heard joined at the caret, as the draft
-/// will read: the draft and settled words in full, words it may still revise
-/// faint and underlined, and the caret after them. The box grows a line at a time up to three and
-/// never shrinks while recording, so the terminal above resizes at most
-/// twice; longer text keeps its newest lines and fades out at the top.
 private struct ComposerLiveVoiceText: View {
     let draft: String
     let selection: NSRange
