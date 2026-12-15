@@ -204,6 +204,9 @@ jobs:
             printf 'restore-keys=%s\n' "$prefix-branch-" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Warm up the Swift toolchain
+        run: (xcrun swift package --package-path Packages/HeelerKit --scratch-path "$RUNNER_TEMP/swiftpm-warm-up" dump-package > /dev/null 2>&1 &)
+
       - name: Look up the build cache for this source tree
         id: heelerkit-lookup
         if: github.event_name == 'push'
@@ -309,6 +312,9 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
+      - name: Warm up the simulator service
+        run: (xcrun simctl list devices > /dev/null 2>&1 &)
+
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
