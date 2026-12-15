@@ -7201,19 +7201,8 @@ extension ConsoleStore: NotificationTransportProvider {
     private func resolveRexHelperLink(_ host: Host) async throws -> ResolvedRexHelperLink {
         let projection = hostStates[host.id]?.projection as? RexConsoleProjection
         let fallbackSocket = projection?.host.rexSocket ?? host.rexSocket
-        if let session = projection?.session,
-            let live = (try? await session.withConnection({ connection -> RexHelperLink? in
-                guard await connection.transport.isConnected,
-                    let helperHost = connection.transport.hostHelperHost,
-                    let services = connection.transport.hostServices
-                else { return nil }
-                return RexHelperLink(
-                    helperHost: helperHost, services: services, socket: connection.transport.socket)
-            })) ?? nil
-        {
-            return ResolvedRexHelperLink(
-                helperHost: live.helperHost, services: live.services, socket: live.socket,
-                ephemeralTransport: nil)
+        if let live = await liveRexHelperLink(host) {
+            return live
         }
         if let usageSession = UsageConnectionSession.current,
             let existing = await usageSession.rexLink(for: host.id)
@@ -7221,6 +7210,11 @@ extension ConsoleStore: NotificationTransportProvider {
             return ResolvedRexHelperLink(
                 helperHost: existing.helperHost, services: existing.services, socket: existing.socket,
                 ephemeralTransport: nil)
+        }
+        if await waitForSecondFactorSignIns(on: [host.id], endpoints: host.secondFactorEndpoints),
+            let live = await liveRexHelperLink(host)
+        {
+            return live
         }
         let transport = try await connectCore(host)
         if let usageSession = UsageConnectionSession.current {
@@ -7234,6 +7228,22 @@ extension ConsoleStore: NotificationTransportProvider {
         return ResolvedRexHelperLink(
             helperHost: transport.hostHelperHost, services: transport.hostServices,
             socket: fallbackSocket, ephemeralTransport: transport)
+    }
+
+    private func liveRexHelperLink(_ host: Host) async -> ResolvedRexHelperLink? {
+        guard let session = (hostStates[host.id]?.projection as? RexConsoleProjection)?.session,
+            let live = (try? await session.withConnection({ connection -> RexHelperLink? in
+                guard await connection.transport.isConnected,
+                    let helperHost = connection.transport.hostHelperHost,
+                    let services = connection.transport.hostServices
+                else { return nil }
+                return RexHelperLink(
+                    helperHost: helperHost, services: services, socket: connection.transport.socket)
+            })) ?? nil
+        else { return nil }
+        return ResolvedRexHelperLink(
+            helperHost: live.helperHost, services: live.services, socket: live.socket,
+            ephemeralTransport: nil)
     }
 
     fileprivate func withRexHelperConnection<Value: Sendable>(
@@ -7264,9 +7274,7 @@ extension ConsoleStore: NotificationTransportProvider {
 
     @inline(never)
     private func resolveCoreConnection(_ host: Host) async throws -> (transport: any HerdrCoreTransport, shouldClose: Bool) {
-        if let session = (hostStates[host.id]?.projection as? HerdrCoreConsoleProjection)?.session,
-            let live = try? await session.withTransport({ $0 }), await live.isConnected
-        {
+        if let live = await liveCoreTransport(host) {
             return (live, false)
         }
         if let usageSession = UsageConnectionSession.current,
@@ -7274,12 +7282,24 @@ extension ConsoleStore: NotificationTransportProvider {
         {
             return (existing, false)
         }
+        if await waitForSecondFactorSignIns(on: [host.id], endpoints: host.secondFactorEndpoints),
+            let live = await liveCoreTransport(host)
+        {
+            return (live, false)
+        }
         let transport = try await connectCore(host)
         if let usageSession = UsageConnectionSession.current {
             await usageSession.storeCore(transport, for: host.id)
             return (transport, false)
         }
         return (transport, true)
+    }
+
+    private func liveCoreTransport(_ host: Host) async -> (any HerdrCoreTransport)? {
+        guard let session = (hostStates[host.id]?.projection as? HerdrCoreConsoleProjection)?.session,
+            let live = try? await session.withTransport({ $0 }), await live.isConnected
+        else { return nil }
+        return live
     }
 
     fileprivate func withCoreConnection<Value: Sendable>(
@@ -7310,9 +7330,7 @@ extension ConsoleStore: NotificationTransportProvider {
 
     @inline(never)
     private func resolveTmuxConnection(_ host: Host) async throws -> (transport: any TmuxTransport, shouldClose: Bool) {
-        if let session = (hostStates[host.id]?.projection as? TmuxConsoleProjection)?.session,
-            let live = try? await session.withTransport({ $0 }), await live.isConnected
-        {
+        if let live = await liveTmuxTransport(host) {
             return (live, false)
         }
         if let usageSession = UsageConnectionSession.current,
@@ -7320,12 +7338,24 @@ extension ConsoleStore: NotificationTransportProvider {
         {
             return (existing, false)
         }
+        if await waitForSecondFactorSignIns(on: [host.id], endpoints: host.secondFactorEndpoints),
+            let live = await liveTmuxTransport(host)
+        {
+            return (live, false)
+        }
         let transport = try await connectTmux(host)
         if let usageSession = UsageConnectionSession.current {
             await usageSession.storeTmux(transport, for: host.id)
             return (transport, false)
         }
         return (transport, true)
+    }
+
+    private func liveTmuxTransport(_ host: Host) async -> (any TmuxTransport)? {
+        guard let session = (hostStates[host.id]?.projection as? TmuxConsoleProjection)?.session,
+            let live = try? await session.withTransport({ $0 }), await live.isConnected
+        else { return nil }
+        return live
     }
 
     fileprivate func withTmuxConnection<Value: Sendable>(
@@ -7357,6 +7387,64 @@ extension ConsoleStore: NotificationTransportProvider {
     package func liveHostHelperConnection(
         for machine: HostMachine.ID,
         preferring hostID: Host.ID? = nil
+    ) async -> (any HostHelperConnection)? {
+        if let live = await liveHostHelperConnectionNow(for: machine, preferring: hostID) {
+            return live
+        }
+        guard await waitForSecondFactorSignIns(on: machine) else { return nil }
+        return await liveHostHelperConnectionNow(for: machine, preferring: hostID)
+    }
+
+    package func liveDetectionConnection(
+        for machine: HostMachine.ID,
+        preferring hostID: Host.ID? = nil
+    ) async -> (any ServerKindDetectionConnection)? {
+        if let helper = await liveHostHelperConnection(for: machine, preferring: hostID),
+            let connection = helper.hostServices as? any ServerKindDetectionConnection
+        {
+            return BorrowedDetectionConnection(base: connection)
+        }
+        for candidate in catalog
+        where candidate.serverKind == .herdrTUI && HostMachine.Connection(candidate) == machine
+            && hostStatuses[candidate.id] == .connected
+        {
+            guard let projection = hostStates[candidate.id]?.projection,
+                let live = (try? await projection.withNotificationTransport({ transport in
+                    transport as? any ServerKindDetectionConnection
+                })) ?? nil
+            else { continue }
+            return BorrowedDetectionConnection(base: live)
+        }
+        return nil
+    }
+
+    private func waitForSecondFactorSignIns(on machine: HostMachine.ID) async -> Bool {
+        let members = catalog.filter { HostMachine.Connection($0) == machine }
+        guard let host = members.first else { return false }
+        return await waitForSecondFactorSignIns(on: members.map(\.id), endpoints: host.secondFactorEndpoints)
+    }
+
+    private func waitForSecondFactorSignIns(
+        on hostIDs: [Host.ID], endpoints: Set<SecondFactorEndpoint>
+    ) async -> Bool {
+        guard await KeyboardInteractivePrompts.shared.waitForSignIns(to: endpoints) else { return false }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        while ContinuousClock.now < deadline, !Task.isCancelled,
+            hostIDs.contains(where: { id in
+                switch hostStatuses[id] {
+                case .connecting, .reconnecting: true
+                default: false
+                }
+            })
+        {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return true
+    }
+
+    private func liveHostHelperConnectionNow(
+        for machine: HostMachine.ID,
+        preferring hostID: Host.ID?
     ) async -> (any HostHelperConnection)? {
         var candidates = catalog.filter { HostMachine.Connection($0) == machine }
         if let hostID, let index = candidates.firstIndex(where: { $0.id == hostID }), index != 0 {
@@ -7767,6 +7855,24 @@ private actor HostIntegrationReadCache {
 private struct BorrowedHostHelperConnection: HostHelperConnection {
     let hostServices: any HostServices
     let hostHelperHost: any HostHelperHost
+
+    func close() async throws {}
+}
+
+private struct BorrowedDetectionConnection: ServerKindDetectionConnection {
+    let base: any ServerKindDetectionConnection
+
+    func corePlatform() async throws -> HostPlatform {
+        try await base.corePlatform()
+    }
+
+    func runServerKindDetection(_ script: Data) async throws -> GitExecResult {
+        try await base.runServerKindDetection(script)
+    }
+
+    func runWindowsCommand(_ command: String, for purpose: WindowsHostExec) async throws -> GitExecResult {
+        try await base.runWindowsCommand(command, for: purpose)
+    }
 
     func close() async throws {}
 }

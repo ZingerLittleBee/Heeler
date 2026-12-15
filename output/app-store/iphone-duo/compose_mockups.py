@@ -18,8 +18,13 @@ SUPERSAMPLE = 4
 # Export name, its template, and whether the template's eyebrow still names herdr.
 MOCKUPS = (
     ("01-console-and-chat", "frame-template.png", True),
+    ("02-direct-input", "02-direct-input-template.png", False),
     ("03-chat", "03-chat-template.png", False),
+    ("04-agent-terminal", "04-agent-terminal-template.png", False),
     ("05-changes", "05-changes-template.png", False),
+    ("05b-code-diff", "05b-code-diff-template.png", False),
+    ("06-shell", "06-shell-template.png", False),
+    ("07-skills", "07-skills-template.png", False),
 )
 
 

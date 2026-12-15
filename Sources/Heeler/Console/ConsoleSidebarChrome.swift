@@ -646,6 +646,7 @@ extension EnvironmentValues {
     @Entry var revealDetailSidebar: (@MainActor @Sendable () -> Void)? = nil
     @Entry var markListSearchReady: (@MainActor @Sendable () -> Void)? = nil
     @Entry var showsDetailBackButton = false
+    @Entry var showsDetailSidebarToggle = false
     @Entry var consoleHostFilter: Set<Host.ID> = []
 }
 

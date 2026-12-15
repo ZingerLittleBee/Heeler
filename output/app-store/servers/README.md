@@ -15,13 +15,14 @@ Rex each have a switch. Pieces are cropped and scaled, never repainted.
 
 ## Sources
 
-`sources/` holds two unedited captures per device, taken on 2026-11-29 from the
-iPhone 17 Pro Max and iPad Pro 13-inch (M5) simulators on iOS 27.0, running a
-development build of main after 0.1.25. The iPad captures are portrait, from a
+`sources/` holds two unedited captures per device, taken on 2026-12-14 from the
+iPhone 17 Pro Max and iPad Pro 13-inch (M5) simulators on iOS 27.0, running an
+app built at `00b8cd82d` (0.1.28 build 83). The iPad captures are portrait, from a
 window, where both pages are sheets.
 
 - `*-hosts.png` shows the Hosts list with Studio Mac and Build Server. The
-  image keeps Studio Mac's row.
+  image keeps Studio Mac's row, with its Server tags and its CPU, memory and
+  disk line.
 - `*-host.png` shows the Host page of Studio Mac.
 
 The iPhone Duo image is composed from the iPhone captures. Folded, the Duo lays

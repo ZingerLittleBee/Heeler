@@ -11,6 +11,7 @@ WORKS WITH
 
 FEATURES
 • One Agent Console across all your Hosts, updated live
+• Hosts in your own order, each with an icon and its CPU, memory and disk usage
 • Live terminal rendered by libghostty, with native scrollback and touch scrolling
 • Chat for Claude Code, Codex, Antigravity CLI, Pi, Oh My Pi, Grok Build, OpenCode, Amp, Droid and Devin CLI, with buttons for Blocked prompts
 • Resume: pick up a conversation that any of those Agents saved on a Host, or switch a running Agent to another one from Chat
@@ -22,11 +23,11 @@ FEATURES
 • GitHub: the pull requests and issues that involve you, read through the GitHub CLI on your Host, ready to send to an Agent
 • Shell Terminals for every Workspace, with iOS Password AutoFill for password prompts
 • Photos and files staged onto the Host, with their paths in your draft
-• New Agent with Worktrees, Accounts and Launch Presets
-• Usage: Claude Code, Codex and Antigravity CLI Usage Limits and up to 30 days of Token Usage, with each day's cost by project and widgets
+• New Agent with a first prompt, Worktrees, Accounts and Launch Presets
+• Usage: Claude Code, Codex and Antigravity CLI Usage Limits, and up to 30 days of Token Usage for those, Pi and Oh My Pi, with each day's cost by project and widgets
 • End-to-end encrypted notifications when an Agent is Blocked or Done, and a Live Activity that tracks your Agents
 • Pairing by scanning a code, with an on-device Ed25519 key
-• SSH Jump Hosts, several routes per Host, and Tailscale, ZeroTier or EasyTier built in
+• SSH certificates, sign-in with a Duo push or one-time code, Jump Hosts, several routes per Host, and Tailscale, ZeroTier or EasyTier built in
 • Separate light and dark terminal themes
 
 PRIVACY
