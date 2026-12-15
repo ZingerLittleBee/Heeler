@@ -5194,6 +5194,10 @@ package final class ConsoleStore {
             hasDeferredAgentOrderRebuild = true
             return
         }
+        if !isRebuilding, rebuildCoalesceTask != nil || hasDeferredRebuild {
+            rebuildFromScheduled(deferListPublicationIfScrolling: deferListPublicationIfScrolling)
+            return
+        }
         hasDeferredAgentOrderRebuild = false
         let span = PerfTrace.begin("console.rebuild.order")
         defer { PerfTrace.end(span) }
