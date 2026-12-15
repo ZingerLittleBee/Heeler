@@ -129,7 +129,7 @@ package extension GitProbe {
 /// Nothing here has run on a Windows machine. See `docs/agents/herdr-compatibility.md`.
 package extension GitProbe {
     /// What `cmd.exe` takes, and OpenSSH starts an exec through the account's shell.
-    private static let windowsCommandLimit = 8_191
+    private static let windowsCommandLimit = PowerShellCommand.windowsCommandLimit
 
     /// Each directory is entered, not handed to `-C`: Windows PowerShell 5.1 ends a
     /// quoted native argument early at a trailing backslash. A directory it cannot
