@@ -34,20 +34,106 @@ struct AgentTitleRenameTests {
 
     @Test func headerLeadsWithACustomTabName() throws {
         let rig = try Rig(.claude)
-        func row(_ label: String?, position: Int?, automatic: Bool = false) -> ConsoleAgent {
+        func row(
+            _ label: String?, position: Int?, automatic: Bool = false, tabPaneCount: Int = 1
+        ) -> ConsoleAgent {
             ConsoleAgent(
                 hostID: UUID(), hostName: "test", agent: rig.agent(), workspaceLabel: "w1",
                 repositoryCheckout: nil, tabLabel: label, tabPosition: position,
-                tabLabelIsAutomatic: automatic)
+                tabPaneCount: tabPaneCount, tabLabelIsAutomatic: automatic)
         }
         #expect(AgentTerminalDisplayTitle.title(for: row("reviewer", position: 3)) == "reviewer")
         #expect(AgentTerminalDisplayTitle.title(for: row("  reviewer ", position: nil)) == "reviewer")
+        #expect(AgentTerminalDisplayTitle.title(for: row("reviewer", position: 3, tabPaneCount: 2)) == "Original")
         #expect(AgentTerminalDisplayTitle.title(for: row("12", position: 12)) == "Original")
         #expect(AgentTerminalDisplayTitle.title(for: row("", position: 12)) == "Original")
         #expect(AgentTerminalDisplayTitle.title(for: row(nil, position: nil)) == "Original")
         #expect(AgentTerminalDisplayTitle.title(for: row("node", position: 1, automatic: true)) == "Original")
         #expect(row("12", position: 12).customTabLabel == nil)
         #expect(row("node", position: 1, automatic: true).customTabLabel == nil)
+    }
+
+    @Test func sharedTabKeepsEachAgentsOwnTitleAndDefaultsSwitchOff() async throws {
+        let host = Host.fixture(name: "mac")
+        func makeAgent(paneID: String, tabID: String, kind: String, title: String) -> AgentInfo {
+            AgentInfo(
+                agentStatus: .idle,
+                focused: false,
+                paneID: paneID,
+                revision: 1,
+                tabID: tabID,
+                terminalID: "term-\(paneID)",
+                workspaceID: "w1",
+                agent: kind,
+                agentSession: AgentSessionInfo(
+                    agent: kind, kind: .id, source: "herdr:\(kind)", value: "session-\(paneID)"),
+                cwd: "/project",
+                terminalTitleStripped: title,
+                title: title)
+        }
+
+        let sharedClaude = makeAgent(paneID: "w1:p1", tabID: "w1:t1", kind: "claude", title: "Claude task")
+        let sharedCodex = makeAgent(paneID: "w1:p2", tabID: "w1:t1", kind: "codex", title: "Codex task")
+        let soloClaude = makeAgent(paneID: "w1:p3", tabID: "w1:t2", kind: "claude", title: "Solo task")
+
+        func makeSnapshot(sharedTabLabel: String, soloTabLabel: String) -> SessionSnapshot {
+            SessionSnapshot(
+                agents: [sharedClaude, sharedCodex, soloClaude],
+                layouts: [],
+                panes: [
+                    PaneInfo(agentStatus: .idle, focused: true, paneID: "w1:p1", revision: 1, tabID: "w1:t1", terminalID: "term-w1:p1", workspaceID: "w1", agent: "claude", title: "Claude task"),
+                    PaneInfo(agentStatus: .idle, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t1", terminalID: "term-w1:p2", workspaceID: "w1", agent: "codex", title: "Codex task"),
+                    PaneInfo(agentStatus: .idle, focused: false, paneID: "w1:p3", revision: 1, tabID: "w1:t2", terminalID: "term-w1:p3", workspaceID: "w1", agent: "claude", title: "Solo task"),
+                ],
+                protocolVersion: 20,
+                tabs: [
+                    TabInfo(agentStatus: .idle, focused: true, label: sharedTabLabel, number: 1, paneCount: 2, tabID: "w1:t1", workspaceID: "w1"),
+                    TabInfo(agentStatus: .idle, focused: false, label: soloTabLabel, number: 2, paneCount: 1, tabID: "w1:t2", workspaceID: "w1"),
+                ],
+                version: "0.9.5-fake",
+                workspaces: [WorkspaceInfo.fixture(workspaceID: "w1", label: "main")])
+        }
+
+        let transport = ScriptedTransport(
+            snapshot: makeSnapshot(sharedTabLabel: "1", soloTabLabel: "2"))
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            chatPrefetchRetryDelay: .milliseconds(20),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: ReconnectPolicy(
+                        initialDelay: .milliseconds(10), multiplier: 2, maxDelay: .milliseconds(50)),
+                    keepalive: nil)
+            })
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil { store.agents.count == 3 }
+
+        let claudeRow = try #require(store.agents.first { $0.agent.paneID == "w1:p1" })
+        let codexRow = try #require(store.agents.first { $0.agent.paneID == "w1:p2" })
+        let soloRow = try #require(store.agents.first { $0.agent.paneID == "w1:p3" })
+
+        #expect(store.titleRenameStore(for: claudeRow)?.tabRename?.isOn == false)
+        #expect(store.titleRenameStore(for: codexRow)?.tabRename?.isOn == false)
+        #expect(store.titleRenameStore(for: soloRow)?.tabRename?.isOn == true)
+
+        await transport.setSnapshot(
+            makeSnapshot(sharedTabLabel: "Fix login bug", soloTabLabel: "Solo Tab"))
+        await transport.emit(HerdrEvent(kind: GlobalEventKind.paneAgentDetected.kind, data: .object([:])))
+        try await waitUntil {
+            store.agents.first { $0.agent.paneID == "w1:p1" }?.customTabLabel == "Fix login bug"
+        }
+
+        let namedClaude = try #require(store.agents.first { $0.agent.paneID == "w1:p1" })
+        let namedCodex = try #require(store.agents.first { $0.agent.paneID == "w1:p2" })
+        let namedSolo = try #require(store.agents.first { $0.agent.paneID == "w1:p3" })
+
+        #expect(AgentTerminalDisplayTitle.title(for: namedClaude) == "Claude task")
+        #expect(AgentTerminalDisplayTitle.title(for: namedCodex) == "Codex task")
+        #expect(AgentTerminalDisplayTitle.title(for: namedSolo) == "Solo Tab")
+        #expect(store.titleRenameStore(for: namedSolo)?.tabRename?.isOn == false)
     }
 
     @Test func renamingTheTabToo() async throws {

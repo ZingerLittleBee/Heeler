@@ -3662,7 +3662,8 @@ package final class ConsoleStore {
             agent.agent.tabID != RexOrganization.detachedTabID(ofSession: agent.agent.workspaceID)
         else { return nil }
         let hostID = agent.hostID, tabID = agent.agent.tabID, instance = hostCores[hostID]
-        return AgentTitleRenameStore.TabRenameOption(isOn: agent.customTabLabel == nil) { [weak self] name in
+        let isOn = agent.tabPaneCount <= 1 && agent.customTabLabel == nil
+        return AgentTitleRenameStore.TabRenameOption(isOn: isOn) { [weak self] name in
             guard let self else { throw TransportError.cancelled }
             try await self.renameTab(tabID, label: name, on: hostID, keepingTo: instance)
         }
