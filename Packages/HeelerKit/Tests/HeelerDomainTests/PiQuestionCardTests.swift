@@ -3,10 +3,46 @@ import Testing
 
 import HeelerCore
 import HeelerChatCore
+import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
+import HeelerTransportTestSupport
 import HeelerDomainTestSupport
+import HeelerExtensionCore
+
+private actor PiAnswerScriptRecorder {
+    var scripts: [String] = []
+    func record(_ script: Data) -> String {
+        scripts.append(String(decoding: script, as: UTF8.self))
+        return "HEELER_PI_RESULT\n{\"ok\":true}\n"
+    }
+}
+
+private struct PiAnswerHostServices: HostServices {
+    let files: VirtualHostFiles
+    let recorder: PiAnswerScriptRecorder
+
+    func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
+        try await files.readRange(range)
+    }
+
+    func fileStatus(atPath path: String) async throws -> RemoteFileStatus? {
+        try await files.fileStatus(atPath: path)
+    }
+
+    func listFiles(_ request: RemoteFileListingRequest) async throws -> RemoteFileListing? {
+        try await files.listFiles(request)
+    }
+
+    func hostHomeDirectory() async throws -> String {
+        try await files.home()
+    }
+
+    func runPiQuestionAnswer(_ script: Data) async throws -> String {
+        await recorder.record(script)
+    }
+}
 
 @MainActor
 @Suite("Pi question card", .timeLimit(.minutes(1)))
@@ -147,5 +183,107 @@ struct PiQuestionCardTests {
         #expect(PiQuestionAnswer.outcome(stdout: "HEELER_PI_RESULT\n{\"ok\":false,\"code\":\"not_found\"}\n") == .absent)
         #expect(PiQuestionAnswer.outcome(stdout: "HEELER_PI_PENDING\n") == .unknown)
         #expect(PiQuestionAnswer.outcome(stdout: "") == .unknown)
+    }
+
+    @Test func tmuxHostKeepsAnswerPiQuestionAfterCheckedChatTyping() async throws {
+        let host = HeelerCore.Host(
+            address: "mac.example",
+            username: "dev",
+            serverKind: .tmux,
+            tmuxPaths: ScriptedTmuxHost.paths())
+        let files = VirtualHostFiles(home: ScriptedTmuxHost.home)
+        let tmux = ScriptedTmuxHost(kernel: "Linux", virtualFiles: files)
+        await tmux.setPanes([
+            .make(processID: 4000, command: "pi", path: "/work/app", arguments: ["pi"]),
+        ])
+        let store = ConsoleStore(
+            prefetchesProcessBoundChats: false,
+            chatCache: VolatileChatTranscriptCache(),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions,
+                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
+                    keepalive: nil)
+            },
+            makeTmuxSession: { candidate in
+                TmuxHostSession(
+                    storedPaths: candidate.storedTmuxPaths,
+                    connect: { paths in
+                        await tmux.transport(socketName: candidate.tmuxSocketName, storedPaths: paths)
+                    },
+                    reconnectPolicy: ReconnectPolicy(
+                        initialDelay: .milliseconds(20), multiplier: 1, maxDelay: .milliseconds(40)),
+                    keepalive: KeepalivePolicy(interval: .seconds(60)),
+                    settledLoopLife: .zero)
+            })
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        var budget = PollBudget(.seconds(20))
+        while budget.hasTimeLeft, store.hostsAwaitingSnapshot.contains(host.id) {
+            try await budget.nextPoll()
+        }
+        let agent = try #require(store.agents.first)
+        let chat = try #require(store.chatStore(for: agent, program: .pi))
+        #expect(chat.screenIO.answerPiQuestion != nil)
+    }
+
+    @Test func herdrCoreHostKeepsAnswerPiQuestionAfterCheckedChatTyping() async throws {
+        let host = HeelerCore.Host(address: "box.example", username: "dev", serverKind: .herdrCore)
+        let files = VirtualHostFiles(home: "/home/dev")
+        let recorder = PiAnswerScriptRecorder()
+        let record = JSONValue.object([
+            "address": .string("t1"), "cwd": .string("/work/app"), "state": .string("live"),
+            "argv": .array([.string("pi")]), "keep": .bool(false), "title": .string(""),
+            "cols": .number(80), "rows": .number(24), "name": .null, "reason": .null,
+            "pid": .number(40),
+            "foreground": .object([
+                "pid": .number(40), "name": .string("pi"), "argv": .array([.string("pi")]),
+                "cwd": .string("/work/app"),
+            ]),
+            "status": .object(["state": .string("blocked"), "app": .string("pi")]),
+            "labels": .object([:]),
+        ])
+        let transport = ScriptedCoreTransport(
+            coreID: "c1",
+            subscribeResults: [
+                JSONValue.object(["seq": .number(1), "terminals": .array([record]), "channel": .number(1)])
+            ],
+            services: PiAnswerHostServices(files: files, recorder: recorder))
+        await transport.setKernel("Linux")
+        let store = ConsoleStore(
+            prefetchesProcessBoundChats: false,
+            chatCache: VolatileChatTranscriptCache(),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions,
+                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
+                    keepalive: nil)
+            },
+            makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
+            coreLinuxChatPrograms: [.claude, .pi, .omp])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        var budget = PollBudget(.seconds(20))
+        while budget.hasTimeLeft, store.hostsAwaitingSnapshot.contains(host.id) {
+            try await budget.nextPoll()
+        }
+        await store.resolveHostPlatform(host.id)
+        var platformBudget = PollBudget(.seconds(20))
+        while platformBudget.hasTimeLeft,
+            store.hostPlatforms[host.id] == nil || store.hostCoreKernels[host.id] != "Linux"
+        {
+            try await platformBudget.nextPoll()
+        }
+        let agent = try #require(store.agents.first)
+        let chat = try #require(store.chatStore(for: agent, program: .pi))
+        let answerPi = try #require(chat.screenIO.answerPiQuestion)
+        let outcome = try await answerPi("call|1", Data(#"{"cancel":true}"#.utf8))
+        #expect(outcome == .delivered)
+        let scripts = await recorder.scripts
+        #expect(scripts.count == 1)
+        #expect(scripts[0].contains("s='call_1'"))
+        #expect(scripts[0].contains(#"{"cancel":true}"#))
     }
 }
