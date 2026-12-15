@@ -52,6 +52,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Voice Input now inserts streamed dictation at the caret instead of the end of the draft. The live recorder shows the heard words at the caret, and the caret ends after them. (#1204)
 - Read **Usage** from the updated Heeler plugin folder immediately after updating the plugin in the app or on the Host. Heeler now drops stale on-disk and in-memory plugin cache entries when a plugin update finishes, when a read-back plugin status reports a different version or folder, and on pull-to-refresh in **Usage**, so newly added agents such as Oh My Pi appear right away. (#1231)
 - Recognize custom single-line Pi footers and integer or spaced context percentages in **Chat** so sending from the Composer works without falling back to the Agent terminal while still holding when a completion popup is open. (PR #1230)
 - Fix connecting to native Windows Hosts after 0.1.28 by shortening the PowerShell Server Kind detection script so its encoded command stays under Windows' 8,191-character command-line limit instead of exiting with status 1. (#1245)
