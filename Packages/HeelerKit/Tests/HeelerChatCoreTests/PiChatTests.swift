@@ -1562,6 +1562,25 @@ struct PiChatTests {
         #expect(!InputBoxStateDetector.detect(ANSIScreenDecoder.decode(twoBlankRows), program: .pi).isSendable)
     }
 
+    @Test func piCustomSingleLineAndIntegerFooterIsRecognized() {
+        let rule = String(repeating: "─", count: 40)
+        let editor = "\(rule)\r\n\u{1B}[7m \u{1B}[0m\r\n\(rule)"
+        func detect(_ below: String...) -> InputBoxState {
+            let rows = [editor] + below
+            return InputBoxStateDetector.detect(ANSIScreenDecoder.decode(rows.joined(separator: "\r\n")), program: .pi)
+        }
+        #expect(detect("model  12%/200k") == .empty(placeholder: nil))
+        #expect(detect("model  12% / 200k", "extension status") == .empty(placeholder: nil))
+        #expect(detect("0.0% / 500k (auto)") == .empty(placeholder: nil))
+        #expect(detect("12.34% / 1.5M") == .empty(placeholder: nil))
+        #expect(detect("? / 200k") == .empty(placeholder: nil))
+        #expect(detect("branch  model", "12% / 200k") == .empty(placeholder: nil))
+        #expect(detect("→ compact   Compact the session", "model  12% / 200k") == .overlay("→ compact   Compact the session"))
+        #expect(detect("❯ /model", "model  12% / 200k") == .overlay("❯ /model"))
+        #expect(detect("→ settings", "  model", "model  12% / 200k") == .overlay("→ settings"))
+        #expect(detect("→ compact   Compact the session", "~/app", "12% / 200k") == .overlay("→ compact   Compact the session"))
+    }
+
     /// Live frames with a real model: the editor keeps its cursor cell while
     /// the top rule carries the spinner (pi-31, pi-37), queued steers sit
     /// above it (pi-34, pi-35), and a retry countdown or compaction leaves
