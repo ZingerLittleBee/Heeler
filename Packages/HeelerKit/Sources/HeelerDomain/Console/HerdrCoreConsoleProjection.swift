@@ -493,7 +493,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             return
         case .title(let terminal, let title):
             guard let index = records.firstIndex(where: { $0.address == terminal }) else { return }
-            let previousAgent = HerdrCoreAgentRule.agent(in: records[index])
+            let previousRecord = records[index]
+            let previousAgent = HerdrCoreAgentRule.agent(in: previousRecord)
             let wasDone = memory.turnStates(for: host.id)[terminal]?.isDone == true
             records[index].title = title
             let nextAgent = HerdrCoreAgentRule.agent(in: records[index])
@@ -505,6 +506,13 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 return
             }
             guard !isAwaitingSnapshot else { return }
+            if HerdrCoreOrganization.tabLabel(named: "", lead: previousRecord)
+                != HerdrCoreOrganization.tabLabel(named: "", lead: records[index])
+            {
+                rebuildRows()
+                publish()
+                return
+            }
             if foldTitle(title, for: terminal) {
                 publish()
             }
@@ -632,7 +640,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         let row = HerdrCoreOrganization.rowInfo(
             record, tabID: terminal.tabID, workspaceID: terminal.workspaceID,
             isDone: memory.turnStates(for: host.id)[address]?.isDone == true)
-        guard row.agent?.agent == terminal.snapshotAgentKind else { return false }
+        guard row.agent?.agent == terminal.snapshotAgentKind,
+            terminal.pane.title == row.pane.title
+        else { return false }
         if let info = row.agent {
             guard var agent = agentsByPane[address] else { return false }
             agent.agent = Agent(info)

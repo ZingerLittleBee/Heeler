@@ -168,16 +168,9 @@ package enum HerdrCoreOrganization {
         record.labels.keys.contains { $0.hasPrefix("herdr.") }
     }
 
-    /// A Tab's label as the desktop app's tabs mod shows it. The document never
-    /// stores a name for a Tab nobody renamed, so a Tab with no name, or one named
-    /// for its program, reads as its lead Terminal's title, skipping a title that
-    /// is only a path. With neither, the label stays as it was and the Console
-    /// reads the Tab's place, "Tab N". The rule follows a report on #1227 of the
-    /// mod's `label(tab, lead)`; the document is never written, so the desktop
-    /// app's titles stay live.
     static func tabLabel(named name: String, lead: HerdrCoreTerminalRecord?) -> String {
         guard let lead else { return name }
-        let program = programName(of: lead)
+        let program = tabProgramName(of: lead)
         let named = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !named.isEmpty, named != program { return name }
         let title = TerminalTitleGlyphs.strip(lead.title).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -185,15 +178,17 @@ package enum HerdrCoreOrganization {
         return title
     }
 
-    private static func programName(of record: HerdrCoreTerminalRecord) -> String {
+    private static func tabProgramName(of record: HerdrCoreTerminalRecord) -> String {
         if let kind = HerdrCoreAgentRule.agent(in: record)?.kind { return kind }
-        return record.argv.first.map { ($0 as NSString).lastPathComponent } ?? ""
+        return programName(record) ?? ""
     }
 
-    /// A title that is a single path, such as `~/work/app` or `C:\work\app`.
     private static func isOnlyPath(_ title: String) -> Bool {
         guard !title.contains(where: \.isWhitespace) else { return false }
-        if title.hasPrefix("/") || title.hasPrefix("~") || title.hasPrefix("./") || title.hasPrefix("../") {
+        if title.hasPrefix("/") || title.hasPrefix("~") || title.hasPrefix("./")
+            || title.hasPrefix("../") || title.hasPrefix(".\\") || title.hasPrefix("..\\")
+            || title.hasPrefix("\\\\")
+        {
             return true
         }
         let characters = Array(title)
