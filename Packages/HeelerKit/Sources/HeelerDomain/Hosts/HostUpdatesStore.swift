@@ -687,7 +687,9 @@ extension HostUpdatesStore.Work {
                     let plugin = try await console.withNotificationTransport(for: id) {
                         try await $0.readHeelerPlugin()
                     }
-                    return HeelerPluginStatus(.success(plugin))
+                    let status = HeelerPluginStatus(.success(plugin))
+                    await console.notePluginStatusNow(status, for: id)
+                    return status
                 } catch {
                     return HeelerPluginStatus(.failure(error))
                 }

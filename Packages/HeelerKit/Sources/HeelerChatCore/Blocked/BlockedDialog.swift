@@ -66,6 +66,7 @@ package enum BlockedDialogKind: String, Sendable, Hashable, CaseIterable {
     case agyWorkspaceTrust
 
     case piQuestion
+    case piWorkspaceTrust
 
     case devinWorkspaceTrust, devinPermission, devinQuestion, devinPlan
     case droidWorkspaceTrust, droidPermission, droidQuestion, droidQuestionReview
@@ -84,7 +85,7 @@ package enum BlockedDialogKind: String, Sendable, Hashable, CaseIterable {
             .droid
         case .ompApproval, .ompQuestion, .ompQuestionReview:
             .omp
-        case .piQuestion:
+        case .piQuestion, .piWorkspaceTrust:
             .pi
         case .grokPermission, .grokQuestion, .grokCancelTurn, .grokFork:
             .grok
@@ -589,10 +590,10 @@ package enum BlockedDialogParser {
         case .grok: GrokDialogParser.parse(screen)
         case .opencode: OpenCodeDialogParser.parse(screen)
         case .agy: AgyDialogParser.parse(screen)
-        // Pi has no dialog parser yet.
         case .droid: DroidDialog.parse(screen)
         case .devin: DevinDialog.parse(screen)
-        case .pi, .amp: .none
+        case .pi: PiDialogParser.parse(screen)
+        case .amp: .none
         }
     }
 }

@@ -115,7 +115,7 @@ package enum BlockedRequestMatch {
         case .piQuestion:
             return request.toolName == PiQuestionAnswer.toolName && request.questions.map(\.text) == dialog.body
         case .claudeWorkspaceTrust, .codexWorkspaceTrust, .codexNetwork, .grokCancelTurn, .grokFork,
-            .agyWorkspaceTrust:
+            .agyWorkspaceTrust, .piWorkspaceTrust:
             return false
         }
     }

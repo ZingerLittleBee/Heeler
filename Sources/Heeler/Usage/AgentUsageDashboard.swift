@@ -197,27 +197,35 @@ struct AgentUsageDashboard: View {
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.frame(in: .global).minY
         } action: { barBottom = $0 }
-        .refreshable { await refresh() }
+        .refreshable {
+            await Task { @MainActor in
+                await refresh()
+            }.value
+        }
     }
 
     private var isWide: Bool { layoutWidth == .wide }
 
     private func refresh() async {
+        var connected: [AgentUsageHostEntry] = []
+        for entry in scopedEntries {
+            if entry.isConnected {
+                connected.append(entry)
+            } else {
+                for store in entry.servers.map(\.store) {
+                    Task { await store.pullToRefresh() }
+                }
+            }
+        }
+        guard !connected.isEmpty else { return }
         await withDiscardingTaskGroup { group in
-            for entry in scopedEntries {
-                if entry.isConnected {
-                    let activeStore = entry.store
-                    let siblingStores = entry.servers.filter { $0.id != entry.recordID }.map(\.store)
-                    group.addTask {
-                        await Self.refreshConnectedEntry(
-                            activeStore: activeStore,
-                            siblingStores: siblingStores)
-                    }
-                } else {
-                    let stores = entry.servers.map(\.store)
-                    for store in stores {
-                        group.addTask { await store.pullToRefresh() }
-                    }
+            for entry in connected {
+                let activeStore = entry.store
+                let siblingStores = entry.servers.filter { $0.id != entry.recordID }.map(\.store)
+                group.addTask {
+                    await Self.refreshConnectedEntry(
+                        activeStore: activeStore,
+                        siblingStores: siblingStores)
                 }
             }
         }
