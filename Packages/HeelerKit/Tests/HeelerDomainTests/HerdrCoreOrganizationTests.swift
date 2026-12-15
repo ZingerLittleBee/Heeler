@@ -19,17 +19,27 @@ import HeelerExtensionCore
 struct HerdrCoreOrganizationTests {
     private static func record(
         _ address: String, cwd: String = "/work/app", labels: [String: String] = [:],
-        parent: String? = nil, state: String = "live", foregroundCwd: String? = nil
+        parent: String? = nil, state: String = "live", foregroundName: String? = nil,
+        foregroundArgv: [String]? = nil, foregroundCwd: String? = nil, title: String? = nil,
+        argv: [String] = [], statusApp: String? = nil
     ) throws -> HerdrCoreTerminalRecord {
         var fields: [String: JSONValue] = [
             "address": .string(address), "cwd": .string(cwd), "state": .string(state),
             "labels": .object(labels.mapValues(JSONValue.string)),
         ]
         if let parent { fields["parent"] = .string(parent) }
-        if let foregroundCwd {
-            fields["foreground"] = .object([
-                "pid": .number(9), "name": .string("zsh"), "cwd": .string(foregroundCwd),
-            ])
+        if let title { fields["title"] = .string(title) }
+        if !argv.isEmpty { fields["argv"] = .array(argv.map(JSONValue.string)) }
+        if foregroundCwd != nil || foregroundName != nil || foregroundArgv != nil {
+            var fg: [String: JSONValue] = [
+                "pid": .number(9), "name": .string(foregroundName ?? "zsh"),
+                "cwd": .string(foregroundCwd ?? cwd),
+            ]
+            if let foregroundArgv { fg["argv"] = .array(foregroundArgv.map(JSONValue.string)) }
+            fields["foreground"] = .object(fg)
+        }
+        if let statusApp {
+            fields["status"] = .object(["state": .string("working"), "app": .string(statusApp)])
         }
         return try HerdrCoreWire.typed(.object(fields))
     }
@@ -135,6 +145,78 @@ struct HerdrCoreOrganizationTests {
         // The third of three, though the first has no Terminal here.
         #expect(rows["t1"]?.displayTabTitle == "Tab 3")
         #expect(rows["t2"]?.displayTabTitle == "Tab \u{201C}review\u{201D}")
+    }
+
+    @Test func anUnnamedTabReadsItsLeadAgentsTitleLikeTheDesktopApp() throws {
+        let document = try Self.document([
+            CoreDesktopJSON.space("s1", name: "Alpha", tabs: [
+                CoreDesktopJSON.tab("tb1"), CoreDesktopJSON.tab("tb2"), CoreDesktopJSON.tab("tb3"),
+                CoreDesktopJSON.tab("tb4", name: "review"), CoreDesktopJSON.tab("tb5", name: "Claude Code"),
+                CoreDesktopJSON.tab("tb6"), CoreDesktopJSON.tab("tb7"), CoreDesktopJSON.tab("tb8"),
+                CoreDesktopJSON.tab("tb9"), CoreDesktopJSON.tab("tb10"), CoreDesktopJSON.tab("tb11", name: "zsh"),
+                CoreDesktopJSON.tab("tb12", name: "Claude"), CoreDesktopJSON.tab("tb13"),
+            ])
+        ])
+        let result = Self.build(
+            [
+                try Self.record(
+                    "t1", labels: Self.desktop("s1", "tb1"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: "✳ Knowledge Agent notes", argv: ["/bin/zsh"],
+                    statusApp: "claude-code"),
+                try Self.record(
+                    "t2", labels: Self.desktop("s1", "tb2"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: "~/my project", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t3", labels: Self.desktop("s1", "tb3"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: #"C:\work\my app"#, argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t4", labels: Self.desktop("s1", "tb4"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: "Something else", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t5", labels: Self.desktop("s1", "tb5"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: "Fix login redirect", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t6", labels: Self.desktop("s1", "tb6"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: "zinger@studio:~/work/app", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t7", labels: Self.desktop("s1", "tb7"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: "t7", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t8", labels: Self.desktop("s1", "tb8"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: "Claude Code", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t9", labels: Self.desktop("s1", "tb9"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: "claude", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t10", labels: Self.desktop("s1", "tb10"), foregroundName: "zsh",
+                    foregroundArgv: ["zsh"], title: "Build log", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t11", labels: Self.desktop("s1", "tb11"), foregroundName: "zsh",
+                    foregroundArgv: ["zsh"], title: "vim notes.md", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t12", labels: Self.desktop("s1", "tb12"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: "Should keep custom Claude", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t13", labels: Self.desktop("s1", "tb13"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: #".\notes"#, argv: ["/bin/zsh"]),
+            ], document: document)
+        let labels = Dictionary(uniqueKeysWithValues: result.snapshot.tabs.map { ($0.tabID, $0.label) })
+        let ids = result.snapshot.tabs.map(\.tabID)
+        #expect(ids.count == 13)
+        #expect(labels[ids[0]] == "Knowledge Agent notes")
+        #expect(labels[ids[1]] == "")
+        #expect(labels[ids[2]] == "")
+        #expect(labels[ids[3]] == "review")
+        #expect(labels[ids[4]] == "Fix login redirect")
+        #expect(labels[ids[5]] == "")
+        #expect(labels[ids[6]] == "")
+        #expect(labels[ids[7]] == "")
+        #expect(labels[ids[8]] == "")
+        #expect(labels[ids[9]] == "")
+        #expect(labels[ids[10]] == "zsh")
+        #expect(labels[ids[11]] == "Claude")
+        #expect(labels[ids[12]] == #".\notes"#)
+        #expect(result.automaticTabIDs == [ids[0], ids[4], ids[12]])
     }
 
     @Test func aSpaceWithNoTerminalHereIsNotListed() throws {
