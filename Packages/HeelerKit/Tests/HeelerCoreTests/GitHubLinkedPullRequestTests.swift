@@ -83,6 +83,19 @@ struct GitHubLinkedPullRequestTests {
         #expect(detail.assignees == ["maintainer"])
     }
 
+    @Test func linkedPullRequestsWithSameUpdateTimeOrderById() throws {
+        let sameTime = "2027-01-14T00:00:00Z"
+        let second = pullRequest(id: "PR_b", number: 1302, state: "OPEN", author: "other", updatedAt: sameTime)
+        let first = pullRequest(id: "PR_a", number: 1305, state: "OPEN", author: "maintainer", updatedAt: sameTime)
+        let detail = try #require(
+            read(events: [
+                cross(second, closes: false),
+                cross(first, closes: false),
+            ]))
+        #expect(detail.linkedPullRequests.map(\.item.id) == ["PR_a", "PR_b"])
+        #expect(detail.linkedPullRequests.map(\.item.number) == [1305, 1302])
+    }
+
     @Test func noReferencesLeavesNoLinkedPullRequests() throws {
         let detail = try #require(read(events: []))
         #expect(detail.linkedPullRequests.isEmpty)
