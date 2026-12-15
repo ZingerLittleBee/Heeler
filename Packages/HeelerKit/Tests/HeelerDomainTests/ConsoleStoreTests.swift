@@ -306,6 +306,7 @@ struct ConsoleStoreTests {
             composerSend: true, chat: true, tabNames: true, closeTab: true,
             syncLayoutFromPlugin: true, retainsHiddenTerminals: false, copiesPaneID: true, movesPanes: true)
         expectedTUI.renamesConversationTitles = true
+        expectedTUI.renamesExistingTabs = true
         #expect(store.capabilities(for: tui.id) == expectedTUI)
         #expect(store.capabilities(for: tui.id).renameWorkspace(id: "w1"))
         #expect(!HostCapabilities(serverKind: .herdrTUI, platform: .nativeWindows).retainsHiddenTerminals)
@@ -2528,7 +2529,11 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the initial Agent should arrive") {
-            store.agents.map(\.agent.paneID) == ["w1:p1"]
+            let subscribedToPane =
+                await first.capturedSubscriptions.last?.contains {
+                    if case .pane(_, paneID: "w1:p1") = $0 { true } else { false }
+                } == true
+            return store.agents.map(\.agent.paneID) == ["w1:p1"] && subscribedToPane
         }
 
         // The launched pane's membership change forces the reinstall, and

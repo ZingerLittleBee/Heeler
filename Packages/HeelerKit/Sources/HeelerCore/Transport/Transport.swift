@@ -177,6 +177,8 @@ package protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
     /// or waiting on a delta.
     func renameAgent(_ params: AgentRenameParams) async throws
 
+    func renameTab(_ params: TabRenameParams) async throws -> TabInfoResponse
+
     /// Renames a workspace (`workspace.rename`): the Console management
     /// action (#98). The server accepts any label — empty, whitespace, and
     /// very long labels all pass (verified live against herdr 0.7.5); the
@@ -438,9 +440,21 @@ package enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, E
     /// follows a variadic flag typed in Arguments, still reads as a prompt.
     package func firstPromptArguments(_ prompt: String) -> [String]? {
         switch self {
-        case .claude, .codex: ["--", prompt]
-        case .gemini: ["--prompt-interactive=\(prompt)"]
+        case .claude, .codex, .pi, .omp, .devin: ["--", prompt]
+        case .droid: [prompt]
+        case .hermes: ["chat", "--query=\(prompt)"]
+        case .gemini, .qwen, .qodercli, .antigravity: ["--prompt-interactive=\(prompt)"]
+        case .copilot: ["--interactive=\(prompt)"]
+        case .opencode, .kilo: ["--prompt=\(prompt)"]
         default: nil
+        }
+    }
+
+    package func cannotCarryOnLaunchLine(_ prompt: String) -> Bool {
+        switch self {
+        case .pi, .omp: prompt.hasPrefix("@")
+        case .droid: prompt.hasPrefix("-")
+        default: false
         }
     }
 }
@@ -1516,5 +1530,11 @@ extension TransportError {
         default:
             false
         }
+    }
+}
+
+extension Transport {
+    package func renameTab(_ params: TabRenameParams) async throws -> TabInfoResponse {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Rename Tab"))
     }
 }

@@ -29,6 +29,8 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
     package let paneLabel: String?
     package let tabPosition: Int?
     package let workspaceTabCount: Int
+    package let tabPaneCount: Int
+    package let tabLabelIsAutomatic: Bool
     package let snapshotOrder: Int?
     package var sortBucket: Int?
 
@@ -55,6 +57,8 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
         paneLabel = agent.paneLabel
         tabPosition = agent.tabPosition
         workspaceTabCount = agent.workspaceTabCount
+        tabPaneCount = agent.tabPaneCount
+        tabLabelIsAutomatic = agent.tabLabelIsAutomatic
         snapshotOrder = agent.snapshotOrder
         sortBucket = agent.agent.status == .unknown ? nil : agent.agent.status.consoleSortBucket
     }
@@ -63,7 +67,7 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
         case hostID, paneID, terminalID, workspaceID, tabID, kind, name, title
         case terminalTitle, terminalTitleStripped, paneTitle, agentSession, tokens, conversationTitle, coreScope
         case cwd, foregroundCwd, workspaceLabel, tabLabel, paneLabel
-        case tabPosition, workspaceTabCount, snapshotOrder, sortBucket
+        case tabPosition, workspaceTabCount, tabPaneCount, tabLabelIsAutomatic, snapshotOrder, sortBucket
     }
 
     package init(from decoder: any Decoder) throws {
@@ -90,6 +94,8 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
         paneLabel = try container.decodeIfPresent(String.self, forKey: .paneLabel)
         tabPosition = try container.decodeIfPresent(Int.self, forKey: .tabPosition)
         workspaceTabCount = try container.decode(Int.self, forKey: .workspaceTabCount)
+        tabPaneCount = try container.decodeIfPresent(Int.self, forKey: .tabPaneCount) ?? 1
+        tabLabelIsAutomatic = try container.decodeIfPresent(Bool.self, forKey: .tabLabelIsAutomatic) ?? true
         snapshotOrder = try container.decodeIfPresent(Int.self, forKey: .snapshotOrder)
         sortBucket = try container.decodeIfPresent(Int.self, forKey: .sortBucket)
     }
@@ -107,8 +113,9 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
             workspaceLabel: workspaceLabel, repositoryCheckout: nil,
             backend: host.serverKind.agentBackend,
             hostUsername: host.username, tabLabel: tabLabel, tabPosition: tabPosition,
-            workspaceTabCount: workspaceTabCount, snapshotOrder: snapshotOrder,
-            paneLabel: paneLabel)
+            workspaceTabCount: workspaceTabCount, tabPaneCount: tabPaneCount,
+            snapshotOrder: snapshotOrder, paneLabel: paneLabel,
+            tabLabelIsAutomatic: tabLabelIsAutomatic)
     }
 
     package func isValid(for host: HeelerCore.Host) -> Bool {

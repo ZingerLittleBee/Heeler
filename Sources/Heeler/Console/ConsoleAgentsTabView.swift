@@ -724,6 +724,12 @@ extension ConsoleView {
                         titleRename = console.titleRenameStore(for: currentAgent(agent))
                     }
                 }
+                if renamesExistingTabs {
+                    Button("Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis") {
+                        tabRename = TabRenameRequest(hostID: agent.hostID, tabID: agent.agent.tabID,
+                                                     label: agent.tabLabel ?? "", instance: console.hostCores[agent.hostID])
+                    }
+                }
                 if offers.opensInNewWindow, !isShownInWindow {
                     Button("Open in New Window", systemImage: "plus.rectangle.on.rectangle") {
                         openInNewWindow(currentAgent(agent))
@@ -739,12 +745,6 @@ extension ConsoleView {
                 if offersHandOff {
                     Button(HandOffCopy.action, systemImage: HandOffCopy.symbol) {
                         handOffRequest = HandOffRequest(source: currentAgent(agent))
-                    }
-                }
-                if renamesExistingTabs {
-                    Button("Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis") {
-                        tabRename = TabRenameRequest(hostID: agent.hostID, tabID: agent.agent.tabID,
-                                                     label: agent.tabLabel ?? "", instance: console.hostCores[agent.hostID])
                     }
                 }
                 if offers.moves, !isSaved {
