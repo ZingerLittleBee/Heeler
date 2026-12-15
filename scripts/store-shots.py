@@ -112,6 +112,7 @@ DIFF_PROMPT = ("Using your Edit tool only, cap the retry delay with the configur
                "Reply with one short sentence.")
 STAGED_PATHS = ("src/config.js", "src/retry.js", "test/retry.test.js")
 MACHINES = (("Studio Mac", "", "studio-mac.local"), ("Build Server", "build", "build-server.local"))
+TRUST_PROMPTS = {"claude": ("one you trust", ("Down", "Enter")), "codex": ("Trust this folder", ("Enter",))}
 
 
 def encode_claude_project(path: Path) -> str:
@@ -334,15 +335,18 @@ class Rig:
         pane = created["result"]["root_pane"]["pane_id"]
         extra = (["--permission-mode", "acceptEdits", "--settings", '{"language":"English"}']
                  if agent.kind == "claude" else ["--no-daemon", "-a", "on-request", "-s", "workspace-write"])
-        reply = self.herdr(agent.session, "agent", "start", agent.name, "--kind", agent.kind,
-                           "--pane", pane, "--timeout", "40000", "--", *extra, check=False)
-        if reply.get("error", {}).get("code") == "agent_not_ready":
-            # A first run in this folder stops at its trust prompt, and Claude's default is "No".
-            keys = ["Down", "Enter"] if agent.kind == "claude" else ["Enter"]
-            self.herdr(agent.session, "pane", "send-keys", pane, *keys)
+        self.herdr(agent.session, "agent", "start", agent.name, "--kind", agent.kind,
+                   "--pane", pane, "--timeout", "40000", "--", *extra, check=False)
+        question, keys = TRUST_PROMPTS[agent.kind]
         for _ in range(40):
-            if self.status(agent) in ("idle", "done"):
+            state = self.status(agent)
+            if state in ("idle", "done"):
                 return
+            if state == "blocked" and question in self.backend(
+                    "run", "--session", agent.session, "--", "pane", "read", pane, check=False):
+                self.herdr(agent.session, "pane", "send-keys", pane, *keys)
+                time.sleep(3)
+                continue
             time.sleep(1.5)
         raise SystemExit(f"{agent.name} never became ready: {self.status(agent)}")
 
