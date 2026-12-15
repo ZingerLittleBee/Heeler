@@ -2,58 +2,63 @@ import SwiftUI
 import UIKit
 import HeelerCore
 
-/// Which password prompt a Shell Terminal offers to fill, from what its
-/// viewport shows.
-///
-/// A filled prompt stays on screen, since nothing echoes, until the user
-/// presses Return. Offering it again would invite a second fill, so the offer
-/// stays down until new output changes the screen.
-///
-/// The keyboard coming back after a fill resizes the pane, and the redraw
-/// shows the same screen with blank rows, or rows at the top, added or taken
-/// away. So screens compare by their lines with text, the shorter being the
-/// tail of the longer. A retry prompt is new output: it adds lines at the
-/// bottom even when they repeat the ones before.
 @MainActor
 @Observable
 final class ShellTerminalPasswordPrompts {
-    /// The prompt the Fill Password button offers; nil hides the button.
     private(set) var offered: TerminalPasswordPrompt?
+    private(set) var showsEnteredNotice = false
 
     @ObservationIgnored private var viewport = ""
-    /// The screen's lines with text at the last fill, while it is still up.
     @ObservationIgnored private var filledLines: [String]?
 
-    /// The prompt on screen now, offered or not, for the sheet to quote.
     var onScreen: TerminalPasswordPrompt? { TerminalPasswordPrompt(viewport: viewport) }
 
     func viewportDidChange(_ text: String) {
         viewport = text
         if let filledLines {
             let lines = TerminalPasswordPrompt.textLines(of: text)
-            guard !Self.isSameScreen(filledLines, lines) else { return }
+            guard !Self.isSameScreen(filled: filledLines, current: lines) else { return }
             self.filledLines = nil
+            if showsEnteredNotice { showsEnteredNotice = false }
         }
         let prompt = TerminalPasswordPrompt(viewport: text)
         if prompt != offered { offered = prompt }
     }
 
     func didFill() {
-        // With no prompt on screen there is no offer to hold down.
-        filledLines = onScreen == nil ? nil : TerminalPasswordPrompt.textLines(of: viewport)
+        filledLines = TerminalPasswordPrompt.textLines(of: viewport)
         if offered != nil { offered = nil }
+        if !showsEnteredNotice { showsEnteredNotice = true }
     }
 
-    /// A replacement surface starts from its own output.
+    func didSendInput(_ data: Data) {
+        guard showsEnteredNotice, Self.submitsOrCancelsPassword(data) else { return }
+        showsEnteredNotice = false
+    }
+
     func reset() {
         viewport = ""
         filledLines = nil
         if offered != nil { offered = nil }
+        if showsEnteredNotice { showsEnteredNotice = false }
     }
 
-    private static func isSameScreen(_ a: [String], _ b: [String]) -> Bool {
-        let (longer, shorter) = a.count >= b.count ? (a, b) : (b, a)
-        return longer.suffix(shorter.count).elementsEqual(shorter)
+    static func isSameScreen(filled: [String], current: [String]) -> Bool {
+        if current.count == filled.count {
+            return current == filled
+        }
+        if filled.isEmpty || current.isEmpty {
+            return false
+        }
+        if current.count < filled.count {
+            return filled.suffix(current.count).elementsEqual(current)
+        }
+        return current.suffix(filled.count).elementsEqual(filled)
+            && !current.prefix(filled.count).elementsEqual(filled)
+    }
+
+    private static func submitsOrCancelsPassword(_ data: Data) -> Bool {
+        data.contains { $0 == 0x0D || $0 == 0x0A || $0 == 0x03 || $0 == 0x04 }
     }
 }
 
@@ -99,6 +104,31 @@ private struct ShellTerminalPasswordButtonLabelStyle: LabelStyle {
     }
 }
 
+struct ShellTerminalPasswordEnteredNotice: View {
+    let palette: TerminalThemePalette
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            Text("Password entered, press Return")
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(minHeight: 36)
+        .background { TerminalFloatingControlBackground(palette: palette) }
+        .padding(.vertical, 4)
+        .foregroundStyle(palette.foreground)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("shellTerminal.passwordEnteredNotice")
+    }
+}
+
 /// A secure field that iOS Password AutoFill can fill, whose text goes into
 /// the terminal without Return (`TerminalInputController.insertSecret`).
 /// The text lives only in this view's state and leaves with it.
@@ -111,6 +141,7 @@ struct ShellTerminalPasswordSheet: View {
 
     @State private var password = ""
     @State private var isRevealed = false
+    @State private var insertError: String?
     /// Just tall enough for the field and its notes, so the terminal's
     /// prompt stays in sight above the sheet and the keyboard. Larger text
     /// scrolls the form.
@@ -134,8 +165,17 @@ struct ShellTerminalPasswordSheet: View {
                             .truncationMode(.middle)
                     }
                 } footer: {
-                    Text(footer)
+                    if let insertError {
+                        Label(insertError, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("shellTerminal.passwordInsertError")
+                    } else {
+                        Text(footer)
+                    }
                 }
+            }
+            .onChange(of: password) { _, _ in
+                if insertError != nil { insertError = nil }
             }
             .navigationTitle("Password")
             .navigationBarTitleDisplayMode(.inline)
@@ -168,7 +208,9 @@ struct ShellTerminalPasswordSheet: View {
     }
 
     private var footer: String {
-        if prompt == nil {
+        if !canInsert {
+            String(localized: "The terminal isn’t ready for input.")
+        } else if prompt == nil {
             String(localized: "No password prompt is on screen. If nothing is asking for one, the password will show in the terminal. It’s typed in without Return.")
         } else {
             String(localized: "The password is typed in without Return. Press Return in the terminal to submit it.")
@@ -176,8 +218,28 @@ struct ShellTerminalPasswordSheet: View {
     }
 
     private func insert() {
-        guard !password.isEmpty, canInsert else { return }
-        if onInsert(password) { password = "" }
+        guard !password.isEmpty else { return }
+        guard canInsert else {
+            showInsertError(
+                String(localized: "Couldn’t enter the password. Check that the terminal is connected and try again."))
+            return
+        }
+        if onInsert(password) {
+            insertError = nil
+            password = ""
+        } else if password.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
+            showInsertError(
+                String(localized: "Couldn’t enter the password. Remove line breaks or control characters and try again."))
+        } else {
+            showInsertError(
+                String(localized: "Couldn’t enter the password. Check that the terminal is connected and try again."))
+        }
+    }
+
+    private func showInsertError(_ message: String) {
+        insertError = message
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        AccessibilityNotification.Announcement(message).post()
     }
 }
 

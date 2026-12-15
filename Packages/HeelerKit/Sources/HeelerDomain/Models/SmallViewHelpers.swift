@@ -3,7 +3,10 @@ import HeelerCore
 
 package enum AgentTerminalDisplayTitle {
     package static func title(for agent: ConsoleAgent) -> String {
-        agent.agent.title.isEmpty ? agent.agent.displayName : agent.agent.title
+        if agent.tabPaneCount <= 1, let tab = agent.customTabLabel {
+            return tab
+        }
+        return agent.agent.title.isEmpty ? agent.agent.displayName : agent.agent.title
     }
 }
 

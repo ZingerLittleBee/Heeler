@@ -520,6 +520,9 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             inventory: RexOrganization.build(
                 inventory, doneTerminals: doneTerminals, checkouts: knownCheckouts))
         var agents = builder.agentRows(liveChange: { _ in nil })
+        for (paneID, candidate) in agents where candidate.agent.tabID == RexOrganization.detachedTabID(ofSession: candidate.agent.workspaceID) {
+            agents[paneID]?.tabLabelIsAutomatic = true
+        }
         for (paneID, candidate) in agents {
             guard let previous = previousAgents[paneID],
                 candidate.agent.terminalTitle != previous.agent.terminalTitle

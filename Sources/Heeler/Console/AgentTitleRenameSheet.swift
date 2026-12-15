@@ -48,6 +48,20 @@ struct AgentTitleRenameSheet: View {
                         )
                     }
                 }
+                if store.tabRename != nil {
+                    Section {
+                        Toggle(isOn: Binding(
+                            get: { store.tabRename?.isOn ?? false },
+                            set: { store.tabRename?.isOn = $0 })
+                        ) {
+                            Text("Also rename the Tab", comment: "Switch in the Rename sheet that also sets the Tab's name on the Host to the new title.")
+                        }
+                        .disabled(store.isBusy)
+                    } footer: {
+                        Text("Sets the Tab's name on the Host to this title, so a session needs one rename.",
+                            comment: "Footer under the switch that also renames the Tab.")
+                    }
+                }
                 Section {
                     Button {
                         Task { await store.generate() }
@@ -96,7 +110,7 @@ struct AgentTitleRenameSheet: View {
                 presenting: store.deferredSaveConfirmation
             ) { confirmation in
                 Button("Save") {
-                    store.confirmDeferredSave(confirmation, suppressNextTime: false)
+                    Task { await store.confirmDeferredSave(confirmation, suppressNextTime: false) }
                 }
                 Button(
                     String(
@@ -104,7 +118,7 @@ struct AgentTitleRenameSheet: View {
                         comment: "Alert button that queues a title rename until the Agent stops and suppresses this confirmation next time."
                     )
                 ) {
-                    store.confirmDeferredSave(confirmation, suppressNextTime: true)
+                    Task { await store.confirmDeferredSave(confirmation, suppressNextTime: true) }
                 }
                 Button("Cancel", role: .cancel) {
                     store.cancelDeferredSave()

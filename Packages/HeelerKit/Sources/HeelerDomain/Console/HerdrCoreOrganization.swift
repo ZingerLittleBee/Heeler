@@ -21,13 +21,16 @@ package enum HerdrCoreOrganization {
         /// The directories whose Checkouts these Workspaces are in: one for each
         /// Workspace, which also names an unnamed space.
         package let checkoutDirectories: [String]
+        package let automaticTabIDs: Set<String>
 
         package init(
             snapshot: SessionSnapshot,
-            checkoutDirectories: [String]
+            checkoutDirectories: [String],
+            automaticTabIDs: Set<String> = []
         ) {
             self.snapshot = snapshot
             self.checkoutDirectories = checkoutDirectories
+            self.automaticTabIDs = automaticTabIDs
         }
     }
 
@@ -85,6 +88,7 @@ package enum HerdrCoreOrganization {
         var panes: [PaneInfo] = []
         var agents: [AgentInfo] = []
         var checkoutDirectories: [String] = []
+        var automaticTabIDs: Set<String> = []
         let listed = (spaces + derived).filter { workspace in
             workspace.tabs.contains { !$0.panes.isEmpty }
         }
@@ -107,9 +111,12 @@ package enum HerdrCoreOrganization {
                 label = folderName(folder.isEmpty ? workspace.folder : folder, home: home)
             }
             for (tabPosition, tab) in workspace.tabs.enumerated() {
+                let resolvedLabel = Self.tabLabel(named: tab.label, lead: members[tabPosition].first)
+                if resolvedLabel.isAutomatic { automaticTabIDs.insert(tab.id) }
                 tabs.append(
                     TabInfo(
-                        agentStatus: .unknown, focused: false, label: tab.label,
+                        agentStatus: .unknown, focused: false,
+                        label: resolvedLabel.label,
                         number: tabPosition + 1, paneCount: members[tabPosition].count,
                         tabID: tab.id, workspaceID: workspace.id))
                 for record in members[tabPosition] {
@@ -132,7 +139,8 @@ package enum HerdrCoreOrganization {
             snapshot: SessionSnapshot(
                 agents: agents, layouts: [], panes: panes, protocolVersion: 0, tabs: tabs,
                 version: "", workspaces: workspaces),
-            checkoutDirectories: checkoutDirectories)
+            checkoutDirectories: checkoutDirectories,
+            automaticTabIDs: automaticTabIDs)
     }
 
     /// The main checkout is the repository's identity, as a core has no other.
@@ -165,6 +173,55 @@ package enum HerdrCoreOrganization {
 
     private static func hasDesktopLabel(_ record: HerdrCoreTerminalRecord) -> Bool {
         record.labels.keys.contains { $0.hasPrefix("herdr.") }
+    }
+
+    struct ResolvedTabLabel: Equatable {
+        let label: String
+        let isAutomatic: Bool
+    }
+
+    static func tabLabel(named name: String, lead: HerdrCoreTerminalRecord?) -> ResolvedTabLabel {
+        guard let lead, let agent = HerdrCoreAgentRule.agent(in: lead) else {
+            return ResolvedTabLabel(label: name, isAutomatic: false)
+        }
+        let programNames = agentProgramNames(of: lead, agent: agent)
+        let named = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !named.isEmpty, !programNames.contains(named) {
+            return ResolvedTabLabel(label: name, isAutomatic: false)
+        }
+        let title = TerminalTitleGlyphs.strip(lead.title).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty,
+            !startsWithPath(lead.title),
+            !title.contains("@"),
+            title != lead.address,
+            title != lead.name,
+            !programNames.contains(title),
+            title.lowercased() != agent.kind.lowercased()
+        else { return ResolvedTabLabel(label: name, isAutomatic: false) }
+        return ResolvedTabLabel(label: title, isAutomatic: true)
+    }
+
+    private static func agentProgramNames(
+        of record: HerdrCoreTerminalRecord, agent: HerdrCoreAgent
+    ) -> Set<String> {
+        var names: Set<String> = [agent.kind]
+        if let display = SupportedAgentKind(rawValue: agent.kind)?.displayName {
+            names.insert(display)
+        } else if let program = programName(record), !program.isEmpty {
+            names.insert(program)
+        }
+        return names
+    }
+
+    private static func startsWithPath(_ rawTitle: String) -> Bool {
+        let rest = rawTitle.drop { !($0.isLetter || $0.isNumber || $0 == "~" || $0 == "/") }
+        if rest.hasPrefix("~") || rest.hasPrefix("/") { return true }
+        var iterator = rest.makeIterator()
+        guard let drive = iterator.next(), drive.isASCII, drive.isLetter,
+            let colon = iterator.next(), colon == ":",
+            let slash = iterator.next(), slash == "\\"
+        else { return false }
+        return true
     }
 
     static func hasSamePlacementLabels(_ previous: [String: String], _ next: [String: String]) -> Bool {
