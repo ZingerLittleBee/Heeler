@@ -303,6 +303,9 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: xcode-27
     timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: write
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -341,17 +344,33 @@ jobs:
           restore-keys: |
             spm-${{ runner.os }}-
 
+      - name: Compute compilation cache keys
+        id: cas-key
+        if: steps.scope.outputs.app == 'true'
+        env:
+          DEPS_HASH: ${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+        run: |
+          sources=$(git rev-parse HEAD:Sources HEAD:Packages HEAD:Heeler.xcodeproj HEAD:project.yml | git hash-object --stdin)
+          {
+            printf 'deps=%s\n' "ios-deps-cas-v4-${{ runner.arch }}-$DEPS_HASH"
+            printf 'snapshot-prefix=%s\n' "ios-app-cas-v1-${{ runner.arch }}-$DEPS_HASH-"
+            printf 'snapshot=%s\n' "ios-app-cas-v1-${{ runner.arch }}-$DEPS_HASH-$sources"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Restore compilation cache
         id: compilation-cache
         if: steps.scope.outputs.app == 'true'
         uses: actions/cache/restore@v4
         with:
           path: .ci/app-compilation-cache
-          key: ios-deps-cas-v4-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
+          key: ${{ steps.cas-key.outputs.snapshot }}
           restore-keys: |
+            ${{ github.ref == 'refs/heads/main' && steps.cas-key.outputs.deps || steps.cas-key.outputs.snapshot-prefix }}
+            ${{ github.ref != 'refs/heads/main' && format('ios-app-cas-v1-{0}-', runner.arch) || '' }}
             ${{ github.ref != 'refs/heads/main' && format('ios-deps-cas-v4-{0}-', runner.arch) || '' }}
 
       - name: Build app and extensions
+        id: build-app
         if: steps.scope.outputs.app == 'true'
         timeout-minutes: 20
         run: |
@@ -365,9 +384,29 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/run-heelerssh-package-tests.sh
 
-      - name: Save compilation cache
-        if: ${{ success() && steps.scope.outputs.app == 'true' && github.ref == 'refs/heads/main' && steps.compilation-cache.outputs.cache-hit != 'true' }}
+      - name: Save dependency compilation cache
+        if: ${{ !cancelled() && steps.build-app.outcome == 'success' && github.ref == 'refs/heads/main' && steps.compilation-cache.outputs.cache-matched-key == '' }}
         uses: actions/cache/save@v4
         with:
           path: .ci/app-compilation-cache
-          key: ${{ steps.compilation-cache.outputs.cache-primary-key }}
+          key: ${{ steps.cas-key.outputs.deps }}
+
+      - name: Save compilation cache snapshot
+        id: save-snapshot
+        if: ${{ !cancelled() && steps.build-app.outcome == 'success' && github.ref == 'refs/heads/main' && steps.compilation-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .ci/app-compilation-cache
+          key: ${{ steps.cas-key.outputs.snapshot }}
+
+      - name: Delete superseded compilation cache snapshots
+        if: ${{ !cancelled() && steps.save-snapshot.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ steps.cas-key.outputs.snapshot }}
+        run: |
+          gh cache list --ref "$GITHUB_REF" --key ios-app-cas-v1- --limit 100 --json id,key \
+            --jq ".[] | select(.key != env.KEEP) | .id" |
+            while read -r id; do
+              gh cache delete "$id"
+            done
