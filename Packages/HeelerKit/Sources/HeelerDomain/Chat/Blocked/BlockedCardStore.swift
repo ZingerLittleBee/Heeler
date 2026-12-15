@@ -450,7 +450,7 @@ package final class BlockedCardStore {
     /// program reports a session, so an idle Agent without one is read for
     /// that screen alone (`observe`).
     private var readsIdleTrust: Bool {
-        activity == .idle && (([.codex, .agy].contains(program) && awaitingSession)
+        activity == .idle && (([.codex, .agy, .pi].contains(program) && awaitingSession)
             || (program.pinsComposerToSession && pendingRequests.isEmpty))
     }
 
@@ -462,7 +462,7 @@ package final class BlockedCardStore {
     /// Chat would hold a message there anyway, since agy shows no empty
     /// input box under the prompt.
     private var readsUnknownTrust: Bool {
-        (program == .agy || program.pinsComposerToSession) && activity == .unknown && awaitingSession
+        ([.agy, .pi].contains(program) || program.pinsComposerToSession) && activity == .unknown && awaitingSession
     }
 
     private var readsWorkingTrust: Bool {
@@ -866,7 +866,8 @@ package final class BlockedCardStore {
         let observation = await observe()
         let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
         let holdsAwaitingRexTrust =
-            readRexRequests != nil && observation?.result.dialog?.kind == .agyWorkspaceTrust
+            readRexRequests != nil
+            && [.agyWorkspaceTrust, .piWorkspaceTrust].contains(observation?.result.dialog?.kind)
             && captureSessionCheck?() == nil
             && (activity != .blocked || awaitingRexSessionCheck)
         let holdsAgyStartup =
@@ -1304,7 +1305,7 @@ package final class BlockedCardStore {
         rexKey(request: card.request, recordEnd: card.rexRecordEnd, kind: card.dialog.kind)
     }
 
-    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [.agyWorkspaceTrust]
+    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [.agyWorkspaceTrust, .piWorkspaceTrust]
 
     private static let recordedOnceAnswered: Set<BlockedDialogKind> = [.claudeQuestion, .claudeQuestionReview]
 
@@ -1559,7 +1560,8 @@ package final class BlockedCardStore {
         }
         guard readsIdleTrust || readsUnknownTrust || readsWorkingTrust else { return observation }
         switch observation.result.dialog?.kind {
-        case .codexWorkspaceTrust, .agyWorkspaceTrust, .devinWorkspaceTrust, .droidWorkspaceTrust: return observation
+        case .codexWorkspaceTrust, .agyWorkspaceTrust, .devinWorkspaceTrust, .droidWorkspaceTrust, .piWorkspaceTrust:
+            return observation
         default: return observation.withoutDialog
         }
     }

@@ -51411,6 +51411,28 @@
         }
       }
     },
+    "Not a Pi dialog." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi のダイアログではありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不是 Pi 对话框。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這不是 Pi 的對話框。"
+          }
+        }
+      }
+    },
     "Not a directory" : {
       "comment" : "Tool output when Grok Build reports only the failure's tag",
       "localizations" : {
@@ -53921,6 +53943,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请在 Droid 终端中打开 Mission Control 以查看或管理任务。"
+          }
+        }
+      }
+    },
+    "Open Pi's terminal to answer this prompt." : {
+      "comment" : "On a Blocked card that shows an excerpt of Pi's screen",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロンプトに回答するには Pi のターミナルを開いてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请打开 Pi 的终端以回答此提示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請開啟 Pi 的終端機以回答此提示。"
           }
         }
       }
