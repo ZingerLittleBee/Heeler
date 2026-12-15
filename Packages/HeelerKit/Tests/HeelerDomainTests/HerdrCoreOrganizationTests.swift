@@ -154,6 +154,7 @@ struct HerdrCoreOrganizationTests {
                 CoreDesktopJSON.tab("tb4", name: "review"), CoreDesktopJSON.tab("tb5", name: "Claude Code"),
                 CoreDesktopJSON.tab("tb6"), CoreDesktopJSON.tab("tb7"), CoreDesktopJSON.tab("tb8"),
                 CoreDesktopJSON.tab("tb9"), CoreDesktopJSON.tab("tb10"), CoreDesktopJSON.tab("tb11", name: "zsh"),
+                CoreDesktopJSON.tab("tb12", name: "Claude"), CoreDesktopJSON.tab("tb13"),
             ])
         ])
         let result = Self.build(
@@ -192,10 +193,16 @@ struct HerdrCoreOrganizationTests {
                 try Self.record(
                     "t11", labels: Self.desktop("s1", "tb11"), foregroundName: "zsh",
                     foregroundArgv: ["zsh"], title: "vim notes.md", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t12", labels: Self.desktop("s1", "tb12"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: "Should keep custom Claude", argv: ["/bin/zsh"]),
+                try Self.record(
+                    "t13", labels: Self.desktop("s1", "tb13"), foregroundName: "claude",
+                    foregroundArgv: ["claude"], title: #".\notes"#, argv: ["/bin/zsh"]),
             ], document: document)
         let labels = Dictionary(uniqueKeysWithValues: result.snapshot.tabs.map { ($0.tabID, $0.label) })
         let ids = result.snapshot.tabs.map(\.tabID)
-        #expect(ids.count == 11)
+        #expect(ids.count == 13)
         #expect(labels[ids[0]] == "Knowledge Agent notes")
         #expect(labels[ids[1]] == "")
         #expect(labels[ids[2]] == "")
@@ -207,6 +214,9 @@ struct HerdrCoreOrganizationTests {
         #expect(labels[ids[8]] == "")
         #expect(labels[ids[9]] == "")
         #expect(labels[ids[10]] == "zsh")
+        #expect(labels[ids[11]] == "Claude")
+        #expect(labels[ids[12]] == #".\notes"#)
+        #expect(result.automaticTabIDs == [ids[0], ids[4], ids[12]])
     }
 
     @Test func aSpaceWithNoTerminalHereIsNotListed() throws {

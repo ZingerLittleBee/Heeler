@@ -812,6 +812,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             rows[record.address]?.gridColumns = record.columns
             rows[record.address]?.gridRows = record.rows
             rows[record.address]?.foregroundCommand = TerminalForegroundCommand.text(of: record)
+            if let tabID = rows[record.address]?.tabID {
+                rows[record.address]?.tabLabelIsAutomatic = organization.automaticTabIDs.contains(tabID)
+            }
         }
         terminalsByPane = rows
         noteDepartedAgents(listed: agents)
