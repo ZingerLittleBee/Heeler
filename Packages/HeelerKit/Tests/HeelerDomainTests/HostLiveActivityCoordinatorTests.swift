@@ -685,6 +685,7 @@ struct HostLiveActivityCoordinatorTests {
         try await withFixture { defaults in
             try await registerDevice()
             armWorld()
+            world.awaitingSnapshot = [host.id]
             controller.seed(id: "act-cold", hostID: host.id)
             controller.emitToken(id: "act-cold", Data([0xee]))
             let coordinator = makeCoordinator(defaults: defaults)
