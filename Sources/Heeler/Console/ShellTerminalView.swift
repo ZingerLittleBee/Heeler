@@ -134,7 +134,10 @@ struct ShellTerminalView: View {
         screen.onSizeChanged = { cols, rows in
             store.viewDidResize(cols: cols, rows: rows)
         }
-        screen.onSend = { store.send($0) }
+        screen.onSend = { [store, passwordPrompts] data in
+            passwordPrompts.didSendInput(data)
+            store.send(data)
+        }
         screen.onScroll = { sequence, rows in
             store.scroll(sequence, rows: rows)
         }
@@ -351,7 +354,7 @@ struct ShellTerminalView: View {
                     if edge != sizeNoticeEdge { sizeNoticeEdge = edge }
                 }
             }
-            .overlay(alignment: .bottomTrailing) { passwordButton }
+            .overlay(alignment: .bottomTrailing) { passwordOverlay }
             .overlay { statusOverlay }
             // Above the status dialog, whose dim would take every touch
             // meant for the handle, when an ended terminal's next step is
@@ -583,11 +586,15 @@ struct ShellTerminalView: View {
     /// Above the output's bottom edge, and above the password button while
     /// it shows there: 44 points of touch area and the 4 under it.
     private var sizeNoticeBottom: CGFloat {
-        showsPasswordButton ? 44 + 4 + 8 : 8
+        showsPasswordButton || showsPasswordEnteredNotice ? 44 + 4 + 8 : 8
     }
 
     private var showsPasswordButton: Bool {
         passwordPrompts.offered != nil && store.canInsertPassword && passwordRequest == nil
+    }
+
+    private var showsPasswordEnteredNotice: Bool {
+        passwordPrompts.showsEnteredNotice && store.canInsertPassword && passwordRequest == nil
     }
 
     private var headerSharesBar: Bool { AgentDetailHeader.levelsWithBar(barRow) }
@@ -792,16 +799,23 @@ struct ShellTerminalView: View {
     }
 
     @ViewBuilder
-    private var passwordButton: some View {
+    private var passwordOverlay: some View {
         Group {
             if showsPasswordButton {
                 ShellTerminalPasswordButton(palette: themePalette, action: openPasswordSheet)
                     .padding(.trailing, MessageJumpPlacement.trailingPadding)
                     .padding(.bottom, 4)
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
+            } else if showsPasswordEnteredNotice {
+                ShellTerminalPasswordEnteredNotice(palette: themePalette)
+                    .padding(.horizontal, MessageJumpPlacement.trailingPadding)
+                    .padding(.bottom, 4)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
             }
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: passwordPrompts.offered)
+        .animation(
+            reduceMotion ? nil : .snappy(duration: 0.22),
+            value: showsPasswordButton ? 1 : (showsPasswordEnteredNotice ? 2 : 0))
     }
 
     private func openPasswordSheet() {
@@ -815,6 +829,9 @@ struct ShellTerminalView: View {
         passwordPrompts.didFill()
         passwordReturnsKeyboard = true
         passwordRequest = nil
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        AccessibilityNotification.Announcement(
+            String(localized: "Password entered, press Return")).post()
         return true
     }
 
