@@ -112,7 +112,7 @@ struct ResumeConversationView: View {
                 }
             }
         }
-        if store.isLoading || (groups.isEmpty && store.isReadingTitles) {
+        if store.isLoading || (groups.isEmpty && (store.isReadingTitles || store.isLoadingMore)) {
             Section {
                 HStack {
                     Spacer()
@@ -179,14 +179,16 @@ struct ResumeConversationView: View {
                 Button("Try Again") { store.retryFailures() }
             }
         }
-        if !groups.isEmpty, !store.isLoading, store.hiddenDoneCount > 0 {
+        if (!groups.isEmpty || !store.failures.isEmpty), !store.isLoading, !(groups.isEmpty && store.isLoadingMore),
+            store.hiddenDoneCount > 0
+        {
             ResumeHiddenDoneSection(count: store.hiddenDoneCount) {
                 withAnimation(reduceMotion ? nil : .snappy) {
                     store.hideDone = false
                 }
             }
         }
-        if !groups.isEmpty, !store.isLoading, !store.isSearching,
+        if !store.isLoading, !store.isSearching, !(groups.isEmpty && store.isLoadingMore),
             store.isLoadingMoreFolders || (store.canLoadMoreFolders && !store.hasLoadMoreFailure)
         {
             ResumeEarlierFoldersSection(
@@ -196,7 +198,7 @@ struct ResumeConversationView: View {
             ) {
                 store.loadMoreFolders()
             }
-        } else if !groups.isEmpty, !store.isLoading, !store.isSearching,
+        } else if !store.isLoading, !store.isSearching, !(groups.isEmpty && store.isLoadingMore),
             store.sortOrder != .recentActivity,
             store.isLoadingMore || (store.canLoadMore && !store.hasLoadMoreFailure)
         {

@@ -133,11 +133,19 @@ package final class ResumeConversationStore {
         }
     }
 
-    package var searchText = ""
+    package var searchText = "" {
+        didSet {
+            guard searchText != oldValue else { return }
+            if !isSearching {
+                scheduleFillHiddenDonePagesIfNeeded()
+            }
+        }
+    }
     package var programFilter: ResumableProgram? {
         didSet {
             guard programFilter != oldValue else { return }
             resetVisibleFrontier()
+            scheduleFillHiddenDonePagesIfNeeded()
         }
     }
     /// What the sheet read through `shownReader`. It shows only while that is
@@ -443,6 +451,11 @@ package final class ResumeConversationStore {
                 }
             }
         }
+        guard isCurrent(hostID, epoch) else { return }
+        if needsHiddenDoneBackfill, !isLoadingMore {
+            let token = beginHiddenDoneBackfill()
+            await performFillHiddenDonePages(on: hostID, epoch: epoch, token: token)
+        }
     }
 
     private var programsWithMore: [ResumableProgram] {
@@ -470,6 +483,7 @@ package final class ResumeConversationStore {
             guard console.doneConversations.sortOrder != newValue else { return }
             console.doneConversations.sortOrder = newValue
             resetVisibleFrontier()
+            scheduleFillHiddenDonePagesIfNeeded()
         }
     }
 
@@ -479,6 +493,7 @@ package final class ResumeConversationStore {
             guard console.doneConversations.hideDone != newValue else { return }
             console.doneConversations.hideDone = newValue
             resetVisibleFrontier()
+            scheduleFillHiddenDonePagesIfNeeded()
         }
     }
 
@@ -494,8 +509,13 @@ package final class ResumeConversationStore {
     package func toggleDone(_ listed: ListedConversation) {
         guard let connection = selectedHostConnection else { return }
         console.doneConversations.toggleDone(listed.id, on: connection)
-        if hideDone, !hasUserExpanded {
-            rebuildInitialFrontier()
+        if hideDone {
+            if !hasUserExpanded {
+                rebuildInitialFrontier()
+            } else if groups.isEmpty {
+                revealUnrevealedGroups()
+            }
+            scheduleFillHiddenDonePagesIfNeeded()
         }
     }
 
@@ -575,8 +595,8 @@ package final class ResumeConversationStore {
 
     package func loadMore() async {
         guard !isLoadingMore, !isLoading, let hostID = readerHostID, case .reads = availability else { return }
-        let targets = programsWithMore
-        guard !targets.isEmpty else { return }
+        guard !programsWithMore.isEmpty else { return }
+        lastLoadMoreTarget = nil
         let epoch = console.resumeLists.epoch(on: hostID)
         loadMoreGeneration += 1
         let token = loadMoreGeneration
@@ -584,7 +604,16 @@ package final class ResumeConversationStore {
         defer {
             if loadMoreGeneration == token { isLoadingMore = false }
         }
-        await fetchNextPage(for: targets, on: hostID, epoch: epoch, token: token)
+        var scans = 0
+        while isCurrent(hostID, epoch), loadMoreGeneration == token {
+            let targets = programsWithMore
+            guard !targets.isEmpty, scans < Self.maxScanPagesPerTap else { return }
+            scans += 1
+            await fetchNextPage(for: targets, on: hostID, epoch: epoch, token: token)
+            guard isCurrent(hostID, epoch), loadMoreGeneration == token else { return }
+            if targets.contains(where: { loadMoreFailures[$0] != nil }) { return }
+            if !(hideDone && !isSearching && groups.isEmpty) { return }
+        }
     }
 
     private func performLoadMore(for kind: ConversationGroup.Kind) async {
@@ -651,13 +680,7 @@ package final class ResumeConversationStore {
         }
         var scans = 0
         while isCurrent(hostID, epoch), loadMoreGeneration == token {
-            let pending = unrevealedGroups()
-            if !pending.isEmpty {
-                let existing = Set(revealedGroupOrder)
-                for group in pending where !existing.contains(group.kind) {
-                    revealedGroupOrder.append(group.kind)
-                    revealedIDsByGroup[group.kind] = initialRevealedIDs(for: group.conversations)
-                }
+            if revealUnrevealedGroups() {
                 return
             }
             let targets = programsWithMore
@@ -667,6 +690,71 @@ package final class ResumeConversationStore {
             guard isCurrent(hostID, epoch), loadMoreGeneration == token else { return }
             if targets.contains(where: { loadMoreFailures[$0] != nil }) { return }
         }
+    }
+
+    private var needsHiddenDoneBackfill: Bool {
+        hideDone && !isSearching && !isLoading && groups.isEmpty && !programsWithMore.isEmpty && !hasLoadMoreFailure
+    }
+
+    private func beginHiddenDoneBackfill() -> Int {
+        loadMoreGeneration += 1
+        let token = loadMoreGeneration
+        lastLoadMoreTarget = sortOrder == .recentActivity ? .earlierFolders : nil
+        isLoadingMore = true
+        if sortOrder == .recentActivity {
+            isLoadingMoreFolders = true
+        }
+        return token
+    }
+
+    private func scheduleFillHiddenDonePagesIfNeeded() {
+        guard needsHiddenDoneBackfill, !isLoadingMore, loadMoreTask == nil,
+            let hostID = readerHostID, case .reads = availability
+        else { return }
+        let epoch = console.resumeLists.epoch(on: hostID)
+        let token = beginHiddenDoneBackfill()
+        loadMoreTask = Task { [weak self] in
+            defer { self?.loadMoreTask = nil }
+            await self?.performFillHiddenDonePages(on: hostID, epoch: epoch, token: token)
+        }
+    }
+
+    private func performFillHiddenDonePages(on hostID: Host.ID, epoch: UInt64, token: Int) async {
+        defer {
+            if loadMoreGeneration == token {
+                isLoadingMore = false
+                isLoadingMoreFolders = false
+            }
+        }
+        var scans = 0
+        while isCurrent(hostID, epoch), loadMoreGeneration == token, hideDone, !isSearching {
+            if !hasUserExpanded {
+                rebuildInitialFrontier()
+            } else if groups.isEmpty {
+                revealUnrevealedGroups()
+            }
+            guard groups.isEmpty else { return }
+            let targets = programsWithMore
+            guard !targets.isEmpty, scans < Self.maxScanPagesPerTap else { return }
+            scans += 1
+            await fetchNextPage(for: targets, on: hostID, epoch: epoch, token: token)
+            guard isCurrent(hostID, epoch), loadMoreGeneration == token else { return }
+            if targets.contains(where: { loadMoreFailures[$0] != nil }) { return }
+        }
+    }
+
+    @discardableResult
+    private func revealUnrevealedGroups() -> Bool {
+        let pending = unrevealedGroups()
+        guard !pending.isEmpty else { return false }
+        let existing = Set(revealedGroupOrder)
+        for group in pending {
+            if !existing.contains(group.kind) {
+                revealedGroupOrder.append(group.kind)
+            }
+            revealedIDsByGroup[group.kind] = initialRevealedIDs(for: group.conversations)
+        }
+        return true
     }
 
     private func fetchNextPage(
@@ -793,8 +881,12 @@ package final class ResumeConversationStore {
     }
 
     private func unrevealedGroups() -> [ConversationGroup] {
-        let revealed = Set(revealedGroupOrder)
-        return Self.grouped(activeConversations()).filter { !revealed.contains($0.kind) }
+        let active = activeConversations()
+        let activeIDs = Set(active.map(\.id))
+        let visibleKinds = Set(revealedGroupOrder.filter { kind in
+            (revealedIDsByGroup[kind] ?? []).contains { activeIDs.contains($0) }
+        })
+        return Self.grouped(active).filter { !visibleKinds.contains($0.kind) }
     }
 
     private func unfilteredActiveConversations() -> [ListedConversation] {
