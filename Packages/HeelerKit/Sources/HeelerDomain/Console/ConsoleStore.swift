@@ -3398,6 +3398,7 @@ package final class ConsoleStore {
         if pendingAgentClose?.agent.id == live.id
             || committingDeferredCloseAgents[live.id] != nil
             || deferredCloseAwaitingRecovery[live.id] != nil
+            || closingAgentIDs.contains(live.id)
         {
             return
         }
@@ -3522,12 +3523,15 @@ package final class ConsoleStore {
                 if self.doneConversations.isDone(resolvedID, on: connection) {
                     self.deferredClosePreviouslyDoneIDs.insert(resolvedID)
                 }
-                if current.isMarkedDone {
-                    self.doneConversations.markDone(resolvedID, on: connection)
-                } else if self.deferredCloseDidToggleDone {
-                    self.doneConversations.unmarkDone(resolvedID, on: connection)
-                } else if self.deferredClosePreviouslyDoneIDs.count == current.conversationIDs.count {
-                    current.isMarkedDone = true
+                if self.deferredCloseDidToggleDone {
+                    if current.isMarkedDone {
+                        self.doneConversations.markDone(resolvedID, on: connection)
+                    } else {
+                        self.doneConversations.unmarkDone(resolvedID, on: connection)
+                    }
+                } else {
+                    current.isMarkedDone =
+                        self.deferredClosePreviouslyDoneIDs.count == current.conversationIDs.count
                 }
             }
             self.pendingAgentClose = current
@@ -3574,7 +3578,9 @@ package final class ConsoleStore {
             if shouldRebuild { rebuild() }
             return
         }
-        if live.agent.status == .working || live.agent.status == .blocked || closesWorkspaceWithTab(of: live) {
+        if live.agent.status == .working || live.agent.status == .blocked
+            || closesWorkspaceWithTab(of: live) || closingAgentIDs.contains(live.id)
+        {
             revertMarkedDoneIfNeeded(pending, previouslyDone: previouslyDone)
             if shouldRebuild { rebuild() }
             return
@@ -3732,9 +3738,15 @@ package final class ConsoleStore {
                 $0.hostID == agent.hostID
                     && committingDeferredCloseAgents[$0]?.agent.tabID == agent.agent.tabID
             }
-        if closesWholeTabWithPending {
-            deferredCloseTask?.cancel()
-            deferredCloseTask = nil
+        var carriedPending: (
+            pending: PendingAgentClose, previouslyDone: Set<ResumableConversation.ID>, didToggleDone: Bool
+        )?
+        if closesWholeTabWithPending, let pending = pendingAgentClose {
+            carriedPending = (pending, deferredClosePreviouslyDoneIDs, deferredCloseDidToggleDone)
+            clearPendingCloseState()
+            committingDeferredCloseAgents[pending.agent.id] = rawLiveAgent(for: pending.agent.id) ?? pending.agent
+            committingDeferredCloseInFlight.insert(pending.agent.id)
+            rebuild()
         } else if isDirectClose,
             let pending = pendingAgentClose,
             pending.agent.hostID == agent.hostID,
@@ -3745,20 +3757,40 @@ package final class ConsoleStore {
         }
         do {
             try await closePaneOrTab(of: agent, closingWholeTab: closesWholeTabWithPending)
-            if closesWholeTabWithPending,
-                pendingAgentClose?.agent.hostID == agent.hostID,
-                pendingAgentClose?.agent.agent.tabID == agent.agent.tabID
-            {
-                clearPendingCloseState()
-                rebuild()
+            if let carried = carriedPending {
+                let carriedID = carried.pending.agent.id
+                committingDeferredCloseInFlight.remove(carriedID)
+                if rawLiveAgent(for: carriedID) == nil, isHostSettledConnected(carriedID.hostID) {
+                    committingDeferredCloseAgents.removeValue(forKey: carriedID)
+                }
+                finishCarriedDeferredClose()
             }
         } catch {
-            if closesWholeTabWithPending, let pending = pendingAgentClose {
-                armDeferredCloseTimer(for: pending.id, delay: max(deferredCloseDelay / 2, .milliseconds(1)))
+            if let carried = carriedPending {
+                let carriedID = carried.pending.agent.id
+                committingDeferredCloseInFlight.remove(carriedID)
+                committingDeferredCloseAgents.removeValue(forKey: carriedID)
+                if pendingAgentClose == nil {
+                    deferredClosePreviouslyDoneIDs = carried.previouslyDone
+                    deferredCloseDidToggleDone = carried.didToggleDone
+                    pendingAgentClose = carried.pending
+                    armDeferredCloseTimer(
+                        for: carried.pending.id, delay: max(deferredCloseDelay / 2, .milliseconds(1)))
+                } else {
+                    revertMarkedDoneIfNeeded(carried.pending, previouslyDone: carried.previouslyDone)
+                }
+                finishCarriedDeferredClose()
             }
             closingAgentIDs.remove(agent.id)
             throw error
         }
+    }
+
+    private func finishCarriedDeferredClose() {
+        if committingDeferredCloseInFlight.isEmpty {
+            releaseDeferredCloseBackgroundToken()
+        }
+        rebuild()
     }
 
     private func closePaneOrTab(of agent: ConsoleAgent, closingWholeTab: Bool = false) async throws {
