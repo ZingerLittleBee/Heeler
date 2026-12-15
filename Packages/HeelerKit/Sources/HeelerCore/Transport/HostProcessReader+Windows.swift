@@ -15,7 +15,7 @@ import Foundation
 /// unavailable. Nothing here has run on a Windows machine (herdr compatibility).
 package extension HostProcessReader {
     /// What `cmd.exe` takes, and OpenSSH starts an exec through the account's shell.
-    static let windowsCommandLimit = 8_191
+    static let windowsCommandLimit = PowerShellCommand.windowsCommandLimit
 
     static func windowsCommand(_ request: Request, nonce: String) throws -> String {
         for pid in request.pids where !isProcessID(pid) { throw Refusal.pid(pid) }
