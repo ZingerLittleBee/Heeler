@@ -1,9 +1,5 @@
 import Foundation
 
-/// Pi's keys for a card action.
-///
-/// The trust prompt's options have no digits: arrow keys reach one and Enter
-/// picks it; Esc cancels.
 package struct PiDialogPlanner {
     package let dialog: BlockedDialog
 

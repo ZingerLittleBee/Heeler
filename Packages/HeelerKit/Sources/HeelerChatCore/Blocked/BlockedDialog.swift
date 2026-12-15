@@ -65,7 +65,6 @@ package enum BlockedDialogKind: String, Sendable, Hashable, CaseIterable {
     /// prompt: `Yes, I trust this folder`, or `No, exit`.
     case agyWorkspaceTrust
 
-    /// Pi's `Trust project folder?` screen at start, before its first prompt.
     case piWorkspaceTrust
 
     case devinWorkspaceTrust, devinPermission, devinQuestion, devinPlan

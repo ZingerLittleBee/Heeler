@@ -1633,7 +1633,6 @@ struct PiChatTests {
         #expect(focusedFirst.fingerprint == focusedFourth.fingerprint)
         #expect(focusedFourth.focus.focusedOrdinal == 4)
 
-        // A trust prompt in scrollback above an active Pi editor never parses as a dialog.
         let rule = String(repeating: "─", count: 40)
         let scrollbackRows = (try ScreenFixture.text("pi-03-trust-1s")).components(separatedBy: "\r\n") + [
             rule,
@@ -1644,7 +1643,6 @@ struct PiChatTests {
         ]
         #expect(PiDialogParser.parse(ANSIScreenDecoder.decode(scrollbackRows.joined(separator: "\r\n"))) == .none)
 
-        // A trust frame missing its expected options stays unrecognized so sending holds.
         let broken = ANSIScreenDecoder.decode([
             rule,
             " Trust project folder?",

@@ -1,14 +1,6 @@
 import Foundation
 import HeelerCore
 
-/// Reads Pi's dialogs from a visible-screen read.
-///
-/// At start in an untrusted project folder, Pi draws a full-width rule, the
-/// title `Trust project folder?`, the folder path, a note explaining what trust
-/// allows, unnumbered options (`Trust`, optional `Trust parent folder (...)`,
-/// `Trust (this session only)`, `Do not trust`, `Do not trust (this session
-/// only)`), a `↑↓ navigate  enter select  escape/ctrl+c cancel` hint row, and
-/// a closing full-width rule. The focused option is marked with `→ `.
 package enum PiDialogParser {
     package static let trustTitle = "Trust project folder?"
 
@@ -37,7 +29,6 @@ package enum PiDialogParser {
 
     private static func trust(_ blocks: [[Int]], rows: [ScreenRow], range: Range<Int>) -> BlockedDialog? {
         guard blocks.count == 4, blocks[0].count >= 2 else { return nil }
-        // A long path wraps wherever the row ends, so its rows join as they are.
         let path = blocks[0].dropFirst().map { rows[$0].trimmedText }.joined()
         guard !path.isEmpty else { return nil }
         let note = blocks[1].map { rows[$0].trimmedText }.joined(separator: " ")
