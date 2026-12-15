@@ -101,6 +101,8 @@ export const privacy = [
 /** The two commands that pair a Herdr TUI machine on macOS or Linux. */
 export const pairCommands = ['herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes', 'herdr plugin action invoke heeler.pair'];
 
+export const pairCommand = 'npx -y heeler-pair@latest';
+
 export const faq = [
   {
     q: 'What do I need on the machine?',
