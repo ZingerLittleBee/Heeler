@@ -43,7 +43,7 @@
     },
     {
       "path": "extensions/heeler-session.js",
-      "sha256": "ea6d6971724b02e1f4ba26f966d5aca5ed76a1a70324b5ac5361c486d4ee3f39"
+      "sha256": "ae07a03fa33b167dbc2ff93542c4b27f6bb393f846b84fc935576050a0c38bdf"
     },
     {
       "path": "extensions/opencode/index.js",

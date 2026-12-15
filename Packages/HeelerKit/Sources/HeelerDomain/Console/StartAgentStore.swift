@@ -1364,6 +1364,7 @@ package final class StartAgentStore {
             // The shell quoting turns each apostrophe into four bytes.
             if firstPrompt.utf8.count + 3 * firstPrompt.utf8.filter({ $0 == UInt8(ascii: "'") }).count
                 > Self.inlinePromptByteLimit
+                || kind.cannotCarryOnLaunchLine(firstPrompt)
             {
                 do {
                     // The file keeps the line breaks the launch line cannot.
