@@ -40,6 +40,7 @@ async function loadExtension({ piVersion, piPackage = "@earendil-works/pi-coding
 /** The part of a program's extension API the extension may touch. */
 function fakeProgram({ mode = "tui", hasUI = true, sessionId = "session-1", sessionFile = "/s/session-1.jsonl" } = {}) {
   const handlers = new Map();
+  const busHandlers = new Map();
   const context = {
     mode,
     hasUI,
@@ -50,12 +51,23 @@ function fakeProgram({ mode = "tui", hasUI = true, sessionId = "session-1", sess
     sessionFile,
     registered: () => [...handlers.keys()],
     api: {
+      events: {
+        on(name, handler) {
+          busHandlers.set(name, [...(busHandlers.get(name) ?? []), handler]);
+        },
+        emit(name, payload) {
+          for (const handler of busHandlers.get(name) ?? []) handler(payload);
+        },
+      },
       on(event, handler) {
         handlers.set(event, [...(handlers.get(event) ?? []), handler]);
       },
     },
     async emit(event, payload = {}) {
       for (const handler of handlers.get(event) ?? []) await handler({ type: event, ...payload }, context);
+    },
+    emitBus(name, payload) {
+      for (const handler of busHandlers.get(name) ?? []) handler(payload);
     },
   };
   return program;
@@ -405,6 +417,19 @@ suite("Heeler's Pi and Oh My Pi extension", () => {
         assert.deepEqual(await reportsFrom({ piVersion: version }), []);
       });
     }
+
+    test("Pi 1.4.0 still reports blocked and working through OSC 7501 for question add-ons", async () => {
+      process.env.HC_TERMINAL_ID = "t7";
+      const heelerSession = await loadExtension({ piVersion: "1.4.0" });
+      const program = fakeProgram();
+      await heelerSession(program.api);
+      await program.emit("session_start", { reason: "startup" });
+      await program.emit("agent_start");
+      program.emitBus("rpiv:ask-user:blocked", { active: true, toolCallId: "call-1" });
+      program.emitBus("rpiv:ask-user:blocked", { active: false, toolCallId: "call-1" });
+      await program.emit("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
+      assert.deepEqual(reports, [status("blocked", ":kind=question"), status("working")]);
+    });
 
     test("Pi's former package name finds the version too", async () => {
       assert.equal(

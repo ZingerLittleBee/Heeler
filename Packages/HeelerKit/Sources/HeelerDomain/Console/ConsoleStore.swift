@@ -2221,6 +2221,14 @@ package final class ConsoleStore {
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
         }
+        if program == .pi, !(hostProjection is RexConsoleProjection) {
+            let projection = hostProjection
+            source.screen.answerPiQuestion = { callID, payload in
+                let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
+                let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                return PiQuestionAnswer.outcome(stdout: output)
+            }
+        }
         if program.pinsComposerToSession {
             source.screen.hostName = host.name
             source.screen.droidTarget = { [weak self] in
@@ -5278,6 +5286,10 @@ package final class ConsoleStore {
     private func rebuildAgentOrder(deferListPublicationIfScrolling: Bool = false) {
         if deferListPublicationIfScrolling, isAgentListScrollActive {
             hasDeferredAgentOrderRebuild = true
+            return
+        }
+        if !isRebuilding, rebuildCoalesceTask != nil || hasDeferredRebuild {
+            rebuildFromScheduled(deferListPublicationIfScrolling: deferListPublicationIfScrolling)
             return
         }
         hasDeferredAgentOrderRebuild = false

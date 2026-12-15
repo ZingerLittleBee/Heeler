@@ -24211,6 +24211,50 @@
         }
       }
     },
+    "Couldn’t enter the password. Check that the terminal is connected and try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードを入力できませんでした。ターミナルが接続されているか確認して、もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法填入密码。请检查终端是否已连接，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法填入密碼。請檢查終端機是否已連線，然後再試一次。"
+          }
+        }
+      }
+    },
+    "Couldn’t enter the password. Remove line breaks or control characters and try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードを入力できませんでした。改行や制御文字を取り除いて、もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法填入密码。请移除换行符或控制字符后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法填入密碼。請移除換行符或控制字元後再試一次。"
+          }
+        }
+      }
+    },
     "Courier New" : {
       "shouldTranslate" : false
     },
@@ -57690,6 +57734,28 @@
         }
       }
     },
+    "Password entered, press Return" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードを入力しました。Return キーを押してください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码已填入，请按回车键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密碼已填入，請按 Return"
+          }
+        }
+      }
+    },
     "Paste" : {
       "localizations" : {
         "ja" : {
@@ -86319,6 +86385,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "终端未连接，因此未发送停止指令。"
+          }
+        }
+      }
+    },
+    "The terminal isn’t ready for input." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルは入力できる状態ではありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端当前无法接收输入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終端機目前無法接收輸入。"
           }
         }
       }

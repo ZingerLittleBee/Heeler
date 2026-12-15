@@ -9,8 +9,8 @@ import HeelerDomain
 /// until it is dismissed.
 struct ComposerLiveVoiceRecorder: View {
     let voice: ComposerVoiceInput
-    /// The draft, shown ahead of what is heard, which joins its end.
     let draft: String
+    let selection: NSRange
     var blocksSend = false
     let stop: () -> Void
     let send: () -> Void
@@ -34,7 +34,7 @@ struct ComposerLiveVoiceRecorder: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     ComposerLiveVoiceText(
-                        draft: draft, heard: voice.heard, placeholder: placeholder,
+                        draft: draft, selection: selection, heard: voice.heard, placeholder: placeholder,
                         showsCaret: voice.isRecording)
                     controls
                 }
@@ -159,15 +159,40 @@ struct ComposerLiveVoiceRecorder: View {
             nil
         }
     }
+
+    static func attributedDraft(
+        draft: String,
+        selection: NSRange,
+        heard: VoiceHeard,
+        caret: AttributedString
+    ) -> AttributedString {
+        let characters = draft as NSString
+        let location: Int
+        let end: Int
+        if selection.location == NSNotFound {
+            location = characters.length
+            end = characters.length
+        } else {
+            location = min(max(selection.location, 0), characters.length)
+            end = location + min(max(selection.length, 0), characters.length - location)
+        }
+        let head = characters.substring(to: location)
+        let tail = characters.substring(from: end)
+        let joined = heard.text.isEmpty
+            ? "" : VoiceInputSpacing.fitted(heard.text, after: head.last, before: tail.first)
+        let leading = joined.hasPrefix(" ") && !heard.text.hasPrefix(" ") ? " " : ""
+        let trailing = joined.hasSuffix(" ") && !heard.text.hasSuffix(" ") ? " " : ""
+        let settled = AttributedString(heard.settled)
+        var revising = AttributedString(heard.revising)
+        revising.foregroundColor = .secondary
+        revising.underlineStyle = Text.LineStyle(pattern: .dot)
+        return AttributedString(head + leading) + settled + revising + caret + AttributedString(trailing + tail)
+    }
 }
 
-/// The draft, then what has been heard joined to its end, as the draft
-/// will read: the draft and settled words in full, words it may still revise
-/// faint and underlined, and the caret after them. The box grows a line at a time up to three and
-/// never shrinks while recording, so the terminal above resizes at most
-/// twice; longer text keeps its newest lines and fades out at the top.
 private struct ComposerLiveVoiceText: View {
     let draft: String
+    let selection: NSRange
     let heard: VoiceHeard
     /// Shown only when there is neither draft nor heard text.
     let placeholder: String?
@@ -217,21 +242,14 @@ private struct ComposerLiveVoiceText: View {
             if draft.isEmpty, heard.text.isEmpty, let placeholder {
                 Text(caret(shows: caretShows)) + Text(placeholder).foregroundStyle(.secondary)
             } else {
-                Text(attributed + caret(shows: caretShows))
+                Text(attributed(caret: caret(shows: caretShows)))
             }
         }
     }
 
-    private var attributed: AttributedString {
-        let joined = heard.text.isEmpty
-            ? "" : VoiceInputSpacing.fitted(heard.text, after: draft.last, before: nil)
-        let space = joined.hasPrefix(" ") ? " " : ""
-        let draft = AttributedString(draft + space)
-        let settled = AttributedString(heard.settled)
-        var revising = AttributedString(heard.revising)
-        revising.foregroundColor = .secondary
-        revising.underlineStyle = Text.LineStyle(pattern: .dot)
-        return draft + settled + revising
+    private func attributed(caret: AttributedString) -> AttributedString {
+        ComposerLiveVoiceRecorder.attributedDraft(
+            draft: draft, selection: selection, heard: heard, caret: caret)
     }
 
     /// A thin bar in the tint, like the input's caret; clear while it blinks

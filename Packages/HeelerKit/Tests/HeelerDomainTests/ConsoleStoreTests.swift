@@ -2529,7 +2529,11 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the initial Agent should arrive") {
-            store.agents.map(\.agent.paneID) == ["w1:p1"]
+            let subscribedToPane =
+                await first.capturedSubscriptions.last?.contains {
+                    if case .pane(_, paneID: "w1:p1") = $0 { true } else { false }
+                } == true
+            return store.agents.map(\.agent.paneID) == ["w1:p1"] && subscribedToPane
         }
 
         // The launched pane's membership change forces the reinstall, and

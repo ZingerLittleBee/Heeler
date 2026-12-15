@@ -40,7 +40,7 @@ package struct QuestionForm: Equatable, Sendable {
     /// in full. A single question, or any later page, is answered as the
     /// card shows it.
     package init?(card: BlockedCard) {
-        guard let request = card.request, request.questions.count > 1,
+        guard let request = card.request, request.questions.count > (card.dialog.kind == .piQuestion ? 0 : 1),
             request.questions.allSatisfy({ !$0.options.isEmpty })
         else { return nil }
         self.init(program: card.dialog.program, questions: request.questions)
@@ -62,7 +62,7 @@ package struct QuestionForm: Equatable, Sendable {
     /// Whether a multi-select page takes a written answer with its checks:
     /// Enter in Antigravity CLI's `Write-in...` field submits both. Claude
     /// Code's Other row on such a page stays in the terminal.
-    package var writesInWithSelection: Bool { program == .agy }
+    package var writesInWithSelection: Bool { program == .agy || program == .pi }
 
     /// Whether `dialog` is the page asking question `index`, with the
     /// options the call lists.
@@ -81,6 +81,8 @@ package struct QuestionForm: Equatable, Sendable {
             guard dialog.progress == "Question \(index + 1)/\(questions.count)",
                 dialog.isMultiSelect == question.isMultiSelect
             else { return false }
+        case .piQuestion:
+            return true
         default:
             return false
         }
