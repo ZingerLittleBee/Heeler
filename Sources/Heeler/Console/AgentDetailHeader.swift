@@ -72,19 +72,23 @@ struct AgentDetailHeader: View {
     /// The whole title opens the native model menu when switching is supported.
     var sessionControls: AgentSessionControls?
     /// Where this header's actions live. A horizontal bar keeps their room
-    /// clear so the expanded title stays centred; a vertical bar stands
-    /// outside the content and needs no horizontal reservation.
+    /// clear so the expanded title stays centred. A vertical bar stands
+    /// outside the content, so the title keeps room only for the sidebar
+    /// toggle, which stays in the top bar's row while the sidebar is hidden.
     var controlPlacement = AgentDetailHeaderControlPlacement.floating
     var holdsControlRoom = false
 
     @State private var trailingWidth: CGFloat = 0
     @State private var trailingSafeInset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.showsDetailSidebarToggle) private var showsSidebarToggle
 
     /// Both side slots are this wide while expanded, so the title sits at the
     /// header's centre rather than between controls of different widths.
     private var slotWidth: CGFloat {
-        if holdsControlRoom { return Self.sharedCapsuleWidth }
+        if holdsControlRoom || controlPlacement == .verticalToolbar {
+            return Self.sharedCapsuleWidth
+        }
         return controlPlacement == .horizontalToolbar
             ? barControlsWidth : max(trailingWidth, Self.controlSize)
     }
@@ -98,9 +102,12 @@ struct AgentDetailHeader: View {
 
     private var showsTitle: Bool { isExpanded || status != nil }
 
+    private var reservesSideSlots: Bool {
+        controlPlacement != .verticalToolbar || showsSidebarToggle
+    }
+
     private var trailingSlotWidth: CGFloat? {
-        showsTitle && controlPlacement.reservesHorizontalControlWidth
-            ? slotWidth : nil
+        showsTitle && reservesSideSlots ? slotWidth : nil
     }
 
     var body: some View {
@@ -116,6 +123,7 @@ struct AgentDetailHeader: View {
             trailingControls
                 .frame(width: trailingSlotWidth, alignment: .trailing)
         }
+        .animation(reduceMotion ? nil : .snappy, value: reservesSideSlots)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: {
             trailingSafeInset = $0
         }
@@ -127,15 +135,13 @@ struct AgentDetailHeader: View {
 
     @ViewBuilder
     private var leadingSlot: some View {
-        if controlPlacement != .verticalToolbar {
-            if isExpanded, let onBack {
-                AgentDetailHeaderButton("Back", systemImage: "chevron.left", action: onBack)
-                    .headerGlass(in: .circle)
-                    .frame(width: slotWidth, alignment: .leading)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
-            } else if showsTitle {
-                Color.clear.frame(width: slotWidth)
-            }
+        if controlPlacement != .verticalToolbar, isExpanded, let onBack {
+            AgentDetailHeaderButton("Back", systemImage: "chevron.left", action: onBack)
+                .headerGlass(in: .circle)
+                .frame(width: slotWidth, alignment: .leading)
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+        } else if trailingSlotWidth != nil {
+            Color.clear.frame(width: slotWidth)
         }
     }
 
@@ -150,9 +156,9 @@ struct AgentDetailHeader: View {
     @ViewBuilder
     private var trailingControls: some View {
         switch controlPlacement {
-        case .horizontalToolbar:
-            if showsTitle {
-                Color.clear.frame(width: slotWidth, height: Self.controlSize)
+        case .horizontalToolbar, .verticalToolbar:
+            if let trailingSlotWidth {
+                Color.clear.frame(width: trailingSlotWidth, height: Self.controlSize)
             }
         case .floating where holdsControlRoom:
             Color.clear.frame(width: slotWidth, height: Self.controlSize)
@@ -164,8 +170,6 @@ struct AgentDetailHeader: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
                 trailingWidth = $0
             }
-        case .verticalToolbar:
-            EmptyView()
         }
     }
 
@@ -588,8 +592,6 @@ enum AgentDetailHeaderControlPlacement: Equatable {
             self = .floating
         }
     }
-
-    var reservesHorizontalControlWidth: Bool { self != .verticalToolbar }
 }
 
 /// `AgentDetailHeader`'s trailing controls as an item of a horizontal detail

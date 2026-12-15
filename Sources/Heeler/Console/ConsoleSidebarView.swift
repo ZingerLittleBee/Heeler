@@ -628,10 +628,9 @@ extension ConsoleView {
                             .environment(\.agentSwitcherScroll, agentSwitcherScroll)
                             .environment(
                                 \.showsDetailBackButton, !presentation.usesRegularColumns)
+                            .environment(\.showsDetailSidebarToggle, detailShowsSidebarToggle(for: tab))
                             .toolbar {
-                                if usesSidebarNavigation,
-                                    splitVisibility(for: tab).isSidebarVisible == false
-                                {
+                                if usesSidebarNavigation, detailShowsSidebarToggle(for: tab) {
                                     ToolbarItem(placement: .topBarLeading) {
                                         Button("Show Sidebar", systemImage: "sidebar.left") {
                                             withAnimation(reduceMotion ? nil : .snappy) {
@@ -746,7 +745,8 @@ extension ConsoleView {
                 .modifier(ConsoleListSearch(
                     text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
                     focus: $focusedSearch, tab: .agents,
-                    prompt: "Search Agents", showsField: !usesSidebarNavigation))
+                    prompt: "Search Agents", showsField: !usesSidebarNavigation,
+                    scrollActivity: ui.agentListScrollActivity))
         case .terminals:
             if hosts.consoleHosts.isEmpty {
                 noHostsView
