@@ -1304,14 +1304,6 @@ struct AgentTerminalView: View {
                 sharedModals.titleRename = console.titleRenameStore(for: agent)
             })
         }
-        if console.offersHandOff(for: agent) {
-            actions.append(AgentDetailHeaderAction(id: "hand-off", title: "Hand Off", systemImage: HandOffCopy.symbol) {
-                sharedModals.handOffRequest = HandOffRequest(source: agent)
-            })
-        }
-        let offers = AgentDetailMenuOffers(
-            capabilities: console.capabilities(for: agent.hostID), workspaceID: agent.agent.workspaceID,
-            removesSavedChat: console.isSavedChat(agent.id))
         if console.capabilities(for: agent.hostID).renamesExistingTabs, !console.isSavedChat(agent.id) {
             actions.append(AgentDetailHeaderAction(
                 id: "rename-tab", title: "Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis"
@@ -1320,6 +1312,14 @@ struct AgentTerminalView: View {
                                                           label: agent.tabLabel ?? "", instance: session.corePin.joined)
             })
         }
+        if console.offersHandOff(for: agent) {
+            actions.append(AgentDetailHeaderAction(id: "hand-off", title: "Hand Off", systemImage: HandOffCopy.symbol) {
+                sharedModals.handOffRequest = HandOffRequest(source: agent)
+            })
+        }
+        let offers = AgentDetailMenuOffers(
+            capabilities: console.capabilities(for: agent.hostID), workspaceID: agent.agent.workspaceID,
+            removesSavedChat: console.isSavedChat(agent.id))
         if offers.movePane {
             actions.append(AgentDetailHeaderAction(id: "move-pane", title: "Move to Workspace", systemImage: MovePaneCopy.symbol) {
                 sharedModals.movePaneRequest = MovePaneRequest(agent: agent, instance: session.corePin.joined)
