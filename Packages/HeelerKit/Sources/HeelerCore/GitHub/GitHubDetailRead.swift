@@ -6,6 +6,7 @@ import Foundation
 /// GraphQL limit.
 package enum GitHubDetailRead {
     package static let commentCount = 50
+    package static let linkedLookback = 50
 
     package static func request(for item: GitHubItem) -> GitHubCLIRequest {
         .graphQL(
@@ -32,12 +33,19 @@ package enum GitHubDetailRead {
                   ...issue
                   repository { defaultBranchRef { name } }
                   body bodyHTML assignees(first: 10) { nodes { login } }
+                  linkedFrom: timelineItems(last: \(linkedLookback), itemTypes: [CROSS_REFERENCED_EVENT, CONNECTED_EVENT]) {
+                    nodes {
+                      __typename
+                      ... on CrossReferencedEvent { willCloseTarget source { __typename ...pullRequest } }
+                      ... on ConnectedEvent { subject { __typename ...pullRequest } }
+                    }
+                  }
                   latestComments: comments(last: \(commentCount)) { pageInfo { hasPreviousPage } nodes { ...comment } }
                 }
               }
             }
             fragment comment on IssueComment {
-              id author { __typename login } createdAt body bodyHTML isMinimized minimizedReason
+              id author { __typename login } authorAssociation createdAt body bodyHTML isMinimized minimizedReason
             }
             fragment reviewer on RequestedReviewer {
               __typename ... on User { login } ... on Team { name } ... on Bot { login } ... on Mannequin { login }
@@ -89,6 +97,7 @@ package enum GitHubDetailRead {
     private struct Comment: Decodable {
         let id: String
         let author: GitHubGraphQL.Author?
+        let authorAssociation: String?
         let createdAt: Date
         let body: String
         let bodyHTML: String?
@@ -97,7 +106,8 @@ package enum GitHubDetailRead {
 
         var comment: GitHubComment {
             GitHubComment(
-                id: id, author: author?.login, authorIsApp: author?.typename == "Bot", createdAt: createdAt,
+                id: id, author: author?.login, authorIsApp: author?.typename == "Bot",
+                isMaintainer: ["OWNER", "MEMBER", "COLLABORATOR"].contains(authorAssociation ?? ""), createdAt: createdAt,
                 body: body, media: GitHubMedia.media(inHTML: bodyHTML ?? ""),
                 hiddenReason: isMinimized == true ? GitHubComment.HiddenReason(gitHub: minimizedReason) : nil)
         }
@@ -112,6 +122,18 @@ package enum GitHubDetailRead {
         let nodes: [GitHubGraphQL.Lossy<Comment>?]?
 
         var values: [GitHubComment] { (nodes ?? []).compactMap { $0?.value?.comment } }
+    }
+
+    private struct LinkedEvent: Decodable {
+        let willCloseTarget: Bool?
+        let source: GitHubGraphQL.Lossy<GitHubGraphQL.ItemNode>?
+        let subject: GitHubGraphQL.Lossy<GitHubGraphQL.ItemNode>?
+        let typename: String
+
+        enum CodingKeys: String, CodingKey {
+            case willCloseTarget, source, subject
+            case typename = "__typename"
+        }
     }
 
     private struct MergeCommit: Decodable {
@@ -169,6 +191,7 @@ package enum GitHubDetailRead {
         let latestOpinionatedReviews: GitHubGraphQL.Nodes<Review>?
         let assignees: GitHubGraphQL.Nodes<GitHubGraphQL.Login>?
         let latestComments: Comments?
+        let linkedFrom: GitHubGraphQL.Nodes<GitHubGraphQL.Lossy<LinkedEvent>>?
 
         struct HeadRef: Decodable {
             let id: String
@@ -177,7 +200,7 @@ package enum GitHubDetailRead {
         enum CodingKeys: String, CodingKey {
             case repository, body, bodyHTML, headRefName, baseRefName, changedFiles, viewerDidAuthor, isCrossRepository
             case headRepositoryOwner, mergeable, mergeStateStatus, headRefOid, headRef, mergedBy, mergeCommit
-            case reviewRequests, viewerLatestReviewRequest, latestOpinionatedReviews, assignees, latestComments
+            case reviewRequests, viewerLatestReviewRequest, latestOpinionatedReviews, assignees, latestComments, linkedFrom
         }
 
         init(from decoder: any Decoder) throws {
@@ -206,6 +229,8 @@ package enum GitHubDetailRead {
                 GitHubGraphQL.Nodes<Review>.self, forKey: .latestOpinionatedReviews)
             assignees = try container.decodeIfPresent(GitHubGraphQL.Nodes<GitHubGraphQL.Login>.self, forKey: .assignees)
             latestComments = try? container.decodeIfPresent(Comments.self, forKey: .latestComments)
+            linkedFrom = try? container.decodeIfPresent(
+                GitHubGraphQL.Nodes<GitHubGraphQL.Lossy<LinkedEvent>>.self, forKey: .linkedFrom)
         }
 
         func detail(viewer: String, kind: GitHubItem.Kind, readAt: Date) -> GitHubItemDetail {
@@ -238,7 +263,20 @@ package enum GitHubDetailRead {
                 assignees: (assignees?.values ?? []).map(\.login),
                 defaultBranch: repository?.defaultBranchRef?.name, readAt: readAt,
                 comments: latestComments?.values ?? [],
-                hasEarlierComments: latestComments?.pageInfo?.hasPreviousPage == true)
+                hasEarlierComments: latestComments?.pageInfo?.hasPreviousPage == true,
+                linkedPullRequests: kind == .issue ? linkedPullRequests() : [])
+        }
+
+        private func linkedPullRequests() -> [GitHubLinkedPullRequest] {
+            var found: [String: GitHubLinkedPullRequest] = [:]
+            for event in (linkedFrom?.values ?? []).compactMap(\.value) {
+                guard let node = event.source?.value ?? event.subject?.value else { continue }
+                let pull = node.item(kind: .pullRequest)
+                let closes = event.willCloseTarget == true || event.typename == "ConnectedEvent"
+                found[pull.id] = GitHubLinkedPullRequest(
+                    item: pull, closes: closes || found[pull.id]?.closes == true)
+            }
+            return GitHubLinkedPullRequest.ordered(Array(found.values))
         }
 
         /// The account's own request first: it is what the account can act
