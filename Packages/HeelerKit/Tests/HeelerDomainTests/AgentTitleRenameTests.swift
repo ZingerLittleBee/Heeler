@@ -136,6 +136,99 @@ struct AgentTitleRenameTests {
         #expect(store.titleRenameStore(for: namedSolo)?.tabRename?.isOn == false)
     }
 
+    @Test func savedChatPreservesTabTitleRulesAndLegacyCacheDefaultsConservatively() async throws {
+        let host = Host.fixture(name: "offline")
+        func makeConsoleAgent(
+            paneID: String,
+            sessionID: String,
+            title: String,
+            tabLabel: String,
+            tabPaneCount: Int,
+            tabLabelIsAutomatic: Bool
+        ) -> ConsoleAgent {
+            ConsoleAgent(
+                hostID: host.id,
+                hostName: host.displayName,
+                agent: Agent(
+                    terminalID: "term-\(paneID)",
+                    kind: "claude",
+                    title: title,
+                    status: .idle,
+                    workspaceID: "w1",
+                    tabID: "t-\(paneID)",
+                    paneID: paneID,
+                    cwd: "/project",
+                    revision: 1,
+                    agentSession: AgentSessionInfo(
+                        agent: "claude", kind: .id, source: "herdr:claude", value: sessionID)),
+                workspaceLabel: "main",
+                repositoryCheckout: nil,
+                tabLabel: tabLabel,
+                tabPosition: 1,
+                workspaceTabCount: 2,
+                tabPaneCount: tabPaneCount,
+                tabLabelIsAutomatic: tabLabelIsAutomatic)
+        }
+
+        let sharedPane = makeConsoleAgent(
+            paneID: "p1", sessionID: "11111111-1111-4111-8111-111111111111",
+            title: "Cached task", tabLabel: "Fix login bug",
+            tabPaneCount: 2, tabLabelIsAutomatic: false)
+        let tmuxAuto = makeConsoleAgent(
+            paneID: "p2", sessionID: "22222222-2222-4222-8222-222222222222",
+            title: "Tmux task", tabLabel: "node",
+            tabPaneCount: 1, tabLabelIsAutomatic: true)
+        let rexDetached = makeConsoleAgent(
+            paneID: "p3", sessionID: "33333333-3333-4333-8333-333333333333",
+            title: "Rex task", tabLabel: "Detached",
+            tabPaneCount: 1, tabLabelIsAutomatic: true)
+        let soloCustom = makeConsoleAgent(
+            paneID: "p4", sessionID: "44444444-4444-4444-8444-444444444444",
+            title: "Solo task", tabLabel: "Solo Tab",
+            tabPaneCount: 1, tabLabelIsAutomatic: false)
+
+        let cache = VolatileChatTranscriptCache()
+        await cache.saveAgentDirectory(
+            [sharedPane, tmuxAuto, rexDetached, soloCustom].map { ChatCachedAgent($0) },
+            for: host)
+        let console = ConsoleStore(chatCache: cache)
+        defer { console.setHosts([]) }
+        console.setHosts([host])
+        await console.cachedChats.settled()
+
+        let byPane = Dictionary(uniqueKeysWithValues: console.chatDisplayAgents.map { ($0.agent.paneID, $0) })
+        let restoredShared = try #require(byPane["p1"])
+        let restoredTmux = try #require(byPane["p2"])
+        let restoredRex = try #require(byPane["p3"])
+        let restoredSolo = try #require(byPane["p4"])
+
+        #expect(restoredShared.tabPaneCount == 2)
+        #expect(AgentTerminalDisplayTitle.title(for: restoredShared) == "Cached task")
+        #expect(restoredTmux.tabLabelIsAutomatic)
+        #expect(AgentTerminalDisplayTitle.title(for: restoredTmux) == "Tmux task")
+        #expect(restoredRex.tabLabelIsAutomatic)
+        #expect(AgentTerminalDisplayTitle.title(for: restoredRex) == "Rex task")
+        #expect(!restoredSolo.tabLabelIsAutomatic)
+        #expect(AgentTerminalDisplayTitle.title(for: restoredSolo) == "Solo Tab")
+
+        let encoded = try JSONEncoder().encode(ChatCachedAgent(soloCustom))
+        let decoded = try JSONDecoder().decode(ChatCachedAgent.self, from: encoded)
+        #expect(decoded.tabPaneCount == 1)
+        #expect(!decoded.tabLabelIsAutomatic)
+        #expect(AgentTerminalDisplayTitle.title(for: decoded.consoleAgent(for: host)) == "Solo Tab")
+
+        var legacyObject = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacyObject.removeValue(forKey: "tabPaneCount")
+        legacyObject.removeValue(forKey: "tabLabelIsAutomatic")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyObject)
+        let legacy = try JSONDecoder().decode(ChatCachedAgent.self, from: legacyData)
+        let legacyRestored = legacy.consoleAgent(for: host)
+        #expect(legacy.tabPaneCount == 1)
+        #expect(legacy.tabLabelIsAutomatic)
+        #expect(legacyRestored.customTabLabel == nil)
+        #expect(AgentTerminalDisplayTitle.title(for: legacyRestored) == "Solo task")
+    }
+
     @Test func renamingTheTabToo() async throws {
         let rig = try Rig(.claude)
         var tabNames: [String] = []
