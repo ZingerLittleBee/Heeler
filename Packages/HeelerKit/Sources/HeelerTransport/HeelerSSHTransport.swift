@@ -1264,6 +1264,13 @@ package actor HeelerSSHTransport: Transport {
         return AgyModelCatalog.parse(result.stdout)
     }
 
+    package func runPiQuestionAnswer(_ script: Data) async throws -> String {
+        let result = try await runBoundedScript(
+            script, feature: String(localized: "Chat"), deadline: .seconds(8), remoteSeconds: 6,
+            timeoutMarkerPrefix: "__HEELER_PI_ANSWER_TIMEOUT_", timedOut: .hostFileTimedOut, priority: .interactive)
+        return String(decoding: result.stdout, as: UTF8.self)
+    }
+
     package func listAgents() async throws -> [Agent] {
         try await request(method: "agent.list", decoding: AgentListResponse.self, priority: .background)
             .agents.map(Agent.init)

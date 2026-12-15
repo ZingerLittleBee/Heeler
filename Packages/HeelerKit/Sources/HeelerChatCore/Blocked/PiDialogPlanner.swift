@@ -11,6 +11,8 @@ package struct PiDialogPlanner {
         switch dialog.kind {
         case .piWorkspaceTrust:
             try trust(action)
+        case .piQuestion:
+            throw .unsupported(String(localized: "Answer this dialog in the Agent terminal."))
         case .claudeBash, .claudeFileEdit, .claudeFileCreate, .claudeFileRead, .claudeFetch, .claudePlan,
             .claudeQuestion, .claudeQuestionReview, .claudeWorkspaceTrust, .codexExec, .codexPatch, .codexNetwork,
             .codexQuestion, .codexAsyncCollapsed, .codexAsyncQuestion, .codexWorkspaceTrust, .ompApproval, .ompQuestion,
