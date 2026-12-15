@@ -142,11 +142,22 @@ package final class HerdrCoreComposerSend: CheckedComposerSend {
     }
 
     package func send(_ text: String, route: ComposerRoute = .terminal, attach: AgentAttachStore?, verifying: ComposerWriteVerification? = nil) async -> Outcome {
+        await enqueue(text, route: route, attach: attach, verifying: verifying, checksDialog: route == .chat)
+    }
+
+    package func sendAnyway(_ text: String, attach: AgentAttachStore?) async -> Outcome {
+        await enqueue(text, route: .chat, attach: attach, verifying: nil, checksDialog: false)
+    }
+
+    private func enqueue(
+        _ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?,
+        checksDialog: Bool
+    ) async -> Outcome {
         let previous = lastSend
         let send = Task {
             _ = await previous?.value
             let outcome = await SSHOperationContext.withInteractive {
-                await self.deliver(text, route: route, attach: attach, verifying: verifying)
+                await self.deliver(text, route: route, attach: attach, verifying: verifying, checksDialog: checksDialog)
             }
             if outcome == .outcomeUnknown { lastSendHasNoAnswer = true }
             return outcome
@@ -157,7 +168,10 @@ package final class HerdrCoreComposerSend: CheckedComposerSend {
 
     // MARK: The steps
 
-    private func deliver(_ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?) async -> Outcome {
+    private func deliver(
+        _ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?,
+        checksDialog: Bool
+    ) async -> Outcome {
         guard let projection = projection() else { return .failed(Self.notConnected) }
         guard projection.admits(corePin) else { return .refused(.inputNotReady(Self.coreGone)) }
         if lastSendHasNoAnswer { return await settleLastSend(in: projection) }
@@ -230,6 +244,14 @@ package final class HerdrCoreComposerSend: CheckedComposerSend {
         if viewed == nil, !usedLeasedViewer, let change = await changeWhileViewerOpened(from: held, in: projection) {
             return change
         }
+        if checksDialog, viewed == nil, !usedLeasedViewer,
+            let viewer = seat as? HerdrCoreChatViewer,
+            let screen = viewer.paintedScreen,
+            let program = Self.chatProgram(of: held.record),
+            Self.showsDialog(on: screen, program: program)
+        {
+            return .refused(.agentBlocked)
+        }
 
         let modes = seat.modes
         guard modes.usesBracketedPaste else { return .refused(.programNotAcceptingPaste) }
@@ -276,6 +298,24 @@ package final class HerdrCoreComposerSend: CheckedComposerSend {
             }
             guard clock.now() - submitCheckStart < Self.submitWindow else {
                 return .refused(.notSubmitted(Self.windowPassed))
+            }
+            if checksDialog, let program = Self.chatProgram(of: record) {
+                do {
+                    let screen = try await HerdrCoreSendLeaseContext.withoutLease {
+                        try await projection.chatTyping(at: address).readScreen()
+                    }
+                    guard clock.now() - submitCheckStart < Self.submitWindow else {
+                        return .refused(.notSubmitted(Self.windowPassed))
+                    }
+                    if Self.showsDialog(on: screen, program: program) {
+                        return .refused(.notSubmitted(Self.becameBlocked))
+                    }
+                } catch {
+                    guard clock.now() - submitCheckStart < Self.submitWindow else {
+                        return .refused(.notSubmitted(Self.windowPassed))
+                    }
+                    return .refused(.notSubmitted(Self.submitKeyLost))
+                }
             }
             return await submit(submitKey, text: text, on: seat)
         case .changed(let foreground):
@@ -454,6 +494,15 @@ package final class HerdrCoreComposerSend: CheckedComposerSend {
         var now = held.record
         now.foreground = sample
         return HerdrCoreAgentRule.program(of: now) == HerdrCoreAgentRule.program(of: held.record)
+    }
+
+    private static func chatProgram(of record: HerdrCoreTerminalRecord) -> ChatProgram? {
+        guard case .known(let kind) = HerdrCoreAgentRule.program(of: record) else { return nil }
+        return ChatProgram(rawValue: kind)
+    }
+
+    private static func showsDialog(on screen: ANSIScreen, program: ChatProgram) -> Bool {
+        BlockedDialogParser.parse(screen, program: program) != .none
     }
 
     // MARK: How it ends

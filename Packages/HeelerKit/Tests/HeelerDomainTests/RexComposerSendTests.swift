@@ -56,11 +56,47 @@ struct RexComposerSendTests {
             .filter { $0.hasPrefix(terminal) || $0 == "block.event" }
         let modes = RexInventoryWire.terminalMethod("modes")
         let format = RexInventoryWire.terminalMethod("format")
+        let size = RexInventoryWire.terminalMethod("size")
         let pasteIndex = try #require(methods.firstIndex(of: "block.event"))
         let beforePaste = Array(methods[..<pasteIndex])
-        #expect(beforePaste.sorted() == [process, format, modes, process, modes].sorted())
-        #expect(Array(methods[pasteIndex...]) == ["block.event", process, RexChatRig.write])
+        #expect(beforePaste.sorted() == [process, format, modes, process, modes, size, format, size].sorted())
+        #expect(Array(methods[pasteIndex...]) == ["block.event", process, size, format, size, RexChatRig.write])
         await rig.tookNothing()
+    }
+
+    @Test func aDialogOnScreenWhileRexReportsIdleGetsNoPasteOrSubmit() async throws {
+        let dialogLines = [
+            "\u{1B}[0m\u{1B}[1mAllow this command?\u{1B}[0m",
+            "\u{1B}[0m\u{1B}[38;5;2m❯ 1. Yes\u{1B}[0m",
+            "  2. No",
+            "",
+        ]
+        do {
+            let rig = try await RexChatRig.start(FakeRexChatBlock(lines: dialogLines), world: Self.world())
+            defer { rig.end() }
+            let send = try rig.composerSend()
+            #expect(await send.send("hello", route: .chat, attach: nil) == .refused(.agentBlocked))
+            #expect(await rig.pasted().isEmpty)
+            #expect(await rig.written().isEmpty)
+        }
+        do {
+            let block = FakeRexChatBlock(lines: Self.prompt)
+            let rig = try await RexChatRig.start(block, world: Self.world())
+            defer { rig.end() }
+            let send = try rig.composerSend()
+            await rig.server.answer("block.event") { _ in
+                block.update { $0.lines = dialogLines }
+                return .result(.object([:]))
+            }
+            let outcome = await send.send("hello", route: .chat, attach: nil)
+            guard case .refused(.notSubmitted(let reason)) = outcome else {
+                Issue.record("Expected notSubmitted refusal when a dialog opens after paste, got \(outcome)")
+                return
+            }
+            #expect(reason.contains("started asking something"))
+            #expect(await rig.pasted() == ["hello"])
+            #expect(await rig.written().isEmpty)
+        }
     }
 
     /// A Blocked Agent's dialog would take the Enter as its answer.

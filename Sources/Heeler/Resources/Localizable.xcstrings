@@ -68732,6 +68732,28 @@
         }
       }
     },
+    "Sent, but the Agent used it to answer its question." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信しましたが、エージェントは質問への回答として使用しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已发送，但 Agent 将其用作了问题的回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已傳送，但 Agent 把它用作了問題的回答。"
+          }
+        }
+      }
+    },
     "Sent. It hasn't appeared in the conversation yet." : {
       "localizations" : {
         "ja" : {

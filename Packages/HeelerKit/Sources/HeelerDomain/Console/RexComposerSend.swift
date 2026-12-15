@@ -180,6 +180,17 @@ package final class RexComposerSend: CheckedComposerSend {
                 if let refusal = await verifyRefusal {
                     throw Halt(outcome: .refused(refusal))
                 }
+                if checksConversation, let program = ChatProgram(rawValue: held.kind) {
+                    let screen: ANSIScreen
+                    do {
+                        screen = try await RexChatScreen.read(on: requests).screen
+                    } catch {
+                        throw Halt(outcome: Self.beforePaste(error))
+                    }
+                    if Self.showsDialog(on: screen, program: program) {
+                        throw Halt(outcome: .refused(.agentBlocked))
+                    }
+                }
                 pasteStart = self.clock.now()
             } else {
                 let currentHolder = try await self.stillHeld(held, on: requests, in: projection)
@@ -191,6 +202,17 @@ package final class RexComposerSend: CheckedComposerSend {
                     }
                     if !picked {
                         throw Halt(outcome: .refused(.unconfirmedInputBox(AgentChatStore.rexUnconfirmedConversation)))
+                    }
+                    if let program = ChatProgram(rawValue: held.kind) {
+                        let screen: ANSIScreen
+                        do {
+                            screen = try await RexChatScreen.read(on: requests).screen
+                        } catch {
+                            throw Halt(outcome: Self.beforePaste(error))
+                        }
+                        if Self.showsDialog(on: screen, program: program) {
+                            throw Halt(outcome: .refused(.agentBlocked))
+                        }
                     }
                 }
             }
@@ -243,6 +265,23 @@ package final class RexComposerSend: CheckedComposerSend {
                 guard self.clock.now() - submitCheckStart < Self.submitWindow else {
                     throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed)))
                 }
+                if checksConversation, let program = ChatProgram(rawValue: held.kind) {
+                    let screen: ANSIScreen
+                    do {
+                        screen = try await RexChatScreen.read(on: requests).screen
+                    } catch {
+                        guard self.clock.now() - submitCheckStart < Self.submitWindow else {
+                            throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed)))
+                        }
+                        throw Halt(outcome: .refused(.notSubmitted(Self.submitKeyLost)))
+                    }
+                    guard self.clock.now() - submitCheckStart < Self.submitWindow else {
+                        throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed)))
+                    }
+                    if Self.showsDialog(on: screen, program: program) {
+                        throw Halt(outcome: .refused(.notSubmitted(Self.becameBlocked)))
+                    }
+                }
             } else {
                 let currentHolder = try await self.stillHoldsAfterPaste(
                     held, on: requests, in: projection, pasteStart: pasteStart)
@@ -254,6 +293,23 @@ package final class RexComposerSend: CheckedComposerSend {
                     }
                     if !picked {
                         throw Halt(outcome: .refused(.notSubmitted(AgentChatStore.rexUnconfirmedAfterPaste)))
+                    }
+                    if let program = ChatProgram(rawValue: held.kind) {
+                        let screen: ANSIScreen
+                        do {
+                            screen = try await RexChatScreen.read(on: requests).screen
+                        } catch {
+                            guard self.clock.now() - pasteStart < Self.submitWindow else {
+                                throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed)))
+                            }
+                            throw Halt(outcome: .refused(.notSubmitted(Self.submitKeyLost)))
+                        }
+                        guard self.clock.now() - pasteStart < Self.submitWindow else {
+                            throw Halt(outcome: .refused(.notSubmitted(Self.windowPassed)))
+                        }
+                        if Self.showsDialog(on: screen, program: program) {
+                            throw Halt(outcome: .refused(.notSubmitted(Self.becameBlocked)))
+                        }
                     }
                 }
             }
@@ -406,6 +462,10 @@ package final class RexComposerSend: CheckedComposerSend {
         case .agentLeft: return .refused(.inputNotReady(Self.agentLeft))
         case .holds, .notSampledYet: return .refused(.inputNotReady(Self.lastSendMayRemain))
         }
+    }
+
+    private static func showsDialog(on screen: ANSIScreen, program: ChatProgram) -> Bool {
+        BlockedDialogParser.parse(screen, program: program) != .none
     }
 
     private static func beforePaste(_ error: any Error) -> Outcome {

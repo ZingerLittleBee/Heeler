@@ -39,8 +39,8 @@ package enum ComposerRefusal: Equatable, Sendable {
 
     package var suggestsTerminal: Bool {
         switch self {
-        case .agentBlocked, .commandAwaitsIdle, .commandUnavailable, .programNotAcceptingPaste, .notSubmitted: false
-        case .invalidText, .unsafeText, .inputNotReady, .unconfirmedInputBox: true
+        case .agentBlocked, .commandAwaitsIdle, .commandUnavailable, .programNotAcceptingPaste: false
+        case .invalidText, .unsafeText, .inputNotReady, .unconfirmedInputBox, .notSubmitted: true
         }
     }
 

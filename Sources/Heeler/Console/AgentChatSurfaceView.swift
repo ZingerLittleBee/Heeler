@@ -406,7 +406,8 @@ struct AgentChatSurfaceView: View {
         .modifier(SideNoteNoticeWatch(chat: chat, composer: composer))
         .onChange(of: chat?.sendStatuses, initial: true) { _, statuses in
             guard let statuses else { return }
-            composer.settleUnknownOutcomes(recorded: Set(statuses.filter { $0.value == .recorded }.keys))
+            composer.settleUnknownOutcomes(
+                recorded: Set(statuses.filter { $0.value == .recorded || $0.value == .answeredQuestion }.keys))
         }
         .onChange(of: presentationModel.conversationSwitch != nil) { _, isSwitching in
             if isSwitching { whatsNew?.chatResumeTipDidFinish() }

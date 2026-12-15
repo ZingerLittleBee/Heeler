@@ -63,7 +63,7 @@ package enum ChatComposerEchoes {
         return chatMessages.compactMap { message in
             let status = statuses[message.id]
             guard status != .recorded, status != .abandoned else { return nil }
-            if status == .discarded, message.id != latest { return nil }
+            if status == .discarded || status == .answeredQuestion, message.id != latest { return nil }
             let state: ChatPendingEcho.State
             switch message.state {
             case .sending:
@@ -77,6 +77,7 @@ package enum ChatComposerEchoes {
                 case .discarded: state = .discarded
                 case .refused(let refusal): state = .refused(refusal)
                 case .misdirected: state = .misdirected
+                case .answeredQuestion: state = .answeredQuestion
                 case .awaiting where message.isCommandMode && message.agentWasWorkingAtSend: state = .queued
                 case .awaiting, .recorded, .abandoned: state = .sent
                 }
@@ -87,14 +88,18 @@ package enum ChatComposerEchoes {
                 switch status {
                 case .discarded: state = .discarded
                 case .misdirected: state = .misdirected
+                case .answeredQuestion: state = .answeredQuestion
                 default: state = .notDelivered
                 }
             case .failed(let detail):
                 guard message.id == latest else { return nil }
                 state = .failed(detail)
             case .outcomeUnknown:
-                // Only the program's log naming another session says more.
-                state = status == .misdirected ? .misdirected : .outcomeUnknown
+                switch status {
+                case .misdirected: state = .misdirected
+                case .answeredQuestion: state = .answeredQuestion
+                default: state = .outcomeUnknown
+                }
             }
             let displayText = message.isCommandMode
                 ? "!\(ChatShellCommandSender.outgoingText(message.text))"

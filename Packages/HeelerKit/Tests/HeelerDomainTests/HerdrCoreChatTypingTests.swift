@@ -708,6 +708,47 @@ struct HerdrCoreChatTypingTests {
         fixture.finish()
     }
 
+    @Test func aDialogOnScreenAtTheSampleWhileHerdrStillReportsIdleGetsNoSubmit() async throws {
+        let fixture = try await Fixture()
+        let (sending, viewer) = try await fixture.sendPastingHello()
+        await fixture.scripted.setAttachPaint(try Self.paint(Self.dialogScreen))
+
+        await fixture.answerSample(with: Self.record(status: "idle"))
+
+        guard case .refused(let refusal) = await sending.value,
+            case .notSubmitted(let reason) = refusal
+        else {
+            Issue.record("Expected notSubmitted refusal when a dialog is on screen")
+            return
+        }
+        #expect(reason.contains("started asking something"))
+        #expect(refusal.suggestsTerminal)
+        #expect(await fixture.written(on: viewer) == [Self.pasteOfSend])
+        #expect(fixture.composer.draft == "hello")
+        fixture.finish()
+    }
+
+    @Test func aDialogDrawnWhileAViewerOpenedWhileHerdrStillReportsIdleGetsNoPaste() async throws {
+        let fixture = try await Fixture()
+        await fixture.scripted.setAttachPaint(try Self.paint(Self.dialogScreen))
+
+        let result = await fixture.composer.send(
+            policy: ComposerDeliveryPolicy(
+                route: .chat, insertsIntoAttachWhenBlocked: false,
+                outgoingText: { $0 }, validate: { _ in nil }))
+        #expect(result == .ignored)
+
+        fixture.composer.replaceDraft(with: "hello")
+        let refused = await fixture.composer.send(
+            policy: ComposerDeliveryPolicy(
+                route: .chat, insertsIntoAttachWhenBlocked: false,
+                outgoingText: { $0 }, validate: { _ in nil }))
+        #expect(refused == .refused(.agentBlocked))
+        let viewer = try await fixture.viewer()
+        await Self.expectNothingTyped(on: viewer, fixture)
+        fixture.finish()
+    }
+
     @Test func aProgramNotTakingAPasteGetsNothingTyped() async throws {
         let fixture = try await Fixture(modes: "")
 

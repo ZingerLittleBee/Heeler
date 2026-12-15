@@ -501,6 +501,26 @@ struct TmuxChatTypingTests {
 
         do {
             let fixture = try await Fixture()
+            let dialog = try ScreenFixture.text("claude-39-c8-phone-question-titled-rule")
+                .components(separatedBy: "\r\n")
+            let tmux = fixture.tmux
+            await tmux.afterNextPaste {
+                await tmux.setScreen(dialog, of: "%0")
+            }
+            let result = await fixture.sendChat("hello")
+            guard case .refused(.notSubmitted(let reason)) = result else {
+                Issue.record("Expected becameBlocked refusal when dialog appears while idle, got \(result)")
+                fixture.finish()
+                return
+            }
+            #expect(reason.contains("started asking something"))
+            #expect(!(await fixture.sendWords()).contains(["send-keys", "-t", "%0", "Enter"]))
+            #expect(fixture.composer.draft == "hello")
+            fixture.finish()
+        }
+
+        do {
+            let fixture = try await Fixture()
             await fixture.tmux.breakControlClientOnNextPasteWrite()
             let first = await fixture.sendChat("uncertain")
             #expect(first == .outcomeUnknown)

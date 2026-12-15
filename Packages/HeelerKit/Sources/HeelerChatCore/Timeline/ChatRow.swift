@@ -54,6 +54,7 @@ package struct ChatPendingEcho: Identifiable, Equatable, Sendable {
         case refused(String)
         /// Delivered, and the program recorded it in another session.
         case misdirected
+        case answeredQuestion
     }
 
     package let id: UUID

@@ -5500,6 +5500,100 @@ struct AgentChatStoreTests {
         if await condition() { return }
         Issue.record("Timed out waiting", sourceLocation: sourceLocation)
     }
+
+    private static func claudeAskUserQuestionLines(
+        id: String,
+        question: String,
+        answer: String?,
+        multiSelect: Bool = false,
+        parent: String? = nil
+    ) -> String {
+        let parentField = parent.map { ",\"parentUuid\":\"\($0)\"" } ?? ""
+        let useLine =
+            """
+            {"type":"assistant","uuid":"a_\(id)"\(parentField),"message":{"id":"m_\(id)","role":"assistant","content":[{"type":"tool_use","id":"toolu_\(id)","name":"AskUserQuestion","input":{"questions":[{"question":"\(question)","header":"Color","options":[{"label":"Red"},{"label":"Blue"}],"multiSelect":\(multiSelect ? "true" : "false")}]}}]}}
+            """
+        guard let answer else { return useLine + "\n" }
+        let resultLine =
+            """
+            {"type":"user","uuid":"r_\(id)","parentUuid":"a_\(id)","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_\(id)","content":"User answered"}]},"toolUseResult":{"answers":{"\(question)":"\(answer)"}}}
+            """
+        return useLine + "\n" + resultLine + "\n"
+    }
+
+    private static func claudeUserLine(id: String, text: String, parent: String? = nil) -> String {
+        let parentField = parent.map { ",\"parentUuid\":\"\($0)\"" } ?? ""
+        return """
+            {"type":"user","uuid":"u_\(id)"\(parentField),"message":{"role":"user","content":"\(text)"}}
+            """ + "\n"
+    }
+
+    @Test func aSendMatchedByANewQuestionAnswerResolvesAsAnsweredQuestionAndClearsWhenOvertaken() async throws {
+        let adapter = try #require(ChatTranscriptAdapter.standard(for: .claude))
+        let fixture = Fixture(session: Self.first, adapter: adapter)
+        let path = Self.path(Self.first)
+        let initial =
+            Self.claudeUserLine(id: "0", text: "ASK_COLOR")
+            + Self.claudeAskUserQuestionLines(id: "old", question: "Old color?", answer: "ZZPURPLE ", parent: "u_0")
+        await fixture.files.write(initial, at: path)
+        await fixture.store.step()
+
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "ZZPURPLE ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "ZZPURPLE ")])
+        #expect(fixture.store.sendStatuses[id] == .awaiting)
+
+        let answered =
+            initial
+            + Self.claudeAskUserQuestionLines(
+                id: "new", question: "Which color do you pick?", answer: "ZZPURPLE ", parent: "r_old")
+        await fixture.files.write(answered, at: path)
+        await fixture.store.step()
+
+        #expect(fixture.store.sendStatuses[id] == .answeredQuestion)
+
+        fixture.advance(20)
+        await fixture.store.step()
+        #expect(fixture.store.sendStatuses[id] == .answeredQuestion)
+
+        let overtaken = answered + Self.claudeUserLine(id: "next", text: "follow up", parent: "r_new")
+        await fixture.files.write(overtaken, at: path)
+        await fixture.store.step()
+
+        #expect(fixture.store.sendStatuses[id] == .abandoned)
+    }
+
+    @Test func aSendMatchedByAnUnansweredOpenQuestionOrMultiSelectAnswerResolvesAndUserPromptStillWins() async throws {
+        let adapter = try #require(ChatTranscriptAdapter.standard(for: .claude))
+        let fixture = Fixture(session: Self.first, adapter: adapter)
+        let path = Self.path(Self.first)
+        let openQuestion =
+            Self.claudeUserLine(id: "0", text: "ASK_COLOR")
+            + Self.claudeAskUserQuestionLines(id: "q1", question: "Which color?", answer: nil, multiSelect: true, parent: "u_0")
+        await fixture.files.write(openQuestion, at: path)
+        await fixture.store.step()
+
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "ZZORANGE ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "ZZORANGE ")])
+        #expect(fixture.store.sendStatuses[id] == .awaiting)
+
+        let resultOnly =
+            """
+            {"type":"user","uuid":"r_q1","parentUuid":"a_q1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_q1","content":"User answered"}]},"toolUseResult":{"answers":{"Which color?":"Red, ZZORANGE "}}}
+            """ + "\n"
+        let withAnswer = openQuestion + resultOnly
+        await fixture.files.write(withAnswer, at: path)
+        await fixture.store.step()
+
+        #expect(fixture.store.sendStatuses[id] == .answeredQuestion)
+
+        let withUserPrompt = withAnswer + Self.claudeUserLine(id: "real", text: "ZZORANGE", parent: "r_q1")
+        await fixture.files.write(withUserPrompt, at: path)
+        await fixture.store.step()
+
+        #expect(fixture.store.sendStatuses[id] == .recorded)
+    }
 }
 
 @MainActor

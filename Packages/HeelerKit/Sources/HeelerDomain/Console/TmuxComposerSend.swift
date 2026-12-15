@@ -60,11 +60,22 @@ package final class TmuxComposerSend: CheckedComposerSend {
     }
 
     package func send(_ text: String, route: ComposerRoute = .terminal, attach: AgentAttachStore?, verifying: ComposerWriteVerification? = nil) async -> Outcome {
+        await enqueue(text, route: route, attach: attach, verifying: verifying, checksDialog: route == .chat)
+    }
+
+    package func sendAnyway(_ text: String, attach: AgentAttachStore?) async -> Outcome {
+        await enqueue(text, route: .chat, attach: attach, verifying: nil, checksDialog: false)
+    }
+
+    private func enqueue(
+        _ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?,
+        checksDialog: Bool
+    ) async -> Outcome {
         let previous = lastSend
         let send = Task {
             _ = await previous?.value
             let outcome = await SSHOperationContext.withInteractive {
-                await self.deliver(text, route: route, attach: attach, verifying: verifying)
+                await self.deliver(text, route: route, attach: attach, verifying: verifying, checksDialog: checksDialog)
             }
             if outcome == .outcomeUnknown { lastSendHasNoAnswer = true }
             return outcome
@@ -75,7 +86,10 @@ package final class TmuxComposerSend: CheckedComposerSend {
 
     // MARK: Checked steps
 
-    private func deliver(_ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?) async -> Outcome {
+    private func deliver(
+        _ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?,
+        checksDialog: Bool
+    ) async -> Outcome {
         guard let projection = projection() else { return .failed(Self.notConnected) }
         guard projection.admits(corePin) else { return .refused(.inputNotReady(Self.serverGone)) }
         if lastSendHasNoAnswer { return await settleLastSend(in: projection, attach: attach) }
@@ -130,7 +144,8 @@ package final class TmuxComposerSend: CheckedComposerSend {
             }
 
             let outcome = await deliverThroughChatAttach(
-                text, held: held, chatAttach: chatAttach, in: projection, verifying: verifying)
+                text, held: held, chatAttach: chatAttach, in: projection, verifying: verifying,
+                checksDialog: checksDialog)
             await chatAttach.close()
             return outcome
         }
@@ -140,14 +155,28 @@ package final class TmuxComposerSend: CheckedComposerSend {
         _ text: String,
         held: HeldAgent,
         chatAttach: TmuxChatAttach,
-        in projection: TmuxConsoleProjection, verifying: ComposerWriteVerification?
+        in projection: TmuxConsoleProjection, verifying: ComposerWriteVerification?,
+        checksDialog: Bool
     ) async -> Outcome {
         guard projection.admits(corePin) else { return .refused(.inputNotReady(Self.serverGone)) }
         if !chatAttach.wasWarm, let changed = await changeWhileAttachOpened(from: held, in: projection) {
             return changed
         }
+        if checksDialog, !chatAttach.wasWarm, let program = ChatProgram(rawValue: held.kind) {
+            switch await chatAttach.tmuxSend.capturePane(clock.sleep) {
+            case .text(let captured):
+                if Self.showsDialog(on: ANSIScreenDecoder.decode(captured), program: program) {
+                    return .refused(.agentBlocked)
+                }
+            case .notLeft:
+                return .failed(Self.notConnected)
+            case .unknown:
+                return .failed(Self.noAnswerBeforePaste)
+            }
+        }
         return await pasteAndSubmit(
-            text, held: held, on: chatAttach.tmuxSend, in: projection, verifying: verifying, onSubmitted: nil)
+            text, held: held, on: chatAttach.tmuxSend, in: projection, verifying: verifying,
+            checksDialog: checksDialog, onSubmitted: nil)
     }
 
     private func pasteAndSubmit(
@@ -156,6 +185,7 @@ package final class TmuxComposerSend: CheckedComposerSend {
         on tmuxSend: TmuxAttachSend,
         in projection: TmuxConsoleProjection,
         verifying: ComposerWriteVerification? = nil,
+        checksDialog: Bool = false,
         onSubmitted: (@MainActor () -> Void)?
     ) async -> Outcome {
         if await tmuxSend.bracketedPaste() == .disabled {
@@ -210,6 +240,24 @@ package final class TmuxComposerSend: CheckedComposerSend {
                 guard projection.admits(corePin) else { return .refused(.notSubmitted(Self.programEnded)) }
                 guard clock.now() - submitCheckStart < Self.submitWindow else {
                     return .refused(.notSubmitted(Self.windowPassed))
+                }
+                if checksDialog, let program = ChatProgram(rawValue: held.kind) {
+                    switch await tmuxSend.capturePane(clock.sleep) {
+                    case .text(let captured):
+                        guard clock.now() - submitCheckStart < Self.submitWindow else {
+                            return .refused(.notSubmitted(Self.windowPassed))
+                        }
+                        if Self.showsDialog(on: ANSIScreenDecoder.decode(captured), program: program) {
+                            return .refused(.notSubmitted(Self.becameBlocked))
+                        }
+                    case .notLeft:
+                        guard clock.now() - submitCheckStart < Self.submitWindow else {
+                            return .refused(.notSubmitted(Self.windowPassed))
+                        }
+                        return .refused(.notSubmitted(Self.submitKeyLost))
+                    case .unknown:
+                        return .outcomeUnknown
+                    }
                 }
                 switch await tmuxSend.sendKey("Enter", clock.sleep) {
                 case .left:
@@ -358,6 +406,10 @@ package final class TmuxComposerSend: CheckedComposerSend {
 
     private static func isBlocked(_ pane: TmuxInventory.Pane, kind: String) -> Bool {
         TmuxProgramStatus(option: pane.status).word(forAgent: kind) == "blocked"
+    }
+
+    private static func showsDialog(on screen: ANSIScreen, program: ChatProgram) -> Bool {
+        BlockedDialogParser.parse(screen, program: program) != .none
     }
 
     /// Nothing is submitted. When a shell now leads the Pane's foreground, one

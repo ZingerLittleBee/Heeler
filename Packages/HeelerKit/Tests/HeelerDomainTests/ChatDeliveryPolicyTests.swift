@@ -883,6 +883,27 @@ struct ChatComposerEchoesTests {
         #expect(!ChatComposerEchoes.awaitsRecord(store.messages, statuses: [:]), "sent before Chat watched")
     }
 
+    @Test func anAnsweredQuestionEchoShowsOnlyForTheLatestSendAndDoesNotAwaitRecord() async throws {
+        let transport = ScriptedTransport()
+        let store = Self.store(transport)
+        store.replaceDraft(with: "ZZPURPLE")
+        await store.send(policy: Self.policy())
+        store.replaceDraft(with: "ZZORANGE")
+        await store.send(policy: Self.policy())
+        let ids = store.messages.map(\.id)
+
+        let statuses: [UUID: AgentChatStore.SendStatus] = [
+            ids[0]: .answeredQuestion,
+            ids[1]: .answeredQuestion,
+        ]
+        let echoes = ChatComposerEchoes.pending(store.messages, statuses: statuses)
+
+        #expect(echoes.map(\.text) == ["ZZORANGE"])
+        #expect(echoes.map(\.state) == [.answeredQuestion])
+        #expect(!ChatComposerEchoes.awaitsRecord(store.messages, statuses: statuses))
+        #expect(ComposerRefusal.notSubmitted("check terminal").suggestsTerminal)
+    }
+
     private func waitUntil(
         _ comment: Comment,
         timeout: Duration = .seconds(15),

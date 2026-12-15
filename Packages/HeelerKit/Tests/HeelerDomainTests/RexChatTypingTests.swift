@@ -190,7 +190,7 @@ struct RexChatTypingTests {
 
     @Test func aChatSendRechecksTheDisplayedSessionBeforePasteAndEnter() async throws {
         let world = FakeRexWorld(sessions: [RexChatRig.studio(reporting: "idle")])
-        let rig = try await RexChatRig.start(FakeRexChatBlock(lines: Self.dialog), world: world)
+        let rig = try await RexChatRig.start(FakeRexChatBlock(lines: ["ready"]), world: world)
         defer { rig.end() }
         let sender = try rig.composerSend()
         var checks = 0

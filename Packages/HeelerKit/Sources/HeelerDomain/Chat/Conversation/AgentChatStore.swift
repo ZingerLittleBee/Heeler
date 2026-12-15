@@ -395,6 +395,7 @@ package final class AgentChatStore {
         /// as the one that took it (`ChatTranscriptAdapter.sendWitness`). A
         /// recorded copy, such as one the terminal sent, still wins.
         case misdirected
+        case answeredQuestion
         /// Unrecorded and no longer worth an echo: it went into an earlier
         /// conversation, was sent before this store was watching, or was
         /// discarded, refused or misdirected and the transcript has recorded
@@ -960,6 +961,7 @@ package final class AgentChatStore {
     @ObservationIgnored private var witnessMarks: [UUID: Task<Void, Never>] = [:]
     /// Sends the prompt log says another session took.
     @ObservationIgnored private var misdirectedSends: Set<UUID> = []
+    @ObservationIgnored private var answeredQuestionSends: Set<UUID> = []
     /// When the last transcript read applied to this conversation started:
     /// a session check trusts the transcript once one started after herdr
     /// last reported the Agent idle.
@@ -988,6 +990,7 @@ package final class AgentChatStore {
     /// offset within one layout of the file. The value is when the send
     /// that took it was delivered.
     @ObservationIgnored private var claimedPrompts: [String: Date] = [:]
+    @ObservationIgnored private var claimedQuestionAnswers: [QuestionAnswerClaim: Date] = [:]
     /// Image paths carried by sends that claimed prompts in the current
     /// conversation, keyed by the same claim key as ``claimedPrompts``.
     @ObservationIgnored private var claimedPromptImages: [String: [String]] = [:]
@@ -1033,6 +1036,11 @@ package final class AgentChatStore {
         case failure(any Error)
     }
 
+    private struct QuestionAnswerClaim: Hashable {
+        let entryID: ChatEntryID
+        let questionIndex: Int
+    }
+
     private struct TrackedSend {
         let id: UUID
         let key: String
@@ -1047,6 +1055,7 @@ package final class AgentChatStore {
         /// The entries showing when it was sent, none of which can record
         /// it, wherever a rewrite moves them.
         let knownEntries: Set<ChatEntryID>
+        let knownQuestionAnswers: Set<QuestionAnswerClaim>
         /// First seen already delivered, so its floor is unknown.
         let isOrphan: Bool
         var deliveredAt: Date?
@@ -1717,6 +1726,7 @@ package final class AgentChatStore {
         witnesses = witnesses.filter { ids.contains($0.key) }
         witnessMarks = witnessMarks.filter { ids.contains($0.key) }
         misdirectedSends.formIntersection(ids)
+        answeredQuestionSends.formIntersection(ids)
         for message in messages {
             if let index = sends.firstIndex(where: { $0.id == message.id }) {
                 sends[index].mayNotHaveGone = message.mayNotHaveGone
@@ -1731,11 +1741,13 @@ package final class AgentChatStore {
                 withdrawnSends = []
                 let transcript = conversation.transcript
                 let knownEntries = Set(transcript.entries.map(\.id) + transcript.recordedPrompts.compactMap(\.entryID))
+                let knownQuestionAnswers = Self.answeredQuestionClaims(in: transcript)
                 sends.append(
                     TrackedSend(
                         id: message.id, key: source.adapter.echoKey(message.text), text: message.text,
                         generation: conversationGeneration, layout: conversation.layoutGeneration,
                         floor: conversation.readOffset, knownEntries: knownEntries,
+                        knownQuestionAnswers: knownQuestionAnswers,
                         isOrphan: message.isDelivered, deliveredAt: message.isDelivered ? now() : nil,
                         mayNotHaveGone: message.mayNotHaveGone))
                 if !message.isDelivered { takeWitnessMark(for: message.id) }
@@ -4591,7 +4603,7 @@ package final class AgentChatStore {
         sends.contains { send in
             guard send.deliveredAt != nil, !send.isOrphan else { return false }
             let status = sendStatuses[send.id]
-            return status != .recorded && status != .abandoned
+            return status != .recorded && status != .abandoned && status != .answeredQuestion
         }
     }
 
@@ -4702,6 +4714,7 @@ package final class AgentChatStore {
             claimedGeneration = conversationGeneration
             claimedLayout = layout
             claimedPrompts = [:]
+            claimedQuestionAnswers = [:]
             claimedPromptImages = [:]
             claimedShellCommands = []
         }
@@ -4746,6 +4759,13 @@ package final class AgentChatStore {
             cachedCompactions = built
             return built
         }
+        var cachedQuestionAnswers: [(claim: QuestionAnswerClaim, keys: [String])]?
+        func questionAnswers() -> [(claim: QuestionAnswerClaim, keys: [String])] {
+            if let cachedQuestionAnswers { return cachedQuestionAnswers }
+            let built = Self.questionAnswerCandidates(in: transcript, echoKey: source.adapter.echoKey)
+            cachedQuestionAnswers = built
+            return built
+        }
         let date = now()
         // A new Pi or Oh My Pi conversation records nothing until the
         // program writes its file, however long the first reply takes.
@@ -4770,7 +4790,7 @@ package final class AgentChatStore {
         withdrawnSends.removeAll { boundWithdrawals.contains($0.id) || $0.generation != conversationGeneration }
         var statuses: [UUID: SendStatus] = [:]
         var becameOverdue = false
-        let matchedLast = discardedSends.union(misdirectedSends)
+        let matchedLast = discardedSends.union(misdirectedSends).union(answeredQuestionSends)
         let ordered = sends.filter { !matchedLast.contains($0.id) } + sends.filter { matchedLast.contains($0.id) }
         for send in ordered {
             if sendStatuses[send.id] == .recorded {
@@ -4850,6 +4870,16 @@ package final class AgentChatStore {
                 let text = String(Self.squeezed(send.text))
                 match = recorded.first { !text.isEmpty && $0.text.contains(text) && isOpen($0.candidate) }?.candidate
             }
+            if match == nil, isSameConversation, !send.key.isEmpty, !answeredQuestionSends.contains(send.id),
+                let answer = questionAnswers().first(where: { candidate in
+                    !send.knownQuestionAnswers.contains(candidate.claim)
+                        && claimedQuestionAnswers[candidate.claim] == nil
+                        && candidate.keys.contains(send.key)
+                })
+            {
+                claimedQuestionAnswers[answer.claim] = deliveredAt
+                answeredQuestionSends.insert(send.id)
+            }
             if let match {
                 claimedPrompts[match.claim] = deliveredAt
                 if !matchedImagePaths.isEmpty {
@@ -4860,6 +4890,9 @@ package final class AgentChatStore {
                 }
                 if let entryID = match.entryID { recordedEntryBySend[send.id] = entryID }
                 statuses[send.id] = .recorded
+            } else if answeredQuestionSends.contains(send.id) {
+                statuses[send.id] =
+                    send.generation == conversationGeneration && !isOvertaken ? .answeredQuestion : .abandoned
             } else if misdirectedSends.contains(send.id) {
                 statuses[send.id] =
                     send.generation == conversationGeneration && !isOvertaken ? .misdirected : .abandoned
@@ -4924,6 +4957,59 @@ package final class AgentChatStore {
             needsRelocate = true
             wake()
         }
+    }
+
+    private static func answeredQuestionClaims(in transcript: ChatTranscript) -> Set<QuestionAnswerClaim> {
+        var claims: Set<QuestionAnswerClaim> = []
+        for entry in transcript.entries {
+            let questions: [ChatQuestion]
+            switch entry.content {
+            case .tool(let tool):
+                questions = tool.questions
+            case .questions(let set):
+                questions = set.questions
+            default:
+                continue
+            }
+            for (index, question) in questions.enumerated() where question.answer != nil {
+                claims.insert(QuestionAnswerClaim(entryID: entry.id, questionIndex: index))
+            }
+        }
+        return claims
+    }
+
+    private static func questionAnswerCandidates(
+        in transcript: ChatTranscript,
+        echoKey: (String) -> String
+    ) -> [(claim: QuestionAnswerClaim, keys: [String])] {
+        var results: [(claim: QuestionAnswerClaim, keys: [String])] = []
+        for entry in transcript.entries {
+            let questions: [ChatQuestion]
+            switch entry.content {
+            case .tool(let tool):
+                questions = tool.questions
+            case .questions(let set):
+                questions = set.questions
+            default:
+                continue
+            }
+            for (index, question) in questions.enumerated() {
+                guard let answer = question.answer else { continue }
+                let whole = echoKey(answer)
+                var keys = whole.isEmpty ? [] : [whole]
+                if question.isMultiSelect {
+                    for part in answer.components(separatedBy: ", ") {
+                        let partKey = echoKey(part)
+                        if !partKey.isEmpty, !keys.contains(partKey) {
+                            keys.append(partKey)
+                        }
+                    }
+                }
+                guard !keys.isEmpty else { continue }
+                results.append((claim: QuestionAnswerClaim(entryID: entry.id, questionIndex: index), keys: keys))
+            }
+        }
+        return results
     }
 
     /// Fills in pasted image paths on bubbles whose transcript records do not

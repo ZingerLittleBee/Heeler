@@ -515,6 +515,8 @@ private struct ChatPendingBubble: View {
             (refusal, "info.circle", .secondary)
         case .misdirected:
             (String(localized: "Sent, but the Agent recorded it in another session."), "exclamationmark.triangle", .orange)
+        case .answeredQuestion:
+            (String(localized: "Sent, but the Agent used it to answer its question."), "exclamationmark.triangle", .orange)
         }
     }
 }
