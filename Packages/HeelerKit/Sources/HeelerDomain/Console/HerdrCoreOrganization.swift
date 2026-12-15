@@ -169,31 +169,50 @@ package enum HerdrCoreOrganization {
     }
 
     static func tabLabel(named name: String, lead: HerdrCoreTerminalRecord?) -> String {
-        guard let lead else { return name }
-        let program = tabProgramName(of: lead)
+        guard let lead, let agent = HerdrCoreAgentRule.agent(in: lead) else { return name }
+        let programNames = agentProgramNames(of: lead, agent: agent)
         let named = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !named.isEmpty, named != program { return name }
+        if !named.isEmpty, !programNames.contains(named.lowercased()) { return name }
         let title = TerminalTitleGlyphs.strip(lead.title).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, !isOnlyPath(title) else { return name }
+        guard !title.isEmpty,
+            !startsWithPath(lead.title),
+            !title.contains("@"),
+            title != lead.address,
+            title != lead.name,
+            !programNames.contains(title.lowercased())
+        else { return name }
         return title
     }
 
-    private static func tabProgramName(of record: HerdrCoreTerminalRecord) -> String {
-        if let kind = HerdrCoreAgentRule.agent(in: record)?.kind { return kind }
-        return programName(record) ?? ""
+    private static func agentProgramNames(
+        of record: HerdrCoreTerminalRecord, agent: HerdrCoreAgent
+    ) -> Set<String> {
+        var names: Set<String> = [
+            agent.kind.lowercased(),
+            AgentNotificationIdentity.kindLabel(agent.kind).lowercased(),
+        ]
+        if let display = SupportedAgentKind(rawValue: agent.kind)?.displayName {
+            names.insert(display.lowercased())
+        }
+        if let program = programName(record), !program.isEmpty {
+            names.insert(program.lowercased())
+        }
+        return names
     }
 
-    private static func isOnlyPath(_ title: String) -> Bool {
-        guard !title.contains(where: \.isWhitespace) else { return false }
-        if title.hasPrefix("/") || title.hasPrefix("~") || title.hasPrefix("./")
-            || title.hasPrefix("../") || title.hasPrefix(".\\") || title.hasPrefix("..\\")
-            || title.hasPrefix("\\\\")
-        {
+    private static func startsWithPath(_ rawTitle: String) -> Bool {
+        let stripped = TerminalTitleGlyphs.strip(rawTitle).trimmingCharacters(in: .whitespacesAndNewlines)
+        if stripped.hasPrefix(".\\") || stripped.hasPrefix("..\\") || stripped.hasPrefix("\\\\") {
             return true
         }
-        let characters = Array(title)
-        return characters.count >= 3 && characters[0].isLetter && characters[1] == ":"
-            && (characters[2] == "\\" || characters[2] == "/")
+        let rest = rawTitle.drop { !($0.isLetter || $0.isNumber || $0 == "~" || $0 == "/") }
+        if rest.hasPrefix("~") || rest.hasPrefix("/") { return true }
+        var iterator = rest.makeIterator()
+        guard let drive = iterator.next(), drive.isLetter,
+            let colon = iterator.next(), colon == ":",
+            let slash = iterator.next(), slash == "\\" || slash == "/"
+        else { return false }
+        return true
     }
 
     static func hasSamePlacementLabels(_ previous: [String: String], _ next: [String: String]) -> Bool {
