@@ -183,7 +183,7 @@ package struct DialogObservation: Sendable {
         self.resolvedToolUseIDs = resolvedToolUseIDs
     }
 
-    private init(
+    package init(
         screen: ANSIScreen, result: DialogParseResult, activity: ChatAgentActivity, resolvedToolUseIDs: Set<String>
     ) {
         self.screen = screen
