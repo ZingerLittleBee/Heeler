@@ -183,17 +183,21 @@ package struct QuestionForm: Equatable, Sendable {
         return questions.indices.first { index in
             let named = DialogRowScanner.comparable(shown[index].question)
             let question = questions[index]
+            let items =
+                dialog.subject.reviewAnswerItems.indices.contains(index) ? dialog.subject.reviewAnswerItems[index] : nil
             return named != DialogRowScanner.comparable(question.text)
                 && named != question.header.map(DialogRowScanner.comparable)
-                || !review(shown[index].answer, reads: answers[index], for: question)
+                || !review(shown[index].answer, items: items, reads: answers[index], for: question)
         }.map(ReviewDifference.question)
     }
 
     package func reviewMatches(_ shown: String, _ answer: QuestionFormAnswer, for question: ChatQuestion) -> Bool {
-        review(shown, reads: answer, for: question)
+        review(shown, items: nil, reads: answer, for: question)
     }
 
-    private func review(_ shown: String, reads answer: QuestionFormAnswer, for question: ChatQuestion) -> Bool {
+    private func review(
+        _ shown: String, items shownItems: [String]?, reads answer: QuestionFormAnswer, for question: ChatQuestion
+    ) -> Bool {
         let expected = text(of: answer, for: question)
         if program == .omp, case .text = answer {
             var read = shown.trimmingCharacters(in: .whitespaces)
@@ -204,6 +208,17 @@ package struct QuestionForm: Equatable, Sendable {
             let want = DialogRowScanner.comparable(expected)
             let got = DialogRowScanner.comparable(read)
             return !got.isEmpty && (cut ? want.hasPrefix(got) : want == got)
+        }
+        if program == .omp, case .options(let indices, let written) = answer {
+            let labels = question.options.map(\.label)
+            let tail = written.map { [$0.trimmingCharacters(in: .whitespaces)] } ?? []
+            let expectedItems = indices.sorted().filter(labels.indices.contains).map { labels[$0] } + tail
+            if let shownItems {
+                return shownItems.map(DialogRowScanner.comparable).sorted()
+                    == expectedItems.map(DialogRowScanner.comparable).sorted()
+            }
+            return DialogRowScanner.comparable(shown)
+                == DialogRowScanner.comparable(expectedItems.joined(separator: ", "))
         }
         guard case .options = answer else {
             return DialogRowScanner.comparable(shown) == DialogRowScanner.comparable(expected)

@@ -553,6 +553,60 @@ struct QuestionFormTests {
         #expect(form.reviewDifference(review, from: [.option(1), .option(1)]) == .question(1))
     }
 
+    @Test func ompReviewMatchesMultiSelectLabelsWithCommasAndQuotes() throws {
+        var request = Self.ompRequest
+        request.questions[1] = ChatQuestion(
+            text: "Pick a size",
+            options: ["a, bc", "d \"x\"", "a", "bc"].map { .init(label: $0) },
+            isMultiSelect: true)
+        let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", request)))
+        let pillScreen = Self.ompPillReview(
+            q1Pills: [("apple", false), ("pear", true)],
+            q2Pills: [("a, bc", true), ("d \"x\"", true), ("a", false), ("bc", false)])
+        let pillReview = try #require(BlockedDialogParser.parse(pillScreen, program: .omp).dialog)
+        #expect(form.reviewDifference(pillReview, from: [.option(1), .options([0, 1])]) == nil)
+        #expect(form.reviewDifference(pillReview, from: [.option(1), .options([2, 3, 1])]) == .question(1))
+        #expect(form.reviewMatches("a, bc, d \"x\"", .options([0, 1]), for: form.questions[1]))
+
+        let ambiguousScreen = Self.ompPillReview(
+            q1Pills: [("apple", false), ("pear", true)],
+            q2Pills: [("a, bc", false), ("d \"x\"", false), ("a", true), ("bc", true)])
+        let ambiguousReview = try #require(BlockedDialogParser.parse(ambiguousScreen, program: .omp).dialog)
+        #expect(form.reviewDifference(ambiguousReview, from: [.option(1), .options([0])]) == .question(1))
+        #expect(form.reviewDifference(ambiguousReview, from: [.option(1), .options([2, 3])]) == nil)
+    }
+
+    private static func ompPillReview(
+        q1Pills: [(String, Bool)], q2Pills: [(String, Bool)]
+    ) -> ANSIScreen {
+        func pillLine(_ pills: [(String, Bool)]) -> String {
+            var line = "│   "
+            var width = 4
+            for (index, (label, checked)) in pills.enumerated() {
+                if index > 0 {
+                    line += " "
+                    width += 1
+                }
+                let text = checked ? " ✓ \(label) " : " \(label) "
+                line += "\u{1B}[48;5;238m\(text)\u{1B}[0m"
+                width += text.count
+            }
+            let pad = max(1, 74 - width - 1)
+            return line + String(repeating: " ", count: pad) + "│"
+        }
+        return ScreenFixture.synthetic([
+            "╭─ Ask · 2 of 2 answered ────────────────────────────────────────────────╮",
+            "│ ✓ Pick a fruit                                                         │",
+            pillLine(q1Pills),
+            "│                                                                        │",
+            "│ ✓ Pick a size                                                          │",
+            pillLine(q2Pills),
+            "│                                                                        │",
+            "│ ❯ Submit                                                               │",
+            "╰────────────────────────────────────────────────────────────────────────╯",
+        ])
+    }
+
     @Test func ompSubmitSendsOneBatchThenChecksTheReviewBeforeSubmit() async throws {
         let host = OmpFormHost()
         let store = BlockedCardStore(
