@@ -105,10 +105,10 @@ struct VoiceInputSessionTests {
         fixture.live.finalText = "Look at the useEffect hook."
         fixture.session.stop(store.voice)
         try await waitUntil("settled") { store.voice.phase == .idle }
-        #expect(store.draft == "fix. Then commit Look at the useEffect hook.", "the text joins the draft's end, as the recorder showed")
+        #expect(store.draft == "fix. Look at the useEffect hook. Then commit", "the text lands at the caret, as the recorder showed")
         #expect(
-            store.draftSelection == NSRange(location: (store.draft as NSString).length, length: 0),
-            "the caret goes after all the text")
+            store.draftSelection == NSRange(location: 32, length: 0),
+            "the caret goes after the dictated text, not the draft's end")
         #expect(store.voiceFocusRequests == 1)
         #expect(!store.voice.showsRecorder)
         #expect(store.messages.isEmpty, "Stop sends nothing")

@@ -3250,6 +3250,29 @@ struct AgentChatStoreTests {
         #expect(await pane.reads == reads)
     }
 
+    @Test(arguments: [ChatAgentActivity.idle, .unknown])
+    func aPiAwaitingSessionReadsItsTrustScreenUntilItReportsASession(activity: ChatAgentActivity) async throws {
+        let pane = Pane(try ScreenFixture.screen("pi-03-trust-1s"))
+        let fixture = Fixture(session: nil, program: .pi, screen: pane.io)
+        fixture.store.blocked.update(activity: activity)
+
+        await fixture.store.blocked.refresh()
+
+        guard case .card(let card) = fixture.store.blocked.content else {
+            Issue.record("Expected the trust card, got \(fixture.store.blocked.content)")
+            return
+        }
+        #expect(card.dialog.kind == .piWorkspaceTrust)
+
+        fixture.store.agentDidChange(
+            Self.agent(session: "/home/dev/.pi/agent/sessions/--proj--/s.jsonl", status: .idle, program: .pi))
+
+        #expect(fixture.store.blocked.content == .none)
+        let reads = await pane.reads
+        await fixture.store.blocked.refresh()
+        #expect(await pane.reads == reads)
+    }
+
     // MARK: A new Claude Code conversation
 
     private static let sessionEnvironment = "/home/dev/.claude/session-env/\(first)"
