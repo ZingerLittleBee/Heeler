@@ -3,21 +3,9 @@
 // on hover. Behaviour: `box()` in `src/scripts/home/sections.ts`. Drawing sizes
 // are in em of `.bx-i`.
 import BoxCard from './BoxCard.astro';
+import { qrPath } from './qr';
 
-// A QR-shaped pattern (three finders, pseudo-random modules). It decodes to nothing.
-let qr = '';
-for (let y = 0; y < 17; y++) {
-  for (let x = 0; x < 17; x++) {
-    const fx = x < 8 ? x : x > 8 ? x - 10 : -9;
-    const fy = y < 8 ? y : y > 8 ? y - 10 : -9;
-    let on: boolean;
-    if (fx > -9 && fy > -9 && !(x > 8 && y > 8)) {
-      const ring = Math.max(Math.abs(fx - 3), Math.abs(fy - 3));
-      on = ring === 3 || ring < 2;
-    } else on = (x * 7 + y * 11 + x * y * 3 + ((x ^ y) & 3)) % 5 < 2;
-    if (on) qr += `M${x} ${y}h1v1h-1z`;
-  }
-}
+const qr = qrPath(17);
 ---
 
 <section class="sec">

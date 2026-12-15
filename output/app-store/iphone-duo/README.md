@@ -27,10 +27,12 @@ two from their own `sources/`.
   The screen area is fully replaced, and `reletter_eyebrow.py` rewrites the
   first template's eyebrow line.
 
-`03-chat` was captured on 2026-11-30 and `05-changes` on 2026-12-07. The
-other six were retaken on 2026-12-14 for 0.1.28, with the app built at
-00b8cd82d (build 83). Until then, `02`, `04`, `05b`, `06` and `07` existed
-only in App Store Connect.
+`03-chat` was captured on 2026-11-30 and `05-changes` on 2026-12-07. `01`,
+`05b` and `06` were retaken on 2026-12-14 for 0.1.28, with the app built at
+00b8cd82d (build 83). `02`, `04` and `07` were retaken later that day at
+c78502f41, which keeps the title clear of the sidebar button (#1234), so they
+belong to the version after 0.1.28. Until 2026-12-14, `02`, `04`, `05b`, `06`
+and `07` existed only in App Store Connect.
 
 Earlier history: version 0.1.17 dropped `08b-host-connected.png` to make room
 for Voice Input, and 0.1.18 dropped `08-hosts.png` for Herdr desktop, which
@@ -40,4 +42,7 @@ rewrote the line on the images that were only in App Store Connect then.
 
 Capture notes: `simctl io screenshot --display=primary-1` reads the inner
 display. It returns a black image until a Device Hub window is attached to the
-simulator and set to the unfolded posture.
+simulator and set to the unfolded posture. The tools panel under `02` and
+`07` takes the height of the last system keyboard, and the English keyboard in
+the terminal leaves room for only one full Skills row. Switch that keyboard to
+Pinyin with the globe key first, then open the panel.

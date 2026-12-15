@@ -332,6 +332,13 @@ package struct GitHubItemDetail: Sendable, Equatable {
     package let readAt: Date
     package var comments: [GitHubComment] = []
     package var hasEarlierComments = false
+    package var linkedPullRequests: [GitHubLinkedPullRequest] = []
+
+    package func commentsForViewer(limit: Int = 3) -> [GitHubComment] {
+        comments.filter { $0.hiddenReason == nil && $0.author != viewer && ($0.isMaintainer || $0.mentions(viewer)) }
+            .sorted { $0.createdAt > $1.createdAt }
+            .prefix(limit).map { $0 }
+    }
 
     /// The account opened it.
     package var isViewers: Bool {
@@ -365,19 +372,64 @@ package struct GitHubComment: Sendable, Equatable, Identifiable {
     package let id: String
     package let author: String?
     package let authorIsApp: Bool
+    package let isMaintainer: Bool
     package let createdAt: Date
     package let body: String
     package let media: [GitHubMedia]
     package let hiddenReason: HiddenReason?
 
-    package init(id: String, author: String?, authorIsApp: Bool, createdAt: Date, body: String, media: [GitHubMedia], hiddenReason: HiddenReason?) {
+    package init(id: String, author: String?, authorIsApp: Bool, isMaintainer: Bool = false, createdAt: Date, body: String, media: [GitHubMedia], hiddenReason: HiddenReason?) {
         self.id = id
         self.author = author
         self.authorIsApp = authorIsApp
+        self.isMaintainer = isMaintainer
         self.createdAt = createdAt
         self.body = body
         self.media = media
         self.hiddenReason = hiddenReason
+    }
+}
+
+extension GitHubComment {
+    package func mentions(_ login: String) -> Bool {
+        guard !login.isEmpty else { return false }
+        let name = Array(login.lowercased()), text = Array(body.lowercased())
+        func isLoginCharacter(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "-" }
+        for i in text.indices where text[i] == "@" {
+            let end = i + 1 + name.count
+            guard end <= text.count, Array(text[(i + 1)..<end]) == name else { continue }
+            let before = i == 0 || !isLoginCharacter(text[i - 1])
+            let after = end == text.count || !isLoginCharacter(text[end])
+            if before, after { return true }
+        }
+        return false
+    }
+}
+
+package struct GitHubLinkedPullRequest: Sendable, Equatable, Identifiable {
+    package let item: GitHubItem
+    package let closes: Bool
+    package var id: String { item.id }
+
+    package init(item: GitHubItem, closes: Bool) {
+        self.item = item
+        self.closes = closes
+    }
+
+    package static func ordered(_ pulls: [GitHubLinkedPullRequest]) -> [GitHubLinkedPullRequest] {
+        func rank(_ state: GitHubItem.State) -> Int {
+            switch state {
+            case .open, .draft: 0
+            case .merged: 1
+            case .closed: 2
+            }
+        }
+        return pulls.sorted {
+            let (a, b) = (rank($0.item.state), rank($1.item.state))
+            if a != b { return a < b }
+            if $0.item.updatedAt != $1.item.updatedAt { return $0.item.updatedAt > $1.item.updatedAt }
+            return $0.item.id < $1.item.id
+        }
     }
 }
 
