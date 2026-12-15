@@ -57,20 +57,29 @@ Object.assign(process.env, JSON.parse(overrides));
 for (const [name, value] of Object.entries(process.env)) if (value === "") delete process.env[name];
 const { default: heelerSession, tmuxWritesSettled } = await import(pathToFileURL(extension).href);
 const handlers = new Map();
+const busHandlers = new Map();
 const program = { sessionId: "session-1", sessionFile: "/s/session-1.jsonl" };
 const context = {
   mode: "tui",
   hasUI: true,
   sessionManager: { getSessionId: () => program.sessionId, getSessionFile: () => program.sessionFile },
 };
+const events = {
+  on: (name, handler) => busHandlers.set(name, [...(busHandlers.get(name) ?? []), handler]),
+  emit: (name, payload) => {
+    for (const handler of busHandlers.get(name) ?? []) handler(payload);
+  },
+};
 await heelerSession({
   ...JSON.parse(api ?? "{}"),
+  events,
   on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
 });
 while (!existsSync(go)) await new Promise((resolve) => setTimeout(resolve, 20));
 for (const step of JSON.parse(stepsJSON)) {
   if (step.session) Object.assign(program, step.session);
-  for (const handler of handlers.get(step.event) ?? []) await handler({ type: step.event, ...step.payload }, context);
+  if (step.bus) events.emit(step.bus, step.payload);
+  else for (const handler of handlers.get(step.event) ?? []) await handler({ type: step.event, ...step.payload }, context);
   await tmuxWritesSettled();
 }
 writeFileSync(done, JSON.stringify({ registered: [...handlers.keys()], pid: process.pid }));
@@ -187,6 +196,38 @@ suite("the extension in a tmux Pane", { skip }, () => {
     // The Pane's own process: tmux started the stand-in itself.
     assert.equal(tmux("display-message", "-p", "-t", pane, "#{pane_pid}"), String(pid));
     if (process.platform !== "win32") assert.ok(session.start, "the process start is in the session");
+  });
+
+  test("Pi reports blocked while a question add-on is open and returns to working when it closes", async () => {
+    const opened = await run({
+      steps: [
+        { event: "session_start" },
+        { event: "agent_start" },
+        { bus: "rpiv:ask-user:blocked", payload: { active: true, toolCallId: "call-1" } },
+      ],
+    });
+    assert.equal(option(opened.pane, "@heeler-status"), "state=blocked:app=pi:kind=question:turn=0:blocked=1");
+
+    const resumed = await run({
+      steps: [
+        { event: "session_start" },
+        { event: "agent_start" },
+        { bus: "rpiv:ask-user:blocked", payload: { active: true, toolCallId: "call-2" } },
+        { bus: "rpiv:ask-user:blocked", payload: { active: false, toolCallId: "call-2" } },
+      ],
+    });
+    assert.equal(option(resumed.pane, "@heeler-status"), "state=working:app=pi:turn=0:blocked=1");
+
+    const finished = await run({
+      steps: [
+        { event: "session_start" },
+        { event: "agent_start" },
+        { bus: "rpiv:ask-user:blocked", payload: { active: true, toolCallId: "call-3" } },
+        ended("stop"),
+        { bus: "rpiv:ask-user:blocked", payload: { active: false, toolCallId: "call-3" } },
+      ],
+    });
+    assert.equal(option(finished.pane, "@heeler-status"), "state=done:app=pi:turn=1:blocked=1");
   });
 
   test("Oh My Pi writes its session without writing @heeler-status", async () => {

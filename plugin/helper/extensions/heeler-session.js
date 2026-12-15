@@ -296,9 +296,63 @@ export default async function heelerSession(program) {
   // and fires one of the others (herdr compatibility).
   for (const event of ["session_start", "session_switch", "session_branch"]) program.on(event, reportSession);
 
-  if (process.env.PI_PROGRAM_STATUS !== "0" && isBeforeProgramStatus(await piVersion(program))) {
-    reportStatus(program, writeStatus);
+  const version = await piVersion(program);
+  if (process.env.PI_PROGRAM_STATUS !== "0") {
+    if (isBeforeProgramStatus(version)) {
+      reportStatus(program, writeStatus);
+    } else if (/^\d+\.\d+\.\d+/.test(version ?? "")) {
+      reportQuestionBlocked(program, writeStatus);
+    }
   }
+}
+
+function wireQuestionBlocked(program, write, state) {
+  const events = program?.events;
+  if (typeof events?.on !== "function") return;
+  events.on(ASK_BLOCKED, (event) => {
+    try {
+      if (!state.holdingTerminal) return;
+      const key = event?.toolCallId == null ? "" : String(event.toolCallId);
+      if (event?.active === true) {
+        const wasEmpty = state.blocked.size === 0;
+        state.blocked.add(key);
+        if (wasEmpty) write("blocked", undefined, "question");
+      } else if (event?.active === false) {
+        const wasBlocked = state.blocked.size > 0;
+        if (key) state.blocked.delete(key);
+        else state.blocked.clear();
+        if (wasBlocked && state.blocked.size === 0) write(state.agentActive ? "working" : "idle");
+      }
+    } catch {
+    }
+  });
+}
+
+function reportQuestionBlocked(program, write) {
+  const state = { holdingTerminal: false, agentActive: false, blocked: new Set() };
+  program.on("session_start", (_event, context) => {
+    state.holdingTerminal = holdsTheTerminal(context);
+    state.agentActive = context?.isIdle?.() === false;
+    state.blocked.clear();
+  });
+  program.on("agent_start", (_event, context) => {
+    state.holdingTerminal = holdsTheTerminal(context);
+    state.agentActive = true;
+    state.blocked.clear();
+  });
+  program.on("agent_end", (_event, context) => {
+    state.holdingTerminal = holdsTheTerminal(context);
+    state.agentActive = false;
+    state.blocked.clear();
+  });
+  program.on("session_shutdown", (event, context) => {
+    if (event.reason === "quit") {
+      state.holdingTerminal = holdsTheTerminal(context);
+      state.agentActive = false;
+      state.blocked.clear();
+    }
+  });
+  wireQuestionBlocked(program, write, state);
 }
 
 /**
@@ -307,24 +361,45 @@ export default async function heelerSession(program) {
  * session, which Oh My Pi starts without a second `session_start`.
  */
 function reportStatus(program, write, { sessionChanges = false } = {}) {
-  const report = (context, state, message) => {
-    if (holdsTheTerminal(context)) write(state, message);
+  const state = { holdingTerminal: false, agentActive: false, blocked: new Set() };
+  const report = (context, nextState, message) => {
+    state.holdingTerminal = holdsTheTerminal(context);
+    if (state.holdingTerminal) write(nextState, message);
   };
-  program.on("session_start", (_event, context) => report(context, "idle"));
+  program.on("session_start", (_event, context) => {
+    state.agentActive = context?.isIdle?.() === false;
+    state.blocked.clear();
+    report(context, "idle");
+  });
   if (sessionChanges) {
     for (const event of ["session_switch", "session_branch"]) {
-      program.on(event, (_event, context) => report(context, "idle"));
+      program.on(event, (_event, context) => {
+        state.agentActive = false;
+        state.blocked.clear();
+        report(context, "idle");
+      });
     }
   }
-  program.on("agent_start", (_event, context) => report(context, "working"));
+  program.on("agent_start", (_event, context) => {
+    state.agentActive = true;
+    state.blocked.clear();
+    report(context, "working");
+  });
   program.on("agent_end", (event, context) => {
+    state.agentActive = false;
+    state.blocked.clear();
     const last = event.messages?.findLast((message) => message.role === "assistant");
     if (last?.stopReason === "error") report(context, "error", last.errorMessage);
     else report(context, last?.stopReason === "aborted" ? "idle" : "done");
   });
   program.on("session_shutdown", (event, context) => {
-    if (event.reason === "quit") report(context, "clear");
+    if (event.reason === "quit") {
+      state.agentActive = false;
+      state.blocked.clear();
+      report(context, "clear");
+    }
   });
+  wireQuestionBlocked(program, write, state);
 }
 
 /** A message as OSC 7501 carries it: its first line, in base64, or null. */
@@ -333,8 +408,9 @@ function statusMessage(message) {
   return text ? Buffer.from(text, "utf8").toString("base64") : null;
 }
 
-function writeStatus(state, message) {
+function writeStatus(state, message, kind) {
   const fields = [`state=${state}`, "app=pi"];
+  if (kind) fields.push(`kind=${kind}`);
   const msg = statusMessage(message);
   if (msg) fields.push(`msg=${msg}`);
   try {
@@ -543,9 +619,9 @@ async function reportToTmux(program, target) {
   if (app === "pi") {
     reportStatus(
       program,
-      (state, message) =>
+      (state, message, kind) =>
         writeToPane(target, (status) => {
-          const next = continueHeelerStatus(status, { state, app, msg: statusMessage(message) });
+          const next = continueHeelerStatus(status, { state, app, kind, msg: statusMessage(message) });
           return next === status ? [] : [[TMUX_STATUS_OPTION, next]];
         }),
       { sessionChanges: true },
