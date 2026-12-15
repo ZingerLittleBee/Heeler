@@ -6,7 +6,7 @@
 // only Node built-ins, since it runs from that folder.
 
 import { execFile } from "node:child_process";
-import { readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -145,7 +145,125 @@ function sendSessionLabel(socket, terminal, session, file, notSent) {
   }).catch(() => {});
 }
 
+const ASK_PROMPT = "rpiv:ask-user:prompt";
+const ASK_BLOCKED = "rpiv:ask-user:blocked";
+const ASK_ANSWER = "rpiv:ask-user:answer";
+const ASK_RESULT = "rpiv:ask-user:answer-result";
+const ANSWER_POLL_MS = 200;
+const ANSWER_OPEN_LIMIT_MS = 6 * 60 * 60 * 1000;
+const ANSWER_STALE_MS = 24 * 60 * 60 * 1000;
+
+export function answersFolder(env = process.env) {
+  return env.HEELER_PI_ANSWERS_DIR || join(homedir(), ".heeler", "pi-answers");
+}
+
+export function answerStem(toolCallId) {
+  return String(toolCallId).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120);
+}
+
+export function bridgeQuestionAnswers(program, folder = answersFolder()) {
+  try {
+    const events = program?.events;
+    if (typeof events?.on !== "function" || typeof events?.emit !== "function") return;
+    const openQuestionnaires = new Map();
+    const requests = new Map();
+    let swept = false;
+
+    const finish = (stem) => {
+      const entry = openQuestionnaires.get(stem);
+      if (!entry) return;
+      clearInterval(entry.timer);
+      openQuestionnaires.delete(stem);
+      for (const name of [`${stem}.open`, `${stem}.json`]) rmSync(join(folder, name), { force: true });
+    };
+
+    const writeResult = async (stem, verdict) => {
+      const path = join(folder, `${stem}.result.json`);
+      await writeFile(`${path}.tmp`, JSON.stringify(verdict), { mode: 0o600 });
+      await rename(`${path}.tmp`, path);
+    };
+
+    const take = (stem, toolCallId) => {
+      const path = join(folder, `${stem}.json`);
+      let value;
+      try {
+        value = JSON.parse(readFileSync(path, "utf8"));
+      } catch (error) {
+        if (error?.code === "ENOENT") return;
+        value = null;
+      }
+      rmSync(path, { force: true });
+      const requestId = `heeler-${stem}-${Date.now().toString(36)}`;
+      requests.set(requestId, stem);
+      if (value === null || typeof value !== "object") {
+        requests.delete(requestId);
+        return void writeResult(stem, { ok: false, code: "invalid_payload", reason: "unreadable answer" }).catch(() => {});
+      }
+      const payload = { toolCallId, requestId };
+      if (Array.isArray(value.answers)) payload.answers = value.answers;
+      if (typeof value.globalNote === "string") payload.globalNote = value.globalNote;
+      if (value.cancel === true) payload.cancel = true;
+      events.emit(ASK_ANSWER, payload);
+    };
+
+    events.on(ASK_RESULT, (verdict) => {
+      try {
+        const stem = requests.get(verdict?.requestId);
+        if (!stem) return;
+        requests.delete(verdict.requestId);
+        const { ok = false, code, reason } = verdict;
+        writeResult(stem, { ok, ...(code ? { code } : {}), ...(reason ? { reason } : {}) })
+          .catch(() => {})
+          .then(() => {
+            if (ok || code === "not_found" || code === "unsupported_host") finish(stem);
+          });
+      } catch {
+      }
+    });
+    events.on(ASK_BLOCKED, (state) => {
+      try {
+        if (state?.active === false && state.toolCallId) setTimeout(() => finish(answerStem(state.toolCallId)), 2000).unref();
+      } catch {
+      }
+    });
+    events.on(ASK_PROMPT, async (prompt) => {
+      try {
+        if (!prompt?.toolCallId) return;
+        const toolCallId = String(prompt.toolCallId);
+        const stem = answerStem(toolCallId);
+        await mkdir(folder, { recursive: true, mode: 0o700 });
+        if (!swept) {
+          swept = true;
+          for (const name of readdirSync(folder)) {
+            const path = join(folder, name);
+            try {
+              if (Date.now() - statSync(path).mtimeMs > ANSWER_STALE_MS) rmSync(path, { force: true });
+            } catch {
+            }
+          }
+        }
+        for (const name of [`${stem}.json`, `${stem}.result.json`]) rmSync(join(folder, name), { force: true });
+        await writeFile(join(folder, `${stem}.open`), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
+        const opened = Date.now();
+        clearInterval(openQuestionnaires.get(stem)?.timer);
+        const timer = setInterval(() => {
+          try {
+            if (Date.now() - opened > ANSWER_OPEN_LIMIT_MS) return finish(stem);
+            take(stem, toolCallId);
+          } catch {
+          }
+        }, ANSWER_POLL_MS);
+        timer.unref();
+        openQuestionnaires.set(stem, { timer });
+      } catch {
+      }
+    });
+  } catch {
+  }
+}
+
 export default async function heelerSession(program) {
+  bridgeQuestionAnswers(program);
   const terminal = process.env.HC_TERMINAL_ID;
   if (!terminal) {
     const pane = tmuxPane(process.env);
@@ -178,9 +296,63 @@ export default async function heelerSession(program) {
   // and fires one of the others (herdr compatibility).
   for (const event of ["session_start", "session_switch", "session_branch"]) program.on(event, reportSession);
 
-  if (process.env.PI_PROGRAM_STATUS !== "0" && isBeforeProgramStatus(await piVersion(program))) {
-    reportStatus(program, writeStatus);
+  const version = await piVersion(program);
+  if (process.env.PI_PROGRAM_STATUS !== "0") {
+    if (isBeforeProgramStatus(version)) {
+      reportStatus(program, writeStatus);
+    } else if (/^\d+\.\d+\.\d+/.test(version ?? "")) {
+      reportQuestionBlocked(program, writeStatus);
+    }
   }
+}
+
+function wireQuestionBlocked(program, write, state) {
+  const events = program?.events;
+  if (typeof events?.on !== "function") return;
+  events.on(ASK_BLOCKED, (event) => {
+    try {
+      if (!state.holdingTerminal) return;
+      const key = event?.toolCallId == null ? "" : String(event.toolCallId);
+      if (event?.active === true) {
+        const wasEmpty = state.blocked.size === 0;
+        state.blocked.add(key);
+        if (wasEmpty) write("blocked", undefined, "question");
+      } else if (event?.active === false) {
+        const wasBlocked = state.blocked.size > 0;
+        if (key) state.blocked.delete(key);
+        else state.blocked.clear();
+        if (wasBlocked && state.blocked.size === 0) write(state.agentActive ? "working" : "idle");
+      }
+    } catch {
+    }
+  });
+}
+
+function reportQuestionBlocked(program, write) {
+  const state = { holdingTerminal: false, agentActive: false, blocked: new Set() };
+  program.on("session_start", (_event, context) => {
+    state.holdingTerminal = holdsTheTerminal(context);
+    state.agentActive = context?.isIdle?.() === false;
+    state.blocked.clear();
+  });
+  program.on("agent_start", (_event, context) => {
+    state.holdingTerminal = holdsTheTerminal(context);
+    state.agentActive = true;
+    state.blocked.clear();
+  });
+  program.on("agent_end", (_event, context) => {
+    state.holdingTerminal = holdsTheTerminal(context);
+    state.agentActive = false;
+    state.blocked.clear();
+  });
+  program.on("session_shutdown", (event, context) => {
+    if (event.reason === "quit") {
+      state.holdingTerminal = holdsTheTerminal(context);
+      state.agentActive = false;
+      state.blocked.clear();
+    }
+  });
+  wireQuestionBlocked(program, write, state);
 }
 
 /**
@@ -189,24 +361,45 @@ export default async function heelerSession(program) {
  * session, which Oh My Pi starts without a second `session_start`.
  */
 function reportStatus(program, write, { sessionChanges = false } = {}) {
-  const report = (context, state, message) => {
-    if (holdsTheTerminal(context)) write(state, message);
+  const state = { holdingTerminal: false, agentActive: false, blocked: new Set() };
+  const report = (context, nextState, message) => {
+    state.holdingTerminal = holdsTheTerminal(context);
+    if (state.holdingTerminal) write(nextState, message);
   };
-  program.on("session_start", (_event, context) => report(context, "idle"));
+  program.on("session_start", (_event, context) => {
+    state.agentActive = context?.isIdle?.() === false;
+    state.blocked.clear();
+    report(context, "idle");
+  });
   if (sessionChanges) {
     for (const event of ["session_switch", "session_branch"]) {
-      program.on(event, (_event, context) => report(context, "idle"));
+      program.on(event, (_event, context) => {
+        state.agentActive = false;
+        state.blocked.clear();
+        report(context, "idle");
+      });
     }
   }
-  program.on("agent_start", (_event, context) => report(context, "working"));
+  program.on("agent_start", (_event, context) => {
+    state.agentActive = true;
+    state.blocked.clear();
+    report(context, "working");
+  });
   program.on("agent_end", (event, context) => {
+    state.agentActive = false;
+    state.blocked.clear();
     const last = event.messages?.findLast((message) => message.role === "assistant");
     if (last?.stopReason === "error") report(context, "error", last.errorMessage);
     else report(context, last?.stopReason === "aborted" ? "idle" : "done");
   });
   program.on("session_shutdown", (event, context) => {
-    if (event.reason === "quit") report(context, "clear");
+    if (event.reason === "quit") {
+      state.agentActive = false;
+      state.blocked.clear();
+      report(context, "clear");
+    }
   });
+  wireQuestionBlocked(program, write, state);
 }
 
 /** A message as OSC 7501 carries it: its first line, in base64, or null. */
@@ -215,8 +408,9 @@ function statusMessage(message) {
   return text ? Buffer.from(text, "utf8").toString("base64") : null;
 }
 
-function writeStatus(state, message) {
+function writeStatus(state, message, kind) {
   const fields = [`state=${state}`, "app=pi"];
+  if (kind) fields.push(`kind=${kind}`);
   const msg = statusMessage(message);
   if (msg) fields.push(`msg=${msg}`);
   try {
@@ -425,9 +619,9 @@ async function reportToTmux(program, target) {
   if (app === "pi") {
     reportStatus(
       program,
-      (state, message) =>
+      (state, message, kind) =>
         writeToPane(target, (status) => {
-          const next = continueHeelerStatus(status, { state, app, msg: statusMessage(message) });
+          const next = continueHeelerStatus(status, { state, app, kind, msg: statusMessage(message) });
           return next === status ? [] : [[TMUX_STATUS_OPTION, next]];
         }),
       { sessionChanges: true },

@@ -223,6 +223,7 @@ package final class BlockedCardStore {
     @ObservationIgnored private var firstUnknownReadLimit: Task<Void, Never>?
     @ObservationIgnored private var awaitingSession = false
     @ObservationIgnored private var pendingRequests: [ChatPendingRequest] = []
+    @ObservationIgnored private var piCallsWithoutCard: Set<String> = []
     @ObservationIgnored private var latestTurnOpenCallIDs: Set<ChatEntryID> = []
     @ObservationIgnored private var consecutiveCleanIdleReads = 0
     /// Antigravity CLI permission calls a confirmed answer went to, until
@@ -450,7 +451,7 @@ package final class BlockedCardStore {
     /// program reports a session, so an idle Agent without one is read for
     /// that screen alone (`observe`).
     private var readsIdleTrust: Bool {
-        activity == .idle && (([.codex, .agy].contains(program) && awaitingSession)
+        activity == .idle && (([.codex, .agy, .pi].contains(program) && awaitingSession)
             || (program.pinsComposerToSession && pendingRequests.isEmpty))
     }
 
@@ -462,7 +463,7 @@ package final class BlockedCardStore {
     /// Chat would hold a message there anyway, since agy shows no empty
     /// input box under the prompt.
     private var readsUnknownTrust: Bool {
-        (program == .agy || program.pinsComposerToSession) && activity == .unknown && awaitingSession
+        ([.agy, .pi].contains(program) || program.pinsComposerToSession) && activity == .unknown && awaitingSession
     }
 
     private var readsWorkingTrust: Bool {
@@ -470,8 +471,16 @@ package final class BlockedCardStore {
             && activity == .working && awaitingSession && pendingRequests.isEmpty
     }
 
+    private var openPiQuestion: ChatPendingRequest? {
+        guard program == .pi, io.answerPiQuestion != nil else { return nil }
+        return pendingRequests.first { request in
+            request.callID.map { !piCallsWithoutCard.contains($0) } == true && PiQuestionAnswer.dialog(for: request) != nil
+        }
+    }
+
     /// Whether the screen may show a dialog the card answers.
     private var readsScreen: Bool {
+        if openPiQuestion != nil { return true }
         let canReadPending = activity != .unknown || (program == .devin && !io.holdsDialogsWhileUnknown)
         return (program.pinsComposerToSession && !pendingRequests.isEmpty && canReadPending) || activity == .blocked || readsIdleQuestion || readsIdleGatedCall || readsIdleTrust || readsUnknownTrust
             || readsWorkingTrust || readsIdleOnce
@@ -513,6 +522,12 @@ package final class BlockedCardStore {
     /// resend.
     package func perform(_ action: DialogAction, shownCard: BlockedCard? = nil) async {
         guard progress == .ready || (action == .dismiss && canStop), case .card(let shown) = content else { return }
+        if shown.dialog.kind == .piQuestion {
+            if action == .dismiss, let cancel = try? JSONSerialization.data(withJSONObject: ["cancel": true]) {
+                await answerPi(cancel, on: shown)
+            }
+            return
+        }
         if let saved = shownCard?.conversationGeneration, saved != inputConversationGeneration {
             notice = Self.changedMessage
             return
@@ -648,6 +663,11 @@ package final class BlockedCardStore {
         guard progress == .ready, case .card(let shown) = content, let form = QuestionForm(card: shown),
             answers.count == form.questions.count
         else { return }
+        if shown.dialog.kind == .piQuestion {
+            guard let payload = PiQuestionAnswer.payload(for: answers) else { return }
+            await answerPi(payload, on: shown)
+            return
+        }
         guard beginRexAnswer(shown, from: shownCard) else { return }
         actingSessionCheck = shownSessionCheck
         defer {
@@ -739,6 +759,34 @@ package final class BlockedCardStore {
         holdAnsweredRexCall()
         await io.recordAnswer?(.answer)
         await confirm(plan, on: page.fingerprint)
+    }
+
+    private func answerPi(_ payload: Data, on shown: BlockedCard) async {
+        guard let callID = shown.request?.callID, let deliver = io.answerPiQuestion else { return }
+        progress = .acting
+        notice = nil
+        let outcome: PiQuestionAnswer.Outcome
+        do {
+            outcome = try await deliver(callID, payload)
+        } catch {
+            finish(notice: Self.sendFailure(error))
+            return
+        }
+        switch outcome {
+        case .delivered:
+            unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
+            piCallsWithoutCard.insert(callID)
+            await io.recordAnswer?(.answer)
+            clear()
+        case .refused(_, let reason):
+            finish(notice: reason ?? String(localized: "Pi's question add-on didn't accept the answers. Check them or answer in the terminal."))
+        case .absent:
+            piCallsWithoutCard.insert(callID)
+            clear()
+            notice = String(localized: "Heeler's extension can't reach this question. Answer it in the terminal.")
+        case .unknown:
+            finish(notice: String(localized: "Heeler sent the answers but Pi hasn't confirmed them yet. Check the terminal before sending again."))
+        }
     }
 
     /// The generic card's option button.
@@ -866,7 +914,8 @@ package final class BlockedCardStore {
         let observation = await observe()
         let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
         let holdsAwaitingRexTrust =
-            readRexRequests != nil && observation?.result.dialog?.kind == .agyWorkspaceTrust
+            readRexRequests != nil
+            && [.agyWorkspaceTrust, .piWorkspaceTrust].contains(observation?.result.dialog?.kind)
             && captureSessionCheck?() == nil
             && (activity != .blocked || awaitingRexSessionCheck)
         let holdsAgyStartup =
@@ -1304,7 +1353,7 @@ package final class BlockedCardStore {
         rexKey(request: card.request, recordEnd: card.rexRecordEnd, kind: card.dialog.kind)
     }
 
-    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [.agyWorkspaceTrust]
+    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [.agyWorkspaceTrust, .piWorkspaceTrust]
 
     private static let recordedOnceAnswered: Set<BlockedDialogKind> = [.claudeQuestion, .claudeQuestionReview]
 
@@ -1522,6 +1571,11 @@ package final class BlockedCardStore {
     package var droidCallStillOpen: (@MainActor (ChatPendingRequest, String) async -> Bool)?
 
     private func observe() async -> DialogObservation? {
+        if let request = openPiQuestion, let dialog = PiQuestionAnswer.dialog(for: request) {
+            return DialogObservation(
+                screen: ANSIScreen(rows: []), result: .dialog(dialog), activity: activity,
+                resolvedToolUseIDs: resolvedToolUseIDs)
+        }
         guard let screen = try? await io.readScreen() else {
             if program == .droid, awaitingSession { droidStartupStep = nil; droidHooksDisabled = false }
             return nil
@@ -1559,7 +1613,8 @@ package final class BlockedCardStore {
         }
         guard readsIdleTrust || readsUnknownTrust || readsWorkingTrust else { return observation }
         switch observation.result.dialog?.kind {
-        case .codexWorkspaceTrust, .agyWorkspaceTrust, .devinWorkspaceTrust, .droidWorkspaceTrust: return observation
+        case .codexWorkspaceTrust, .agyWorkspaceTrust, .devinWorkspaceTrust, .droidWorkspaceTrust, .piWorkspaceTrust:
+            return observation
         default: return observation.withoutDialog
         }
     }

@@ -111,6 +111,7 @@ struct DialogParserFuzzTests {
                     OpenCodeDialogParser.parse(screen),
                     GrokDialogParser.parse(screen),
                     OMPDialogParser.parse(screen),
+                    PiDialogParser.parse(screen),
                 ]
                 for result in results {
                     if case .dialog(let dialog) = result {
@@ -149,6 +150,7 @@ struct DialogParserFuzzTests {
             _ = OpenCodeDialogParser.parse(screen)
             _ = GrokDialogParser.parse(screen)
             _ = OMPDialogParser.parse(screen)
+            _ = PiDialogParser.parse(screen)
         }
     }
 }

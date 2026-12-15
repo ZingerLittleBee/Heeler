@@ -26,7 +26,8 @@ package enum DialogActionPlanner {
         case .agy: try AgyDialogPlanner(dialog: dialog).plan(action)
         case .droid: try DroidDialog.plan(action, dialog, callID: toolUseID)
         case .devin: try DevinDialog.plan(action, dialog, call: toolUseID)
-        case .pi, .amp: throw .unsupported(String(localized: "Answer this dialog in the Agent terminal."))
+        case .pi: try PiDialogPlanner(dialog: dialog).plan(action)
+        case .amp: throw .unsupported(String(localized: "Answer this dialog in the Agent terminal."))
         case .grok: try GrokDialogPlanner(dialog: dialog, toolUseID: toolUseID).plan(action)
         }
     }
@@ -463,7 +464,7 @@ private struct CodexDialogPlanner {
         case .claudeBash, .claudeFileEdit, .claudeFileCreate, .claudeFileRead, .claudeFetch, .claudePlan,
             .claudeQuestion, .claudeQuestionReview, .claudeWorkspaceTrust, .ompApproval, .ompQuestion,
             .ompQuestionReview, .grokPermission, .grokQuestion, .grokCancelTurn, .grokFork, .openCodePermission,
-            .openCodeQuestion, .agyCommand, .agyFileEdit, .agyFileCreate, .agyQuestion, .agyWorkspaceTrust,
+            .openCodeQuestion, .agyCommand, .agyFileEdit, .agyFileCreate, .agyQuestion, .agyWorkspaceTrust, .piQuestion, .piWorkspaceTrust,
             .devinWorkspaceTrust, .devinPermission, .devinQuestion, .devinPlan, .droidWorkspaceTrust, .droidPermission, .droidQuestion, .droidQuestionReview, .droidSpec, .droidSpecFeedback, .droidSpecAutonomy:
             throw .unsupported(String(localized: "Not a Codex dialog."))
         }

@@ -65,6 +65,9 @@ package enum BlockedDialogKind: String, Sendable, Hashable, CaseIterable {
     /// prompt: `Yes, I trust this folder`, or `No, exit`.
     case agyWorkspaceTrust
 
+    case piQuestion
+    case piWorkspaceTrust
+
     case devinWorkspaceTrust, devinPermission, devinQuestion, devinPlan
     case droidWorkspaceTrust, droidPermission, droidQuestion, droidQuestionReview
     case droidSpec, droidSpecAutonomy, droidSpecFeedback
@@ -82,6 +85,8 @@ package enum BlockedDialogKind: String, Sendable, Hashable, CaseIterable {
             .droid
         case .ompApproval, .ompQuestion, .ompQuestionReview:
             .omp
+        case .piQuestion, .piWorkspaceTrust:
+            .pi
         case .grokPermission, .grokQuestion, .grokCancelTurn, .grokFork:
             .grok
         case .openCodePermission, .openCodeQuestion:
@@ -585,10 +590,10 @@ package enum BlockedDialogParser {
         case .grok: GrokDialogParser.parse(screen)
         case .opencode: OpenCodeDialogParser.parse(screen)
         case .agy: AgyDialogParser.parse(screen)
-        // Pi has no dialog parser yet.
         case .droid: DroidDialog.parse(screen)
         case .devin: DevinDialog.parse(screen)
-        case .pi, .amp: .none
+        case .pi: PiDialogParser.parse(screen)
+        case .amp: .none
         }
     }
 }

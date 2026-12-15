@@ -112,8 +112,10 @@ package enum BlockedRequestMatch {
                 && agyShows(request.summary, subject.filePath, subject)
         case .agyQuestion:
             return request.toolName == "ask_question" && asks(request, subject.question ?? dialog.title)
+        case .piQuestion:
+            return request.toolName == PiQuestionAnswer.toolName && request.questions.map(\.text) == dialog.body
         case .claudeWorkspaceTrust, .codexWorkspaceTrust, .codexNetwork, .grokCancelTurn, .grokFork,
-            .agyWorkspaceTrust:
+            .agyWorkspaceTrust, .piWorkspaceTrust:
             return false
         }
     }

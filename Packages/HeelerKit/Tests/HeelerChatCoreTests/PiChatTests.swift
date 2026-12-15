@@ -604,6 +604,28 @@ struct PiChatTests {
                 ])
     }
 
+    @Test func piAskUserQuestionAddOnReadsMultiSelect() throws {
+        var reducer = PiTranscriptReducer()
+        reducer.append(
+            Self.lines([
+                Self.header,
+                #"{"type":"message","id":"a","parentId":null,"message":{"role":"assistant","content":[{"type":"toolCall","id":"c","name":"ask_user_question","arguments":{"questions":[{"question":"Which?","header":"Pick","options":[{"label":"one","description":"First"},{"label":"two","description":"Second"}],"multiSelect":true},{"question":"Where?","header":"Place","options":[{"label":"a","description":"A"},{"label":"b","description":"B"}]}]}}],"stopReason":"toolUse"}}"#,
+            ]))
+        let request = try #require(reducer.transcript(.init(activity: .blocked)).pendingRequests.first)
+        #expect(request.kind == .question)
+        #expect(request.toolName == "ask_user_question")
+        #expect(
+            request.questions == [
+                ChatQuestion(
+                    header: "Pick", text: "Which?",
+                    options: [ChatQuestion.Option(label: "one", detail: "First"), ChatQuestion.Option(label: "two", detail: "Second")],
+                    isMultiSelect: true),
+                ChatQuestion(
+                    header: "Place", text: "Where?",
+                    options: [ChatQuestion.Option(label: "a", detail: "A"), ChatQuestion.Option(label: "b", detail: "B")]),
+            ])
+    }
+
     @Test func ompDeniedApprovalIsDeclined() throws {
         let transcript = try Self.ompTranscript(through: 28)
         #expect(Self.tool("call_adb504f6", in: transcript)?.status == .succeeded)
@@ -1537,11 +1559,161 @@ struct PiChatTests {
         #expect(PreSendGate.check(screen, program: .pi, activity: .idle) != .send)
     }
 
-    @Test func piTrustSelectorIsUnknown() throws {
-        let state = try Self.piState("pi-03-trust-1s")
-        guard case .unknown = state else {
-            Issue.record("pi-03 read as \(state)")
-            return
+    @Test func piTrustSelectorIsDialogAndHoldsSending() throws {
+        let screen = try ScreenFixture.screen("pi-03-trust-1s")
+        #expect(InputBoxStateDetector.detect(screen, program: .pi) == .dialog(title: nil))
+        #expect(PreSendGate.check(screen, program: .pi, activity: .idle) != .send)
+    }
+
+    @Test func piTrustPromptParsesFixture() throws {
+        let screen = try ScreenFixture.screen("pi-03-trust-1s")
+        let dialog = try #require(BlockedDialogParser.parse(screen, program: .pi).dialog)
+        #expect(dialog.kind == .piWorkspaceTrust)
+        #expect(dialog.program == .pi)
+        #expect(dialog.title == "Trust project folder?")
+        #expect(dialog.subject.workspacePath == "/private/tmp/heeler-iso-pi2/proj")
+        #expect(
+            dialog.body == [
+                "/private/tmp/heeler-iso-pi2/proj",
+                "This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.",
+            ])
+        #expect(
+            dialog.options.map(\.label) == [
+                "Trust",
+                "Trust parent folder (/private/tmp/heeler-iso-pi2)",
+                "Trust (this session only)",
+                "Do not trust",
+                "Do not trust (this session only)",
+            ])
+        #expect(dialog.options.map(\.role) == [.trust, .approvePersistent, .approve, .decline, .decline])
+        #expect(dialog.focus.focusedOrdinal == 1)
+        #expect(dialog.rows == 2..<18)
+        let pending = ChatPendingRequest(
+            entryID: ChatEntryID("pi:0"), callID: "c1", kind: .other, toolName: "bash", summary: "ls")
+        #expect(BlockedRequestMatch.request(for: dialog, in: [pending]) == nil)
+    }
+
+    @Test func piTrustPromptHandlesWrappedRowsAndFourOptionVariant() throws {
+        let rule = String(repeating: "─", count: 40)
+        let wrapped = ANSIScreenDecoder.decode([
+            rule,
+            "",
+            " Trust project folder?",
+            " /private/tmp/very-long-workspace-",
+            " path/nested/proj",
+            "",
+            " This allows pi to load .pi settings",
+            " and resources, install missing",
+            " project packages, and execute",
+            " project extensions.",
+            "",
+            "   Trust",
+            "   Trust parent folder (/private/tmp/",
+            "   very-long-workspace-path/nested)",
+            "   Trust (this session only)",
+            " → Do not trust",
+            "   Do not trust (this session only)",
+            "",
+            " ↑↓ navigate  enter select",
+            " escape/ctrl+c cancel",
+            "",
+            rule,
+        ].joined(separator: "\r\n"))
+        let dialog = try #require(PiDialogParser.parse(wrapped).dialog)
+        #expect(dialog.subject.workspacePath == "/private/tmp/very-long-workspace-path/nested/proj")
+        #expect(dialog.options[1].label == "Trust parent folder (/private/tmp/very-long-workspace-path/nested)")
+        #expect(dialog.focus.focusedOrdinal == 4)
+
+        let fourOptions = ANSIScreenDecoder.decode([
+            rule,
+            "",
+            " Trust project folder?",
+            " /proj",
+            "",
+            " This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.",
+            "",
+            " → Trust",
+            "   Trust (this session only)",
+            "   Do not trust",
+            "   Do not trust (this session only)",
+            "",
+            " ↑↓ navigate  enter select  escape/ctrl+c cancel",
+            "",
+            rule,
+        ].joined(separator: "\r\n"))
+        let rootDialog = try #require(PiDialogParser.parse(fourOptions).dialog)
+        #expect(rootDialog.options.map(\.role) == [.trust, .approve, .decline, .decline])
+    }
+
+    @Test func piTrustPromptKeepsFingerprintAcrossFocusAndRejectsPastOrBrokenFrames() throws {
+        let screen = try ScreenFixture.screen("pi-03-trust-1s")
+        let focusedFirst = try #require(PiDialogParser.parse(screen).dialog)
+        let movedFocus = try ScreenFixture.text("pi-03-trust-1s")
+            .replacingOccurrences(of: "→ Trust", with: "  Trust")
+            .replacingOccurrences(of: "   \u{1B}[0m\u{1B}[38;2;212;212;212mDo not trust\u{1B}", with: " → \u{1B}[0m\u{1B}[38;2;212;212;212mDo not trust\u{1B}")
+        let focusedFourth = try #require(PiDialogParser.parse(ANSIScreenDecoder.decode(movedFocus)).dialog)
+        #expect(focusedFirst.fingerprint == focusedFourth.fingerprint)
+        #expect(focusedFourth.focus.focusedOrdinal == 4)
+
+        let rule = String(repeating: "─", count: 40)
+        let scrollbackRows = (try ScreenFixture.text("pi-03-trust-1s")).components(separatedBy: "\r\n") + [
+            rule,
+            "\u{1B}[7m \u{1B}[0m",
+            rule,
+            "~/proj (main)",
+            "$0.000 0.0%/200k (auto)",
+        ]
+        #expect(PiDialogParser.parse(ANSIScreenDecoder.decode(scrollbackRows.joined(separator: "\r\n"))) == .none)
+
+        let broken = ANSIScreenDecoder.decode([
+            rule,
+            " Trust project folder?",
+            " /proj",
+            "",
+            " Unknown body",
+            "",
+            " → Unexpected option",
+            "",
+            " ↑↓ navigate  enter select  escape/ctrl+c cancel",
+            rule,
+        ].joined(separator: "\r\n"))
+        #expect(PiDialogParser.parse(broken).excerpt != nil)
+    }
+
+    @Test func piTrustPlannerPlansArrowsEnterAndEsc() throws {
+        let dialog = try #require(PiDialogParser.parse(try ScreenFixture.screen("pi-03-trust-1s")).dialog)
+        #expect(
+            try DialogActionPlanner.plan(.choose(ordinal: 1), for: dialog)
+                == DialogActionPlan(steps: [.keys(["enter"])], confirmation: .fingerprintChange))
+        #expect(
+            try DialogActionPlanner.plan(.choose(ordinal: 4), for: dialog)
+                == DialogActionPlan(
+                    steps: [
+                        .keys(["down"]), .expect(.focus(ordinal: 2)),
+                        .keys(["down"]), .expect(.focus(ordinal: 3)),
+                        .keys(["down"]), .expect(.focus(ordinal: 4)),
+                        .keys(["enter"]),
+                    ],
+                    confirmation: .fingerprintChange))
+        #expect(
+            try DialogActionPlanner.plan(.dismiss, for: dialog)
+                == DialogActionPlan(steps: [.keys(["esc"])], confirmation: .fingerprintChange))
+
+        for action in [DialogAction.choose(ordinal: 1), .choose(ordinal: 4), .dismiss] {
+            for key in try DialogActionPlanner.plan(action, for: dialog).keys {
+                #expect(HerdrKeyGrammar.accepts(key))
+            }
+        }
+        #expect(throws: DialogPlanError.noSuchOption(99)) {
+            try PiDialogPlanner(dialog: dialog).plan(.choose(ordinal: 99))
+        }
+        #expect(throws: DialogPlanError.unsupported("The trust prompt has no such action.")) {
+            try PiDialogPlanner(dialog: dialog).plan(.respond(ordinal: 1, text: "hi"))
+        }
+        let claude = try #require(
+            BlockedDialogParser.parse(try ScreenFixture.screen("claude-02-c1-bash-blocked"), program: .claude).dialog)
+        #expect(throws: DialogPlanError.unsupported("Not a Pi dialog.")) {
+            try PiDialogPlanner(dialog: claude).plan(.dismiss)
         }
     }
 
@@ -1560,6 +1732,25 @@ struct PiChatTests {
         #expect(detect("~/app", "$0.000 0.0%/200k").isSendable)
         let twoBlankRows = "\(rule)\r\n\u{1B}[7m \u{1B}[0m\r\n\r\n\(rule)\r\n~/app\r\n$0.000 0.0%/200k"
         #expect(!InputBoxStateDetector.detect(ANSIScreenDecoder.decode(twoBlankRows), program: .pi).isSendable)
+    }
+
+    @Test func piCustomSingleLineAndIntegerFooterIsRecognized() {
+        let rule = String(repeating: "─", count: 40)
+        let editor = "\(rule)\r\n\u{1B}[7m \u{1B}[0m\r\n\(rule)"
+        func detect(_ below: String...) -> InputBoxState {
+            let rows = [editor] + below
+            return InputBoxStateDetector.detect(ANSIScreenDecoder.decode(rows.joined(separator: "\r\n")), program: .pi)
+        }
+        #expect(detect("model  12%/200k") == .empty(placeholder: nil))
+        #expect(detect("model  12% / 200k", "extension status") == .empty(placeholder: nil))
+        #expect(detect("0.0% / 500k (auto)") == .empty(placeholder: nil))
+        #expect(detect("12.34% / 1.5M") == .empty(placeholder: nil))
+        #expect(detect("? / 200k") == .empty(placeholder: nil))
+        #expect(detect("branch  model", "12% / 200k") == .empty(placeholder: nil))
+        #expect(detect("→ compact   Compact the session", "model  12% / 200k") == .overlay("→ compact   Compact the session"))
+        #expect(detect("❯ /model", "model  12% / 200k") == .overlay("❯ /model"))
+        #expect(detect("→ settings", "  model", "model  12% / 200k") == .overlay("→ settings"))
+        #expect(detect("→ compact   Compact the session", "~/app", "12% / 200k") == .overlay("→ compact   Compact the session"))
     }
 
     /// Live frames with a real model: the editor keeps its cursor cell while

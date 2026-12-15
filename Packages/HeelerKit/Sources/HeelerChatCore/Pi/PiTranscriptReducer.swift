@@ -652,7 +652,7 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
         case "ls": kind = .listing
         case "web_search", "fetch", "browse": kind = .web
         case "task", "subagent": kind = .agent
-        case "ask", "ask_user": kind = .question
+        case "ask", "ask_user", "ask_user_question": kind = .question
         default: kind = .other
         }
         let questions: [ChatQuestion]
@@ -724,7 +724,8 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
             }
             return ChatQuestion(
                 id: item["id"]?.stringValue, header: item["header"]?.stringValue, text: text, options: options,
-                isMultiSelect: item["multi"] == .bool(true), recommendedIndex: recommended)
+                isMultiSelect: item["multi"] == .bool(true) || item["multiSelect"] == .bool(true),
+                recommendedIndex: recommended)
         }
     }
 
