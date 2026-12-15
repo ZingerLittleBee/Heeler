@@ -95,7 +95,7 @@ struct MissingAgentProgressView: View {
     }
 
     private var headerTop: CGFloat {
-        let statusBarInset = (sceneWindow?.window ?? mountedWindow.window)?.safeAreaInsets.top ?? 0
+        let statusBarInset = sceneWindow?.topSafeAreaInset ?? mountedWindow.topSafeAreaInset ?? 0
         let outputTop = max(statusBarInset, topChromeInset, windowControlsHeight)
         return AgentDetailHeader.top(outputTop: outputTop, barRow: barRow)
     }

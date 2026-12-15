@@ -485,4 +485,51 @@ struct ServerKindDetectionTests {
             _ = try await ServerKindDetection.run(over: host, session: "work")
         }
     }
+
+    @Test func theWindowsCommandFitsACmdLineWithRoomySessionNames() throws {
+        let roomy = String(repeating: "a", count: 200)
+        for session in ["", "default", "heeler-win-test", roomy] {
+            let command = ServerKindDetectionScript.windowsCommand(session: session, nonce: UUID().uuidString)
+            #expect(command.utf8.count <= PowerShellCommand.windowsCommandLimit, "session length \(session.count): \(command.utf8.count)")
+            let decoded = try WindowsPowerShellTestSupport.decoded(command)
+            #expect(decoded.contains("herdr.exe session list --json"))
+            #expect(decoded.contains("herdr.exe machine list --json"))
+        }
+    }
+
+    @Test func theWindowsProbeParsesSavedMachinesAlongsideOtherFindings() throws {
+        let nonce = UUID().uuidString
+        let stdout = [
+            "",
+            "\(nonce) herdr-tui begin",
+            Self.sessionsJSON,
+            "",
+            "\(nonce) herdr-tui status 0",
+            "",
+            "\(nonce) herdr-machines begin",
+            #"[{"id":"m1","label":"Prod","target":"dev@prod.example","session":"work","enabled":true}]"#,
+            "",
+            "\(nonce) herdr-machines status 0",
+            "",
+            "\(nonce) begin",
+            "kernel Windows",
+            "default \(ScriptedCoreHost.windowsPipe)",
+            "socket-file 0",
+            "\(nonce) end",
+            "",
+            "\(nonce) rex begin",
+            "kernel Windows",
+            "",
+            "\(nonce) rex end",
+        ].joined(separator: "\n")
+
+        let output = try ServerKindDetectionScript.parse(
+            stdout: Data(stdout.utf8), session: "heeler-win-test", nonce: nonce, platform: .nativeWindows)
+        let detection = ServerKindDetection(output, session: "heeler-win-test", isNativeWindows: true)
+
+        #expect(detection.herdrTUI == .found(sessions: Self.sessions))
+        #expect(detection.savedMachines == [HerdrSavedMachine(id: "m1", label: "Prod", target: "dev@prod.example", session: "work")])
+        #expect(detection.herdrCore == .notInstalled)
+        #expect(detection.rex == .notInstalled)
+    }
 }

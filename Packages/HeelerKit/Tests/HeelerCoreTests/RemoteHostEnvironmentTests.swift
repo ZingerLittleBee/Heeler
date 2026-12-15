@@ -92,6 +92,19 @@ import HeelerCoreTestSupport
         }
     }
 
+    @Test func windowsDiscoveryAndProbeFitTheCmdLine() throws {
+        #expect(RemoteHostEnvironment.windowsProbe.utf8.count <= PowerShellCommand.windowsCommandLimit)
+        let command = PowerShellCommand.discovery
+        #expect(command.utf8.count <= PowerShellCommand.windowsCommandLimit)
+        let script = try decode(command)
+        #expect(script.contains(PowerShellCommand.streamMarker))
+        #expect(script.contains(HeelerPluginConstants.agentAvailabilityMarker))
+        for kind in SupportedAgentKind.allCases {
+            #expect(script.contains(PowerShellCommand.literal(kind.executable)))
+            #expect(script.contains(PowerShellCommand.literal(kind.rawValue)))
+        }
+    }
+
     @Test func platformFeatureFailuresDoNotReconnect() {
         let error = TransportError.hostFeatureUnavailable(feature: "Changes")
         #expect(!error.isRetryable)

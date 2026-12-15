@@ -66,6 +66,7 @@ package struct HostOnboardingDependencies: Sendable {
     /// A Rex Host's checks looked its socket up, for the catalog to keep.
     package var noteRexSocket: @MainActor @Sendable (Host.ID, RexSocket) -> Void = { _, _ in }
     package var borrowHostHelperConnection: @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
+    package var borrowDetectionConnection: @Sendable (Host) async -> (any ServerKindDetectionConnection)? = { _ in nil }
 
     package init(
         connector: any TransportConnector = SSHTransportConnector(),
@@ -79,7 +80,8 @@ package struct HostOnboardingDependencies: Sendable {
         noteTmuxPaths: @escaping @MainActor @Sendable (Host.ID, TmuxPaths) -> Void = { _, _ in },
         notePlugin: @escaping @MainActor @Sendable (Host.ID, HeelerPluginStatus) -> Void = { _, _ in },
         noteRexSocket: @escaping @MainActor @Sendable (Host.ID, RexSocket) -> Void = { _, _ in },
-        borrowHostHelperConnection: @escaping @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
+        borrowHostHelperConnection: @escaping @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil },
+        borrowDetectionConnection: @escaping @Sendable (Host) async -> (any ServerKindDetectionConnection)? = { _ in nil }
     ) {
         self.connector = connector
         self.knownHosts = knownHosts
@@ -93,6 +95,7 @@ package struct HostOnboardingDependencies: Sendable {
         self.notePlugin = notePlugin
         self.noteRexSocket = noteRexSocket
         self.borrowHostHelperConnection = borrowHostHelperConnection
+        self.borrowDetectionConnection = borrowDetectionConnection
     }
 }
 

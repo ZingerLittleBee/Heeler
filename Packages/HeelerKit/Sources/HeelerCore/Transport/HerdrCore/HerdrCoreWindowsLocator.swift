@@ -30,52 +30,45 @@ package extension HerdrCoreLocator {
     }
 
     static let windowsPrelude = """
-        $ErrorActionPreference = 'SilentlyContinue'
-        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-        function say($t) { [Console]::Out.Write($t + "`n") }
+        $ErrorActionPreference='SilentlyContinue'
+        [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+        function say($t){[Console]::Out.Write($t+"`n")}
         """
 
-    /// Runs after `windowsPrelude`, alone or after detection's Herdr TUI read.
-    static func windowsLocatorBody(session: String, nonce: String) throws -> String {
+    static func windowsLocatorBody(
+        session: String, nonce: String, nonceVariable: String? = nil
+    ) throws -> String {
         guard HerdrCoreSessionName.windowsRefusal(session) == nil else {
             throw SessionRefused(session: session)
         }
         let name = HerdrCoreSessionName.normalized(session)
+        let begin = nonceVariable.map { "(\($0)+' begin')" } ?? PowerShellCommand.literal("\(nonce) begin")
+        let end = nonceVariable.map { "(\($0)+' end')" } ?? PowerShellCommand.literal("\(nonce) end")
         return """
             say ''
-            say \(PowerShellCommand.literal("\(nonce) begin"))
+            say \(begin)
             say 'kernel \(windowsKernel)'
-            if ($env:USERPROFILE) {
-                say ('home ' + $env:USERPROFILE)
-                $exe = Join-Path $env:USERPROFILE \(PowerShellCommand.literal(windowsInstallPath))
-                if (Test-Path -LiteralPath $exe -PathType Leaf) {
-                    $exe = (Resolve-Path -LiteralPath $exe).ProviderPath
-                    $v = $null
-                    try { $v = & $exe --version 2>$null | Select-Object -First 1 } catch { $v = $null }
-                    if ($v -match '^(hc|herdr-core) [0-9]') {
-                        say ('executable ' + $exe)
-                        say ('version ' + ($v.Trim() -replace '^\\S+ ', ''))
-                    } else { say ('present ' + $exe) }
-                }
-            }
+            if($env:USERPROFILE){
+            say ('home '+$env:USERPROFILE)
+            $exe=Join-Path $env:USERPROFILE \(PowerShellCommand.literal(windowsInstallPath))
+            if(Test-Path -LiteralPath $exe -PathType Leaf){
+            $exe=(Resolve-Path -LiteralPath $exe).ProviderPath
+            $v=$null
+            try { $v = & $exe --version 2>$null | Select-Object -First 1 } catch { $v=$null }
+            if($v -match '^(hc|herdr-core) [0-9]'){say ('executable '+$exe);say ('version '+($v.Trim() -replace '^\\S+ ',''))} else { say ('present ' + $exe) }
+            }}
             $s = \(PowerShellCommand.literal(name))
-            $u = $env:USERNAME
-            try { $u = ([Security.Principal.WindowsIdentity]::GetCurrent().Name -split '\\\\')[-1] } catch { }
-            $p = '\\\\.\\pipe\\herdr-core-' + ($u -replace '[^A-Za-z0-9]', '') + '-' + $s + '.sock'
-            say ('default ' + $p)
-            $r = if ($env:XDG_STATE_HOME) { $env:XDG_STATE_HOME } elseif ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $env:USERPROFILE 'AppData\\Local' }
-            $l = Join-Path $r ('herdr-core\\' + $s + '\\core.lock')
-            $t = $null
-            try {
-                $f = [IO.File]::Open($l, 'Open', 'Read', 'ReadWrite,Delete')
-                try { $f.Position = 1; $t = (New-Object IO.StreamReader($f)).ReadToEnd() } finally { $f.Close() }
-            } catch { $t = $null }
-            if ($t) {
-                $n = '\\' + $t.Trim()
-                if ($n -match '^\\\\\\\\\\.\\\\pipe\\\\[^\\r\\n]+$') { say ('lock ' + $n); $p = $n }
-            }
-            if (Test-Path -LiteralPath $p) { say 'socket-file 1' } else { say 'socket-file 0' }
-            say \(PowerShellCommand.literal("\(nonce) end"))
+            $u=$env:USERNAME
+            try{$u=([Security.Principal.WindowsIdentity]::GetCurrent().Name -split '\\\\')[-1]}catch{}
+            $p='\\\\.\\pipe\\herdr-core-' + ($u -replace '[^A-Za-z0-9]', '') + '-' + $s + '.sock'
+            say ('default '+$p)
+            $r=if($env:XDG_STATE_HOME){$env:XDG_STATE_HOME}elseif($env:LOCALAPPDATA){$env:LOCALAPPDATA}else{Join-Path $env:USERPROFILE 'AppData\\Local'}
+            $l=Join-Path $r ('herdr-core\\' + $s + '\\core.lock')
+            $t=$null
+            try{$f=[IO.File]::Open($l, 'Open', 'Read', 'ReadWrite,Delete');try{$f.Position = 1;$t=[IO.StreamReader]::new($f).ReadToEnd()}finally{$f.Close()}}catch{$t=$null}
+            if($t){$n='\\' + $t.Trim();if($n -match '^\\\\\\\\\\.\\\\pipe\\\\[^\\r\\n]+$'){say ('lock '+$n);$p=$n}}
+            if(Test-Path -LiteralPath $p){say 'socket-file 1'}else{say 'socket-file 0'}
+            say \(end)
             """
     }
 

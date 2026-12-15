@@ -1,13 +1,15 @@
 ---
-// Three steps to a first Agent, with two ways to add the machine.
+// Three steps to a first Agent.
 // Behaviour: `setup()` in `src/scripts/home/sections.ts`.
 import appStoreBadge from '../../assets/badges/app-store-badge.svg';
 import { links } from '../../data/links';
-import { pairCommands } from './content';
+import { backends, pairCommand } from './content';
+import { qrPath } from './qr';
 
 // One block per command; the "$ " prompt is not part of what Copy copies.
-const commands = pairCommands.map((command) => `<span><i>$ </i><b>${command.split(' ').join('</b> <b>')}</b></span>`).join('');
-const found = ['Herdr TUI', 'Herdr desktop', 'Tmux'];
+const command = `<span><i>$ </i><b>${pairCommand.split(' ').join('</b> <b>')}</b></span>`;
+const found = backends.map((backend) => backend.name);
+const qr = qrPath(21);
 ---
 
 <section class="sec">
@@ -22,49 +24,34 @@ const found = ['Herdr TUI', 'Herdr desktop', 'Tmux'];
           <img src={appStoreBadge.src} alt="Download on the App Store" width="132" height="44" loading="lazy" />
         </a>
       </li>
-      <li class="su-s" style="--i:1">
+      <li class="su-s su-m" style="--i:1">
         <i class="su-n">2</i>
         <h3>Add your machine.</h3>
-        <div class="su-sw" role="tablist" aria-label="How to add the machine" data-i="0">
-          <i></i>
-          <button type="button" role="tab" id="su-t0" aria-selected="true" aria-controls="su-p0">Scan a QR code</button>
-          <button type="button" role="tab" id="su-t1" aria-selected="false" aria-controls="su-p1" tabindex="-1">Enter the address</button>
+        <p>Run one line on your Mac or Linux machine, scan the code, and pick what Heeler finds. On Windows, enter the address under Hosts instead.</p>
+        <div class="su-g">
+          <div class="code">
+            <div class="code-h">
+              <span>On the machine</span>
+              <button class="cp" type="button" aria-label="Copy the command"><span>Copy</span><span>Copied</span></button>
+            </div>
+            <pre set:html={command} />
+            <div class="su-q" aria-hidden="true">
+              <svg viewBox="0 0 21 21" shape-rendering="crispEdges"><path d={qr}></path></svg>
+              <span><b>Scan to Pair</b>under Hosts<br />1:58 left</span>
+            </div>
+            <i class="code-sw"></i>
+          </div>
+          <div class="su-f">
+            <span>In Heeler, after the scan</span>
+            <ul>
+              {found.map((name, i) => <li style={`--i:${i}`}><i /><b>{name}</b><em>Running</em></li>)}
+            </ul>
+            <div><span>Add Host with {found.length} Servers</span></div>
+          </div>
         </div>
-        <div class="su-ps">
-          <div class="su-p is-on" id="su-p0" role="tabpanel" aria-labelledby="su-t0">
-            <p>With Herdr TUI on macOS or Linux, run two commands on the machine and scan the QR code they show.</p>
-            <div class="code">
-              <div class="code-h">
-                <span>On the machine</span>
-                <button class="cp" type="button" aria-label="Copy both commands"><span>Copy</span><span>Copied</span></button>
-              </div>
-              <pre set:html={commands} />
-              <i class="code-sw"></i>
-            </div>
-            <div class="su-lk">
-              <a class="lk" href={`${links.docs}pairing`} target="_blank" rel="noopener">Pairing guide <span>→</span></a>
-            </div>
-          </div>
-          <div class="su-p" id="su-p1" role="tabpanel" aria-labelledby="su-t1">
-            <p>On any backend, enter the address and Heeler finds what the machine runs.</p>
-            <div class="code ad">
-              <div class="code-h"><span>In Heeler, under Hosts</span></div>
-              <dl>
-                <div><dt>Address</dt><dd><b>studio.local</b></dd></div>
-                <div><dt>User</dt><dd>you</dd></div>
-              </dl>
-              <div class="ad-f">
-                <span>Found on this machine</span>
-                <ul>
-                  {found.map((name, i) => <li style={`--i:${i}`}><i />{name}</li>)}
-                </ul>
-              </div>
-            </div>
-            <div class="su-lk">
-              <a class="lk" href={`${links.docs}tmux`} target="_blank" rel="noopener">Tmux guide <span>→</span></a>
-              <a class="lk" href={`${links.docs}herdr-core`} target="_blank" rel="noopener">Herdr desktop guide <span>→</span></a>
-            </div>
-          </div>
+        <div class="su-lk">
+          <a class="lk" href={`${links.docs}pairing`} target="_blank" rel="noopener">Pairing guide <span>→</span></a>
+          <a class="lk" href={`${links.docs}windows-setup`} target="_blank" rel="noopener">Windows setup <span>→</span></a>
         </div>
       </li>
       <li class="su-s" style="--i:2">

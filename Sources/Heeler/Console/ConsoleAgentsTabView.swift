@@ -88,7 +88,8 @@ extension ConsoleView {
                     ConsoleAgentListScrollFreeze(
                         presentation: listPresentation,
                         rowChanges: console.rowChanges,
-                        mode: mode))
+                        mode: mode,
+                        scrollActivity: ui.agentListScrollActivity))
                 .searchDrawerStartsTucked()
             }
         }
@@ -118,11 +119,14 @@ extension ConsoleView {
             ConsoleHostIssueCornerBadge(
                 issues: issues,
                 onOpenHost: { openHostIssue($0) },
-                onShowAll: { isShowingHostIssues = true }
+                onShowAll: { isShowingHostIssues = true },
+                scrollActivity: ui.agentListScrollActivity
             )
             .padding(.trailing, 13)
             .padding(.bottom, 9)
-            .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: issues.isEmpty)
+            .animation(
+                reduceMotion || ui.agentListScrollActivity.isScrolling ? nil : .snappy(duration: 0.24),
+                value: issues.isEmpty)
         }
     }
 
@@ -152,7 +156,8 @@ extension ConsoleView {
         let shownAgentID = notificationRouter.path.last
         var layouts: [Host.ID: AgentRowLayout] = [:]
         var capabilitiesByHost: [Host.ID: HostCapabilities] = [:]
-        return agents.map { agent in
+        var pinnedByHost: [Host.ID: Set<String>] = [:]
+        let keys = agents.map { agent in
             let layout = layouts[agent.hostID] ?? {
                 let resolved = console.rowLayout(for: agent.hostID)
                 layouts[agent.hostID] = resolved
@@ -163,6 +168,11 @@ extension ConsoleView {
                 capabilitiesByHost[agent.hostID] = resolved
                 return resolved
             }()
+            let pinnedPaneIDs = pinnedByHost[agent.hostID] ?? {
+                let resolved = Set(console.pins.pinnedPaneIDs(for: agent.hostID))
+                pinnedByHost[agent.hostID] = resolved
+                return resolved
+            }()
             let offers = ConsoleAgentRowOffers(
                 capabilities: capabilities,
                 supportsMultipleWindows: supportsMultipleWindows)
@@ -170,9 +180,9 @@ extension ConsoleView {
                 capabilities.renamesConversationTitles
                 && ChatProgram(rawValue: agent.agent.kind).map(AgentTitleNaming.supportsRename) == true
             let savedEntry = saved[agent.id]
-            let presentation = AgentCardPresentation(
-                agent: agent, layout: layout, hiding: [], leadsWithMark: true)
-            let display = makeAgentRowDisplay(agent, presentation: presentation)
+            let presentation = passTracker.presentation(for: agent, layout: layout, hiding: [])
+            let display = makeAgentRowDisplay(
+                agent, presentation: presentation, capabilities: capabilities, isSaved: savedEntry != nil)
             return ConsoleAgentRowKey(
                 pass: pass,
                 agent: agent,
@@ -180,16 +190,21 @@ extension ConsoleView {
                 qualifier: qualifiers[agent.id],
                 saved: savedEntry,
                 layout: layout,
-                isPinned: console.pins.isPinned(hostID: agent.hostID, paneID: agent.agent.paneID),
+                isPinned: pinnedPaneIDs.contains(agent.agent.paneID),
                 isSelected: selection == .agent(agent.id),
                 isShownInWindow: shownAgentID == agent.id,
                 renamesTitle: renamesTitle,
                 offers: offers)
         }
+        passTracker.prunePresentationsIfNeeded(keeping: agents.count) {
+            Set(agents.map(\.id))
+        }
+        return keys
     }
 
     func makeAgentRowDisplay(
-        _ agent: ConsoleAgent, presentation: AgentCardPresentation
+        _ agent: ConsoleAgent, presentation: AgentCardPresentation,
+        capabilities: HostCapabilities, isSaved: Bool
     ) -> ConsoleAgentRowDisplay {
         ConsoleAgentRowDisplay(
             id: agent.id,
@@ -204,8 +219,11 @@ extension ConsoleView {
             cwd: agent.agent.cwd,
             checkout: agent.repositoryCheckout,
             presentation: presentation,
-            offersHandOff: console.offersHandOff(for: agent),
-            closeActionTitle: closeScope(for: agent).actionTitle)
+            offersHandOff: !isSaved && capabilities.uploads && capabilities.chat && console.offersHandOff(for: agent),
+            renamesExistingTabs: !isSaved && capabilities.renamesExistingTabs,
+            copyablePaneID: !isSaved && capabilities.copiesPaneID
+                ? capabilities.copyablePaneID(agent.agent.paneID) : nil,
+            closeActionTitle: !isSaved && capabilities.closeTab ? closeScope(for: agent).actionTitle : "")
     }
 
     @ViewBuilder
@@ -248,6 +266,7 @@ extension ConsoleView {
     ) -> [ConsoleWorkspaceRowKey] {
         var layouts: [Host.ID: AgentRowLayout] = [:]
         var capabilitiesByHost: [Host.ID: HostCapabilities] = [:]
+        var pinnedByHost: [Host.ID: Set<String>] = [:]
         let summariesForCollapsed: [ConsoleCheckoutSummary]? =
             card.isRepository && card.isCollapsed ? checkoutSummaries(card) : nil
         let summarySlicesForCollapsed: [ConsoleWorkspaceRowKey.CheckoutSummarySlice] =
@@ -354,13 +373,19 @@ extension ConsoleView {
                 let showsHost = standsAlone && !card.isRepository
                 let hiddenTokens = ConsoleWorkspaceCard.hiddenTokens(
                     for: agent, checkoutPath: section.checkout?.checkoutPath, showsHost: showsHost)
-                let presentation = AgentCardPresentation(
-                    agent: agent, layout: layout, hiding: hiddenTokens, leadsWithMark: true)
-                let display = makeAgentRowDisplay(agent, presentation: presentation)
+                let presentation = passTracker.presentation(
+                    for: agent, layout: layout, hiding: hiddenTokens)
+                let display = makeAgentRowDisplay(
+                    agent, presentation: presentation, capabilities: capabilities, isSaved: savedEntry != nil)
                 let headingTitle = standsAlone
                     ? (card.isRepository ? checkoutTitle(section) : ConsoleCheckoutTitle(title: section.title))
                     : nil
-                let isPinned = console.pins.isPinned(hostID: agent.hostID, paneID: agent.agent.paneID)
+                let pinnedPaneIDs = pinnedByHost[agent.hostID] ?? {
+                    let resolved = Set(console.pins.pinnedPaneIDs(for: agent.hostID))
+                    pinnedByHost[agent.hostID] = resolved
+                    return resolved
+                }()
+                let isPinned = pinnedPaneIDs.contains(agent.agent.paneID)
                 let isSelected = selectedAgentID == agent.id
                 let offers = ConsoleAgentRowOffers(
                     capabilities: capabilities, supportsMultipleWindows: supportsMultipleWindows)
@@ -445,6 +470,7 @@ extension ConsoleView {
             let offers = key.offers ?? ConsoleAgentRowOffers(opensInNewWindow: false, closes: false)
             let topPadding: CGFloat = standsAlone ? (placed.followsHeader ? 0 : 6) : 2
             let bottomPadding: CGFloat = standsAlone ? 6 : 4
+            let display = key.slice.agentDisplay
             agentLink(
                 agent,
                 isSaved: key.saved != nil,
@@ -452,6 +478,10 @@ extension ConsoleView {
                 isShownInWindow: key.isShownInWindow,
                 renamesTitle: key.renamesTitle,
                 offers: offers,
+                offersHandOff: display?.offersHandOff ?? false,
+                renamesExistingTabs: display?.renamesExistingTabs ?? false,
+                copyablePaneID: display?.copyablePaneID,
+                closeActionTitle: display?.closeActionTitle ?? "",
                 newAgentOrigin: key.newAgentOrigin,
                 background: ConsoleWorkspaceCardRow(
                     placed: placed, indent: .icon,
@@ -629,6 +659,10 @@ extension ConsoleView {
             isShownInWindow: key.isShownInWindow,
             renamesTitle: key.renamesTitle,
             offers: key.offers,
+            offersHandOff: key.display.offersHandOff,
+            renamesExistingTabs: key.display.renamesExistingTabs,
+            copyablePaneID: key.display.copyablePaneID,
+            closeActionTitle: key.display.closeActionTitle,
             background: ConsoleRowSelectionBackground(isSelected: key.isSelected)
         ) {
             AgentCardView(
@@ -659,6 +693,8 @@ extension ConsoleView {
     func agentLink<RowContent: View, Background: ViewModifier, Preview: View>(
         _ agent: ConsoleAgent, isSaved: Bool, isPinned: Bool,
         isShownInWindow: Bool, renamesTitle: Bool, offers: ConsoleAgentRowOffers,
+        offersHandOff: Bool, renamesExistingTabs: Bool,
+        copyablePaneID: String?, closeActionTitle: String,
         newAgentOrigin: StartAgentStore.LaunchOrigin? = nil,
         background: Background,
         @ViewBuilder label: () -> RowContent, @ViewBuilder preview: @escaping () -> Preview
@@ -667,10 +703,10 @@ extension ConsoleView {
             label()
                 .modifier(ConsoleRowSelectionContent())
         }
-        .onAppear { console.rowChanges.rowAppeared(currentAgent(agent)) }
+        .onAppear { console.rowChanges.rowAppeared(agent) }
         .onDisappear { console.rowChanges.rowDisappeared(agent.id) }
         .onChange(of: agent.directory == nil) { _, lacksDirectory in
-            if !lacksDirectory { console.rowChanges.agentReportedDirectory(currentAgent(agent)) }
+            if !lacksDirectory { console.rowChanges.agentReportedDirectory(agent) }
         }
         .modifier(background)
         .hoverEffect(.highlight)
@@ -700,12 +736,12 @@ extension ConsoleView {
                         startAgentRequest = StartAgentRequest(origin: freshOrigin ?? newAgentOrigin)
                     }
                 }
-                if console.offersHandOff(for: agent) {
+                if offersHandOff {
                     Button(HandOffCopy.action, systemImage: HandOffCopy.symbol) {
                         handOffRequest = HandOffRequest(source: currentAgent(agent))
                     }
                 }
-                if console.capabilities(for: agent.hostID).renamesExistingTabs, !isSaved {
+                if renamesExistingTabs {
                     Button("Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis") {
                         tabRename = TabRenameRequest(hostID: agent.hostID, tabID: agent.agent.tabID,
                                                      label: agent.tabLabel ?? "", instance: console.hostCores[agent.hostID])
@@ -716,9 +752,7 @@ extension ConsoleView {
                         movePaneRequest = MovePaneRequest(agent: currentAgent(agent), instance: console.hostCores[agent.hostID])
                     }
                 }
-                if offers.copiesPaneID, !isSaved,
-                    let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID)
-                {
+                if let paneID = copyablePaneID {
                     CopyPaneIDButton(paneID: paneID)
                 }
                 if isSaved {
@@ -729,7 +763,7 @@ extension ConsoleView {
                 } else if offers.closes {
                     Divider()
                     Button(
-                        closeScope(for: agent).actionTitle, systemImage: "trash",
+                        closeActionTitle, systemImage: "trash",
                         role: .destructive
                     ) {
                         requestTabClose(currentAgent(agent))
