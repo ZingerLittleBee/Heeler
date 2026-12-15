@@ -90,6 +90,103 @@ struct AgentTitleRenameTests {
         #expect(tabNames.isEmpty)
     }
 
+    @Test func busyLockRefusalLeavesTheTabAlone() async throws {
+        let rig = try Rig(.claude)
+        rig.held = true
+        var tabNames: [String] = []
+        let store = rig.store(tabRename: .init(isOn: true) { tabNames.append($0) })
+        store.input = "Updated guide"
+        await store.save()
+        guard case .failed(let message) = store.state else { Issue.record("expected failure"); return }
+        #expect(message.contains("already in progress"))
+        #expect(tabNames.isEmpty)
+        #expect(rig.commands.isEmpty)
+    }
+
+    @Test func precheckFailuresLeaveTheTabAlone() async throws {
+        let changed = try Rig(.claude)
+        var changedTabs: [String] = []
+        let changedStore = changed.store(tabRename: .init(isOn: true) { changedTabs.append($0) })
+        changed.session = "session-two"
+        changedStore.input = "Updated guide"
+        await changedStore.save()
+        if case .failed = changedStore.state {} else { Issue.record("expected session change failure") }
+        #expect(changedTabs.isEmpty)
+        #expect(changed.commands.isEmpty)
+
+        let running = try Rig(.claude)
+        running.status = .working
+        var runningTabs: [String] = []
+        let runningStore = running.store(tabRename: .init(isOn: true) { runningTabs.append($0) })
+        runningStore.input = "Updated guide"
+        await runningStore.save()
+        if case .failed = runningStore.state {} else { Issue.record("expected idle requirement failure") }
+        #expect(runningTabs.isEmpty)
+
+        let missingSession = try Rig(.claude)
+        missingSession.session = nil
+        var missingTabs: [String] = []
+        let missingStore = missingSession.store(tabRename: .init(isOn: true) { missingTabs.append($0) })
+        missingStore.input = "Updated guide"
+        await missingStore.save()
+        if case .failed = missingStore.state {} else { Issue.record("expected missing conversation failure") }
+        #expect(missingTabs.isEmpty)
+    }
+
+    @Test func deferredConfirmationRenamesTabOnlyAfterConfirmAndNotOnCancel() async throws {
+        let defaults = InMemoryUserDefaults()
+        let hostID = UUID()
+        let pendingStore = PendingAgentTitleRenameStore(defaults: defaults)
+        let rig = try Rig(.claude)
+        rig.status = .working
+        var tabNames: [String] = []
+        let store = rig.store(
+            hostID: hostID,
+            pendingStore: pendingStore,
+            tabRename: .init(isOn: true) { tabNames.append($0) })
+        store.input = "Queued title"
+        await store.save()
+        #expect(store.deferredSaveConfirmation?.title == "Queued title")
+        #expect(tabNames.isEmpty)
+        #expect(pendingStore.entries.isEmpty)
+
+        store.cancelDeferredSave()
+        #expect(store.deferredSaveConfirmation == nil)
+        #expect(tabNames.isEmpty)
+        #expect(pendingStore.entries.isEmpty)
+
+        await store.save()
+        #expect(tabNames.isEmpty)
+        await store.confirmDeferredSave(suppressNextTime: true)
+        #expect(store.state == .renamed)
+        #expect(tabNames == ["Queued title"])
+        #expect(pendingStore.suppressBusyNotice)
+        #expect(pendingStore.entries[ConsoleAgent.ID(hostID: hostID, paneID: "w1:p1")]?.title == "Queued title")
+
+        let second = rig.store(
+            hostID: hostID,
+            pendingStore: pendingStore,
+            tabRename: .init(isOn: true) { tabNames.append($0) })
+        second.input = "Immediate queued"
+        await second.save()
+        #expect(second.state == .renamed)
+        #expect(tabNames == ["Queued title", "Immediate queued"])
+    }
+
+    @Test func herdrRefusalOfTabRenameShowsHerdrsReason() async throws {
+        let rig = try Rig(.claude)
+        let store = rig.store(tabRename: .init(isOn: true) { _ in
+            throw HerdrAPIError(code: "invalid_params", message: "tab not found")
+        })
+        store.input = "Updated guide"
+        await store.save()
+        guard case .failed(let message) = store.state else { Issue.record("expected failure"); return }
+        #expect(message.contains("Herdr rejected the rename: tab not found"))
+        #expect(!message.contains("HerdrAPIError"))
+        #expect(rig.commands.isEmpty)
+        #expect(store.input == "Updated guide")
+    }
+
     @Test(arguments: [ChatProgram.claude, .codex, .omp])
     func regeneratesThroughNativeCommand(program: ChatProgram) async throws {
         let rig = try Rig(program)
@@ -334,7 +431,7 @@ struct AgentTitleRenameTests {
 
         await first.save()
         #expect(first.deferredSaveConfirmation?.title == "First queued")
-        first.confirmDeferredSave(suppressNextTime: false)
+        await first.confirmDeferredSave(suppressNextTime: false)
         #expect(first.deferredSaveConfirmation == nil)
         #expect(first.state == .renamed)
         #expect(!pendingStore.suppressBusyNotice)
@@ -352,7 +449,7 @@ struct AgentTitleRenameTests {
         second.input = "Second queued"
         await second.save()
         #expect(second.deferredSaveConfirmation?.title == "Second queued")
-        second.confirmDeferredSave(suppressNextTime: true)
+        await second.confirmDeferredSave(suppressNextTime: true)
         #expect(second.state == .renamed)
         #expect(pendingStore.suppressBusyNotice)
         #expect(pendingStore.entries[agentID]?.title == "Second queued")
@@ -419,9 +516,10 @@ struct AgentTitleRenameTests {
         let rename = try #require(store.titleRenameStore(for: initialRow))
         rename.input = "Queued While Running"
         await rename.save()
-        #expect(await transport.tabRenames.map(\.label) == ["Queued While Running"])
+        #expect(await transport.tabRenames.isEmpty)
         #expect(rename.deferredSaveConfirmation?.title == "Queued While Running")
-        rename.confirmDeferredSave(suppressNextTime: false)
+        await rename.confirmDeferredSave(suppressNextTime: false)
+        #expect(await transport.tabRenames.map(\.label) == ["Queued While Running"])
         #expect(rename.state == .renamed)
 
         // Immediately visible on iOS surfaces and persisted locally, with nothing sent while working.
@@ -473,7 +571,7 @@ struct AgentTitleRenameTests {
         let secondRename = try #require(store.titleRenameStore(for: workingRow))
         secondRename.input = "Drop On New Session"
         await secondRename.save()
-        secondRename.confirmDeferredSave(suppressNextTime: true)
+        await secondRename.confirmDeferredSave(suppressNextTime: true)
         #expect(store.agents.first?.agent.title == "Drop On New Session")
 
         let otherSessionIdle = makeInfo(
@@ -666,7 +764,7 @@ struct AgentTitleRenameTests {
         #expect(store.deferredSaveConfirmation?.sessionToken == "core:c1:42:claude::")
         #expect(queued.isEmpty)
 
-        store.confirmDeferredSave(suppressNextTime: false)
+        await store.confirmDeferredSave(suppressNextTime: false)
         #expect(store.state == .renamed)
         #expect(queued.count == 1)
         #expect(queued.first?.paneID == "w1:p1")

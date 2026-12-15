@@ -110,7 +110,7 @@ struct AgentTitleRenameSheet: View {
                 presenting: store.deferredSaveConfirmation
             ) { confirmation in
                 Button("Save") {
-                    store.confirmDeferredSave(confirmation, suppressNextTime: false)
+                    Task { await store.confirmDeferredSave(confirmation, suppressNextTime: false) }
                 }
                 Button(
                     String(
@@ -118,7 +118,7 @@ struct AgentTitleRenameSheet: View {
                         comment: "Alert button that queues a title rename until the Agent stops and suppresses this confirmation next time."
                     )
                 ) {
-                    store.confirmDeferredSave(confirmation, suppressNextTime: true)
+                    Task { await store.confirmDeferredSave(confirmation, suppressNextTime: true) }
                 }
                 Button("Cancel", role: .cancel) {
                     store.cancelDeferredSave()
