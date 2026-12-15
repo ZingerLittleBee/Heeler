@@ -688,10 +688,18 @@ package final class BlockedCardStore {
             } else {
                 firstTakesText = true
             }
-            guard let batch = form.batchSteps(for: answers), firstTakesText, page.focus.focusedOrdinal == 1,
-                page.focus.checked.isEmpty, !page.hasTypedText, !page.answersHeld
-            else {
-                finish(notice: String(localized: "Oh My Pi's form isn't at its first question. Answer it in the terminal."))
+            guard firstTakesText else {
+                finish(
+                    notice: String(
+                        localized: "Heeler doesn't type into Oh My Pi's questions. Write your own answer or a note in the terminal."))
+                return
+            }
+            guard let batch = form.batchSteps(for: answers) else {
+                finish(notice: String(localized: "Question \(1) doesn't take that answer."))
+                return
+            }
+            guard QuestionForm.canBatchStart(on: page) else {
+                finish(notice: Self.ompBatchStartNotice(for: page))
                 return
             }
             let stopped = String(
@@ -1834,6 +1842,22 @@ package final class BlockedCardStore {
         return String(
             localized: "Claude's review doesn't match the card at question \(index + 1), so Heeler didn't submit the answers. Check them here or in the terminal.",
             comment: "Blocked card notice when Claude's review page lists another question or answer; %lld is the question number")
+    }
+
+    private static func ompBatchStartNotice(for page: BlockedDialog) -> String {
+        if page.answersHeldByDraft {
+            return DialogPlanError.composerDraft.message
+        }
+        if page.answersHeld {
+            return String(localized: "Oh My Pi's question doesn't have focus. Answer it in the terminal.")
+        }
+        if page.focus.notesText != nil {
+            return String(localized: "Save or close Oh My Pi's note editor before answering.")
+        }
+        if page.hasTypedText {
+            return DialogPlanError.textFieldNotEmpty.message
+        }
+        return Self.changedMessage
     }
 
     private static func sendFailure(_ error: any Error) -> String {

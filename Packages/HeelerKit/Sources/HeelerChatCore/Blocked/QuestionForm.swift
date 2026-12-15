@@ -45,6 +45,9 @@ package struct QuestionForm: Equatable, Sendable {
         else { return nil }
         self.init(program: card.dialog.program, questions: request.questions)
         guard page(card.dialog, shows: 0) else { return nil }
+        if sendsAllKeysAtOnce {
+            guard Self.canBatchStart(on: card.dialog) else { return nil }
+        }
     }
 
     private init(program: ChatProgram, questions: [ChatQuestion]) {
@@ -65,6 +68,15 @@ package struct QuestionForm: Equatable, Sendable {
     package var writesInWithSelection: Bool { program == .agy }
 
     package var sendsAllKeysAtOnce: Bool { program == .omp }
+
+    package static func canBatchStart(on dialog: BlockedDialog) -> Bool {
+        dialog.focus.focusedOrdinal == 1
+            && dialog.focus.checked.isEmpty
+            && !dialog.options.contains { $0.isChecked == true }
+            && dialog.focus.notesText == nil
+            && !dialog.hasTypedText
+            && !dialog.answersHeld
+    }
 
     package func batchSteps(for answers: [QuestionFormAnswer]) -> [DialogStep]? {
         guard answers.count == questions.count else { return nil }

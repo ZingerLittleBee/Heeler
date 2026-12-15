@@ -53152,16 +53152,6 @@
         }
       }
     },
-    "Oh My Pi's form isn't at its first question. Answer it in the terminal." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oh My Pi 的表单不在第一个问题处。请在终端中回答。"
-          }
-        }
-      }
-    },
     "Oh My Pi's input box holds a draft, so keys would go into it. Press Enter in the terminal to queue it, or clear it, then answer." : {
       "localizations" : {
         "ja" : {
