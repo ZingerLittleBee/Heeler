@@ -126,22 +126,23 @@ package enum RexProbe {
     /// side; `rex.exe` on the exec's PATH, which the bridge needs
     /// (`RexWindowsDial`), is what makes a found pipe usable. It never runs
     /// `rex`. Everything from outside is a single-quoted literal.
-    package static func windowsBody(nonce: String) -> String {
-        #"""
+    package static func windowsBody(nonce: String, nonceEndVariable: String? = nil) -> String {
+        let end = nonceEndVariable.map { "(\($0)+' rex end')" } ?? PowerShellCommand.literal(endMarker(nonce))
+        return #"""
         say ''
         say \#(PowerShellCommand.literal(beginMarker(nonce)))
         say 'kernel \#(HerdrCoreLocator.windowsKernel)'
-        if ($env:LOCALAPPDATA -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'rex') -PathType Container)) { say 'installed' }
-        $rexOk = 0; if (Get-Command rex.exe -CommandType Application) { $rexOk = 1 }
-        $rexSid = $null; try { $rexSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { }
-        if ($rexSid -match '^S-[0-9-]+$') {
-            $rexPipe = 'rex-' + $rexSid
-            $rexPipes = $null; try { $rexPipes = [IO.Directory]::GetFiles('\\.\pipe\') } catch { }
-            if ($null -eq $rexPipes) { $rexPipes = Get-ChildItem -LiteralPath '\\.\pipe\' -Name }
-            if ($rexPipes | Where-Object { ($_ -replace '^\\\\\.\\pipe\\', '') -ceq $rexPipe }) { say ('socket 1 ' + $rexOk + ' \#(windowsPipePrefix)' + $rexPipe) }
+        if($env:LOCALAPPDATA -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'rex') -PathType Container)){say 'installed'}
+        $ro=0;if(Get-Command rex.exe -CommandType Application){$ro=1}
+        $rs=$null;try{$rs=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value}catch{}
+        if($rs -match '^S-[0-9-]+$'){
+        $rp='rex-'+$rs
+        $rl=$null;try{$rl=[IO.Directory]::GetFiles('\\.\pipe\')}catch{}
+        if($null -eq $rl){$rl=Get-ChildItem -LiteralPath '\\.\pipe\' -Name}
+        if($rl|Where-Object {($_ -replace '^\\\\\.\\pipe\\','') -ceq $rp}){say ('socket 1 '+$ro+' \#(windowsPipePrefix)'+$rp)}
         }
         say ''
-        say \#(PowerShellCommand.literal(endMarker(nonce)))
+        say \#(end)
         """#
     }
 
