@@ -64,24 +64,8 @@ package struct QuestionForm: Equatable, Sendable {
     /// Code's Other row on such a page stays in the terminal.
     package var writesInWithSelection: Bool { program == .agy }
 
-    /// Whether the card offers a field for an answer of the user's own.
-    /// Oh My Pi's radio groups end in an `Other: type your own` row, which
-    /// the batch reaches with Down keys and a paste.
-    package var takesTypedAnswers: Bool { true }
-
-    /// Oh My Pi takes the whole form's keys in one request (Oh My Pi 19.4.3
-    /// reads a batch of Down, Space and Enter as it does one at a time),
-    /// then the review page is checked against the answers before Submit.
     package var sendsAllKeysAtOnce: Bool { program == .omp }
 
-    /// The steps that answer every question of Oh My Pi's form, from its
-    /// first field with the highlight on the first option: Down to an
-    /// option, then Enter on a radio group (it picks and moves on) or Space
-    /// on each checkbox and Enter after them. A typed answer goes to the
-    /// group's last row, `Other: type your own`: Down past the options, the
-    /// paste, then Enter. Nothing is read between the steps, so a link that
-    /// drops part-way costs a few requests, not one per key. Nil where an
-    /// answer needs more than that.
     package func batchSteps(for answers: [QuestionFormAnswer]) -> [DialogStep]? {
         guard answers.count == questions.count else { return nil }
         var steps: [DialogStep] = []
@@ -117,7 +101,6 @@ package struct QuestionForm: Equatable, Sendable {
         return steps
     }
 
-    /// The same keys as one list, where no answer is typed.
     package func batchKeys(for answers: [QuestionFormAnswer]) -> [String]? {
         guard let steps = batchSteps(for: answers) else { return nil }
         var keys: [String] = []
@@ -146,8 +129,6 @@ package struct QuestionForm: Equatable, Sendable {
                 dialog.isMultiSelect == question.isMultiSelect
             else { return false }
         case .ompQuestion:
-            // Oh My Pi 19's HTML form: the open field is the page, and only a
-            // radio or checkbox group (no text box or dropdown) has options.
             guard dialog.questionPage.map({ $0.index == index + 1 && $0.count == questions.count }) == true,
                 dialog.isMultiSelect == question.isMultiSelect
             else { return false }
@@ -215,9 +196,6 @@ package struct QuestionForm: Equatable, Sendable {
     private func review(_ shown: String, reads answer: QuestionFormAnswer, for question: ChatQuestion) -> Bool {
         let expected = text(of: answer, for: question)
         if program == .omp, case .text = answer {
-            // Oh My Pi's review reads `Other: <text>` and cuts a long text
-            // short with an ellipsis. A review that doesn't show the text
-            // ("Not answered") doesn't match.
             var read = shown.trimmingCharacters(in: .whitespaces)
             if read.hasPrefix("Other:") { read = String(read.dropFirst("Other:".count)) }
             read = read.trimmingCharacters(in: .whitespaces)

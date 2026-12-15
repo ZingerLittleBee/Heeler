@@ -487,8 +487,6 @@ struct QuestionFormTests {
         return store
     }
 
-    // MARK: Oh My Pi's HTML form
-
     private static let ompRequest = ChatPendingRequest(
         entryID: ChatEntryID("omp:ask"), callID: "omp:ask", kind: .question, toolName: "ask",
         summary: "Pick a fruit",
@@ -500,11 +498,8 @@ struct QuestionFormTests {
     @Test func ompFormStartsOnTheFirstFieldOfAChoiceOnlyForm() throws {
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
         #expect(form.sendsAllKeysAtOnce)
-        #expect(form.takesTypedAnswers)
         #expect(!form.writesInWithSelection)
-        // A later field keeps the card it shows.
         #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-b-q2", Self.ompRequest)) == nil)
-        // Options that differ from the call's are not this form.
         var other = Self.ompRequest
         other.questions[0].options = ["apple", "plum"]
         #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", other)) == nil)
@@ -513,7 +508,6 @@ struct QuestionFormTests {
     @Test func ompKeysAnswerEveryFieldInOneBatch() throws {
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
         #expect(form.batchKeys(for: [.option(1), .option(0)]) == ["down", "enter", "enter"])
-        // The real Oh My Pi 19.4.3 took `Down Enter Space Down Space Enter Enter` for a radio group and two checks.
         var checks = Self.ompRequest
         checks.questions[1].isMultiSelect = true
         checks.questions[1].options = ["red", "blue", "green"].map { .init(label: $0) }
@@ -521,7 +515,6 @@ struct QuestionFormTests {
         #expect(
             multi.batchKeys(for: [.option(1), .options([2, 0])])
                 == ["down", "enter", "space", "down", "down", "space", "enter"])
-        // Skips and an empty set stay with the terminal; a typed answer has no key-only batch.
         #expect(form.batchKeys(for: [.text("x"), .option(0)]) == nil)
         #expect(form.batchKeys(for: [.skipped, .option(0)]) == nil)
         #expect(multi.batchKeys(for: [.option(0), .options([])]) == nil)
@@ -530,14 +523,12 @@ struct QuestionFormTests {
 
     @Test func ompTypedOtherAnswerGoesDownPastTheOptionsPastesThenEnters() throws {
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
-        // Two options, so Other is the third row: Down twice, paste, Enter; then the next field.
         #expect(
             form.batchSteps(for: [.text("my own"), .option(1)])
                 == [.keys(["down", "down"]), .paste("my own"), .keys(["enter", "down", "enter"])])
         #expect(
             form.batchSteps(for: [.option(0), .text("later")])
                 == [.keys(["enter", "down", "down"]), .paste("later"), .keys(["enter"])])
-        // A typed answer on a multi-select question stays in the terminal.
         var checks = Self.ompRequest
         checks.questions[1].isMultiSelect = true
         let multi = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", checks)))
@@ -551,14 +542,12 @@ struct QuestionFormTests {
         #expect(form.reviewMatches("Other: there seems to be no point", typed, for: question))
         #expect(form.reviewMatches("Other: there seems…", typed, for: question))
         #expect(!form.reviewMatches("Other: something else…", typed, for: question))
-        // The review of a 67-column pane shows no text; that is not a match.
         #expect(!form.reviewMatches("Not answered", typed, for: question))
     }
 
     @Test func ompReviewIsCheckedAgainstTheAnswers() throws {
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
         let review = try Self.dialog("omp-39-html-form-multiq-c-submit")
-        // The capture answers pear and small.
         #expect(form.reviewDifference(review, from: [.option(1), .option(0)]) == nil)
         #expect(form.reviewDifference(review, from: [.option(0), .option(0)]) == .question(0))
         #expect(form.reviewDifference(review, from: [.option(1), .option(1)]) == .question(1))
@@ -598,14 +587,94 @@ struct QuestionFormTests {
             Issue.record("Expected a card")
             return
         }
-        // The fake review shows pear and small; these answers differ.
         await store.submit([.option(0), .option(1)], shownCard: card)
         #expect(await host.sent == [["enter", "down", "enter"]])
-        #expect(store.notice != nil)
+        let notice = try #require(store.notice)
+        #expect(notice.contains("Oh My Pi"))
+        #expect(!notice.contains("Claude"))
     }
 
-    /// Oh My Pi 19's form: the first field, then after the keys the review
-    /// (as captured: pear and small), then nothing once Enter submits it.
+    @Test func ompSubmitWithTypedOtherOnSecondQuestionPassesTypeWhileShowing() async throws {
+        let review = Self.ompSyntheticReview(q1: "apple", q2: "Other: later")
+        let host = OmpSteppingHost(review: review, advancesToSecondOnFirstSend: true)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await host.read() },
+                sendKeys: { _ in },
+                paste: { _ in },
+                typeWhileShowing: { try await host.type($0, whileShowing: $1) }),
+            clock: ManualClock().clock)
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [Self.ompRequest]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        await store.submit([.option(0), .text("later")], shownCard: card)
+        #expect(store.notice == nil)
+        #expect(await host.log == ["keys:enter,down,down", "paste:later", "keys:enter", "keys:enter"])
+    }
+
+    @Test func ompSubmitWithTypedOtherOnFirstQuestionPassesTypeWhileShowing() async throws {
+        let review = Self.ompSyntheticReview(q1: "Other: my own", q2: "large")
+        let host = OmpSteppingHost(review: review, advancesToSecondOnFirstSend: false)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await host.read() },
+                sendKeys: { _ in },
+                paste: { _ in },
+                typeWhileShowing: { try await host.type($0, whileShowing: $1) }),
+            clock: ManualClock().clock)
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [Self.ompRequest]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        await store.submit([.text("my own"), .option(1)], shownCard: card)
+        #expect(store.notice == nil)
+        #expect(await host.log == ["keys:down,down", "paste:my own", "keys:enter,down,enter", "keys:enter"])
+    }
+
+    @Test func ompSubmitRefusesWhenFirstQuestionHoldsTypedText() async throws {
+        let host = OmpPreTypedHost()
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { await host.read() },
+                sendKeys: { await host.send($0) },
+                paste: { _ in }),
+            clock: ManualClock().clock)
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [Self.ompRequest]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        await store.submit([.text("my own"), .option(1)], shownCard: card)
+        #expect(await host.sent.isEmpty)
+        #expect(store.notice?.contains("Oh My Pi") == true)
+    }
+
+    private static func ompSyntheticReview(q1: String, q2: String) -> ANSIScreen {
+        ScreenFixture.synthetic([
+            "╭─ Ask · 2 of 2 answered ──────────────────────────────╮",
+            "│ ✓ Pick a fruit                                       │",
+            "│   \(q1.padding(toLength: 50, withPad: " ", startingAt: 0)) │",
+            "│                                                      │",
+            "│ ✓ Pick a size                                        │",
+            "│   \(q2.padding(toLength: 50, withPad: " ", startingAt: 0)) │",
+            "│                                                      │",
+            "│ ❯ Submit                                             │",
+            "╰──────────────────────────────────────────────────────╯",
+        ])
+    }
+
     private actor OmpFormHost {
         var sent: [[String]] = []
         private var stage = 0
@@ -621,6 +690,75 @@ struct QuestionFormTests {
         func send(_ keys: [String]) {
             sent.append(keys)
             stage = min(stage + 1, 2)
+        }
+    }
+
+    private actor OmpSteppingHost {
+        var log: [String] = []
+        private let review: ANSIScreen
+        private let advancesToSecondOnFirstSend: Bool
+        private var stage = 0
+
+        init(review: ANSIScreen, advancesToSecondOnFirstSend: Bool) {
+            self.review = review
+            self.advancesToSecondOnFirstSend = advancesToSecondOnFirstSend
+        }
+
+        func read() throws -> ANSIScreen {
+            switch stage {
+            case 0: try ScreenFixture.screen("omp-39-html-form-multiq-a-q1")
+            case 1: try ScreenFixture.screen("omp-39-html-form-multiq-b-q2")
+            case 2: review
+            default: ScreenFixture.synthetic(["", " Done.", ""])
+            }
+        }
+
+        func type(
+            _ typing: BlockedScreenIO.Typing,
+            whileShowing check: @Sendable (ANSIScreen) async -> Bool
+        ) async throws {
+            let screen = try read()
+            guard await check(screen) else {
+                throw HerdrCoreChatTyping.Refusal(message: "changed")
+            }
+            switch typing {
+            case .keys(let keys):
+                log.append("keys:" + keys.joined(separator: ","))
+                if stage == 0, advancesToSecondOnFirstSend {
+                    stage = 1
+                } else if stage == 0, keys.contains("enter") {
+                    stage = 2
+                } else if stage == 1, keys.contains("enter") {
+                    stage = 2
+                } else if stage == 2 {
+                    stage = 3
+                }
+            case .paste(let text):
+                log.append("paste:" + text)
+            }
+        }
+    }
+
+    private actor OmpPreTypedHost {
+        var sent: [[String]] = []
+
+        func read() -> ANSIScreen {
+            ScreenFixture.synthetic([
+                "╭─ Ask · 0 of 2 answered ──────────────────────────────╮",
+                "│ Pick a fruit                                         │",
+                "│ ❯ ○ apple                                            │",
+                "│   ○ pear                                             │",
+                "│   ○ Other: draft                                     │",
+                "│                                                      │",
+                "│ ○ Pick a size                                        │",
+                "│                                                      │",
+                "│   Submit                                             │",
+                "╰──────────────────────────────────────────────────────╯",
+            ])
+        }
+
+        func send(_ keys: [String]) {
+            sent.append(keys)
         }
     }
 }

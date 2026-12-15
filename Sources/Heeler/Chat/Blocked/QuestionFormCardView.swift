@@ -136,7 +136,7 @@ struct QuestionFormCard: View {
             // Antigravity CLI's multi-select page takes one too: its
             // `Write-in...` goes with the checks. Claude's page for a
             // question with previews has no row to type into.
-            if form.takesTypedAnswers, !question.hasPreviews, !question.isMultiSelect || form.writesInWithSelection {
+            if !question.hasPreviews, !question.isMultiSelect || form.writesInWithSelection {
                 BlockedTextField(
                     placeholder: String(localized: "Type your own answer"),
                     text: Binding(get: { draft.text }, set: { draft.type($0) }), isFocused: $isTextFocused)

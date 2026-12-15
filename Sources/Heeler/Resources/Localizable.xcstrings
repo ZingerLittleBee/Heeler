@@ -36828,6 +36828,16 @@
         }
       }
     },
+    "Heeler sent the answers and can't read Oh My Pi's review. Finish here or in the terminal." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但无法读取 Oh My Pi 的确认页。请在此处或终端中完成。"
+          }
+        }
+      }
+    },
     "Heeler sent your choice and got no answer, so it may or may not be saved. Chat shows this conversation if it was. To choose again, reopen this list." : {
       "localizations" : {
         "ja" : {
@@ -36945,6 +36955,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 在第 %lld 題停下：對話框的反應與預期不同。請在此處或終端機中完成。"
+          }
+        }
+      }
+    },
+    "Heeler stopped at the review: Oh My Pi's form didn't show the answers as expected. Finish here or in the terminal." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 在确认页停止：Oh My Pi 的表单未按预期显示回答。请在此处或终端中完成。"
           }
         }
       }
@@ -52975,6 +52995,16 @@
         }
       }
     },
+    "Oh My Pi's form isn't at its first question. Answer it in the terminal." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi 的表单不在第一个问题处。请在终端中回答。"
+          }
+        }
+      }
+    },
     "Oh My Pi's input box holds a draft, so keys would go into it. Press Enter in the terminal to queue it, or clear it, then answer." : {
       "localizations" : {
         "ja" : {
@@ -53036,6 +53066,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Oh My Pi 的问题未获得焦点。请在终端中按 ↑ 返回该问题，或轻点“停止”取消。"
+          }
+        }
+      }
+    },
+    "Oh My Pi's review doesn't match the card at question %lld, so Heeler didn't submit the answers. Check them here or in the terminal." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi 确认页的第 %lld 个问题与卡片不一致，因此 Heeler 未提交回答。请在此处或终端中检查。"
+          }
+        }
+      }
+    },
+    "Oh My Pi's review lists other answers than the card's, so Heeler didn't submit them. Check them here or in the terminal." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oh My Pi 确认页列出的回答与卡片中的不一致，因此 Heeler 未提交。请在此处或终端中检查。"
           }
         }
       }

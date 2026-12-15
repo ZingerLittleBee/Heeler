@@ -682,9 +682,14 @@ package final class BlockedCardStore {
         await waitOutGrace(for: page)
         waitingWhenSent = waitingCalls(answering: page)
         if form.sendsAllKeysAtOnce {
-            // Oh My Pi: every answer's keys (and pastes) back to back, then the review.
-            guard let batch = form.batchSteps(for: answers), page.focus.focusedOrdinal == 1,
-                page.focus.checked.isEmpty, !page.answersHeld
+            let firstTakesText: Bool
+            if case .text = answers[0] {
+                firstTakesText = page.options.contains { $0.role == .otherText && $0.input != nil }
+            } else {
+                firstTakesText = true
+            }
+            guard let batch = form.batchSteps(for: answers), firstTakesText, page.focus.focusedOrdinal == 1,
+                page.focus.checked.isEmpty, !page.hasTypedText, !page.answersHeld
             else {
                 finish(notice: String(localized: "Oh My Pi's form isn't at its first question. Answer it in the terminal."))
                 return
@@ -696,7 +701,7 @@ package final class BlockedCardStore {
             guard
                 case .sent(let turned) = await send(
                     batch + [.expect(.page(OMPDialogParser.reviewTitle))], to: page.fingerprint,
-                    stopReason: stopped, turnedReason: answered),
+                    stopReason: stopped, turnedReason: answered, continuingForm: form),
                 let turned, let review = turned.result.dialog
             else {
                 return
@@ -756,7 +761,7 @@ package final class BlockedCardStore {
             let plan = try? DialogActionPlanner.plan(
                 .choose(ordinal: submitOption.ordinal), for: page, toolUseID: toolUseID)
         else {
-            stopPartWay(on: page.fingerprint, last: current, reason: Self.reviewProblem(difference))
+            stopPartWay(on: page.fingerprint, last: current, reason: Self.reviewProblem(difference, program: program))
             return
         }
         guard case .sent = await send(plan.steps, to: page.fingerprint) else { return }
@@ -1208,17 +1213,29 @@ package final class BlockedCardStore {
     private func send(
         _ steps: [DialogStep], to fingerprint: DialogFingerprint,
         stopReason: String = BlockedCardStore.stoppedMessage, turnedReason: String? = nil,
-        pasting typedAnswer: (question: String, field: Int)? = nil
+        pasting typedAnswer: (question: String, field: Int)? = nil,
+        continuingForm: QuestionForm? = nil
     ) async -> StepsOutcome {
         var checked: DialogObservation?
+        var sentAny = false
         for step in steps {
             do {
                 switch step {
                 case .keys(let keys):
-                    try await type(.keys(keys), over: fingerprint)
+                    if sentAny, let continuingForm {
+                        try await type(.keys(keys), in: continuingForm)
+                    } else {
+                        try await type(.keys(keys), over: fingerprint)
+                    }
+                    sentAny = true
                     checked = nil
                 case .paste(let text):
-                    try await type(.paste(text), over: fingerprint)
+                    if sentAny, let continuingForm {
+                        try await type(.paste(text), in: continuingForm)
+                    } else {
+                        try await type(.paste(text), over: fingerprint)
+                    }
+                    sentAny = true
                     if let typedAnswer { unsentAnswers?.forgetAnswer(to: typedAnswer.question, field: typedAnswer.field) }
                     checked = nil
                 case .expect(let expectation):
@@ -1254,6 +1271,17 @@ package final class BlockedCardStore {
         return .sent(checked)
     }
 
+    private func type(_ typing: BlockedScreenIO.Typing, in form: QuestionForm) async throws {
+        let program = program
+        let check: @Sendable (ANSIScreen) -> Bool = { screen in
+            guard let dialog = DialogObservation(screen: screen, program: program).result.dialog else {
+                return false
+            }
+            return form.questions.indices.contains { form.page(dialog, shows: $0) }
+        }
+        try await type(typing, matching: check)
+    }
+
     /// Types over the dialog with `fingerprint`, or over a screen that shows none.
     private func type(_ typing: BlockedScreenIO.Typing, over fingerprint: DialogFingerprint?) async throws {
         let program = program
@@ -1272,6 +1300,14 @@ package final class BlockedCardStore {
             guard let fingerprint else { return now == nil }
             return now?.matches(fingerprint) == true
         }
+        try await type(typing, matching: check)
+    }
+
+    private func type(
+        _ typing: BlockedScreenIO.Typing, matching check: @escaping @Sendable (ANSIScreen) -> Bool
+    ) async throws {
+        let program = program
+        let leavesDialogsToCards = readRexRequests != nil && actingRexCard == nil
         if program.pinsComposerToSession {
             guard let card = actingDroidCard else { throw TransportError.cancelled }
             try await typeDroid(typing, on: card, whileShowing: check)
@@ -1780,7 +1816,15 @@ package final class BlockedCardStore {
         String(localized: "\(reason) Finish here or in the terminal.")
     }
 
-    private static func reviewProblem(_ difference: QuestionForm.ReviewDifference?) -> String {
+    private static func reviewProblem(_ difference: QuestionForm.ReviewDifference?, program: ChatProgram) -> String {
+        if program == .omp {
+            guard case .question(let index) = difference else {
+                return String(
+                    localized: "Oh My Pi's review lists other answers than the card's, so Heeler didn't submit them. Check them here or in the terminal.")
+            }
+            return String(
+                localized: "Oh My Pi's review doesn't match the card at question \(index + 1), so Heeler didn't submit the answers. Check them here or in the terminal.")
+        }
         guard case .question(let index) = difference else {
             return String(
                 localized: "Claude's review lists other answers than the card's, so Heeler didn't submit them. Check them here or in the terminal.")
