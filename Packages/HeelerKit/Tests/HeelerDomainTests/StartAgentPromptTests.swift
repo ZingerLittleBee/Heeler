@@ -50,7 +50,18 @@ struct StartAgentPromptTests {
     @Test(arguments: [
         (SupportedAgentKind.claude, ["--", "fix the tests"]),
         (.codex, ["--", "fix the tests"]),
+        (.pi, ["--", "fix the tests"]),
+        (.omp, ["--", "fix the tests"]),
         (.gemini, ["--prompt-interactive=fix the tests"]),
+        (.qwen, ["--prompt-interactive=fix the tests"]),
+        (.antigravity, ["--prompt-interactive=fix the tests"]),
+        (.qodercli, ["--prompt-interactive=fix the tests"]),
+        (.copilot, ["--interactive=fix the tests"]),
+        (.opencode, ["--prompt=fix the tests"]),
+        (.kilo, ["--prompt=fix the tests"]),
+        (.devin, ["--", "fix the tests"]),
+        (.droid, ["fix the tests"]),
+        (.hermes, ["chat", "--query=fix the tests"]),
     ])
     func thePromptFollowsTheArguments(kind: SupportedAgentKind, expected: [String]) async throws {
         let launches = Launches()
@@ -100,6 +111,49 @@ struct StartAgentPromptTests {
         #expect(
             try #require(launches.requests.last).arguments
                 == ["--", "[31mred[0m abc \u{1F469}\u{200D}\u{1F4BB}"])
+    }
+
+    @Test(arguments: [SupportedAgentKind.pi, .omp])
+    func aPromptStartingWithAtIsSavedForAgentsThatReadItAsAFile(kind: SupportedAgentKind) async throws {
+        let launches = Launches()
+        let form = await form(kind, recording: launches)
+        form.prompt = "@notes.md summarize\nthis"
+
+        await form.submit()
+
+        #expect(launches.staged == ["@notes.md summarize\nthis"])
+        #expect(
+            try #require(launches.requests.last).arguments
+                == ["--", "Read /tmp/heeler.test/prompt.md and follow the instructions in it."])
+    }
+
+    @Test func aDashPromptIsSavedForDroidAndInlineForDevin() async throws {
+        let droid = Launches()
+        let droidForm = await form(.droid, recording: droid)
+        droidForm.prompt = "- fix X\n- add tests"
+        await droidForm.submit()
+        #expect(droid.staged == ["- fix X\n- add tests"])
+        #expect(
+            try #require(droid.requests.last).arguments
+                == ["Read /tmp/heeler.test/prompt.md and follow the instructions in it."])
+
+        let devin = Launches()
+        let devinForm = await form(.devin, recording: devin)
+        devinForm.prompt = "- fix X"
+        await devinForm.submit()
+        #expect(devin.staged.isEmpty)
+        #expect(try #require(devin.requests.last).arguments == ["--", "- fix X"])
+    }
+
+    @Test func aPromptStartingWithAtGoesInlineForClaude() async throws {
+        let launches = Launches()
+        let form = await form(.claude, recording: launches)
+        form.prompt = "@notes.md summarize"
+
+        await form.submit()
+
+        #expect(launches.staged.isEmpty)
+        #expect(try #require(launches.requests.last).arguments == ["--", "@notes.md summarize"])
     }
 
     @Test func aLongPromptIsSavedOnTheHostWithItsLineBreaks() async throws {

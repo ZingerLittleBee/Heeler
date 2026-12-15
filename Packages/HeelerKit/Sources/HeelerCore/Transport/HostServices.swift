@@ -120,6 +120,8 @@ package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReadi
     /// grouped into families and effort levels for Chat's model menu.
     func listAgyModels() async throws -> [AgyModelCatalog.Choice]
 
+    func runPiQuestionAnswer(_ script: Data) async throws -> String
+
     /// Reads one byte range of a Host file. A file that only ever grows — an
     /// Agent's session transcript — is followed by asking for what has not
     /// been read yet, so a screen can show a running figure without pulling
@@ -200,6 +202,10 @@ package extension HostServices {
 
     func listAgyModels() async throws -> [AgyModelCatalog.Choice] {
         []
+    }
+
+    func runPiQuestionAnswer(_ script: Data) async throws -> String {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 
     func readSkillFile(atPath path: String) async throws -> String {
