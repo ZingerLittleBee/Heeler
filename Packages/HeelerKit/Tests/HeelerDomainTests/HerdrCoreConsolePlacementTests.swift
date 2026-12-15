@@ -893,4 +893,85 @@ struct HerdrCoreConsolePlacementTests {
         try await waitUntil("the home name") { cards(store) == ["~: t1"] }
         #expect(await services.checkoutCalls.isEmpty)
     }
+
+    @Test func aLiveTitleChangeUpdatesAnUnnamedAgentTabsLabelWhileSkippingOtherFastPaths() async throws {
+        let document = CoreDesktopJSON.document([
+            CoreDesktopJSON.space("s1", name: "Alpha", tabs: [
+                CoreDesktopJSON.tab("tb1"),
+                CoreDesktopJSON.tab("tb2", name: "review"),
+                CoreDesktopJSON.tab("tb3", name: "zsh"),
+            ])
+        ])
+        let transport = ScriptedCoreTransport(subscribeResults: [
+            Self.subscribeResult([
+                Self.agentRecord("t1", cwd: "/work/app", labels: Self.desktop("s1", "tb1")),
+                Self.agentRecord("t2", cwd: "/work/app", labels: Self.desktop("s1", "tb1")),
+                Self.record("t5", cwd: "/work/app", labels: Self.desktop("s1", "tb1")),
+                Self.agentRecord("t3", cwd: "/work/app", labels: Self.desktop("s1", "tb2")),
+                Self.record("t4", cwd: "/work/app", labels: Self.desktop("s1", "tb3")),
+            ])
+        ])
+        await transport.setDocument(document, version: 1)
+        let store = try await started(transport)
+        defer { store.setHosts([]) }
+        let projection = try #require(store.coreProjection(on: host.id))
+        try await waitUntil("checkout resolution") { !projection.isAwaitingCheckouts }
+        projection.applyEventForTesting(.title(terminal: "t5", title: "npm test --watch"))
+
+        #expect(row(store, "t1")?.displayTabTitle == "Tab 1")
+        #expect(row(store, "t2")?.displayTabTitle == "Tab 1")
+        #expect(row(store, "t3")?.displayTabTitle == "Tab \u{201C}review\u{201D}")
+        #expect(row(store, "t4")?.displayTabTitle == "Tab \u{201C}zsh\u{201D}")
+
+        let changedCounts = traceCounts {
+            projection.applyEventForTesting(.title(terminal: "t1", title: "⠋ Knowledge Agent notes"))
+        }
+        #expect(changedCounts["core.inventory.records", default: 0] > 0)
+        #expect(projection.terminalsByPane["t1"]?.displayTabTitle == "Tab \u{201C}Knowledge Agent notes\u{201D}")
+        #expect(projection.terminalsByPane["t1"]?.tabLabelIsAutomatic == true)
+        #expect(projection.terminalsByPane["t2"]?.displayTabTitle == "Tab \u{201C}Knowledge Agent notes\u{201D}")
+        #expect(projection.terminalsByPane["t2"]?.tabLabelIsAutomatic == true)
+        let siblingShell = try #require(projection.terminalsByPane["t5"])
+        #expect(siblingShell.tabLabelIsAutomatic == true)
+        let siblingShellRow = TerminalRowPresentation(terminal: siblingShell, showsTab: true)
+        #expect(siblingShellRow.title == "npm test --watch")
+        #expect(siblingShellRow.tab == "Tab \u{201C}Knowledge Agent notes\u{201D}")
+        #expect(projection.terminalsByPane["t3"]?.tabLabelIsAutomatic == false)
+        #expect(projection.terminalsByPane["t4"]?.tabLabelIsAutomatic == false)
+        try await waitUntil("store tab label update") {
+            row(store, "t1")?.displayTabTitle == "Tab \u{201C}Knowledge Agent notes\u{201D}"
+                && row(store, "t2")?.displayTabTitle == "Tab \u{201C}Knowledge Agent notes\u{201D}"
+                && row(store, "t5")?.tabLabelIsAutomatic == true
+        }
+
+        let spinnerCounts = traceCounts {
+            projection.applyEventForTesting(.title(terminal: "t1", title: "⠙ Knowledge Agent notes"))
+        }
+        #expect(spinnerCounts["core.inventory.records", default: 0] == 0)
+
+        let nonLeadCounts = traceCounts {
+            projection.applyEventForTesting(.title(terminal: "t2", title: "Secondary pane title"))
+        }
+        #expect(nonLeadCounts["core.inventory.records", default: 0] == 0)
+        #expect(projection.terminalsByPane["t1"]?.displayTabTitle == "Tab \u{201C}Knowledge Agent notes\u{201D}")
+
+        let namedTabCounts = traceCounts {
+            projection.applyEventForTesting(.title(terminal: "t3", title: "Review PR feedback"))
+        }
+        #expect(namedTabCounts["core.inventory.records", default: 0] == 0)
+        #expect(projection.terminalsByPane["t3"]?.displayTabTitle == "Tab \u{201C}review\u{201D}")
+
+        let shellCounts = traceCounts {
+            projection.applyEventForTesting(.title(terminal: "t4", title: "vim notes.md"))
+        }
+        #expect(shellCounts["core.inventory.records", default: 0] == 0)
+        #expect(projection.terminalsByPane["t4"]?.displayTabTitle == "Tab \u{201C}zsh\u{201D}")
+
+        projection.applyEventForTesting(.title(terminal: "t1", title: "~/my project"))
+        #expect(projection.terminalsByPane["t1"]?.displayTabTitle == "Tab 1")
+        #expect(projection.terminalsByPane["t2"]?.displayTabTitle == "Tab 1")
+        try await waitUntil("store tab label cleared") {
+            row(store, "t1")?.displayTabTitle == "Tab 1" && row(store, "t2")?.displayTabTitle == "Tab 1"
+        }
+    }
 }
