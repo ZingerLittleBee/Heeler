@@ -31,6 +31,341 @@ struct AgentTitleRenameTests {
         }
     }
 
+
+    @Test func headerLeadsWithACustomTabName() throws {
+        let rig = try Rig(.claude)
+        func row(
+            _ label: String?, position: Int?, automatic: Bool = false, tabPaneCount: Int = 1
+        ) -> ConsoleAgent {
+            ConsoleAgent(
+                hostID: UUID(), hostName: "test", agent: rig.agent(), workspaceLabel: "w1",
+                repositoryCheckout: nil, tabLabel: label, tabPosition: position,
+                tabPaneCount: tabPaneCount, tabLabelIsAutomatic: automatic)
+        }
+        #expect(AgentTerminalDisplayTitle.title(for: row("reviewer", position: 3)) == "reviewer")
+        #expect(AgentTerminalDisplayTitle.title(for: row("  reviewer ", position: nil)) == "reviewer")
+        #expect(AgentTerminalDisplayTitle.title(for: row("reviewer", position: 3, tabPaneCount: 2)) == "Original")
+        #expect(AgentTerminalDisplayTitle.title(for: row("12", position: 12)) == "Original")
+        #expect(AgentTerminalDisplayTitle.title(for: row("", position: 12)) == "Original")
+        #expect(AgentTerminalDisplayTitle.title(for: row(nil, position: nil)) == "Original")
+        #expect(AgentTerminalDisplayTitle.title(for: row("node", position: 1, automatic: true)) == "Original")
+        #expect(row("12", position: 12).customTabLabel == nil)
+        #expect(row("node", position: 1, automatic: true).customTabLabel == nil)
+    }
+
+    @Test func sharedTabKeepsEachAgentsOwnTitleAndDefaultsSwitchOff() async throws {
+        let host = Host.fixture(name: "mac")
+        func makeAgent(paneID: String, tabID: String, kind: String, title: String) -> AgentInfo {
+            AgentInfo(
+                agentStatus: .idle,
+                focused: false,
+                paneID: paneID,
+                revision: 1,
+                tabID: tabID,
+                terminalID: "term-\(paneID)",
+                workspaceID: "w1",
+                agent: kind,
+                agentSession: AgentSessionInfo(
+                    agent: kind, kind: .id, source: "herdr:\(kind)", value: "session-\(paneID)"),
+                cwd: "/project",
+                terminalTitleStripped: title,
+                title: title)
+        }
+
+        let sharedClaude = makeAgent(paneID: "w1:p1", tabID: "w1:t1", kind: "claude", title: "Claude task")
+        let sharedCodex = makeAgent(paneID: "w1:p2", tabID: "w1:t1", kind: "codex", title: "Codex task")
+        let soloClaude = makeAgent(paneID: "w1:p3", tabID: "w1:t2", kind: "claude", title: "Solo task")
+
+        func makeSnapshot(sharedTabLabel: String, soloTabLabel: String) -> SessionSnapshot {
+            SessionSnapshot(
+                agents: [sharedClaude, sharedCodex, soloClaude],
+                layouts: [],
+                panes: [
+                    PaneInfo(agentStatus: .idle, focused: true, paneID: "w1:p1", revision: 1, tabID: "w1:t1", terminalID: "term-w1:p1", workspaceID: "w1", agent: "claude", title: "Claude task"),
+                    PaneInfo(agentStatus: .idle, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t1", terminalID: "term-w1:p2", workspaceID: "w1", agent: "codex", title: "Codex task"),
+                    PaneInfo(agentStatus: .idle, focused: false, paneID: "w1:p3", revision: 1, tabID: "w1:t2", terminalID: "term-w1:p3", workspaceID: "w1", agent: "claude", title: "Solo task"),
+                ],
+                protocolVersion: 20,
+                tabs: [
+                    TabInfo(agentStatus: .idle, focused: true, label: sharedTabLabel, number: 1, paneCount: 2, tabID: "w1:t1", workspaceID: "w1"),
+                    TabInfo(agentStatus: .idle, focused: false, label: soloTabLabel, number: 2, paneCount: 1, tabID: "w1:t2", workspaceID: "w1"),
+                ],
+                version: "0.9.5-fake",
+                workspaces: [WorkspaceInfo.fixture(workspaceID: "w1", label: "main")])
+        }
+
+        let transport = ScriptedTransport(
+            snapshot: makeSnapshot(sharedTabLabel: "1", soloTabLabel: "2"))
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            chatPrefetchRetryDelay: .milliseconds(20),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: ReconnectPolicy(
+                        initialDelay: .milliseconds(10), multiplier: 2, maxDelay: .milliseconds(50)),
+                    keepalive: nil)
+            })
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil { store.agents.count == 3 }
+
+        let claudeRow = try #require(store.agents.first { $0.agent.paneID == "w1:p1" })
+        let codexRow = try #require(store.agents.first { $0.agent.paneID == "w1:p2" })
+        let soloRow = try #require(store.agents.first { $0.agent.paneID == "w1:p3" })
+
+        #expect(store.titleRenameStore(for: claudeRow)?.tabRename?.isOn == false)
+        #expect(store.titleRenameStore(for: codexRow)?.tabRename?.isOn == false)
+        #expect(store.titleRenameStore(for: soloRow)?.tabRename?.isOn == true)
+
+        await transport.setSnapshot(
+            makeSnapshot(sharedTabLabel: "Fix login bug", soloTabLabel: "Solo Tab"))
+        await transport.emit(HerdrEvent(kind: GlobalEventKind.paneAgentDetected.kind, data: .object([:])))
+        try await waitUntil {
+            store.agents.first { $0.agent.paneID == "w1:p1" }?.customTabLabel == "Fix login bug"
+        }
+
+        let namedClaude = try #require(store.agents.first { $0.agent.paneID == "w1:p1" })
+        let namedCodex = try #require(store.agents.first { $0.agent.paneID == "w1:p2" })
+        let namedSolo = try #require(store.agents.first { $0.agent.paneID == "w1:p3" })
+
+        #expect(AgentTerminalDisplayTitle.title(for: namedClaude) == "Claude task")
+        #expect(AgentTerminalDisplayTitle.title(for: namedCodex) == "Codex task")
+        #expect(AgentTerminalDisplayTitle.title(for: namedSolo) == "Solo Tab")
+        #expect(store.titleRenameStore(for: namedSolo)?.tabRename?.isOn == false)
+    }
+
+    @Test func savedChatPreservesTabTitleRulesAndLegacyCacheDefaultsConservatively() async throws {
+        let host = Host.fixture(name: "offline")
+        func makeConsoleAgent(
+            paneID: String,
+            sessionID: String,
+            title: String,
+            tabLabel: String,
+            tabPaneCount: Int,
+            tabLabelIsAutomatic: Bool
+        ) -> ConsoleAgent {
+            ConsoleAgent(
+                hostID: host.id,
+                hostName: host.displayName,
+                agent: Agent(
+                    terminalID: "term-\(paneID)",
+                    kind: "claude",
+                    title: title,
+                    status: .idle,
+                    workspaceID: "w1",
+                    tabID: "t-\(paneID)",
+                    paneID: paneID,
+                    cwd: "/project",
+                    revision: 1,
+                    agentSession: AgentSessionInfo(
+                        agent: "claude", kind: .id, source: "herdr:claude", value: sessionID)),
+                workspaceLabel: "main",
+                repositoryCheckout: nil,
+                tabLabel: tabLabel,
+                tabPosition: 1,
+                workspaceTabCount: 2,
+                tabPaneCount: tabPaneCount,
+                tabLabelIsAutomatic: tabLabelIsAutomatic)
+        }
+
+        let sharedPane = makeConsoleAgent(
+            paneID: "p1", sessionID: "11111111-1111-4111-8111-111111111111",
+            title: "Cached task", tabLabel: "Fix login bug",
+            tabPaneCount: 2, tabLabelIsAutomatic: false)
+        let tmuxAuto = makeConsoleAgent(
+            paneID: "p2", sessionID: "22222222-2222-4222-8222-222222222222",
+            title: "Tmux task", tabLabel: "node",
+            tabPaneCount: 1, tabLabelIsAutomatic: true)
+        let rexDetached = makeConsoleAgent(
+            paneID: "p3", sessionID: "33333333-3333-4333-8333-333333333333",
+            title: "Rex task", tabLabel: "Detached",
+            tabPaneCount: 1, tabLabelIsAutomatic: true)
+        let soloCustom = makeConsoleAgent(
+            paneID: "p4", sessionID: "44444444-4444-4444-8444-444444444444",
+            title: "Solo task", tabLabel: "Solo Tab",
+            tabPaneCount: 1, tabLabelIsAutomatic: false)
+
+        let cache = VolatileChatTranscriptCache()
+        await cache.saveAgentDirectory(
+            [sharedPane, tmuxAuto, rexDetached, soloCustom].map { ChatCachedAgent($0) },
+            for: host)
+        let console = ConsoleStore(chatCache: cache)
+        defer { console.setHosts([]) }
+        console.setHosts([host])
+        await console.cachedChats.settled()
+
+        let byPane = Dictionary(uniqueKeysWithValues: console.chatDisplayAgents.map { ($0.agent.paneID, $0) })
+        let restoredShared = try #require(byPane["p1"])
+        let restoredTmux = try #require(byPane["p2"])
+        let restoredRex = try #require(byPane["p3"])
+        let restoredSolo = try #require(byPane["p4"])
+
+        #expect(restoredShared.tabPaneCount == 2)
+        #expect(AgentTerminalDisplayTitle.title(for: restoredShared) == "Cached task")
+        #expect(restoredTmux.tabLabelIsAutomatic)
+        #expect(AgentTerminalDisplayTitle.title(for: restoredTmux) == "Tmux task")
+        #expect(restoredRex.tabLabelIsAutomatic)
+        #expect(AgentTerminalDisplayTitle.title(for: restoredRex) == "Rex task")
+        #expect(!restoredSolo.tabLabelIsAutomatic)
+        #expect(AgentTerminalDisplayTitle.title(for: restoredSolo) == "Solo Tab")
+
+        let encoded = try JSONEncoder().encode(ChatCachedAgent(soloCustom))
+        let decoded = try JSONDecoder().decode(ChatCachedAgent.self, from: encoded)
+        #expect(decoded.tabPaneCount == 1)
+        #expect(!decoded.tabLabelIsAutomatic)
+        #expect(AgentTerminalDisplayTitle.title(for: decoded.consoleAgent(for: host)) == "Solo Tab")
+
+        var legacyObject = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacyObject.removeValue(forKey: "tabPaneCount")
+        legacyObject.removeValue(forKey: "tabLabelIsAutomatic")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyObject)
+        let legacy = try JSONDecoder().decode(ChatCachedAgent.self, from: legacyData)
+        let legacyRestored = legacy.consoleAgent(for: host)
+        #expect(legacy.tabPaneCount == 1)
+        #expect(legacy.tabLabelIsAutomatic)
+        #expect(legacyRestored.customTabLabel == nil)
+        #expect(AgentTerminalDisplayTitle.title(for: legacyRestored) == "Solo task")
+    }
+
+    @Test func renamingTheTabToo() async throws {
+        let rig = try Rig(.claude)
+        var tabNames: [String] = []
+        let store = rig.store(tabRename: .init(isOn: true) { tabNames.append($0) })
+        store.input = "  Updated guide  "
+        await store.save()
+        #expect(store.state == .renamed)
+        #expect(tabNames == ["Updated guide"])
+        #expect(rig.commands == ["/rename Updated guide"])
+    }
+
+    @Test func leavesTheTabAloneWhenTheSwitchIsOff() async throws {
+        let rig = try Rig(.claude)
+        var tabNames: [String] = []
+        let store = rig.store(tabRename: .init(isOn: false) { tabNames.append($0) })
+        store.input = "Updated guide"
+        await store.save()
+        #expect(store.state == .renamed)
+        #expect(tabNames.isEmpty)
+    }
+
+    @Test func tabFailureSendsNothingAndKeepsTheDraft() async throws {
+        let rig = try Rig(.claude)
+        let store = rig.store(tabRename: .init(isOn: true) { _ in throw TransportError.cancelled })
+        store.input = "Updated guide"
+        await store.save()
+        guard case .failed(let message) = store.state else { Issue.record("expected failure"); return }
+        #expect(message.contains("Tab"))
+        #expect(rig.commands.isEmpty)
+        #expect(store.input == "Updated guide")
+    }
+
+    @Test func generatingATitleNeverRenamesTheTab() async throws {
+        let rig = try Rig(.claude)
+        var tabNames: [String] = []
+        let store = rig.store(tabRename: .init(isOn: true) { tabNames.append($0) })
+        await store.generate()
+        #expect(tabNames.isEmpty)
+    }
+
+    @Test func busyLockRefusalLeavesTheTabAlone() async throws {
+        let rig = try Rig(.claude)
+        rig.held = true
+        var tabNames: [String] = []
+        let store = rig.store(tabRename: .init(isOn: true) { tabNames.append($0) })
+        store.input = "Updated guide"
+        await store.save()
+        guard case .failed(let message) = store.state else { Issue.record("expected failure"); return }
+        #expect(message.contains("already in progress"))
+        #expect(tabNames.isEmpty)
+        #expect(rig.commands.isEmpty)
+    }
+
+    @Test func precheckFailuresLeaveTheTabAlone() async throws {
+        let changed = try Rig(.claude)
+        var changedTabs: [String] = []
+        let changedStore = changed.store(tabRename: .init(isOn: true) { changedTabs.append($0) })
+        changed.session = "session-two"
+        changedStore.input = "Updated guide"
+        await changedStore.save()
+        if case .failed = changedStore.state {} else { Issue.record("expected session change failure") }
+        #expect(changedTabs.isEmpty)
+        #expect(changed.commands.isEmpty)
+
+        let running = try Rig(.claude)
+        running.status = .working
+        var runningTabs: [String] = []
+        let runningStore = running.store(tabRename: .init(isOn: true) { runningTabs.append($0) })
+        runningStore.input = "Updated guide"
+        await runningStore.save()
+        if case .failed = runningStore.state {} else { Issue.record("expected idle requirement failure") }
+        #expect(runningTabs.isEmpty)
+
+        let missingSession = try Rig(.claude)
+        missingSession.session = nil
+        var missingTabs: [String] = []
+        let missingStore = missingSession.store(tabRename: .init(isOn: true) { missingTabs.append($0) })
+        missingStore.input = "Updated guide"
+        await missingStore.save()
+        if case .failed = missingStore.state {} else { Issue.record("expected missing conversation failure") }
+        #expect(missingTabs.isEmpty)
+    }
+
+    @Test func deferredConfirmationRenamesTabOnlyAfterConfirmAndNotOnCancel() async throws {
+        let defaults = InMemoryUserDefaults()
+        let hostID = UUID()
+        let pendingStore = PendingAgentTitleRenameStore(defaults: defaults)
+        let rig = try Rig(.claude)
+        rig.status = .working
+        var tabNames: [String] = []
+        let store = rig.store(
+            hostID: hostID,
+            pendingStore: pendingStore,
+            tabRename: .init(isOn: true) { tabNames.append($0) })
+        store.input = "Queued title"
+        await store.save()
+        #expect(store.deferredSaveConfirmation?.title == "Queued title")
+        #expect(tabNames.isEmpty)
+        #expect(pendingStore.entries.isEmpty)
+
+        store.cancelDeferredSave()
+        #expect(store.deferredSaveConfirmation == nil)
+        #expect(tabNames.isEmpty)
+        #expect(pendingStore.entries.isEmpty)
+
+        await store.save()
+        #expect(tabNames.isEmpty)
+        await store.confirmDeferredSave(suppressNextTime: true)
+        #expect(store.state == .renamed)
+        #expect(tabNames == ["Queued title"])
+        #expect(pendingStore.suppressBusyNotice)
+        #expect(pendingStore.entries[ConsoleAgent.ID(hostID: hostID, paneID: "w1:p1")]?.title == "Queued title")
+
+        let second = rig.store(
+            hostID: hostID,
+            pendingStore: pendingStore,
+            tabRename: .init(isOn: true) { tabNames.append($0) })
+        second.input = "Immediate queued"
+        await second.save()
+        #expect(second.state == .renamed)
+        #expect(tabNames == ["Queued title", "Immediate queued"])
+    }
+
+    @Test func herdrRefusalOfTabRenameShowsHerdrsReason() async throws {
+        let rig = try Rig(.claude)
+        let store = rig.store(tabRename: .init(isOn: true) { _ in
+            throw HerdrAPIError(code: "invalid_params", message: "tab not found")
+        })
+        store.input = "Updated guide"
+        await store.save()
+        guard case .failed(let message) = store.state else { Issue.record("expected failure"); return }
+        #expect(message.contains("Herdr rejected the rename: tab not found"))
+        #expect(!message.contains("HerdrAPIError"))
+        #expect(rig.commands.isEmpty)
+        #expect(store.input == "Updated guide")
+    }
+
     @Test(arguments: [ChatProgram.claude, .codex, .omp])
     func regeneratesThroughNativeCommand(program: ChatProgram) async throws {
         let rig = try Rig(program)
@@ -275,7 +610,7 @@ struct AgentTitleRenameTests {
 
         await first.save()
         #expect(first.deferredSaveConfirmation?.title == "First queued")
-        first.confirmDeferredSave(suppressNextTime: false)
+        await first.confirmDeferredSave(suppressNextTime: false)
         #expect(first.deferredSaveConfirmation == nil)
         #expect(first.state == .renamed)
         #expect(!pendingStore.suppressBusyNotice)
@@ -293,7 +628,7 @@ struct AgentTitleRenameTests {
         second.input = "Second queued"
         await second.save()
         #expect(second.deferredSaveConfirmation?.title == "Second queued")
-        second.confirmDeferredSave(suppressNextTime: true)
+        await second.confirmDeferredSave(suppressNextTime: true)
         #expect(second.state == .renamed)
         #expect(pendingStore.suppressBusyNotice)
         #expect(pendingStore.entries[agentID]?.title == "Second queued")
@@ -360,8 +695,10 @@ struct AgentTitleRenameTests {
         let rename = try #require(store.titleRenameStore(for: initialRow))
         rename.input = "Queued While Running"
         await rename.save()
+        #expect(await transport.tabRenames.isEmpty)
         #expect(rename.deferredSaveConfirmation?.title == "Queued While Running")
-        rename.confirmDeferredSave(suppressNextTime: false)
+        await rename.confirmDeferredSave(suppressNextTime: false)
+        #expect(await transport.tabRenames.map(\.label) == ["Queued While Running"])
         #expect(rename.state == .renamed)
 
         // Immediately visible on iOS surfaces and persisted locally, with nothing sent while working.
@@ -413,7 +750,7 @@ struct AgentTitleRenameTests {
         let secondRename = try #require(store.titleRenameStore(for: workingRow))
         secondRename.input = "Drop On New Session"
         await secondRename.save()
-        secondRename.confirmDeferredSave(suppressNextTime: true)
+        await secondRename.confirmDeferredSave(suppressNextTime: true)
         #expect(store.agents.first?.agent.title == "Drop On New Session")
 
         let otherSessionIdle = makeInfo(
@@ -493,7 +830,8 @@ struct AgentTitleRenameTests {
             pendingStore: PendingAgentTitleRenameStore? = nil,
             sessionToken: (() -> String?)? = nil,
             expectedSessionToken: String? = nil,
-            queueWhenIdleWithToken: ((Agent, String, String?) -> Void)? = nil
+            queueWhenIdleWithToken: ((Agent, String, String?) -> Void)? = nil,
+            tabRename: AgentTitleRenameStore.TabRenameOption? = nil
         ) -> AgentTitleRenameStore {
             let id = ConsoleAgent.ID(hostID: hostID, paneID: "w1:p1")
             var seeded = agent()
@@ -561,7 +899,7 @@ struct AgentTitleRenameTests {
                 sleep: { _ in },
                 sessionToken: sessionToken,
                 expectedSessionToken: expectedSessionToken,
-                queueWhenIdleWithToken: queueWhenIdleWithToken))
+                queueWhenIdleWithToken: queueWhenIdleWithToken), tabRename: tabRename)
         }
     }
 
@@ -605,7 +943,7 @@ struct AgentTitleRenameTests {
         #expect(store.deferredSaveConfirmation?.sessionToken == "core:c1:42:claude::")
         #expect(queued.isEmpty)
 
-        store.confirmDeferredSave(suppressNextTime: false)
+        await store.confirmDeferredSave(suppressNextTime: false)
         #expect(store.state == .renamed)
         #expect(queued.count == 1)
         #expect(queued.first?.paneID == "w1:p1")

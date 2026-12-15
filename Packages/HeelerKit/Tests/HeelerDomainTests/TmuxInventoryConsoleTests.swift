@@ -407,6 +407,32 @@ struct TmuxInventoryConsoleTests {
         store.setHosts([])
     }
 
+    @Test func automaticTmuxWindowNamesStayUnnamedOnAgentsAndManualOnesLeadTheHeader() async throws {
+        let tmux = ScriptedTmuxHost()
+        await tmux.setPanes([
+            .make(
+                window: 0, windowIndex: 0, windowName: "node", windowRenamesAutomatically: true,
+                pane: 0, command: "claude", title: "Fix auth", arguments: Self.claude),
+            .make(
+                window: 1, windowIndex: 1, windowName: "reviewer", windowRenamesAutomatically: false,
+                pane: 1, command: "claude", title: "Review diff", arguments: Self.claude),
+        ])
+        let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
+        defer { store.setHosts([]) }
+
+        let automatic = try #require(store.agents.first { $0.agent.paneID == "%0" })
+        #expect(automatic.tabLabelIsAutomatic)
+        #expect(automatic.customTabLabel == nil)
+        #expect(AgentTerminalDisplayTitle.title(for: automatic) == "Fix auth")
+        #expect(store.titleRenameStore(for: automatic)?.tabRename?.isOn == true)
+
+        let manual = try #require(store.agents.first { $0.agent.paneID == "%1" })
+        #expect(!manual.tabLabelIsAutomatic)
+        #expect(manual.customTabLabel == "reviewer")
+        #expect(AgentTerminalDisplayTitle.title(for: manual) == "reviewer")
+        #expect(store.titleRenameStore(for: manual)?.tabRename?.isOn == false)
+    }
+
     // MARK: A server instance
 
     @Test func aServerThatStopsListsNothingUntilAnotherAnswers() async throws {

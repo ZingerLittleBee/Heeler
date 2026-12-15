@@ -952,6 +952,13 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         scheduleResync()
     }
 
+    package func renameTab(_ tabID: String, label: String) async throws {
+        try await session.withTransportOnce { transport in
+            _ = try await transport.renameTab(TabRenameParams(label: label, tabID: tabID))
+        }
+        scheduleResync()
+    }
+
     /// Renames a workspace (#98). `workspace.renamed` is already a
     /// membership event, so renames from other clients converge too; the
     /// post-RPC resync just makes our own rename land without waiting on the

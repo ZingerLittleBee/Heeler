@@ -177,6 +177,8 @@ package protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
     /// or waiting on a delta.
     func renameAgent(_ params: AgentRenameParams) async throws
 
+    func renameTab(_ params: TabRenameParams) async throws -> TabInfoResponse
+
     /// Renames a workspace (`workspace.rename`): the Console management
     /// action (#98). The server accepts any label — empty, whitespace, and
     /// very long labels all pass (verified live against herdr 0.7.5); the
@@ -1528,5 +1530,11 @@ extension TransportError {
         default:
             false
         }
+    }
+}
+
+extension Transport {
+    package func renameTab(_ params: TabRenameParams) async throws -> TabInfoResponse {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Rename Tab"))
     }
 }
