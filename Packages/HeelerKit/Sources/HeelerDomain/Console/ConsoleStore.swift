@@ -3656,12 +3656,11 @@ package final class ConsoleStore {
             agent: seeded, program: program, io: io, tabRename: tabRenameOption(for: agent))
     }
 
-    /// A title rename can also name the Agent's Tab where the Host renames
-    /// existing Tabs. The switch starts on for a Tab that still has herdr's
-    /// position name, and off for a Tab the user named, so that name is not
-    /// replaced silently.
     private func tabRenameOption(for agent: ConsoleAgent) -> AgentTitleRenameStore.TabRenameOption? {
-        guard capabilities(for: agent.hostID).renamesExistingTabs, !isSavedChat(agent.id) else { return nil }
+        guard capabilities(for: agent.hostID).renamesExistingTabs,
+            !isSavedChat(agent.id),
+            agent.agent.tabID != RexOrganization.detachedTabID(ofSession: agent.agent.workspaceID)
+        else { return nil }
         let hostID = agent.hostID, tabID = agent.agent.tabID, instance = hostCores[hostID]
         return AgentTitleRenameStore.TabRenameOption(isOn: agent.customTabLabel == nil) { [weak self] name in
             guard let self else { throw TransportError.cancelled }

@@ -34,18 +34,20 @@ struct AgentTitleRenameTests {
 
     @Test func headerLeadsWithACustomTabName() throws {
         let rig = try Rig(.claude)
-        func row(_ label: String?, position: Int?) -> ConsoleAgent {
+        func row(_ label: String?, position: Int?, automatic: Bool = false) -> ConsoleAgent {
             ConsoleAgent(
                 hostID: UUID(), hostName: "test", agent: rig.agent(), workspaceLabel: "w1",
-                repositoryCheckout: nil, tabLabel: label, tabPosition: position)
+                repositoryCheckout: nil, tabLabel: label, tabPosition: position,
+                tabLabelIsAutomatic: automatic)
         }
         #expect(AgentTerminalDisplayTitle.title(for: row("reviewer", position: 3)) == "reviewer")
         #expect(AgentTerminalDisplayTitle.title(for: row("  reviewer ", position: nil)) == "reviewer")
-        // herdr's default tab name is its position, which is not a name.
         #expect(AgentTerminalDisplayTitle.title(for: row("12", position: 12)) == "Original")
         #expect(AgentTerminalDisplayTitle.title(for: row("", position: 12)) == "Original")
         #expect(AgentTerminalDisplayTitle.title(for: row(nil, position: nil)) == "Original")
+        #expect(AgentTerminalDisplayTitle.title(for: row("node", position: 1, automatic: true)) == "Original")
         #expect(row("12", position: 12).customTabLabel == nil)
+        #expect(row("node", position: 1, automatic: true).customTabLabel == nil)
     }
 
     @Test func renamingTheTabToo() async throws {
@@ -417,7 +419,6 @@ struct AgentTitleRenameTests {
         let rename = try #require(store.titleRenameStore(for: initialRow))
         rename.input = "Queued While Running"
         await rename.save()
-        // The Tab is named at once (the switch starts on for a default-named Tab), though the title waits.
         #expect(await transport.tabRenames.map(\.label) == ["Queued While Running"])
         #expect(rename.deferredSaveConfirmation?.title == "Queued While Running")
         rename.confirmDeferredSave(suppressNextTime: false)

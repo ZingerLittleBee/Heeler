@@ -54,11 +54,11 @@ struct AgentTitleRenameSheet: View {
                             get: { store.tabRename?.isOn ?? false },
                             set: { store.tabRename?.isOn = $0 })
                         ) {
-                            Text("Also rename the Tab", comment: "Switch in the Rename sheet that also sets the herdr Tab's name to the new title.")
+                            Text("Also rename the Tab", comment: "Switch in the Rename sheet that also sets the Tab's name on the Host to the new title.")
                         }
                         .disabled(store.isBusy)
                     } footer: {
-                        Text("Sets the Tab's name in herdr to this title, so a session needs one rename.",
+                        Text("Sets the Tab's name on the Host to this title, so a session needs one rename.",
                             comment: "Footer under the switch that also renames the Tab.")
                     }
                 }
