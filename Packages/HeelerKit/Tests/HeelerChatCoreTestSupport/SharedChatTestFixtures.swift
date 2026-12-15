@@ -15,6 +15,7 @@ extension ChatTranscriptCache {
 package enum WindowsPowerShellTestSupport {
     package static func decoded(_ command: String) throws -> String {
         let prefix = "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand "
+        #expect(command.utf8.count <= PowerShellCommand.windowsCommandLimit)
         #expect(command.hasPrefix(prefix))
         let bytes = try #require(Data(base64Encoded: String(command.dropFirst(prefix.count))))
         return try #require(String(data: bytes, encoding: .utf16LittleEndian))

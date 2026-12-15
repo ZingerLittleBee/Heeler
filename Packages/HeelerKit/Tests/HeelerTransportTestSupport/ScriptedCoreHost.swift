@@ -646,7 +646,8 @@ package actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConn
     /// A discovery's script, which keeps the profile the locator's skips.
     package static func decodedDiscovery(_ command: String) throws -> String {
         let prefix = "powershell.exe -NoLogo -NonInteractive -EncodedCommand "
-        guard command.hasPrefix(prefix),
+        guard command.utf8.count <= PowerShellCommand.windowsCommandLimit,
+            command.hasPrefix(prefix),
             let bytes = Data(base64Encoded: String(command.dropFirst(prefix.count))),
             let script = String(data: bytes, encoding: .utf16LittleEndian)
         else { throw TransportError.malformedResponse("Not a discovery command: \(command)") }

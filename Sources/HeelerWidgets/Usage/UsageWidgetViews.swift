@@ -104,7 +104,7 @@ struct UsageWidgetView: View {
                     mediumSummary(scope, total: total, compact: true)
                 }
                 .frame(width: 160, alignment: .leading)
-                UsageAreaChart(scope: scope, metric: entry.metric, dates: scope.chartDates(entry.range), weekdays: false)
+                UsageAreaChart(scope: scope, metric: entry.metric, dates: scope.chartDates(entry.range), labels: .firstAndLastDate)
             }
         }
         .lineLimit(1)
@@ -158,7 +158,8 @@ struct UsageWidgetView: View {
                 .font(.footnote).foregroundStyle(.secondary)
             // The chart takes whatever the rows leave, so one Host's rows
             // do not leave the bottom empty while All Hosts still fits.
-            UsageAreaChart(scope: scope, metric: entry.metric, dates: dates, weekdays: dates.count <= 7)
+            UsageAreaChart(
+                scope: scope, metric: entry.metric, dates: dates, labels: dates.count <= 7 ? .everyWeekday : .threeDates)
                 .frame(minHeight: 84, maxHeight: .infinity)
                 .padding(.top, 12)
             VStack(alignment: .leading, spacing: 0) {
@@ -1306,10 +1307,15 @@ struct UsageAreaChart: View {
     let scope: UsageWidgetScope
     let metric: HeelerExtensionCore.AgentUsageMetric
     let dates: [String]
-    /// A week's chart names its days; a month's dates three of them.
-    let weekdays: Bool
+    let labels: DayLabels
     @Environment(\.locale) private var locale
     @Environment(\.widgetRenderingMode) private var renderingMode
+
+    enum DayLabels {
+        case everyWeekday
+        case threeDates
+        case firstAndLastDate
+    }
 
     private struct Band: Identifiable {
         let program: String
@@ -1349,13 +1355,15 @@ struct UsageAreaChart: View {
         .chartLegend(.hidden)
         .chartXScale(domain: 0...max(dates.count - 1, 1))
         .chartXAxis {
-            AxisMarks(values: xTicks) { value in
-                AxisValueLabel(anchor: anchor(value.as(Int.self))) {
-                    if let index = value.as(Int.self), dates.indices.contains(index) {
-                        Text(UsageWidgetText.day(dates[index], weekday: weekdays, locale: locale))
-                    }
-                }
-                .font(.system(size: 10))
+            let ticks = xTicks
+            AxisMarks(values: Array(ticks.prefix(1))) { value in
+                dayLabel(value, anchor: .topLeading)
+            }
+            AxisMarks(preset: .aligned, values: Array(ticks.dropFirst().dropLast())) { value in
+                dayLabel(value, anchor: nil)
+            }
+            AxisMarks(values: Array(ticks.dropFirst().suffix(1))) { value in
+                dayLabel(value, anchor: .topTrailing)
             }
         }
         .chartYAxis {
@@ -1388,16 +1396,20 @@ struct UsageAreaChart: View {
 
     private var xTicks: [Int] {
         guard dates.count > 1 else { return [0] }
-        if weekdays { return Array(dates.indices) }
-        return [0, (dates.count - 1) / 2, dates.count - 1]
+        switch labels {
+        case .everyWeekday: return Array(dates.indices)
+        case .threeDates: return [0, (dates.count - 1) / 2, dates.count - 1]
+        case .firstAndLastDate: return [0, dates.count - 1]
+        }
     }
 
-    /// Edge labels hug the plot so the chart keeps them.
-    private func anchor(_ index: Int?) -> UnitPoint {
-        if dates.count <= 1 { return .top }
-        if index == 0 { return .topLeading }
-        if index == dates.count - 1 { return .topTrailing }
-        return .top
+    private func dayLabel(_ value: AxisValue, anchor: UnitPoint?) -> some AxisMark {
+        AxisValueLabel(anchor: anchor) {
+            if let index = value.as(Int.self), dates.indices.contains(index) {
+                Text(UsageWidgetText.day(dates[index], weekday: labels == .everyWeekday, locale: locale))
+            }
+        }
+        .font(.system(size: 10))
     }
 }
 
@@ -1483,11 +1495,11 @@ enum UsageWidgetText {
     }
 
     /// A cost from its cents, or with `cents` off its whole dollars, down
-    /// to "US$1.23M", for a figure that shortens rather than truncates.
+    /// to "$1.23M", for a figure that shortens rather than truncates.
     static func costVariants(_ value: Double?, cents: Bool = true, locale: Locale) -> [String] {
         guard let value else { return [cost(nil, locale: locale)] }
         let compact = value.formatted(
-            .currency(code: "USD").notation(.compactName).precision(.significantDigits(1...3)).locale(locale))
+            AgentUsageStyle.usd(locale: locale).notation(.compactName).precision(.significantDigits(1...3)))
         let whole = AgentUsageStyle.shortCost(value, locale: locale)
         return cents ? [cost(value, locale: locale), whole, compact] : [whole, compact]
     }
@@ -1516,7 +1528,7 @@ enum UsageWidgetText {
         // Compact, so thousands do not squeeze the plot: "$2K".
         case .cost:
             value.formatted(
-                .currency(code: "USD").notation(.compactName).precision(.significantDigits(1...2)).locale(locale))
+                AgentUsageStyle.usd(locale: locale).notation(.compactName).precision(.significantDigits(1...2)))
         case .tokens:
             AgentUsageStyle.tokens(Int64(value), locale: locale)
         }

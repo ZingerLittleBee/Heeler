@@ -50,6 +50,21 @@ struct GitHubItemScreen: View {
                 GitHubItemFacts(item: current, detail: detail, viewer: viewer, isReading: state.isReading)
             }
             if let detail {
+                if !detail.linkedPullRequests.isEmpty {
+                    Section("Pull Requests") {
+                        ForEach(detail.linkedPullRequests) { pull in
+                            GitHubLinkedPullRequestRow(pull: pull, viewer: detail.viewer)
+                        }
+                    }
+                }
+                let attention = detail.item.kind == .issue ? detail.commentsForViewer() : []
+                if !attention.isEmpty {
+                    Section("Maintainers and Mentions") {
+                        ForEach(attention) { comment in
+                            GitHubAttentionCommentRow(comment: comment)
+                        }
+                    }
+                }
                 Section {
                     GitHubBodyView(text: detail.body, media: detail.media, actions: mediaActions)
                 }
@@ -202,6 +217,49 @@ private struct GitHubItemHeader: View {
         }
         .textSelection(.enabled)
         .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct GitHubLinkedPullRequestRow: View {
+    let pull: GitHubLinkedPullRequest
+    let viewer: String
+
+    var body: some View {
+        let row = VStack(alignment: .leading, spacing: 2) {
+            GitHubItemRow(item: pull.item, context: GitHubRowContext(viewer: viewer))
+            if pull.closes, pull.item.state != .closed {
+                Text(
+                    pull.item.state == .merged ? "Closed this issue" : "Closes this issue",
+                    comment: "Under a pull request that references a GitHub issue and closes it when merged.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        if let url = URL(string: pull.item.url) {
+            Link(destination: url) { row }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isLink)
+        } else {
+            row
+        }
+    }
+}
+
+private struct GitHubAttentionCommentRow: View {
+    let comment: GitHubComment
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(
+                "\(comment.author ?? String(localized: "A deleted account")) · \(GitHubItemRow.age(of: comment.createdAt)) ago",
+                comment: "Who wrote a GitHub comment and how long ago, such as maintainer-name · 3h ago.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Text(verbatim: comment.body)
+                .lineLimit(3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }

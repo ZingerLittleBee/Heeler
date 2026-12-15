@@ -3033,6 +3033,29 @@
       "comment" : "Detailed Agent Notification body: status and Agent kind",
       "shouldTranslate" : false
     },
+    "%@ · %@ ago" : {
+      "comment" : "Who wrote a GitHub comment and how long ago, such as maintainer-name · 3h ago.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@前"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@前"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@前"
+          }
+        }
+      }
+    },
     "%@ · %@ in %@" : {
       "comment" : "Detailed Agent Notification body: status, Agent kind, and launch directory",
       "localizations" : {
@@ -19298,6 +19321,29 @@
         }
       }
     },
+    "Closed this issue" : {
+      "comment" : "Under a pull request that references a GitHub issue and closes it when merged.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Issue をクローズしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭此 Issue"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已關閉此 Issue"
+          }
+        }
+      }
+    },
     "Closed without merging" : {
       "localizations" : {
         "ja" : {
@@ -19427,6 +19473,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "關閉正在執行「%@」的分頁。"
+          }
+        }
+      }
+    },
+    "Closes this issue" : {
+      "comment" : "Under a pull request that references a GitHub issue and closes it when merged.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Issue をクローズします"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并后将关闭此 Issue"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合併後將關閉此 Issue"
           }
         }
       }
@@ -46001,6 +46070,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主對話"
+          }
+        }
+      }
+    },
+    "Maintainers and Mentions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンテナーとメンション"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "维护者与提及"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "維護者與提及"
           }
         }
       }
