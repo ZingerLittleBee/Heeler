@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, suite, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,8 +43,62 @@ beforeEach(() => {
 
 afterEach(async () => {
   while (running.length > 0) await running.pop()();
-  rmSync(root, { recursive: true, force: true });
+  await stopDetachedWorkers();
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
+
+async function stopProcess(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((done) => child.once("exit", done));
+  try {
+    child.kill("SIGKILL");
+  } catch {
+    return;
+  }
+  await exited;
+}
+
+async function stopDetachedWorkers() {
+  const usageRoot = join(directory, "state", "usage");
+  let entries;
+  try {
+    entries = readdirSync(usageRoot, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  const pids = new Set();
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    for (const lockName of ["worker.lock", "limits.lock"]) {
+      try {
+        const lock = JSON.parse(readFileSync(join(usageRoot, entry.name, lockName), "utf8"));
+        if (Number.isSafeInteger(lock?.pid) && lock.pid > 0 && lock.pid !== process.pid) {
+          pids.add(lock.pid);
+        }
+      } catch {
+        continue;
+      }
+    }
+  }
+  for (const pid of pids) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      pids.delete(pid);
+    }
+  }
+  const deadline = Date.now() + 2000;
+  while (pids.size > 0 && Date.now() < deadline) {
+    for (const pid of pids) {
+      try {
+        process.kill(pid, 0);
+      } catch {
+        pids.delete(pid);
+      }
+    }
+    if (pids.size > 0) await new Promise((done) => setTimeout(done, 10));
+  }
+}
 
 const socketFor = (session) => join(root, "r", "herdr-core", `${session}.sock`);
 const recordPath = (session) => join(directory, "sessions", session, "runtime.json");
@@ -57,9 +111,7 @@ async function coreProcess(environment) {
     child.once("spawn", done);
     child.once("error", fail);
   });
-  running.push(async () => {
-    child.kill("SIGKILL");
-  });
+  running.push(() => stopProcess(child));
   return child;
 }
 
@@ -431,9 +483,7 @@ suite("the Helper's Usage query", () => {
       env: { HOME: root, XDG_RUNTIME_DIR: join(root, "r"), PATH: bin },
       stdio: "ignore",
     });
-    running.push(async () => {
-      service.kill("SIGKILL");
-    });
+    running.push(() => stopProcess(service));
 
     const run = (name, ...args) =>
       spawnSync(process.execPath, [join(directory, "app", name), ...args], {
@@ -484,14 +534,14 @@ suite("the Helper's Usage query", () => {
   });
 
   test("a session the app asked Usage about is followed, with no registration naming it", async () => {
-    const { query } = await host({ registered: [] });
+    const { query, settled } = await host({ registered: [] });
     assert.deepEqual(query(), { version: 1, runtime: "missing" });
 
     // What the app's Usage script makes before it runs the query.
     mkdirSync(join(directory, "sessions", "work"), { recursive: true, mode: 0o700 });
 
     await waitFor(() => existsSync(recordPath("work")), "the record", PATIENCE_MS);
-    assert.equal(query().runtime, "recorded");
+    assert.equal((await settled()).runtime, "recorded");
   });
 
   test("a session nobody registered or asked about is left alone", async () => {
@@ -579,9 +629,7 @@ suite("the Helper's Usage query", () => {
       env: { HOME: root, XDG_RUNTIME_DIR: join(root, "r"), PATH: bin },
       stdio: "ignore",
     });
-    running.push(async () => {
-      service.kill("SIGKILL");
-    });
+    running.push(() => stopProcess(service));
     await waitFor(() => existsSync(recordPath("work")), "the record", PATIENCE_MS);
     await waitFor(() => existsSync(join(directory, "state", "usage", "claude-agents.json")), "the note", PATIENCE_MS);
 
