@@ -23,9 +23,6 @@ package struct BlockedScreenIO: Sendable {
     package var paste: @Sendable (String) async throws -> Void
     package var typeWhileShowing: (@Sendable (Typing, @escaping @Sendable (ANSIScreen) async -> Bool) async throws -> Void)? = nil
     package var recordAnswer: (@Sendable (BlockedAnswerKind) async -> Void)? = nil
-    /// Pi's question add-on: hands the answers for one call to Heeler's
-    /// extension on the Host (`PiQuestionAnswer`). Nil where the Host cannot
-    /// run it, which leaves a Pi question without a card.
     package var answerPiQuestion: (@Sendable (_ callID: String, _ payload: Data) async throws -> PiQuestionAnswer.Outcome)? = nil
 
     package init(

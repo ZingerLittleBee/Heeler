@@ -120,9 +120,6 @@ package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReadi
     /// grouped into families and effort levels for Chat's model menu.
     func listAgyModels() async throws -> [AgyModelCatalog.Choice]
 
-    /// Runs the script that hands a Pi question's answers to Heeler's
-    /// extension (`PiQuestionAnswer.deliveryScript`) and returns its standard
-    /// output.
     func runPiQuestionAnswer(_ script: Data) async throws -> String
 
     /// Reads one byte range of a Host file. A file that only ever grows — an

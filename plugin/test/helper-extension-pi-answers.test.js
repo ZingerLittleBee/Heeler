@@ -1,6 +1,3 @@
-// Heeler's extension hands answers Chat left in a folder to Pi's question add-on
-// (@juicesharp/rpiv-ask-user-question) through its `rpiv:ask-user:*` events.
-
 import { after, beforeEach, suite, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -20,7 +17,6 @@ beforeEach(() => {
   folder = join(root, `inbox-${count++}`);
 });
 
-/** Pi's event bus, and an add-on that judges answers the way the real one does (strict, all or nothing). */
 function fakePi({ questions = 2, closed = [] } = {}) {
   const handlers = new Map();
   const emitted = [];

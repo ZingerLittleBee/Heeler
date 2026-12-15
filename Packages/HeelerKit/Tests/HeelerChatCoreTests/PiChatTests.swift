@@ -605,7 +605,6 @@ struct PiChatTests {
     }
 
     @Test func piAskUserQuestionAddOnReadsMultiSelect() throws {
-        // @juicesharp/rpiv-ask-user-question: `ask_user_question`, `multiSelect`, no ids.
         var reducer = PiTranscriptReducer()
         reducer.append(
             Self.lines([

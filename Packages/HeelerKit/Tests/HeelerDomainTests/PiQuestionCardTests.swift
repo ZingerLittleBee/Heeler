@@ -8,8 +8,6 @@ import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
 import HeelerDomainTestSupport
 
-/// Pi's question add-on: the card comes from the transcript's open call and
-/// the answers go to Heeler's extension as data, with no key sent.
 @MainActor
 @Suite("Pi question card", .timeLimit(.minutes(1)))
 struct PiQuestionCardTests {
@@ -21,7 +19,6 @@ struct PiQuestionCardTests {
             ChatQuestion(header: "Color", text: "Which colors?", options: ["Red", "Blue"], isMultiSelect: true),
         ])
 
-    /// What the fake Host's extension did, and what reached it.
     private actor Host {
         var outcome: PiQuestionAnswer.Outcome
         var delivered: [(String, String)] = []
@@ -89,7 +86,6 @@ struct PiQuestionCardTests {
                 == #"{"answers":[{"optionIndexes":[1],"questionIndex":0},{"optionIndexes":[0,1],"questionIndex":1,"text":"Green"}]}"#)
         #expect(await host.keys.isEmpty)
         #expect(store.content == .none)
-        // The call stays open in the transcript for a moment: no card again.
         store.update(transcript: ChatTranscript(entries: [], pendingRequests: [Self.request]))
         await store.refresh()
         #expect(store.content == .none)
@@ -123,8 +119,6 @@ struct PiQuestionCardTests {
         #expect(await host.delivered.map(\.1) == [#"{"cancel":true}"#])
         #expect(await host.keys.isEmpty)
     }
-
-    // MARK: The wire
 
     @Test func theStemSpellsACallIdTheWayTheExtensionDoes() {
         #expect(PiQuestionAnswer.stem(for: "toolu_01AB-c") == "toolu_01AB-c")

@@ -1,28 +1,16 @@
 import Foundation
 import HeelerCore
 
-/// Pi's question add-on (`@juicesharp/rpiv-ask-user-question`) as Chat answers
-/// it: the card comes from the transcript's open `ask_user_question` call, and
-/// the answers go to Heeler's extension on the Host as one file, which hands
-/// them to the add-on as data (`rpiv:ask-user:answer`). No key is sent.
 package enum PiQuestionAnswer {
     package static let toolName = "ask_user_question"
 
-    /// What the extension did with an answer.
     package enum Outcome: Equatable, Sendable {
-        /// The add-on took it and the questionnaire is closed.
         case delivered
-        /// The extension has no such questionnaire open: it is not loaded,
-        /// the add-on is not there, or the terminal answered first.
         case absent
-        /// The add-on refused it (`invalid_answer`, `not_found`, ...).
         case refused(code: String, reason: String?)
-        /// The extension said nothing in time. The answer may still land.
         case unknown
     }
 
-    /// The card's dialog, built from the transcript. It stands for the whole
-    /// questionnaire, not a page of the screen.
     package static func dialog(for request: ChatPendingRequest) -> BlockedDialog? {
         guard request.toolName == toolName, request.callID != nil, !request.questions.isEmpty,
             request.questions.allSatisfy({ !$0.options.isEmpty })
@@ -44,8 +32,6 @@ package enum PiQuestionAnswer {
             focus: DialogFocusState(), subject: DialogSubject(question: title, questionHeaders: request.questions.map { $0.header ?? "" }))
     }
 
-    /// The answer file's content: one entry per question, in the add-on's
-    /// shape (`questionIndex`, `optionIndexes`, `text`).
     package static func payload(for answers: [QuestionFormAnswer]) -> Data? {
         var entries: [[String: Any]] = []
         for (index, answer) in answers.enumerated() {
@@ -59,14 +45,12 @@ package enum PiQuestionAnswer {
             case .text(let text):
                 entries.append(["questionIndex": index, "text": text])
             case .skipped:
-                // The add-on needs every question answered.
                 return nil
             }
         }
         return try? JSONSerialization.data(withJSONObject: ["answers": entries], options: [.sortedKeys])
     }
 
-    /// The extension's file stem for a call id (`answerStem` in `heeler-session.js`).
     package static func stem(for callID: String) -> String {
         String(String.UnicodeScalarView(callID.unicodeScalars.map { scalar in
             switch scalar.value {
@@ -76,8 +60,6 @@ package enum PiQuestionAnswer {
         }).prefix(120))
     }
 
-    /// One exec: leave the answer for the extension, and report its verdict
-    /// within about four seconds. `absent` when no questionnaire is open.
     package static func deliveryScript(callID: String, payload: Data) -> Data {
         let json = (String(data: payload, encoding: .utf8) ?? "{}").replacingOccurrences(of: "'", with: "'\\''")
         let script = """
@@ -98,7 +80,6 @@ package enum PiQuestionAnswer {
         return Data(script.utf8)
     }
 
-    /// The outcome the script's standard output says.
     package static func outcome(stdout: String) -> Outcome {
         let lines = stdout.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
         if lines.contains("HEELER_PI_ABSENT") { return .absent }

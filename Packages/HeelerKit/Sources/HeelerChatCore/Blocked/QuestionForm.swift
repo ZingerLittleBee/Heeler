@@ -40,8 +40,6 @@ package struct QuestionForm: Equatable, Sendable {
     /// in full. A single question, or any later page, is answered as the
     /// card shows it.
     package init?(card: BlockedCard) {
-        // Pi's card stands for the whole questionnaire, so even one question
-        // is answered on the form and goes out as data (`PiQuestionAnswer`).
         guard let request = card.request, request.questions.count > (card.dialog.kind == .piQuestion ? 0 : 1),
             request.questions.allSatisfy({ !$0.options.isEmpty })
         else { return nil }
@@ -84,7 +82,6 @@ package struct QuestionForm: Equatable, Sendable {
                 dialog.isMultiSelect == question.isMultiSelect
             else { return false }
         case .piQuestion:
-            // Built from these questions, and not a page on a screen.
             return true
         default:
             return false

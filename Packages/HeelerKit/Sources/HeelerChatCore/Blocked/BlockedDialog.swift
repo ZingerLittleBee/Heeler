@@ -65,8 +65,6 @@ package enum BlockedDialogKind: String, Sendable, Hashable, CaseIterable {
     /// prompt: `Yes, I trust this folder`, or `No, exit`.
     case agyWorkspaceTrust
 
-    /// Pi's question add-on (`ask_user_question`), shown from the transcript's
-    /// open call rather than read from the screen (`PiQuestionAnswer`).
     case piQuestion
 
     case devinWorkspaceTrust, devinPermission, devinQuestion, devinPlan

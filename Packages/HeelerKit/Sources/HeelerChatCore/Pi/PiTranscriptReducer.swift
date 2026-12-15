@@ -652,7 +652,6 @@ package struct PiTranscriptReducer: ChatTranscriptReducer {
         case "ls": kind = .listing
         case "web_search", "fetch", "browse": kind = .web
         case "task", "subagent": kind = .agent
-        // `ask_user_question` is the @juicesharp/rpiv-ask-user-question add-on for Pi.
         case "ask", "ask_user", "ask_user_question": kind = .question
         default: kind = .other
         }

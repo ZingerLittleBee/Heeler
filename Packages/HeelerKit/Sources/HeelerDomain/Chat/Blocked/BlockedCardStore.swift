@@ -223,8 +223,6 @@ package final class BlockedCardStore {
     @ObservationIgnored private var firstUnknownReadLimit: Task<Void, Never>?
     @ObservationIgnored private var awaitingSession = false
     @ObservationIgnored private var pendingRequests: [ChatPendingRequest] = []
-    /// Pi questions the card stopped showing: answered through the extension,
-    /// or one it cannot reach (`PiQuestionAnswer`).
     @ObservationIgnored private var piCallsWithoutCard: Set<String> = []
     @ObservationIgnored private var latestTurnOpenCallIDs: Set<ChatEntryID> = []
     @ObservationIgnored private var consecutiveCleanIdleReads = 0
@@ -473,8 +471,6 @@ package final class BlockedCardStore {
             && activity == .working && awaitingSession && pendingRequests.isEmpty
     }
 
-    /// Pi's open question the card answers as data: the transcript has its
-    /// call, and the Host can reach Heeler's extension.
     private var openPiQuestion: ChatPendingRequest? {
         guard program == .pi, io.answerPiQuestion != nil else { return nil }
         return pendingRequests.first { request in
@@ -527,7 +523,6 @@ package final class BlockedCardStore {
     package func perform(_ action: DialogAction, shownCard: BlockedCard? = nil) async {
         guard progress == .ready || (action == .dismiss && canStop), case .card(let shown) = content else { return }
         if shown.dialog.kind == .piQuestion {
-            // Stop declines the questionnaire, as Esc does in the terminal.
             if action == .dismiss, let cancel = try? JSONSerialization.data(withJSONObject: ["cancel": true]) {
                 await answerPi(cancel, on: shown)
             }
@@ -766,9 +761,6 @@ package final class BlockedCardStore {
         await confirm(plan, on: page.fingerprint)
     }
 
-    /// Pi's question add-on: the answers go to the extension in one exec,
-    /// and the add-on closes its dialog. Where nothing can take them, the
-    /// card steps aside and the terminal answers.
     private func answerPi(_ payload: Data, on shown: BlockedCard) async {
         guard let callID = shown.request?.callID, let deliver = io.answerPiQuestion else { return }
         progress = .acting

@@ -145,36 +145,22 @@ function sendSessionLabel(socket, terminal, session, file, notSent) {
   }).catch(() => {});
 }
 
-// Answers for Pi's question add-on. @juicesharp/rpiv-ask-user-question publishes
-// `rpiv:ask-user:*` events (an append-only contract) so a phone or web bridge can
-// answer an open questionnaire without keystrokes. Chat's side is a file: it
-// writes `<name>.json` ({ answers, globalNote?, cancel? }) in this folder, and the
-// extension hands it to the add-on and writes the verdict to `<name>.result.json`.
-// While the add-on has the questionnaire open, `<name>.open` exists.
 const ASK_PROMPT = "rpiv:ask-user:prompt";
 const ASK_BLOCKED = "rpiv:ask-user:blocked";
 const ASK_ANSWER = "rpiv:ask-user:answer";
 const ASK_RESULT = "rpiv:ask-user:answer-result";
 const ANSWER_POLL_MS = 200;
-/** A questionnaire nobody answered for this long is dropped. */
 const ANSWER_OPEN_LIMIT_MS = 6 * 60 * 60 * 1000;
 const ANSWER_STALE_MS = 24 * 60 * 60 * 1000;
 
-/** Where Chat leaves answers. HEELER_PI_ANSWERS_DIR is for tests. */
 export function answersFolder(env = process.env) {
   return env.HEELER_PI_ANSWERS_DIR || join(homedir(), ".heeler", "pi-answers");
 }
 
-/** The file stem for a tool call id: every other character becomes `_`. Chat spells it the same way. */
 export function answerStem(toolCallId) {
   return String(toolCallId).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120);
 }
 
-/**
- * Hands answers Chat left in `folder` to the question add-on. A program with no
- * event bus, or with no add-on, never emits the prompt, so this does nothing.
- * Never throws.
- */
 export function bridgeQuestionAnswers(program, folder = answersFolder()) {
   try {
     const events = program?.events;
@@ -203,7 +189,6 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
       try {
         value = JSON.parse(readFileSync(path, "utf8"));
       } catch (error) {
-        // Chat renames the file into place, so a missing one is just not there yet.
         if (error?.code === "ENOENT") return;
         value = null;
       }
@@ -229,19 +214,16 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
         const { ok = false, code, reason } = verdict;
         writeResult(stem, { ok, ...(code ? { code } : {}), ...(reason ? { reason } : {}) })
           .catch(() => {})
-          // A refused answer that could be fixed leaves the questionnaire open.
           .then(() => {
             if (ok || code === "not_found" || code === "unsupported_host") finish(stem);
           });
       } catch {
-        // Nothing here is worth disturbing the program for.
       }
     });
     events.on(ASK_BLOCKED, (state) => {
       try {
         if (state?.active === false && state.toolCallId) setTimeout(() => finish(answerStem(state.toolCallId)), 2000).unref();
       } catch {
-        // As above.
       }
     });
     events.on(ASK_PROMPT, async (prompt) => {
@@ -254,10 +236,12 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
           swept = true;
           for (const name of readdirSync(folder)) {
             const path = join(folder, name);
-            if (Date.now() - statSync(path).mtimeMs > ANSWER_STALE_MS) rmSync(path, { force: true });
+            try {
+              if (Date.now() - statSync(path).mtimeMs > ANSWER_STALE_MS) rmSync(path, { force: true });
+            } catch {
+            }
           }
         }
-        // A new questionnaire under the same id never reads an old verdict or answer.
         for (const name of [`${stem}.json`, `${stem}.result.json`]) rmSync(join(folder, name), { force: true });
         await writeFile(join(folder, `${stem}.open`), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
         const opened = Date.now();
@@ -267,23 +251,18 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
             if (Date.now() - opened > ANSWER_OPEN_LIMIT_MS) return finish(stem);
             take(stem, toolCallId);
           } catch {
-            // The next tick tries again.
           }
         }, ANSWER_POLL_MS);
         timer.unref();
         openQuestionnaires.set(stem, { timer });
       } catch {
-        // Nothing here is worth disturbing the program for.
       }
     });
   } catch {
-    // The add-on's own dialog still works without this.
   }
 }
 
 export default async function heelerSession(program) {
-  // Answers need no terminal: Chat leaves a file, and nothing happens unless the
-  // add-on emits its prompt, so every session takes them.
   bridgeQuestionAnswers(program);
   const terminal = process.env.HC_TERMINAL_ID;
   if (!terminal) {
