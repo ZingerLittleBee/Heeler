@@ -456,10 +456,19 @@ package final class AgyAnnotationTitleStore {
     private var resolvedSessionsByHost: [Host.ID: (generation: UInt64, map: [String: ResolvedSession])] = [:]
     private var refreshEpoch: [Host.ID: UInt64] = [:]
     private var tasks: [Host.ID: (token: UUID, task: Task<Void, Never>)] = [:]
+    private var hasPendingReconcileChange = false
+    private static let reconcileBatchCount = 4
+    private static let reconcileBatchWindow: Duration = .milliseconds(250)
 
     package init(retryDelay: Duration, onChange: @escaping @MainActor () -> Void) {
         self.retryDelay = retryDelay
         self.onChange = onChange
+    }
+
+    package func consumePendingReconcileChange() -> Bool {
+        guard hasPendingReconcileChange else { return false }
+        hasPendingReconcileChange = false
+        return true
     }
 
     package func applying(to row: ConsoleAgent) -> ConsoleAgent {
@@ -641,7 +650,18 @@ package final class AgyAnnotationTitleStore {
         for agent: Agent, paneID: String, hostID: Host.ID, generation: UInt64, files: ChatHostFiles,
         isCurrent: @escaping @MainActor () -> Bool = { true }
     ) async throws -> AgyAnnotationTitle.ReadOutcome {
-        guard agent.kind == ChatProgram.agy.rawValue else { return .unresolved }
+        try await readLiveResult(
+            for: agent, paneID: paneID, hostID: hostID, generation: generation, files: files,
+            isCurrent: isCurrent, notifiesChange: true
+        ).outcome
+    }
+
+    private func readLiveResult(
+        for agent: Agent, paneID: String, hostID: Host.ID, generation: UInt64, files: ChatHostFiles,
+        isCurrent: @escaping @MainActor () -> Bool,
+        notifiesChange: Bool
+    ) async throws -> (outcome: AgyAnnotationTitle.ReadOutcome, changed: Bool) {
+        guard agent.kind == ChatProgram.agy.rawValue else { return (.unresolved, false) }
         let id = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
         let identity = PaneIdentity(agent)
 
@@ -654,7 +674,7 @@ package final class AgyAnnotationTitleStore {
             } else {
                 let located = try await AgyAnnotationTitle.resolveRootConversation(
                     sessionID: reportedID, files: files)
-                guard !Task.isCancelled, isCurrent() else { return .unresolved }
+                guard !Task.isCancelled, isCurrent() else { return (.unresolved, false) }
                 if let located, located.isVerifiedRoot {
                     storeResolution(
                         ResolvedSession(root: located.root, rootID: located.rootID),
@@ -668,13 +688,13 @@ package final class AgyAnnotationTitleStore {
             resolved = AgyAnnotationTitle.ResolvedConversation(
                 root: bound.root, rootID: bound.rootID, isVerifiedRoot: true)
         } else {
-            return .unresolved
+            return (.unresolved, false)
         }
 
-        guard let resolved else { return .unresolved }
+        guard let resolved else { return (.unresolved, false) }
         let outcome = try await AgyAnnotationTitle.readAnnotation(
             in: resolved.root, rootID: resolved.rootID, files: files)
-        guard !Task.isCancelled, isCurrent() else { return .unresolved }
+        guard !Task.isCancelled, isCurrent() else { return (.unresolved, false) }
 
         var entry = entries[id].flatMap { existing in
             existing.identity == identity ? existing : nil
@@ -706,8 +726,8 @@ package final class AgyAnnotationTitleStore {
         let changed = nextKnown != entry.known || familyChangedForTitled
         entry.known = nextKnown
         entries[id] = entry
-        if changed { onChange() }
-        return outcome
+        if changed, notifiesChange { onChange() }
+        return (outcome, changed)
     }
 
     package func reconcile(
@@ -720,6 +740,8 @@ package final class AgyAnnotationTitleStore {
             _ hostID: Host.ID, _ expected: any ConsoleHostProjection, _ generation: UInt64
         ) -> Bool,
         awaitForegroundReady: (@MainActor (Host.ID) async -> Void)? = nil,
+        shouldDeferPublish: (@MainActor () -> Bool)? = nil,
+        awaitPublishReady: (@MainActor () async -> Void)? = nil,
         onReconcileNeeded: @escaping @MainActor () -> Void
     ) {
         for projection in projections.values {
@@ -744,14 +766,14 @@ package final class AgyAnnotationTitleStore {
                 uniquingKeysWith: { first, _ in first })
             let epoch = refreshEpoch[hostID, default: 0]
 
-            var prunedEntries = false
+            var changedSynchronously = false
             for (id, entry) in entries where id.hostID == hostID {
                 guard let row = allRows[id],
                     row.agent.kind == ChatProgram.agy.rawValue,
                     PaneIdentity(row.agent) == entry.identity
                 else {
                     entries[id] = nil
-                    prunedEntries = true
+                    changedSynchronously = true
                     continue
                 }
                 if entry.generation != generation {
@@ -762,7 +784,6 @@ package final class AgyAnnotationTitleStore {
                     entries[id] = updated
                 }
             }
-            if prunedEntries { onChange() }
 
             var candidates: [(agent: ConsoleAgent, key: String)] = []
             for row in projection.agentsByPane.values
@@ -784,7 +805,7 @@ package final class AgyAnnotationTitleStore {
                         entries[id]?.sessionFamily = []
                         entries[id]?.lastReadKey = nil
                         entries[id]?.retries = nil
-                        if hadTitle { onChange() }
+                        if hadTitle { changedSynchronously = true }
                     }
                     continue
                 }
@@ -807,14 +828,36 @@ package final class AgyAnnotationTitleStore {
                 }
             }
 
+            if changedSynchronously {
+                onChange()
+            }
+
             guard tasks[hostID] == nil, !candidates.isEmpty else { continue }
             let hostFiles = files(hostID)
             let taskToken = UUID()
             let task = Task { [weak self, weak projection] in
                 guard let self, let projection else { return }
                 var needsRetry = false
+                var batchChanges = 0
+                var lastNotifyAt = ContinuousClock.now
+                @MainActor
+                func flushBatch(force: Bool) {
+                    guard self.hasPendingReconcileChange else { return }
+                    if shouldDeferPublish?() == true { return }
+                    if !force {
+                        let elapsed = ContinuousClock.now - lastNotifyAt
+                        guard batchChanges >= Self.reconcileBatchCount || elapsed >= Self.reconcileBatchWindow else {
+                            return
+                        }
+                    }
+                    self.hasPendingReconcileChange = false
+                    batchChanges = 0
+                    lastNotifyAt = ContinuousClock.now
+                    self.onChange()
+                }
                 for candidate in candidates {
                     await awaitForegroundReady?(hostID)
+                    await awaitPublishReady?()
                     guard !Task.isCancelled, isProjectionCurrent(hostID, projection, generation)
                     else { break }
 
@@ -825,14 +868,18 @@ package final class AgyAnnotationTitleStore {
                     } ?? 0
 
                     let outcome: AgyAnnotationTitle.ReadOutcome
+                    var changed = false
                     do {
-                        outcome = try await self.readLive(
+                        let result = try await self.readLiveResult(
                             for: candidate.agent.agent,
                             paneID: candidate.agent.agent.paneID,
                             hostID: hostID,
                             generation: generation,
                             files: hostFiles,
-                            isCurrent: { isProjectionCurrent(hostID, projection, generation) })
+                            isCurrent: { isProjectionCurrent(hostID, projection, generation) },
+                            notifiesChange: false)
+                        outcome = result.outcome
+                        changed = result.changed
                     } catch {
                         outcome = .unresolved
                     }
@@ -853,6 +900,15 @@ package final class AgyAnnotationTitleStore {
                             self.entries[agentID]?.retries = nil
                         }
                     }
+
+                    if changed {
+                        self.hasPendingReconcileChange = true
+                        batchChanges += 1
+                        flushBatch(force: false)
+                    }
+                }
+                if isProjectionCurrent(hostID, projection, generation) {
+                    flushBatch(force: true)
                 }
                 if needsRetry { try? await Task.sleep(for: self.retryDelay) }
                 guard !Task.isCancelled else { return }

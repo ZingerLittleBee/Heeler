@@ -44,6 +44,7 @@ package final class HerdrSidebarSnapshotStore {
         _ next: [Host.ID: Connection],
         transports: any NotificationTransportProvider,
         yieldBeforeRead: (@MainActor @Sendable (Host.ID) async -> Void)? = nil,
+        yieldBeforePublish: (@MainActor @Sendable () async -> Void)? = nil,
         didChange: @escaping @MainActor @Sendable () -> Void
     ) {
         for id in Array(connections.keys) where next[id] == nil {
@@ -54,7 +55,8 @@ package final class HerdrSidebarSnapshotStore {
             connections[id] = connection
             startRead(
                 id, transports: transports, clear: generationChanged,
-                yieldBeforeRead: yieldBeforeRead, didChange: didChange)
+                yieldBeforeRead: yieldBeforeRead, yieldBeforePublish: yieldBeforePublish,
+                didChange: didChange)
         }
     }
 
@@ -108,6 +110,7 @@ package final class HerdrSidebarSnapshotStore {
         transports: any NotificationTransportProvider,
         clear: Bool,
         yieldBeforeRead: (@MainActor @Sendable (Host.ID) async -> Void)? = nil,
+        yieldBeforePublish: (@MainActor @Sendable () async -> Void)? = nil,
         didChange: @escaping @MainActor @Sendable () -> Void
     ) {
         tasks[id]?.cancel()
@@ -134,6 +137,9 @@ package final class HerdrSidebarSnapshotStore {
                 result = .loaded(AgentRowLayoutSnapshot.decode(data))
             } catch {
                 result = .unavailable
+            }
+            if let yieldBeforePublish {
+                await yieldBeforePublish()
             }
             guard let self, !Task.isCancelled, requests[id] == request,
                 connections[id] != nil

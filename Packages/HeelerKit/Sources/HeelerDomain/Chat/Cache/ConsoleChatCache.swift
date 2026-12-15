@@ -19,6 +19,7 @@ package final class ConsoleChatCache {
     package private(set) var sidebarSnapshots: [Host.ID: AgentRowLayoutSnapshot] = [:]
     package private(set) var restoringHosts: Set<Host.ID> = []
     @ObservationIgnored package var onChange: (@MainActor (Host.ID?) -> Void)?
+    @ObservationIgnored package var yieldBeforePublish: (@MainActor @Sendable () async -> Void)?
     @ObservationIgnored private let cache: any ChatTranscriptCache
     @ObservationIgnored private let writeDebounce: Duration
     @ObservationIgnored private var hosts: [Host.ID: Host] = [:]
@@ -32,6 +33,8 @@ package final class ConsoleChatCache {
     @ObservationIgnored private var pendingUpdates: [Host.ID: [Update]] = [:]
     @ObservationIgnored private var pendingLoadChangeHostIDs: Set<Host.ID> = []
     @ObservationIgnored private var loadChangeCoalescer: Task<Void, Never>?
+    @ObservationIgnored private var recordsByPane: [Host.ID: [String: ChatCachedAgent]] = [:]
+    @ObservationIgnored private var hasUniquePaneIndex: Set<Host.ID> = []
 
     private enum Update {
         case snapshot(
@@ -73,6 +76,31 @@ package final class ConsoleChatCache {
         hosts[host.id].map { Self.hasSameCacheIdentity($0, host) } == true
     }
 
+    private func updateRecords(_ next: [ChatCachedAgent]?, for hostID: Host.ID) {
+        records[hostID] = next
+        guard let next, !next.isEmpty else {
+            recordsByPane[hostID] = nil
+            hasUniquePaneIndex.remove(hostID)
+            return
+        }
+        var index: [String: ChatCachedAgent] = [:]
+        index.reserveCapacity(next.count)
+        var unique = true
+        for record in next {
+            if index[record.paneID] == nil {
+                index[record.paneID] = record
+            } else {
+                unique = false
+            }
+        }
+        recordsByPane[hostID] = index
+        if unique {
+            hasUniquePaneIndex.insert(hostID)
+        } else {
+            hasUniquePaneIndex.remove(hostID)
+        }
+    }
+
     package func setHosts(_ next: [Host]) {
         let incoming = Dictionary(next.map { ($0.id, $0) }) { _, last in last }
         var removedAny = false
@@ -88,7 +116,7 @@ package final class ConsoleChatCache {
             restoringHosts.remove(id)
             flushPendingDirectoryWrite(for: id)
             if records[id] != nil || structures[id] != nil || sidebarSnapshots[id] != nil {
-                records[id] = nil
+                updateRecords(nil, for: id)
                 structures[id] = nil
                 sidebarSnapshots[id] = nil
                 removedAny = true
@@ -107,7 +135,7 @@ package final class ConsoleChatCache {
                 let changedLoaded =
                     records[host.id] != saved.agents || structures[host.id] != saved.workspaces
                     || sidebarSnapshots[host.id] != saved.sidebarSnapshot
-                records[host.id] = saved.agents
+                updateRecords(saved.agents, for: host.id)
                 structures[host.id] = saved.workspaces
                 sidebarSnapshots[host.id] = saved.sidebarSnapshot
                 loads[host.id] = nil
@@ -121,12 +149,16 @@ package final class ConsoleChatCache {
                 restoringHosts.insert(host.id)
                 loads[host.id] = Task(priority: .userInitiated) { [weak self, cache] in
                     let saved = await Self.readAgentDirectory(cache, for: host)
-                    guard !Task.isCancelled, let self, matchesHost(host),
+                    guard !Task.isCancelled, let self else { return }
+                    if let yieldBeforePublish = self.yieldBeforePublish {
+                        await yieldBeforePublish()
+                    }
+                    guard !Task.isCancelled, matchesHost(host),
                         revisions[host.id, default: 0] == revision else { return }
                     let changedLoaded =
                         records[host.id] != saved.agents || structures[host.id] != saved.workspaces
                         || sidebarSnapshots[host.id] != saved.sidebarSnapshot
-                    records[host.id] = saved.agents
+                    updateRecords(saved.agents, for: host.id)
                     structures[host.id] = saved.workspaces
                     sidebarSnapshots[host.id] = saved.sidebarSnapshot
                     loads[host.id] = nil
@@ -154,7 +186,11 @@ package final class ConsoleChatCache {
         loads[host.id] = Task(priority: .utility) { [weak self, cache, write = writes[host.id]] in
             await write?.value
             let belongs = await Self.checkAgentDirectoryBelongs(cache, to: host)
-            guard !Task.isCancelled, let self, matchesHost(host),
+            guard !Task.isCancelled, let self else { return }
+            if let yieldBeforePublish = self.yieldBeforePublish {
+                await yieldBeforePublish()
+            }
+            guard !Task.isCancelled, matchesHost(host),
                 revisions[host.id, default: 0] == revision else { return }
             loads[host.id] = nil
             var cleared = false
@@ -162,7 +198,7 @@ package final class ConsoleChatCache {
                 cleared =
                     records[host.id] != nil || structures[host.id] != nil
                     || sidebarSnapshots[host.id] != nil
-                records[host.id] = nil
+                updateRecords(nil, for: host.id)
                 structures[host.id] = nil
                 sidebarSnapshots[host.id] = nil
                 confirmed = confirmed.filter { $0.key.hostID != host.id }
@@ -420,6 +456,41 @@ package final class ConsoleChatCache {
         return (records[host.id] ?? []).map { $0.consoleAgent(for: host) }
     }
 
+    package func hasAgents(on host: Host) -> Bool {
+        guard matchesHost(host) else { return false }
+        return !(records[host.id]?.isEmpty ?? true)
+    }
+
+    package func containsAgent(_ id: ConsoleAgent.ID, on host: Host) -> Bool {
+        guard matchesHost(host), id.hostID == host.id, let entries = records[host.id], !entries.isEmpty else {
+            return false
+        }
+        if hasUniquePaneIndex.contains(host.id) {
+            return recordsByPane[host.id]?[id.paneID] != nil
+        }
+        return entries.contains { $0.paneID == id.paneID }
+    }
+
+    package func containsAnyAgent(withPaneIDs paneIDs: Set<String>, on host: Host) -> Bool {
+        guard !paneIDs.isEmpty, matchesHost(host), let entries = records[host.id], !entries.isEmpty else {
+            return false
+        }
+        if hasUniquePaneIndex.contains(host.id), let index = recordsByPane[host.id], paneIDs.count < entries.count {
+            return paneIDs.contains { index[$0] != nil }
+        }
+        return entries.contains { paneIDs.contains($0.paneID) }
+    }
+
+    package func agent(for id: ConsoleAgent.ID, on host: Host) -> ConsoleAgent? {
+        guard matchesHost(host), id.hostID == host.id, let entries = records[host.id], !entries.isEmpty else {
+            return nil
+        }
+        if hasUniquePaneIndex.contains(host.id), let record = recordsByPane[host.id]?[id.paneID] {
+            return record.consoleAgent(for: host)
+        }
+        return entries.first { $0.paneID == id.paneID }?.consoleAgent(for: host)
+    }
+
     package func sortBuckets(on host: Host) -> [ConsoleAgent.ID: Int] {
         guard matchesHost(host) else { return [:] }
         var result: [ConsoleAgent.ID: Int] = [:]
@@ -441,22 +512,25 @@ package final class ConsoleChatCache {
         return sidebarSnapshots[host.id]
     }
 
-    /// Synchronous lookup of a cached client-resolved conversation title for
-    /// the exact same pane and bound session while SFTP has not resolved it yet.
     package func cachedConversationTitle(
         for agent: Agent, on host: Host, coreScope: String? = nil
     ) -> String? {
-        guard matchesHost(host) else { return nil }
-        return records[host.id]?.first {
-            guard $0.paneID == agent.paneID && $0.terminalID == agent.terminalID
-                && $0.workspaceID == agent.workspaceID && $0.tabID == agent.tabID
-                && $0.kind == agent.kind
+        guard matchesHost(host), let entries = records[host.id], !entries.isEmpty else { return nil }
+        func matches(_ record: ChatCachedAgent) -> Bool {
+            guard record.paneID == agent.paneID && record.terminalID == agent.terminalID
+                && record.workspaceID == agent.workspaceID && record.tabID == agent.tabID
+                && record.kind == agent.kind
             else { return false }
             if let session = agent.agentSession {
-                return $0.agentSession == session
+                return record.agentSession == session
             }
-            return Self.coreScope($0.coreScope, matches: coreScope)
-        }?.conversationTitle
+            return Self.coreScope(record.coreScope, matches: coreScope)
+        }
+        if hasUniquePaneIndex.contains(host.id) {
+            guard let record = recordsByPane[host.id]?[agent.paneID], matches(record) else { return nil }
+            return record.conversationTitle
+        }
+        return entries.first(where: matches)?.conversationTitle
     }
 
     package func cachedSession(for agent: Agent, on host: Host, coreScope: String? = nil) async -> AgentSessionInfo? {
@@ -491,12 +565,20 @@ package final class ConsoleChatCache {
     private func savedBinding(
         for agent: ConsoleAgent, on host: Host, coreScope: String?
     ) -> (session: AgentSessionInfo, coreScope: String?)? {
-        guard let record = records[host.id]?.first(where: {
-            $0.paneID == agent.agent.paneID && $0.terminalID == agent.agent.terminalID
-                && $0.workspaceID == agent.agent.workspaceID && $0.tabID == agent.agent.tabID
-                && $0.kind == agent.agent.kind
-                && Self.coreScope($0.coreScope, matches: coreScope)
-        }), let session = record.agentSession else { return nil }
+        guard let entries = records[host.id], !entries.isEmpty else { return nil }
+        func matches(_ record: ChatCachedAgent) -> Bool {
+            record.paneID == agent.agent.paneID && record.terminalID == agent.agent.terminalID
+                && record.workspaceID == agent.agent.workspaceID && record.tabID == agent.agent.tabID
+                && record.kind == agent.agent.kind
+                && Self.coreScope(record.coreScope, matches: coreScope)
+        }
+        let found: ChatCachedAgent?
+        if hasUniquePaneIndex.contains(host.id) {
+            found = recordsByPane[host.id]?[agent.agent.paneID].flatMap { matches($0) ? $0 : nil }
+        } else {
+            found = entries.first(where: matches)
+        }
+        guard let record = found, let session = record.agentSession else { return nil }
         return (session, record.coreScope)
     }
 
@@ -542,7 +624,7 @@ package final class ConsoleChatCache {
             records[host.id] != next || structures[host.id] != structure
                 || sidebarSnapshots[host.id] != sidebarSnapshot
         else { return }
-        records[host.id] = next
+        updateRecords(next, for: host.id)
         structures[host.id] = structure
         sidebarSnapshots[host.id] = sidebarSnapshot
         pendingLoadChangeHostIDs.remove(host.id)

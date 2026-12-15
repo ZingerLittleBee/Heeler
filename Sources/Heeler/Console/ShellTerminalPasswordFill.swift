@@ -218,7 +218,10 @@ struct ShellTerminalPasswordField: UIViewRepresentable {
 
     func updateUIView(_ field: ShellTerminalPasswordTextField, context: Context) {
         context.coordinator.parent = self
-        if field.text != text { field.text = text }
+        if field.text != text {
+            field.text = text
+            field.undoManager?.removeAllActions()
+        }
         if field.isSecureTextEntry == isRevealed { field.setSecure(!isRevealed) }
     }
 
@@ -267,6 +270,7 @@ final class ShellTerminalPasswordTextField: UITextField {
         isSecureTextEntry = secure
         guard secure, isFirstResponder, let text, !text.isEmpty else { return }
         self.text = ""
+        undoManager?.removeAllActions()
         insertText(text)
     }
 }

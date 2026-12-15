@@ -261,42 +261,12 @@ function box() {
   );
 }
 
-// ---- setup: two ways to add the machine, and copy
+// ---- setup: copy
 function setup() {
   const root = q('.su');
-  const tablist = q('.su-sw', root);
-  const tabs = all<HTMLButtonElement>('button', tablist);
-  const panes = all('.su-p', root);
-  const cell = q('.su-ps', root);
-  const picked = () => Number(tablist.getAttribute('data-i'));
-  // The panes share one grid cell. The cell follows the open pane's height, so a short pane leaves no blank under it.
-  const fit = () => (cell.style.height = `${panes[picked()]?.offsetHeight ?? 0}px`);
-  const observed = 'ResizeObserver' in window;
-  if (observed) {
-    if (!still) cell.style.transition = `height .6s ${EXPO}`;
-    const ro = new ResizeObserver(fit);
-    panes.forEach((pane) => ro.observe(pane));
-  }
-  function pick(i: number, focus?: boolean) {
-    tablist.setAttribute('data-i', String(i));
-    tabs.forEach((tab, k) => {
-      tab.setAttribute('aria-selected', String(k === i));
-      tab.tabIndex = k === i ? 0 : -1;
-    });
-    panes.forEach((pane, k) => pane.classList.toggle('is-on', k === i));
-    if (observed) fit();
-    if (focus) tabs[i]?.focus();
-  }
-  tabs.forEach((tab, i) => tab.addEventListener('click', () => pick(i)));
-  tablist.addEventListener('keydown', (e) => {
-    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (!d) return;
-    e.preventDefault();
-    pick((picked() + d + tabs.length) % tabs.length, true);
-  });
-
   const button = q<HTMLButtonElement>('.cp', root);
   const sweep = q('.code-sw', root);
+  const label = button.getAttribute('aria-label') ?? '';
   let timer = 0;
   button.addEventListener('click', () => {
     // Each line starts with a "$ " prompt that is not part of the command.
@@ -310,7 +280,7 @@ function setup() {
       clearTimeout(timer);
       timer = window.setTimeout(() => {
         button.classList.remove('is-ok');
-        button.setAttribute('aria-label', 'Copy both commands');
+        button.setAttribute('aria-label', label);
       }, 1800);
     }
     function legacy() {

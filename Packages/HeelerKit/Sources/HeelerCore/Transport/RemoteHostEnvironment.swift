@@ -70,6 +70,7 @@ package enum RemoteHostEnvironment: Sendable, Equatable {
 /// EncodedCommand is understood by both cmd.exe and PowerShell login shells.
 /// Paths are PowerShell literals inside UTF-16LE, never login-shell arguments.
 package enum PowerShellCommand {
+    package static let windowsCommandLimit = 8_191
     package static let streamMarker = "__HEELER_STREAM_READY__"
     package static func encoded(_ script: String, loadingProfile: Bool = false) -> String {
         let bytes = script.utf16.flatMap { [UInt8($0 & 0xff), UInt8($0 >> 8)] }
@@ -129,11 +130,15 @@ package enum PowerShellCommand {
     }
 
     package static var discovery: String {
-        let checks = SupportedAgentKind.allCases.map { kind in
-            "if (Get-Command \(literal(kind.executable)) -ErrorAction SilentlyContinue) { "
-                + "[Console]::WriteLine(\(literal(HeelerPluginConstants.agentAvailabilityMarker + kind.rawValue))) }"
-        }
-        return encoded(preamble + "\n[Console]::WriteLine('\(streamMarker)')\n" + checks.joined(separator: "\n"))
+        let pairs = SupportedAgentKind.allCases.map {
+            "@(\(literal($0.executable)),\(literal($0.rawValue)))"
+        }.joined(separator: ",")
+        let marker = literal(HeelerPluginConstants.agentAvailabilityMarker)
+        return encoded(
+            preamble
+                + "\n[Console]::WriteLine('\(streamMarker)')\n"
+                + "foreach ($a in @(\(pairs))) { if (Get-Command $a[0] -ErrorAction SilentlyContinue) { [Console]::WriteLine(\(marker) + $a[1]) } }"
+        )
     }
 
     package static func outputAfterMarker(_ output: Data) -> Data? {

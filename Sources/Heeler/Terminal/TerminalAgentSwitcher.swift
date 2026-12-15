@@ -536,7 +536,7 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
             || items.contains { previousPinByID[$0.id] != $0.isPinned }
         // Same membership only: an added chip still has a zero frame, and
         // inserting it inside the animation is the documented grow-in.
-        let shouldAnimate =
+        var shouldAnimate =
             layoutChanged
             && Set(ordered.map(\.id)) == Set(previousIDs)
             && window != nil
@@ -554,8 +554,7 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
             // A reorder moves chips inside a row whose width stays the same,
             // so nothing lays the strip out again on its own, and the open
             // Agent's chip can slide off screen: an Agent restarted in its
-            // pane arrives last, then moves to its sorted place. Inside the
-            // slide this pass scrolls along with it.
+            // pane arrives last, then moves to its sorted place.
             if layoutChanged, self.scrollsToSelectionOnLayout {
                 self.setNeedsLayout()
             }
@@ -570,6 +569,10 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
             UIView.performWithoutAnimation {
                 self.layoutIfNeeded()
             }
+            shouldAnimate = !reorderScrollsToSelection(ordered)
+        }
+
+        if shouldAnimate {
             UIView.animate(
                 withDuration: Self.reorderDuration,
                 delay: 0,
@@ -635,13 +638,22 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
         // to scroll to until that has run.
         row.setNeedsLayout()
         row.layoutIfNeeded()
+        guard let offsetX = offsetShowing(chip.convert(chip.bounds, to: scrollView)) else { return }
+        // A strip already taken off screen is no longer where the user is.
+        if window != nil {
+            scroll?.offset = offsetX
+        }
+        guard offsetX != scrollView.contentOffset.x else { return }
+        scrollView.contentOffset.x = offsetX
+    }
+
+    private func offsetShowing(_ chipFrame: CGRect) -> CGFloat? {
         let visibleWidth = scrollView.bounds.width
         let contentWidth = scrollView.contentSize.width
-        let chipFrame = chip.convert(chip.bounds, to: scrollView)
         // A content width the scroll view has not published yet means the row
         // is still short of its chips: mid-pass the open Agent looks like it
         // fits when it does not. Stay armed and wait for the real measure.
-        guard visibleWidth > 0, contentWidth > 0, chipFrame.width > 0 else { return }
+        guard visibleWidth > 0, contentWidth > 0, chipFrame.width > 0 else { return nil }
 
         // Scrolled by hand rather than with `scrollRectToVisible`: that one is
         // a no-op mid-layout, which is exactly when the strip needs it. A
@@ -661,13 +673,19 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
         if chipFrame.minX < offsetX {
             offsetX = leading
         }
-        offsetX = min(max(offsetX, 0), maxOffsetX)
-        // A strip already taken off screen is no longer where the user is.
-        if window != nil {
-            scroll?.offset = offsetX
-        }
-        guard offsetX != scrollView.contentOffset.x else { return }
-        scrollView.contentOffset.x = offsetX
+        return min(max(offsetX, 0), maxOffsetX)
+    }
+
+    private func reorderScrollsToSelection(_ ordered: [TerminalAgentChip]) -> Bool {
+        guard scrollsToSelectionOnLayout,
+              let selectedID,
+              let index = ordered.firstIndex(where: { $0.id == selectedID })
+        else { return false }
+        let chip = ordered[index]
+        let minX = ordered[..<index].reduce(row.frame.minX) { $0 + $1.bounds.width + row.spacing }
+        let landing = CGRect(x: minX, y: 0, width: chip.bounds.width, height: chip.bounds.height)
+        guard let offsetX = offsetShowing(landing) else { return false }
+        return offsetX != scrollView.contentOffset.x
     }
 
     /// An Agent switch rebuilds the screen around the strip, which comes back
