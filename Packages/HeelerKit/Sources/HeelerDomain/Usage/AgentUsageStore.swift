@@ -55,7 +55,7 @@ package final class AgentUsageStore {
         }
     }
 
-    package struct ResolvedPlugin: Sendable {
+    package struct ResolvedPlugin: Equatable, Sendable {
         package let version: PluginVersion
         package let pluginRoot: String
 
@@ -65,6 +65,16 @@ package final class AgentUsageStore {
         ) {
             self.version = version
             self.pluginRoot = pluginRoot
+        }
+
+        package init?(_ installation: HeelerPluginInstallation) {
+            guard let version = installation.parsedVersion,
+                HeelerPluginFeature.usage.isSupported(by: version),
+                installation.isEnabled,
+                !installation.hasManifestWarning,
+                let pluginRoot = installation.pluginRoot
+            else { return nil }
+            self.init(version: version, pluginRoot: pluginRoot)
         }
     }
 
@@ -220,6 +230,7 @@ package final class AgentUsageStore {
     @ObservationIgnored private var hydrationTask: Task<Void, Never>?
     @ObservationIgnored private var isPrewarmingLimits = false
     @ObservationIgnored package var onInvalidateCache: (@MainActor () -> Void)?
+    @ObservationIgnored package var onInvalidatePluginCache: (@Sendable () async -> Void)?
 
     package convenience init(hostID: Host.ID, transports: any NotificationTransportProvider,
         limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
@@ -239,6 +250,9 @@ package final class AgentUsageStore {
         }, limits: limits, sleep: sleep, pollSchedule: [Self.pollInterval], diskCache: nil)
         onInvalidateCache = {
             Task { await pluginCache.store(nil) }
+        }
+        onInvalidatePluginCache = {
+            await pluginCache.store(nil)
         }
     }
 
@@ -432,6 +446,8 @@ package final class AgentUsageStore {
 
     package func pullToRefresh(timeZone: String = TimeZone.current.identifier) async {
         if limitsReader == nil, request != nil {
+            diskCache?.savePlugin(nil, for: hostID)
+            await onInvalidatePluginCache?()
             pendingPause?.cancel()
             await waitForNextRead()
             return
@@ -445,6 +461,9 @@ package final class AgentUsageStore {
             timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits, agyLimits: agyLimits)
         let id = beginRefresh(params: params)
         defer { finishRefresh(id) }
+        diskCache?.savePlugin(nil, for: hostID)
+        await onInvalidatePluginCache?()
+        guard request == id, !Task.isCancelled else { return }
         await runInUsageSession(interactive: true) {
             if let limitsReader = self.limitsReader {
                 await self.refreshLimitsFast(
@@ -714,6 +733,19 @@ package final class AgentUsageStore {
         }
     }
 
+    package func notePluginChanged() {
+        diskCache?.savePlugin(nil, for: hostID)
+        lastRead = nil
+        lastFullCompletedAt = nil
+        lastLimitsCompletedAt = nil
+        lastCompletedParams = nil
+        lastLimitsParams = nil
+        if request != nil {
+            pendingPause?.cancel()
+        }
+        refreshGeneration += 1
+    }
+
     package func invalidate() {
         hydrationTask?.cancel()
         hydrationTask = nil
@@ -785,6 +817,7 @@ package final class AgentUsageStore {
                 guard Self.state(for: error) == .failed(pluginFailureMessage) else { throw error }
             }
         }
+        let diskPluginEpoch = context.map { $0.cache.pluginEpoch(for: $0.hostID) }
         guard let plugin = try await transport.readHeelerPlugin() else {
             await onPluginResolved?(nil)
             if let context { context.cache.savePlugin(nil, for: context.hostID) }
@@ -810,7 +843,7 @@ package final class AgentUsageStore {
         } else if let pluginRoot = plugin.pluginRoot {
             let resolved = ResolvedPlugin(version: version, pluginRoot: pluginRoot)
             await onPluginResolved?(resolved)
-            if let context { context.cache.savePlugin(resolved, for: context.hostID) }
+            if let context { context.cache.savePlugin(resolved, for: context.hostID, ifEpoch: diskPluginEpoch) }
             let effectiveAgyLimits =
                 HeelerPluginFeature.antigravityUsage.isSupported(by: version) ? agyLimits : true
             let report = try await transport.readAgentUsage(
@@ -851,27 +884,42 @@ package final class AgentUsageStore {
         if let effectiveCachedPlugin {
             let effectiveAgyLimits =
                 HeelerPluginFeature.antigravityUsage.isSupported(by: effectiveCachedPlugin.version) ? agyLimits : true
-            let snapshot = try await transport.readAgentUsageLimits(
-                timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
-                agyLimits: effectiveAgyLimits, forceRefresh: forceRefresh,
-                pluginRoot: effectiveCachedPlugin.pluginRoot)
-            if let dir = await transport.cachedUsageRuntimeDirectory() {
-                cache?.saveRuntimeDirectory(dir, for: hostID)
+            do {
+                let snapshot = try await transport.readAgentUsageLimits(
+                    timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
+                    agyLimits: effectiveAgyLimits, forceRefresh: forceRefresh,
+                    pluginRoot: effectiveCachedPlugin.pluginRoot)
+                if let dir = await transport.cachedUsageRuntimeDirectory() {
+                    cache?.saveRuntimeDirectory(dir, for: hostID)
+                }
+                if cachedPlugin == nil {
+                    await onPluginResolved?(effectiveCachedPlugin)
+                }
+                return snapshot
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch TransportError.cancelled {
+                throw TransportError.cancelled
+            } catch {
+                await onPluginResolved?(nil)
+                cache?.savePlugin(nil, for: hostID)
+                guard Self.state(for: error) == .failed(pluginFailureMessage) else { throw error }
             }
-            if cachedPlugin == nil {
-                await onPluginResolved?(effectiveCachedPlugin)
-            }
-            return snapshot
         }
+        let diskPluginEpoch = cache?.pluginEpoch(for: hostID)
         guard let plugin = try await transport.readHeelerPlugin(),
             let version = plugin.parsedVersion,
             HeelerPluginFeature.usage.isSupported(by: version),
             plugin.isEnabled,
             let pluginRoot = plugin.pluginRoot
-        else { return nil }
+        else {
+            await onPluginResolved?(nil)
+            cache?.savePlugin(nil, for: hostID)
+            return nil
+        }
         let resolved = ResolvedPlugin(version: version, pluginRoot: pluginRoot)
         await onPluginResolved?(resolved)
-        cache?.savePlugin(resolved, for: hostID)
+        cache?.savePlugin(resolved, for: hostID, ifEpoch: diskPluginEpoch)
         let effectiveAgyLimits =
             HeelerPluginFeature.antigravityUsage.isSupported(by: version) ? agyLimits : true
         let snapshot = try await transport.readAgentUsageLimits(
@@ -1353,6 +1401,7 @@ package final class AgentUsageDiskCache: Sendable {
         var loadedReports: Set<Host.ID> = []
         var loadedPlugins: Set<Host.ID> = []
         var loadedRuntimes: Set<Host.ID> = []
+        var pluginEpochs: [Host.ID: UInt64] = [:]
         var sequence: UInt64 = 0
     }
 
@@ -1538,21 +1587,64 @@ package final class AgentUsageDiskCache: Sendable {
         return AgentUsageStore.ResolvedPlugin(version: version, pluginRoot: entry.pluginRoot)
     }
 
-    package func savePlugin(_ plugin: AgentUsageStore.ResolvedPlugin?, for hostID: Host.ID) {
+    package func pluginEpoch(for hostID: Host.ID) -> UInt64 {
+        state.withLock { $0.pluginEpochs[hostID, default: 0] }
+    }
+
+    package func savePlugin(
+        _ plugin: AgentUsageStore.ResolvedPlugin?,
+        for hostID: Host.ID,
+        ifEpoch expectedEpoch: UInt64? = nil
+    ) {
         let entry = plugin.map {
             CachedPlugin(version: String(describing: $0.version), pluginRoot: $0.pluginRoot, resolvedAt: .now)
         }
-        let sequence: UInt64 = state.withLock { state in
+        let sequence: UInt64? = state.withLock { state in
+            if entry != nil, let expectedEpoch, state.pluginEpochs[hostID, default: 0] != expectedEpoch {
+                return nil
+            }
             state.loadedPlugins.insert(hostID)
             state.plugins[hostID] = entry
+            if entry == nil {
+                state.pluginEpochs[hostID, default: 0] &+= 1
+            }
             state.sequence &+= 1
             return state.sequence
         }
-        guard let url = pluginURL(for: hostID) else { return }
+        guard let sequence, let url = pluginURL(for: hostID) else { return }
         let writer = self.writer
         let operation: Writer.Operation = entry.map { .writePlugin($0) } ?? .remove
         Task.detached(priority: .utility) {
             await writer.apply(operation, at: url, sequence: sequence)
+        }
+    }
+
+    package func removePluginNow(for hostID: Host.ID) async {
+        let sequence: UInt64 = state.withLock { state in
+            state.loadedPlugins.insert(hostID)
+            state.plugins[hostID] = nil
+            state.pluginEpochs[hostID, default: 0] &+= 1
+            state.sequence &+= 1
+            return state.sequence
+        }
+        guard let url = pluginURL(for: hostID) else { return }
+        await writer.apply(.remove, at: url, sequence: sequence)
+    }
+
+    @discardableResult
+    package func reconcilePluginNow(_ status: HeelerPluginStatus, for hostID: Host.ID) async -> Bool {
+        switch status {
+        case .checking, .unavailable:
+            return false
+        case .notInstalled, .unsupportedPlatform, .unsupportedServerKind:
+            let hadCached = loadPlugin(for: hostID) != nil
+            await removePluginNow(for: hostID)
+            return hadCached
+        case .installed(let installation):
+            let reported = AgentUsageStore.ResolvedPlugin(installation)
+            guard let cached = loadPlugin(for: hostID), cached != reported else { return false }
+            await removePluginNow(for: hostID)
+            return true
         }
     }
 
