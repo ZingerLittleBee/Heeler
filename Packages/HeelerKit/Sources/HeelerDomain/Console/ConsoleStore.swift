@@ -955,6 +955,7 @@ package final class ConsoleStore {
             agyTitles.invalidateHost(id)
             cancelPendingTitleRenameWork(on: id)
             agentUsageStores.removeValue(forKey: id)?.invalidate()
+            AgentUsageDiskCache.defaultIfEnabled?.savePlugin(nil, for: id)
             invalidateHostIntegrationCaches(for: id)
             hostAccountsStores.removeValue(forKey: id)
             resumeLists.removeHost(id)
@@ -4695,6 +4696,69 @@ package final class ConsoleStore {
         }
     }
 
+    package func invalidatePluginCache(for hostID: Host.ID) {
+        AgentUsageDiskCache.defaultIfEnabled?.savePlugin(nil, for: hostID)
+        Task { [weak self] in
+            await self?.invalidatePluginCacheNow(for: hostID)
+        }
+    }
+
+    package func invalidatePluginCacheNow(for hostID: Host.ID) async {
+        let machine = catalog.first(where: { $0.id == hostID }).map(HostMachine.Connection.init)
+        await AgentUsageDiskCache.defaultIfEnabled?.removePluginNow(for: hostID)
+        await integrationReadCache.invalidate(hostID: hostID, machine: machine)
+        agentUsageStores[hostID]?.notePluginChanged()
+    }
+
+    package func notePluginStatus(_ status: HeelerPluginStatus, for hostID: Host.ID) {
+        Task { [weak self] in
+            await self?.notePluginStatusNow(status, for: hostID)
+        }
+    }
+
+    package func notePluginStatusNow(_ status: HeelerPluginStatus, for hostID: Host.ID) async {
+        switch status {
+        case .checking, .unavailable:
+            return
+        case .notInstalled, .unsupportedPlatform, .unsupportedServerKind:
+            let diskChanged = await AgentUsageDiskCache.defaultIfEnabled?.reconcilePluginNow(status, for: hostID) ?? false
+            let memoryChanged = await integrationReadCache.invalidatePlugin(for: hostID)
+            let storeChanged = usageStoreNeedsRefresh(for: status, hostID: hostID)
+            if diskChanged || memoryChanged || storeChanged {
+                agentUsageStores[hostID]?.notePluginChanged()
+            }
+        case .installed(let installation):
+            let reported = AgentUsageStore.ResolvedPlugin(installation)
+            let diskChanged = await AgentUsageDiskCache.defaultIfEnabled?.reconcilePluginNow(status, for: hostID) ?? false
+            let memoryChanged = await integrationReadCache.reconcilePlugin(reported, for: hostID)
+            let storeChanged = usageStoreNeedsRefresh(for: status, hostID: hostID)
+            if diskChanged || memoryChanged || storeChanged {
+                agentUsageStores[hostID]?.notePluginChanged()
+            }
+        }
+    }
+
+    private func usageStoreNeedsRefresh(for status: HeelerPluginStatus, hostID: Host.ID) -> Bool {
+        guard let store = agentUsageStores[hostID] else { return false }
+        switch status {
+        case .checking, .unavailable:
+            return false
+        case .notInstalled, .unsupportedPlatform, .unsupportedServerKind:
+            return store.pluginVersion != nil
+        case .installed(let installation):
+            if let reported = AgentUsageStore.ResolvedPlugin(installation) {
+                if let currentVersion = store.pluginVersion, currentVersion != reported.version {
+                    return true
+                }
+                if case .requirement = store.state {
+                    return true
+                }
+                return false
+            }
+            return store.pluginVersion != nil
+        }
+    }
+
     package func invalidateHostIntegrationCachesNow(for machine: HostMachine.ID) async {
         let hostIDs = Set(catalog.filter { HostMachine.Connection($0) == machine }.map(\.id))
         await integrationReadCache.invalidate(machine: machine, hostIDs: hostIDs)
@@ -4739,14 +4803,14 @@ package final class ConsoleStore {
             let generation =
                 self.hostConnectionGenerations[hostID] ?? self.hostStates[hostID]?.projection.transportGeneration ?? 0
             let pluginKey = HostIntegrationReadCache.PluginKey(hostID: hostID, generation: generation)
-            let cachedPlugin = await cache.resolvedPlugin(for: pluginKey)
+            let (cachedPlugin, pluginEpoch) = await cache.resolvedPlugin(for: pluginKey)
             return try await self.withNotificationTransport(for: hostID) { transport in
                 try await AgentUsageStore.reading(
                     over: transport, timeZone: timeZone, claudeLimits: claudeLimits,
                     codexLimits: codexLimits, agyLimits: agyLimits, forceRefresh: forceRefresh,
                     cachedPlugin: cachedPlugin,
                     onPluginResolved: { plugin in
-                        await cache.storeResolvedPlugin(plugin, for: pluginKey)
+                        await cache.storeResolvedPlugin(plugin, for: pluginKey, ifEpoch: pluginEpoch)
                     })
             }
         }
@@ -4821,14 +4885,14 @@ package final class ConsoleStore {
                 let generation =
                     self.hostConnectionGenerations[hostID] ?? self.hostStates[hostID]?.projection.transportGeneration ?? 0
                 let pluginKey = HostIntegrationReadCache.PluginKey(hostID: hostID, generation: generation)
-                let cachedPlugin = await cache.resolvedPlugin(for: pluginKey)
+                let (cachedPlugin, pluginEpoch) = await cache.resolvedPlugin(for: pluginKey)
                 return try await self.withNotificationTransport(for: hostID) { transport in
                     try await AgentUsageStore.readLimitsOnly(
                         over: transport, timeZone: timeZone, claudeLimits: claudeLimits,
                         codexLimits: codexLimits, agyLimits: agyLimits, forceRefresh: forceRefresh,
                         hostID: hostID, cache: diskCache, cachedPlugin: cachedPlugin,
                         onPluginResolved: { plugin in
-                            await cache.storeResolvedPlugin(plugin, for: pluginKey)
+                            await cache.storeResolvedPlugin(plugin, for: pluginKey, ifEpoch: pluginEpoch)
                         })
                 }
             },
@@ -4847,6 +4911,9 @@ package final class ConsoleStore {
             freshnessTTL: AgentUsageStore.autoRefreshFreshnessTTL)
         store.onInvalidateCache = {
             Task { await cache.invalidate(hostID: hostID) }
+        }
+        store.onInvalidatePluginCache = {
+            await cache.invalidatePlugin(for: hostID)
         }
         store.didChange = { [weak self] in self?.publishUsageWidgets() }
         agentUsageStores[hostID] = store
@@ -5162,6 +5229,11 @@ package final class ConsoleStore {
     /// current connection.
     package func refreshPluginStatuses(for hostIDs: [Host.ID]) async {
         await pluginStatuses.refresh(hostIDs, transports: self)
+        for id in hostIDs {
+            if let status = pluginStatuses.status(for: id) {
+                await notePluginStatusNow(status, for: id)
+            }
+        }
     }
 
     /// Settings' Sync from plugin: one Host's layout file, on its current
@@ -7350,6 +7422,7 @@ private actor HostIntegrationReadCache {
     private var helperInFlight: [HelperKey: (id: UUID, task: Task<HostHelperReading?, any Error>)] = [:]
     private var recentHelpers: [HostMachine.ID: (reading: HostHelperReading, notedAt: ContinuousClock.Instant)] = [:]
     private var resolvedPlugins: [PluginKey: (plugin: AgentUsageStore.ResolvedPlugin, resolvedAt: ContinuousClock.Instant)] = [:]
+    private var pluginEpochs: [Host.ID: UInt64] = [:]
 
     func coalesceHostHelper(
         key: HelperKey,
@@ -7377,19 +7450,24 @@ private actor HostIntegrationReadCache {
         for machine: HostMachine.ID,
         invalidatingPluginsFor hostIDs: Set<Host.ID>
     ) {
+        for hostID in hostIDs {
+            pluginEpochs[hostID, default: 0] &+= 1
+        }
         resolvedPlugins = resolvedPlugins.filter { !hostIDs.contains($0.key.hostID) }
         helperInFlight = helperInFlight.filter { $0.key.machine != machine }
         recentHelpers[machine] = (reading, .now)
     }
 
-    func resolvedPlugin(for key: PluginKey) -> AgentUsageStore.ResolvedPlugin? {
+    func resolvedPlugin(for key: PluginKey) -> (plugin: AgentUsageStore.ResolvedPlugin?, epoch: UInt64) {
+        let epoch = pluginEpochs[key.hostID, default: 0]
         guard let entry = resolvedPlugins[key], entry.resolvedAt.duration(to: .now) < Self.pluginTTL else {
-            return nil
+            return (nil, epoch)
         }
-        return entry.plugin
+        return (entry.plugin, epoch)
     }
 
-    func storeResolvedPlugin(_ plugin: AgentUsageStore.ResolvedPlugin?, for key: PluginKey) {
+    func storeResolvedPlugin(_ plugin: AgentUsageStore.ResolvedPlugin?, for key: PluginKey, ifEpoch epoch: UInt64) {
+        guard pluginEpochs[key.hostID, default: 0] == epoch else { return }
         if let plugin {
             resolvedPlugins[key] = (plugin, .now)
         } else {
@@ -7397,7 +7475,27 @@ private actor HostIntegrationReadCache {
         }
     }
 
+    @discardableResult
+    func invalidatePlugin(for hostID: Host.ID) -> Bool {
+        pluginEpochs[hostID, default: 0] &+= 1
+        let before = resolvedPlugins.count
+        resolvedPlugins = resolvedPlugins.filter { $0.key.hostID != hostID }
+        return resolvedPlugins.count != before
+    }
+
+    @discardableResult
+    func reconcilePlugin(_ reported: AgentUsageStore.ResolvedPlugin?, for hostID: Host.ID) -> Bool {
+        let matching = resolvedPlugins.filter { $0.key.hostID == hostID }
+        guard !matching.isEmpty else { return false }
+        let differs = matching.values.contains { $0.plugin != reported }
+        guard differs else { return false }
+        pluginEpochs[hostID, default: 0] &+= 1
+        resolvedPlugins = resolvedPlugins.filter { $0.key.hostID != hostID }
+        return true
+    }
+
     func invalidate(hostID: Host.ID, machine: HostMachine.ID? = nil) {
+        pluginEpochs[hostID, default: 0] &+= 1
         resolvedPlugins = resolvedPlugins.filter { $0.key.hostID != hostID }
         if let machine {
             helperInFlight = helperInFlight.filter { $0.key.machine != machine }
@@ -7406,12 +7504,18 @@ private actor HostIntegrationReadCache {
     }
 
     func invalidate(machine: HostMachine.ID, hostIDs: Set<Host.ID>) {
+        for hostID in hostIDs {
+            pluginEpochs[hostID, default: 0] &+= 1
+        }
         resolvedPlugins = resolvedPlugins.filter { !hostIDs.contains($0.key.hostID) }
         helperInFlight = helperInFlight.filter { $0.key.machine != machine }
         recentHelpers[machine] = nil
     }
 
     func invalidateAll() {
+        for hostID in Set(resolvedPlugins.keys.map(\.hostID)).union(pluginEpochs.keys) {
+            pluginEpochs[hostID, default: 0] &+= 1
+        }
         resolvedPlugins.removeAll()
         helperInFlight.removeAll()
         recentHelpers.removeAll()

@@ -142,9 +142,7 @@ final class HeelerAppModel {
         let baseUpdatePlugin = hostUpdatesWork.updatePlugin
         hostUpdatesWork.updatePlugin = { [weak console] host in
             let outcome = await baseUpdatePlugin(host)
-            await MainActor.run {
-                console?.invalidateHostIntegrationCaches(for: host.id)
-            }
+            await console?.invalidatePluginCacheNow(for: host.id)
             return outcome
         }
         let hostUpdates = HostUpdatesStore(
@@ -172,8 +170,11 @@ final class HeelerAppModel {
             coreKernel: { [weak console] in console?.hostCoreKernels[$0] },
             noteTmuxPaths: { [weak hostStore] id, paths in try? hostStore?.noteTmuxPaths(paths, for: id) },
             notePlugin: { [weak console, weak hostUpdates] id, status in
-                console?.invalidateHostIntegrationCaches(for: id)
+                console?.notePluginStatus(status, for: id)
                 hostUpdates?.notePlugin(status, for: id)
+            },
+            invalidatePluginCache: { [weak console] id in
+                console?.invalidatePluginCache(for: id)
             },
             noteRexSocket: { [weak hostStore] id, socket in try? hostStore?.noteRexSocket(socket, for: id) },
             borrowHostHelperConnection: { [weak console] host in

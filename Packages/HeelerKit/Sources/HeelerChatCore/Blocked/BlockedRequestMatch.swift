@@ -113,7 +113,7 @@ package enum BlockedRequestMatch {
         case .agyQuestion:
             return request.toolName == "ask_question" && asks(request, subject.question ?? dialog.title)
         case .claudeWorkspaceTrust, .codexWorkspaceTrust, .codexNetwork, .grokCancelTurn, .grokFork,
-            .agyWorkspaceTrust:
+            .agyWorkspaceTrust, .piWorkspaceTrust:
             return false
         }
     }
