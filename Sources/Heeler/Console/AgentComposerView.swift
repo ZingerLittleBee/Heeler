@@ -910,6 +910,7 @@ struct AgentComposerView: View {
             ComposerLiveVoiceRecorder(
                 voice: store.voice,
                 draft: store.draft,
+                selection: store.draftSelection,
                 blocksSend: store.hasPendingAttachments,
                 stop: { voiceInput.stop(store.voice) },
                 send: { store.sendVoice(using: voiceInput, policy: sendPolicy) },

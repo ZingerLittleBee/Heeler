@@ -230,6 +230,7 @@
 		785A44749D305DC59153D679 /* AgentDirectInputChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7F93F9925E94FF2C2B0254B /* AgentDirectInputChrome.swift */; };
 		78BF7E48D0A205E24E1CBB29 /* ChatTextSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9255BA36958DA6DB7BF58CF /* ChatTextSettings.swift */; };
 		79AAD22C6A5BCD59DE6C0A46 /* RexProgramStatusLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09C9FB49251E6D882F895843 /* RexProgramStatusLiveTests.swift */; };
+		7A81333EE49F80664EF980BE /* ComposerLiveVoiceRecorderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 741669F713FEC7982B6C9CC6 /* ComposerLiveVoiceRecorderTests.swift */; };
 		7A8A7E5229F7D8B6D8DD0DAA /* HeelerExtensionCore in Frameworks */ = {isa = PBXBuildFile; productRef = FE4B75F60F243EB907D9EAF8 /* HeelerExtensionCore */; };
 		7B71F92EF98062EB2C2361C2 /* HostEvidenceFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70264C0B60099B49D1E23C15 /* HostEvidenceFixture.swift */; };
 		7B7DF47FB4669F3F0166B7C7 /* VoiceInputRequestOptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C73651B04E7933DB8E85ADD4 /* VoiceInputRequestOptionsView.swift */; };
@@ -710,6 +711,7 @@
 		7214946E608D3F16E49ABC3B /* SidebarLayoutVectorFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarLayoutVectorFile.swift; sourceTree = "<group>"; };
 		733AB85D0EBE3F90487289EA /* AgentDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailView.swift; sourceTree = "<group>"; };
 		73507DF4849401CCFCF8EAF3 /* ConsoleSheetsModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleSheetsModifier.swift; sourceTree = "<group>"; };
+		741669F713FEC7982B6C9CC6 /* ComposerLiveVoiceRecorderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerLiveVoiceRecorderTests.swift; sourceTree = "<group>"; };
 		747773ABBBA6ECEDAD7786DE /* TerminalGridReportPhaseRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalGridReportPhaseRecorder.swift; sourceTree = "<group>"; };
 		75AD4D2E9AF7A381719AB084 /* ChatCacheSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCacheSettingsSection.swift; sourceTree = "<group>"; };
 		75B6170FBBB63ADF702BFF29 /* HostUpdatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostUpdatesView.swift; sourceTree = "<group>"; };
@@ -1064,6 +1066,7 @@
 				E9F961651EBA7FE1BEE00647 /* AppModelActivityDriverTests.swift */,
 				8C5A562F5A01AE08691B8479 /* AttachTerminalStoreTests.swift */,
 				82758F9BDAA54EE7A79E8780 /* ChatFixtures */,
+				741669F713FEC7982B6C9CC6 /* ComposerLiveVoiceRecorderTests.swift */,
 				7FCA00B5F2A05A599D74FCCE /* DeviceKeyStoreTests.swift */,
 				15105F7C3583B7CA352E654B /* HeelerTestsCoreExport.swift */,
 				14F3C7112845B5852D3860C7 /* HerdrCoreTerminalStoreTests.swift */,
@@ -2550,6 +2553,7 @@
 				F522ECA4B8CB274566711D33 /* ChangesManualSleeper.swift in Sources */,
 				47C00121C1AE14FA3F261854 /* ChatFixture.swift in Sources */,
 				AAC25C693363F1A293DA3EA1 /* CodexRolloutBuilder.swift in Sources */,
+				7A81333EE49F80664EF980BE /* ComposerLiveVoiceRecorderTests.swift in Sources */,
 				A31760A02791D680E25AC528 /* DeviceKeyCertificateFixtures.swift in Sources */,
 				E563373DB446DBEF8B1701E3 /* DeviceKeyStoreTests.swift in Sources */,
 				6E92F9B353B3C9D0DAB2A9D3 /* DomainTestHelpers.swift in Sources */,

@@ -129,7 +129,9 @@ struct HerdrCoreChatTypingTests {
             self.console = console
             console.setHosts([host])
             await console.resume()
-            try await until("the Agent") { [console] in !console.agents.isEmpty }
+            try await until("the Agent") { [console, host] in
+                !console.agents.isEmpty && console.isHostReadyForInput(host.id)
+            }
             let agent = try #require(console.agents.first)
             self.agent = agent
             composer = console.composerStore(for: agent)
@@ -304,7 +306,7 @@ struct HerdrCoreChatTypingTests {
         let events = try #require(await fixture.scripted.sockets.first)
         await events.deliverEndOfFile()
         try await Self.until("the new core's snapshot") { [console = fixture.console, host = fixture.host] in
-            console.hostCores[host.id] == "c2" && !console.agents.isEmpty
+            console.hostCores[host.id] == "c2" && !console.agents.isEmpty && console.isHostReadyForInput(host.id)
         }
         return await fixture.scripted.attaches.count
     }

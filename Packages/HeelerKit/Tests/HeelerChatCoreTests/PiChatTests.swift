@@ -604,6 +604,28 @@ struct PiChatTests {
                 ])
     }
 
+    @Test func piAskUserQuestionAddOnReadsMultiSelect() throws {
+        var reducer = PiTranscriptReducer()
+        reducer.append(
+            Self.lines([
+                Self.header,
+                #"{"type":"message","id":"a","parentId":null,"message":{"role":"assistant","content":[{"type":"toolCall","id":"c","name":"ask_user_question","arguments":{"questions":[{"question":"Which?","header":"Pick","options":[{"label":"one","description":"First"},{"label":"two","description":"Second"}],"multiSelect":true},{"question":"Where?","header":"Place","options":[{"label":"a","description":"A"},{"label":"b","description":"B"}]}]}}],"stopReason":"toolUse"}}"#,
+            ]))
+        let request = try #require(reducer.transcript(.init(activity: .blocked)).pendingRequests.first)
+        #expect(request.kind == .question)
+        #expect(request.toolName == "ask_user_question")
+        #expect(
+            request.questions == [
+                ChatQuestion(
+                    header: "Pick", text: "Which?",
+                    options: [ChatQuestion.Option(label: "one", detail: "First"), ChatQuestion.Option(label: "two", detail: "Second")],
+                    isMultiSelect: true),
+                ChatQuestion(
+                    header: "Place", text: "Where?",
+                    options: [ChatQuestion.Option(label: "a", detail: "A"), ChatQuestion.Option(label: "b", detail: "B")]),
+            ])
+    }
+
     @Test func ompDeniedApprovalIsDeclined() throws {
         let transcript = try Self.ompTranscript(through: 28)
         #expect(Self.tool("call_adb504f6", in: transcript)?.status == .succeeded)
