@@ -523,9 +523,10 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         let statuses = memory.tmuxTurnStates(for: host.id).mapValues(\.agentStatus)
         let organization = TmuxOrganization.build(inventory, statuses: statuses, checkouts: knownCheckouts)
         let builder = ConsolePaneRowBuilder(host: host, inventory: organization.snapshot)
-        let agents = builder.agentRows(liveChange: { _ in nil })
+        var agents = builder.agentRows(liveChange: { _ in nil })
         var rows = builder.terminalRows(agents: agents, liveChange: { _ in nil })
         for pane in organization.panes {
+            agents[pane.paneID]?.tabLabelIsAutomatic = pane.windowRenamesAutomatically
             rows[pane.paneID]?.gridColumns = pane.width
             rows[pane.paneID]?.gridRows = pane.height
             rows[pane.paneID]?.tabLabelIsAutomatic = pane.windowRenamesAutomatically

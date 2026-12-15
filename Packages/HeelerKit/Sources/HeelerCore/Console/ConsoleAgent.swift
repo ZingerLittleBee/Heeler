@@ -52,6 +52,7 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// Set for a core or Rex Host's rows: its Terminals can start in a Windows directory.
     /// A Herdr TUI Host's on Windows have no such offer.
     package var startsTerminalsInWindowsDirectories = false
+    package var tabLabelIsAutomatic = false
     /// Only the resolved directory from the latest PaneInfo.
     private var paneDirectory: String?
 
@@ -87,7 +88,8 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
         workspaceTabCount: Int = 0,
         tabPaneCount: Int = 1,
         snapshotOrder: Int? = nil,
-        paneLabel: String? = nil
+        paneLabel: String? = nil,
+        tabLabelIsAutomatic: Bool = false
     ) {
         self.hostID = hostID
         self.hostName = hostName
@@ -102,6 +104,7 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
         self.tabPaneCount = tabPaneCount
         self.snapshotOrder = snapshotOrder
         self.repositoryCheckout = repositoryCheckout
+        self.tabLabelIsAutomatic = tabLabelIsAutomatic
     }
 
     package var repoName: String? { repositoryCheckout?.repoName }
@@ -113,6 +116,13 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
         if workspaceTabCount > 1 { return true }
         guard let tabPosition else { return true }
         return tabLabel != String(tabPosition)
+    }
+
+    package var customTabLabel: String? {
+        guard !tabLabelIsAutomatic else { return nil }
+        let label = (tabLabel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty else { return nil }
+        return tabPosition.map { label == String($0) } == true ? nil : label
     }
 
     package var checkoutPath: String? { repositoryCheckout?.checkoutPath }

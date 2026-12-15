@@ -419,8 +419,19 @@ package final class AgentTitleRenameStore: Identifiable {
         }
     }
 
+    package struct TabRenameOption {
+        package var isOn: Bool
+        package let rename: (String) async throws -> Void
+
+        package init(isOn: Bool, rename: @escaping (String) async throws -> Void) {
+            self.isOn = isOn
+            self.rename = rename
+        }
+    }
+
     package let program: ChatProgram
     package var input: String
+    package var tabRename: TabRenameOption?
     package private(set) var state: State = .editing
     package private(set) var deferredSaveConfirmation: DeferredSaveConfirmation?
 
@@ -431,8 +442,9 @@ package final class AgentTitleRenameStore: Identifiable {
     package private(set) var outcomeUncertain = false
     private var dispatched = false
 
-    package init(agent: Agent, program: ChatProgram, io: AgentTitleRenameIO) {
+    package init(agent: Agent, program: ChatProgram, io: AgentTitleRenameIO, tabRename: TabRenameOption? = nil) {
         expected = agent
+        self.tabRename = tabRename
         self.program = program
         self.io = io
         let seeded = AgentTitleNaming.title(of: agent, program: program)
@@ -478,12 +490,27 @@ package final class AgentTitleRenameStore: Identifiable {
 
     package func confirmDeferredSave(
         _ confirmation: DeferredSaveConfirmation? = nil, suppressNextTime: Bool
-    ) {
+    ) async {
         guard let pending = confirmation ?? deferredSaveConfirmation else { return }
+        deferredSaveConfirmation = nil
+        guard io.acquire() else {
+            state = .failed(String(localized: "A rename is already in progress for this Agent."))
+            return
+        }
+        state = .saving
+        defer { io.release() }
+        do {
+            _ = try await checkedAgent(expectedToken: io.expectedSessionToken)
+            try await renameTabIfRequested(pending.title)
+        } catch {
+            let reason = (error as? AgentTitleRenameError)?.message
+                ?? String(localized: "The Host did not confirm the rename.")
+            state = .failed(reason)
+            return
+        }
         if suppressNextTime {
             io.setSuppressBusyNotice(true)
         }
-        deferredSaveConfirmation = nil
         if let queueWithToken = io.queueWhenIdleWithToken {
             queueWithToken(pending.agent, pending.title, pending.sessionToken)
         } else {
@@ -494,6 +521,16 @@ package final class AgentTitleRenameStore: Identifiable {
 
     package func cancelDeferredSave() {
         deferredSaveConfirmation = nil
+    }
+
+    private func renameTabIfRequested(_ name: String) async throws {
+        guard let tabRename, tabRename.isOn else { return }
+        do {
+            try await tabRename.rename(name)
+        } catch {
+            let reason = (error as? AgentTitleRenameError)?.message ?? RenameStore.message(for: error)
+            throw failure(String(localized: "Couldn't rename the Tab: \(reason) The title was not changed."))
+        }
     }
 
     private func perform(generating: Bool) async {
@@ -509,6 +546,7 @@ package final class AgentTitleRenameStore: Identifiable {
             let target = input.trimmingCharacters(in: .whitespacesAndNewlines)
             var resultTarget: String? = generating ? nil : target
             if !generating, AgentTitleNaming.matches(initial, program: program, title: target) {
+                try await renameTabIfRequested(target)
                 io.clearQueued?()
                 state = .renamed
                 return
@@ -517,6 +555,7 @@ package final class AgentTitleRenameStore: Identifiable {
                 initial.status == .working || initial.status == .blocked || io.isBusyInConsole()
             if !generating, agentIsRunning, io.queueWhenIdleWithToken != nil || io.queueWhenIdle != nil {
                 if io.shouldSuppressBusyNotice() {
+                    try await renameTabIfRequested(target)
                     if let queueWithToken = io.queueWhenIdleWithToken {
                         queueWithToken(initial, target, initialToken)
                     } else {
@@ -543,12 +582,19 @@ package final class AgentTitleRenameStore: Identifiable {
             }
             let screen = try await readyScreen(session: initial.agentSession, token: pinnedToken)
             if program == .opencode {
+                _ = try await checkedAgent(session: initial.agentSession, expectedToken: pinnedToken, idle: true)
+                if !generating {
+                    try await renameTabIfRequested(target)
+                }
                 try await renameOpenCode(target, initial: initial, token: pinnedToken)
             } else {
                 let command = program == .pi ? "/name" : "/rename"
                 _ = try await checkedAgent(session: initial.agentSession, expectedToken: pinnedToken, idle: true)
                 guard InputBoxStateDetector.detect(try await io.screen(), program: program).isSendable else {
                     throw failure(String(localized: "The Agent's input changed. Nothing was sent."))
+                }
+                if !generating {
+                    try await renameTabIfRequested(target)
                 }
                 io.onWillDispatch()
                 io.clearQueued?()

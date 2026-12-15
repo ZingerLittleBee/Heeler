@@ -3661,7 +3661,21 @@ package final class ConsoleStore {
             self?.enqueuePendingTitleRename(
                 for: agent.id, liveAgent: liveAgent, program: program, title: title, sessionToken: token)
         }
-        return AgentTitleRenameStore(agent: seeded, program: program, io: io)
+        return AgentTitleRenameStore(
+            agent: seeded, program: program, io: io, tabRename: tabRenameOption(for: agent))
+    }
+
+    private func tabRenameOption(for agent: ConsoleAgent) -> AgentTitleRenameStore.TabRenameOption? {
+        guard capabilities(for: agent.hostID).renamesExistingTabs,
+            !isSavedChat(agent.id),
+            agent.agent.tabID != RexOrganization.detachedTabID(ofSession: agent.agent.workspaceID)
+        else { return nil }
+        let hostID = agent.hostID, tabID = agent.agent.tabID, instance = hostCores[hostID]
+        let isOn = agent.tabPaneCount <= 1 && agent.customTabLabel == nil
+        return AgentTitleRenameStore.TabRenameOption(isOn: isOn) { [weak self] name in
+            guard let self else { throw TransportError.cancelled }
+            try await self.renameTab(tabID, label: name, on: hostID, keepingTo: instance)
+        }
     }
 
     private func applyingAgyAnnotationTitle(to row: ConsoleAgent) -> ConsoleAgent {
@@ -3982,7 +3996,7 @@ package final class ConsoleStore {
     package func renameTab(
         _ tabID: String, label: String, on hostID: Host.ID, keepingTo instance: String?
     ) async throws {
-        guard let instance, hostCores[hostID] == instance else { throw leftCoreError(on: hostID) }
+        guard hostCores[hostID] == instance else { throw leftCoreError(on: hostID) }
         try await projection(for: hostID).renameTab(tabID, label: label)
         flushScheduledRebuild()
     }

@@ -134,7 +134,7 @@ package final class RenameStore {
         }
     }
 
-    private static func message(for error: any Error) -> String {
+    package static func message(for error: any Error) -> String {
         switch error {
         case TransportError.sshUnreachable:
             String(localized: "The Host is not connected.")

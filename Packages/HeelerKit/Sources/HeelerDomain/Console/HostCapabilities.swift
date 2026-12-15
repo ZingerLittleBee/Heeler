@@ -353,6 +353,7 @@ extension HostCapabilities {
         retainsHiddenTerminals = !offered
         offersDroidChatHook = coreChatPrograms?.contains(.droid) == true
         renamesConversationTitles = offered || serverKind == .herdrCore
+        renamesExistingTabs = offered
     }
 
     /// What Chat on a native Windows core Host can ever open (ADR 0034). Codex and
