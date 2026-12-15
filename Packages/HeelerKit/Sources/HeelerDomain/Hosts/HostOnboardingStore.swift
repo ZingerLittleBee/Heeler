@@ -63,6 +63,7 @@ package struct HostOnboardingDependencies: Sendable {
     package var noteTmuxPaths: @MainActor @Sendable (Host.ID, TmuxPaths) -> Void = { _, _ in }
     /// A Server's page read its plugin, or changed it, for Updates to follow.
     package var notePlugin: @MainActor @Sendable (Host.ID, HeelerPluginStatus) -> Void = { _, _ in }
+    package var invalidatePluginCache: @MainActor @Sendable (Host.ID) -> Void = { _ in }
     /// A Rex Host's checks looked its socket up, for the catalog to keep.
     package var noteRexSocket: @MainActor @Sendable (Host.ID, RexSocket) -> Void = { _, _ in }
     package var borrowHostHelperConnection: @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
@@ -79,6 +80,7 @@ package struct HostOnboardingDependencies: Sendable {
         coreKernel: @escaping @MainActor @Sendable (Host.ID) -> String? = { _ in nil },
         noteTmuxPaths: @escaping @MainActor @Sendable (Host.ID, TmuxPaths) -> Void = { _, _ in },
         notePlugin: @escaping @MainActor @Sendable (Host.ID, HeelerPluginStatus) -> Void = { _, _ in },
+        invalidatePluginCache: @escaping @MainActor @Sendable (Host.ID) -> Void = { _ in },
         noteRexSocket: @escaping @MainActor @Sendable (Host.ID, RexSocket) -> Void = { _, _ in },
         borrowHostHelperConnection: @escaping @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil },
         borrowDetectionConnection: @escaping @Sendable (Host) async -> (any ServerKindDetectionConnection)? = { _ in nil }
@@ -93,6 +95,7 @@ package struct HostOnboardingDependencies: Sendable {
         self.coreKernel = coreKernel
         self.noteTmuxPaths = noteTmuxPaths
         self.notePlugin = notePlugin
+        self.invalidatePluginCache = invalidatePluginCache
         self.noteRexSocket = noteRexSocket
         self.borrowHostHelperConnection = borrowHostHelperConnection
         self.borrowDetectionConnection = borrowDetectionConnection
@@ -178,6 +181,7 @@ package final class HostOnboardingStore {
     @ObservationIgnored private let borrowHostHelperConnection: @Sendable (Host) async -> (any HostHelperConnection)?
     @ObservationIgnored private let noteTmuxPaths: @MainActor (Host.ID, TmuxPaths) -> Void
     @ObservationIgnored private let notePlugin: @MainActor (Host.ID, HeelerPluginStatus) -> Void
+    @ObservationIgnored private let invalidatePluginCache: @MainActor (Host.ID) -> Void
     @ObservationIgnored private let noteRexSocket: @MainActor (Host.ID, RexSocket) -> Void
     @ObservationIgnored private let hostHelperHealthGap: @Sendable () async throws -> Void
     @ObservationIgnored private let harnessEdits: HarnessConfigEditStore?
@@ -199,11 +203,13 @@ package final class HostOnboardingStore {
         harnessEdits: HarnessConfigEditStore? = nil,
         noteTmuxPaths: @escaping @MainActor (Host.ID, TmuxPaths) -> Void = { _, _ in },
         notePlugin: @escaping @MainActor (Host.ID, HeelerPluginStatus) -> Void = { _, _ in },
+        invalidatePluginCache: @escaping @MainActor (Host.ID) -> Void = { _ in },
         noteRexSocket: @escaping @MainActor (Host.ID, RexSocket) -> Void = { _, _ in },
         borrowHostHelperConnection: @escaping @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
     ) {
         self.noteTmuxPaths = noteTmuxPaths
         self.notePlugin = notePlugin
+        self.invalidatePluginCache = invalidatePluginCache
         self.noteRexSocket = noteRexSocket
         self.hostHelperHealthGap = hostHelperHealthGap
         self.harnessEdits = harnessEdits
@@ -235,6 +241,7 @@ package final class HostOnboardingStore {
         harnessEdits: HarnessConfigEditStore? = nil,
         noteTmuxPaths: @escaping @MainActor (Host.ID, TmuxPaths) -> Void = { _, _ in },
         notePlugin: @escaping @MainActor (Host.ID, HeelerPluginStatus) -> Void = { _, _ in },
+        invalidatePluginCache: @escaping @MainActor (Host.ID) -> Void = { _ in },
         noteRexSocket: @escaping @MainActor (Host.ID, RexSocket) -> Void = { _, _ in },
         borrowHostHelperConnection: @escaping @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
     ) {
@@ -252,6 +259,7 @@ package final class HostOnboardingStore {
             harnessEdits: harnessEdits,
             noteTmuxPaths: noteTmuxPaths,
             notePlugin: notePlugin,
+            invalidatePluginCache: invalidatePluginCache,
             noteRexSocket: noteRexSocket,
             borrowHostHelperConnection: borrowHostHelperConnection)
     }
@@ -925,6 +933,8 @@ package final class HostOnboardingStore {
         if let status = outcome.readBack {
             pluginStatus = status
             notePlugin(host.id, status)
+        } else if outcome.isUncertain {
+            invalidatePluginCache(host.id)
         }
         return outcome.failure
     }

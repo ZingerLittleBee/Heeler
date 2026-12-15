@@ -81,31 +81,25 @@ package enum ServerKindDetectionScript {
     /// same lines. `herdr session list` only looks there too.
     package static func windowsCommand(session: String, nonce: String) -> String {
         var script = HerdrCoreLocator.windowsPrelude + "\n" + """
+            $k=\(PowerShellCommand.literal(nonce))
+            $h=Get-Command herdr.exe
             say ''
             say \(PowerShellCommand.literal("\(nonce) herdr-tui begin"))
-            $c = 127
-            if (Get-Command herdr.exe -ErrorAction SilentlyContinue) {
-                $o = & herdr.exe session list --json 2>$null
-                $c = $LASTEXITCODE
-                if ($o) { say ($o -join "`n") }
-            }
+            $c=127
+            if($h){$o=& herdr.exe session list --json 2>$null;$c=$LASTEXITCODE;if($o){say ($o -join "`n")}}
             say ''
-            say (\(PowerShellCommand.literal("\(nonce) herdr-tui status ")) + $c)
+            say ($k+' herdr-tui status '+$c)
             say ''
-            say \(PowerShellCommand.literal("\(nonce) herdr-machines begin"))
-            $mc = 127
-            if (Get-Command herdr.exe -ErrorAction SilentlyContinue) {
-                $mo = & herdr.exe machine list --json 2>$null
-                $mc = $LASTEXITCODE
-                if ($mo) { say ($mo -join "`n") }
-            }
+            say ($k+' herdr-machines begin')
+            $c=127
+            if($h){$o=& herdr.exe machine list --json 2>$null;$c=$LASTEXITCODE;if($o){say ($o -join "`n")}}
             say ''
-            say (\(PowerShellCommand.literal("\(nonce) herdr-machines status ")) + $mc)
+            say ($k+' herdr-machines status '+$c)
             """
-        if let locator = try? HerdrCoreLocator.windowsLocatorBody(session: session, nonce: nonce) {
+        if let locator = try? HerdrCoreLocator.windowsLocatorBody(session: session, nonce: nonce, nonceVariable: "$k") {
             script += "\n" + locator
         }
-        script += "\n" + RexProbe.windowsBody(nonce: nonce)
+        script += "\n" + RexProbe.windowsBody(nonce: nonce, nonceEndVariable: "$k")
         return PowerShellCommand.encoded(script + "\nexit 0")
     }
 
