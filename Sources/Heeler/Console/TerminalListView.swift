@@ -249,16 +249,6 @@ struct TerminalListView: View {
                                     toggle(group.hostIDs)
                                 }
                             }
-                            .contextMenu {
-                                if let onOpenWorkspaceGroups {
-                                    Button("New Workspace Group…", systemImage: "folder.badge.plus") {
-                                        onOpenWorkspaceGroups(.create(hostIDs: group.hostIDs))
-                                    }
-                                    Button("Manage Workspace Groups…", systemImage: "slider.horizontal.3") {
-                                        onOpenWorkspaceGroups(.manage(hostIDs: group.hostIDs))
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -551,7 +541,7 @@ struct TerminalListView: View {
                 onOpenWorkspaceGroups(
                     .edit(groupID: customGroup.id, hostIDs: customGroup.hostIDs))
             }
-            Button("Manage Workspace Groups…", systemImage: "slider.horizontal.3") {
+            Button("Manage Groups…", systemImage: "slider.horizontal.3") {
                 onOpenWorkspaceGroups(.manage(hostIDs: customGroup.hostIDs))
             }
             Divider()

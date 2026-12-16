@@ -21,7 +21,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
         case .flat: String(localized: "All Agents")
         case .grouped: String(localized: "By Host")
         case .byWorkspace: String(localized: "By Workspace")
-        case .byHostAndWorkspace: String(localized: "By Host & Workspace")
+        case .byHostAndWorkspace: String(localized: "Host & Workspace")
         }
     }
 

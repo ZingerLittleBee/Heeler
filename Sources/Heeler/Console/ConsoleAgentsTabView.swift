@@ -347,9 +347,6 @@ extension ConsoleView {
                         }
                     }
                     .textCase(nil)
-                    .contextMenu {
-                        hostWorkspaceGroupMenu(hostIDs: section.hostIDs)
-                    }
                 }
             }
         }
@@ -794,9 +791,6 @@ extension ConsoleView {
                         }
                     }
                     .textCase(nil)
-                    .contextMenu {
-                        hostWorkspaceGroupMenu(hostIDs: section.hostIDs)
-                    }
                 }
             }
         }
@@ -1053,16 +1047,6 @@ extension ConsoleView {
     }
 
     @ViewBuilder
-    func hostWorkspaceGroupMenu(hostIDs: [Host.ID]) -> some View {
-        Button("New Workspace Group…", systemImage: "folder.badge.plus") {
-            workspaceGroupsSheet = .create(hostIDs: hostIDs)
-        }
-        Button("Manage Workspace Groups…", systemImage: "slider.horizontal.3") {
-            workspaceGroupsSheet = .manage(hostIDs: hostIDs)
-        }
-    }
-
-    @ViewBuilder
     func workspaceGroupHeaderContextMenu(
         groupID: ConsoleWorkspaceGroup.ID,
         hostIDs: [Host.ID]
@@ -1070,7 +1054,7 @@ extension ConsoleView {
         Button("Edit Group…", systemImage: "pencil") {
             workspaceGroupsSheet = .edit(groupID: groupID, hostIDs: hostIDs)
         }
-        Button("Manage Workspace Groups…", systemImage: "slider.horizontal.3") {
+        Button("Manage Groups…", systemImage: "slider.horizontal.3") {
             workspaceGroupsSheet = .manage(hostIDs: hostIDs)
         }
         Divider()

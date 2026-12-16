@@ -616,4 +616,30 @@ struct ConsoleWorkspaceGroupsTests {
         #expect(decoded.count == 1)
         #expect(decoded.first?.repoMembers.isEmpty == true)
     }
+
+    @Test func choiceTitlesMatchWorkspaceLabelForSingleCheckoutAndRepoNameForWorktrees() throws {
+        let host = Host.fixture(name: "studio", address: "studio.example")
+        let docsCheckout = RepositoryCheckout(
+            repoKey: "repo-docs", repoName: "docs-site", repoRoot: "/workspace/product-docs",
+            checkoutPath: "/workspace/product-docs", isLinkedWorktree: false)
+        let heelerWorktree = RepositoryCheckout(
+            repoKey: "repo-heeler", repoName: "heeler", repoRoot: "/source/heeler",
+            checkoutPath: "/workspace/heeler", isLinkedWorktree: true)
+
+        let docsWS = ConsoleWorkspace(
+            id: "docs", label: "Product Docs", order: 0,
+            checkout: docsCheckout, launchDirectory: "/workspace/product-docs")
+        let mobileWS = ConsoleWorkspace(
+            id: "mobile", label: "iOS App", order: 1,
+            checkout: heelerWorktree, launchDirectory: "/workspace/heeler")
+
+        let choices = ConsoleWorkspaceGroupChoice.choices(
+            for: [host.id],
+            workspacesByHost: [host.id: [docsWS, mobileWS]],
+            agents: [],
+            savedStructures: [:],
+            terminals: [])
+
+        #expect(choices.map(\.title) == ["Product Docs", "heeler"])
+    }
 }
