@@ -94,19 +94,36 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
     package let pinKeys: [String]
     package let pinnedPaneIDs: Set<String>
     package let repoKey: String?
+    /// All Workspace ids on this Server that share `repoKey` (main checkout and
+    /// linked worktrees), so reassigning or removing one worktree updates the
+    /// whole repository uniformly across Agents and Terminals.
+    package let repoMemberWorkspaceIDs: [String]
 
     package var id: ID { ID(hostID: hostID, workspaceID: workspaceID) }
     package var primaryPinKey: String { pinKeys.first ?? workspaceID }
     package var aliasPinKeys: [String] { Array(pinKeys.dropFirst()) }
 
-    /// Prioritized member keys for per-Host custom Workspace group matching.
+    /// Prioritized member keys for per-Host custom Workspace group matching
+    /// and mutations: repository stand-in first when present, then this
+    /// Workspace and all sibling checkouts of the same repository on this Server.
     package var groupMemberIDs: [ConsoleWorkspaceSection.ID] {
         let primary = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: workspaceID)
         guard let repoKey else { return [primary] }
         let repo = ConsoleWorkspaceSection.ID(
             hostID: hostID,
             workspaceID: ConsoleListPresentationStore.repositoryWorkspaceID(repoKey))
-        return primary == repo ? [primary] : [primary, repo]
+        var result: [ConsoleWorkspaceSection.ID] = [repo]
+        var seen: Set<ConsoleWorkspaceSection.ID> = [repo]
+        if seen.insert(primary).inserted {
+            result.append(primary)
+        }
+        for siblingID in repoMemberWorkspaceIDs {
+            let member = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: siblingID)
+            if seen.insert(member).inserted {
+                result.append(member)
+            }
+        }
+        return result
     }
 
     /// What VoiceOver hears for the card's header.
@@ -134,7 +151,8 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
         isPinned: Bool = false,
         pinKeys: [String] = [],
         pinnedPaneIDs: Set<String> = [],
-        repoKey: String? = nil
+        repoKey: String? = nil,
+        repoMemberWorkspaceIDs: [String] = []
     ) {
         self.hostID = hostID
         self.hostName = hostName
@@ -147,6 +165,7 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
         self.pinKeys = pinKeys
         self.pinnedPaneIDs = pinnedPaneIDs
         self.repoKey = repoKey
+        self.repoMemberWorkspaceIDs = repoMemberWorkspaceIDs
     }
 }
 
@@ -499,6 +518,24 @@ package struct TerminalListProjection {
             }
         let shellsByWorkspace = Dictionary(grouping: shells, by: \.workspaceID)
         let known = (workspacesByHost[host.id] ?? []).sorted { $0.order < $1.order }
+        var repoMembersByKey: [String: [String]] = [:]
+        var seenRepoMembers: [String: Set<String>] = [:]
+        func recordRepoMember(repoKey: String, workspaceID: String) {
+            guard !repoKey.isEmpty else { return }
+            if seenRepoMembers[repoKey, default: []].insert(workspaceID).inserted {
+                repoMembersByKey[repoKey, default: []].append(workspaceID)
+            }
+        }
+        for workspace in known {
+            if let repoKey = workspace.checkout?.repoKey {
+                recordRepoMember(repoKey: repoKey, workspaceID: workspace.id)
+            }
+        }
+        for agent in agents where agent.hostID == host.id {
+            if let repoKey = agent.repositoryCheckout?.repoKey {
+                recordRepoMember(repoKey: repoKey, workspaceID: agent.agent.workspaceID)
+            }
+        }
         var ordered: [(id: String, workspace: ConsoleWorkspace?)] = known.map { ($0.id, $0) }
         var seenWorkspaceIDs = Set(known.map(\.id))
         for shell in shells where seenWorkspaceIDs.insert(shell.workspaceID).inserted {
@@ -540,6 +577,7 @@ package struct TerminalListProjection {
             } else {
                 pinKeys = id.isEmpty ? [] : [id]
             }
+            let repoKey = checkout.flatMap { $0.repoKey.isEmpty ? nil : $0.repoKey }
             return TerminalWorkspaceGroup(
                 hostID: host.id,
                 hostName: host.hostName,
@@ -553,7 +591,8 @@ package struct TerminalListProjection {
                 pinnedPaneIDs: Set(matching.map(\.paneID).filter {
                     pinnedPaneRanks[ConsoleAgent.ID(hostID: host.id, paneID: $0)] != nil
                 }),
-                repoKey: workspace?.checkout?.repoKey)
+                repoKey: repoKey,
+                repoMemberWorkspaceIDs: repoKey.flatMap { repoMembersByKey[$0] } ?? [])
         }
     }
 

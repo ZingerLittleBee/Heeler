@@ -367,4 +367,253 @@ struct ConsoleWorkspaceGroupsTests {
         #expect(searchedStudio.workspaceGroups.first?.workspaces.map(\.workspaceID) == ["ws-1"])
         #expect(searchedStudio.ungroupedWorkspaces.isEmpty)
     }
+
+    // MARK: - Linked-worktree preselection & cross-tab consistency regressions
+
+    @Test func resolvingAvailableChoicesDeduplicatesTerminalsWorktreeAndClosedMainAgentCard() throws {
+        let host = Host.fixture(name: "studio", address: "studio.example")
+        let mainCheckout = RepositoryCheckout(
+            repoKey: "repo-heeler",
+            repoName: "Heeler",
+            repoRoot: "/work/Heeler",
+            checkoutPath: "/work/Heeler",
+            isLinkedWorktree: false)
+        let worktreeCheckout = RepositoryCheckout(
+            repoKey: "repo-heeler",
+            repoName: "Heeler",
+            repoRoot: "/work/Heeler",
+            checkoutPath: "/work/Heeler/.worktrees/feat",
+            isLinkedWorktree: true)
+
+        // Case 1: Both ws-main and ws-wt1 are open; New Group is opened from ws-wt1 in Terminals.
+        let openWorkspaces: [Host.ID: [ConsoleWorkspace]] = [
+            host.id: [
+                ConsoleWorkspace(id: "ws-main", label: "Heeler", order: 0, checkout: mainCheckout),
+                ConsoleWorkspace(id: "ws-wt1", label: "feat", order: 1, checkout: worktreeCheckout),
+                ConsoleWorkspace(id: "ws-scratch", label: "scratch", order: 2),
+            ],
+        ]
+        let liveChoices = ConsoleWorkspaceGroupChoice.choices(
+            for: [host.id],
+            workspacesByHost: openWorkspaces,
+            agents: [],
+            savedStructures: [:],
+            terminals: [])
+        #expect(liveChoices.map(\.id.workspaceID) == ["ws-main", "ws-scratch"])
+
+        let wsWt1ID = ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: "ws-wt1")
+        let repoStandInID = ConsoleWorkspaceSection.ID(
+            hostID: host.id,
+            workspaceID: ConsoleListPresentationStore.repositoryWorkspaceID("repo-heeler"))
+        let preselectedFromTerminal = ConsoleWorkspaceGroupChoice(
+            id: wsWt1ID,
+            title: "feat",
+            subtitle: worktreeCheckout.checkoutPath,
+            memberIDs: [wsWt1ID, repoStandInID])
+
+        let resolvedFromTerminal = ConsoleWorkspaceGroupChoice.resolvingAvailableChoices(
+            liveChoices,
+            preselected: preselectedFromTerminal)
+        #expect(resolvedFromTerminal.choices.count == 2)
+        #expect(resolvedFromTerminal.choices.map(\.id.workspaceID) == ["ws-main", "ws-scratch"])
+        #expect(resolvedFromTerminal.preselectedID == ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: "ws-main"))
+        let collapsedRepo = try #require(resolvedFromTerminal.choices.first)
+        #expect(collapsedRepo.memberIDs.contains(ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: "ws-main")))
+        #expect(collapsedRepo.memberIDs.contains(wsWt1ID))
+        #expect(collapsedRepo.memberIDs.contains(repoStandInID))
+
+        // Case 2: Main checkout is closed; only ws-wt1 has an Agent (card.primary.id is repository:<repoKey>).
+        let store = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let wtAgent = makeAgent(
+            host: host, workspaceID: "ws-wt1", paneID: "p1", title: "Feat",
+            workspaceLabel: "feat", checkout: worktreeCheckout)
+        let closedMainSections = store.hostWorkspaceSections(
+            hosts: [host], agents: [wtAgent], hostStatuses: [host.id: .connected])
+        let closedMainCard = try #require(closedMainSections.first?.ungroupedCards.first)
+        #expect(closedMainCard.primary.id == repoStandInID)
+
+        let closedMainChoices = ConsoleWorkspaceGroupChoice.choices(
+            for: [host.id],
+            workspacesByHost: [:],
+            agents: [wtAgent],
+            savedStructures: [:],
+            terminals: [])
+        #expect(closedMainChoices.map(\.id) == [wsWt1ID])
+
+        let preselectedFromAgent = ConsoleWorkspaceGroupChoice(
+            id: closedMainCard.groupMemberIDs.first ?? repoStandInID,
+            title: "Heeler",
+            subtitle: worktreeCheckout.repoRoot,
+            memberIDs: closedMainCard.groupMemberIDs)
+        let resolvedFromAgent = ConsoleWorkspaceGroupChoice.resolvingAvailableChoices(
+            closedMainChoices,
+            preselected: preselectedFromAgent)
+        #expect(resolvedFromAgent.choices.count == 1)
+        #expect(resolvedFromAgent.preselectedID == wsWt1ID)
+    }
+
+    @Test func movingAndRemovingWorktreeInTerminalsUpdatesWholeRepositoryAcrossTabs() throws {
+        let defaults = InMemoryUserDefaults()
+        let store = ConsoleListPresentationStore(defaults: defaults)
+        let host = Host.fixture(name: "studio", address: "studio.example")
+
+        let mainCheckout = RepositoryCheckout(
+            repoKey: "repo-heeler",
+            repoName: "Heeler",
+            repoRoot: "/work/Heeler",
+            checkoutPath: "/work/Heeler",
+            isLinkedWorktree: false)
+        let wtCheckout = RepositoryCheckout(
+            repoKey: "repo-heeler",
+            repoName: "Heeler",
+            repoRoot: "/work/Heeler",
+            checkoutPath: "/work/Heeler/.worktrees/feat",
+            isLinkedWorktree: true)
+        let otherCheckout = RepositoryCheckout(
+            repoKey: "repo-other",
+            repoName: "Other",
+            repoRoot: "/work/Other",
+            checkoutPath: "/work/Other",
+            isLinkedWorktree: false)
+
+        let mainAgent = makeAgent(
+            host: host, workspaceID: "ws-main", paneID: "a1", workspaceLabel: "Heeler", checkout: mainCheckout)
+        let wtAgent = makeAgent(
+            host: host, workspaceID: "ws-wt1", paneID: "a2", workspaceLabel: "feat", checkout: wtCheckout)
+        let otherAgent = makeAgent(
+            host: host, workspaceID: "ws-other", paneID: "a3", workspaceLabel: "Other", checkout: otherCheckout)
+
+        let openWorkspaces: [Host.ID: [ConsoleWorkspace]] = [
+            host.id: [
+                ConsoleWorkspace(id: "ws-main", label: "Heeler", order: 0, checkout: mainCheckout),
+                ConsoleWorkspace(id: "ws-wt1", label: "feat", order: 1, checkout: wtCheckout),
+                ConsoleWorkspace(id: "ws-other", label: "Other", order: 2, checkout: otherCheckout),
+            ],
+        ]
+        let terminals = [
+            makeTerminal(host: host, workspaceID: "ws-main", paneID: "t1", workspaceLabel: "Heeler"),
+            makeTerminal(host: host, workspaceID: "ws-wt1", paneID: "t2", workspaceLabel: "feat"),
+            makeTerminal(host: host, workspaceID: "ws-other", paneID: "t3", workspaceLabel: "Other"),
+        ]
+
+        // Assign both Heeler (repo card) and Other to Group A using per-item memberGroups.
+        let initialCards = store.hostWorkspaceSections(
+            hosts: [host],
+            agents: [mainAgent, wtAgent, otherAgent],
+            hostStatuses: [host.id: .connected]
+        ).first?.ungroupedCards ?? []
+        let heelerCard = try #require(initialCards.first { $0.primary.checkout?.repoKey == "repo-heeler" })
+        let otherCard = try #require(initialCards.first { $0.primary.checkout?.repoKey == "repo-other" })
+
+        let groupA = try #require(store.workspaceGroups.createGroup(
+            name: "Group A",
+            hostIDs: [host.id],
+            memberGroups: [heelerCard.groupMemberIDs, otherCard.groupMemberIDs]))
+        let groupB = try #require(store.workspaceGroups.createGroup(
+            name: "Group B",
+            hostIDs: [host.id]))
+
+        func terminalHostGroup() throws -> TerminalHostGroup {
+            let projection = TerminalListProjection(
+                hosts: [host],
+                terminals: terminals,
+                workspacesByHost: openWorkspaces,
+                agents: [],
+                hostStatuses: [host.id: .connected],
+                hostStandingFailures: [:],
+                hostsAwaitingSnapshot: [],
+                hostSyncErrors: [:],
+                workspaceGroups: store.workspaceGroups.groups,
+                collapsedWorkspaceGroups: store.workspaceGroups.collapsedGroupIDs)
+            return try #require(projection.hostGroups().first)
+        }
+
+        // Reassign ws-wt1 in Terminals from Group A to Group B.
+        let beforeMove = try terminalHostGroup()
+        let terminalWT = try #require(beforeMove.workspaces.first { $0.workspaceID == "ws-wt1" })
+        #expect(terminalWT.groupMemberIDs.contains(ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: "ws-main")))
+        store.workspaceGroups.assign(terminalWT.groupMemberIDs, to: groupB.id, hostIDs: [host.id])
+
+        // Terminals: both ws-main and ws-wt1 move to Group B; Group A keeps only ws-other.
+        let afterMoveTerminals = try terminalHostGroup()
+        #expect(
+            afterMoveTerminals.workspaceGroups.first { $0.id == groupA.id }?.workspaces.map(\.workspaceID)
+                == ["ws-other"])
+        #expect(
+            afterMoveTerminals.workspaceGroups.first { $0.id == groupB.id }?.workspaces.map(\.workspaceID)
+                == ["ws-main", "ws-wt1"])
+
+        // Agents: repo card is in Group B both with ws-main open and after ws-main closes.
+        let afterMoveAgents = try #require(store.hostWorkspaceSections(
+            hosts: [host],
+            agents: [mainAgent, wtAgent, otherAgent],
+            hostStatuses: [host.id: .connected]).first)
+        #expect(afterMoveAgents.workspaceGroups.first { $0.id == groupA.id }?.cards.map(\.id.workspaceID) == ["ws-other"])
+        #expect(afterMoveAgents.workspaceGroups.first { $0.id == groupB.id }?.cards.map(\.id.workspaceID) == ["ws-main"])
+
+        // EditWorkspaceGroupView choice lookup agrees the repo is in Group B, not Group A.
+        let choices = ConsoleWorkspaceGroupChoice.choices(
+            for: [host.id],
+            workspacesByHost: openWorkspaces,
+            agents: [mainAgent, wtAgent, otherAgent],
+            savedStructures: [:],
+            terminals: terminals)
+        let heelerChoice = try #require(choices.first { $0.id.workspaceID == "ws-main" })
+        #expect(store.workspaceGroups.group(containing: heelerChoice.memberIDs, on: [host.id])?.id == groupB.id)
+
+        // Remove ws-wt1 from Group B in Terminals: both ws-main and ws-wt1 become ungrouped everywhere.
+        store.workspaceGroups.remove(terminalWT.groupMemberIDs, fromGroupsOn: [host.id])
+        let afterRemoveTerminals = try terminalHostGroup()
+        #expect(afterRemoveTerminals.workspaceGroups.map(\.id) == [groupA.id])
+        #expect(afterRemoveTerminals.ungroupedWorkspaces.map(\.workspaceID) == ["ws-main", "ws-wt1"])
+        #expect(store.workspaceGroups.group(containing: heelerChoice.memberIDs, on: [host.id]) == nil)
+
+        let afterRemoveAgents = try #require(store.hostWorkspaceSections(
+            hosts: [host],
+            agents: [mainAgent, wtAgent, otherAgent],
+            hostStatuses: [host.id: .connected]).first)
+        #expect(afterRemoveAgents.workspaceGroups.map(\.id) == [groupA.id])
+        #expect(afterRemoveAgents.ungroupedCards.map(\.id.workspaceID) == ["ws-main"])
+    }
+
+    @Test func partialWorktreeMutationExpandsStoredRepositoryMembersAndPersistsAcrossReload() throws {
+        let defaults = InMemoryUserDefaults()
+        let host = Host.fixture(name: "studio", address: "studio.example")
+        let wsMain = ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: "ws-main")
+        let wsWt1 = ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: "ws-wt1")
+        let repoID = ConsoleWorkspaceSection.ID(
+            hostID: host.id,
+            workspaceID: ConsoleListPresentationStore.repositoryWorkspaceID("repo-heeler"))
+
+        let store = ConsoleWorkspaceGroupStore(defaults: defaults)
+        let groupA = try #require(store.createGroup(
+            name: "Group A",
+            hostIDs: [host.id],
+            workspaceIDs: [repoID, wsMain, wsWt1]))
+        let groupB = try #require(store.createGroup(
+            name: "Group B",
+            hostIDs: [host.id]))
+
+        // Reload from UserDefaults to confirm repoMembers persists.
+        let reloaded = ConsoleWorkspaceGroupStore(defaults: defaults)
+
+        // Caller passes only [wsWt1, repoID] (e.g. wsMain was closed/offline).
+        reloaded.assign([wsWt1, repoID], to: groupB.id, hostIDs: [host.id])
+        #expect(reloaded.group(with: groupA.id)?.workspaceIDs.isEmpty == true)
+        #expect(reloaded.group(with: groupB.id)?.workspaceIDs == Set([repoID, wsMain, wsWt1]))
+        #expect(reloaded.group(containing: [wsMain], on: [host.id])?.id == groupB.id)
+
+        // Removing only [wsWt1, repoID] also cleans wsMain from Group B.
+        reloaded.remove([wsWt1, repoID], fromGroupsOn: [host.id])
+        #expect(reloaded.group(with: groupB.id)?.workspaceIDs.isEmpty == true)
+        #expect(reloaded.group(containing: [wsMain], on: [host.id]) == nil)
+
+        // Legacy JSON without repoMembers decodes cleanly with empty repoMembers.
+        let legacyJSON = """
+        [{"id":"\(groupA.id.uuidString)","name":"Legacy","hostIDs":["\(host.id.uuidString)"],"workspaceIDs":[{"hostID":"\(host.id.uuidString)","workspaceID":"ws-main"}]}]
+        """
+        let decoded = try JSONDecoder().decode([ConsoleWorkspaceGroup].self, from: Data(legacyJSON.utf8))
+        #expect(decoded.count == 1)
+        #expect(decoded.first?.repoMembers.isEmpty == true)
+    }
 }

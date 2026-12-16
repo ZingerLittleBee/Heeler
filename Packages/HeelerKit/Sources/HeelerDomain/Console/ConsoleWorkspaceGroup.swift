@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import HeelerCore
+import HeelerChatCore
 
 /// A user-defined folder that organizes Workspaces belonging to one Host
 /// (across all Server records of that Host per ADR 0047).
@@ -14,17 +15,40 @@ package struct ConsoleWorkspaceGroup: Identifiable, Equatable, Codable, Sendable
     /// Workspaces assigned to this group. Each Workspace belongs to at most
     /// one group on its Host.
     package var workspaceIDs: Set<ConsoleWorkspaceSection.ID>
+    /// Sibling checkout Workspace ids recorded alongside each repository
+    /// stand-in key (`repository:<repoKey>`), so reassigning or removing any
+    /// linked worktree atomically moves or removes every checkout of that
+    /// repository on the Host (including closed or Agents-only checkouts).
+    package var repoMembers: [ConsoleWorkspaceSection.ID: Set<ConsoleWorkspaceSection.ID>]
 
     package init(
         id: UUID = UUID(),
         name: String,
         hostIDs: Set<Host.ID>,
-        workspaceIDs: Set<ConsoleWorkspaceSection.ID> = []
+        workspaceIDs: Set<ConsoleWorkspaceSection.ID> = [],
+        repoMembers: [ConsoleWorkspaceSection.ID: Set<ConsoleWorkspaceSection.ID>] = [:]
     ) {
         self.id = id
         self.name = name
         self.hostIDs = hostIDs
         self.workspaceIDs = workspaceIDs
+        self.repoMembers = repoMembers
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, hostIDs, workspaceIDs, repoMembers
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        hostIDs = try container.decode(Set<Host.ID>.self, forKey: .hostIDs)
+        workspaceIDs = try container.decode(Set<ConsoleWorkspaceSection.ID>.self, forKey: .workspaceIDs)
+        repoMembers =
+            try container.decodeIfPresent(
+                [ConsoleWorkspaceSection.ID: Set<ConsoleWorkspaceSection.ID>].self,
+                forKey: .repoMembers) ?? [:]
     }
 
     /// Trims surrounding whitespace; returns nil when blank.
@@ -160,12 +184,12 @@ package struct ConsoleHostWorkspaceSection: Identifiable, Equatable {
 
 extension ConsoleWorkspaceCard {
     /// Prioritized identifiers for per-Host Workspace group membership: the
-    /// card's primary Workspace first, its repository stand-in second (so
-    /// membership survives closing the main checkout while linked worktrees
-    /// remain open), and then each linked worktree.
+    /// repository stand-in first when present (so repository membership stays
+    /// unified across main checkouts and linked worktrees), then the card's
+    /// primary Workspace and each linked worktree.
     package var groupMemberIDs: [ConsoleWorkspaceSection.ID] {
-        var result: [ConsoleWorkspaceSection.ID] = [primary.id]
-        var seen: Set<ConsoleWorkspaceSection.ID> = [primary.id]
+        var result: [ConsoleWorkspaceSection.ID] = []
+        var seen: Set<ConsoleWorkspaceSection.ID> = []
         if let repoKey = primary.checkout?.repoKey {
             let repoID = ConsoleWorkspaceSection.ID(
                 hostID: primary.id.hostID,
@@ -174,10 +198,205 @@ extension ConsoleWorkspaceCard {
                 result.append(repoID)
             }
         }
+        if seen.insert(primary.id).inserted {
+            result.append(primary.id)
+        }
         for section in nested where seen.insert(section.id).inserted {
             result.append(section.id)
         }
         return result
+    }
+}
+
+/// One Workspace entry offered in the Manage / New Workspace Group sheet.
+package struct ConsoleWorkspaceGroupChoice: Identifiable, Hashable, Sendable {
+    package let id: ConsoleWorkspaceSection.ID
+    package let title: String
+    package let subtitle: String?
+    package let memberIDs: [ConsoleWorkspaceSection.ID]
+
+    package init(
+        id: ConsoleWorkspaceSection.ID,
+        title: String,
+        subtitle: String?,
+        memberIDs: [ConsoleWorkspaceSection.ID]
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.memberIDs = memberIDs
+    }
+
+    /// Resolves `preselected` against collapsed `liveChoices`, deduplicating by
+    /// overlapping `memberIDs` so opening New Group from a linked worktree in
+    /// Terminals or from a closed-main repository card in Agents selects the
+    /// collapsed repository entry instead of inserting a duplicate row.
+    package static func resolvingAvailableChoices(
+        _ liveChoices: [Self],
+        preselected: Self?
+    ) -> (choices: [Self], preselectedID: ConsoleWorkspaceSection.ID?) {
+        guard let preselected else { return (liveChoices, nil) }
+        var preselectedMembers = Set(preselected.memberIDs)
+        preselectedMembers.insert(preselected.id)
+
+        if let index = liveChoices.firstIndex(where: { choice in
+            if choice.id == preselected.id { return true }
+            var choiceMembers = Set(choice.memberIDs)
+            choiceMembers.insert(choice.id)
+            return !choiceMembers.isDisjoint(with: preselectedMembers)
+        }) {
+            var resolved = liveChoices
+            let existing = resolved[index]
+            var mergedMembers = existing.memberIDs
+            var seen = Set(mergedMembers)
+            for member in preselected.memberIDs where seen.insert(member).inserted {
+                mergedMembers.append(member)
+            }
+            if mergedMembers.count != existing.memberIDs.count {
+                resolved[index] = Self(
+                    id: existing.id,
+                    title: existing.title,
+                    subtitle: existing.subtitle,
+                    memberIDs: mergedMembers)
+            }
+            return (resolved, existing.id)
+        }
+        return ([preselected] + liveChoices, preselected.id)
+    }
+
+    /// Collects all known live and saved Workspaces for a Host's Server
+    /// records, collapsing linked worktrees of the same repository on a Server
+    /// into one entry so assigning it covers the whole repository card.
+    @MainActor
+    package static func choices(for hostIDs: [Host.ID], console: ConsoleStore) -> [Self] {
+        choices(
+            for: hostIDs,
+            workspacesByHost: console.workspacesByHost,
+            agents: console.chatDisplayAgents,
+            savedStructures: console.savedWorkspaceStructures,
+            terminals: console.terminals)
+    }
+
+    package static func choices(
+        for hostIDs: [Host.ID],
+        workspacesByHost: [Host.ID: [ConsoleWorkspace]],
+        agents: [ConsoleAgent],
+        savedStructures: [Host.ID: [ChatCachedWorkspace]],
+        terminals: [ConsoleTerminal]
+    ) -> [Self] {
+        let hostSet = Set(hostIDs)
+        var result: [Self] = []
+
+        for hostID in hostIDs {
+            var order: [String] = []
+            var seen: Set<String> = []
+            var labelByID: [String: String] = [:]
+            var checkoutByID: [String: RepositoryCheckout] = [:]
+            var directoryByID: [String: String] = [:]
+
+            func record(
+                workspaceID: String,
+                label: String?,
+                checkout: RepositoryCheckout?,
+                directory: String?
+            ) {
+                guard !workspaceID.isEmpty else { return }
+                if seen.insert(workspaceID).inserted {
+                    order.append(workspaceID)
+                }
+                if labelByID[workspaceID] == nil,
+                    let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    !trimmed.isEmpty
+                {
+                    labelByID[workspaceID] = trimmed
+                }
+                if checkoutByID[workspaceID] == nil, let checkout {
+                    checkoutByID[workspaceID] = checkout
+                }
+                if directoryByID[workspaceID] == nil,
+                    let dir = directory?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    !dir.isEmpty
+                {
+                    directoryByID[workspaceID] = dir
+                }
+            }
+
+            let openWorkspaces = (workspacesByHost[hostID] ?? []).sorted { $0.order < $1.order }
+            for ws in openWorkspaces {
+                record(workspaceID: ws.id, label: ws.label, checkout: ws.checkout, directory: ws.launchDirectory)
+            }
+            for agent in agents where agent.hostID == hostID {
+                record(
+                    workspaceID: agent.agent.workspaceID,
+                    label: agent.workspaceLabel,
+                    checkout: agent.repositoryCheckout,
+                    directory: agent.directory)
+            }
+            for saved in savedStructures[hostID] ?? [] {
+                record(workspaceID: saved.id, label: saved.label, checkout: saved.checkout, directory: nil)
+            }
+            for terminal in terminals where terminal.hostID == hostID {
+                record(
+                    workspaceID: terminal.workspaceID,
+                    label: terminal.workspaceLabel,
+                    checkout: nil,
+                    directory: terminal.displayCwd)
+            }
+
+            var emittedRepos: Set<String> = []
+            var repoWorkspaces: [String: [String]] = [:]
+            for wsID in order {
+                if let repoKey = checkoutByID[wsID]?.repoKey {
+                    repoWorkspaces[repoKey, default: []].append(wsID)
+                }
+            }
+
+            for wsID in order {
+                if let checkout = checkoutByID[wsID] {
+                    guard emittedRepos.insert(checkout.repoKey).inserted else { continue }
+                    let groupedIDs = repoWorkspaces[checkout.repoKey] ?? [wsID]
+                    let primaryID = groupedIDs.first { checkoutByID[$0]?.isLinkedWorktree != true } ?? wsID
+                    let repoMember = ConsoleWorkspaceSection.ID(
+                        hostID: hostID,
+                        workspaceID: ConsoleListPresentationStore.repositoryWorkspaceID(checkout.repoKey))
+                    let primaryMember = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: primaryID)
+                    var members: [ConsoleWorkspaceSection.ID] = [repoMember]
+                    var memberSeen: Set<ConsoleWorkspaceSection.ID> = [repoMember]
+                    if memberSeen.insert(primaryMember).inserted {
+                        members.append(primaryMember)
+                    }
+                    for memberWS in groupedIDs {
+                        let member = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: memberWS)
+                        if memberSeen.insert(member).inserted {
+                            members.append(member)
+                        }
+                    }
+                    let title = checkout.repoName.isEmpty
+                        ? (labelByID[primaryID] ?? primaryID)
+                        : checkout.repoName
+                    let subtitle: String? =
+                        groupedIDs.count > 1
+                        ? String(localized: "\(groupedIDs.count) checkouts")
+                        : directoryByID[primaryID] ?? checkout.repoRoot
+                    result.append(Self(
+                        id: primaryMember,
+                        title: title,
+                        subtitle: subtitle,
+                        memberIDs: members))
+                } else {
+                    let sectionID = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: wsID)
+                    let title = labelByID[wsID] ?? wsID
+                    result.append(Self(
+                        id: sectionID,
+                        title: title,
+                        subtitle: directoryByID[wsID],
+                        memberIDs: [sectionID]))
+                }
+            }
+        }
+
+        var seenChoiceIDs: Set<ConsoleWorkspaceSection.ID> = []
+        return result.filter { hostSet.contains($0.id.hostID) && seenChoiceIDs.insert($0.id).inserted }
     }
 }
 
@@ -227,15 +446,35 @@ package final class ConsoleWorkspaceGroupStore {
         hostIDs: [Host.ID],
         workspaceIDs: [ConsoleWorkspaceSection.ID] = []
     ) -> ConsoleWorkspaceGroup? {
+        createGroup(
+            name: name,
+            hostIDs: hostIDs,
+            memberGroups: workspaceIDs.isEmpty ? [] : [workspaceIDs])
+    }
+
+    @discardableResult
+    package func createGroup(
+        name: String,
+        hostIDs: [Host.ID],
+        memberGroups: [[ConsoleWorkspaceSection.ID]]
+    ) -> ConsoleWorkspaceGroup? {
         guard let normalized = ConsoleWorkspaceGroup.normalizedName(name), !hostIDs.isEmpty else {
             return nil
         }
         let hostSet = Set(hostIDs)
-        let memberSet = Set(workspaceIDs)
-        if !memberSet.isEmpty {
-            removeMembersLocked(memberSet, on: hostIDs)
+        var allMembers: Set<ConsoleWorkspaceSection.ID> = []
+        var repoMembers: [ConsoleWorkspaceSection.ID: Set<ConsoleWorkspaceSection.ID>] = [:]
+        for unit in memberGroups where !unit.isEmpty {
+            let expanded = expandRepositoryMembers(of: Set(unit), on: hostIDs)
+            removeMembersLocked(expanded, on: hostIDs)
+            allMembers.formUnion(expanded)
+            Self.recordRepoMembership(for: expanded, into: &repoMembers)
         }
-        let created = ConsoleWorkspaceGroup(name: normalized, hostIDs: hostSet, workspaceIDs: memberSet)
+        let created = ConsoleWorkspaceGroup(
+            name: normalized,
+            hostIDs: hostSet,
+            workspaceIDs: allMembers,
+            repoMembers: repoMembers)
         groups.append(created)
         persistGroups()
         return created
@@ -265,8 +504,10 @@ package final class ConsoleWorkspaceGroupStore {
         }
     }
 
-    /// Assigns `workspaceIDs` to `groupID`, removing them from any other group
-    /// on the same Host so a Workspace belongs to at most one group per Host.
+    /// Assigns `workspaceIDs` to `groupID`, removing them (and any sibling
+    /// checkouts previously associated with the same repository on that Host)
+    /// from any other group on the same Host so a Workspace or repository
+    /// belongs to at most one group per Host.
     package func assign(
         _ workspaceIDs: [ConsoleWorkspaceSection.ID],
         to groupID: ConsoleWorkspaceGroup.ID,
@@ -275,21 +516,24 @@ package final class ConsoleWorkspaceGroupStore {
         guard !workspaceIDs.isEmpty,
             let targetIndex = groups.firstIndex(where: { $0.id == groupID })
         else { return }
-        let memberSet = Set(workspaceIDs)
         let effectiveHostIDs = hostIDs.isEmpty ? Array(groups[targetIndex].hostIDs) : hostIDs
-        removeMembersLocked(memberSet, on: effectiveHostIDs, excluding: groupID)
+        let expanded = expandRepositoryMembers(of: Set(workspaceIDs), on: effectiveHostIDs)
+        removeMembersLocked(expanded, on: effectiveHostIDs, excluding: groupID)
         groups[targetIndex].hostIDs.formUnion(effectiveHostIDs)
-        groups[targetIndex].workspaceIDs.formUnion(memberSet)
+        groups[targetIndex].workspaceIDs.formUnion(expanded)
+        Self.recordRepoMembership(for: expanded, into: &groups[targetIndex].repoMembers)
         persistGroups()
     }
 
-    /// Removes `workspaceIDs` from any group on the Host.
+    /// Removes `workspaceIDs` (and any sibling checkouts previously associated
+    /// with the same repository on that Host) from any group on the Host.
     package func remove(
         _ workspaceIDs: [ConsoleWorkspaceSection.ID],
         fromGroupsOn hostIDs: [Host.ID]
     ) {
         guard !workspaceIDs.isEmpty else { return }
-        let changed = removeMembersLocked(Set(workspaceIDs), on: hostIDs)
+        let expanded = expandRepositoryMembers(of: Set(workspaceIDs), on: hostIDs)
+        let changed = removeMembersLocked(expanded, on: hostIDs)
         if changed {
             persistGroups()
         }
@@ -330,6 +574,44 @@ package final class ConsoleWorkspaceGroupStore {
         persistGroups()
     }
 
+    private func expandRepositoryMembers(
+        of memberSet: Set<ConsoleWorkspaceSection.ID>,
+        on hostIDs: [Host.ID]
+    ) -> Set<ConsoleWorkspaceSection.ID> {
+        var expanded = memberSet
+        var grew = true
+        while grew {
+            grew = false
+            for group in groups {
+                guard hostIDs.isEmpty || group.belongs(to: hostIDs) else { continue }
+                for (repoID, siblings) in group.repoMembers {
+                    if expanded.contains(repoID) || !expanded.isDisjoint(with: siblings) {
+                        let before = expanded.count
+                        expanded.insert(repoID)
+                        expanded.formUnion(siblings)
+                        if expanded.count != before {
+                            grew = true
+                        }
+                    }
+                }
+            }
+        }
+        return expanded
+    }
+
+    private static func recordRepoMembership(
+        for memberSet: Set<ConsoleWorkspaceSection.ID>,
+        into repoMembers: inout [ConsoleWorkspaceSection.ID: Set<ConsoleWorkspaceSection.ID>]
+    ) {
+        let repoIDs = memberSet.filter {
+            ConsoleListPresentationStore.isRepositoryWorkspaceID($0.workspaceID)
+        }
+        guard repoIDs.count == 1, let repoID = repoIDs.first else { return }
+        let siblings = memberSet.filter { $0.hostID == repoID.hostID && $0 != repoID }
+        guard !siblings.isEmpty else { return }
+        repoMembers[repoID, default: []].formUnion(siblings)
+    }
+
     @discardableResult
     private func removeMembersLocked(
         _ memberSet: Set<ConsoleWorkspaceSection.ID>,
@@ -344,6 +626,26 @@ package final class ConsoleWorkspaceGroupStore {
             groups[index].workspaceIDs.subtract(memberSet)
             if groups[index].workspaceIDs.count != before {
                 changed = true
+            }
+            if !groups[index].repoMembers.isEmpty {
+                var updated = groups[index].repoMembers
+                for (repoID, siblings) in groups[index].repoMembers {
+                    if memberSet.contains(repoID) {
+                        updated.removeValue(forKey: repoID)
+                        changed = true
+                    } else {
+                        let remaining = siblings.subtracting(memberSet)
+                        if remaining.count != siblings.count {
+                            changed = true
+                            if remaining.isEmpty {
+                                updated.removeValue(forKey: repoID)
+                            } else {
+                                updated[repoID] = remaining
+                            }
+                        }
+                    }
+                }
+                groups[index].repoMembers = updated
             }
         }
         return changed
