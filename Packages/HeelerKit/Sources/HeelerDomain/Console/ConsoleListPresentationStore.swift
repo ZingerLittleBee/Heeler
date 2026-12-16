@@ -996,6 +996,10 @@ package final class ConsoleListPresentationStore {
         "repository:\(repoKey)"
     }
 
+    package nonisolated static func isRepositoryWorkspaceID(_ workspaceID: String) -> Bool {
+        workspaceID.hasPrefix("repository:")
+    }
+
     private static func layoutRendersStatus(_ layout: AgentRowLayout) -> Bool {
         let allRows = layout.rows + layout.rowsByAgent.values.flatMap { $0 } + (layout.trailing ?? [])
         return allRows.contains { row in

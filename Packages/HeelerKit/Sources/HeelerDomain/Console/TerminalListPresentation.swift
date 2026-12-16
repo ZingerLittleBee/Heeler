@@ -93,17 +93,34 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
     /// Git repository key of this Workspace's checkout, when known, so custom
     /// Workspace groups assigned on a repository card match linked worktrees.
     package let repoKey: String?
+    /// All Workspace ids on this Server that share `repoKey` (main checkout and
+    /// linked worktrees), so reassigning or removing one worktree updates the
+    /// whole repository uniformly across Agents and Terminals.
+    package let repoMemberWorkspaceIDs: [String]
 
     package var id: ID { ID(hostID: hostID, workspaceID: workspaceID) }
 
-    /// Prioritized member keys for per-Host custom Workspace group matching.
+    /// Prioritized member keys for per-Host custom Workspace group matching
+    /// and mutations: repository stand-in first when present, then this
+    /// Workspace and all sibling checkouts of the same repository on this Server.
     package var groupMemberIDs: [ConsoleWorkspaceSection.ID] {
         let primary = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: workspaceID)
         guard let repoKey else { return [primary] }
         let repo = ConsoleWorkspaceSection.ID(
             hostID: hostID,
             workspaceID: ConsoleListPresentationStore.repositoryWorkspaceID(repoKey))
-        return primary == repo ? [primary] : [primary, repo]
+        var result: [ConsoleWorkspaceSection.ID] = [repo]
+        var seen: Set<ConsoleWorkspaceSection.ID> = [repo]
+        if seen.insert(primary).inserted {
+            result.append(primary)
+        }
+        for siblingID in repoMemberWorkspaceIDs {
+            let member = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: siblingID)
+            if seen.insert(member).inserted {
+                result.append(member)
+            }
+        }
+        return result
     }
 
     /// What VoiceOver hears for the card's header.
@@ -123,7 +140,8 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
         terminals: [ConsoleTerminal],
         directory: String?,
         isCollapsed: Bool,
-        repoKey: String? = nil
+        repoKey: String? = nil,
+        repoMemberWorkspaceIDs: [String] = []
     ) {
         self.hostID = hostID
         self.hostName = hostName
@@ -133,6 +151,7 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
         self.directory = directory
         self.isCollapsed = isCollapsed
         self.repoKey = repoKey
+        self.repoMemberWorkspaceIDs = repoMemberWorkspaceIDs
     }
 }
 
@@ -476,6 +495,23 @@ package struct TerminalListProjection {
             }
         let shellsByWorkspace = Dictionary(grouping: shells, by: \.workspaceID)
         let known = (workspacesByHost[host.id] ?? []).sorted { $0.order < $1.order }
+        var repoMembersByKey: [String: [String]] = [:]
+        var seenRepoMembers: [String: Set<String>] = [:]
+        func recordRepoMember(repoKey: String, workspaceID: String) {
+            if seenRepoMembers[repoKey, default: []].insert(workspaceID).inserted {
+                repoMembersByKey[repoKey, default: []].append(workspaceID)
+            }
+        }
+        for workspace in known {
+            if let repoKey = workspace.checkout?.repoKey {
+                recordRepoMember(repoKey: repoKey, workspaceID: workspace.id)
+            }
+        }
+        for agent in agents where agent.hostID == host.id {
+            if let repoKey = agent.repositoryCheckout?.repoKey {
+                recordRepoMember(repoKey: repoKey, workspaceID: agent.agent.workspaceID)
+            }
+        }
         var ordered: [(id: String, workspace: ConsoleWorkspace?)] = known.map { ($0.id, $0) }
         var seenWorkspaceIDs = Set(known.map(\.id))
         for shell in shells where seenWorkspaceIDs.insert(shell.workspaceID).inserted {
@@ -490,6 +526,7 @@ package struct TerminalListProjection {
             let label = (workspace?.label ?? all.first?.workspaceLabel)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let groupID = TerminalWorkspaceGroup.ID(hostID: host.id, workspaceID: id)
+            let repoKey = workspace?.checkout?.repoKey
             return TerminalWorkspaceGroup(
                 hostID: host.id,
                 hostName: host.hostName,
@@ -498,7 +535,8 @@ package struct TerminalListProjection {
                 terminals: matching,
                 directory: directory(of: workspace, host: host, workspaceID: id, shells: all),
                 isCollapsed: needle.isEmpty && collapsedWorkspaces.contains(groupID),
-                repoKey: workspace?.checkout?.repoKey)
+                repoKey: repoKey,
+                repoMemberWorkspaceIDs: repoKey.flatMap { repoMembersByKey[$0] } ?? [])
         }
     }
 

@@ -685,134 +685,6 @@ struct ConsoleWorkspaceGroupAssignmentMenu: View {
     }
 }
 
-/// One Workspace entry offered in the Manage / New Workspace Group sheet.
-struct ConsoleWorkspaceGroupChoice: Identifiable, Hashable, Sendable {
-    let id: ConsoleWorkspaceSection.ID
-    let title: String
-    let subtitle: String?
-    let memberIDs: [ConsoleWorkspaceSection.ID]
-
-    /// Collects all known live and saved Workspaces for a Host's Server
-    /// records, collapsing linked worktrees of the same repository on a Server
-    /// into one entry so assigning it covers the whole repository card.
-    @MainActor
-    static func choices(for hostIDs: [Host.ID], console: ConsoleStore) -> [Self] {
-        let hostSet = Set(hostIDs)
-        var result: [Self] = []
-
-        for hostID in hostIDs {
-            var order: [String] = []
-            var seen: Set<String> = []
-            var labelByID: [String: String] = [:]
-            var checkoutByID: [String: RepositoryCheckout] = [:]
-            var directoryByID: [String: String] = [:]
-
-            func record(
-                workspaceID: String,
-                label: String?,
-                checkout: RepositoryCheckout?,
-                directory: String?
-            ) {
-                guard !workspaceID.isEmpty else { return }
-                if seen.insert(workspaceID).inserted {
-                    order.append(workspaceID)
-                }
-                if labelByID[workspaceID] == nil,
-                    let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines),
-                    !trimmed.isEmpty
-                {
-                    labelByID[workspaceID] = trimmed
-                }
-                if checkoutByID[workspaceID] == nil, let checkout {
-                    checkoutByID[workspaceID] = checkout
-                }
-                if directoryByID[workspaceID] == nil,
-                    let dir = directory?.trimmingCharacters(in: .whitespacesAndNewlines),
-                    !dir.isEmpty
-                {
-                    directoryByID[workspaceID] = dir
-                }
-            }
-
-            let openWorkspaces = (console.workspacesByHost[hostID] ?? []).sorted { $0.order < $1.order }
-            for ws in openWorkspaces {
-                record(workspaceID: ws.id, label: ws.label, checkout: ws.checkout, directory: ws.launchDirectory)
-            }
-            for agent in console.chatDisplayAgents where agent.hostID == hostID {
-                record(
-                    workspaceID: agent.agent.workspaceID,
-                    label: agent.workspaceLabel,
-                    checkout: agent.repositoryCheckout,
-                    directory: agent.directory)
-            }
-            for saved in console.savedWorkspaceStructures[hostID] ?? [] {
-                record(workspaceID: saved.id, label: saved.label, checkout: saved.checkout, directory: nil)
-            }
-            for terminal in console.terminals where terminal.hostID == hostID {
-                record(
-                    workspaceID: terminal.workspaceID,
-                    label: terminal.workspaceLabel,
-                    checkout: nil,
-                    directory: terminal.displayCwd)
-            }
-
-            // Group linked worktrees with their main checkout / repo key.
-            var emittedRepos: Set<String> = []
-            var repoWorkspaces: [String: [String]] = [:]
-            for wsID in order {
-                if let repoKey = checkoutByID[wsID]?.repoKey {
-                    repoWorkspaces[repoKey, default: []].append(wsID)
-                }
-            }
-
-            for wsID in order {
-                if let checkout = checkoutByID[wsID] {
-                    guard emittedRepos.insert(checkout.repoKey).inserted else { continue }
-                    let groupedIDs = repoWorkspaces[checkout.repoKey] ?? [wsID]
-                    let primaryID = groupedIDs.first { checkoutByID[$0]?.isLinkedWorktree != true } ?? wsID
-                    var members: [ConsoleWorkspaceSection.ID] = [
-                        ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: primaryID),
-                        ConsoleWorkspaceSection.ID(
-                            hostID: hostID,
-                            workspaceID: ConsoleListPresentationStore.repositoryWorkspaceID(checkout.repoKey)),
-                    ]
-                    var memberSeen = Set(members)
-                    for memberWS in groupedIDs {
-                        let member = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: memberWS)
-                        if memberSeen.insert(member).inserted {
-                            members.append(member)
-                        }
-                    }
-                    let title = checkout.repoName.isEmpty
-                        ? (labelByID[primaryID] ?? primaryID)
-                        : checkout.repoName
-                    let subtitle: String? =
-                        groupedIDs.count > 1
-                        ? String(localized: "\(groupedIDs.count) checkouts")
-                        : directoryByID[primaryID] ?? checkout.repoRoot
-                    result.append(Self(
-                        id: ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: primaryID),
-                        title: title,
-                        subtitle: subtitle,
-                        memberIDs: members))
-                } else {
-                    let sectionID = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: wsID)
-                    let title = labelByID[wsID] ?? wsID
-                    result.append(Self(
-                        id: sectionID,
-                        title: title,
-                        subtitle: directoryByID[wsID],
-                        memberIDs: [sectionID]))
-                }
-            }
-        }
-
-        // Preserve any extra workspaces on hosts in `hostSet` not duplicated.
-        var seenChoiceIDs: Set<ConsoleWorkspaceSection.ID> = []
-        return result.filter { hostSet.contains($0.id.hostID) && seenChoiceIDs.insert($0.id).inserted }
-    }
-}
-
 struct ConsoleWorkspaceGroupsSheetRequest: Identifiable, Equatable {
     enum Mode: Equatable {
         case manage(hostIDs: [Host.ID]?)
@@ -1022,7 +894,7 @@ private struct ManageWorkspaceGroupsView: View {
             store.group(containing: choice.memberIDs, on: hostIDs)?.id == group.id
         }
         let offlineMatched = group.workspaceIDs.count { id in
-            !coveredIDs.contains(id) && !id.workspaceID.hasPrefix("repository:")
+            !coveredIDs.contains(id) && !ConsoleListPresentationStore.isRepositoryWorkspaceID(id.workspaceID)
         }
         return liveMatched + offlineMatched
     }
@@ -1063,12 +935,23 @@ private struct CreateWorkspaceGroupView: View {
             } else {
                 hosts.first?.id
             }
+        let resolvedHostIDs = Self.resolvedHostIDs(
+            selectedHostConnection: initialConnection,
+            initialHostIDs: initialHostIDs,
+            hosts: hosts)
+        let initialAvailable = ConsoleWorkspaceGroupChoice.resolvingAvailableChoices(
+            ConsoleWorkspaceGroupChoice.choices(for: resolvedHostIDs, console: console),
+            preselected: preselectedWorkspace)
         _selectedHostConnection = State(initialValue: initialConnection)
         _selectedChoiceIDs = State(
-            initialValue: preselectedWorkspace.map { [$0.id] } ?? [])
+            initialValue: initialAvailable.preselectedID.map { [$0] } ?? [])
     }
 
-    private var activeHostIDs: [Host.ID] {
+    private static func resolvedHostIDs(
+        selectedHostConnection: HostMachine.Connection?,
+        initialHostIDs: [Host.ID],
+        hosts: [HostMachine]
+    ) -> [Host.ID] {
         if let connection = selectedHostConnection,
             let host = hosts.first(where: { $0.id == connection })
         {
@@ -1085,12 +968,18 @@ private struct CreateWorkspaceGroupView: View {
         return []
     }
 
+    private var activeHostIDs: [Host.ID] {
+        Self.resolvedHostIDs(
+            selectedHostConnection: selectedHostConnection,
+            initialHostIDs: initialHostIDs,
+            hosts: hosts)
+    }
+
     private var availableChoices: [ConsoleWorkspaceGroupChoice] {
-        var choices = ConsoleWorkspaceGroupChoice.choices(for: activeHostIDs, console: console)
-        if let preselectedWorkspace, !choices.contains(where: { $0.id == preselectedWorkspace.id }) {
-            choices.insert(preselectedWorkspace, at: 0)
-        }
-        return choices
+        ConsoleWorkspaceGroupChoice.resolvingAvailableChoices(
+            ConsoleWorkspaceGroupChoice.choices(for: activeHostIDs, console: console),
+            preselected: preselectedWorkspace
+        ).choices
     }
 
     private var canCreate: Bool {
@@ -1186,13 +1075,13 @@ private struct CreateWorkspaceGroupView: View {
     }
 
     private func create() {
-        let selectedMembers = availableChoices
+        let selectedMemberGroups = availableChoices
             .filter { selectedChoiceIDs.contains($0.id) }
-            .flatMap(\.memberIDs)
+            .map(\.memberIDs)
         guard store.createGroup(
             name: name,
             hostIDs: activeHostIDs,
-            workspaceIDs: selectedMembers) != nil
+            memberGroups: selectedMemberGroups) != nil
         else { return }
         onDone()
     }
