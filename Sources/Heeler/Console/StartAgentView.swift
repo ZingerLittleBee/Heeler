@@ -935,6 +935,7 @@ struct StartWorkspacePicker: View {
     let onSelectNewWorkspace: () -> Void
     let makeBrowser: () -> RemoteDirectoryBrowser?
     var home: String? = nil
+    var tintsValue = false
 
     @State private var isPresented = false
     @State private var browser: RemoteDirectoryBrowser?
@@ -981,7 +982,7 @@ struct StartWorkspacePicker: View {
                             .font(.footnote.weight(.medium))
                             .accessibilityHidden(true)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tintsValue ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                 }
                 if let selectedDirectory {
                     Text(selectedDirectory)
