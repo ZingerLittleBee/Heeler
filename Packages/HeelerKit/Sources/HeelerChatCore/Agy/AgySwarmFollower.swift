@@ -61,6 +61,8 @@ package struct AgySwarmFollower: Sendable {
 
     private struct FollowedMember: Sendable {
         let conversationID: String
+        let compactPath: String
+        var fullPath: String?
         var follower: WorkflowJournalFollower
         var transcript = AgySwarmMemberTranscript()
         var lastLook = 0
@@ -239,14 +241,32 @@ package struct AgySwarmFollower: Sendable {
             var follower = followed.follower
             let before = follower.readOffset
             do {
-                let change = try await follower.poll(files, budget: min(budget, limits.memberBudget))
+                var change = try await follower.poll(files, budget: min(budget, limits.memberBudget))
                 budget -= Int(follower.readOffset >= before ? follower.readOffset - before : follower.readOffset)
+                var switchedToFallback = false
+                if change == .missing {
+                    if follower.path == followed.compactPath, let fullPath = followed.fullPath, budget > 0 {
+                        var fallback = WorkflowJournalFollower(path: fullPath, limits: limits.memberFollower)
+                        let fallbackChange = try await fallback.poll(files, budget: min(budget, limits.memberBudget))
+                        budget -= Int(fallback.readOffset)
+                        if fallbackChange != .missing {
+                            follower = fallback
+                            change = fallbackChange
+                            switchedToFallback = true
+                        }
+                    } else if follower.path != followed.compactPath {
+                        follower = WorkflowJournalFollower(path: followed.compactPath, limits: limits.memberFollower)
+                    }
+                }
                 followed.follower = follower
                 var wasUnchanged = false
                 switch change {
                 case .unchanged:
                     wasUnchanged = true
                 case .appended(let lines):
+                    if switchedToFallback {
+                        followed.transcript = AgySwarmMemberTranscript()
+                    }
                     followed.transcript.apply(lines)
                 case .restarted(let lines):
                     followed.transcript = AgySwarmMemberTranscript()
@@ -381,6 +401,13 @@ package struct AgySwarmFollower: Sendable {
         return RemoteFilePath.isAcceptable(path) ? path : nil
     }
 
+    package static func fullTranscriptPath(in root: String, conversationID: String) -> String? {
+        guard let canonical = ConversationReference.canonicalUUID(conversationID) else { return nil }
+        let path = AgyTranscriptLocator.transcriptPath(
+            inFolder: AgyTranscriptLocator.folder(in: root, id: canonical))
+        return RemoteFilePath.isAcceptable(path) ? path : nil
+    }
+
     private mutating func pollRoster(
         atPath path: String,
         hasSwarmHint: Bool,
@@ -437,21 +464,28 @@ package struct AgySwarmFollower: Sendable {
     private mutating func syncMemberFollowers(
         roster: AgySwarmParser.RawRoster, in root: String, limits: Limits
     ) {
-        var valid: [String: (convID: String, path: String)] = [:]
+        var valid: [String: (convID: String, compactPath: String, fullPath: String?)] = [:]
         for (name, raw) in roster.members {
             guard let convID = ConversationReference.canonicalUUID(raw.conversationID),
-                let path = Self.compactTranscriptPath(in: root, conversationID: convID)
+                let compactPath = Self.compactTranscriptPath(in: root, conversationID: convID)
             else { continue }
-            valid[name] = (convID, path)
+            let fullPath = Self.fullTranscriptPath(in: root, conversationID: convID)
+            valid[name] = (convID, compactPath, fullPath)
         }
         members = members.filter { name, followed in
             guard let target = valid[name] else { return false }
-            return followed.conversationID == target.convID && followed.follower.path == target.path
+            return followed.conversationID == target.convID && followed.compactPath == target.compactPath
         }
-        for (name, target) in valid where members[name] == nil {
-            members[name] = FollowedMember(
-                conversationID: target.convID,
-                follower: WorkflowJournalFollower(path: target.path, limits: limits.memberFollower))
+        for (name, target) in valid {
+            if members[name] == nil {
+                members[name] = FollowedMember(
+                    conversationID: target.convID,
+                    compactPath: target.compactPath,
+                    fullPath: target.fullPath,
+                    follower: WorkflowJournalFollower(path: target.compactPath, limits: limits.memberFollower))
+            } else {
+                members[name]?.fullPath = target.fullPath
+            }
         }
     }
 

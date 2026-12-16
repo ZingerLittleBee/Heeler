@@ -1538,12 +1538,22 @@ package final class AgentChatStore {
     /// Reads the tail window of one Antigravity CLI Swarm member's full
     /// transcript for the Swarm sheet's read-only worker conversation peek.
     package func loadSwarmWorkerTranscript(
-        conversationID: String, isWorking: Bool
+        conversationID: String, isWorking: Bool, loadsEarlier: Bool = false
     ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
         guard program == .agy, case .following = conversation.phase, isHostConnected, let engine else {
             return .failure(.notFollowing)
         }
-        return await engine.agySwarmTranscript(of: conversationID, isWorking: isWorking)
+        return await engine.agySwarmTranscript(
+            of: conversationID, isWorking: isWorking, loadsEarlier: loadsEarlier)
+    }
+
+    package func loadSwarmWorkerOutput(
+        conversationID: String, tool: ChatToolActivity
+    ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
+        guard program == .agy, case .following = conversation.phase, isHostConnected, let engine else {
+            return .failure(.notFollowing)
+        }
+        return await engine.agySwarmOutput(of: conversationID, tool: tool)
     }
 
     package func loadAgentTranscript(

@@ -248,6 +248,7 @@ package struct ChatSwarmBoardRow: Sendable, Equatable {
 package enum ChatSwarmWorkerItemID: Hashable, Sendable {
     case header
     case assignment
+    case loadEarlier
     case statusNotice
     case entry(ChatEntryID)
 }
@@ -255,6 +256,7 @@ package enum ChatSwarmWorkerItemID: Hashable, Sendable {
 package enum ChatSwarmWorkerRow: Sendable, Equatable {
     case header(AgySwarmSnapshot.Member)
     case assignment(post: AgySwarmSnapshot.BoardMessage, isExpanded: Bool, blocks: [ChatMarkdownBlock]?)
+    case loadEarlier(ChatOlderHistory)
     case loading
     case failure(String)
     case empty
@@ -366,6 +368,7 @@ package final class ChatSwarmWorkerModel {
         isLoading: Bool,
         failureMessage: String?,
         entries: [ChatEntry]?,
+        older: ChatOlderHistory = .reachedStart,
         expandedEntries: Set<ChatEntryID>
     ) -> ChatSwarmListState<ChatSwarmWorkerItemID, ChatSwarmWorkerRow> {
         let _ = blocksRevision
@@ -443,6 +446,15 @@ package final class ChatSwarmWorkerModel {
                 extent: nil,
                 copyText: failureMessage)
         } else if let entries, !entries.isEmpty {
+            if older != .reachedStart {
+                append(
+                    id: .loadEarlier,
+                    payload: .loadEarlier(older),
+                    spacing: 14,
+                    seed: .system,
+                    extent: nil,
+                    copyText: nil)
+            }
             var followsTool = false
             for (idx, entry) in entries.enumerated() {
                 guard Self.rendersEntry(entry) else { continue }
