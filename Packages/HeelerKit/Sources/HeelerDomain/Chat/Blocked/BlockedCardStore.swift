@@ -127,6 +127,9 @@ package final class BlockedCardStore {
     package private(set) var progress: Progress = .ready
     /// Why the last action sent nothing or stopped part way.
     package private(set) var notice: String?
+    /// Set when an answer found its prompt already gone, so nothing was sent.
+    /// Kept apart from `notice`, which goes with the card.
+    package private(set) var closedPromptNotice: String?
     /// Bumped when an answer hands the turn back to the user (a Codex
     /// decline or interrupt), so Chat focuses its Composer.
     package private(set) var composerFocusRequest = 0
@@ -1021,12 +1024,16 @@ package final class BlockedCardStore {
         defer { actingSessionCheck = nil }
         progress = .acting
         notice = nil
+        closedPromptNotice = nil
         guard let fresh = await observeBeforeActing() else {
             finish(notice: Self.unreadMessage)
             return false
         }
         present(fresh)
         guard fresh.result.fingerprint == shown else {
+            if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
+                closedPromptNotice = Self.closedMessage
+            }
             finish(notice: Self.changedMessage)
             return false
         }
@@ -1502,6 +1509,10 @@ package final class BlockedCardStore {
         shownDialogs[id] = dialog
     }
 
+    package func dismissClosedPromptNotice() {
+        closedPromptNotice = nil
+    }
+
     private func finish(notice: String) {
         progress = unconfirmedFingerprint == nil ? .ready : .unconfirmed
         self.notice = notice
@@ -1643,7 +1654,10 @@ package final class BlockedCardStore {
             shownSessionCheck = fingerprint == nil ? nil : captureSessionCheck?()
             dialogGeneration += 1
             if let degraded, fingerprint.map(degraded.fingerprint.matches) != true { self.degraded = nil }
-            if fingerprint != nil { isCollapsed = false }
+            if fingerprint != nil {
+                isCollapsed = false
+                closedPromptNotice = nil
+            }
             notice = nil
         }
         let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
@@ -1802,6 +1816,7 @@ package final class BlockedCardStore {
     }
 
     package static let changedMessage = String(localized: "This prompt changed. Check it before answering.")
+    package static let closedMessage = String(localized: "The prompt had already closed, so your answer wasn't sent.")
     private static let unreadMessage = String(localized: "Heeler couldn't read the Agent's screen, so nothing was sent.")
     private static let stoppedMessage = String(
         localized: "The dialog didn't respond the way Heeler expected, so it stopped. Finish here or in the terminal.")

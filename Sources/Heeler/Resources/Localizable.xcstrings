@@ -84596,6 +84596,29 @@
         }
       }
     },
+    "The prompt had already closed, so your answer wasn't sent." : {
+      "comment" : "Chat notice when a card answer found its prompt already gone",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロンプトはすでに閉じていたため、回答は送信されませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该提示已关闭，因此你的回答未发送。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該提示已關閉，因此你的回答未送出。"
+          }
+        }
+      }
+    },
     "The prompt in Advanced Request Fields replaces this Prompt for this Custom model." : {
       "localizations" : {
         "ja" : {
