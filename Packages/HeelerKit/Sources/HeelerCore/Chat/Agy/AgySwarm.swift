@@ -1437,6 +1437,19 @@ package struct AgySwarmMemberTranscript: Sendable {
         for line in lines {
             guard let step = AgyStep.decode(line) else { continue }
             if let index = step.stepIndex {
+                if step.rewindsEarlierSteps, highestStepIndex >= 0, index <= highestStepIndex {
+                    let dropped = seenSteps.filter { $0 >= index }.count
+                    seenSteps = seenSteps.filter { $0 < index }
+                    lineCount = max(0, lineCount - dropped)
+                    highestStepIndex = index
+                    hasSeenPlannerInCurrentTurn = false
+                    latestPlannerCalls = []
+                    resultsSinceLatestPlanner = []
+                    activity = nil
+                    latestStepKind = nil
+                    latestStepStatus = nil
+                    latestStepError = nil
+                }
                 guard seenSteps.insert(index).inserted else { continue }
                 highestStepIndex = max(highestStepIndex, index)
             }
