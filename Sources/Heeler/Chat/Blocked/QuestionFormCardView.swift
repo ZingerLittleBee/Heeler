@@ -99,16 +99,17 @@ struct QuestionFormCard: View {
         BlockedOptionGroup {
             ForEach(Array(question.options.enumerated()), id: \.offset) { @Sendable index, option in
                 MainActorContent {
+                    let detail = question.optionDetail(at: index)
                     if question.isMultiSelect {
                         BlockedOptionRow(
-                            label: option.label, detail: option.detail, mark: .check(draft.isChecked(index))
+                            label: option.label, detail: detail, mark: .check(draft.isChecked(index))
                         ) {
                             draft.toggle(index)
                         }
                         .divided(index > 0)
                     } else {
                         BlockedOptionRow(
-                            label: option.label, detail: option.detail, mark: .choice(draft.isChosen(index))
+                            label: option.label, detail: detail, mark: .choice(draft.isChosen(index))
                         ) {
                             choose(index)
                         }

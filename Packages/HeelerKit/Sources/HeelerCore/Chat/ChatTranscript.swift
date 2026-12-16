@@ -949,6 +949,26 @@ package struct ChatQuestion: Equatable, Codable, Sendable {
         !isMultiSelect && options.contains { $0.preview != nil }
     }
 
+    /// Whether the option at `index` is the one the Agent recommends.
+    package func isRecommendedOption(at index: Int) -> Bool {
+        recommendedIndex == index && options.indices.contains(index)
+    }
+
+    /// The secondary detail line for the option at `index`, surfacing
+    /// `Recommended` when `recommendedIndex == index` while preserving any
+    /// existing option description.
+    package func optionDetail(at index: Int) -> String? {
+        guard options.indices.contains(index) else { return nil }
+        let raw = options[index].detail?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = raw?.isEmpty == false ? raw : nil
+        guard isRecommendedOption(at: index) else { return detail }
+        let badge = String(
+            localized: "Recommended",
+            comment: "Under the answer the agent recommends on a question card")
+        guard let detail, detail != badge else { return badge }
+        return "\(badge) · \(detail)"
+    }
+
     // `queuedAnswer` is deliberately absent: decoding leaves it nil. An
     // entry cached before `recommendedIndex` decodes without one.
     private enum CodingKeys: String, CodingKey {
