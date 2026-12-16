@@ -89,6 +89,73 @@ struct QuestionFormTests {
         #expect(QuestionForm(card: try Self.card("agy-113-ask-question-multiselect-q1-of-2-62x41", singleSelect)) == nil)
     }
 
+    @Test func multiQuestionAgyAskQuestionSurfacesRecommendedIndicator() throws {
+        let json = #"""
+        {"step_index":9,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"ask_question","args":{"questions":[{"question":"Which fruits do you like?","options":["(Recommended) apple","pear","plum"],"is_multi_select":true},{"question":"What is your favorite season?","options":["summer","(Recommended) winter"],"is_multi_select":false}]}}]}
+        """#
+        let step = try #require(AgyStep.decode(ChatLine(offset: 0, length: json.utf8.count, data: Data(json.utf8))))
+        let call = try #require(step.calls.first)
+        let questions = AgyToolCall(entryID: ChatEntryID("agy:9:tool:0"), call: call).questions
+        #expect(questions.count == 2)
+        #expect(questions[0].recommendedIndex == 0)
+        #expect(questions[0].options.map(\.label) == ["apple", "pear", "plum"])
+        #expect(questions[1].recommendedIndex == 1)
+        #expect(questions[1].options.map(\.label) == ["summer", "winter"])
+
+        let request = ChatPendingRequest(
+            entryID: ChatEntryID("agy:9:tool:0"), callID: "agy:9:tool:0", kind: .question, toolName: "ask_question",
+            summary: "Which fruits do you like?", questions: questions)
+        let form = try #require(QuestionForm(card: try Self.card("agy-113-ask-question-multiselect-q1-of-2-62x41", request)))
+        let recommended = String(
+            localized: "Recommended", comment: "Under the answer the agent recommends on a question card")
+
+        #expect(form.questions[0].isRecommendedOption(at: 0))
+        #expect(!form.questions[0].isRecommendedOption(at: 1))
+        #expect(form.questions[0].optionDetail(at: 0) == recommended)
+        #expect(form.questions[0].optionDetail(at: 1) == nil)
+        #expect(form.questions[1].optionDetail(at: 0) == nil)
+        #expect(form.questions[1].optionDetail(at: 1) == recommended)
+    }
+
+    @Test func piQuestionFormCombinesRecommendedIndicatorWithDescriptions() throws {
+        let recommended = String(
+            localized: "Recommended", comment: "Under the answer the agent recommends on a question card")
+        let request = ChatPendingRequest(
+            entryID: ChatEntryID("pi:1"), callID: "call-1", kind: .question, toolName: PiQuestionAnswer.toolName,
+            summary: "Pick cache mode",
+            questions: [
+                ChatQuestion(
+                    id: "cache",
+                    text: "Pick cache mode",
+                    options: [
+                        ChatQuestion.Option(label: "Shared", detail: "Reuse build artifacts"),
+                        ChatQuestion.Option(label: "Isolated", detail: "Clean directory per run"),
+                    ],
+                    recommendedIndex: 0),
+                ChatQuestion(
+                    id: "region",
+                    text: "Pick region",
+                    options: [
+                        ChatQuestion.Option(label: "US East"),
+                        ChatQuestion.Option(label: "EU West", detail: recommended),
+                    ],
+                    recommendedIndex: 1),
+            ])
+        let dialog = try #require(PiQuestionAnswer.dialog(for: request))
+        let form = try #require(QuestionForm(card: BlockedCard(dialog: dialog, request: request)))
+
+        #expect(form.questions[0].optionDetail(at: 0) == "\(recommended) · Reuse build artifacts")
+        #expect(form.questions[0].optionDetail(at: 1) == "Clean directory per run")
+        #expect(form.questions[1].optionDetail(at: 0) == nil)
+        #expect(form.questions[1].optionDetail(at: 1) == recommended)
+
+        let outOfBounds = ChatQuestion(text: "Bounds", options: ["Only"], recommendedIndex: 3)
+        #expect(!outOfBounds.isRecommendedOption(at: 0))
+        #expect(!outOfBounds.isRecommendedOption(at: 3))
+        #expect(outOfBounds.optionDetail(at: 0) == nil)
+        #expect(outOfBounds.optionDetail(at: 3) == nil)
+    }
+
     /// Antigravity CLI's multi-select page takes a written answer with its
     /// checks or alone, since Enter in its `Write-in...` field submits
     /// both. Claude Code's form keeps its Other row in the terminal.

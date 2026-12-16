@@ -1588,6 +1588,7 @@ struct ChatSwarmWorkerDetailView: View {
     private struct BlocksTaskKey: Equatable {
         var memberName: String
         var entryCount: Int
+        var firstEntryID: ChatEntryID?
         var latestEntryID: ChatEntryID?
         var isAssignmentExpanded: Bool
         var expandedEntries: Set<ChatEntryID>
@@ -1599,8 +1600,11 @@ struct ChatSwarmWorkerDetailView: View {
 
     @State private var workerModel = ChatSwarmWorkerModel()
     @State private var transcript: ChatTranscript?
+    @State private var outputs = ChatToolOutputs()
     @State private var failureMessage: String?
     @State private var isLoading = true
+    @State private var wantsEarlier = false
+    @State private var earlierFailure: String?
     @State private var isAssignmentExpanded = false
     @State private var expandedEntries: Set<ChatEntryID> = []
     @State private var disclosureItem: ChatSwarmWorkerItemID?
@@ -1615,10 +1619,17 @@ struct ChatSwarmWorkerDetailView: View {
         chat.agySwarm?.assignmentPost(for: memberName)
     }
 
+    private var older: ChatOlderHistory {
+        guard transcript?.needsOlderHistory == true else { return .reachedStart }
+        if wantsEarlier { return .loading }
+        if let earlierFailure { return .failed(earlierFailure) }
+        return .available
+    }
+
     var body: some View {
         let member = liveMember
         let assignment = assignmentPost
-        let entries = transcript?.entries
+        let entries = transcript.map { outputs.marking($0.entries) }
         let listState = workerModel.buildState(
             memberName: memberName,
             member: member,
@@ -1627,10 +1638,12 @@ struct ChatSwarmWorkerDetailView: View {
             isLoading: isLoading,
             failureMessage: failureMessage,
             entries: entries,
+            older: older,
             expandedEntries: expandedEntries)
         let blocksKey = BlocksTaskKey(
             memberName: memberName,
             entryCount: entries?.count ?? 0,
+            firstEntryID: entries?.first?.id,
             latestEntryID: entries?.last?.id,
             isAssignmentExpanded: isAssignmentExpanded,
             expandedEntries: expandedEntries)
@@ -1669,6 +1682,21 @@ struct ChatSwarmWorkerDetailView: View {
         .onChange(of: liveMember?.status) { _, _ in
             wakePoll()
         }
+        .onChange(of: memberName) { _, _ in
+            transcript = nil
+            outputs = ChatToolOutputs()
+            failureMessage = nil
+            isLoading = true
+            wantsEarlier = false
+            earlierFailure = nil
+            expandedEntries = []
+        }
+        .onChange(of: isHostConnected) { _, connected in
+            guard connected else { return }
+            for id in expandedEntries {
+                loadOutput(id)
+            }
+        }
     }
 
     @ViewBuilder
@@ -1678,6 +1706,8 @@ struct ChatSwarmWorkerDetailView: View {
             workerHeader(member: member)
         case .assignment(let post, let isExpanded, let blocks):
             assignmentRow(post: post, isExpanded: isExpanded, blocks: blocks)
+        case .loadEarlier(let older):
+            olderHistoryRow(older)
         case .loading:
             HStack(spacing: 8) {
                 ProgressView()
@@ -1706,7 +1736,63 @@ struct ChatSwarmWorkerDetailView: View {
                 lineCount: lineCount,
                 isExpanded: isExpanded,
                 blocks: blocks,
-                toggle: { toggleEntry(entry.id) })
+                isHostConnected: isHostConnected,
+                toggle: { toggleEntry(entry.id) },
+                retryOutput: { loadOutput(entry.id) })
+        }
+    }
+
+    @ViewBuilder
+    private func olderHistoryRow(_ older: ChatOlderHistory) -> some View {
+        Group {
+            switch older {
+            case .available:
+                Button("Load Earlier Messages", action: loadEarlier)
+                    .font(.footnote)
+                    .disabled(!isHostConnected)
+            case .loading:
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Loading earlier messages")
+            case .failed(let message):
+                VStack(spacing: 6) {
+                    Text(verbatim: message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Retry", action: loadEarlier)
+                        .font(.footnote)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(!isHostConnected)
+                }
+            case .reachedStart:
+                EmptyView()
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+    }
+
+    private func loadEarlier() {
+        guard isHostConnected, !wantsEarlier, transcript?.needsOlderHistory == true else { return }
+        earlierFailure = nil
+        wantsEarlier = true
+        wakePoll()
+    }
+
+    private func loadOutput(_ id: ChatEntryID) {
+        guard isHostConnected,
+            let member = liveMember,
+            case .tool(let tool)? = transcript?.entries.last(where: { $0.id == id })?.content,
+            let reference = tool.output,
+            outputs.needsRead(id, at: reference)
+        else { return }
+        let conversationID = member.conversationID
+        outputs.begin(id, at: reference)
+        Task {
+            let result = await chat.loadSwarmWorkerOutput(conversationID: conversationID, tool: tool)
+            guard liveMember?.conversationID == conversationID else { return }
+            outputs.finish(id, at: reference, with: result)
         }
     }
 
@@ -1745,13 +1831,17 @@ struct ChatSwarmWorkerDetailView: View {
 
     private func refreshOnce() async {
         guard let member = liveMember else {
+            wantsEarlier = false
             isLoading = false
             return
         }
-        switch await chat.loadSwarmWorkerTranscript(
+        let loadsEarlier = wantsEarlier
+        let result = await chat.loadSwarmWorkerTranscript(
             conversationID: member.conversationID,
-            isWorking: member.status == .working)
-        {
+            isWorking: member.status == .working,
+            loadsEarlier: loadsEarlier)
+        if loadsEarlier { wantsEarlier = false }
+        switch result {
         case .success(let loaded):
             if transcript != loaded {
                 transcript = loaded
@@ -1759,7 +1849,11 @@ struct ChatSwarmWorkerDetailView: View {
             failureMessage = nil
             isLoading = false
         case .failure(let error):
-            failureMessage = error.message
+            if loadsEarlier, case .unreadable(let reason) = error {
+                earlierFailure = reason
+            } else {
+                failureMessage = error.message
+            }
             isLoading = false
         }
     }
@@ -1770,6 +1864,7 @@ struct ChatSwarmWorkerDetailView: View {
             expandedEntries.remove(id)
         } else {
             expandedEntries.insert(id)
+            loadOutput(id)
         }
     }
 
@@ -1853,7 +1948,9 @@ private struct ChatSwarmWorkerEntryView: View {
     let lineCount: Int
     let isExpanded: Bool
     let blocks: [ChatMarkdownBlock]?
+    let isHostConnected: Bool
     let toggle: () -> Void
+    let retryOutput: () -> Void
 
     private static let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
@@ -1868,7 +1965,12 @@ private struct ChatSwarmWorkerEntryView: View {
             }
 
         case .tool(let tool):
-            ChatSwarmWorkerToolRow(tool: tool, isExpanded: isExpanded, toggle: toggle)
+            ChatSwarmWorkerToolRow(
+                tool: tool,
+                isExpanded: isExpanded,
+                isHostConnected: isHostConnected,
+                toggle: toggle,
+                retryOutput: retryOutput)
 
         case .assistant(let message):
             assistantMessage(message.text)
@@ -2051,7 +2153,9 @@ private struct ChatSwarmWorkerEntryView: View {
 private struct ChatSwarmWorkerToolRow: View {
     let tool: ChatToolActivity
     let isExpanded: Bool
+    let isHostConnected: Bool
     let toggle: () -> Void
+    let retryOutput: () -> Void
 
     @ScaledMetric(relativeTo: .subheadline) private var glyphColumn: CGFloat = 16
 
@@ -2069,7 +2173,35 @@ private struct ChatSwarmWorkerToolRow: View {
     }
 
     private var canExpand: Bool {
-        output != nil || changes != nil
+        output != nil || changes != nil || tool.output != nil
+    }
+
+    private var outputContinuation: String? {
+        switch tool.outputRead {
+        case .loading?: return String(localized: "Loading the full output…")
+        case .failed(let message)?, .unavailable(let message)?: return message
+        case .read?, nil:
+            return tool.preview?.isTruncated == true ? String(localized: "Output continues in the terminal.") : nil
+        }
+    }
+
+    private var missingOutputNotice: String? {
+        if let read = tool.outputRead {
+            switch read {
+            case .loading: return String(localized: "Loading output…")
+            case .read: return tool.ran ? String(localized: "No output.") : nil
+            case .failed(let message), .unavailable(let message): return message
+            }
+        }
+        guard tool.output != nil else { return nil }
+        return isHostConnected
+            ? String(localized: "Loading output…")
+            : String(localized: "Output is available when connected.")
+    }
+
+    private var canRetryOutput: Bool {
+        if case .failed? = tool.outputRead { return isHostConnected }
+        return false
     }
 
     /// The Antigravity CLI titles a call by its command, path or pattern
@@ -2096,12 +2228,30 @@ private struct ChatSwarmWorkerToolRow: View {
                 // The list's long press copies the row, so the text here
                 // is not selectable.
                 if let changes {
-                    ChatTerminalChangeLines(
-                        lines: changes.copyText.components(separatedBy: "\n"),
-                        marks: .leading, isSmall: true, cornerRadius: 8, isSelectable: false)
-                        .padding(.bottom, 6)
+                    VStack(alignment: .leading, spacing: 6) {
+                        ChatTerminalChangeLines(
+                            lines: changes.copyText.components(separatedBy: "\n"),
+                            marks: .leading, isSmall: true, cornerRadius: 8, isSelectable: false)
+                        if let note = outputContinuation {
+                            outputStatusLine(note)
+                        }
+                    }
+                    .padding(.bottom, 6)
                 } else if let output {
-                    ChatTerminalText(text: output, isSmall: true, lineLimit: 30, cornerRadius: 8, isSelectable: false)
+                    VStack(alignment: .leading, spacing: 6) {
+                        ChatTerminalText(
+                            text: output,
+                            isSmall: true,
+                            lineLimit: tool.outputRead == .read ? nil : 30,
+                            cornerRadius: 8,
+                            isSelectable: false)
+                        if let note = outputContinuation {
+                            outputStatusLine(note)
+                        }
+                    }
+                    .padding(.bottom, 6)
+                } else if let note = missingOutputNotice {
+                    outputStatusLine(note)
                         .padding(.bottom, 6)
                 }
             }
@@ -2109,6 +2259,24 @@ private struct ChatSwarmWorkerToolRow: View {
         .padding(.horizontal, ChatSheetStyle.rowInset)
         .padding(.vertical, 6)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: Self.ground)
+    }
+
+    private func outputStatusLine(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            if case .loading? = tool.outputRead {
+                ProgressView()
+                    .controlSize(.mini)
+            }
+            Text(verbatim: message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if canRetryOutput {
+                Button("Retry", action: retryOutput)
+                    .font(.caption)
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+            }
+        }
     }
 
     private var heading: some View {

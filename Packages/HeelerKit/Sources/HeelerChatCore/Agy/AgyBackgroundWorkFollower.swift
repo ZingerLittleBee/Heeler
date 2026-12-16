@@ -323,6 +323,7 @@ package struct AgySubagentState: Sendable {
     }
 
     private var seenSteps: Set<Int> = []
+    private var highestStepIndex: Int?
     package private(set) var hasPlannerResponse = false
     package private(set) var hasReply = false
     private var isCompact = false
@@ -341,7 +342,17 @@ package struct AgySubagentState: Sendable {
     package mutating func apply(_ lines: [ChatLine]) {
         for line in lines {
             guard let step = AgyStep.decode(line) else { continue }
-            if let index = step.stepIndex, !seenSteps.insert(index).inserted { continue }
+            if let index = step.stepIndex {
+                if step.rewindsEarlierSteps, let highest = highestStepIndex, index <= highest {
+                    seenSteps = seenSteps.filter { $0 < index }
+                    highestStepIndex = index
+                    pendingCalls.removeAll()
+                    hasReply = false
+                    isCompact = false
+                }
+                guard seenSteps.insert(index).inserted else { continue }
+                highestStepIndex = max(highestStepIndex ?? index, index)
+            }
             latestStepAt = [latestStepAt, step.createdAt, step.systemMessage?.timestamp].compactMap(\.self).max()
             switch step.kind {
             case .userInput:

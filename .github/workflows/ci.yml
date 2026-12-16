@@ -182,6 +182,9 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: xcode-27
     timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: write
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -203,6 +206,9 @@ jobs:
             printf 'key=%s\n' "$prefix-branch-$SOURCES_HASH" >> "$GITHUB_OUTPUT"
             printf 'restore-keys=%s\n' "$prefix-branch-" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Warm up the Swift toolchain
+        run: (xcrun swift package --package-path Packages/HeelerKit --scratch-path "$RUNNER_TEMP/swiftpm-warm-up" dump-package > /dev/null 2>&1 &)
 
       - name: Look up the build cache for this source tree
         id: heelerkit-lookup
@@ -283,11 +289,24 @@ jobs:
         run: make test-ci-macos-unit
 
       - name: Save HeelerKit build cache
+        id: save-heelerkit-cache
         if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.heelerkit-cache.outputs.cache-hit != 'true' && hashFiles('.ci/heelerkit-build-complete') != '' }}
         uses: actions/cache/save@v4
         with:
           path: Packages/HeelerKit/.build
           key: ${{ steps.heelerkit-cache.outputs.cache-primary-key }}
+
+      - name: Delete superseded HeelerKit build caches
+        if: ${{ !cancelled() && steps.save-heelerkit-cache.outcome == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ steps.heelerkit-cache.outputs.cache-primary-key }}
+        run: |
+          gh cache list --ref "$GITHUB_REF" --key macos-heelerkit-build-v2- --limit 100 --json id,key \
+            --jq ".[] | select(.key != env.KEEP) | .id" |
+            while read -r id; do
+              gh cache delete "$id"
+            done
 
       - name: Upload macOS unit diagnostics
         if: failure() && steps.scope.outputs.run == 'true'
@@ -309,6 +328,9 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
+      - name: Warm up the simulator service
+        run: (xcrun simctl list devices > /dev/null 2>&1 &)
+
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0

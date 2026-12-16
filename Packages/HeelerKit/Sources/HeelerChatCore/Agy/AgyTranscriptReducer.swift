@@ -19,7 +19,7 @@ import HeelerCore
 /// ended, so turns record when they started only, and Chat shows no time
 /// worked rather than one that leaves out the reply.
 package struct AgyTranscriptReducer: ChatTranscriptReducer {
-    package static let revision = 11
+    package static let revision = 12
 
     private var steps: [UInt64: AgyStep] = [:]
     private var orderedSteps: [AgyStep] = []
@@ -121,7 +121,7 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
     package mutating func prepend(_ lines: [ChatLine]) { append(lines) }
 
     package func transcript(_ context: ChatProjectionContext) -> ChatTranscript {
-        let ordered = orderedSteps
+        let ordered = AgyStep.resolveRewinds(orderedSteps)
         var projection = Projection(activity: context.activity, windowStart: context.windowStart)
         // A fork's file starts where its parent stopped numbering, without
         // the parent's steps.

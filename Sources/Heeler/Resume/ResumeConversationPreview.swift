@@ -1,4 +1,5 @@
 import SwiftUI
+import HeelerCore
 import HeelerDomain
 
 struct ResumeConversationPreview: View {
@@ -7,6 +8,7 @@ struct ResumeConversationPreview: View {
 
     @State private var preview: ChatCandidatePreview?
     @State private var workspaceID: String?
+    @State private var newDirectory: String?
     @State private var choseWorkspace = false
     @State private var resumingTarget: Target?
 
@@ -49,6 +51,7 @@ struct ResumeConversationPreview: View {
         }
         .onChange(of: store.selectedServerID) {
             workspaceID = store.defaultWorkspaceID
+            newDirectory = nil
         }
     }
 
@@ -107,7 +110,7 @@ struct ResumeConversationPreview: View {
             }
             Button {
                 resumingTarget = target
-                Task { await store.resume(listed, inWorkspace: workspaceID) }
+                Task { await store.resume(listed, inWorkspace: workspaceID, newWorkspaceDirectory: newDirectory) }
             } label: {
                 Label(buttonTitle, systemImage: "play.fill")
                     .fontWeight(.semibold)
@@ -145,17 +148,40 @@ struct ResumeConversationPreview: View {
     }
 
     private var workspacePicker: some View {
-        LabeledContent("Workspace") {
-            Picker("Workspace", selection: $workspaceID) {
-                ForEach(store.workspaces) { workspace in
-                    Text(workspace.label).tag(String?.some(workspace.id))
-                }
-                Text("New Workspace").tag(String?.none)
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-        }
+        StartWorkspacePicker(
+            workspaces: store.workspaces,
+            selectedWorkspaceID: workspaceID,
+            directories: store.directories,
+            newDirectory: newDirectory,
+            isNewWorkspaceSelected: workspaceID == nil,
+            canBrowse: store.selectedServerID != nil,
+            onSelect: { workspaceID = $0 },
+            onSelectDirectory: { path in
+                store.directories.use(path)
+                workspaceID = nil
+                newDirectory = path
+            },
+            onSelectNewWorkspace: {
+                workspaceID = nil
+                newDirectory = nil
+            },
+            makeBrowser: makeDirectoryBrowser,
+            home: home,
+            tintsValue: true)
         .disabled(store.isResuming)
+    }
+
+    private var home: String? {
+        store.home ?? store.selectedServerID.flatMap { store.console.knownHomeDirectory(on: $0) }
+    }
+
+    private func makeDirectoryBrowser() -> RemoteDirectoryBrowser? {
+        guard let hostID = store.selectedServerID else { return nil }
+        let console = store.console
+        return RemoteDirectoryBrowser(
+            initialPath: newDirectory,
+            resolveHome: { try await console.remoteHomeDirectory(on: hostID) },
+            list: { try await console.listRemoteDirectories(at: $0, on: hostID) })
     }
 
     private var canResume: Bool {
@@ -217,6 +243,7 @@ struct ResumeConversationPreview: View {
             }
         }
         if let workspaceID, let label = store.workspaceLabel(workspaceID) { return .workspace(label) }
+        if let newDirectory { return .newWorkspace(store.displayPath(newDirectory)) }
         return .homeWorkspace
     }
 }

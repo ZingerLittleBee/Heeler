@@ -99,6 +99,36 @@ package struct AgyStep: Sendable {
         kind == .plannerResponse && (status == .error || trimmedError != nil)
     }
 
+    package var rewindsEarlierSteps: Bool {
+        switch kind {
+        case .userInput, .plannerResponse, .systemMessage, .checkpoint, .errorMessage:
+            true
+        case .toolResult, .ephemeral, .unknown:
+            false
+        }
+    }
+
+    package static func resolveRewinds(_ steps: [AgyStep]) -> [AgyStep] {
+        var active: [AgyStep] = []
+        active.reserveCapacity(steps.count)
+        var maxStepIndex: Int?
+        for step in steps {
+            guard let index = step.stepIndex else {
+                active.append(step)
+                continue
+            }
+            if step.rewindsEarlierSteps, let currentMax = maxStepIndex, index <= currentMax {
+                if let cut = active.firstIndex(where: { ($0.stepIndex ?? Int.min) >= index }) {
+                    active.removeSubrange(cut...)
+                }
+                maxStepIndex = active.compactMap(\.stepIndex).max()
+            }
+            active.append(step)
+            maxStepIndex = max(maxStepIndex ?? index, index)
+        }
+        return active
+    }
+
     package static func decode(_ line: ChatLine) -> AgyStep? {
         decode(line, using: JSONDecoder())
     }

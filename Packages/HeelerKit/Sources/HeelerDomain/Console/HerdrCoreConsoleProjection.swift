@@ -493,7 +493,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             return
         case .title(let terminal, let title):
             guard let index = records.firstIndex(where: { $0.address == terminal }) else { return }
-            let previousAgent = HerdrCoreAgentRule.agent(in: records[index])
+            let previousRecord = records[index]
+            let previousAgent = HerdrCoreAgentRule.agent(in: previousRecord)
             let wasDone = memory.turnStates(for: host.id)[terminal]?.isDone == true
             records[index].title = title
             let nextAgent = HerdrCoreAgentRule.agent(in: records[index])
@@ -505,6 +506,11 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 return
             }
             guard !isAwaitingSnapshot else { return }
+            if tabLabelCouldChange(for: terminal, from: previousRecord, to: records[index]) {
+                rebuildRows()
+                publish()
+                return
+            }
             if foldTitle(title, for: terminal) {
                 publish()
             }
@@ -648,6 +654,27 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         return true
     }
 
+    private func tabLabelCouldChange(
+        for terminal: String, from previous: HerdrCoreTerminalRecord, to next: HerdrCoreTerminalRecord
+    ) -> Bool {
+        guard let row = terminalsByPane[terminal] else { return false }
+        let isLead = !terminalsByPane.values.contains {
+            $0.tabID == row.tabID && $0.snapshotOrder < row.snapshotOrder
+        }
+        guard isLead else { return false }
+        let rawName = documentTabName(for: next) ?? ""
+        return HerdrCoreOrganization.tabLabel(named: rawName, lead: previous)
+            != HerdrCoreOrganization.tabLabel(named: rawName, lead: next)
+    }
+
+    private func documentTabName(for record: HerdrCoreTerminalRecord) -> String? {
+        guard let spaceID = record.labels["herdr.space"], !spaceID.isEmpty,
+            let tabID = record.labels["herdr.tab"], !tabID.isEmpty,
+            let space = document?.spaces.first(where: { $0.id == spaceID })
+        else { return nil }
+        return space.tabs.first { $0.id == tabID }?.name
+    }
+
     private func foldTitle(_ title: String, for terminal: String) -> Bool {
         let terminalTitle = title.isEmpty ? nil : title
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip)
@@ -785,6 +812,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             rows[record.address]?.gridColumns = record.columns
             rows[record.address]?.gridRows = record.rows
             rows[record.address]?.foregroundCommand = TerminalForegroundCommand.text(of: record)
+            if let tabID = rows[record.address]?.tabID {
+                rows[record.address]?.tabLabelIsAutomatic = organization.automaticTabIDs.contains(tabID)
+            }
         }
         terminalsByPane = rows
         noteDepartedAgents(listed: agents)

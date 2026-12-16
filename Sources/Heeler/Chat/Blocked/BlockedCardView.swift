@@ -438,9 +438,17 @@ private struct BlockedDialogCard: View {
         return card.request?.questions.first { DialogRowScanner.comparable($0.text) == shown }
     }
 
-    private func asked(_ option: DialogOption) -> ChatQuestion.Option? {
+    private func askedIndex(_ option: DialogOption) -> Int? {
         let label = DialogRowScanner.comparable(option.label)
-        return askedQuestion?.options.first { DialogRowScanner.comparable($0.label) == label }
+        return askedQuestion?.options.firstIndex { DialogRowScanner.comparable($0.label) == label }
+    }
+
+    private func asked(_ option: DialogOption) -> ChatQuestion.Option? {
+        askedIndex(option).flatMap { askedQuestion?.options[$0] }
+    }
+
+    private func askedDetail(_ option: DialogOption) -> String? {
+        askedIndex(option).flatMap { askedQuestion?.optionDetail(at: $0) }
     }
 
     /// The answer the terminal has the focus on, which Enter gives. None
@@ -476,7 +484,7 @@ private struct BlockedDialogCard: View {
         optionRows(dialog.options.filter { $0.role == .answer }) { option in
             let asked = asked(option)
             return BlockedOptionRow(
-                label: asked?.label ?? option.label, detail: asked?.detail,
+                label: asked?.label ?? option.label, detail: askedDetail(option) ?? option.detail,
                 mark: .choice(option.ordinal == chosenAnswer)
             ) {
                 showPreview(of: option.ordinal)
@@ -520,7 +528,8 @@ private struct BlockedDialogCard: View {
         } else if isMultiSelect {
             optionRows(dialog.options.filter { $0.role == .answer }) { option in
                 BlockedOptionRow(
-                    label: option.label, detail: option.detail, mark: .check(selection.contains(option.ordinal)),
+                    label: option.label, detail: option.detail ?? askedDetail(option),
+                    mark: .check(selection.contains(option.ordinal)),
                     accessory: noteAccessory(option)
                 ) {
                     selection.formSymmetricDifference([option.ordinal])
@@ -643,7 +652,8 @@ private struct BlockedDialogCard: View {
                     MainActorContent {
                         let ordinal = index + 1
                         BlockedOptionRow(
-                            label: option.label, detail: option.detail, mark: .choice(ordinal == currentIndex)
+                            label: option.label, detail: asked.optionDetail(at: index),
+                            mark: .choice(ordinal == currentIndex)
                         ) {
                             perform(.choose(ordinal: ordinal))
                         }
@@ -787,8 +797,9 @@ private struct BlockedDialogCard: View {
     }
 
     private func answerRow(_ option: DialogOption) -> BlockedOptionRow {
-        BlockedOptionRow(
-            label: option.label, detail: option.detail, emphasis: emphasis(of: option),
+        let detail = option.detail ?? (option.role == .answer ? askedDetail(option) : nil)
+        return BlockedOptionRow(
+            label: option.label, detail: detail, emphasis: emphasis(of: option),
             accessory: noteAccessory(option)
         ) {
             perform(.choose(ordinal: option.ordinal))
