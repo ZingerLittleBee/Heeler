@@ -1006,6 +1006,10 @@ package final class ConsoleListPresentationStore {
         PinnedWorkspacesStore.repositoryKey(repoKey)
     }
 
+    package nonisolated static func isRepositoryWorkspaceID(_ workspaceID: String) -> Bool {
+        workspaceID.hasPrefix("repository:")
+    }
+
     private static func layoutRendersStatus(_ layout: AgentRowLayout) -> Bool {
         let allRows = layout.rows + layout.rowsByAgent.values.flatMap { $0 } + (layout.trailing ?? [])
         return allRows.contains { row in
