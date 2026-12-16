@@ -11,6 +11,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
     case flat
     case grouped
     case byWorkspace
+    case byHostAndWorkspace
 
     package var id: Self { self }
 
@@ -20,6 +21,7 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
         case .flat: String(localized: "All Agents")
         case .grouped: String(localized: "By Host")
         case .byWorkspace: String(localized: "By Workspace")
+        case .byHostAndWorkspace: String(localized: "By Host & Workspace")
         }
     }
 
@@ -30,7 +32,18 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
         case .flat: "list.bullet"
         case .grouped: "list.bullet.indent"
         case .byWorkspace: "rectangle.3.group"
+        case .byHostAndWorkspace: "rectangle.stack"
         }
+    }
+
+    /// Whether this presentation organizes rows under collapsible Host headers.
+    package var usesHostSections: Bool {
+        self == .grouped || self == .byHostAndWorkspace
+    }
+
+    /// Whether this presentation groups Agents into Workspace cards.
+    package var usesWorkspaceCards: Bool {
+        self == .byWorkspace || self == .byHostAndWorkspace
     }
 }
 
@@ -543,6 +556,8 @@ package final class ConsoleListPresentationStore {
         (key: ConsoleSectionsCacheKey, sections: [ConsoleHostSection], visibleAgentIDs: [ConsoleAgent.ID])?
     @ObservationIgnored private var cachedConsoleWorkspaceCards:
         (key: ConsoleWorkspaceCardsCacheKey, cards: [ConsoleWorkspaceCard], visibleAgentIDs: [ConsoleAgent.ID])?
+    @ObservationIgnored private var cachedConsoleHostWorkspaceSections:
+        (key: ConsoleHostWorkspaceSectionsCacheKey, sections: [ConsoleHostWorkspaceSection], visibleAgentIDs: [ConsoleAgent.ID])?
 
     package struct FilteredAgentSlice: Equatable {
         package let hostFiltered: [ConsoleAgent]
@@ -607,6 +622,28 @@ package final class ConsoleListPresentationStore {
         let trimmedSearch: String
         let statusFilter: Set<ConsoleAgentStatusFilter>
         let collapsedWorkspaceIDs: Set<ConsoleWorkspaceSection.ID>
+    }
+
+    private struct ConsoleHostWorkspaceSectionsCacheKey: Equatable {
+        let consoleID: ObjectIdentifier
+        let pinsID: ObjectIdentifier
+        let pinsRevision: UInt64
+        let orderFreezeGeneration: UInt64
+        let isOrderFrozen: Bool
+        let hosts: [Host]
+        let agentsRevision: UInt64
+        let offlineSavedAgentIDs: Set<ConsoleAgent.ID>
+        let savedStructuresRevision: UInt64
+        let workspacesRevision: UInt64
+        let hostStatuses: [Host.ID: EventsSessionStatus]
+        let awaitingSnapshot: Set<Host.ID>
+        let issues: [ConsoleHostStatusPresentation]
+        let filteredHostIDs: Set<Host.ID>
+        let trimmedSearch: String
+        let statusFilter: Set<ConsoleAgentStatusFilter>
+        let collapsedHostIDs: Set<Host.ID>
+        let collapsedWorkspaceIDs: Set<ConsoleWorkspaceSection.ID>
+        let workspaceGroupsRevision: UInt64
     }
 
     private struct QualifierAgentKey: Equatable {
@@ -749,6 +786,7 @@ package final class ConsoleListPresentationStore {
         cachedFilteredSlice = nil
         cachedConsoleSections = nil
         cachedConsoleWorkspaceCards = nil
+        cachedConsoleHostWorkspaceSections = nil
     }
 
     /// Returns `agents` in canonical priority order when at the top of the list,
@@ -954,7 +992,7 @@ package final class ConsoleListPresentationStore {
         return qualifiers
     }
 
-    private static func repositoryWorkspaceID(_ repoKey: String) -> String {
+    package nonisolated static func repositoryWorkspaceID(_ repoKey: String) -> String {
         "repository:\(repoKey)"
     }
 
@@ -1008,201 +1046,22 @@ package final class ConsoleListPresentationStore {
             nextFrozenWorkspaceRank = lastDisplayedWorkspaceIDs.count
         }
 
-        let groupTrees = groups.flatMap { group -> [[ConsoleWorkspaceSection]] in
-            let serverTrees = group.servers.enumerated().flatMap { serverOffset, host
-                -> [(rank: Int, serverOffset: Int, treeOffset: Int, sections: [ConsoleWorkspaceSection])] in
-                let hostAgents = agentsByHost[host.id] ?? []
-                let buckets = Dictionary(grouping: hostAgents, by: \.agent.workspaceID)
-                var order: [String] = []
-                var seenOrder: Set<String> = []
-                for agent in hostAgents where seenOrder.insert(agent.agent.workspaceID).inserted {
-                    order.append(agent.agent.workspaceID)
-                }
-
-                let everyAgent = allAgentsByHost[host.id] ?? []
-                let allBuckets = isSearching
-                    ? Dictionary(grouping: everyAgent, by: \.agent.workspaceID)
-                    : buckets
-                let saved = savedStructures[host.id] ?? []
-                let savedByID = Dictionary(saved.map { ($0.id, $0) }) { first, _ in first }
-                var allOrder: [String] = []
-                var seenAllOrder: Set<String> = []
-                for agent in everyAgent where seenAllOrder.insert(agent.agent.workspaceID).inserted {
-                    allOrder.append(agent.agent.workspaceID)
-                }
-                for workspace in saved where seenAllOrder.insert(workspace.id).inserted {
-                    allOrder.append(workspace.id)
-                }
-                var checkoutByWorkspace: [String: RepositoryCheckout] = [:]
-                checkoutByWorkspace.reserveCapacity(allOrder.count)
-                for workspaceID in allOrder {
-                    if let info = allBuckets[workspaceID]?.first(where: { $0.repositoryCheckout != nil })?.repositoryCheckout
-                        ?? savedByID[workspaceID]?.checkout
-                    {
-                        checkoutByWorkspace[workspaceID] = info
-                    }
-                }
-                var mainCheckoutByRepo: [String: String] = [:]
-                for workspaceID in order {
-                    if let info = checkoutByWorkspace[workspaceID], !info.isLinkedWorktree,
-                        mainCheckoutByRepo[info.repoKey] == nil
-                    {
-                        mainCheckoutByRepo[info.repoKey] = workspaceID
-                    }
-                }
-                for workspaceID in allOrder {
-                    if let info = checkoutByWorkspace[workspaceID], !info.isLinkedWorktree,
-                        mainCheckoutByRepo[info.repoKey] == nil
-                    {
-                        mainCheckoutByRepo[info.repoKey] = workspaceID
-                    }
-                }
-                let open = workspaces[host.id] ?? []
-                let openByID = Dictionary(open.map { ($0.id, $0) }) { first, _ in first }
-                var openMainByRepo: [String: ConsoleWorkspace] = [:]
-                for workspace in open {
-                    if let info = workspace.checkout, !info.isLinkedWorktree, openMainByRepo[info.repoKey] == nil {
-                        openMainByRepo[info.repoKey] = workspace
-                    }
-                }
-                var repositoryNames: [String: String] = [:]
-                for workspaceID in allOrder {
-                    guard let info = checkoutByWorkspace[workspaceID], info.isLinkedWorktree,
-                        mainCheckoutByRepo[info.repoKey] == nil
-                    else { continue }
-                    if let main = openMainByRepo[info.repoKey], let mainInfo = main.checkout {
-                        mainCheckoutByRepo[info.repoKey] = main.id
-                        checkoutByWorkspace[main.id] = mainInfo
-                    } else {
-                        let standIn = Self.repositoryWorkspaceID(info.repoKey)
-                        mainCheckoutByRepo[info.repoKey] = standIn
-                        repositoryNames[standIn] = info.repoName
-                        checkoutByWorkspace[standIn] = RepositoryCheckout(
-                            repoKey: info.repoKey, repoName: info.repoName, repoRoot: info.repoRoot,
-                            checkoutPath: info.repoRoot, isLinkedWorktree: false)
-                    }
-                }
-                func parent(of workspaceID: String) -> String? {
-                    guard let info = checkoutByWorkspace[workspaceID], info.isLinkedWorktree else { return nil }
-                    return mainCheckoutByRepo[info.repoKey]
-                }
-                var parentOf: [String: String] = [:]
-                for workspaceID in order {
-                    if let parent = parent(of: workspaceID) { parentOf[workspaceID] = parent }
-                }
-                var childrenOf: [String: [String]] = [:]
-                for workspaceID in order {
-                    if let parent = parentOf[workspaceID] { childrenOf[parent, default: []].append(workspaceID) }
-                }
-                if !isSearching {
-                    for workspace in saved where buckets[workspace.id] == nil {
-                        guard let parent = parent(of: workspace.id) else { continue }
-                        parentOf[workspace.id] = parent
-                        childrenOf[parent, default: []].append(workspace.id)
-                    }
-                }
-
-                func members(_ workspaceID: String) -> [ConsoleAgent] { buckets[workspaceID] ?? [] }
-                func section(_ workspaceID: String) -> ConsoleWorkspaceSection {
-                    let label = ((allBuckets[workspaceID] ?? []).map(\.workspaceLabel)
-                        + [savedByID[workspaceID]?.label, openByID[workspaceID]?.label, repositoryNames[workspaceID]])
-                        .compactMap { $0 }
-                        .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-                    let id = ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: workspaceID)
-                    let parentID = parentOf[workspaceID].map {
-                        ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: $0)
-                    }
-                    var section = ConsoleWorkspaceSection(
-                        id: id, title: label ?? (workspaceID.isEmpty ? String(localized: "Unknown Workspace") : workspaceID),
-                        hostName: host.hostName, agents: members(workspaceID),
-                        isCollapsed: !isSearching && collapsedIDs.contains(id),
-                        parentID: parentID)
-                    if let info = checkoutByWorkspace[workspaceID] {
-                        section.checkout = info
-                        section.pathText = (allBuckets[workspaceID]?.first ?? everyAgent.first)?
-                            .displayPath(info.checkoutPath)
-                    }
-                    return section
-                }
-
-                var emitted: Set<String> = []
-                var trees: [[ConsoleWorkspaceSection]] = []
-                for workspaceID in order {
-                    let top = parentOf[workspaceID] ?? workspaceID
-                    guard emitted.insert(top).inserted else { continue }
-                    var tree = [section(top)]
-                    var children = [ConsoleWorkspaceSection]()
-                    for child in childrenOf[top] ?? [] where emitted.insert(child).inserted {
-                        children.append(section(child))
-                    }
-                    if freezeSections {
-                        for item in children where frozenWorkspaceRanks[item.id] == nil {
-                            frozenWorkspaceRanks[item.id] = nextFrozenWorkspaceRank
-                            nextFrozenWorkspaceRank += 1
-                        }
-                        let canonicalChildren = children.map(\.id)
-                        children.sort {
-                            (frozenWorkspaceRanks[$0.id] ?? Int.max) < (frozenWorkspaceRanks[$1.id] ?? Int.max)
-                        }
-                        if !hadDeferredReorder, children.map(\.id) != canonicalChildren {
-                            hadDeferredReorder = true
-                        }
-                    }
-                    tree.append(contentsOf: children)
-                    trees.append(tree)
-                }
-                return trees.enumerated().map { treeOffset, tree in
-                    let rank = tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
-                    return (rank, serverOffset, treeOffset, tree)
-                }
-            }
-            if group.servers.count <= 1 {
-                return serverTrees.map(\.sections)
-            }
-            return serverTrees
-                .sorted { ($0.rank, $0.serverOffset, $0.treeOffset) < ($1.rank, $1.serverOffset, $1.treeOffset) }
-                .map(\.sections)
+        let groupTrees = groups.flatMap { group in
+            workspaceTrees(
+                for: group,
+                agentsByHost: agentsByHost,
+                allAgentsByHost: allAgentsByHost,
+                agentPositions: agentPositions,
+                savedStructures: savedStructures,
+                workspaces: workspaces,
+                collapsedIDs: collapsedIDs,
+                isSearching: isSearching,
+                freezeSections: freezeSections)
         }
 
-        let canonicalTrees: [[ConsoleWorkspaceSection]]
-        if offlineSavedAgentIDs.isEmpty {
-            canonicalTrees = groupTrees
-        } else {
-            var connectedTrees: [[ConsoleWorkspaceSection]] = []
-            var offlineTrees: [[ConsoleWorkspaceSection]] = []
-            for tree in groupTrees {
-                let treeAgents = tree.flatMap(\.agents)
-                if !treeAgents.isEmpty && treeAgents.allSatisfy({ offlineSavedAgentIDs.contains($0.id) }) {
-                    offlineTrees.append(tree)
-                } else {
-                    connectedTrees.append(tree)
-                }
-            }
-            canonicalTrees = connectedTrees + offlineTrees
-        }
-
-        let orderedTrees: [[ConsoleWorkspaceSection]]
-        if freezeSections {
-            for tree in canonicalTrees {
-                if let top = tree.first, frozenWorkspaceRanks[top.id] == nil {
-                    frozenWorkspaceRanks[top.id] = nextFrozenWorkspaceRank
-                    nextFrozenWorkspaceRank += 1
-                }
-            }
-            let sortedTrees = canonicalTrees.sorted { lhs, rhs in
-                let lhsRank = lhs.first.flatMap { frozenWorkspaceRanks[$0.id] } ?? Int.max
-                let rhsRank = rhs.first.flatMap { frozenWorkspaceRanks[$0.id] } ?? Int.max
-                return lhsRank < rhsRank
-            }
-            if !hadDeferredReorder,
-                sortedTrees.map({ $0.first?.id }) != canonicalTrees.map({ $0.first?.id })
-            {
-                hadDeferredReorder = true
-            }
-            orderedTrees = sortedTrees
-        } else {
-            orderedTrees = canonicalTrees
-        }
+        let canonicalTrees = orderedConnectedBeforeOffline(
+            groupTrees, offlineSavedAgentIDs: offlineSavedAgentIDs)
+        let orderedTrees = applyFrozenTreeOrder(canonicalTrees, freezeSections: freezeSections)
 
         let projected = orderedTrees.flatMap { $0 }
 
@@ -1214,6 +1073,343 @@ package final class ConsoleListPresentationStore {
             nextFrozenWorkspaceRank = 0
         }
         return projected
+    }
+
+    /// Projects collapsible Host sections containing each Host's Workspace
+    /// cards partitioned into user-defined custom Workspace groups (when any
+    /// exist on that Host) followed by ungrouped Workspace cards.
+    package func hostWorkspaceSections(
+        hosts: [Host],
+        agents: [ConsoleAgent],
+        savedStructures: [Host.ID: [ChatCachedWorkspace]] = [:],
+        workspaces: [Host.ID: [ConsoleWorkspace]] = [:],
+        offlineSavedAgentIDs: Set<ConsoleAgent.ID> = [],
+        hostStatuses: [Host.ID: EventsSessionStatus] = [:],
+        hostStandingFailures: [Host.ID: TransportError] = [:],
+        hostsAwaitingSnapshot: Set<Host.ID> = [],
+        hostSyncErrors: [Host.ID: String] = [:],
+        statusPresentations: [Host.ID: ConsoleHostStatusPresentation]? = nil,
+        filteredHostIDs: Set<Host.ID> = [],
+        searchQuery: String = ""
+    ) -> [ConsoleHostWorkspaceSection] {
+        let isNarrowed = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !statusFilter.isEmpty
+        let effectiveAgents = orderedAgents(agents, searchQuery: searchQuery)
+        let collapsedIDs = collapsedWorkspaceIDs
+        let searched = searchedAgents(effectiveAgents, searchQuery: searchQuery)
+        let agentsByHost = Dictionary(grouping: searched, by: \.hostID)
+        let allAgentsByHost = isNarrowed
+            ? Dictionary(grouping: effectiveAgents, by: \.hostID)
+            : agentsByHost
+        let agentPositions = Dictionary(
+            searched.enumerated().map { ($0.element.id, $0.offset) },
+            uniquingKeysWith: { first, _ in first })
+        let visible = hosts.filter { filteredHostIDs.isEmpty || filteredHostIDs.contains($0.id) }
+        let groups = ConsoleHostSectionGroup.grouping(visible)
+        let freezeSections = isOrderFrozen && !isNarrowed
+        if freezeSections, frozenWorkspaceRanks.isEmpty, !lastDisplayedWorkspaceIDs.isEmpty {
+            frozenWorkspaceRanks = Dictionary(
+                lastDisplayedWorkspaceIDs.enumerated().map { ($0.element, $0.offset) },
+                uniquingKeysWith: { first, _ in first })
+            nextFrozenWorkspaceRank = lastDisplayedWorkspaceIDs.count
+        }
+
+        let customGroups = workspaceGroups.groups
+        var displayedWorkspaceIDs: [ConsoleWorkspaceSection.ID] = []
+
+        let sections: [ConsoleHostWorkspaceSection] = groups.compactMap { group in
+            guard let first = group.servers.first else { return nil }
+            let servers = group.servers.map { host in
+                let isAwaitingSnapshot = hostsAwaitingSnapshot.contains(host.id)
+                let issue: ConsoleHostStatusPresentation? =
+                    if let statusPresentations {
+                        statusPresentations[host.id]
+                    } else {
+                        ConsoleHostStatusPresentation(
+                            host: host,
+                            status: hostStatuses[host.id],
+                            standingFailure: hostStandingFailures[host.id],
+                            isAwaitingSnapshot: isAwaitingSnapshot,
+                            syncError: hostSyncErrors[host.id])
+                    }
+                return ConsoleHostServerState(
+                    hostID: host.id, connectionStatus: hostStatuses[host.id],
+                    isAwaitingSnapshot: isAwaitingSnapshot, issue: issue)
+            }
+            let hostAgents: [ConsoleAgent]
+            if group.servers.count == 1 {
+                hostAgents = agentsByHost[first.id] ?? []
+            } else {
+                let serverIDs = Set(group.servers.map(\.id))
+                hostAgents = searched.filter { serverIDs.contains($0.hostID) }
+            }
+            let rawTrees = workspaceTrees(
+                for: group,
+                agentsByHost: agentsByHost,
+                allAgentsByHost: allAgentsByHost,
+                agentPositions: agentPositions,
+                savedStructures: savedStructures,
+                workspaces: workspaces,
+                collapsedIDs: collapsedIDs,
+                isSearching: isNarrowed,
+                freezeSections: freezeSections)
+            let canonicalTrees = orderedConnectedBeforeOffline(
+                rawTrees, offlineSavedAgentIDs: offlineSavedAgentIDs)
+            let orderedTrees = applyFrozenTreeOrder(canonicalTrees, freezeSections: freezeSections)
+            let hostSections = orderedTrees.flatMap { $0 }
+            let cards = ConsoleWorkspaceCard.cards(hostSections)
+
+            if hostAgents.isEmpty && cards.isEmpty
+                && (isNarrowed || !group.keepsEmptySection(servers, listsTerminals: false))
+            {
+                return nil
+            }
+            displayedWorkspaceIDs.append(contentsOf: hostSections.map(\.id))
+
+            let hostIDs = group.servers.map(\.id)
+            let partitioned = ConsoleWorkspaceGroup.partition(
+                cards,
+                hostIDs: hostIDs,
+                groups: customGroups,
+                memberIDs: \.groupMemberIDs)
+            let groupSections = partitioned.grouped.map { item in
+                ConsoleWorkspaceGroupSection(
+                    id: item.group.id,
+                    name: item.group.name,
+                    hostIDs: hostIDs,
+                    cards: item.items,
+                    isCollapsed: !isNarrowed && workspaceGroups.isCollapsed(item.group.id))
+            }
+            let hostSection = ConsoleHostSection(
+                hostID: first.id,
+                hostName: group.name,
+                icon: group.icon,
+                servers: servers,
+                agents: hostAgents,
+                isCollapsed: !isNarrowed && isCollapsed(hostIDs),
+                statusCounts: ConsoleHostAgentStatusCounts(agents: hostAgents))
+            return ConsoleHostWorkspaceSection(
+                host: hostSection,
+                workspaceGroups: groupSections,
+                ungroupedCards: partitioned.ungrouped)
+        }
+
+        if freezeSections {
+            lastDisplayedWorkspaceIDs = displayedWorkspaceIDs
+        } else if !isNarrowed {
+            lastDisplayedWorkspaceIDs = displayedWorkspaceIDs
+            frozenWorkspaceRanks.removeAll(keepingCapacity: true)
+            nextFrozenWorkspaceRank = 0
+        }
+        return sections
+    }
+
+    private func workspaceTrees(
+        for group: ConsoleHostSectionGroup,
+        agentsByHost: [Host.ID: [ConsoleAgent]],
+        allAgentsByHost: [Host.ID: [ConsoleAgent]],
+        agentPositions: [ConsoleAgent.ID: Int],
+        savedStructures: [Host.ID: [ChatCachedWorkspace]],
+        workspaces: [Host.ID: [ConsoleWorkspace]],
+        collapsedIDs: Set<ConsoleWorkspaceSection.ID>,
+        isSearching: Bool,
+        freezeSections: Bool
+    ) -> [[ConsoleWorkspaceSection]] {
+        let serverTrees = group.servers.enumerated().flatMap { serverOffset, host
+            -> [(rank: Int, serverOffset: Int, treeOffset: Int, sections: [ConsoleWorkspaceSection])] in
+            let hostAgents = agentsByHost[host.id] ?? []
+            let buckets = Dictionary(grouping: hostAgents, by: \.agent.workspaceID)
+            var order: [String] = []
+            var seenOrder: Set<String> = []
+            for agent in hostAgents where seenOrder.insert(agent.agent.workspaceID).inserted {
+                order.append(agent.agent.workspaceID)
+            }
+
+            let everyAgent = allAgentsByHost[host.id] ?? []
+            let allBuckets = isSearching
+                ? Dictionary(grouping: everyAgent, by: \.agent.workspaceID)
+                : buckets
+            let saved = savedStructures[host.id] ?? []
+            let savedByID = Dictionary(saved.map { ($0.id, $0) }) { first, _ in first }
+            var allOrder: [String] = []
+            var seenAllOrder: Set<String> = []
+            for agent in everyAgent where seenAllOrder.insert(agent.agent.workspaceID).inserted {
+                allOrder.append(agent.agent.workspaceID)
+            }
+            for workspace in saved where seenAllOrder.insert(workspace.id).inserted {
+                allOrder.append(workspace.id)
+            }
+            var checkoutByWorkspace: [String: RepositoryCheckout] = [:]
+            checkoutByWorkspace.reserveCapacity(allOrder.count)
+            for workspaceID in allOrder {
+                if let info = allBuckets[workspaceID]?.first(where: { $0.repositoryCheckout != nil })?.repositoryCheckout
+                    ?? savedByID[workspaceID]?.checkout
+                {
+                    checkoutByWorkspace[workspaceID] = info
+                }
+            }
+            var mainCheckoutByRepo: [String: String] = [:]
+            for workspaceID in order {
+                if let info = checkoutByWorkspace[workspaceID], !info.isLinkedWorktree,
+                    mainCheckoutByRepo[info.repoKey] == nil
+                {
+                    mainCheckoutByRepo[info.repoKey] = workspaceID
+                }
+            }
+            for workspaceID in allOrder {
+                if let info = checkoutByWorkspace[workspaceID], !info.isLinkedWorktree,
+                    mainCheckoutByRepo[info.repoKey] == nil
+                {
+                    mainCheckoutByRepo[info.repoKey] = workspaceID
+                }
+            }
+            let open = workspaces[host.id] ?? []
+            let openByID = Dictionary(open.map { ($0.id, $0) }) { first, _ in first }
+            var openMainByRepo: [String: ConsoleWorkspace] = [:]
+            for workspace in open {
+                if let info = workspace.checkout, !info.isLinkedWorktree, openMainByRepo[info.repoKey] == nil {
+                    openMainByRepo[info.repoKey] = workspace
+                }
+            }
+            var repositoryNames: [String: String] = [:]
+            for workspaceID in allOrder {
+                guard let info = checkoutByWorkspace[workspaceID], info.isLinkedWorktree,
+                    mainCheckoutByRepo[info.repoKey] == nil
+                else { continue }
+                if let main = openMainByRepo[info.repoKey], let mainInfo = main.checkout {
+                    mainCheckoutByRepo[info.repoKey] = main.id
+                    checkoutByWorkspace[main.id] = mainInfo
+                } else {
+                    let standIn = Self.repositoryWorkspaceID(info.repoKey)
+                    mainCheckoutByRepo[info.repoKey] = standIn
+                    repositoryNames[standIn] = info.repoName
+                    checkoutByWorkspace[standIn] = RepositoryCheckout(
+                        repoKey: info.repoKey, repoName: info.repoName, repoRoot: info.repoRoot,
+                        checkoutPath: info.repoRoot, isLinkedWorktree: false)
+                }
+            }
+            func parent(of workspaceID: String) -> String? {
+                guard let info = checkoutByWorkspace[workspaceID], info.isLinkedWorktree else { return nil }
+                return mainCheckoutByRepo[info.repoKey]
+            }
+            var parentOf: [String: String] = [:]
+            for workspaceID in order {
+                if let parent = parent(of: workspaceID) { parentOf[workspaceID] = parent }
+            }
+            var childrenOf: [String: [String]] = [:]
+            for workspaceID in order {
+                if let parent = parentOf[workspaceID] { childrenOf[parent, default: []].append(workspaceID) }
+            }
+            if !isSearching {
+                for workspace in saved where buckets[workspace.id] == nil {
+                    guard let parent = parent(of: workspace.id) else { continue }
+                    parentOf[workspace.id] = parent
+                    childrenOf[parent, default: []].append(workspace.id)
+                }
+            }
+
+            func members(_ workspaceID: String) -> [ConsoleAgent] { buckets[workspaceID] ?? [] }
+            func section(_ workspaceID: String) -> ConsoleWorkspaceSection {
+                let label = ((allBuckets[workspaceID] ?? []).map(\.workspaceLabel)
+                    + [savedByID[workspaceID]?.label, openByID[workspaceID]?.label, repositoryNames[workspaceID]])
+                    .compactMap { $0 }
+                    .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                let id = ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: workspaceID)
+                let parentID = parentOf[workspaceID].map {
+                    ConsoleWorkspaceSection.ID(hostID: host.id, workspaceID: $0)
+                }
+                var section = ConsoleWorkspaceSection(
+                    id: id, title: label ?? (workspaceID.isEmpty ? String(localized: "Unknown Workspace") : workspaceID),
+                    hostName: host.hostName, agents: members(workspaceID),
+                    isCollapsed: !isSearching && collapsedIDs.contains(id),
+                    parentID: parentID)
+                if let info = checkoutByWorkspace[workspaceID] {
+                    section.checkout = info
+                    section.pathText = (allBuckets[workspaceID]?.first ?? everyAgent.first)?
+                        .displayPath(info.checkoutPath)
+                }
+                return section
+            }
+
+            var emitted: Set<String> = []
+            var trees: [[ConsoleWorkspaceSection]] = []
+            for workspaceID in order {
+                let top = parentOf[workspaceID] ?? workspaceID
+                guard emitted.insert(top).inserted else { continue }
+                var tree = [section(top)]
+                var children = [ConsoleWorkspaceSection]()
+                for child in childrenOf[top] ?? [] where emitted.insert(child).inserted {
+                    children.append(section(child))
+                }
+                if freezeSections {
+                    for item in children where frozenWorkspaceRanks[item.id] == nil {
+                        frozenWorkspaceRanks[item.id] = nextFrozenWorkspaceRank
+                        nextFrozenWorkspaceRank += 1
+                    }
+                    let canonicalChildren = children.map(\.id)
+                    children.sort {
+                        (frozenWorkspaceRanks[$0.id] ?? Int.max) < (frozenWorkspaceRanks[$1.id] ?? Int.max)
+                    }
+                    if !hadDeferredReorder, children.map(\.id) != canonicalChildren {
+                        hadDeferredReorder = true
+                    }
+                }
+                tree.append(contentsOf: children)
+                trees.append(tree)
+            }
+            return trees.enumerated().map { treeOffset, tree in
+                let rank = tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
+                return (rank, serverOffset, treeOffset, tree)
+            }
+        }
+        if group.servers.count <= 1 {
+            return serverTrees.map(\.sections)
+        }
+        return serverTrees
+            .sorted { ($0.rank, $0.serverOffset, $0.treeOffset) < ($1.rank, $1.serverOffset, $1.treeOffset) }
+            .map(\.sections)
+    }
+
+    private func orderedConnectedBeforeOffline(
+        _ trees: [[ConsoleWorkspaceSection]],
+        offlineSavedAgentIDs: Set<ConsoleAgent.ID>
+    ) -> [[ConsoleWorkspaceSection]] {
+        guard !offlineSavedAgentIDs.isEmpty else { return trees }
+        var connectedTrees: [[ConsoleWorkspaceSection]] = []
+        var offlineTrees: [[ConsoleWorkspaceSection]] = []
+        for tree in trees {
+            let treeAgents = tree.flatMap(\.agents)
+            if !treeAgents.isEmpty && treeAgents.allSatisfy({ offlineSavedAgentIDs.contains($0.id) }) {
+                offlineTrees.append(tree)
+            } else {
+                connectedTrees.append(tree)
+            }
+        }
+        return connectedTrees + offlineTrees
+    }
+
+    private func applyFrozenTreeOrder(
+        _ canonicalTrees: [[ConsoleWorkspaceSection]],
+        freezeSections: Bool
+    ) -> [[ConsoleWorkspaceSection]] {
+        guard freezeSections else { return canonicalTrees }
+        for tree in canonicalTrees {
+            if let top = tree.first, frozenWorkspaceRanks[top.id] == nil {
+                frozenWorkspaceRanks[top.id] = nextFrozenWorkspaceRank
+                nextFrozenWorkspaceRank += 1
+            }
+        }
+        let sortedTrees = canonicalTrees.sorted { lhs, rhs in
+            let lhsRank = lhs.first.flatMap { frozenWorkspaceRanks[$0.id] } ?? Int.max
+            let rhsRank = rhs.first.flatMap { frozenWorkspaceRanks[$0.id] } ?? Int.max
+            return lhsRank < rhsRank
+        }
+        if !hadDeferredReorder,
+            sortedTrees.map({ $0.first?.id }) != canonicalTrees.map({ $0.first?.id })
+        {
+            hadDeferredReorder = true
+        }
+        return sortedTrees
     }
 
     package func toggleWorkspace(_ id: ConsoleWorkspaceSection.ID) {
@@ -1302,6 +1498,7 @@ package final class ConsoleListPresentationStore {
     }
 
     package private(set) var mode: ConsoleListPresentationMode
+    package let workspaceGroups: ConsoleWorkspaceGroupStore
     private var collapsedHostIDs: Set<Host.ID>
     private var collapsedWorkspaceIDs: Set<ConsoleWorkspaceSection.ID>
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
@@ -1309,6 +1506,7 @@ package final class ConsoleListPresentationStore {
 
     package init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        workspaceGroups = ConsoleWorkspaceGroupStore(defaults: defaults)
         mode =
             defaults.string(forKey: Self.modeDefaultsKey)
             .flatMap(ConsoleListPresentationMode.init(rawValue:)) ?? .flat
@@ -1501,6 +1699,73 @@ package final class ConsoleListPresentationStore {
             let visibleIDs = cards.flatMap(\.visibleAgentIDs)
             cachedConsoleWorkspaceCards = (key, cards, visibleIDs)
             return (cards, visibleIDs)
+        }
+    }
+
+    package func hostWorkspaceSectionsWithVisibleIDs(
+        hosts: [Host],
+        console: ConsoleStore,
+        filteredHostIDs: Set<Host.ID> = [],
+        searchQuery: String = ""
+    ) -> (sections: [ConsoleHostWorkspaceSection], visibleAgentIDs: [ConsoleAgent.ID]) {
+        let freezeGen = orderFreezeGeneration
+        let statusFilter = self.statusFilter
+        let collapsedHosts = self.collapsedHostIDs
+        let collapsedWorkspaces = self.collapsedWorkspaceIDs
+        let workspaceGroupsRevision = workspaceGroups.revision
+        _ = console.chatDisplayAgents
+        let agentsRevision = console.chatDisplayAgentsRevision
+        let offlineSavedAgentIDs = console.offlineSavedAgentIDs
+        let pinsRevision = console.pins.revision
+        let savedStructures = console.savedWorkspaceStructures
+        let savedStructuresRevision = console.savedWorkspaceStructuresRevision
+        let workspaces = console.workspacesByHost
+        let workspacesRevision = console.workspacesRevision
+        let hostStatuses = console.hostStatuses
+        let awaitingSnapshot = console.hostsAwaitingAgentSnapshot
+        let issues = console.hostIssues(for: hosts)
+        let trimmedSearch = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = ConsoleHostWorkspaceSectionsCacheKey(
+            consoleID: ObjectIdentifier(console),
+            pinsID: ObjectIdentifier(console.pins),
+            pinsRevision: pinsRevision,
+            orderFreezeGeneration: freezeGen,
+            isOrderFrozen: isOrderFrozen,
+            hosts: hosts,
+            agentsRevision: agentsRevision,
+            offlineSavedAgentIDs: offlineSavedAgentIDs,
+            savedStructuresRevision: savedStructuresRevision,
+            workspacesRevision: workspacesRevision,
+            hostStatuses: hostStatuses,
+            awaitingSnapshot: awaitingSnapshot,
+            issues: issues,
+            filteredHostIDs: filteredHostIDs,
+            trimmedSearch: trimmedSearch,
+            statusFilter: statusFilter,
+            collapsedHostIDs: collapsedHosts,
+            collapsedWorkspaceIDs: collapsedWorkspaces,
+            workspaceGroupsRevision: workspaceGroupsRevision)
+        if let cached = cachedConsoleHostWorkspaceSections, cached.key == key {
+            return (cached.sections, cached.visibleAgentIDs)
+        }
+        return PerfTrace.span("console.list.host-workspace-sections") {
+            let issuesByHost = Dictionary(
+                issues.map { ($0.hostID, $0) },
+                uniquingKeysWith: { first, _ in first })
+            let built = hostWorkspaceSections(
+                hosts: hosts,
+                agents: orderedAgents(in: console, searchQuery: trimmedSearch),
+                savedStructures: savedStructures,
+                workspaces: workspaces,
+                offlineSavedAgentIDs: offlineSavedAgentIDs,
+                hostStatuses: hostStatuses,
+                hostsAwaitingSnapshot: awaitingSnapshot,
+                statusPresentations: issuesByHost,
+                filteredHostIDs: filteredHostIDs,
+                searchQuery: trimmedSearch)
+            let visibleIDs = built.flatMap(\.visibleAgentIDs)
+            cachedConsoleHostWorkspaceSections = (key, built, visibleIDs)
+            return (built, visibleIDs)
         }
     }
 
