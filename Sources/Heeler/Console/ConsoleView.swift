@@ -73,6 +73,8 @@ final class ConsoleViewState {
     var hostIssuesLastFailures: [Host.ID: TransportError] = [:]
     var manualReconnectInFlightHostIDs: Set<Host.ID> = []
     var filterPopoverTab: ConsoleTab? = nil
+    var filterAnchorFrame: CGRect? = nil
+    var filterAnchorItem: String? = nil
     var agentSearchText = ""
     var terminalSearchText = ""
     var isAgentSearchPresented = false
@@ -87,6 +89,7 @@ final class ConsoleViewState {
     var visitedTabs: Set<ConsoleTab> = []
     var hostsTabBadge: HostUpdatesSnapshot.Badge? = nil
 
+    @ObservationIgnored let listBarItems = BarItemLocator()
     @ObservationIgnored var isInBackground = false
     @ObservationIgnored var initialListTab: ConsoleTab? = nil
     @ObservationIgnored var lastPresentedSheetKind: ConsoleActiveSheet.Kind? = nil

@@ -601,6 +601,9 @@ extension ConsoleView {
                         max: presentation.sidebarWidth.maximum)
                     .navigationBarTitleDisplayMode(usesSidebarNavigation ? .inline : .automatic)
                     .toolbar { toolbar(for: tab) }
+                    .overlay {
+                        if toolbarHoldsListFilters { filterChoicesAnchor(for: tab) }
+                    }
                     .toolbar(removing: usesSidebarNavigation ? .title : nil)
                     .bottomBar {
                         if usesSidebarNavigation {
@@ -804,10 +807,56 @@ extension ConsoleView {
             .presentationCompactAdaptation(.popover)
     }
 
+    static let listFiltersItemID = "console.list-filters"
+    static let listPresentationItemID = "console.list-presentation"
+
+    var toolbarHoldsListFilters: Bool {
+        !usesSidebarNavigation && horizontalSizeClass != .regular
+    }
+
+    func openFilterChoices(for tab: ConsoleTab, from itemID: String) {
+        if toolbarHoldsListFilters {
+            ui.filterAnchorItem = itemID
+            ui.filterAnchorFrame = ui.listBarItems.frame(ofItem: itemID)
+        }
+        filterPopoverTab = tab
+    }
+
+    func relocateFilterChoices() {
+        guard let item = ui.filterAnchorItem else { return }
+        Task { @MainActor in
+            ui.filterAnchorFrame = ui.listBarItems.frame(ofItem: item) ?? ui.filterAnchorFrame
+        }
+    }
+
+    func presentingFilterChoices(
+        _ control: some View, for tab: ConsoleTab, when presents: Bool = true
+    ) -> some View {
+        control.popover(isPresented: presents ? filterIsPresented(for: tab) : .constant(false)) {
+            filterChoices(for: tab)
+        }
+    }
+
+    func filterChoicesAnchor(for tab: ConsoleTab) -> some View {
+        GeometryReader { proxy in
+            Color.clear
+                .frame(width: 1, height: 1)
+                .popover(isPresented: filterIsPresented(for: tab), arrowEdge: .top) {
+                    filterChoices(for: tab)
+                }
+                .position(ConsoleListFilterChoices.anchor(
+                    under: ui.filterAnchorFrame, in: proxy.frame(in: .global)))
+        }
+        .background(BarItemLocatorView(locator: ui.listBarItems))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in relocateFilterChoices() }
+        .ignoresSafeArea(.container, edges: .top)
+        .allowsHitTesting(false)
+    }
+
     func filterButton(for tab: ConsoleTab) -> some View {
         let isFiltered = !hostFilter.isEmpty || (tab == .agents && !listPresentation.statusFilter.isEmpty)
         return Button {
-            filterPopoverTab = tab
+            openFilterChoices(for: tab, from: Self.listFiltersItemID)
         } label: {
             Label(
                 tab == .agents ? "Filter Agents" : "Filter by Host",
@@ -816,9 +865,6 @@ extension ConsoleView {
                     : "line.3.horizontal.decrease.circle")
         }
         .accessibilityValue(isFiltered ? "Filtered" : "All")
-        .popover(isPresented: filterIsPresented(for: tab)) {
-            filterChoices(for: tab)
-        }
     }
 
     @ViewBuilder
@@ -833,7 +879,7 @@ extension ConsoleView {
                 if foldsListFilters, offersFilters(for: tab) {
                     Section {
                         Button("Filter by Host", systemImage: "line.3.horizontal.decrease.circle") {
-                            filterPopoverTab = tab
+                            openFilterChoices(for: tab, from: Self.listPresentationItemID)
                         }
                     }
                 }
@@ -842,9 +888,6 @@ extension ConsoleView {
             }
             .accessibilityLabel("Terminal list presentation")
             .accessibilityValue(terminalPresentation.mode.title)
-            .popover(isPresented: foldsListFilters ? filterIsPresented(for: tab) : .constant(false)) {
-                filterChoices(for: tab)
-            }
         } else {
             Menu {
                 Picker("Presentation", selection: presentationModeBinding) {
@@ -855,7 +898,7 @@ extension ConsoleView {
                 if foldsListFilters, offersFilters(for: tab) {
                     Section {
                         Button("Filter Agents", systemImage: "line.3.horizontal.decrease.circle") {
-                            filterPopoverTab = tab
+                            openFilterChoices(for: tab, from: Self.listPresentationItemID)
                         }
                     }
                 }
@@ -864,9 +907,6 @@ extension ConsoleView {
             }
             .accessibilityLabel("Agent list presentation")
             .accessibilityValue(listPresentation.mode.title)
-            .popover(isPresented: foldsListFilters ? filterIsPresented(for: tab) : .constant(false)) {
-                filterChoices(for: tab)
-            }
         }
     }
 
@@ -880,15 +920,18 @@ extension ConsoleView {
             }
             .toolbarItemBackground(.hidden)
         }
-        if !usesSidebarNavigation, horizontalSizeClass != .regular,
-           offersFilters(for: tab), !foldsListFilters {
+        if toolbarHoldsListFilters, offersFilters(for: tab), !foldsListFilters {
             ToolbarItem(placement: .primaryAction) {
-                filterButton(for: tab).hoverEffect(.highlight)
+                filterButton(for: tab)
+                    .hoverEffect(.highlight)
+                    .accessibilityIdentifier(Self.listFiltersItemID)
             }
         }
-        if !usesSidebarNavigation, horizontalSizeClass != .regular, !hosts.consoleHosts.isEmpty {
+        if toolbarHoldsListFilters, !hosts.consoleHosts.isEmpty {
             ToolbarItem(placement: .primaryAction) {
-                presentationMenu(for: tab).hoverEffect(.highlight)
+                presentationMenu(for: tab)
+                    .hoverEffect(.highlight)
+                    .accessibilityIdentifier(Self.listPresentationItemID)
             }
         }
         if usesSidebarNavigation {
@@ -923,10 +966,11 @@ extension ConsoleView {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
             if offersFilters(for: tab), !foldsListFilters {
-                filterButton(for: tab).roundPointerHighlight()
+                presentingFilterChoices(filterButton(for: tab), for: tab).roundPointerHighlight()
             }
             if !hosts.consoleHosts.isEmpty {
-                presentationMenu(for: tab).roundPointerHighlight()
+                presentingFilterChoices(presentationMenu(for: tab), for: tab, when: foldsListFilters)
+                    .roundPointerHighlight()
                 newItemButton(for: tab)
             }
         }
@@ -972,7 +1016,7 @@ extension ConsoleView {
             Button(ConsoleTab.settings.title, systemImage: "gearshape") { showSettings() }
             Spacer(minLength: 0)
             if offersFilters(for: tab), !foldsListFilters {
-                filterButton(for: tab).roundPointerHighlight()
+                presentingFilterChoices(filterButton(for: tab), for: tab).roundPointerHighlight()
             }
             if !hosts.consoleHosts.isEmpty {
                 presentationMenu(for: tab).roundPointerHighlight()
