@@ -408,6 +408,7 @@ private struct ConsoleTerminalSidebarView: View {
             hosts: hosts.consoleHosts,
             console: console,
             presentation: ui.terminalPresentation,
+            workspaceGroups: ui.listPresentation.workspaceGroups,
             filteredHostIDs: ui.listPresentation.hostFilter,
             searchQuery: ui.terminalSearchText,
             selection: selection,
@@ -417,7 +418,8 @@ private struct ConsoleTerminalSidebarView: View {
             onShowHostIssues: { ui.isShowingHostIssues = true },
             onNewTerminal: { ui.isStartingTerminal = true },
             onRetryHostIssues: { onRetryIssues(issues) },
-            isRetryingHostIssues: isRetryingIssues(issues))
+            isRetryingHostIssues: isRetryingIssues(issues),
+            onOpenWorkspaceGroups: { ui.workspaceGroupsSheet = $0 })
     }
 }
 
@@ -948,6 +950,11 @@ extension ConsoleView {
                         Label(mode.title, systemImage: mode.systemImage).tag(mode)
                     }
                 }
+                Section {
+                    Button("Workspace Groups…", systemImage: "folder") {
+                        workspaceGroupsSheet = .manage(hostIDs: nil)
+                    }
+                }
                 if foldsListFilters, offersFilters(for: tab) {
                     Section {
                         Button("Filter by Host", systemImage: "line.3.horizontal.decrease.circle") {
@@ -965,6 +972,11 @@ extension ConsoleView {
                 Picker("Presentation", selection: presentationModeBinding) {
                     ForEach(ConsoleListPresentationMode.allCases) { @Sendable mode in
                         Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                    }
+                }
+                Section {
+                    Button("Workspace Groups…", systemImage: "folder") {
+                        workspaceGroupsSheet = .manage(hostIDs: nil)
                     }
                 }
                 if foldsListFilters, offersFilters(for: tab) {

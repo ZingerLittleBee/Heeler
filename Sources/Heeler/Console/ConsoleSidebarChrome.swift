@@ -546,12 +546,13 @@ struct SplitColumnTheme: ViewModifier {
 }
 
 struct ConsoleAgentListStyle: ViewModifier {
-    let showsCards: Bool
+    let mode: ConsoleListPresentationMode
     @Environment(\.isSidebarColumn) private var isSidebarColumn
     @Environment(\.defaultMinListRowHeight) private var minRowHeight
 
     func body(content: Content) -> some View {
-        if showsCards {
+        switch mode {
+        case .byWorkspace:
             content
                 .environment(\.defaultMinListRowHeight, 0)
                 .environment(\.workspaceCardMinRowHeight, minRowHeight)
@@ -559,7 +560,14 @@ struct ConsoleAgentListStyle: ViewModifier {
                 .listSectionSpacing(.custom(ConsoleWorkspaceCardMetrics.gap))
                 .scrollContentBackground(.hidden)
                 .background(isSidebarColumn ? Color.clear : Color(uiColor: .systemBackground))
-        } else {
+        case .byHostAndWorkspace:
+            content
+                .environment(\.defaultMinListRowHeight, 0)
+                .environment(\.workspaceCardMinRowHeight, minRowHeight)
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .background(isSidebarColumn ? Color.clear : Color(uiColor: .systemBackground))
+        case .flat, .grouped:
             content.listStyle(.plain)
         }
     }
