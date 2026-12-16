@@ -435,6 +435,7 @@ final class HeelerAppModel {
         bannerStore.setRexForeground(phase == .active, agents: console.agents)
         switch phase {
         case .active:
+            HostLatencySampleStore.shared.didBecomeActive()
             protectedDataDidBecomeAvailable()
             SSHCertificateProfileStore.shared.refreshForForeground()
             console.prepareForForegroundActivation()
@@ -447,6 +448,7 @@ final class HeelerAppModel {
         case .inactive:
             console.saveUnsentText()
         case .background:
+            HostLatencySampleStore.shared.didEnterBackground()
             console.saveUnsentText()
             console.flushCoreHostMemory()
             console.cancelForegroundActivationPreparation()
