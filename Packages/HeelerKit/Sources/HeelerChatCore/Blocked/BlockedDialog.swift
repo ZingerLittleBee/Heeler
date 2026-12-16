@@ -298,6 +298,7 @@ package struct DialogSubject: Sendable, Hashable {
     /// Claude's question review page: question and answer pairs. Oh My
     /// Pi's names each question by its tab.
     package var reviewAnswers: [ReviewAnswer] = []
+    package var reviewAnswerItems: [[String]?] = []
     /// Claude question: its options have previews, drawn in a box beside
     /// them. A digit only moves the focus there, Enter answers, `n` opens
     /// the question's notes, and no row takes a typed answer.
@@ -363,6 +364,7 @@ package struct DialogSubject: Sendable, Hashable {
         ompNoteTarget: String? = nil,
         questionHeaders: [String] = [],
         reviewAnswers: [ReviewAnswer] = [],
+        reviewAnswerItems: [[String]?] = [],
         showsPreviews: Bool = false,
         previewLines: [String] = [],
         previewCutNote: String? = nil,
@@ -393,6 +395,7 @@ package struct DialogSubject: Sendable, Hashable {
         self.ompNoteTarget = ompNoteTarget
         self.questionHeaders = questionHeaders
         self.reviewAnswers = reviewAnswers
+        self.reviewAnswerItems = reviewAnswerItems
         self.showsPreviews = showsPreviews
         self.previewLines = previewLines
         self.previewCutNote = previewCutNote

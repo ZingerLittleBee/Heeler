@@ -45,6 +45,11 @@ package struct QuestionForm: Equatable, Sendable {
         else { return nil }
         self.init(program: card.dialog.program, questions: request.questions)
         guard page(card.dialog, shows: 0) else { return nil }
+        if sendsAllKeysAtOnce {
+            guard Self.canBatchStart(on: card.dialog),
+                request.questions.allSatisfy(Self.supportsOmpBatch)
+            else { return nil }
+        }
     }
 
     private init(program: ChatProgram, questions: [ChatQuestion]) {
@@ -64,6 +69,79 @@ package struct QuestionForm: Equatable, Sendable {
     /// Code's Other row on such a page stays in the terminal.
     package var writesInWithSelection: Bool { program == .agy || program == .pi }
 
+    package var sendsAllKeysAtOnce: Bool { program == .omp }
+
+    package static func canBatchStart(on dialog: BlockedDialog) -> Bool {
+        dialog.focus.focusedOrdinal == 1
+            && dialog.focus.checked.isEmpty
+            && !dialog.options.contains { $0.isChecked == true }
+            && dialog.focus.notesText == nil
+            && !dialog.hasTypedText
+            && !dialog.answersHeld
+    }
+
+    private static func supportsOmpBatch(_ question: ChatQuestion) -> Bool {
+        switch question.fieldKind {
+        case .radio: !question.isMultiSelect
+        case .checkbox: question.isMultiSelect
+        case .select, .selectMultiple, .boolDeck, .text, nil: false
+        }
+    }
+
+    package func batchSteps(for answers: [QuestionFormAnswer]) -> [DialogStep]? {
+        guard answers.count == questions.count else { return nil }
+        return batchSteps(for: answers, in: questions.indices)
+    }
+
+    package func batchSteps(for answers: [QuestionFormAnswer], in range: Range<Int>) -> [DialogStep]? {
+        guard answers.count == questions.count,
+            range.lowerBound >= 0, range.upperBound <= questions.count
+        else { return nil }
+        var steps: [DialogStep] = []
+        var keys: [String] = []
+        func flush() {
+            if !keys.isEmpty { steps.append(.keys(keys)) }
+            keys = []
+        }
+        for index in range {
+            let question = questions[index]
+            let answer = answers[index]
+            switch answer {
+            case .option(let option) where !question.isMultiSelect && question.options.indices.contains(option):
+                keys += Array(repeating: "down", count: option)
+                keys.append("enter")
+            case .text(let text) where !question.isMultiSelect && !question.options.isEmpty:
+                keys += Array(repeating: "down", count: question.options.count)
+                flush()
+                steps.append(.paste(text))
+                keys.append("enter")
+            case .options(let options, nil)
+            where question.isMultiSelect && !options.isEmpty && options.allSatisfy(question.options.indices.contains):
+                var row = 0
+                for option in options.sorted() {
+                    keys += Array(repeating: "down", count: option - row)
+                    keys.append("space")
+                    row = option
+                }
+                keys.append("enter")
+            default:
+                return nil
+            }
+        }
+        flush()
+        return steps
+    }
+
+    package func batchKeys(for answers: [QuestionFormAnswer]) -> [String]? {
+        guard let steps = batchSteps(for: answers) else { return nil }
+        var keys: [String] = []
+        for step in steps {
+            guard case .keys(let more) = step else { return nil }
+            keys += more
+        }
+        return keys
+    }
+
     /// Whether `dialog` is the page asking question `index`, with the
     /// options the call lists.
     package func page(_ dialog: BlockedDialog, shows index: Int) -> Bool {
@@ -81,6 +159,13 @@ package struct QuestionForm: Equatable, Sendable {
             guard dialog.progress == "Question \(index + 1)/\(questions.count)",
                 dialog.isMultiSelect == question.isMultiSelect
             else { return false }
+        case .ompQuestion:
+            guard dialog.questionPage.map({ $0.index == index + 1 && $0.count == questions.count }) == true,
+                dialog.isMultiSelect == question.isMultiSelect
+            else { return false }
+            if let kind = dialog.subject.ompFieldKind {
+                guard case .choice = kind else { return false }
+            }
         case .piQuestion:
             return true
         default:
@@ -125,19 +210,49 @@ package struct QuestionForm: Equatable, Sendable {
 
     package func reviewDifference(_ dialog: BlockedDialog, from answers: [QuestionFormAnswer]) -> ReviewDifference? {
         let shown = dialog.subject.reviewAnswers
-        guard dialog.kind == .claudeQuestionReview, shown.count == questions.count, answers.count == questions.count
+        guard dialog.kind == .claudeQuestionReview || dialog.kind == .ompQuestionReview,
+            shown.count == questions.count, answers.count == questions.count
         else { return .page }
         return questions.indices.first { index in
             let named = DialogRowScanner.comparable(shown[index].question)
             let question = questions[index]
+            let items =
+                dialog.subject.reviewAnswerItems.indices.contains(index) ? dialog.subject.reviewAnswerItems[index] : nil
             return named != DialogRowScanner.comparable(question.text)
                 && named != question.header.map(DialogRowScanner.comparable)
-                || !review(shown[index].answer, reads: answers[index], for: question)
+                || !review(shown[index].answer, items: items, reads: answers[index], for: question)
         }.map(ReviewDifference.question)
     }
 
-    private func review(_ shown: String, reads answer: QuestionFormAnswer, for question: ChatQuestion) -> Bool {
+    package func reviewMatches(_ shown: String, _ answer: QuestionFormAnswer, for question: ChatQuestion) -> Bool {
+        review(shown, items: nil, reads: answer, for: question)
+    }
+
+    private func review(
+        _ shown: String, items shownItems: [String]?, reads answer: QuestionFormAnswer, for question: ChatQuestion
+    ) -> Bool {
         let expected = text(of: answer, for: question)
+        if program == .omp, case .text = answer {
+            var read = shown.trimmingCharacters(in: .whitespaces)
+            if read.hasPrefix("Other:") { read = String(read.dropFirst("Other:".count)) }
+            read = read.trimmingCharacters(in: .whitespaces)
+            let cut = read.hasSuffix("…")
+            if cut { read = String(read.dropLast()).trimmingCharacters(in: .whitespaces) }
+            let want = DialogRowScanner.comparable(expected)
+            let got = DialogRowScanner.comparable(read)
+            return !got.isEmpty && (cut ? want.hasPrefix(got) : want == got)
+        }
+        if program == .omp, case .options(let indices, let written) = answer {
+            let labels = question.options.map(\.label)
+            let tail = written.map { [$0.trimmingCharacters(in: .whitespaces)] } ?? []
+            let expectedItems = indices.sorted().filter(labels.indices.contains).map { labels[$0] } + tail
+            if let shownItems {
+                return shownItems.map(DialogRowScanner.comparable).sorted()
+                    == expectedItems.map(DialogRowScanner.comparable).sorted()
+            }
+            return DialogRowScanner.comparable(shown)
+                == DialogRowScanner.comparable(expectedItems.joined(separator: ", "))
+        }
         guard case .options = answer else {
             return DialogRowScanner.comparable(shown) == DialogRowScanner.comparable(expected)
         }
