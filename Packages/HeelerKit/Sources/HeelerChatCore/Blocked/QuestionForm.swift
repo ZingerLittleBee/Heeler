@@ -46,7 +46,9 @@ package struct QuestionForm: Equatable, Sendable {
         self.init(program: card.dialog.program, questions: request.questions)
         guard page(card.dialog, shows: 0) else { return nil }
         if sendsAllKeysAtOnce {
-            guard Self.canBatchStart(on: card.dialog) else { return nil }
+            guard Self.canBatchStart(on: card.dialog),
+                request.questions.allSatisfy(Self.supportsOmpBatch)
+            else { return nil }
         }
     }
 
@@ -78,15 +80,32 @@ package struct QuestionForm: Equatable, Sendable {
             && !dialog.answersHeld
     }
 
+    private static func supportsOmpBatch(_ question: ChatQuestion) -> Bool {
+        switch question.fieldKind {
+        case .radio: !question.isMultiSelect
+        case .checkbox: question.isMultiSelect
+        case .select, .selectMultiple, .boolDeck, .text, nil: false
+        }
+    }
+
     package func batchSteps(for answers: [QuestionFormAnswer]) -> [DialogStep]? {
         guard answers.count == questions.count else { return nil }
+        return batchSteps(for: answers, in: questions.indices)
+    }
+
+    package func batchSteps(for answers: [QuestionFormAnswer], in range: Range<Int>) -> [DialogStep]? {
+        guard answers.count == questions.count,
+            range.lowerBound >= 0, range.upperBound <= questions.count
+        else { return nil }
         var steps: [DialogStep] = []
         var keys: [String] = []
         func flush() {
             if !keys.isEmpty { steps.append(.keys(keys)) }
             keys = []
         }
-        for (question, answer) in zip(questions, answers) {
+        for index in range {
+            let question = questions[index]
+            let answer = answers[index]
             switch answer {
             case .option(let option) where !question.isMultiSelect && question.options.indices.contains(option):
                 keys += Array(repeating: "down", count: option)

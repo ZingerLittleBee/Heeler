@@ -558,8 +558,8 @@ struct QuestionFormTests {
         entryID: ChatEntryID("omp:ask"), callID: "omp:ask", kind: .question, toolName: "ask",
         summary: "Pick a fruit",
         questions: [
-            ChatQuestion(text: "Pick a fruit", options: ["apple", "pear"].map { .init(label: $0) }),
-            ChatQuestion(text: "Pick a size", options: ["small", "large"].map { .init(label: $0) }),
+            ChatQuestion(text: "Pick a fruit", options: ["apple", "pear"].map { .init(label: $0) }, fieldKind: .radio),
+            ChatQuestion(text: "Pick a size", options: ["small", "large"].map { .init(label: $0) }, fieldKind: .radio),
         ])
 
     @Test func ompFormStartsOnTheFirstFieldOfAChoiceOnlyForm() throws {
@@ -577,6 +577,7 @@ struct QuestionFormTests {
         #expect(form.batchKeys(for: [.option(1), .option(0)]) == ["down", "enter", "enter"])
         var checks = Self.ompRequest
         checks.questions[1].isMultiSelect = true
+        checks.questions[1].fieldKind = .checkbox
         checks.questions[1].options = ["red", "blue", "green"].map { .init(label: $0) }
         let multi = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", checks)))
         #expect(
@@ -598,6 +599,7 @@ struct QuestionFormTests {
                 == [.keys(["enter", "down", "down"]), .paste("later"), .keys(["enter"])])
         var checks = Self.ompRequest
         checks.questions[1].isMultiSelect = true
+        checks.questions[1].fieldKind = .checkbox
         let multi = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", checks)))
         #expect(multi.batchSteps(for: [.option(0), .text("x")]) == nil)
     }
@@ -625,7 +627,8 @@ struct QuestionFormTests {
         request.questions[1] = ChatQuestion(
             text: "Pick a size",
             options: ["a, bc", "d \"x\"", "a", "bc"].map { .init(label: $0) },
-            isMultiSelect: true)
+            isMultiSelect: true,
+            fieldKind: .checkbox)
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", request)))
         let pillScreen = Self.ompPillReview(
             q1Pills: [("apple", false), ("pear", true)],
@@ -735,7 +738,7 @@ struct QuestionFormTests {
         }
         await store.submit([.option(0), .text("later")], shownCard: card)
         #expect(store.notice == nil)
-        #expect(await host.log == ["keys:enter,down,down", "paste:later", "keys:enter", "keys:enter"])
+        #expect(await host.log == ["keys:enter", "keys:down,down", "paste:later", "keys:enter", "keys:enter"])
     }
 
     @Test func ompSubmitWithTypedOtherOnFirstQuestionPassesTypeWhileShowing() async throws {
@@ -764,6 +767,7 @@ struct QuestionFormTests {
     @Test func ompFormKeepsPerQuestionCardWhenFirstQuestionIsDirty() async throws {
         var checkboxRequest = Self.ompRequest
         checkboxRequest.questions[0].isMultiSelect = true
+        checkboxRequest.questions[0].fieldKind = .checkbox
         let otherPlaceholder = "\u{1B}[2mtype your own\u{1B}[0m"
         let checkedScreen = ScreenFixture.synthetic([
             "╭─ Ask · 1 of 2 answered ──────────────────────────────╮",
@@ -1120,6 +1124,225 @@ struct QuestionFormTests {
 
         func send(_ keys: [String]) {
             sent.append(keys)
+        }
+    }
+
+    private static func ompHTMLRequest(_ html: String) throws -> ChatPendingRequest {
+        let header = #"{"type":"session","version":3,"id":"s","timestamp":"2026-04-10T00:00:00Z","cwd":"/tmp"}"#
+        let record: [String: Any] = [
+            "type": "message",
+            "id": "a",
+            "parentId": NSNull(),
+            "message": [
+                "role": "assistant",
+                "content": [
+                    [
+                        "type": "toolCall",
+                        "id": "call_html",
+                        "name": "ask",
+                        "arguments": ["html": html],
+                    ]
+                ],
+                "stopReason": "toolUse",
+            ],
+        ]
+        let callData = try JSONSerialization.data(withJSONObject: record)
+        let lines = [Data(header.utf8), callData].enumerated().map {
+            ChatLine(offset: UInt64($0.offset), data: $0.element)
+        }
+        var reducer = PiTranscriptReducer(program: .omp)
+        reducer.append(lines)
+        return try #require(reducer.transcript(.init(activity: .blocked)).pendingRequests.first)
+    }
+
+    @Test func ompFormRejectsNonRadioCheckboxLaterFields() throws {
+        let selectHTML = """
+            <form>
+              <fieldset>
+                <legend>Pick a fruit</legend>
+                <label><input type="radio" name="fruit" value="apple"> apple</label>
+                <label><input type="radio" name="fruit" value="pear"> pear</label>
+              </fieldset>
+              <fieldset>
+                <legend>Pick a size</legend>
+                <select name="size">
+                  <option value="small">small</option>
+                  <option value="large">large</option>
+                </select>
+              </fieldset>
+            </form>
+            """
+        let selectRequest = try Self.ompHTMLRequest(selectHTML)
+        #expect(selectRequest.questions.map(\.fieldKind) == [.radio, .select])
+        #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", selectRequest)) == nil)
+
+        let selectMultiHTML = """
+            <form>
+              <fieldset>
+                <legend>Pick a fruit</legend>
+                <label><input type="radio" name="fruit" value="apple"> apple</label>
+                <label><input type="radio" name="fruit" value="pear"> pear</label>
+              </fieldset>
+              <fieldset>
+                <legend>Pick a size</legend>
+                <select name="size" multiple>
+                  <option value="small">small</option>
+                  <option value="large">large</option>
+                </select>
+              </fieldset>
+            </form>
+            """
+        let selectMultiRequest = try Self.ompHTMLRequest(selectMultiHTML)
+        #expect(selectMultiRequest.questions.map(\.fieldKind) == [.radio, .selectMultiple])
+        #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", selectMultiRequest)) == nil)
+
+        let boolDeckHTML = """
+            <form>
+              <fieldset>
+                <legend>Pick a fruit</legend>
+                <label><input type="radio" name="fruit" value="apple"> apple</label>
+                <label><input type="radio" name="fruit" value="pear"> pear</label>
+              </fieldset>
+              <booldeck yes="small" no="large">
+                <card name="size"><p>Pick a size</p></card>
+              </booldeck>
+            </form>
+            """
+        let boolDeckRequest = try Self.ompHTMLRequest(boolDeckHTML)
+        #expect(boolDeckRequest.questions.map(\.fieldKind) == [.radio, .boolDeck])
+        #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", boolDeckRequest)) == nil)
+
+        let radioCheckboxHTML = """
+            <form>
+              <fieldset>
+                <legend>Pick a fruit</legend>
+                <label><input type="radio" name="fruit" value="apple"> apple</label>
+                <label><input type="radio" name="fruit" value="pear"> pear</label>
+              </fieldset>
+              <fieldset>
+                <legend>Pick a size</legend>
+                <label><input type="checkbox" name="size" value="small"> small</label>
+                <label><input type="checkbox" name="size" value="large"> large</label>
+              </fieldset>
+            </form>
+            """
+        let radioCheckboxRequest = try Self.ompHTMLRequest(radioCheckboxHTML)
+        #expect(radioCheckboxRequest.questions.map(\.fieldKind) == [.radio, .checkbox])
+        #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", radioCheckboxRequest)) != nil)
+
+        var unknownKind = Self.ompRequest
+        unknownKind.questions[1].fieldKind = nil
+        #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", unknownKind)) == nil)
+
+        var mismatchedKind = Self.ompRequest
+        mismatchedKind.questions[1].isMultiSelect = true
+        #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", mismatchedKind)) == nil)
+    }
+
+    @Test func ompSubmitStopsBeforePastingWhenLaterQuestionLacksCleanOtherRow() async throws {
+        let q1 = try ScreenFixture.screen("omp-39-html-form-multiq-a-q1")
+        let q2NoOther = ScreenFixture.synthetic([
+            "╭─ Ask · 1 of 2 answered ──────────────────────────────╮",
+            "│ ✓ Pick a fruit                                       │",
+            "│    ✓ apple   pear                                    │",
+            "│                                                      │",
+            "│ Pick a size                                          │",
+            "│ ❯ ○ small                                            │",
+            "│   ○ large                                            │",
+            "│                                                      │",
+            "│   Submit                                             │",
+            "╰──────────────────────────────────────────────────────╯",
+        ])
+        let noOtherHost = OmpLaterTextHost(first: q1, second: q2NoOther)
+        let noOtherStore = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { await noOtherHost.read() },
+                sendKeys: { await noOtherHost.send($0) },
+                paste: { await noOtherHost.paste($0) }),
+            clock: ManualClock().clock)
+        noOtherStore.update(transcript: ChatTranscript(entries: [], pendingRequests: [Self.ompRequest]))
+        noOtherStore.update(activity: .blocked)
+        await noOtherStore.refresh()
+        guard case .card(let card) = noOtherStore.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        await noOtherStore.submit([.option(0), .text("later")], shownCard: card)
+        #expect(await noOtherHost.sentKeys == [["enter"]])
+        #expect(await noOtherHost.pasted.isEmpty)
+        #expect(
+            noOtherStore.notice
+                == String(
+                    localized: "Heeler doesn't type into Oh My Pi's questions. Write your own answer or a note in the terminal."))
+
+        let q2DirtyOther = ScreenFixture.synthetic([
+            "╭─ Ask · 1 of 2 answered ──────────────────────────────╮",
+            "│ ✓ Pick a fruit                                       │",
+            "│    ✓ apple   pear                                    │",
+            "│                                                      │",
+            "│ Pick a size                                          │",
+            "│ ❯ ○ small                                            │",
+            "│   ○ large                                            │",
+            "│   ○ Other: draft                                     │",
+            "│                                                      │",
+            "│   Submit                                             │",
+            "╰──────────────────────────────────────────────────────╯",
+        ])
+        let dirtyHost = OmpLaterTextHost(first: q1, second: q2DirtyOther)
+        let dirtyStore = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { await dirtyHost.read() },
+                sendKeys: { await dirtyHost.send($0) },
+                paste: { await dirtyHost.paste($0) }),
+            clock: ManualClock().clock)
+        dirtyStore.update(transcript: ChatTranscript(entries: [], pendingRequests: [Self.ompRequest]))
+        dirtyStore.update(activity: .blocked)
+        await dirtyStore.refresh()
+        guard case .card(let dirtyCard) = dirtyStore.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        await dirtyStore.submit([.option(0), .text("later")], shownCard: dirtyCard)
+        #expect(await dirtyHost.sentKeys == [["enter"]])
+        #expect(await dirtyHost.pasted.isEmpty)
+        #expect(dirtyStore.notice == DialogPlanError.textFieldNotEmpty.message)
+    }
+
+    @Test func chatQuestionFieldKindDecodesMissingAndRoundTrips() throws {
+        let legacyJSON = #"{"text":"Pick a fruit","options":[{"label":"apple"}],"isMultiSelect":false}"#
+        let decodedLegacy = try JSONDecoder().decode(ChatQuestion.self, from: Data(legacyJSON.utf8))
+        #expect(decodedLegacy.fieldKind == nil)
+
+        let selectQuestion = ChatQuestion(
+            id: "size", text: "Pick a size", options: ["small", "large"], isMultiSelect: false, fieldKind: .select)
+        let data = try JSONEncoder().encode(selectQuestion)
+        let roundTripped = try JSONDecoder().decode(ChatQuestion.self, from: data)
+        #expect(roundTripped == selectQuestion)
+    }
+
+    private actor OmpLaterTextHost {
+        var sentKeys: [[String]] = []
+        var pasted: [String] = []
+        private let first: ANSIScreen
+        private let second: ANSIScreen
+        private var advanced = false
+
+        init(first: ANSIScreen, second: ANSIScreen) {
+            self.first = first
+            self.second = second
+        }
+
+        func read() -> ANSIScreen { advanced ? second : first }
+
+        func send(_ keys: [String]) {
+            sentKeys.append(keys)
+            if keys.contains("enter") { advanced = true }
+        }
+
+        func paste(_ text: String) {
+            pasted.append(text)
         }
     }
 }

@@ -1267,15 +1267,9 @@ private enum PiHTMLForm {
             let isChecked: Bool
         }
 
-        private enum FieldKind {
-            case singleChoice
-            case multiChoice
-            case text
-        }
-
         private struct Field {
             let name: String
-            let kind: FieldKind
+            let kind: ChatQuestion.FieldKind
             var ownLabel: String?
             var placeholder: String?
             var options: [Option] = []
@@ -1326,8 +1320,9 @@ private enum PiHTMLForm {
                     let field = fields[fieldIndex]
                     let caption = precedingCaption(before: blockIndex, in: section.blocks)
                     let sectionTitle = nonEmpty(section.title)
+                    let isMultiSelect = field.kind == .checkbox || field.kind == .selectMultiple
                     let singleCheckboxPrompt =
-                        field.kind == .multiChoice && field.options.count == 1 ? nonEmpty(field.options[0].label) : nil
+                        isMultiSelect && field.options.count == 1 ? nonEmpty(field.options[0].label) : nil
 
                     let prompt: String
                     if let own = nonEmpty(field.ownLabel) {
@@ -1349,7 +1344,7 @@ private enum PiHTMLForm {
                     let header = (sectionTitle != nil && sectionTitle != prompt) ? sectionTitle : nil
                     let chatOptions = field.options.map { ChatQuestion.Option(label: $0.label) }
                     let recommendedIndex: Int? =
-                        field.kind == .singleChoice ? field.options.lastIndex(where: \.isChecked) : nil
+                        (field.kind == .radio || field.kind == .select) ? field.options.lastIndex(where: \.isChecked) : nil
 
                     questions.append(
                         ChatQuestion(
@@ -1357,7 +1352,8 @@ private enum PiHTMLForm {
                             header: header,
                             text: prompt,
                             options: chatOptions,
-                            isMultiSelect: field.kind == .multiChoice,
+                            isMultiSelect: isMultiSelect,
+                            fieldKind: field.kind,
                             recommendedIndex: recommendedIndex
                         ))
 
@@ -1543,7 +1539,7 @@ private enum PiHTMLForm {
                 if let existing = groups[groupKey] {
                     fields[existing].options.append(option)
                 } else {
-                    let kind: FieldKind = type == "radio" ? .singleChoice : .multiChoice
+                    let kind: ChatQuestion.FieldKind = type == "radio" ? .radio : .checkbox
                     let field = Field(
                         name: name, kind: kind, ownLabel: nil, placeholder: nil, options: [option])
                     let index = fields.count
@@ -1571,7 +1567,7 @@ private enum PiHTMLForm {
             var options: [Option] = []
             collectSelectOptions(el, parentDisabled: el.hasAttribute("disabled"), into: &options)
 
-            let kind: FieldKind = el.hasAttribute("multiple") ? .multiChoice : .singleChoice
+            let kind: ChatQuestion.FieldKind = el.hasAttribute("multiple") ? .selectMultiple : .select
             let field = Field(name: name, kind: kind, ownLabel: ownLabel, placeholder: nil, options: options)
             let index = fields.count
             fields.append(field)
@@ -1625,7 +1621,7 @@ private enum PiHTMLForm {
                 let question = cardPrompt(card) ?? humanize(name)
                 let field = Field(
                     name: name,
-                    kind: .singleChoice,
+                    kind: .boolDeck,
                     ownLabel: question,
                     placeholder: nil,
                     options: [
