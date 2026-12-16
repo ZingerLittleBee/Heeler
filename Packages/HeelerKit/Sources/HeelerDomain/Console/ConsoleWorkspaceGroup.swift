@@ -355,6 +355,7 @@ package struct ConsoleWorkspaceGroupChoice: Identifiable, Hashable, Sendable {
                 if let checkout = checkoutByID[wsID] {
                     guard emittedRepos.insert(checkout.repoKey).inserted else { continue }
                     let groupedIDs = repoWorkspaces[checkout.repoKey] ?? [wsID]
+                    let hasLinkedWorktree = groupedIDs.contains { checkoutByID[$0]?.isLinkedWorktree == true }
                     let primaryID = groupedIDs.first { checkoutByID[$0]?.isLinkedWorktree != true } ?? wsID
                     let repoMember = ConsoleWorkspaceSection.ID(
                         hostID: hostID,
@@ -371,9 +372,15 @@ package struct ConsoleWorkspaceGroupChoice: Identifiable, Hashable, Sendable {
                             members.append(member)
                         }
                     }
-                    let title = checkout.repoName.isEmpty
-                        ? (labelByID[primaryID] ?? primaryID)
-                        : checkout.repoName
+                    let title: String =
+                        if hasLinkedWorktree {
+                            checkout.repoName.isEmpty
+                                ? (labelByID[primaryID] ?? primaryID)
+                                : checkout.repoName
+                        } else {
+                            labelByID[primaryID]
+                                ?? (checkout.repoName.isEmpty ? primaryID : checkout.repoName)
+                        }
                     let subtitle: String? =
                         groupedIDs.count > 1
                         ? String(localized: "\(groupedIDs.count) checkouts")

@@ -321,7 +321,7 @@ struct ConsoleListPresentationRoutingTests {
         #expect(ConsoleListPresentationMode.flat.title == "All Agents")
         #expect(ConsoleListPresentationMode.grouped.title == "By Host")
         #expect(ConsoleListPresentationMode.byWorkspace.title == "By Workspace")
-        #expect(ConsoleListPresentationMode.byHostAndWorkspace.title == "By Host & Workspace")
+        #expect(ConsoleListPresentationMode.byHostAndWorkspace.title == "Host & Workspace")
     }
 
     @Test func readinessNamesTheInventoryItDescribes() {

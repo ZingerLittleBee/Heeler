@@ -804,7 +804,7 @@ private struct ManageWorkspaceGroupsView: View {
                         let hostGroups = store.groups(for: hostIDs)
                         Section {
                             if hostGroups.isEmpty {
-                                Text("No workspace groups yet.")
+                                Text("No Workspace groups yet.")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             } else {
@@ -1053,7 +1053,7 @@ private struct CreateWorkspaceGroupView: View {
                 }
             }
         }
-        .navigationTitle("New Workspace Group")
+        .navigationTitle("New Group")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
