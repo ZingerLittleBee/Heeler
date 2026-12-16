@@ -993,14 +993,14 @@ extension ConsoleView {
             .toolbarItemBackground(.hidden)
         }
         if toolbarHoldsListFilters, offersFilters(for: tab), !foldsListFilters {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
                 filterButton(for: tab)
                     .hoverEffect(.highlight)
                     .accessibilityIdentifier(Self.listFiltersItemID)
             }
         }
         if toolbarHoldsListFilters, !hosts.consoleHosts.isEmpty {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
                 presentationMenu(for: tab)
                     .hoverEffect(.highlight)
                     .accessibilityIdentifier(Self.listPresentationItemID)

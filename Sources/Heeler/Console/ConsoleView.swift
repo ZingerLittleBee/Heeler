@@ -563,7 +563,11 @@ struct ConsoleView: View {
                 ConsoleListTabHost(
                     tab: .agents,
                     ui: ui,
-                    isActive: { usesSidebarNavigation ? currentTab.isList : currentTab == .agents },
+                    isActive: {
+                        usesSidebarNavigation
+                            ? (currentTab.isList || currentTab == .hosts || currentTab == .settings)
+                            : currentTab == .agents
+                    },
                     content: { splitView(for: usesSidebarNavigation ? shownListTab : .agents) })
             }
             Tab(value: ConsoleTab.terminals) {
@@ -623,6 +627,10 @@ struct ConsoleView: View {
             }
             .hidden(settingsUnderHosts)
         }
+        // Rebuild the tab bar controller when toggling iPad layout mode so
+        // switching from the visible floating top tab bar back to Sidebar
+        // never carries a stale top safe-area inset into NavigationSplitView.
+        .id(iPadLayoutMode)
         .onAppear {
             if ui.initialListTab == nil {
                 ui.initialListTab = ConsoleTab(rawValue: sceneListTab) ?? lastListTab
@@ -704,7 +712,10 @@ struct ConsoleView: View {
         Binding(
             get: {
                 let tab = currentTab
-                return usesSidebarNavigation && tab.isList ? .agents : tab
+                if usesSidebarNavigation, tab.isList || tab == .hosts || tab == .settings {
+                    return .agents
+                }
+                return tab
             },
             set: { tab in
                 guard !(usesSidebarNavigation && tab.isList) else { return }

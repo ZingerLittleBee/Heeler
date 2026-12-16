@@ -512,9 +512,7 @@ struct TerminalListView: View {
                 if endsInNewTerminal {
                     Divider()
                         .padding(.leading, 58)
-                    newTerminalRow(workspace)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
+                    newTerminalGridRow(workspace)
                 }
             }
         }
@@ -590,6 +588,26 @@ struct TerminalListView: View {
         }
     }
 
+    private func newTerminalGridRow(_ workspace: TerminalWorkspaceGroup) -> some View {
+        Button {
+            if let directory = workspace.directory {
+                create(in: workspace, cwd: directory)
+            } else {
+                onNewTerminal()
+            }
+        } label: {
+            newTerminalRowLabel(workspace)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .disabled(creating.contains(workspace.id))
+        .hoverEffect(.highlight)
+    }
+
     private func newTerminalRow(_ workspace: TerminalWorkspaceGroup) -> some View {
         Button {
             if let directory = workspace.directory {
@@ -598,25 +616,29 @@ struct TerminalListView: View {
                 onNewTerminal()
             }
         } label: {
-            // A quiet secondary action: the card's shells stay the focus.
-            // The plus keeps the tile column so the label lines up with
-            // the rows' titles.
-            HStack(spacing: 12) {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .medium))
-                    .frame(width: 30)
-                    .accessibilityHidden(true)
-                Text("New Terminal")
-                    .font(.subheadline)
-                Spacer(minLength: 0)
-                if creating.contains(workspace.id) {
-                    ProgressView()
-                }
-            }
+            newTerminalRowLabel(workspace)
         }
         .foregroundStyle(.secondary)
         .disabled(creating.contains(workspace.id))
         .hoverEffect(.highlight)
+    }
+
+    private func newTerminalRowLabel(_ workspace: TerminalWorkspaceGroup) -> some View {
+        // A quiet secondary action: the card's shells stay the focus.
+        // The plus keeps the tile column so the label lines up with
+        // the rows' titles.
+        HStack(spacing: 12) {
+            Image(systemName: "plus")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 30)
+                .accessibilityHidden(true)
+            Text("New Terminal")
+                .font(.subheadline)
+            Spacer(minLength: 0)
+            if creating.contains(workspace.id) {
+                ProgressView()
+            }
+        }
     }
 
     /// A search opens every card and Host holding a match, so a toggle
