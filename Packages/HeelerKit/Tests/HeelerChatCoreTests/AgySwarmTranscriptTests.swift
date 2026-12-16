@@ -90,8 +90,6 @@ struct AgySwarmTranscriptTests {
         return engine
     }
 
-    // MARK: AgySwarmFollower fallback
-
     @Test func followerFallsBackToFullTranscriptWhenCompactIsMissingAndStaysIncremental() async throws {
         let files = VirtualHostFiles()
         let baseDate = Date(timeIntervalSince1970: 1_765_880_000)
@@ -111,8 +109,6 @@ struct AgySwarmTranscriptTests {
         #expect(worker1.steps == 2)
         #expect(worker1.activity == "Run unit tests")
 
-        // Appending more steps to transcript_full.jsonl continues incrementally
-        // across polls without syncMemberFollowers resetting back to compactPath.
         let moreSteps = firstSteps + Self.toolResultStep(index: 2, output: "ok") + "\n"
             + Self.assistantStep(index: 3, text: "Finished tests") + "\n"
         await files.write(moreSteps, at: Self.workerFullPath)
@@ -169,8 +165,6 @@ struct AgySwarmTranscriptTests {
         #expect(worker.steps == 1)
         #expect(worker.activity == "Late full log")
     }
-
-    // MARK: Engine pagination & expanded output
 
     @Test func engineLoadsEarlierPagesForSwarmWorkerTranscript() async throws {
         let files = VirtualHostFiles()
