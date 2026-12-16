@@ -116,11 +116,13 @@ package final class ResumeConversationStore {
 
     package let console: ConsoleStore
     package private(set) var hosts: [Host]
-    @ObservationIgnored private let recents = RecentLaunchStore()
+    @ObservationIgnored private let recents: RecentLaunchStore
+    package let directories: WorkspaceDirectories
 
     package var selectedHostConnection: HostMachine.Connection? {
         didSet {
             guard selectedHostConnection != oldValue else { return }
+            directories.connection = selectedHostConnection
             pickedServerID = nil
             holders = [:]
             programFilter = nil
@@ -179,11 +181,15 @@ package final class ResumeConversationStore {
     package init(hosts: [Host], console: ConsoleStore) {
         self.hosts = hosts
         self.console = console
+        let recents = RecentLaunchStore()
+        self.recents = recents
+        directories = WorkspaceDirectories(recents: recents)
         let choices = LaunchHostChoice.grouped(hosts)
         let remembered = recents.preferredHostID(in: hosts).flatMap { id in
             choices.first { choice in choice.servers.contains { $0.id == id } }
         }
         selectedHostConnection = remembered?.id ?? (choices.count == 1 ? choices.first?.id : nil)
+        directories.connection = selectedHostConnection
         showLastList()
     }
 
@@ -1148,7 +1154,8 @@ package final class ResumeConversationStore {
     }
 
     package func resume(
-        _ listed: ListedConversation, inWorkspace workspaceID: String? = nil, recreatingDirectory: Bool = false
+        _ listed: ListedConversation, inWorkspace workspaceID: String? = nil, newWorkspaceDirectory: String? = nil,
+        recreatingDirectory: Bool = false
     ) async {
         guard let hostID = selectedServerID, launchProblem == nil, !isResuming else { return }
         let kind = listed.conversation.program.agentKind
@@ -1188,6 +1195,8 @@ package final class ResumeConversationStore {
                 placement = resolved
             } else if let workspaceID, let workspace = console.workspaces(for: hostID).first(where: { $0.id == workspaceID }) {
                 placement = .workspace(id: workspaceID, directory: workspace.launchDirectory ?? workspace.checkoutPath)
+            } else if let newWorkspaceDirectory {
+                placement = .newWorkspace(directory: newWorkspaceDirectory)
             } else {
                 placement = .newWorkspace(directory: try await console.remoteHomeDirectory(on: hostID))
             }
