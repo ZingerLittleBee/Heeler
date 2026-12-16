@@ -166,6 +166,115 @@ struct AgySwarmTranscriptTests {
         #expect(worker.activity == "Late full log")
     }
 
+    @Test func followerFallsBackToFullTranscriptOverSixteenMegabytesViaTailWindow() async throws {
+        let files = VirtualHostFiles()
+        let baseDate = Date(timeIntervalSince1970: 1_765_880_000)
+        await files.write(Self.rosterJSON, at: Self.swarmMembersPath)
+
+        let pad = String(repeating: "a", count: 64_000)
+        var lines: [String] = []
+        lines.reserveCapacity(300)
+        for index in 0..<299 {
+            lines.append(Self.assistantStep(index: index, text: "Step \(index) \(pad)"))
+        }
+        lines.append(Self.plannerToolStep(index: 299, toolName: "run_command", summary: "Tail step activity"))
+        let content = lines.joined(separator: "\n") + "\n"
+        #expect(content.utf8.count > (16 << 20))
+        await files.write(content, at: Self.workerFullPath)
+
+        var follower = AgySwarmFollower()
+        let first = try #require(
+            await follower.poll(
+                root: Self.root, coordinatorID: Self.coordinatorID, hasSwarmHint: true,
+                files: files.hostFiles(), at: baseDate, isCancellation: { _ in false }))
+        let worker = try #require(first.members.first { $0.name == "worker-1" })
+        #expect(worker.steps == 300)
+        #expect(worker.activity == "Tail step activity")
+
+        let appended = content
+            + Self.toolResultStep(index: 300, output: "done") + "\n"
+            + Self.assistantStep(index: 301, text: "All done") + "\n"
+        await files.write(appended, at: Self.workerFullPath)
+        let second = try #require(
+            await follower.poll(
+                root: Self.root, coordinatorID: Self.coordinatorID, hasSwarmHint: true,
+                files: files.hostFiles(), at: baseDate.addingTimeInterval(5), isCancellation: { _ in false }))
+        let updated = try #require(second.members.first { $0.name == "worker-1" })
+        #expect(updated.steps == 302)
+        #expect(updated.activity == nil)
+    }
+
+    @Test func followerFallbackUnreadableErrorDoesNotPreventReadingLaterCompactTranscript() async throws {
+        let files = VirtualHostFiles()
+        let baseDate = Date(timeIntervalSince1970: 1_765_880_000)
+        await files.write(Self.rosterJSON, at: Self.swarmMembersPath)
+        await files.write(
+            Self.plannerToolStep(index: 0, toolName: "run_command", summary: "Unreadable full") + "\n",
+            at: Self.workerFullPath)
+
+        let baseFiles = files.hostFiles()
+        let unreadableFullFiles = ChatHostFiles(
+            status: baseFiles.status,
+            list: baseFiles.list,
+            read: { range in
+                if range.path == Self.workerFullPath {
+                    throw TransportError.hostFileUnreadable(status: 3)
+                }
+                return try await baseFiles.read(range)
+            },
+            home: baseFiles.home)
+
+        var follower = AgySwarmFollower()
+        let first = try #require(
+            await follower.poll(
+                root: Self.root, coordinatorID: Self.coordinatorID, hasSwarmHint: true,
+                files: unreadableFullFiles, at: baseDate, isCancellation: { _ in false }))
+        #expect(first.members.first { $0.name == "worker-1" }?.steps == 0)
+
+        await files.write(
+            Self.plannerToolStep(index: 0, toolName: "run_command", summary: "Recovered compact") + "\n",
+            at: Self.workerCompactPath)
+        let recovered = try #require(
+            await follower.poll(
+                root: Self.root, coordinatorID: Self.coordinatorID, hasSwarmHint: true,
+                files: unreadableFullFiles, at: baseDate.addingTimeInterval(10), isCancellation: { _ in false }))
+        let worker = try #require(recovered.members.first { $0.name == "worker-1" })
+        #expect(worker.steps == 1)
+        #expect(worker.activity == "Recovered compact")
+    }
+
+    @Test func followerSwitchesBackToCompactTranscriptWhenItAppears() async throws {
+        let files = VirtualHostFiles()
+        let baseDate = Date(timeIntervalSince1970: 1_765_880_000)
+        await files.write(Self.rosterJSON, at: Self.swarmMembersPath)
+        await files.write(
+            Self.plannerToolStep(index: 0, toolName: "run_command", summary: "Full summary") + "\n",
+            at: Self.workerFullPath)
+
+        var follower = AgySwarmFollower()
+        let first = try #require(
+            await follower.poll(
+                root: Self.root, coordinatorID: Self.coordinatorID, hasSwarmHint: true,
+                files: files.hostFiles(), at: baseDate, isCancellation: { _ in false }))
+        let onFull = try #require(first.members.first { $0.name == "worker-1" })
+        #expect(onFull.steps == 1)
+        #expect(onFull.activity == "Full summary")
+
+        let compactLines = [
+            Self.userStep(index: 0, text: "Start compact"),
+            Self.plannerToolStep(index: 1, toolName: "run_command", summary: "Compact summary"),
+        ].joined(separator: "\n") + "\n"
+        await files.write(compactLines, at: Self.workerCompactPath)
+
+        let switched = try #require(
+            await follower.poll(
+                root: Self.root, coordinatorID: Self.coordinatorID, hasSwarmHint: true,
+                files: files.hostFiles(), at: baseDate.addingTimeInterval(5), isCancellation: { _ in false }))
+        let onCompact = try #require(switched.members.first { $0.name == "worker-1" })
+        #expect(onCompact.steps == 2)
+        #expect(onCompact.activity == "Compact summary")
+    }
+
     @Test func engineLoadsEarlierPagesForSwarmWorkerTranscript() async throws {
         let files = VirtualHostFiles()
         let lines = (0..<12).map { index in

@@ -59,11 +59,30 @@ package struct AgySwarmFollower: Sendable {
         var modificationTime: UInt32?
     }
 
+    private enum MemberFollower: Sendable {
+        case compact(WorkflowJournalFollower)
+        case full(TranscriptFollower)
+
+        var modificationTime: UInt32? {
+            switch self {
+            case .compact(let follower): follower.modificationTime
+            case .full(let follower): follower.modificationTime
+            }
+        }
+
+        var isCaughtUp: Bool {
+            switch self {
+            case .compact(let follower): follower.isCaughtUp
+            case .full(let follower): !follower.hasUnreadRecords
+            }
+        }
+    }
+
     private struct FollowedMember: Sendable {
         let conversationID: String
         let compactPath: String
         var fullPath: String?
-        var follower: WorkflowJournalFollower
+        var follower: MemberFollower
         var transcript = AgySwarmMemberTranscript()
         var lastLook = 0
         var failures = 0
@@ -238,46 +257,115 @@ package struct AgySwarmFollower: Sendable {
         var budget = limits.memberCallBudget
         for (name, var followed) in dueMembers where budget > 0 {
             followed.lastLook = pollCount
-            var follower = followed.follower
-            let before = follower.readOffset
             do {
-                var change = try await follower.poll(files, budget: min(budget, limits.memberBudget))
-                budget -= Int(follower.readOffset >= before ? follower.readOffset - before : follower.readOffset)
-                var switchedToFallback = false
-                if change == .missing {
-                    if follower.path == followed.compactPath, let fullPath = followed.fullPath, budget > 0 {
-                        var fallback = WorkflowJournalFollower(path: fullPath, limits: limits.memberFollower)
-                        let fallbackChange = try await fallback.poll(files, budget: min(budget, limits.memberBudget))
-                        budget -= Int(fallback.readOffset)
-                        if fallbackChange != .missing {
-                            follower = fallback
-                            change = fallbackChange
-                            switchedToFallback = true
-                        }
-                    } else if follower.path != followed.compactPath {
-                        follower = WorkflowJournalFollower(path: followed.compactPath, limits: limits.memberFollower)
-                    }
-                }
-                followed.follower = follower
                 var wasUnchanged = false
-                switch change {
-                case .unchanged:
-                    wasUnchanged = true
-                case .appended(let lines):
-                    if switchedToFallback {
+                switch followed.follower {
+                case .compact(var compact):
+                    let before = compact.readOffset
+                    let change = try await compact.poll(files, budget: min(budget, limits.memberBudget))
+                    let consumed = compact.readOffset >= before ? compact.readOffset - before : compact.readOffset
+                    budget -= Int(min(UInt64(budget), consumed))
+                    followed.follower = .compact(compact)
+                    switch change {
+                    case .unchanged:
+                        wasUnchanged = true
+                    case .appended(let lines):
+                        followed.transcript.apply(lines)
+                    case .restarted(let lines):
                         followed.transcript = AgySwarmMemberTranscript()
+                        followed.transcript.apply(lines)
+                    case .missing:
+                        var openedFull = false
+                        if let fullPath = followed.fullPath, budget > 0 {
+                            var full = TranscriptFollower(
+                                path: fullPath, limits: Self.fullFollowerLimits(from: limits))
+                            do {
+                                if let lines = try await full.open(files) {
+                                    let readBytes = full.windowStart.map {
+                                        full.readOffset >= $0 ? full.readOffset - $0 : 0
+                                    } ?? min(full.readOffset, UInt64(full.limits.tailWindow))
+                                    budget -= Int(min(UInt64(budget), readBytes))
+                                    followed.follower = .full(full)
+                                    followed.transcript = AgySwarmMemberTranscript()
+                                    followed.transcript.apply(lines)
+                                    followed.hasCaughtUpOnce = false
+                                    wasUnchanged = lines.isEmpty
+                                    openedFull = true
+                                }
+                            } catch {
+                                if isCancellation(error) { return snapshot(isLive: true, at: date) }
+                            }
+                        }
+                        if !openedFull {
+                            Self.backOff(
+                                failures: &followed.failures, nextLook: &followed.nextLook,
+                                delays: limits.backoff, at: date)
+                            members[name] = followed
+                            continue
+                        }
+                    case .tooLarge:
+                        followed.isUnreadable = true
                     }
-                    followed.transcript.apply(lines)
-                case .restarted(let lines):
-                    followed.transcript = AgySwarmMemberTranscript()
-                    followed.transcript.apply(lines)
-                case .missing:
-                    Self.backOff(
-                        failures: &followed.failures, nextLook: &followed.nextLook, delays: limits.backoff, at: date)
-                    members[name] = followed
-                    continue
-                case .tooLarge:
-                    followed.isUnreadable = true
+                case .full(var full):
+                    var compact = WorkflowJournalFollower(path: followed.compactPath, limits: limits.memberFollower)
+                    let compactChange = try await compact.poll(files, budget: min(budget, limits.memberBudget))
+                    budget -= Int(min(UInt64(budget), compact.readOffset))
+                    if compactChange != .missing, compactChange != .unchanged || compact.knownSize != 0 {
+                        followed.follower = .compact(compact)
+                        followed.hasCaughtUpOnce = false
+                        switch compactChange {
+                        case .unchanged:
+                            followed.transcript = AgySwarmMemberTranscript()
+                            wasUnchanged = true
+                        case .appended(let lines), .restarted(let lines):
+                            followed.transcript = AgySwarmMemberTranscript()
+                            followed.transcript.apply(lines)
+                        case .tooLarge:
+                            followed.isUnreadable = true
+                        case .missing:
+                            break
+                        }
+                    } else {
+                        let before = full.readOffset
+                        do {
+                            let fullChange = try await full.poll(files)
+                            let consumed = full.readOffset >= before
+                                ? full.readOffset - before
+                                : UInt64(full.limits.tailWindow)
+                            budget -= Int(min(UInt64(budget), consumed))
+                            switch fullChange {
+                            case .unchanged:
+                                followed.follower = .full(full)
+                                wasUnchanged = true
+                            case .appended(let lines):
+                                followed.follower = .full(full)
+                                followed.transcript.apply(lines)
+                            case .reset(let lines, _), .skippedAhead(let lines):
+                                followed.follower = .full(full)
+                                followed.transcript = AgySwarmMemberTranscript()
+                                followed.transcript.apply(lines)
+                            case .missing:
+                                followed.follower = .compact(
+                                    WorkflowJournalFollower(
+                                        path: followed.compactPath, limits: limits.memberFollower))
+                                Self.backOff(
+                                    failures: &followed.failures, nextLook: &followed.nextLook,
+                                    delays: limits.backoff, at: date)
+                                members[name] = followed
+                                continue
+                            }
+                        } catch {
+                            if isCancellation(error) { return snapshot(isLive: true, at: date) }
+                            followed.follower = .compact(
+                                WorkflowJournalFollower(
+                                    path: followed.compactPath, limits: limits.memberFollower))
+                            Self.backOff(
+                                failures: &followed.failures, nextLook: &followed.nextLook,
+                                delays: limits.backoff, at: date)
+                            members[name] = followed
+                            continue
+                        }
+                    }
                 }
                 followed.failures = 0
                 if wasUnchanged, followed.hasCaughtUpOnce, clockAdvanced {
@@ -285,10 +373,10 @@ package struct AgySwarmFollower: Sendable {
                 } else {
                     followed.nextLook = nil
                 }
-                followed.transcript.modificationDate = follower.modificationTime.map {
+                followed.transcript.modificationDate = followed.follower.modificationTime.map {
                     Date(timeIntervalSince1970: TimeInterval($0))
                 }
-                if follower.isCaughtUp {
+                if followed.follower.isCaughtUp {
                     followed.hasCaughtUpOnce = true
                 }
             } catch {
@@ -461,6 +549,16 @@ package struct AgySwarmFollower: Sendable {
         }
     }
 
+    private static func fullFollowerLimits(from limits: Limits) -> TranscriptFollower.Limits {
+        TranscriptFollower.Limits(
+            tailWindow: max(limits.memberBudget, 1 << 20),
+            readChunk: limits.memberFollower.readChunk,
+            pollBudget: limits.memberBudget,
+            lineCap: limits.memberFollower.lineCap,
+            prefixCap: limits.memberFollower.prefixCap,
+            skim: .agy)
+    }
+
     private mutating func syncMemberFollowers(
         roster: AgySwarmParser.RawRoster, in root: String, limits: Limits
     ) {
@@ -482,7 +580,8 @@ package struct AgySwarmFollower: Sendable {
                     conversationID: target.convID,
                     compactPath: target.compactPath,
                     fullPath: target.fullPath,
-                    follower: WorkflowJournalFollower(path: target.compactPath, limits: limits.memberFollower))
+                    follower: .compact(
+                        WorkflowJournalFollower(path: target.compactPath, limits: limits.memberFollower)))
             } else {
                 members[name]?.fullPath = target.fullPath
             }
