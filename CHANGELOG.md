@@ -27,7 +27,7 @@ Entries reference the pull request that made the change.
 - Keep an Agent's expanded title clear of the sidebar button in **Chat** and the Agent terminal on an iPhone Duo's inner display in landscape. With the sidebar hidden, the title started under the button at the top left, with its rounded end showing beside it; it now leaves room for the button and stays centred. (PR #1234)
 - Keep the day labels under the chart in the medium and large **Usage** widgets from running into each other, as in `11 Dec14 Dec` or `SunMon`. The medium widget now names the first and last day. In the widgets and the **Usage** tab, the labels between the first and last now sit centered under their day. (PR #1239)
 - Read the day you hold in the **Usage** tab's chart, or tap on an iPad. West of UTC, as in the Americas, holding a day's point read the day before and moved the line there. East of UTC, holding just left of a point did the same. (PR #1239)
-- Keep an Antigravity CLI **Chat**, its background work, and **Swarm** member progress in sync after you rewind the conversation. Antigravity CLI keeps the rolled-back steps in its transcript and writes the new ones after them, so Chat showed none of the new messages until the conversation went past where it had been before the rewind. Chat now replaces the rolled-back steps with the new ones.
+- Keep an Antigravity CLI **Chat**, its background work, and **Swarm** member progress in sync after you rewind the conversation. Antigravity CLI keeps the rolled-back steps in its transcript and writes the new ones after them, so Chat showed none of the new messages until the conversation went past where it had been before the rewind. Chat now replaces the rolled-back steps with the new ones. (PR #1255)
 
 ## [0.1.28]
 
