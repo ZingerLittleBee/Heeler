@@ -692,7 +692,8 @@ struct PiChatTests {
                 == [
                     ChatQuestion(
                         id: "opcao", text: "Teste: qual opção você escolhe?",
-                        options: ["Opção A", "Opção B", "Opção C"], isMultiSelect: false, recommendedIndex: 0)
+                        options: ["Opção A", "Opção B", "Opção C"], isMultiSelect: false, fieldKind: .radio,
+                        recommendedIndex: 0)
                 ])
 
         // JSON answer in content without details maps option value back to its label.
@@ -790,23 +791,23 @@ struct PiChatTests {
                 == [
                     ChatQuestion(
                         id: "features", header: "Services & Infra", text: "Which modules to enable?",
-                        options: ["Auth & SSO", "Audit logs"], isMultiSelect: true, recommendedIndex: nil,
-                        answer: "Auth & SSO, Audit logs"),
+                        options: ["Auth & SSO", "Audit logs"], isMultiSelect: true, fieldKind: .checkbox,
+                        recommendedIndex: nil, answer: "Auth & SSO, Audit logs"),
                     ChatQuestion(
                         id: "region", header: nil, text: "Region",
-                        options: ["US East", "EU West — Frankfurt"], isMultiSelect: false, recommendedIndex: 1,
-                        answer: "EU West — Frankfurt"),
+                        options: ["US East", "EU West — Frankfurt"], isMultiSelect: false, fieldKind: .select,
+                        recommendedIndex: 1, answer: "EU West — Frankfurt"),
                     ChatQuestion(
                         id: "tags", header: nil, text: "Release tags",
-                        options: ["API", "CLI"], isMultiSelect: true, recommendedIndex: nil,
-                        answer: "API, CLI"),
+                        options: ["API", "CLI"], isMultiSelect: true, fieldKind: .selectMultiple,
+                        recommendedIndex: nil, answer: "API, CLI"),
                     ChatQuestion(
                         id: "ttl_days", header: nil, text: "TTL (days)",
-                        options: [], isMultiSelect: false, recommendedIndex: nil,
+                        options: [], isMultiSelect: false, fieldKind: .text, recommendedIndex: nil,
                         answer: "30"),
                     ChatQuestion(
                         id: "notes", header: nil, text: "Extra \"notes\"",
-                        options: [], isMultiSelect: false, recommendedIndex: nil,
+                        options: [], isMultiSelect: false, fieldKind: .text, recommendedIndex: nil,
                         answer: "ship it"),
                 ])
     }
@@ -828,7 +829,7 @@ struct PiChatTests {
                 == [
                     ChatQuestion(
                         id: "release", text: "Publish v2?", options: ["Ship", "Hold"],
-                        isMultiSelect: false, answer: "Ship")
+                        isMultiSelect: false, fieldKind: .boolDeck, answer: "Ship")
                 ])
 
         // Unmappable form falls back to showing its legend/text instead of an empty question list.

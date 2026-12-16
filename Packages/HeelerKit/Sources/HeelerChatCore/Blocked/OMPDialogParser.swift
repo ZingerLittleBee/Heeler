@@ -354,6 +354,7 @@ package enum OMPDialogParser {
         // review view.
         guard hasSubmitRow, !blocks.isEmpty else { return unrecognized(panel, on: screen, unsupported) }
         var reviewAnswers: [DialogSubject.ReviewAnswer] = []
+        var reviewAnswerItems: [[String]?] = []
         var headers: [String] = []
         var body: [String] = []
         for block in blocks {
@@ -363,6 +364,7 @@ package enum OMPDialogParser {
             }
             headers.append(folded.question)
             reviewAnswers.append(DialogSubject.ReviewAnswer(question: folded.question, answer: folded.answer))
+            reviewAnswerItems.append(folded.items)
             body.append(folded.answer.isEmpty ? folded.question : "\(folded.question): \(folded.answer)")
         }
         guard !reviewAnswers.isEmpty else { return unrecognized(panel, on: screen, unsupported) }
@@ -370,6 +372,7 @@ package enum OMPDialogParser {
         var subject = DialogSubject()
         subject.questionHeaders = headers
         subject.reviewAnswers = reviewAnswers
+        subject.reviewAnswerItems = reviewAnswerItems
         subject.escReleasesFocus = true
         return .dialog(
             BlockedDialog(
@@ -1060,6 +1063,7 @@ package enum OMPDialogParser {
     private struct FoldedHTMLQuestion {
         let question: String
         let answer: String
+        let items: [String]?
     }
 
     /// A folded question block: optional bold `<legend>` line(s), then
@@ -1125,7 +1129,7 @@ package enum OMPDialogParser {
             let text = summaryLines.map(\.text).joined(separator: " ")
             answer = text == "type your answer" ? "" : text
         }
-        return FoldedHTMLQuestion(question: question, answer: answer)
+        return FoldedHTMLQuestion(question: question, answer: answer, items: sawPills ? chosenPills : nil)
     }
 
     /// `<pointer> <radio> label`, or the radio alone off focus.
