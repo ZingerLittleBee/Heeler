@@ -1,3 +1,4 @@
+import HeelerDomain
 import SwiftUI
 import UIKit
 
@@ -14,6 +15,9 @@ import UIKit
 /// `SceneAppearance`), so a dark theme under a light system got a light
 /// capsule. Its colors are resolved here, once, against SwiftUI's color
 /// scheme, and callers rebuild it when that changes.
+///
+/// Uses a `UIButton` reading `UIPasteboard.general.string` when
+/// `PairingScannerPolicy.currentPasteControlMode` is `.standardButton`.
 struct PinnedPasteControl: UIViewRepresentable {
     /// Painted opaque by the control behind its glyph.
     let backgroundColor: UIColor
@@ -68,6 +72,52 @@ final class PinnedPasteView: UIView {
         super.init(frame: .zero)
         pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
 
+        let control = Self.makeControl(
+            target: self,
+            backgroundColor: backgroundColor,
+            foregroundColor: foregroundColor,
+            cornerRadius: cornerRadius,
+            onTap: { [weak self] in
+                guard let text = UIPasteboard.general.string, !text.isEmpty else { return }
+                self?.onPaste(text)
+            })
+        control.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(control)
+        NSLayoutConstraint.activate([
+            control.topAnchor.constraint(equalTo: topAnchor),
+            control.leadingAnchor.constraint(equalTo: leadingAnchor),
+            control.trailingAnchor.constraint(equalTo: trailingAnchor),
+            control.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    private static func makeControl(
+        target: UIView,
+        backgroundColor: UIColor,
+        foregroundColor: UIColor,
+        cornerRadius: CGFloat?,
+        onTap: @escaping () -> Void
+    ) -> UIView {
+        if PairingScannerPolicy.currentPasteControlMode == .standardButton {
+            var configuration = UIButton.Configuration.filled()
+            configuration.image = UIImage(systemName: "doc.on.clipboard")
+            configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+                pointSize: 15, weight: .regular)
+            configuration.baseBackgroundColor = backgroundColor
+            configuration.baseForegroundColor = foregroundColor
+            configuration.contentInsets = .zero
+            if let cornerRadius {
+                configuration.cornerStyle = .fixed
+                configuration.background.cornerRadius = cornerRadius
+            } else {
+                configuration.cornerStyle = .capsule
+            }
+            let button = UIButton(
+                configuration: configuration,
+                primaryAction: UIAction { _ in onTap() })
+            button.accessibilityLabel = String(localized: "Paste")
+            return button
+        }
         let configuration = UIPasteControl.Configuration()
         configuration.displayMode = .iconOnly
         if let cornerRadius {
@@ -79,15 +129,8 @@ final class PinnedPasteView: UIView {
         configuration.baseForegroundColor = foregroundColor
         configuration.baseBackgroundColor = backgroundColor
         let control = UIPasteControl(configuration: configuration)
-        control.target = self
-        control.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(control)
-        NSLayoutConstraint.activate([
-            control.topAnchor.constraint(equalTo: topAnchor),
-            control.leadingAnchor.constraint(equalTo: leadingAnchor),
-            control.trailingAnchor.constraint(equalTo: trailingAnchor),
-            control.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
+        control.target = target
+        return control
     }
 
     @available(*, unavailable)

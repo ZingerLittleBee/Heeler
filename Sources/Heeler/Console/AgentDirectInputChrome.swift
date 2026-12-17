@@ -108,9 +108,10 @@ struct AgentDirectInputChrome: View {
         }
     }
 
-    /// A system paste control, so a tap needs no Allow Paste prompt. Below
-    /// 34 pt tall it disables itself, so it is laid out at 34 pt and scaled
-    /// to the key caps' 30 pt.
+    /// A system paste control on iOS and iPadOS, so a tap needs no Allow
+    /// Paste prompt (see `PinnedPasteControl` for the macOS fallback).
+    /// Below 34 pt tall it disables itself, so it is laid out at 34 pt and
+    /// scaled to the key caps' 30 pt.
     private var pasteKeyButton: some View {
         PinnedPasteControl(
             backgroundColor: PinnedPasteControl.keyCapFill, cornerRadius: 7
