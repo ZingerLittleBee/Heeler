@@ -15,9 +15,6 @@ import UIKit
 /// `SceneAppearance`), so a dark theme under a light system got a light
 /// capsule. Its colors are resolved here, once, against SwiftUI's color
 /// scheme, and callers rebuild it when that changes.
-///
-/// Uses a `UIButton` reading `UIPasteboard.general.string` when
-/// `PairingScannerPolicy.currentPasteControlMode` is `.standardButton`.
 struct PinnedPasteControl: UIViewRepresentable {
     /// Painted opaque by the control behind its glyph.
     let backgroundColor: UIColor

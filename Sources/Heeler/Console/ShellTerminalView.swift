@@ -1103,8 +1103,7 @@ struct ShellTerminalInputRow: View {
         .background(Color(uiColor: .secondarySystemBackground))
     }
 
-    /// A system paste control on iOS and iPadOS, so a tap needs no Allow
-    /// Paste prompt (see `PinnedPasteControl` for the macOS fallback). It
+    /// A system paste control, so a tap needs no Allow Paste prompt. It
     /// disables itself below 34 points, and its glyph grows with its size,
     /// so it is laid out at 34 points and scaled down to the row's glyphs.
     /// Painted in the row's own background, it reads as a bare glyph like

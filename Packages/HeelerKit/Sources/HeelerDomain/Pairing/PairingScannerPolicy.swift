@@ -1,13 +1,11 @@
 import Foundation
 
-/// Which live scanner implementation `PairingScanView` uses.
 package enum PairingScannerBackend: Equatable, Sendable {
     case visionKit
     case avCapture
     case unavailable
 }
 
-/// Normalized camera authorization states used by `PairingScannerPolicy`.
 package enum PairingCameraAuthorization: Equatable, Sendable {
     case notDetermined
     case authorized
@@ -15,7 +13,6 @@ package enum PairingCameraAuthorization: Equatable, Sendable {
     case restricted
 }
 
-/// View-layer camera access state for `PairingScanView`.
 package enum PairingCameraAccess: Equatable, Sendable {
     case undetermined
     case needsPermission
@@ -24,18 +21,12 @@ package enum PairingCameraAccess: Equatable, Sendable {
     case unavailable
 }
 
-/// Which paste control renders on the current runtime.
 package enum PairingPasteControlMode: Equatable, Sendable {
-    /// Zero-prompt system `PasteButton` / `UIPasteControl` (iOS and iPadOS).
     case pasteButton
-    /// Standard button reading `UIPasteboard.general.string` (macOS).
     case standardButton
 }
 
 package enum PairingScannerPolicy {
-    /// Prefers VisionKit when supported, falls back to AVFoundation when a
-    /// video camera exists (for example a Mac webcam under Designed for iPad),
-    /// and otherwise reports unavailable.
     package static func backend(
         isDataScannerSupported: Bool,
         hasVideoCamera: Bool
@@ -44,8 +35,6 @@ package enum PairingScannerPolicy {
         return hasVideoCamera ? .avCapture : .unavailable
     }
 
-    /// Maps backend capability, authorization status, and session failure
-    /// into the state shown by `PairingScanView`.
     package static func resolveCameraAccess(
         backend: PairingScannerBackend,
         authorization: PairingCameraAuthorization,
@@ -61,8 +50,6 @@ package enum PairingScannerPolicy {
         }
     }
 
-    /// Uses a standard button on macOS (Designed for iPad or Mac Catalyst),
-    /// where `UIPasteControl` can fail to render.
     package static func pasteControlMode(
         isiOSAppOnMac: Bool,
         isMacCatalyst: Bool
@@ -83,8 +70,6 @@ package enum PairingScannerPolicy {
     }
 }
 
-/// Drops repeated scans of the same QR payload inside a short cooldown so
-/// continuous `AVCaptureMetadataOutput` callbacks do not spam parse errors.
 package struct PairingScanDeduplicator: Sendable {
     private let cooldown: TimeInterval
     private var lastAcceptedAt: [String: TimeInterval] = [:]

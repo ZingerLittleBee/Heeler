@@ -572,9 +572,6 @@ private struct PairingCodeScanner: UIViewControllerRepresentable {
     }
 }
 
-/// Fallback QR scanner backed by `AVCaptureSession` when VisionKit's
-/// `DataScannerViewController` is unavailable (for example on a Mac with a
-/// built-in or Continuity Camera under Designed for iPad).
 private struct AVCaptureQRCodeScanner: UIViewControllerRepresentable {
     let onScan: (String) -> Void
     let onUnavailable: () -> Void
