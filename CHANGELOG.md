@@ -19,6 +19,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep notification and Live Activity settings when Heeler starts before the iPhone's first unlock. Heeler no longer replaces them with defaults worked out from an empty read.
 - Fall back to `transcript_full.jsonl` when an Antigravity CLI Swarm worker has no compact `transcript.jsonl`, and add **Load Earlier Messages** and on-demand full tool output loading to the Swarm worker conversation view. (PR #1256)
 - Show the **Recommended** indicator on multi-question forms and option lists (such as Antigravity CLI `ask_question` and Pi questionnaires) when the Agent marks a recommended option, preserving any option description alongside it. (PR #1257)
 - Name a Herdr Core Host's unnamed Agent Tabs like the desktop app does. A Tab led by an Agent that nobody renamed, or one named for its program, reads as the Agent's title instead of "Tab 1", skipping path-prefixed, `@`-containing, terminal-name, and program-name titles while leaving plain shell Tabs as they were. Heeler never writes the name, so the desktop app's titles stay live. Reported by jack-huang-6666 on #1227. (#1242)
