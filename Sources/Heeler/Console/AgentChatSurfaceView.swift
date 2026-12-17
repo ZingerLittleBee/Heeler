@@ -2899,8 +2899,6 @@ struct AgentChatSurfaceView: View {
         return ChatImageOpener { path, title in previewFile(path, title) }
     }
 
-    /// Why the card an answer was tapped on is gone, above the Composer that
-    /// took its place.
     @ViewBuilder
     private var closedPromptNotice: some View {
         if let blocked = chat?.blocked, let notice = blocked.closedPromptNotice, !showsBlockedCard {

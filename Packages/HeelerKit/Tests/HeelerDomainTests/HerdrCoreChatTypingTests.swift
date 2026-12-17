@@ -1178,8 +1178,6 @@ struct HerdrCoreChatTypingTests {
         #expect(await pane.answersOnAnotherDialog == [false, false])
     }
 
-    /// The terminal answered first and no dialog followed: the card goes, so
-    /// the reason has to outlive it.
     @Test func anAnswerToAClosedPromptSaysNothingWasSent() async throws {
         let dialog = try ScreenFixture.screen("claude-30-par-first")
         let pane = ClosingPane(showing: dialog)

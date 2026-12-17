@@ -127,8 +127,6 @@ package final class BlockedCardStore {
     package private(set) var progress: Progress = .ready
     /// Why the last action sent nothing or stopped part way.
     package private(set) var notice: String?
-    /// Set when an answer found its prompt already gone, so nothing was sent.
-    /// Kept apart from `notice`, which goes with the card.
     package private(set) var closedPromptNotice: String?
     /// Bumped when an answer hands the turn back to the user (a Codex
     /// decline or interrupt), so Chat focuses its Composer.
