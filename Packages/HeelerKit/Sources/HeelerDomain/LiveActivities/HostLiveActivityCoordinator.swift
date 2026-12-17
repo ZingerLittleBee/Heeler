@@ -191,6 +191,10 @@ package final class HostLiveActivityCoordinator {
         knownHostIDs().filter { supportsHost($0) }
     }
 
+    package func reloadIfAwaitingProtectedData() {
+        preferences.reloadIfAwaitingProtectedData()
+    }
+
     package func isEnabled(for hostID: Host.ID) -> Bool {
         preferences.isEnabled(for: hostID)
     }
