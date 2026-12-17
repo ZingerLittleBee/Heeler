@@ -3,6 +3,7 @@ import Observation
 
 package enum AgentRowLayoutStoreError: Error, Equatable {
     case catalogUnreadable
+    case awaitingProtectedData
 }
 
 /// Per-Host whole-layout choices. Plugin snapshots belong to the connection
@@ -32,10 +33,32 @@ package final class AgentRowLayoutStore {
 
     package private(set) var hostLayouts: [Host.ID: AgentRowLayout] = [:]
     package private(set) var catalogLoadError: AgentRowLayoutStoreError?
+    package private(set) var isAwaitingProtectedData = false
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
+    @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
 
-    package init(defaults: UserDefaults = .standard) {
+    package init(
+        defaults: UserDefaults = .standard,
+        isProtectedDataAvailable: @escaping @MainActor () -> Bool = { ProtectedData.isAvailable }
+    ) {
         self.defaults = defaults
+        self.isProtectedDataAvailable = isProtectedDataAvailable
+        if defaults.data(forKey: Self.defaultsKey) == nil, !isProtectedDataAvailable() {
+            isAwaitingProtectedData = true
+        } else {
+            load()
+        }
+    }
+
+    @discardableResult
+    package func reloadIfAwaitingProtectedData() -> Bool {
+        guard isAwaitingProtectedData, isProtectedDataAvailable() else { return false }
+        isAwaitingProtectedData = false
+        load()
+        return true
+    }
+
+    private func load() {
         guard let data = defaults.data(forKey: Self.defaultsKey) else { return }
         do {
             let catalog = try JSONDecoder().decode(LoadedCatalog.self, from: data)
@@ -66,6 +89,8 @@ package final class AgentRowLayoutStore {
     /// One validated write for every Host in `changes`; either all of them
     /// are saved or none is.
     package func setLayouts(_ changes: [Host.ID: AgentRowLayout?]) throws {
+        reloadIfAwaitingProtectedData()
+        guard !isAwaitingProtectedData else { throw AgentRowLayoutStoreError.awaitingProtectedData }
         var updated = hostLayouts
         for (hostID, layout) in changes { updated[hostID] = layout }
         try persist(hostLayouts: updated)

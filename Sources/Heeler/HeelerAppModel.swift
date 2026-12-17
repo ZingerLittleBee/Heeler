@@ -291,6 +291,7 @@ final class HeelerAppModel {
     private func protectedDataDidBecomeAvailable() {
         SSHCertificateProfileStore.shared.reloadIfAwaitingProtectedData()
         whatsNew.reloadIfAwaitingProtectedData()
+        console.reloadIfAwaitingProtectedData()
         liveActivities.reloadIfAwaitingProtectedData()
         notificationPreferences.choices?.reloadIfAwaitingProtectedData()
         guard hostStore.reloadIfAwaitingProtectedData() else { return }
