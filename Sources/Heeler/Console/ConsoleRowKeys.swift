@@ -110,6 +110,7 @@ struct ConsoleRowBuilderStamp: Equatable {
     let dynamicTypeSize: DynamicTypeSize
     let supportsMultipleWindows: Bool
     let hasSceneRouting: Bool
+    let usesFullScreenPush: Bool
 }
 
 struct ConsoleDetailBuilderStamp: Equatable {
