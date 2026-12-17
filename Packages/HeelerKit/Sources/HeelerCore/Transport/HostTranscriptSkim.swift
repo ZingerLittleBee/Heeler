@@ -361,7 +361,7 @@ package enum HostTranscriptSkim {
             my ($depth, $top, $pay, $item, $ans) = (0);
             my (@expect, @key);
             my ($in_pay, $in_item) = (0, 0);
-            while ($line =~ /("(?:[^"\\]++|\\.)*+"|[{\[\]}:,])/g) {
+            while ($line =~ /("(?:(?:[^"\\]++|\\.){1,30000}+)*+"|[{\[\]}:,])/g) {
                 my $t = $1;
                 if ($t eq '{' || $t eq '[') {
                     if ($depth == 1 && defined($expect[1]) && $expect[1] eq 'v' && defined($key[1]) && $key[1] eq '"payload"' && $t eq '{') {

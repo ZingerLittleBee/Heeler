@@ -231,4 +231,35 @@ struct HostTranscriptSkimTests {
         #expect(window.lines[2].shortenedKeys == nil)
         #expect(window.lines[2].data == Data(answersOutput.utf8))
     }
+
+    @Test func agyProfileKeepsReorderedReplyAfterHeavilyEscapedToolArgument() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("transcript_full.jsonl")
+
+        let longReply = String(repeating: "reply ", count: 840) + "done"
+        let heavilyEscaped = String(repeating: "x\n", count: 33_000)
+        let data = try JSONSerialization.data(
+            withJSONObject: [
+                "content": longReply,
+                "step_index": 1,
+                "tool_calls": [["args": ["file_content": heavilyEscaped], "name": "write_file"]],
+                "type": "PLANNER_RESPONSE",
+            ],
+            options: [.sortedKeys])
+        let line = String(decoding: data, as: UTF8.self)
+        let payload = Data((line + "\n").utf8)
+        try payload.write(to: file)
+
+        let request = HostTranscriptSkim.Request(
+            path: file.path, start: 0, end: UInt64(payload.count), profile: .agy)
+        guard case .lines(let window) = try Self.page(request) else {
+            Issue.record("expected skimmed agy line")
+            return
+        }
+        try #require(window.lines.count == 1)
+        #expect(window.lines[0].shortenedKeys == nil)
+        #expect(window.lines[0].data == Data(line.utf8))
+    }
 }
