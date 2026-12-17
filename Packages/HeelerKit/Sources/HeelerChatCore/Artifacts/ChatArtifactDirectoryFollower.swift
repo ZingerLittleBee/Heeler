@@ -90,6 +90,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         var fingerprint: StatFingerprint
         var isSettled: Bool
         var bookmark: AgyURLBookmark?
+        var wasUnreadable = false
     }
 
     private var trackedTargetDirectory: String?
@@ -155,6 +156,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
             failure = nil
             failures = 0
             nextLook = nil
+            agyURLCache = agyURLCache.filter { !$0.value.wasUnreadable }
         }
 
         if isHalted {
@@ -187,10 +189,13 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                 failures = 0
                 if scan.missing {
                     nextLook = date.addingTimeInterval(limits.missingDirectoryInterval)
-                } else if scan.hasPendingMetadata {
+                } else if scan.hasPendingMetadata || scan.hasPendingURLs {
                     nextLook = date.addingTimeInterval(limits.metadataDrainInterval)
                 } else {
                     nextLook = date.addingTimeInterval(isActive ? limits.activeInterval : limits.idleInterval)
+                }
+                if !scan.hasPendingURLs {
+                    hasCompletedScan = true
                 }
             case .omp:
                 let scan = try await scanOMPDirectory(
@@ -204,6 +209,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                     scan.missing
                         ? limits.missingDirectoryInterval
                         : (isActive ? limits.activeInterval : limits.idleInterval))
+                hasCompletedScan = true
             case .codex:
                 let scan = try await scanCodexImagesDirectory(
                     targetDir,
@@ -216,12 +222,13 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                     scan.missing
                         ? limits.missingDirectoryInterval
                         : (isActive ? limits.activeInterval : limits.idleInterval))
+                hasCompletedScan = true
             default:
                 items = []
                 failure = nil
                 nextLook = date.addingTimeInterval(limits.missingDirectoryInterval)
+                hasCompletedScan = true
             }
-            hasCompletedScan = true
         } catch {
             if isCancellation(error) {
                 return currentResult
@@ -277,7 +284,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         files: ChatHostFiles,
         limits: Limits,
         at date: Date
-    ) async throws -> (items: [ChatArtifact], missing: Bool, hasPendingMetadata: Bool) {
+    ) async throws -> (items: [ChatArtifact], missing: Bool, hasPendingMetadata: Bool, hasPendingURLs: Bool) {
         guard let listing = try await files.list(
             RemoteFileListingRequest(
                 directory: directory,
@@ -287,7 +294,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         else {
             agyMetadataCache.removeAll()
             agyURLCache.removeAll()
-            return ([], true, false)
+            return ([], true, false, false)
         }
 
         let prefix = directory == "/" ? "/" : directory + "/"
@@ -324,7 +331,9 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         }
 
         var metadataReads = 0
+        var urlReads = 0
         var hasPendingMetadata = false
+        var hasPendingURLs = false
         var liveMetadataPaths: Set<String> = []
         var liveURLPaths: Set<String> = []
         var webURLIndexByID: [String: Int] = [:]
@@ -400,8 +409,8 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                 {
                     liveURLPaths.insert(fullPath)
                     urlBookmark = cached.bookmark
-                } else if metadataReads < limits.agyMetadataReadsPerTick {
-                    metadataReads += 1
+                } else if urlReads < limits.agyMetadataReadsPerTick {
+                    urlReads += 1
                     let data: Data?
                     do {
                         data = try await files.read(
@@ -413,7 +422,8 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                         agyURLCache[fullPath] = CachedAgyURLBookmark(
                             fingerprint: fingerprint,
                             isSettled: Self.isStatSettled(entry.status, at: date),
-                            bookmark: nil)
+                            bookmark: nil,
+                            wasUnreadable: true)
                         liveURLPaths.insert(fullPath)
                         data = nil
                     }
@@ -427,7 +437,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                         urlBookmark = decoded
                     }
                 } else {
-                    hasPendingMetadata = true
+                    hasPendingURLs = true
                 }
 
                 if let urlBookmark {
@@ -563,7 +573,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
             }
         }
 
-        return (result, false, hasPendingMetadata)
+        return (result, false, hasPendingMetadata, hasPendingURLs)
     }
 
     private func scanOMPDirectory(

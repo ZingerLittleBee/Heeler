@@ -1688,4 +1688,54 @@ struct ChatConversationEngineTests {
         let afterMissingRestored = await afterMissingOffline.restore()
         #expect(afterMissingRestored.transcript.artifacts.isEmpty)
     }
+
+    @Test func reopenKeepsCachedPagesUntilEveryBookmarkIsRead() async throws {
+        let brainDir = "/home/dev/.gemini/antigravity-cli/brain/\(Self.sessionID)"
+        let transcriptPath = "\(brainDir)/.system_generated/logs/transcript_full.jsonl"
+        let host = VirtualHostFiles()
+        await host.write(Self.lines(0..<10), at: transcriptPath)
+        for index in 1...6 {
+            await host.write(
+                #"{"url":"https://example.com/p\#(index)","title":"Page \#(index)"}"#,
+                at: "\(brainDir)/0\(index).url.json")
+        }
+
+        let cache = VolatileChatTranscriptCache()
+        let clock = Clock()
+        clock.now = Date(timeIntervalSince1970: 1_780_000_100)
+        let key = ChatCacheKey(hostID: Self.host, herdrSession: "", program: .agy, conversationID: Self.sessionID)
+        let ref = ConversationReference(program: .agy, sessionID: Self.sessionID)
+        let adapter = NumberedChatReducer.adapter(revision: 1, limits: Self.limits, wantsFirstLine: false)
+
+        let first = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: host.hostFiles(), cache: cache,
+            adapter: adapter, now: { clock.now })
+        _ = await first.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        _ = await first.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: false)
+        clock.now = clock.now.addingTimeInterval(2)
+        let full = await first.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: false)
+        #expect(full.directoryItems.filter { $0.kind == .page }.count == 6)
+        await first.save(force: true)
+
+        let reopened = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: host.hostFiles(), cache: cache,
+            adapter: adapter, now: { clock.now })
+        _ = await reopened.restore()
+        _ = await reopened.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        let tick1 = await reopened.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: false)
+        #expect(tick1.directoryItems.filter { $0.kind == .page }.count == 6)
+
+        await reopened.save(force: true)
+        let offline = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: host.hostFiles(), cache: cache,
+            adapter: adapter, now: { clock.now })
+        let restored = await offline.restore()
+        #expect(restored.transcript.artifacts.filter { $0.kind == .page }.count == 6)
+
+        await host.write(#"{"url":"https://example.com/updated","title":"Updated"}"#, at: "\(brainDir)/01.url.json")
+        clock.now = clock.now.addingTimeInterval(2)
+        let tick2 = await reopened.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: false)
+        #expect(tick2.directoryItems.filter { $0.kind == .page }.count == 6)
+        #expect(tick2.directoryItems.contains { $0.title == "Updated" })
+    }
 }

@@ -231,6 +231,7 @@ struct ChatArtifactDirectoryFollowerTests {
         })
         #expect(byPath1["A.url.json"]?.kind == .page)
         #expect(byPath1["B.url.json"]?.kind == .file)
+        #expect(!follower.hasCompletedScan)
 
         let tick2 = await pollAgy(
             follower: &follower,
@@ -241,20 +242,10 @@ struct ChatArtifactDirectoryFollowerTests {
         let byPath2 = Dictionary(uniqueKeysWithValues: tick2.items.compactMap { item in
             item.displayPath.map { ($0, item) }
         })
-        #expect(byPath2["B.url.json"]?.kind == .file)
-
-        let tick3 = await pollAgy(
-            follower: &follower,
-            files: host.hostFiles(),
-            limits: limits,
-            forceRefresh: false,
-            at: Self.settledDate.addingTimeInterval(2))
-        let byPath3 = Dictionary(uniqueKeysWithValues: tick3.items.compactMap { item in
-            item.displayPath.map { ($0, item) }
-        })
-        #expect(byPath3["A.url.json"]?.kind == .page)
-        #expect(byPath3["B.url.json"]?.kind == .page)
-        #expect(byPath3["B.url.json"]?.title == "Second")
+        #expect(byPath2["A.url.json"]?.kind == .page)
+        #expect(byPath2["B.url.json"]?.kind == .page)
+        #expect(byPath2["B.url.json"]?.title == "Second")
+        #expect(follower.hasCompletedScan)
     }
 
     @Test("Duplicate URLs keep the newer bookmark with combined needsFeedback and no duplicate IDs")
@@ -515,9 +506,22 @@ struct ChatArtifactDirectoryFollowerTests {
         #expect(locked.kind == .file)
 
         await host.clearRecords()
-        let cachedResult = await pollAgy(follower: &follower, files: base)
+        let cachedResult = await pollAgy(
+            follower: &follower,
+            files: base,
+            forceRefresh: false,
+            at: Self.settledDate.addingTimeInterval(60))
         #expect(await host.reads.isEmpty)
         #expect(cachedResult.items == result.items)
+
+        let refreshedResult = await pollAgy(
+            follower: &follower,
+            files: base,
+            forceRefresh: true,
+            at: Self.settledDate.addingTimeInterval(61))
+        let unlocked = try #require(refreshedResult.items.first { $0.displayPath == "Locked.url.json" })
+        #expect(unlocked.kind == .page)
+        #expect(unlocked.title == "Locked")
 
         let timeoutFiles = ChatHostFiles(
             status: base.status,
@@ -534,5 +538,39 @@ struct ChatArtifactDirectoryFollowerTests {
         #expect(!timeoutFollower.hasCompletedScan)
         #expect(timedOut.failure == nil)
         #expect(timedOut.items.isEmpty)
+    }
+
+    @Test("Bookmark reads do not consume metadata budget so hidden files stay hidden")
+    func hiddenFileStaysHiddenBesideBookmarks() async throws {
+        let host = VirtualHostFiles()
+        await host.write(#"{"url":"https://example.com/1","title":"One"}"#, at: "\(Self.brainDir)/01.url.json")
+        await host.write(#"{"url":"https://example.com/2","title":"Two"}"#, at: "\(Self.brainDir)/02.url.json")
+        await host.write(#"{"url":"https://example.com/3","title":"Three"}"#, at: "\(Self.brainDir)/03.url.json")
+        await host.write("visible", at: "\(Self.brainDir)/note.md")
+        await host.write(#"{"summary":"Visible"}"#, at: "\(Self.brainDir)/note.md.metadata.json")
+        await host.write("secret", at: "\(Self.brainDir)/hidden-note.md")
+        await host.write(#"{"userFacing":false}"#, at: "\(Self.brainDir)/hidden-note.md.metadata.json")
+
+        var follower = ChatArtifactDirectoryFollower()
+        let result = await pollAgy(follower: &follower, files: host.hostFiles())
+        #expect(!result.items.contains { $0.displayPath == "hidden-note.md" })
+        #expect(result.items.filter { $0.kind == .page }.count == 3)
+    }
+
+    @Test("hasCompletedScan waits for pending bookmarks but not oversized metadata")
+    func hasCompletedScanIgnoresOversizedMetadata() async throws {
+        let host = VirtualHostFiles()
+        var limits = ChatArtifactDirectoryFollower.Limits()
+        limits.agyMetadataMaxBytes = 64
+        await host.write(#"{"url":"https://example.com/ok","title":"Ok"}"#, at: "\(Self.brainDir)/ok.url.json")
+        await host.write("plan", at: "\(Self.brainDir)/plan.md")
+        await host.write(
+            #"{"summary":""# + String(repeating: "x", count: 100) + #""}"#,
+            at: "\(Self.brainDir)/plan.md.metadata.json")
+
+        var follower = ChatArtifactDirectoryFollower()
+        let result = await pollAgy(follower: &follower, files: host.hostFiles(), limits: limits)
+        #expect(follower.hasCompletedScan)
+        #expect(result.items.contains { $0.displayPath == "ok.url.json" && $0.kind == .page })
     }
 }
