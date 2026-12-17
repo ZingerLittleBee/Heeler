@@ -39,18 +39,40 @@ package final class NotificationChoices {
     private var stored: Stored
     package private(set) var isSettled: Bool
     package private(set) var revision = 0
+    package private(set) var isAwaitingProtectedData = false
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults?
+    @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
 
-    package init(defaults: UserDefaults? = nil) {
+    package init(
+        defaults: UserDefaults? = nil,
+        isProtectedDataAvailable: @escaping @MainActor () -> Bool = { ProtectedData.isAvailable }
+    ) {
         self.defaults = defaults
+        self.isProtectedDataAvailable = isProtectedDataAvailable
+        stored = Stored()
+        isSettled = defaults == nil
+        if let defaults, defaults.data(forKey: Self.defaultsKey) == nil, !isProtectedDataAvailable() {
+            isAwaitingProtectedData = true
+        } else {
+            load()
+        }
+    }
+
+    @discardableResult
+    package func reloadIfAwaitingProtectedData() -> Bool {
+        guard isAwaitingProtectedData, isProtectedDataAvailable() else { return false }
+        isAwaitingProtectedData = false
+        load()
+        revision += 1
+        return true
+    }
+
+    private func load() {
         if let data = defaults?.data(forKey: Self.defaultsKey),
             let decoded = try? JSONDecoder().decode(Stored.self, from: data)
         {
             stored = decoded
             isSettled = true
-        } else {
-            stored = Stored()
-            isSettled = defaults == nil
         }
     }
 
@@ -98,6 +120,7 @@ package final class NotificationChoices {
     }
 
     package func noteCatalog(_ hosts: [Host]) {
+        guard !isAwaitingProtectedData else { return }
         var next = stored
         for machine in HostMachine.grouped(hosts) {
             let servers = machine.servers.map(\.id)
@@ -115,7 +138,7 @@ package final class NotificationChoices {
     }
 
     package func settle(hosts: [Host], legacy: Legacy) {
-        guard !isSettled else { return }
+        guard !isAwaitingProtectedData, !isSettled else { return }
         let onIDs = legacy.registeredIDs.union(legacy.rexBannerDone.keys)
         var next = Stored()
         next.isOn = !onIDs.isEmpty
@@ -139,6 +162,8 @@ package final class NotificationChoices {
     }
 
     private func update(_ change: (inout Stored) -> Void) {
+        reloadIfAwaitingProtectedData()
+        guard !isAwaitingProtectedData else { return }
         var next = stored
         change(&next)
         guard next != stored else { return }
