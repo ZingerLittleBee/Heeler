@@ -92,6 +92,19 @@ package struct VoiceInputRequestOptions: Codable, Equatable, Sendable {
         guard languageFields <= 1 else { throw .conflictingLanguages }
     }
 
+    package static func validatedEntries(
+        _ entries: [String: VoiceInputRequestOptions]
+    ) -> [String: VoiceInputRequestOptions] {
+        var valid: [String: VoiceInputRequestOptions] = [:]
+        for (consentID, options) in entries {
+            guard let endpoint = VoiceInputEndpoint.endpoint(consentID: consentID),
+                (try? options.validate(for: endpoint)) != nil
+            else { continue }
+            valid[consentID] = options
+        }
+        return valid
+    }
+
     package init(
         languages: [String] = [],
         fields: [VoiceInputCustomField] = [],

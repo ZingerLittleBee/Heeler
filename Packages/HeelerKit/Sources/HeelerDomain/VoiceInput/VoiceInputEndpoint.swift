@@ -272,6 +272,28 @@ package struct VoiceInputEndpoint: Equatable, Sendable {
         }
     }
 
+    package static func endpoint(consentID: String) -> VoiceInputEndpoint? {
+        let parts = consentID.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count == 3 else { return nil }
+        let target = String(parts[1])
+        let model = String(parts[2])
+        let candidate: VoiceInputEndpoint?
+        switch parts[0] {
+        case "preset":
+            candidate = VoiceInputPreset(rawValue: target).flatMap(Self.preset)
+        case "custom":
+            guard !model.isEmpty,
+                model == model.trimmingCharacters(in: .whitespacesAndNewlines),
+                case .success(let url) = VoiceInputCustomURL.normalize(target)
+            else { return nil }
+            candidate = Self.custom(baseURL: url, model: model)
+        default:
+            return nil
+        }
+        guard let candidate, candidate.consentID == consentID else { return nil }
+        return candidate
+    }
+
     private static func digest(_ text: String) -> String {
         SHA256.hash(data: Data(text.utf8))
             .prefix(12)
