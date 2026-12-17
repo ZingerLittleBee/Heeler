@@ -232,7 +232,6 @@ struct ChatArtifactDirectoryFollowerTests {
         #expect(byPath1["A.url.json"]?.kind == .page)
         #expect(byPath1["B.url.json"]?.kind == .file)
 
-        // Next tick after metadataDrainInterval reads B's metadata, then the following tick reads B itself.
         let tick2 = await pollAgy(
             follower: &follower,
             files: host.hostFiles(),
@@ -302,7 +301,6 @@ struct ChatArtifactDirectoryFollowerTests {
         await host.write(#"{"url":"https://example.com/v1","title":"V1"}"#, at: goodPath)
         await host.write(#"{broken"#, at: badPath)
 
-        // Settled read caches both valid and malformed payloads.
         var follower = ChatArtifactDirectoryFollower()
         let first = await pollAgy(follower: &follower, files: host.hostFiles())
         let firstReads = await host.reads
@@ -315,21 +313,18 @@ struct ChatArtifactDirectoryFollowerTests {
         #expect(secondReads.isEmpty)
         #expect(second.items == first.items)
 
-        // Editing valid bookmark to an unsafe scheme must never serve the stale URL.
         await host.write(#"{"url":"javascript:alert(1)","title":"Bad"}"#, at: goodPath)
         let afterUnsafeEdit = await pollAgy(follower: &follower, files: host.hostFiles())
         let edited = try #require(afterUnsafeEdit.items.first(where: { $0.displayPath == "Site.url.json" }))
         #expect(edited.id == ChatArtifact.hostFileID(for: goodPath))
         #expect(edited.kind == .file)
 
-        // Editing back to a valid URL updates cleanly.
         await host.write(#"{"url":"https://example.com/v2","title":"V2"}"#, at: goodPath)
         let afterValidEdit = await pollAgy(follower: &follower, files: host.hostFiles())
         let updated = try #require(afterValidEdit.items.first(where: { $0.displayPath == "Site.url.json" }))
         #expect(updated.title == "V2")
         #expect(updated.kind == .page)
 
-        // Unsettled file (mtime within 2s of poll date) is re-read on the next tick until settled.
         let unsettledHost = VirtualHostFiles()
         let unsettledPath = "\(Self.brainDir)/Fresh.url.json"
         await unsettledHost.write(#"{"url":"https://example.com/fresh","title":"Fresh"}"#, at: unsettledPath)
@@ -341,7 +336,6 @@ struct ChatArtifactDirectoryFollowerTests {
         let unsettledReads = await unsettledHost.reads
         #expect(unsettledReads.count == 1)
 
-        // Editing a cached file to exceed agyMetadataMaxBytes drops the cached URL and falls back to hostFile.
         var tinyLimits = ChatArtifactDirectoryFollower.Limits()
         tinyLimits.agyMetadataMaxBytes = 40
         await host.write(#"{"url":"https://example.com/too-large-payload-here"}"#, at: goodPath)
@@ -349,7 +343,6 @@ struct ChatArtifactDirectoryFollowerTests {
         let oversized = try #require(afterOversized.items.first(where: { $0.displayPath == "Site.url.json" }))
         #expect(oversized.kind == .file)
 
-        // Removing a file prunes its cache entry, so seeing the exact same fingerprint again triggers a fresh read.
         let reAddPath = "\(Self.brainDir)/ReAdd.url.json"
         await host.write(#"{"url":"https://example.com/readd","title":"ReAdd"}"#, at: reAddPath)
         _ = await pollAgy(follower: &follower, files: host.hostFiles())

@@ -374,7 +374,6 @@ package struct ChatArtifactDirectoryFollower: Sendable {
             }
 
             let isURLArtifact = entry.name.lowercased().hasSuffix(".url.json")
-            // URL bookmark artifacts use userFacing: false to mean "list quietly without a card".
             if !isURLArtifact, metadata?.userFacing == false {
                 continue
             }
