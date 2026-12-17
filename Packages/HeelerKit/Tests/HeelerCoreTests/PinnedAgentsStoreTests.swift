@@ -7,6 +7,24 @@ import HeelerCoreTestSupport
 @MainActor
 @Suite("Pinned agents store")
 struct PinnedAgentsStoreTests {
+    @Test func launchBeforeFirstUnlockKeepsSavedPins() throws {
+        let saved = InMemoryUserDefaults()
+        let host = UUID()
+        PinnedAgentsStore(defaults: saved).togglePin(hostID: host, paneID: "w1:p1")
+        let data = try #require(saved.data(forKey: "pinned-agents"))
+
+        let defaults = InMemoryUserDefaults()
+        var isUnlocked = false
+        let store = PinnedAgentsStore(defaults: defaults, isProtectedDataAvailable: { isUnlocked })
+        store.togglePin(hostID: host, paneID: "w1:p2")
+        #expect(defaults.data(forKey: "pinned-agents") == nil)
+
+        defaults.set(data, forKey: "pinned-agents")
+        isUnlocked = true
+        store.togglePin(hostID: host, paneID: "w1:p2")
+        #expect(store.pinnedPaneIDs(for: host) == ["w1:p2", "w1:p1"])
+    }
+
     @Test func togglePersistsAcrossInstances() throws {
         let defaults = InMemoryUserDefaults()
         let hostID = UUID()

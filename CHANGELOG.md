@@ -19,7 +19,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
-- Say so when you answer a prompt in **Chat** that has already closed, for example because you answered it in the terminal first. The card used to disappear with no message; Chat now shows that your answer wasn't sent. (#1105; PR #1260)
+- Keep saved **Agent List Fields** and pinned Agents when Heeler starts before the iPhone's first unlock. Both now load once their data can be read, and nothing is saved over them before that. (#1243; PR #1266)
 - Keep notification and Live Activity settings when Heeler starts before the iPhone's first unlock. Heeler no longer replaces them with defaults worked out from an empty read. (PR #1267)
 - Fall back to `transcript_full.jsonl` when an Antigravity CLI Swarm worker has no compact `transcript.jsonl`, and add **Load Earlier Messages** and on-demand full tool output loading to the Swarm worker conversation view. (PR #1256)
 - Show the **Recommended** indicator on multi-question forms and option lists (such as Antigravity CLI `ask_question` and Pi questionnaires) when the Agent marks a recommended option, preserving any option description alongside it. (PR #1257)
