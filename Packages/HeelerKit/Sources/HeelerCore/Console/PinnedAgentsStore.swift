@@ -23,7 +23,7 @@ package final class PinnedAgentsStore {
         let paneID: String
     }
 
-    private var entries: [Entry]
+    private var entries: [Entry] = []
     @ObservationIgnored private var ranksByAgent: [ConsoleAgent.ID: Int] = [:]
     /// Increments on every pin toggle so observers (Live Activity) can
     /// rebuild without waiting for the Console list to change identity.
@@ -31,12 +31,33 @@ package final class PinnedAgentsStore {
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
 
-    package init(defaults: UserDefaults = .standard) {
+    package private(set) var isAwaitingProtectedData = false
+    @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
+
+    package init(
+        defaults: UserDefaults = .standard,
+        isProtectedDataAvailable: @escaping @MainActor () -> Bool = { ProtectedData.isAvailable }
+    ) {
         self.defaults = defaults
-        guard let data = defaults.data(forKey: Self.defaultsKey) else {
-            entries = []
-            return
+        self.isProtectedDataAvailable = isProtectedDataAvailable
+        if defaults.data(forKey: Self.defaultsKey) == nil, !isProtectedDataAvailable() {
+            isAwaitingProtectedData = true
+        } else {
+            load()
         }
+    }
+
+    @discardableResult
+    package func reloadIfAwaitingProtectedData() -> Bool {
+        guard isAwaitingProtectedData, isProtectedDataAvailable() else { return false }
+        isAwaitingProtectedData = false
+        load()
+        revision += 1
+        return true
+    }
+
+    private func load() {
+        guard let data = defaults.data(forKey: Self.defaultsKey) else { return }
         do {
             let blob = try JSONDecoder().decode(PersistedBlob.self, from: data)
             guard blob.version == Self.blobVersion else {
@@ -58,6 +79,8 @@ package final class PinnedAgentsStore {
     /// Pins when unpinned, unpins when pinned. Pinning again moves the
     /// entry to most-recent.
     package func togglePin(hostID: Host.ID, paneID: String) {
+        reloadIfAwaitingProtectedData()
+        guard !isAwaitingProtectedData else { return }
         if isPinned(hostID: hostID, paneID: paneID) {
             entries.removeAll { $0.hostID == hostID && $0.paneID == paneID }
         } else {
