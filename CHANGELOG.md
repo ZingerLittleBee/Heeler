@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Type your own answer on multiple-choice questions from **Chat**. Claude Code's card for a question that takes several options now has the **Type your own answer** field, on a single question or on a page of several, and so do the checkbox pages of Oh My Pi's multi-question forms. What you write goes to the Agent together with the options you checked. (#1210; PR #1263)
 - Answer Oh My Pi's multiple-choice forms in **Chat** without a request per tap. A form of two or more radio or checkbox questions now keeps your choices on the phone, **Submit Answers** sends every answer to Oh My Pi back to back (a typed answer goes to the Other row with its paste), checks Oh My Pi's review page against them, and only then submits. A form with a text box or a dropdown, or one with a draft in the prompt, keeps the card it had. (#1212; PR #1219)
 - Rename a session and its Tab in one step. **Rename** has an **Also rename the Tab** switch that sets the Tab's name to the new title; it starts on for a single-pane Tab that still has an automatic name and off once you have named the Tab or when the Tab holds more than one pane. On a single-pane Tab, the Agent's header leads with the Tab name you gave it, and **Rename Tab** is now offered on herdr Hosts. (#1241)
 - Answer Pi's question add-on from **Chat** without sending keys. When Pi asks questions through `@juicesharp/rpiv-ask-user-question`, Chat shows them as a form from the conversation, and **Submit Answers** hands every answer to the add-on once through Heeler's extension on the Host; **Stop** declines the questionnaire the same way. If the extension has no such question open, for example because you answered in the terminal first, the card steps aside. (#1212; PR #1218)
@@ -20,6 +21,8 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep saved **Agent List Fields** and pinned Agents when Heeler starts before the iPhone's first unlock. Both now load once their data can be read, and nothing is saved over them before that. (#1243; PR #1266)
+- Keep notification and Live Activity settings when Heeler starts before the iPhone's first unlock. Heeler no longer replaces them with defaults worked out from an empty read. (PR #1267)
 - Fall back to `transcript_full.jsonl` when an Antigravity CLI Swarm worker has no compact `transcript.jsonl`, and add **Load Earlier Messages** and on-demand full tool output loading to the Swarm worker conversation view. (PR #1256)
 - Show the **Recommended** indicator on multi-question forms and option lists (such as Antigravity CLI `ask_question` and Pi questionnaires) when the Agent marks a recommended option, preserving any option description alongside it. (PR #1257)
 - Name a Herdr Core Host's unnamed Agent Tabs like the desktop app does. A Tab led by an Agent that nobody renamed, or one named for its program, reads as the Agent's title instead of "Tab 1", skipping path-prefixed, `@`-containing, terminal-name, and program-name titles while leaving plain shell Tabs as they were. Heeler never writes the name, so the desktop app's titles stay live. Reported by jack-huang-6666 on #1227. (#1242)
