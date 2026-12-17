@@ -427,18 +427,25 @@ struct ChatArtifactsListView: View {
     }
 
     private func rowSubtitle(for artifact: ChatArtifact) -> String? {
+        if case .transcriptEntry = artifact.target {
+            return nil
+        }
+        guard let subtitle = artifact.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !subtitle.isEmpty,
+              subtitle != artifact.title,
+              subtitle != artifact.displayPath
+        else {
+            return nil
+        }
         switch artifact.target {
         case .hostFile:
-            guard let subtitle = artifact.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !subtitle.isEmpty,
-                  subtitle != "scratch",
-                  subtitle != artifact.title,
-                  subtitle != artifact.displayPath
-            else {
+            return subtitle == "scratch" ? nil : subtitle
+        case .webURL(let url, let sourcePath):
+            if subtitle == url.host || subtitle == sourcePath.map(RemoteHostPath.lastComponent(of:)) {
                 return nil
             }
             return subtitle
-        case .webURL, .transcriptEntry:
+        case .transcriptEntry:
             return nil
         }
     }

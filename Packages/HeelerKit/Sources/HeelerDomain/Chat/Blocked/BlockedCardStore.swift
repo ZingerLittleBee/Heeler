@@ -127,6 +127,7 @@ package final class BlockedCardStore {
     package private(set) var progress: Progress = .ready
     /// Why the last action sent nothing or stopped part way.
     package private(set) var notice: String?
+    package private(set) var closedPromptNotice: String?
     /// Bumped when an answer hands the turn back to the user (a Codex
     /// decline or interrupt), so Chat focuses its Composer.
     package private(set) var composerFocusRequest = 0
@@ -676,6 +677,7 @@ package final class BlockedCardStore {
         }
         progress = .acting
         notice = nil
+        closedPromptNotice = nil
         // A text the dialog won't take would stop the answers part way.
         for text in answers.compactMap(\.typedText) {
             do {
@@ -691,6 +693,9 @@ package final class BlockedCardStore {
         }
         present(current)
         guard current.result.fingerprint == shown.dialog.fingerprint, var page = current.result.dialog else {
+            if current.result.dialog == nil, current.result.excerpt?.isQuestion != true {
+                closedPromptNotice = Self.closedMessage
+            }
             finish(notice: Self.changedMessage)
             return
         }
@@ -708,7 +713,7 @@ package final class BlockedCardStore {
             }
             let ompNoTypedAnswer = String(
                 localized: "Heeler doesn't type into Oh My Pi's questions. Write your own answer or a note in the terminal.")
-            if case .text = answers[0], !page.options.contains(where: { $0.role == .otherText && $0.input != nil }) {
+            if answers[0].typedText != nil, !page.options.contains(where: { $0.role == .otherText && $0.input != nil }) {
                 finish(notice: ompNoTypedAnswer)
                 return
             }
@@ -722,7 +727,7 @@ package final class BlockedCardStore {
                 localized: "Heeler sent the answers and can't read Oh My Pi's review. Finish here or in the terminal.")
             var starts = [0]
             for index in 1..<answers.count {
-                if case .text = answers[index] {
+                if answers[index].typedText != nil {
                     starts.append(index)
                 }
             }
@@ -1102,12 +1107,16 @@ package final class BlockedCardStore {
         defer { actingSessionCheck = nil }
         progress = .acting
         notice = nil
+        closedPromptNotice = nil
         guard let fresh = await observeBeforeActing() else {
             finish(notice: Self.unreadMessage)
             return false
         }
         present(fresh)
         guard fresh.result.fingerprint == shown else {
+            if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
+                closedPromptNotice = Self.closedMessage
+            }
             finish(notice: Self.changedMessage)
             return false
         }
@@ -1626,6 +1635,10 @@ package final class BlockedCardStore {
         shownDialogs[id] = dialog
     }
 
+    package func dismissClosedPromptNotice() {
+        closedPromptNotice = nil
+    }
+
     private func finish(notice: String) {
         progress = unconfirmedFingerprint == nil ? .ready : .unconfirmed
         self.notice = notice
@@ -1767,7 +1780,10 @@ package final class BlockedCardStore {
             shownSessionCheck = fingerprint == nil ? nil : captureSessionCheck?()
             dialogGeneration += 1
             if let degraded, fingerprint.map(degraded.fingerprint.matches) != true { self.degraded = nil }
-            if fingerprint != nil { isCollapsed = false }
+            if fingerprint != nil {
+                isCollapsed = false
+                closedPromptNotice = nil
+            }
             notice = nil
         }
         let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
@@ -1926,6 +1942,7 @@ package final class BlockedCardStore {
     }
 
     package static let changedMessage = String(localized: "This prompt changed. Check it before answering.")
+    package static let closedMessage = String(localized: "The prompt had already closed, so your answer wasn't sent.")
     private static let unreadMessage = String(localized: "Heeler couldn't read the Agent's screen, so nothing was sent.")
     private static let stoppedMessage = String(
         localized: "The dialog didn't respond the way Heeler expected, so it stopped. Finish here or in the terminal.")

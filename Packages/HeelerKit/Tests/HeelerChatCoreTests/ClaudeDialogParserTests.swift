@@ -15,6 +15,22 @@ struct ClaudeDialogParserTests {
         return try #require(result.dialog, "\(stem) parsed as \(result)")
     }
 
+    @Test("A multi-select answer typed into the Other row, and its review")
+    func multiSelectTypedAnswer() throws {
+        let focused = try dialog("claude-52-ask-multiselect-typed")
+        #expect(focused.isMultiSelect)
+        #expect(focused.focus.inputText == "Mango, kiwi")
+        #expect(focused.options.first { $0.role == .otherText }?.isChecked == true)
+        for stem in ["claude-53-ask-multiselect-typed-submit", "claude-54-ask-multiselect-typed-next"] {
+            let left = try dialog(stem)
+            #expect(left.options.first { $0.ordinal == left.focus.focusedOrdinal }?.role == .next)
+            #expect(left.options.first { $0.role == .otherText }?.input == .text("Mango, kiwi"))
+        }
+        let review = try dialog("claude-55-ask-multiselect-typed-review")
+        #expect(review.kind == .claudeQuestionReview)
+        #expect(review.subject.reviewAnswers.map(\.answer) == [#"Red, "Mango, kiwi""#, #""extra \"large\"""#])
+    }
+
     @Test("A Bash permission dialog")
     func bash() throws {
         let dialog = try dialog("claude-02-c1-bash-blocked")

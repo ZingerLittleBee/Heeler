@@ -55,10 +55,42 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         }
     }
 
+    private struct AgyURLBookmark: Equatable, Sendable, Decodable {
+        var url: URL
+        var title: String?
+        var description: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case url, title, description
+        }
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let rawURL = try c.decode(String.self, forKey: .url)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let parsed = TerminalLinkPolicy.url(for: rawURL) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .url,
+                    in: c,
+                    debugDescription: "Disallowed or invalid URL")
+            }
+            url = parsed
+            title = try? c.decodeIfPresent(String.self, forKey: .title)
+            description = try? c.decodeIfPresent(String.self, forKey: .description)
+        }
+    }
+
     private struct CachedAgyMetadata: Sendable {
         var fingerprint: StatFingerprint
         var isSettled: Bool
         var metadata: AgyMetadata
+    }
+
+    private struct CachedAgyURLBookmark: Sendable {
+        var fingerprint: StatFingerprint
+        var isSettled: Bool
+        var bookmark: AgyURLBookmark?
+        var wasUnreadable = false
     }
 
     private var trackedTargetDirectory: String?
@@ -69,6 +101,8 @@ package struct ChatArtifactDirectoryFollower: Sendable {
     private var nextLook: Date?
     private var lastHintMarker: UInt64 = 0
     private var agyMetadataCache: [String: CachedAgyMetadata] = [:]
+    private var agyURLCache: [String: CachedAgyURLBookmark] = [:]
+    package private(set) var hasCompletedScan = false
 
     package init() {}
 
@@ -85,6 +119,8 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         nextLook = nil
         lastHintMarker = 0
         agyMetadataCache = [:]
+        agyURLCache = [:]
+        hasCompletedScan = false
     }
 
     package mutating func poll(
@@ -120,6 +156,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
             failure = nil
             failures = 0
             nextLook = nil
+            agyURLCache = agyURLCache.filter { !$0.value.wasUnreadable }
         }
 
         if isHalted {
@@ -152,10 +189,13 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                 failures = 0
                 if scan.missing {
                     nextLook = date.addingTimeInterval(limits.missingDirectoryInterval)
-                } else if scan.hasPendingMetadata {
+                } else if scan.hasPendingMetadata || scan.hasPendingURLs {
                     nextLook = date.addingTimeInterval(limits.metadataDrainInterval)
                 } else {
                     nextLook = date.addingTimeInterval(isActive ? limits.activeInterval : limits.idleInterval)
+                }
+                if !scan.hasPendingURLs {
+                    hasCompletedScan = true
                 }
             case .omp:
                 let scan = try await scanOMPDirectory(
@@ -169,6 +209,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                     scan.missing
                         ? limits.missingDirectoryInterval
                         : (isActive ? limits.activeInterval : limits.idleInterval))
+                hasCompletedScan = true
             case .codex:
                 let scan = try await scanCodexImagesDirectory(
                     targetDir,
@@ -181,10 +222,12 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                     scan.missing
                         ? limits.missingDirectoryInterval
                         : (isActive ? limits.activeInterval : limits.idleInterval))
+                hasCompletedScan = true
             default:
                 items = []
                 failure = nil
                 nextLook = date.addingTimeInterval(limits.missingDirectoryInterval)
+                hasCompletedScan = true
             }
         } catch {
             if isCancellation(error) {
@@ -241,7 +284,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         files: ChatHostFiles,
         limits: Limits,
         at date: Date
-    ) async throws -> (items: [ChatArtifact], missing: Bool, hasPendingMetadata: Bool) {
+    ) async throws -> (items: [ChatArtifact], missing: Bool, hasPendingMetadata: Bool, hasPendingURLs: Bool) {
         guard let listing = try await files.list(
             RemoteFileListingRequest(
                 directory: directory,
@@ -250,7 +293,8 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                 maximumScanned: limits.agyMaximumScanned))
         else {
             agyMetadataCache.removeAll()
-            return ([], true, false)
+            agyURLCache.removeAll()
+            return ([], true, false, false)
         }
 
         let prefix = directory == "/" ? "/" : directory + "/"
@@ -287,8 +331,12 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         }
 
         var metadataReads = 0
+        var urlReads = 0
         var hasPendingMetadata = false
+        var hasPendingURLs = false
         var liveMetadataPaths: Set<String> = []
+        var liveURLPaths: Set<String> = []
+        var webURLIndexByID: [String: Int] = [:]
         var result: [ChatArtifact] = []
 
         for entry in regularEntries {
@@ -337,21 +385,108 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                 }
             }
 
-            if metadata?.userFacing == false {
+            let isURLArtifact = entry.name.lowercased().hasSuffix(".url.json")
+            if !isURLArtifact, metadata?.userFacing == false {
                 continue
             }
 
             let modifiedAt = entry.status.modificationTime.map { Date(timeIntervalSince1970: TimeInterval($0)) }
             let metaUpdatedAt = metadata?.updatedAt.flatMap { ClaudeTranscriptProjection.date($0) }
             let updatedAt = metaUpdatedAt ?? modifiedAt
-            let summary = metadata?.summary?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let subtitle = summary?.isEmpty == false ? summary : nil
+            let metadataSubtitle = Self.nonEmptyTrimmed(metadata?.summary)
+
+            if isURLArtifact {
+                var urlBookmark: AgyURLBookmark?
+                let fingerprint = StatFingerprint(
+                    path: fullPath,
+                    size: entry.status.size,
+                    modificationTime: entry.status.modificationTime)
+                if (entry.status.size ?? 0) > UInt64(limits.agyMetadataMaxBytes) {
+                    urlBookmark = nil
+                } else if let cached = agyURLCache[fullPath],
+                    cached.isSettled,
+                    cached.fingerprint == fingerprint
+                {
+                    liveURLPaths.insert(fullPath)
+                    urlBookmark = cached.bookmark
+                } else if urlReads < limits.agyMetadataReadsPerTick {
+                    urlReads += 1
+                    let data: Data?
+                    do {
+                        data = try await files.read(
+                            path: fullPath,
+                            from: 0,
+                            to: UInt64(limits.agyMetadataMaxBytes),
+                            chunk: limits.agyMetadataMaxBytes)
+                    } catch TransportError.hostFileUnreadable {
+                        agyURLCache[fullPath] = CachedAgyURLBookmark(
+                            fingerprint: fingerprint,
+                            isSettled: Self.isStatSettled(entry.status, at: date),
+                            bookmark: nil,
+                            wasUnreadable: true)
+                        liveURLPaths.insert(fullPath)
+                        data = nil
+                    }
+                    if let data {
+                        let decoded = try? JSONDecoder().decode(AgyURLBookmark.self, from: data)
+                        agyURLCache[fullPath] = CachedAgyURLBookmark(
+                            fingerprint: fingerprint,
+                            isSettled: Self.isStatSettled(entry.status, at: date),
+                            bookmark: decoded)
+                        liveURLPaths.insert(fullPath)
+                        urlBookmark = decoded
+                    }
+                } else {
+                    hasPendingURLs = true
+                }
+
+                if let urlBookmark {
+                    let stem = String(entry.name.dropLast(".url.json".count))
+                    let fallbackTitle = Self.nonEmptyTrimmed(stem) == nil ? entry.name : stem
+                    let title = Self.nonEmptyTrimmed(urlBookmark.title) ?? fallbackTitle
+                    let subtitle = Self.nonEmptyTrimmed(urlBookmark.description) ?? metadataSubtitle
+                    let artifact = ChatArtifact(
+                        id: ChatArtifact.webURLID(for: urlBookmark.url),
+                        title: title,
+                        subtitle: subtitle,
+                        kind: .page,
+                        target: .webURL(url: urlBookmark.url, sourcePath: fullPath),
+                        source: .sessionDirectory,
+                        updatedAt: updatedAt,
+                        displayPath: entry.name,
+                        needsFeedback: metadata?.requestFeedback ?? false)
+                    if let existingIndex = webURLIndexByID[artifact.id] {
+                        let existing = result[existingIndex]
+                        let replaces: Bool = switch (artifact.updatedAt, existing.updatedAt) {
+                        case (let incoming?, let current?) where incoming != current:
+                            incoming > current
+                        case (.some, .none):
+                            true
+                        case (.none, .some):
+                            false
+                        default:
+                            entry.name < (existing.displayPath ?? "")
+                        }
+                        if replaces {
+                            var winner = artifact
+                            winner.needsFeedback = winner.needsFeedback || existing.needsFeedback
+                            result[existingIndex] = winner
+                        } else if artifact.needsFeedback {
+                            result[existingIndex].needsFeedback = true
+                        }
+                    } else {
+                        webURLIndexByID[artifact.id] = result.count
+                        result.append(artifact)
+                    }
+                    continue
+                }
+            }
 
             result.append(
                 ChatArtifact(
                     id: ChatArtifact.hostFileID(for: fullPath),
                     title: entry.name,
-                    subtitle: subtitle,
+                    subtitle: metadataSubtitle,
                     kind: ChatArtifact.Kind.fromFileName(entry.name),
                     target: .hostFile(path: fullPath, size: entry.status.size, modifiedAt: modifiedAt),
                     source: .sessionDirectory,
@@ -361,6 +496,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         }
 
         agyMetadataCache = agyMetadataCache.filter { liveMetadataPaths.contains($0.key) }
+        agyURLCache = agyURLCache.filter { liveURLPaths.contains($0.key) }
 
         let orderedSubdirs = subdirs
             .sorted { ($0.status.modificationTime ?? 0, $0.name) > ($1.status.modificationTime ?? 0, $1.name) }
@@ -437,7 +573,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
             }
         }
 
-        return (result, false, hasPendingMetadata)
+        return (result, false, hasPendingMetadata, hasPendingURLs)
     }
 
     private func scanOMPDirectory(
@@ -539,6 +675,13 @@ package struct ChatArtifactDirectoryFollower: Sendable {
             return true
         }
         return false
+    }
+
+    private static func nonEmptyTrimmed(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
     }
 
     private static func isStatSettled(_ status: RemoteFileStatus, at date: Date) -> Bool {
