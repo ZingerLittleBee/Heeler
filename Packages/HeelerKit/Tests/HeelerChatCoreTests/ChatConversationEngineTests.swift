@@ -1595,4 +1595,79 @@ struct ChatConversationEngineTests {
         #expect(reset.transcript.entries == undone.entries)
         #expect(reset.transcript.turns == undone.turns)
     }
+
+    @Test func cachedArtifactsSurviveAReopenWhoseScanFails() async throws {
+        let brainDir = "/home/dev/.gemini/antigravity-cli/brain/\(Self.sessionID)"
+        let transcriptPath = "\(brainDir)/.system_generated/logs/transcript_full.jsonl"
+        let docsPath = "\(brainDir)/Docs.url.json"
+        let host = VirtualHostFiles()
+        await host.write(Self.lines(0..<30), at: transcriptPath)
+        await host.write(#"{"url":"https://example.com/docs","title":"Docs"}"#, at: docsPath)
+
+        let cache = VolatileChatTranscriptCache()
+        let clock = Clock()
+        let key = ChatCacheKey(hostID: Self.host, herdrSession: "", program: .agy, conversationID: Self.sessionID)
+        let ref = ConversationReference(program: .agy, sessionID: Self.sessionID)
+        let adapter = NumberedChatReducer.adapter(revision: 1, limits: Self.limits, wantsFirstLine: false)
+
+        let first = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: host.hostFiles(), cache: cache,
+            adapter: adapter, now: { clock.now })
+        let initial = await first.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        #expect(initial.phase == .following(path: transcriptPath))
+        let firstScan = await first.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        #expect(firstScan.directoryItems.contains { $0.displayPath == "Docs.url.json" })
+        await first.save(force: true)
+
+        await host.clearRecords()
+        let base = host.hostFiles()
+        let failingList = ChatHostFiles(
+            status: base.status,
+            list: { _ in throw TransportError.hostFileTimedOut },
+            read: base.read,
+            home: base.home)
+        let reopened = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: failingList, cache: cache,
+            adapter: adapter, now: { clock.now })
+        _ = await reopened.restore()
+        let confirmed = await reopened.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        #expect(confirmed.phase == .following(path: transcriptPath))
+        #expect(!confirmed.isFromCache)
+        #expect(await host.listings.isEmpty)
+        let bytesRead = await host.reads.reduce(0) { $0 + $1.maxBytes }
+        #expect(bytesRead <= Self.limits.headLength + Self.limits.anchorLength)
+
+        await reopened.save(force: true)
+        let beforeScanOffline = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: failingList, cache: cache,
+            adapter: adapter, now: { clock.now })
+        let beforeScanRestored = await beforeScanOffline.restore()
+        #expect(beforeScanRestored.transcript.artifacts.contains { $0.displayPath == "Docs.url.json" })
+
+        _ = await reopened.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        await reopened.save(force: true)
+        let afterFailOffline = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: failingList, cache: cache,
+            adapter: adapter, now: { clock.now })
+        let afterFailRestored = await afterFailOffline.restore()
+        #expect(afterFailRestored.transcript.artifacts.contains { $0.displayPath == "Docs.url.json" })
+
+        let missingDir = ChatHostFiles(
+            status: base.status,
+            list: { _ in nil },
+            read: base.read,
+            home: base.home)
+        let cleared = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: missingDir, cache: cache,
+            adapter: adapter, now: { clock.now })
+        _ = await cleared.restore()
+        _ = await cleared.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        _ = await cleared.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        await cleared.save(force: true)
+        let afterMissingOffline = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: missingDir, cache: cache,
+            adapter: adapter, now: { clock.now })
+        let afterMissingRestored = await afterMissingOffline.restore()
+        #expect(afterMissingRestored.transcript.artifacts.isEmpty)
+    }
 }
