@@ -125,13 +125,7 @@ package struct OMPDialogPlanner {
                 throw .unsupported(String(localized: "A multi-select question takes its answers as a set."))
             }
             let clean = try DialogActionPlanner.fieldText(text)
-            var builder = StepBuilder(dialog: dialog)
-            try builder.move(to: option.ordinal)
-            builder.paste(clean)
-            builder.expect(.inputText(clean))
-            builder.keys("enter")
-            builder.append(pageTurn())
-            return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
+            return try typedAnswer(clean, on: option)
         case .submitSelection(let ordinals, let text):
             return try submitSelection(ordinals, text: text)
         case .openNote(let ordinal):
@@ -287,6 +281,9 @@ package struct OMPDialogPlanner {
         let toggles = dialog.options.filter {
             $0.role == .answer && ordinals.contains($0.ordinal) != dialog.focus.checked.contains($0.ordinal)
         }
+        if let cleanText, let otherOption {
+            return try typedAnswer(cleanText, on: otherOption, toggling: toggles)
+        }
         var builder = StepBuilder(dialog: dialog)
         var checked = dialog.focus.checked
         for option in toggles {
@@ -295,11 +292,7 @@ package struct OMPDialogPlanner {
             checked.formSymmetricDifference([option.ordinal])
             builder.expect(.checked(checked))
         }
-        if let cleanText, let otherOption {
-            try builder.move(to: otherOption.ordinal)
-            builder.paste(cleanText)
-            builder.expect(.inputText(cleanText))
-        } else if toggles.isEmpty, let focused = dialog.focus.focusedOrdinal,
+        if toggles.isEmpty, let focused = dialog.focus.focusedOrdinal,
             dialog.option(focused)?.role != .answer,
             let answer = dialog.options.last(where: { $0.role == .answer })
         {
@@ -308,6 +301,32 @@ package struct OMPDialogPlanner {
         builder.keys("enter")
         builder.append(pageTurn())
         return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
+    }
+
+    private func typedAnswer(
+        _ text: String, on other: DialogOption, toggling toggles: [DialogOption] = []
+    ) throws(DialogPlanError) -> DialogActionPlan {
+        guard var row = dialog.focus.focusedOrdinal else { throw .noFocus }
+        var keys: [String] = []
+        var checked = dialog.focus.checked
+        func move(to target: Int) {
+            keys += Array(repeating: target > row ? "down" : "up", count: abs(target - row))
+            row = target
+        }
+        for option in toggles {
+            move(to: option.ordinal)
+            keys.append("space")
+            checked.formSymmetricDifference([option.ordinal])
+        }
+        move(to: other.ordinal)
+        var steps: [DialogStep] = []
+        if !keys.isEmpty {
+            steps.append(.keys(keys))
+            if !toggles.isEmpty { steps.append(.expect(.checked(checked))) }
+            steps.append(.expect(.focus(ordinal: other.ordinal)))
+        }
+        steps += [.paste(text), .expect(.inputText(text)), .keys(["enter"])] + pageTurn()
+        return DialogActionPlan(steps: steps, confirmation: confirmation)
     }
 
     private static let typedAnswer = DialogPlanError.unsupported(
