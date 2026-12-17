@@ -23,6 +23,11 @@ Run `make testflight-notes TAG=…`. It prints the changelog entries that are ne
 since the build the Public Beta group has now. If it asks for `SINCE`, ask the
 maintainer which build the testers last received.
 
+Only the maintainer writes the changelog, at release time, so check it for gaps:
+list what merged since the commit the command names with
+`git log --first-parent <commit>..<tag>`. For a user-visible PR without an
+entry, use its title and description as the entry.
+
 ## 3. Write the notes
 
 Turn every entry into tester notes, or drop it on purpose. Drop only entries

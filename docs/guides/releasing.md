@@ -65,6 +65,15 @@ newer notes on `main`.
 
 ## Cutting a build
 
+Write the changelog first. Pull requests leave `CHANGELOG.md` alone, so the
+maintainer adds an `[Unreleased]` entry, under `### Added`, `### Changed` or
+`### Fixed`, for each user-visible pull request merged since the last release
+that has none yet. Push that commit to `main` before any `ci-full.yml` run for
+the build and before `make testflight`: the build's notes and
+`make testflight-notes` read the tagged commit, so later entries miss the build.
+
+`make testflight` then works in this order:
+
 1. Require a clean `main` equal to freshly fetched `origin/main` and the plugin
    version already published on the `plugin` branch.
 2. Require explicit `VERSION=X.Y.Z` for the first candidate. Thereafter an omitted
