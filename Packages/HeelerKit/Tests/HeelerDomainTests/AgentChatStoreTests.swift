@@ -123,6 +123,7 @@ struct AgentChatStoreTests {
             screen: BlockedScreenIO = .unavailable,
             processInfo: (@Sendable () async throws -> PaneProcessInfo)? = nil,
             heldStatus: HeldStatus? = nil,
+            heldList: HeldStatus? = nil,
             onRunningBackgroundWorkChanged: (@MainActor @Sendable (Bool) -> Void)? = nil
         ) {
             let agent = AgentChatStoreTests.agent(session: session, program: program)
@@ -130,14 +131,18 @@ struct AgentChatStoreTests {
             let clock = clock
             self.server = server
             var hostFiles = files.hostFiles()
-            if let heldStatus {
+            if heldStatus != nil || heldList != nil {
                 let files = hostFiles
                 hostFiles = ChatHostFiles(
                     status: { path in
-                        await heldStatus.pass()
+                        await heldStatus?.pass()
                         return try await files.status(path)
                     },
-                    list: files.list, read: files.read, home: files.home, queryOpenCode: files.queryOpenCode,
+                    list: { request in
+                        await heldList?.pass()
+                        return try await files.list(request)
+                    },
+                    read: files.read, home: files.home, queryOpenCode: files.queryOpenCode,
                     accountDirectories: files.accountDirectories)
             }
             store = AgentChatStore(
@@ -5503,6 +5508,52 @@ struct AgentChatStoreTests {
         #expect(retired2?.client == 102)
         await retired2?.lease.release()
         #expect(pool.entryCount == 0)
+    }
+
+    @Test func cachedArtifactsStayVisibleWhileTheFirstScanRuns() async throws {
+        let session = Self.first
+        let brainDir = "/home/dev/.gemini/antigravity-cli/brain/\(session)"
+        let transcriptPath = "\(brainDir)/.system_generated/logs/transcript_full.jsonl"
+        let planPath = "\(brainDir)/implementation_plan.md"
+
+        let initial = Fixture(session: session, program: .agy)
+        defer { initial.store.end() }
+        await initial.files.write(NumberedChatReducer.lines(0..<4), at: transcriptPath)
+        await initial.files.write("# Plan", at: planPath)
+        await initial.store.step()
+        try await Self.waitUntil {
+            !initial.store.conversation.isFromCache
+                && initial.store.artifacts.items.contains { $0.displayPath == "implementation_plan.md" }
+        }
+        initial.advance(15)
+        initial.store.refreshArtifacts()
+        let key = ChatCacheKey(hostID: Self.host, herdrSession: "", program: .agy, conversationID: session)
+        try await Self.waitUntil {
+            guard case .hit(let doc) = await initial.cache.load(key) else { return false }
+            return doc.artifacts?.contains { $0.displayPath == "implementation_plan.md" } == true
+        }
+        guard case .hit(let saved) = await initial.cache.load(key) else {
+            Issue.record("Expected cached conversation with directory artifacts")
+            return
+        }
+
+        let heldList = HeldStatus()
+        let gate = ScriptedTransportCallGate()
+        heldList.arm(gate)
+        let reopened = Fixture(session: session, program: .agy, heldList: heldList)
+        defer { reopened.store.end() }
+        await reopened.cache.save(saved)
+        await reopened.files.write(NumberedChatReducer.lines(0..<4), at: transcriptPath)
+        await reopened.files.write("# Plan", at: planPath)
+
+        let stepTask = Task { await reopened.store.step() }
+        await gate.waitForEntry()
+        #expect(!reopened.store.conversation.isFromCache)
+        #expect(reopened.store.artifacts.items.contains { $0.displayPath == "implementation_plan.md" })
+
+        await gate.open()
+        await stepTask.value
+        #expect(reopened.store.artifacts.items.contains { $0.displayPath == "implementation_plan.md" })
     }
 
     private static func savedIDs(_ cache: VolatileChatTranscriptCache, _ key: ChatCacheKey) async -> [String] {
