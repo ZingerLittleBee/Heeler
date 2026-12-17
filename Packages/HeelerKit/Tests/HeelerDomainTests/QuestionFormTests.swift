@@ -156,9 +156,6 @@ struct QuestionFormTests {
         #expect(outOfBounds.optionDetail(at: 3) == nil)
     }
 
-    /// Antigravity CLI's multi-select page takes a written answer with its
-    /// checks or alone, since Enter in its `Write-in...` field submits
-    /// both.
     @Test func anAgyMultiSelectPageTakesAWrittenAnswer() throws {
         let stem = "agy-163-ask-question-multiselect-q1-of-2-checked-120x40"
         let form = try #require(QuestionForm(card: try Self.card(stem, Self.fruitsAndSizeRequest)))

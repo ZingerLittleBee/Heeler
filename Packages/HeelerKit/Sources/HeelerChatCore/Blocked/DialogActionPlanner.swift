@@ -391,9 +391,6 @@ private struct ClaudeDialogPlanner {
         return try respond(field.ordinal, text: note, submitKey: "shift+tab")
     }
 
-    /// Toggles answers by digit (focus stays put), then moves to the page's
-    /// button and presses Enter. Claude Code's written answer is pasted into
-    /// the Other row on the way, which checks it.
     private func submitSelection(_ ordinals: Set<Int>, text: String?) throws(DialogPlanError) -> DialogActionPlan {
         guard isMultiSelect, let button = dialog.options.first(where: { $0.role == .next }) else {
             throw .unsupported(String(localized: "Only a multi-select question takes a set of answers."))

@@ -64,10 +64,6 @@ package struct QuestionForm: Equatable, Sendable {
     /// their form's Stop acts at once.
     package var skipsPageByPage: Bool { program == .agy }
 
-    /// Whether a multi-select page takes a written answer with its checks:
-    /// Enter in Antigravity CLI's `Write-in...` field or Oh My Pi's Other
-    /// row submits both, and text in Claude Code's Other row checks it, so
-    /// the page's button takes both.
     package var writesInWithSelection: Bool {
         program == .claude || program == .agy || program == .pi || program == .omp
     }
