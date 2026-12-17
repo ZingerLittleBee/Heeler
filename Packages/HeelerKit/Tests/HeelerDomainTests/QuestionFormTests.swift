@@ -432,6 +432,36 @@ struct QuestionFormTests {
         #expect(store.progress == .ready)
     }
 
+    @Test func submittingAClosedFormSaysNothingWasSent() async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+
+        await tui.send(["esc"])
+        await store.submit([.options([0]), .option(1)])
+
+        #expect(await tui.keys == [["esc"]])
+        #expect(await tui.pastes.isEmpty)
+        #expect(store.notice == BlockedCardStore.changedMessage)
+        #expect(store.closedPromptNotice == BlockedCardStore.closedMessage)
+
+        store.update(activity: .idle)
+        await store.refresh()
+
+        #expect(store.closedPromptNotice == BlockedCardStore.closedMessage)
+    }
+
+    @Test func submittingAChangedFormLeavesClosedNoticeClear() async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+
+        await tui.draw(question: 0, as: "Which shape?")
+        await store.submit([.options([0]), .option(1)])
+
+        #expect(await tui.keys.isEmpty)
+        #expect(store.notice == BlockedCardStore.changedMessage)
+        #expect(store.closedPromptNotice == nil)
+    }
+
     // MARK: Helpers
 
     static let claudeQuestions = [
