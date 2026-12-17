@@ -591,9 +591,55 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     /// Composer's one-shot delivery: prompts borrow this connection rather
     /// than dialing a parallel one or holding an RPC open for completion.
     package func promptAgent(_ params: AgentPromptParams) async throws -> Agent {
-        try await session.withTransportOnce { transport in
+        if let declaration = agentsByPane[params.target]?.agent.openCodeDeclaration, declaration.hasOwnName {
+            return try await typeIntoDeclaredOpenCode(declaration, paneID: params.target, refusesBlocked: true) {
+                try await $0.sendPaneInput(PaneSendInputParams(paneID: params.target, text: params.text))
+                // herdr's own pause in `agent.prompt` between text and Enter.
+                try await Task.sleep(for: .milliseconds(300))
+                try await $0.sendPaneInput(PaneSendInputParams(paneID: params.target, keys: ["enter"]))
+            }
+        }
+        return try await session.withTransportOnce { transport in
             try await transport.promptAgent(params)
         }
+    }
+
+    /// Types into an OpenCode that runs under its own name. herdr answers
+    /// `agent_not_ready` to `agent.prompt` and `agent.send_keys` for a name it
+    /// doesn't know, and checks nothing for `pane.send_input`, so the checks
+    /// herdr makes are made here: the same Agent is still in the Pane, isn't
+    /// blocked, and has the foreground. Text sent to a shell it left behind
+    /// would run as a command.
+    @discardableResult
+    private func typeIntoDeclaredOpenCode(
+        _ declaration: OpenCodeDeclaration, paneID: String, refusesBlocked: Bool,
+        _ type: @escaping @Sendable (any Transport) async throws -> Void
+    ) async throws -> Agent {
+        try await session.withTransportOnce { transport in
+            let agent = try await transport.agentInfo(AgentTarget(target: paneID))
+            let foreground = try await transport.paneProcessInfo(paneID: paneID)
+            guard agent.openCodeDeclaration?.agent == declaration.agent,
+                Self.hasForeground(declaration, in: foreground)
+            else {
+                throw HerdrAPIError(
+                    code: "agent_not_found", message: "agent \(declaration.agent) is no longer in the foreground")
+            }
+            if refusesBlocked, agent.status == .blocked {
+                throw HerdrAPIError(code: "agent_blocked", message: "agent \(declaration.agent) is blocked")
+            }
+            try await type(transport)
+            return agent
+        }
+    }
+
+    /// The Pane's first process is its shell, or the Agent itself when herdr
+    /// started it without one; then it has to carry the Agent's name.
+    private nonisolated static func hasForeground(
+        _ declaration: OpenCodeDeclaration, in info: PaneProcessInfo
+    ) -> Bool {
+        guard let group = info.foregroundProcessGroupID, let shell = info.shellPid else { return false }
+        return group != shell
+            || info.foregroundProcesses?.contains { $0.pid == group && $0.name == declaration.agent } == true
     }
 
     /// The Agent's screen as herdr renders it now, colors kept (`agent.read`).
@@ -621,6 +667,12 @@ package final class HostConsoleProjection: ConsoleHostProjection {
 
     /// Presses keys in the Agent's program (`agent.send_keys`).
     package func sendAgentKeys(_ keys: [String], to paneID: String) async throws {
+        if let declaration = agentsByPane[paneID]?.agent.openCodeDeclaration, declaration.hasOwnName {
+            try await typeIntoDeclaredOpenCode(declaration, paneID: paneID, refusesBlocked: false) {
+                try await $0.sendPaneInput(PaneSendInputParams(paneID: paneID, keys: keys))
+            }
+            return
+        }
         try await session.withTransportOnce { transport in
             try await transport.sendAgentKeys(AgentSendKeysParams(keys: keys, target: paneID))
         }
@@ -1261,6 +1313,13 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }
         var changed = false
         if let current = agentsByPane[pane.paneID] {
+            // The Agent's program and session come from its tokens here, so
+            // new ones need a snapshot, unlike a title or a directory.
+            if current.agent.terminalID == pane.terminalID, pane.agent == current.agent.reportedKind,
+                OpenCodeDeclaration(agent: pane.agent, tokens: pane.tokens ?? [:]) != current.agent.openCodeDeclaration
+            {
+                scheduleResync()
+            }
             var row = current
             row.updateDirectory(from: pane)
             row.updateTitles(from: pane)

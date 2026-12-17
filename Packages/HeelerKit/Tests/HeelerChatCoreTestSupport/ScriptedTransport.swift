@@ -39,6 +39,19 @@ package final actor ScriptedTransport: Transport {
         return chatAgent
     }
 
+    private var scriptedProcessInfo: PaneProcessInfo?
+
+    package func scriptProcessInfo(_ info: PaneProcessInfo) {
+        scriptedProcessInfo = info
+    }
+
+    package func paneProcessInfo(paneID: String) async throws -> PaneProcessInfo {
+        guard let scriptedProcessInfo, scriptedProcessInfo.paneID == paneID else {
+            throw TransportError.hostFeatureUnavailable(feature: "Chat")
+        }
+        return scriptedProcessInfo
+    }
+
     package func hostHomeDirectory() async throws -> String {
         guard let chatFiles else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
         return try await chatFiles.home()
