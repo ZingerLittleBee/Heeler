@@ -143,7 +143,7 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     }
 
     package mutating func updateTitles(from pane: PaneInfo) {
-        guard describes(pane), pane.agent == agent.kind else { return }
+        guard describes(pane), pane.agent == agent.reportedKind else { return }
         agent.adoptTitles(of: pane)
     }
 

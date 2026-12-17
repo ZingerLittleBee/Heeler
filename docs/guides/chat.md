@@ -42,6 +42,24 @@ For Antigravity CLI on a macOS or Linux Rex Host, **Chat** opens when Heeler can
 
 On macOS and Linux, Amp Chat reads and sends messages in the thread selected in that terminal through Heeler’s Amp plugin on Herdr TUI, Herdr Core, Tmux, and Rex Hosts. Use the terminal for attachments, commands, and approvals. See [Amp setup on Rex](rex.md#chat).
 
+### OpenCode under another name
+
+On a Herdr Host, Chat also works with a launcher that runs an unmodified OpenCode 2.x under its own name or with its own database (`OPENCODE_DB`). The launcher [reports itself to Herdr](https://herdr.dev/docs/add-herdr-support/) and adds three tokens to its Pane:
+
+```sh
+herdr pane report-agent "$HERDR_PANE_ID" --source my-agent --agent my-agent --state idle
+herdr pane report-metadata "$HERDR_PANE_ID" --source my-agent \
+  --token heeler_opencode_agent=my-agent \
+  --token heeler_opencode_session=ses_... \
+  --token 'heeler_opencode_db=~/.local/share/my-agent/opencode.db'
+```
+
+- `heeler_opencode_agent` is the Agent's name as Herdr lists it. Heeler ignores the tokens for any other Agent, so they do no harm once the launcher exits.
+- `heeler_opencode_session` is the session OpenCode shows. Send it again when you switch sessions.
+- `heeler_opencode_db` is the database, as an absolute path or one starting with `~/`. Leave it out for OpenCode's default database. Herdr cuts a token at 80 characters.
+
+Herdr forgets tokens when its server restarts, so send them each time the launcher starts. For plain OpenCode with `OPENCODE_DB`, use `opencode` as the Agent's name and leave out the session. **Resume Conversation** lists only conversations in OpenCode's default database.
+
 ## Open Chat
 
 1. Open an Agent from **Agents**.

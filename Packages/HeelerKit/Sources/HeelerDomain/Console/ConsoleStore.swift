@@ -2699,6 +2699,10 @@ package final class ConsoleStore {
                 guard let queryOpenCode = try await liveChatHostFiles(for: hostID).queryOpenCode else {
                     throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
                 }
+                var query = query
+                if let agentID {
+                    query.database = await declaredOpenCodeDatabase(of: agentID)
+                }
                 return try await queryOpenCode(query)
             },
             accountDirectories: { [weak self] kind in
@@ -2733,6 +2737,12 @@ package final class ConsoleStore {
             return try await readHeadAndTail(path, headBytes, tailBytes, expectedSize)
         }
         return files
+    }
+
+    /// Looked up on every query: the Agent's tokens can arrive or change
+    /// while its Chat is open.
+    private func declaredOpenCodeDatabase(of agentID: ConsoleAgent.ID) -> String? {
+        hostStates[agentID.hostID]?.projection.agentsByPane[agentID.paneID]?.agent.openCodeDeclaration?.database
     }
 
     private func liveChatHostFiles(for hostID: Host.ID) throws -> ChatHostFiles {
@@ -3379,6 +3389,10 @@ package final class ConsoleStore {
 
     private func listsConversationsInResume(of agent: ConsoleAgent) -> Bool {
         guard let program = ChatProgram(rawValue: agent.agent.kind) else { return false }
+        // Resume lists only the default database and starts plain OpenCode.
+        if let declaration = agent.agent.openCodeDeclaration, declaration.hasOwnName || declaration.database != nil {
+            return false
+        }
         return capabilities(for: agent.hostID).startsAgents && readsConversations(of: program, on: agent.hostID)
     }
 

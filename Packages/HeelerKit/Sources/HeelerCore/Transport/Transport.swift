@@ -964,6 +964,15 @@ package struct Agent: Sendable, Equatable {
     /// otherwise the detected kind.
     package var displayName: String { name ?? kind }
 
+    /// Set when the Agent's own tokens declare it as OpenCode.
+    package var openCodeDeclaration: OpenCodeDeclaration? {
+        OpenCodeDeclaration(agent: tokens[OpenCodeDeclaration.agentToken], tokens: tokens)
+    }
+
+    /// The name herdr lists the Agent under, which is `kind` except for an
+    /// OpenCode that runs under its own name.
+    package var reportedKind: String { openCodeDeclaration?.agent ?? kind }
+
     package init(
         terminalID: String, kind: String, title: String, status: AgentStatus,
         workspaceID: String, tabID: String, paneID: String, cwd: String, revision: Int,
@@ -998,10 +1007,18 @@ package struct Agent: Sendable, Equatable {
     /// Maps the generated wire type onto the domain view. Wire-optional
     /// fields degrade instead of failing: herdr's API has no stability
     /// guarantee, and a missing title must not drop the Agent from the list.
+    ///
+    /// An Agent whose tokens declare it as OpenCode is one here, so Chat and
+    /// everything else keyed off `kind` treat it as OpenCode; it keeps its
+    /// own name as its label. Tokens about another Agent are dropped, so
+    /// `openCodeDeclaration` is always about this one.
     package init(_ info: AgentInfo) {
+        let tokens = info.tokens ?? [:]
+        let declaration = OpenCodeDeclaration(agent: info.agent, tokens: tokens)
+        let ownName = declaration.flatMap { $0.hasOwnName ? $0.agent : nil }
         self.init(
             terminalID: info.terminalID,
-            kind: info.agent ?? "unknown",
+            kind: declaration == nil ? info.agent ?? "unknown" : ChatProgram.opencode.rawValue,
             title: Self.shownTitle(stripped: info.terminalTitleStripped, raw: info.terminalTitle),
             status: info.agentStatus,
             workspaceID: info.workspaceID,
@@ -1009,12 +1026,12 @@ package struct Agent: Sendable, Equatable {
             paneID: info.paneID,
             cwd: info.cwd ?? "",
             revision: info.revision,
-            name: Self.nonEmpty(info.displayAgent) ?? Self.nonEmpty(info.name),
+            name: Self.nonEmpty(info.displayAgent) ?? Self.nonEmpty(info.name) ?? ownName,
             terminalTitle: info.terminalTitle,
             terminalTitleStripped: info.terminalTitleStripped,
             paneTitle: info.title,
-            agentSession: info.agentSession,
-            tokens: info.tokens ?? [:],
+            agentSession: info.agentSession ?? declaration?.agentSession,
+            tokens: declaration == nil ? OpenCodeDeclaration.removed(from: tokens) : tokens,
             stateLabels: info.stateLabels ?? [:],
             stateChangeSeq: info.stateChangeSeq,
             foregroundCwd: info.foregroundCwd
