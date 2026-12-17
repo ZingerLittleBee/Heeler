@@ -643,10 +643,7 @@ struct DialogActionPlannerTests {
         #expect(
             try plan(.submitSelection([1], text: "Custom SSO"), "omp-40-html-form-checkbox-a-dialog").steps
                 == [
-                    .keys(["space"]), .expect(.checked([1])),
-                    .keys(["down"]), .expect(.focus(ordinal: 2)),
-                    .keys(["down"]), .expect(.focus(ordinal: 3)),
-                    .keys(["down"]), .expect(.focus(ordinal: 4)),
+                    .keys(["space", "down", "down", "down"]), .expect(.checked([1])), .expect(.focus(ordinal: 4)),
                     .paste("Custom SSO"), .expect(.inputText("Custom SSO")),
                     .keys(["enter"]),
                 ])
@@ -658,6 +655,21 @@ struct DialogActionPlannerTests {
         #expect(throws: DialogPlanError.textFieldNotEmpty) {
             try plan(.respond(ordinal: 3, text: "more"), "omp-47-html-form-other-b-typed")
         }
+
+        #expect(
+            try plan(.submitSelection([], text: "Custom SSO"), "omp-40-html-form-checkbox-a-dialog").steps
+                == [
+                    .keys(["down", "down", "down"]), .expect(.focus(ordinal: 4)),
+                    .paste("Custom SSO"), .expect(.inputText("Custom SSO")),
+                    .keys(["enter"]),
+                ])
+        #expect(
+            try plan(.respond(ordinal: 4, text: "networking"), "omp-49-html-form-note-a-radio-noted").steps
+                == [
+                    .keys(["down", "down", "down"]), .expect(.focus(ordinal: 4)),
+                    .paste("networking"), .expect(.inputText("networking")),
+                    .keys(["enter"]),
+                ])
 
         // `<select>` dropdown steps horizontally with Left/Right and closes an
         // expanded overlay with Esc first.
