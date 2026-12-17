@@ -1757,7 +1757,7 @@ package actor ChatConversationEngine {
             let currentDir = artifactDirectoryFollower.currentResult
             let currentBackscan = claudeArtifactBackscan.currentStatus
             return ChatArtifactSideScanResult(
-                directoryItems: currentDir.items,
+                directoryItems: restoredDirectoryArtifacts ?? currentDir.items,
                 backscannedItems: backscannedArtifacts,
                 isScanningEarlier: false,
                 hitBackscanCap: currentBackscan.hitBudgetCap,
@@ -1786,7 +1786,7 @@ package actor ChatConversationEngine {
                 }
             }
             return ChatArtifactSideScanResult(
-                directoryItems: result.items,
+                directoryItems: restoredDirectoryArtifacts ?? result.items,
                 backscannedItems: backscannedArtifacts,
                 isScanningEarlier: false,
                 hitBackscanCap: false,

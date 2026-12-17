@@ -1644,13 +1644,29 @@ struct ChatConversationEngineTests {
         let beforeScanRestored = await beforeScanOffline.restore()
         #expect(beforeScanRestored.transcript.artifacts.contains { $0.displayPath == "Docs.url.json" })
 
-        _ = await reopened.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        let timedOutScan = await reopened.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        #expect(timedOutScan.directoryFailure == nil)
+        #expect(timedOutScan.directoryItems.contains { $0.displayPath == "Docs.url.json" })
         await reopened.save(force: true)
         let afterFailOffline = ChatConversationEngine(
             reference: ref, cacheKey: key, files: failingList, cache: cache,
             adapter: adapter, now: { clock.now })
         let afterFailRestored = await afterFailOffline.restore()
         #expect(afterFailRestored.transcript.artifacts.contains { $0.displayPath == "Docs.url.json" })
+
+        let deniedList = ChatHostFiles(
+            status: base.status,
+            list: { _ in throw TransportError.hostFileUnreadable(status: 3) },
+            read: base.read,
+            home: base.home)
+        let deniedReopen = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: deniedList, cache: cache,
+            adapter: adapter, now: { clock.now })
+        _ = await deniedReopen.restore()
+        _ = await deniedReopen.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        let deniedScan = await deniedReopen.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        #expect(deniedScan.directoryFailure == .denied)
+        #expect(deniedScan.directoryItems.contains { $0.displayPath == "Docs.url.json" })
 
         let missingDir = ChatHostFiles(
             status: base.status,
@@ -1662,7 +1678,9 @@ struct ChatConversationEngineTests {
             adapter: adapter, now: { clock.now })
         _ = await cleared.restore()
         _ = await cleared.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
-        _ = await cleared.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        let clearedScan = await cleared.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        #expect(clearedScan.directoryFailure == nil)
+        #expect(clearedScan.directoryItems.isEmpty)
         await cleared.save(force: true)
         let afterMissingOffline = ChatConversationEngine(
             reference: ref, cacheKey: key, files: missingDir, cache: cache,
