@@ -113,24 +113,10 @@ package final class HostStore {
             var entries: [Entry] = []
             while !container.isAtEnd {
                 let rawHost = try container.decode(JSONValue.self)
-                guard let authMethodValue = rawHost["authMethod"]?.stringValue else {
+                guard rawHost["authMethod"]?.stringValue != nil else {
                     throw HostStoreError.catalogUnreadable
                 }
-                guard Host.AuthMethod(rawValue: authMethodValue) != nil else {
-                    entries.append(.unknown(rawHost))
-                    continue
-                }
-                if let serverKind = rawHost["serverKind"]?.stringValue,
-                    ServerKind(rawValue: serverKind) == nil
-                {
-                    entries.append(.unknown(rawHost))
-                    continue
-                }
-                // Dropping an endpoint would point the Host at the user's own
-                // herdr, so a Host whose endpoint does not decode stays hidden.
-                if let rawEndpoint = rawHost["herdrEndpoint"], rawEndpoint != .null,
-                    !Self.isReadableEndpoint(rawEndpoint)
-                {
+                if ConfigurationHostsSnapshot.hasUnrecognizedShape(rawHost) {
                     entries.append(.unknown(rawHost))
                     continue
                 }
@@ -138,11 +124,6 @@ package final class HostStore {
                 entries.append(.known(try JSONDecoder().decode(Host.self, from: data)))
             }
             self.entries = entries
-        }
-
-        private static func isReadableEndpoint(_ rawEndpoint: JSONValue) -> Bool {
-            guard let data = try? JSONEncoder().encode(rawEndpoint) else { return false }
-            return (try? JSONDecoder().decode(HerdrEndpoint.self, from: data)) != nil
         }
 
         func encode(to encoder: any Encoder) throws {
@@ -785,6 +766,149 @@ package final class HostStore {
     package func password(for host: Host) throws -> String? {
         try secrets.read(account: Self.passwordAccount(for: host.id))
             .map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    package func hasPassword(for id: Host.ID) -> Bool {
+        guard let data = (try? secrets.read(account: Self.passwordAccount(for: id))) ?? nil else {
+            return false
+        }
+        return !data.isEmpty
+    }
+
+    package var persistedManualOrder: [Host.ID] { manualOrder }
+
+    package func unknownEntriesForExport() -> [JSONValue] {
+        let allEntries = catalogEntries + KindCatalog.allCases.flatMap { kindCatalogEntries[$0] ?? [] }
+        return allEntries.compactMap { entry -> JSONValue? in
+            guard case .unknown(let raw) = entry else { return nil }
+            return ConfigurationHostsSnapshot.sanitizingUnknownEntry(raw)
+        }
+    }
+
+    package func applyMergedCatalog(
+        hosts mergedHosts: [Host],
+        addedUnknownEntries: [JSONValue] = [],
+        upgradedUnconfirmedIDs: Set<Host.ID> = [],
+        sortOrder newSortOrder: HostSortOrder? = nil,
+        manualOrder newManualOrder: [Host.ID]? = nil
+    ) throws {
+        try ensureCatalogIsWritable()
+
+        let existingByID = Dictionary(uniqueKeysWithValues: catalogHosts.map { ($0.id, $0) })
+        var nextCatalogHosts = catalogHosts
+        var nextSharedEntries = catalogEntries
+        var nextKindEntries = kindCatalogEntries
+        var touchesShared = false
+        var touchedKinds: Set<KindCatalog> = []
+        var pendingKindRemovalsFromShared: Set<Host.ID> = []
+        var hasHostChanges = false
+
+        for rawHost in mergedHosts {
+            var candidate = rawHost
+            if let existing = existingByID[rawHost.id] {
+                candidate.authConfig = existing.authConfig
+                candidate.serverLabel = existing.serverLabel
+                candidate.sharedHostName = existing.sharedHostName
+                if existing.serverKind.isConfirmed {
+                    guard candidate.serverKind == existing.serverKind else {
+                        throw HostStoreError.serverKindChanged
+                    }
+                } else if candidate.serverKind.isConfirmed {
+                    guard upgradedUnconfirmedIDs.contains(existing.id) else {
+                        throw HostStoreError.serverKindChanged
+                    }
+                    if let reason = candidate.serverKind.sessionNameRefusal(candidate.sessionName) {
+                        throw HostStoreError.sessionNameRefused(reason: reason)
+                    }
+                }
+                guard candidate != existing else { continue }
+                hasHostChanges = true
+                if let index = nextCatalogHosts.firstIndex(where: { $0.id == existing.id }) {
+                    nextCatalogHosts[index] = candidate
+                }
+                if !existing.serverKind.isConfirmed, let own = KindCatalog(candidate.serverKind) {
+                    touchedKinds.insert(own)
+                    touchesShared = true
+                    nextKindEntries[own, default: []].append(.known(candidate))
+                    pendingKindRemovalsFromShared.insert(existing.id)
+                } else if let own = KindCatalog.allCases.first(where: {
+                    nextKindEntries[$0]?.contains { $0.knownHostID == existing.id } == true
+                }), let entryIndex = nextKindEntries[own]?.firstIndex(where: { $0.knownHostID == existing.id }) {
+                    nextKindEntries[own]?[entryIndex] = .known(candidate)
+                    touchedKinds.insert(own)
+                } else if let entryIndex = nextSharedEntries.firstIndex(where: { $0.knownHostID == existing.id }) {
+                    nextSharedEntries[entryIndex] = .known(candidate)
+                    touchesShared = true
+                } else {
+                    throw HostStoreError.catalogUnreadable
+                }
+            } else {
+                if case .deviceKey = candidate.authConfig {
+                    candidate.authConfig = .deviceKey(certificateProfileID: nil)
+                }
+                if let reason = candidate.serverKind.sessionNameRefusal(candidate.sessionName) {
+                    throw HostStoreError.sessionNameRefused(reason: reason)
+                }
+                hasHostChanges = true
+                nextCatalogHosts.append(candidate)
+                if let own = KindCatalog(candidate.serverKind) {
+                    nextKindEntries[own, default: []].append(.known(candidate))
+                    touchedKinds.insert(own)
+                } else {
+                    nextSharedEntries.append(.known(candidate))
+                    touchesShared = true
+                }
+            }
+        }
+
+        if !addedUnknownEntries.isEmpty {
+            var sanitizedUnknownEntries: [JSONValue] = []
+            for entry in addedUnknownEntries {
+                guard ConfigurationHostsSnapshot.isValidUnknownEntry(entry) else {
+                    throw HostStoreError.catalogUnreadable
+                }
+                sanitizedUnknownEntries.append(ConfigurationHostsSnapshot.sanitizingUnknownEntry(entry))
+            }
+            nextSharedEntries.append(contentsOf: sanitizedUnknownEntries.map(PersistedHosts.Entry.unknown))
+            touchesShared = true
+        }
+
+        if touchesShared {
+            try ensureNoUnexpectedPersistedSharedData()
+        }
+        for own in touchedKinds {
+            try ensureIsWritable(own)
+            try ensureNoUnexpectedPersistedData(for: own)
+        }
+
+        if !hasHostChanges && addedUnknownEntries.isEmpty && newSortOrder == nil && newManualOrder == nil {
+            return
+        }
+
+        catalogHosts = nextCatalogHosts
+        if let newSortOrder {
+            sortOrder = newSortOrder
+            persistSortOrder()
+        }
+        if let newManualOrder {
+            manualOrder = newManualOrder
+            persistManualOrder()
+        }
+        labelServersAndRefreshHosts()
+
+        kindCatalogEntries = nextKindEntries
+        for own in KindCatalog.allCases where touchedKinds.contains(own) {
+            try persist(own)
+        }
+        if !pendingKindRemovalsFromShared.isEmpty {
+            nextSharedEntries.removeAll { entry in
+                entry.knownHostID.map(pendingKindRemovalsFromShared.contains) == true
+            }
+        }
+        catalogEntries = nextSharedEntries
+        if touchesShared {
+            try persistSharedCatalog()
+        }
     }
 
     /// Keychain account for a Host's password; shared with

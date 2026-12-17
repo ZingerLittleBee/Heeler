@@ -1,4 +1,7 @@
 import Foundation
+import HeelerCore
+import HeelerDomain
+import HeelerExtensionCore
 import HeelerOverlay
 import Synchronization
 import Testing
@@ -1458,4 +1461,252 @@ struct OverlayNetworkTailcatTests {
                         serverName: OverlayNetwork.tailcatServerName(for: tunnel.id))))
     }
 
+}
+
+@MainActor
+@Suite("Configuration Transfer Service")
+struct ConfigurationTransferServiceTests {
+    private func makeTerminal(defaults: UserDefaults) -> TerminalSettings {
+        TerminalSettings(
+            themes: TerminalThemeSettings(defaults: defaults),
+            zoom: TerminalZoomSettings(defaults: defaults),
+            fonts: TerminalFontSettings(defaults: defaults),
+            snippets: SnippetStore(defaults: defaults),
+            edgeDock: EdgeDockSettings(defaults: defaults))
+    }
+
+    private func makeConsole(defaults: UserDefaults) -> ConsoleStore {
+        ConsoleStore(
+            rowLayouts: AgentRowLayoutStore(defaults: defaults),
+            usageSettings: AgentUsageSettings(defaults: defaults),
+            gitHubSettings: GitHubSettings(defaults: defaults),
+            launchPresets: LaunchPresetStore(defaults: defaults))
+    }
+
+    @Test func exportSnapshotExcludesSecretsPerDeviceFieldsAndUnsetOnDeviceLanguage() throws {
+        let defaults = InMemoryUserDefaults()
+        let hostSecrets = VolatileSecretStore()
+        let overlaySecrets = VolatileSecretStore()
+        let voiceSecrets = VolatileSecretStore()
+
+        let hosts = HostStore(defaults: defaults, secrets: hostSecrets)
+        let certHost = Host(
+            name: "CertBox",
+            address: "10.0.0.2",
+            username: "alice",
+            authMethod: .deviceKey,
+            certificateProfileID: "local-cert-id",
+            serverKind: .herdrTUI)
+        let pwHost = Host(
+            name: "PwBox",
+            address: "10.0.0.3",
+            username: "alice",
+            authMethod: .password,
+            serverKind: .herdrTUI)
+        try hosts.add(certHost)
+        try hosts.add(pwHost, password: "super-secret-password")
+
+        let tailnetID = UUID()
+        let easyTierID = UUID()
+        let configServerID = UUID()
+        let machineID = UUID()
+        let tailnet = OverlayNetwork(
+            id: tailnetID,
+            name: "Tailnet",
+            settings: .tailscale(
+                hostname: "device-host-ts",
+                controlURL: URL(string: "https://alice:url-secret@headscale.example.com")))
+        let tailnetJSON = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(tailnet))
+        defaults.set(
+            try JSONEncoder().encode(
+                JSONValue.object(["version": .number(1), "networks": .array([tailnetJSON])])),
+            forKey: "overlayNetworks")
+        defaults.set([tailnetID.uuidString], forKey: "overlayKnownTailscaleLogins")
+        try overlaySecrets.write(
+            Data("tskey-secret-value".utf8),
+            account: try #require(OverlaySecretAccount.secret(for: tailnet)))
+        let runtime = OverlayNetworkRuntime(
+            secrets: overlaySecrets, stateRoot: temporaryStateRoot(), makeNode: FakeNodeFactory().make)
+        let overlays = OverlayNetworkStore(defaults: defaults, secrets: overlaySecrets, runtime: runtime)
+        #expect(overlays.hasKnownTailscaleLogin(for: tailnetID))
+        try overlays.add(
+            OverlayNetwork(
+                id: easyTierID,
+                name: "EasyMesh",
+                settings: .easytier(
+                    networkName: "mesh",
+                    peers: ["tcp://peer.example.com:11010"],
+                    hostname: "device-host-et",
+                    ipv4: "10.144.0.9/24")),
+            secret: "et-secret-value")
+        try overlays.add(
+            OverlayNetwork(
+                id: configServerID,
+                name: "Console",
+                settings: .easytierConfigServer(
+                    server: "udp://console.example.com:22020",
+                    machineID: machineID,
+                    hostname: "device-host-cs",
+                    requireEncryption: true)),
+            secret: "udp://console.example.com:22020/secret-token-xyz")
+
+        let voiceSettings = VoiceInputSettings(
+            defaults: defaults, secrets: voiceSecrets, preferredLanguages: ["ja-JP"])
+        voiceSettings.setAlwaysUsesBuiltInMicrophone(true)
+        let voiceSession = VoiceInputSession(settings: voiceSettings)
+        let snapshot = try ConfigurationTransferService.exportSnapshot(
+            hostStore: hosts,
+            overlayNetworks: overlays,
+            terminal: makeTerminal(defaults: defaults),
+            appearance: AppAppearanceSettings(defaults: defaults),
+            relaySettings: NotificationRelaySettings(defaults: defaults),
+            console: makeConsole(defaults: defaults),
+            voiceInput: voiceSession,
+            defaults: defaults)
+        let text = String(decoding: try snapshot.encodeJSON(prettyPrinted: true), as: UTF8.self)
+
+        #expect(!text.contains("certificateProfileID"))
+        #expect(!text.contains("local-cert-id"))
+        #expect(!text.contains("super-secret-password"))
+        #expect(!text.contains("url-secret"))
+        #expect(!text.contains("tskey-secret-value"))
+        #expect(!text.contains("et-secret-value"))
+        #expect(!text.contains("secret-token-xyz"))
+        #expect(!text.contains("device-host-ts"))
+        #expect(!text.contains("device-host-et"))
+        #expect(!text.contains("device-host-cs"))
+        #expect(!text.contains("10.144.0.9/24"))
+        #expect(!text.contains(machineID.uuidString))
+        #expect(!text.contains("\"hostname\""))
+        #expect(!text.contains("\"ipv4\""))
+        #expect(!text.contains("\"machineID\""))
+        #expect(!text.contains("\"password\""))
+        #expect(!text.contains("\"apiKey\""))
+        #expect(!text.contains("\"consents\""))
+        #expect(!text.contains("\"alwaysUsesBuiltInMicrophone\""))
+        #expect(!text.contains("\"knownTailscaleLogins\""))
+        #expect(snapshot.preferences.voiceInput?.onDeviceLanguage == nil)
+
+        try voiceSettings.save(
+            service: .preset(.openAI), custom: .init(), apiKey: "sk-local-secret", consented: true)
+        let configuredSnapshot = try ConfigurationTransferService.exportSnapshot(
+            hostStore: hosts,
+            overlayNetworks: overlays,
+            terminal: makeTerminal(defaults: defaults),
+            appearance: AppAppearanceSettings(defaults: defaults),
+            relaySettings: NotificationRelaySettings(defaults: defaults),
+            console: makeConsole(defaults: defaults),
+            voiceInput: voiceSession,
+            defaults: defaults)
+        let configuredText = String(decoding: try configuredSnapshot.encodeJSON(prettyPrinted: true), as: UTF8.self)
+        #expect(!configuredText.contains("sk-local-secret"))
+        #expect(!configuredText.contains("\"apiKey\""))
+        #expect(!configuredText.contains("\"consents\""))
+        #expect(!configuredText.contains("\"alwaysUsesBuiltInMicrophone\""))
+        #expect(configuredSnapshot.preferences.voiceInput?.onDeviceLanguage == nil)
+    }
+
+    @Test func fromDTOPreservesExistingConfigServerOriginAndBuildPlanChecksTargetVoiceEndpoint() throws {
+        let existingID = UUID()
+        let machineID = UUID()
+        let existing = OverlayNetwork(
+            id: existingID,
+            name: "Console",
+            settings: .easytierConfigServer(
+                server: "udp://console.example.com:22020",
+                machineID: machineID,
+                hostname: "local-host",
+                requireEncryption: true))
+        let dto = try #require(ConfigurationTransferService.toDTO(existing))
+        let roundTripped = try #require(ConfigurationTransferService.fromDTO(dto, existing: existing))
+        #expect(roundTripped.settings == existing.settings)
+
+        let defaults = InMemoryUserDefaults()
+        let voiceSecrets = VolatileSecretStore()
+        let voiceSettings = VoiceInputSettings(defaults: defaults, secrets: voiceSecrets)
+        try voiceSettings.save(
+            service: .preset(.openAI), custom: .init(), apiKey: "sk-openai", consented: true)
+        let voiceSession = VoiceInputSession(settings: voiceSettings)
+        let hosts = HostStore(defaults: defaults, secrets: VolatileSecretStore())
+        let plan = try ConfigurationTransferService.buildMergePlan(
+            snapshot: ConfigurationSnapshot(
+                preferences: .init(voiceInput: .init(service: "deepinfra"))),
+            hostStore: hosts,
+            overlayNetworks: nil,
+            terminal: makeTerminal(defaults: defaults),
+            console: makeConsole(defaults: defaults),
+            voiceInput: voiceSession)
+        #expect(plan.followUpItems.contains(.voiceInputSetup(serviceName: "DeepInfra")))
+    }
+
+    @Test func buildMergePlanPreservesHiddenManualOrderAndSkipsUnreadableCatalogFollowUps() throws {
+        let defaults = InMemoryUserDefaults()
+        let existing = Host(name: "Existing", address: "10.0.0.1", username: "alice")
+        let hiddenID = UUID()
+        let hosts = HostStore(defaults: defaults, secrets: VolatileSecretStore())
+        try hosts.add(existing)
+        defaults.set([hiddenID.uuidString, existing.id.uuidString], forKey: "hostsManualOrder")
+        let reloadedHosts = HostStore(defaults: defaults, secrets: VolatileSecretStore())
+
+        defaults.set(Data("corrupt".utf8), forKey: "overlayNetworks")
+        defaults.set(Data("corrupt".utf8), forKey: "agent-row-layouts")
+        let runtime = OverlayNetworkRuntime(
+            secrets: VolatileSecretStore(), stateRoot: temporaryStateRoot(), makeNode: FakeNodeFactory().make)
+        let unreadableOverlays = OverlayNetworkStore(
+            defaults: defaults, secrets: VolatileSecretStore(), runtime: runtime)
+        let console = makeConsole(defaults: defaults)
+
+        let importedHost = Host(name: "New", address: "10.0.0.2", username: "bob")
+        let importedOverlay = ConfigurationOverlayNetwork(
+            id: UUID(), name: "TS", settings: .tailscale(controlURL: nil))
+        let plan = try ConfigurationTransferService.buildMergePlan(
+            snapshot: ConfigurationSnapshot(
+                hosts: .init(hosts: [importedHost]),
+                overlayNetworks: [importedOverlay],
+                preferences: .init(agentRowLayouts: [importedHost.id: AgentRowLayout(rows: [[.init(.workspace)]])])),
+            hostStore: reloadedHosts,
+            overlayNetworks: unreadableOverlays,
+            terminal: makeTerminal(defaults: defaults),
+            console: console,
+            voiceInput: nil)
+
+        #expect(plan.mergedManualOrder == [hiddenID, existing.id, importedHost.id])
+        #expect(!plan.followUpItems.contains { item in
+            if case .overlaySetup = item { return true }
+            return false
+        })
+        #expect(!plan.settingsSections.contains(ConfigurationMerger.agentListFieldsSectionTitle))
+    }
+
+    @Test func applyMergePlanLeavesOverlaysUntouchedWhenHostCatalogWriteFails() throws {
+        let defaults = InMemoryUserDefaults()
+        let hostSecrets = VolatileSecretStore()
+        let overlaySecrets = VolatileSecretStore()
+        defaults.set(Data("corrupt".utf8), forKey: "tmuxHosts")
+        let hosts = HostStore(defaults: defaults, secrets: hostSecrets)
+        #expect(hosts.tmuxCatalogLoadError != nil)
+
+        let runtime = OverlayNetworkRuntime(
+            secrets: overlaySecrets, stateRoot: temporaryStateRoot(), makeNode: FakeNodeFactory().make)
+        let overlays = OverlayNetworkStore(defaults: defaults, secrets: overlaySecrets, runtime: runtime)
+        let tmuxHost = Host(name: "Tmux", address: "10.0.0.5", username: "alice", serverKind: .tmux)
+        let overlay = ConfigurationOverlayNetwork(
+            id: UUID(), name: "TS", settings: .tailscale(controlURL: nil))
+        let plan = ConfigurationMerger.plan(
+            input: .init(localHosts: hosts.hosts),
+            snapshot: .init(hosts: .init(hosts: [tmuxHost]), overlayNetworks: [overlay]))
+
+        #expect(throws: HostStoreError.catalogUnreadable) {
+            try ConfigurationTransferService.applyMergePlan(
+                plan,
+                hostStore: hosts,
+                overlayNetworks: overlays,
+                terminal: makeTerminal(defaults: defaults),
+                appearance: AppAppearanceSettings(defaults: defaults),
+                relaySettings: NotificationRelaySettings(defaults: defaults),
+                console: makeConsole(defaults: defaults),
+                voiceInput: nil)
+        }
+        #expect(overlays.networks.isEmpty)
+    }
 }
