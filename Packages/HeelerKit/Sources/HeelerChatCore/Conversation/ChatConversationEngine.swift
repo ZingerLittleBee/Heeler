@@ -2588,7 +2588,8 @@ package actor ChatConversationEngine {
         olderUnreadable = false
         olderSearch = nil
         needsProjection = false
-        let restored = Self.restoredTranscript(from: cached)
+        var restored = Self.restoredTranscript(from: cached)
+        restored.artifacts.removeAll { $0.source == .sessionDirectory }
         update(mayChangeEntries: true) {
             $0.transcript = restored
             $0.phase = .following(path: path)
