@@ -36520,6 +36520,16 @@
         }
       }
     },
+    "Heeler couldn't find OpenCode's database at %@, where this Agent says it keeps it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 未在 %@ 找到 OpenCode 的数据库，而此 Agent 声明数据库位于该处。"
+          }
+        }
+      }
+    },
     "Heeler couldn't find OpenCode's database at %@. Chat reads OpenCode's default database." : {
       "localizations" : {
         "ja" : {

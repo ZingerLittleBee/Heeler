@@ -127,6 +127,7 @@ package extension ChatProgram {
 package enum ChatSessionStoreProblem: Equatable, Sendable {
     /// No database where Chat reads it, the path shown with `~` for home.
     case noStore(path: String)
+    case noDeclaredStore(path: String)
     /// The database has no conversation with the reported id.
     /// `otherStores` names the store files beside it, which Chat never reads.
     case sessionMissing(otherStores: [String])
@@ -146,7 +147,7 @@ package enum ChatSessionStoreProblem: Equatable, Sendable {
     /// Whether the user can fix it on the Host, so Chat offers Retry.
     package var isRetryable: Bool {
         switch self {
-        case .noStore, .sessionMissing, .noReader, .readerTooOld, .storeClosed: true
+        case .noStore, .noDeclaredStore, .sessionMissing, .noReader, .readerTooOld, .storeClosed: true
         case .olderOpenCode, .unsupportedLayout, .subagentSession: false
         }
     }
@@ -156,7 +157,7 @@ package enum ChatSessionStoreProblem: Equatable, Sendable {
     /// for Retry, a status change or a send.
     package var reopensByItself: Bool {
         switch self {
-        case .noStore, .sessionMissing, .storeClosed: true
+        case .noStore, .noDeclaredStore, .sessionMissing, .storeClosed: true
         case .noReader, .readerTooOld, .olderOpenCode, .unsupportedLayout, .subagentSession: false
         }
     }
