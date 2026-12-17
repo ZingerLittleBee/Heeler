@@ -32,7 +32,7 @@ DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
 DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
 RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,$(if $(shell command -v uvx 2>/dev/null),uvx ruff,ruff))
 
-.PHONY: help generate resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
+.PHONY: help generate resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-changelog testflight-notes testflight-beta
 
 # Command-line DERIVED overrides remain supported for either platform.
 test-app test-directory-browser-ui sim build-sim sim-id: DERIVED = $(DERIVED_SIMULATOR)
@@ -280,6 +280,9 @@ release-status: ## Read recorded candidate state, not live store status (TAG=bui
 
 release-check: ## Dispatch signing/validation rehearsal, no upload (VERSION=X.Y.Z)
 	@python3 scripts/testflight.py check
+
+testflight-changelog: ## List merged changes without a changelog entry and check the notes (VERSION=X.Y.Z)
+	@python3 scripts/testflight.py changelog
 
 testflight-notes: ## List changelog entries external testers have not had (TAG=builds/X.Y.Z/N [SINCE=commit])
 	@python3 scripts/testflight.py notes
