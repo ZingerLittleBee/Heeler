@@ -121,6 +121,15 @@ package final class SnippetStore {
         }
     }
 
+    package func applyMerged(_ merged: [Snippet]) throws {
+        ensureLoaded()
+        try ensureCatalogIsWritable()
+        guard merged != loadedSnippets else { return }
+        loadedSnippets = merged
+        try persist()
+        revision &+= 1
+    }
+
     private func ensureCatalogIsWritable() throws {
         if loadedCatalogLoadError != nil {
             throw SnippetStoreError.catalogUnreadable
