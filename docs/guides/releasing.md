@@ -9,6 +9,7 @@ an existing TestFlight build in App Store Connect; it does not build again,
 create another tag, or run another repository command.
 
 ```sh
+make testflight-changelog VERSION=0.2.0 # merged changes without an entry, and whether a cut takes the notes
 make testflight VERSION=0.2.0 DRY_RUN=1 # inspect the first candidate plan
 make testflight VERSION=0.2.0           # tag main as a build of the intended version
 make testflight                         # another build of the same version
@@ -64,6 +65,19 @@ commit fixes its notes, so store metadata uses the selected build's notes, not
 newer notes on `main`.
 
 ## Cutting a build
+
+Write the changelog first. Pull requests leave `CHANGELOG.md` alone, so the
+maintainer adds an `[Unreleased]` entry, under `### Added`, `### Changed` or
+`### Fixed`, for each user-visible pull request merged since the last release
+that has none yet. `make testflight-changelog` lists the merged changes no entry
+cites and checks that the cut accepts the notes, and the
+[testflight-changelog skill](../../.claude/skills/testflight-changelog/SKILL.md)
+drafts the entries for approval. Push that commit to `main` before any
+`ci-full.yml` run for the build and before `make testflight`: the build's notes
+and `make testflight-notes` read the tagged commit, so later entries miss the
+build.
+
+`make testflight` then works in this order:
 
 1. Require a clean `main` equal to freshly fetched `origin/main` and the plugin
    version already published on the `plugin` branch.
