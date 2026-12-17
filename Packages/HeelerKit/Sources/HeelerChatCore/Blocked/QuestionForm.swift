@@ -52,7 +52,7 @@ package struct QuestionForm: Equatable, Sendable {
         }
     }
 
-    private init(program: ChatProgram, questions: [ChatQuestion]) {
+    package init(program: ChatProgram, questions: [ChatQuestion]) {
         self.program = program
         self.questions = questions
     }
@@ -64,10 +64,9 @@ package struct QuestionForm: Equatable, Sendable {
     /// their form's Stop acts at once.
     package var skipsPageByPage: Bool { program == .agy }
 
-    /// Whether a multi-select page takes a written answer with its checks:
-    /// Enter in Antigravity CLI's `Write-in...` field submits both. Claude
-    /// Code's Other row on such a page stays in the terminal.
-    package var writesInWithSelection: Bool { program == .agy || program == .pi }
+    package var writesInWithSelection: Bool {
+        program == .claude || program == .agy || program == .pi || program == .omp
+    }
 
     package var sendsAllKeysAtOnce: Bool { program == .omp }
 
@@ -115,13 +114,19 @@ package struct QuestionForm: Equatable, Sendable {
                 flush()
                 steps.append(.paste(text))
                 keys.append("enter")
-            case .options(let options, nil)
-            where question.isMultiSelect && !options.isEmpty && options.allSatisfy(question.options.indices.contains):
+            case .options(let options, let text)
+            where question.isMultiSelect && (!options.isEmpty || text != nil)
+                && options.allSatisfy(question.options.indices.contains):
                 var row = 0
                 for option in options.sorted() {
                     keys += Array(repeating: "down", count: option - row)
                     keys.append("space")
                     row = option
+                }
+                if let text {
+                    keys += Array(repeating: "down", count: question.options.count - row)
+                    flush()
+                    steps.append(.paste(text))
                 }
                 keys.append("enter")
             default:
@@ -247,7 +252,13 @@ package struct QuestionForm: Equatable, Sendable {
             let tail = written.map { [$0.trimmingCharacters(in: .whitespaces)] } ?? []
             let expectedItems = indices.sorted().filter(labels.indices.contains).map { labels[$0] } + tail
             if let shownItems {
-                return shownItems.map(DialogRowScanner.comparable).sorted()
+                var read = shownItems
+                if let written = tail.first, let row = read.lastIndex(where: { $0.hasPrefix("Other:") }),
+                    review(read[row], items: nil, reads: .text(written), for: question)
+                {
+                    read[row] = written
+                }
+                return read.map(DialogRowScanner.comparable).sorted()
                     == expectedItems.map(DialogRowScanner.comparable).sorted()
             }
             return DialogRowScanner.comparable(shown)
