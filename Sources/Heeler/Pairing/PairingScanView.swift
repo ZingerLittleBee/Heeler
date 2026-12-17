@@ -25,7 +25,9 @@ struct PairingScanView: View {
     @State private var store: PairingScanStore
     /// Add Host for the machine just paired, once its look has ended.
     @State private var wizard: NewHostWizard?
-    @State private var cameraAccess: CameraAccess = .undetermined
+    @State private var cameraAccess: PairingCameraAccess = .undetermined
+    @State private var scannerBackend: PairingScannerBackend = .unavailable
+    @State private var cameraSessionFailed = false
     @State private var emptyPasteFeedback: String?
     @State private var emptyPasteDismissTask: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
@@ -49,14 +51,6 @@ struct PairingScanView: View {
                 catalog: catalog, knownHosts: dependencies.knownHosts, credentials: dependencies.credentials))
     }
 
-    private enum CameraAccess {
-        case undetermined
-        case needsPermission
-        case authorized
-        case denied
-        case unavailable
-    }
-
     var body: some View {
         Group {
             if let wizard {
@@ -76,7 +70,7 @@ struct PairingScanView: View {
                 if let code = store.pairingCode {
                     PairingCeremonyView(code: code, store: store)
                 } else {
-                    scanner
+                    scannerWithPasteShortcut
                 }
             }
             .navigationTitle("Scan to Pair")
@@ -111,6 +105,19 @@ struct PairingScanView: View {
         self.wizard = wizard
     }
 
+    private var scannerWithPasteShortcut: some View {
+        scanner
+            .background {
+                Button("Paste Pairing Code") { pasteFromPasteboard() }
+                    .keyboardShortcut("v", modifiers: .command)
+                    .frame(width: 0, height: 0)
+                    .clipped()
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+    }
+
     @ViewBuilder
     private var scanner: some View {
         switch cameraAccess {
@@ -129,7 +136,7 @@ struct PairingScanView: View {
                     Task { await requestCameraAccess() }
                 }
                 .buttonStyle(.borderedProminent)
-                pastePairingCodeButton
+                pastePairingCodeButton(style: .secondary)
                 Button("Add Manually") { addManually() }
             }
         case .denied:
@@ -138,38 +145,43 @@ struct PairingScanView: View {
             } description: {
                 Text(emptyPasteFeedback ?? store.scanFailureMessage ?? deniedCameraCopy)
             } actions: {
-                pastePairingCodeButton
+                pastePairingCodeButton(style: .prominent)
                 Button("Open Settings") { openSettings() }
                 Button("Add Manually") { addManually() }
             }
         case .unavailable:
-            ContentUnavailableView {
-                Label("Scanning Unavailable", systemImage: "camera")
-            } description: {
-                Text(
-                    emptyPasteFeedback
-                        ?? store.scanFailureMessage
-                        ?? String(localized: "This device cannot scan QR codes. Paste a Pairing Code, or add the Host manually instead."))
-            } actions: {
-                pastePairingCodeButton
-                Button("Add Manually") { addManually() }
-            }
+            unavailableView
         case .authorized:
-            if DataScannerViewController.isSupported {
-                scannerViewport
+            if cameraSessionFailed {
+                unavailableView
             } else {
-                ContentUnavailableView {
-                    Label("Scanning Unavailable", systemImage: "camera")
-                } description: {
-                    Text(
-                        emptyPasteFeedback
-                            ?? store.scanFailureMessage
-                            ?? String(localized: "This device cannot scan QR codes. Paste a Pairing Code, or add the Host manually instead."))
-                } actions: {
-                    pastePairingCodeButton
-                    Button("Add Manually") { addManually() }
+                switch scannerBackend {
+                case .visionKit:
+                    scannerViewport { PairingCodeScanner(onScan: submitScannedCode) }
+                case .avCapture:
+                    scannerViewport {
+                        AVCaptureQRCodeScanner(
+                            onScan: submitScannedCode,
+                            onUnavailable: handleScannerUnavailable)
+                    }
+                case .unavailable:
+                    unavailableView
                 }
             }
+        }
+    }
+
+    private var unavailableView: some View {
+        ContentUnavailableView {
+            Label("Scanning Unavailable", systemImage: "camera")
+        } description: {
+            Text(
+                emptyPasteFeedback
+                    ?? store.scanFailureMessage
+                    ?? String(localized: "This device cannot scan QR codes. Paste a Pairing Code, or add the Host manually instead."))
+        } actions: {
+            pastePairingCodeButton(style: .prominent)
+            Button("Add Manually") { addManually() }
         }
     }
 
@@ -178,44 +190,77 @@ struct PairingScanView: View {
         dismiss()
     }
 
-    private var scannerViewport: some View {
-        PairingCodeScanner {
-            emptyPasteDismissTask?.cancel()
-            emptyPasteFeedback = nil
-            store.submit(scannedCode: $0)
-        }
-        .ignoresSafeArea(edges: .bottom)
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 12) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        pastePairingCodeButton
-                        addManuallyOverlayButton
+    private func scannerViewport<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+            .ignoresSafeArea(edges: .bottom)
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 12) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            pastePairingCodeButton(style: .overlay)
+                            addManuallyOverlayButton
+                        }
+                        VStack(spacing: 10) {
+                            pastePairingCodeButton(style: .overlay)
+                            addManuallyOverlayButton
+                        }
                     }
-                    VStack(spacing: 10) {
-                        pastePairingCodeButton
-                        addManuallyOverlayButton
-                    }
+                    Text(
+                        emptyPasteFeedback
+                            ?? store.scanFailureMessage
+                            ?? String(localized: "Point the camera at the Pairing Code shown on the computer."))
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .padding(12)
+                        .background(.regularMaterial, in: .rect(cornerRadius: 12))
                 }
-                Text(
-                    emptyPasteFeedback
-                        ?? store.scanFailureMessage
-                        ?? String(localized: "Point the camera at the Pairing Code shown on the computer."))
-                    .font(.callout)
-                    .multilineTextAlignment(.center)
-                    .padding(12)
-                    .background(.regularMaterial, in: .rect(cornerRadius: 12))
+                .padding()
             }
-            .padding()
-        }
     }
 
-    private var pastePairingCodeButton: some View {
-        PasteButton(payloadType: String.self) { strings in
-            handlePastedStrings(strings)
+    private enum PasteControlStyle {
+        case prominent
+        case secondary
+        case overlay
+    }
+
+    @ViewBuilder
+    private func pastePairingCodeButton(style: PasteControlStyle) -> some View {
+        if PairingScannerPolicy.currentPasteControlMode == .standardButton {
+            switch style {
+            case .prominent:
+                Button("Paste Pairing Code", systemImage: "doc.on.clipboard") {
+                    pasteFromPasteboard()
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+            case .secondary:
+                Button("Paste Pairing Code", systemImage: "doc.on.clipboard") {
+                    pasteFromPasteboard()
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+            case .overlay:
+                Button("Paste Pairing Code", systemImage: "doc.on.clipboard") {
+                    pasteFromPasteboard()
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .background(.regularMaterial, in: Capsule())
+            }
+        } else {
+            PasteButton(payloadType: String.self) { strings in
+                handlePastedStrings(strings)
+            }
+            .labelStyle(.titleAndIcon)
+            .buttonBorderShape(.capsule)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(
+                minWidth: InputChromeLayout.pasteControlSide,
+                minHeight: InputChromeLayout.pasteControlSide)
         }
-        .labelStyle(.titleAndIcon)
-        .buttonBorderShape(.capsule)
     }
 
     private var addManuallyOverlayButton: some View {
@@ -227,6 +272,25 @@ struct PairingScanView: View {
 
     private var deniedCameraCopy: String {
         String(localized: "Scanning a Pairing Code uses the camera. Allow camera access in Settings, paste a Pairing Code, or add the Host manually instead.")
+    }
+
+    private func submitScannedCode(_ code: String) {
+        emptyPasteDismissTask?.cancel()
+        emptyPasteFeedback = nil
+        store.submit(scannedCode: code)
+    }
+
+    private func pasteFromPasteboard() {
+        let strings = UIPasteboard.general.string.map { [$0] } ?? []
+        handlePastedStrings(strings)
+    }
+
+    private func handleScannerUnavailable() {
+        cameraSessionFailed = true
+        cameraAccess = PairingScannerPolicy.resolveCameraAccess(
+            backend: scannerBackend,
+            authorization: Self.cameraAuthorization(from: AVCaptureDevice.authorizationStatus(for: .video)),
+            sessionFailed: true)
     }
 
     private func handlePastedStrings(_ strings: [String]) {
@@ -250,23 +314,34 @@ struct PairingScanView: View {
     }
 
     private func resolveCameraAccess() async {
-        guard DataScannerViewController.isSupported else {
-            cameraAccess = .unavailable
-            return
-        }
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:
-            cameraAccess = .authorized
-        case .notDetermined:
-            cameraAccess = .needsPermission
-        default:
-            cameraAccess = .denied
-        }
+        let backend = PairingScannerPolicy.backend(
+            isDataScannerSupported: DataScannerViewController.isSupported,
+            hasVideoCamera: AVCaptureDevice.default(for: .video) != nil)
+        scannerBackend = backend
+        cameraSessionFailed = false
+        cameraAccess = PairingScannerPolicy.resolveCameraAccess(
+            backend: backend,
+            authorization: Self.cameraAuthorization(from: AVCaptureDevice.authorizationStatus(for: .video)))
     }
 
     private func requestCameraAccess() async {
         let granted = await AVCaptureDevice.requestAccess(for: .video)
-        cameraAccess = granted ? .authorized : .denied
+        cameraSessionFailed = false
+        cameraAccess = PairingScannerPolicy.resolveCameraAccess(
+            backend: scannerBackend,
+            authorization: granted ? .authorized : .denied)
+    }
+
+    private static func cameraAuthorization(
+        from status: AVAuthorizationStatus
+    ) -> PairingCameraAuthorization {
+        switch status {
+        case .notDetermined: .notDetermined
+        case .authorized: .authorized
+        case .denied: .denied
+        case .restricted: .restricted
+        @unknown default: .denied
+        }
     }
 
     private func openSettings() {
@@ -493,6 +568,300 @@ private struct PairingCodeScanner: UIViewControllerRepresentable {
                     onScan(payload)
                 }
             }
+        }
+    }
+}
+
+private struct AVCaptureQRCodeScanner: UIViewControllerRepresentable {
+    let onScan: (String) -> Void
+    let onUnavailable: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onScan: onScan, onUnavailable: onUnavailable)
+    }
+
+    func makeUIViewController(context: Context) -> PreviewViewController {
+        let controller = PreviewViewController()
+        controller.onScan = context.coordinator.handleScanned
+        controller.onUnavailable = context.coordinator.handleUnavailable
+        controller.start()
+        return controller
+    }
+
+    func updateUIViewController(_ controller: PreviewViewController, context: Context) {
+        controller.onScan = context.coordinator.handleScanned
+        controller.onUnavailable = context.coordinator.handleUnavailable
+    }
+
+    static func dismantleUIViewController(_ controller: PreviewViewController, coordinator: Coordinator) {
+        controller.stop()
+        coordinator.invalidate()
+    }
+
+    @MainActor
+    final class Coordinator {
+        private let onScan: (String) -> Void
+        private let onUnavailable: () -> Void
+        private var deduplicator = PairingScanDeduplicator()
+        private var isActive = true
+
+        init(onScan: @escaping (String) -> Void, onUnavailable: @escaping () -> Void) {
+            self.onScan = onScan
+            self.onUnavailable = onUnavailable
+        }
+
+        func handleScanned(_ payloads: [String]) {
+            guard isActive else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            for payload in payloads where deduplicator.shouldAccept(payload, at: now) {
+                onScan(payload)
+            }
+        }
+
+        func handleUnavailable() {
+            guard isActive else { return }
+            onUnavailable()
+        }
+
+        func invalidate() {
+            isActive = false
+        }
+    }
+
+    @MainActor
+    final class PreviewViewController: UIViewController {
+        var onScan: (([String]) -> Void)?
+        var onUnavailable: (() -> Void)?
+
+        private let capture = PairingCaptureSession()
+        private var rotation: AVCaptureDevice.RotationCoordinator?
+        private var rotationObservation: NSKeyValueObservation?
+        private var runtimeErrorObserver: (any NSObjectProtocol)?
+        private var isStopped = false
+
+        override func loadView() {
+            let preview = PreviewView()
+            preview.backgroundColor = .black
+            preview.previewLayer?.session = capture.session
+            preview.previewLayer?.videoGravity = .resizeAspectFill
+            view = preview
+        }
+
+        func start() {
+            guard !isStopped else { return }
+            if runtimeErrorObserver == nil {
+                runtimeErrorObserver = NotificationCenter.default.addObserver(
+                    forName: AVCaptureSession.runtimeErrorNotification,
+                    object: capture.session,
+                    queue: .main
+                ) { [weak self] notification in
+                    let code = (notification.userInfo?[AVCaptureSessionErrorKey] as? AVError)?.code
+                    MainActor.assumeIsolated {
+                        self?.handleRuntimeError(code)
+                    }
+                }
+            }
+            capture.start(
+                onMetadata: { [weak self] payloads in
+                    Task { @MainActor [weak self] in
+                        guard let self, !self.isStopped else { return }
+                        self.onScan?(payloads)
+                    }
+                },
+                onConfigured: { [weak self] deviceBox in
+                    Task { @MainActor [weak self] in
+                        guard let self, !self.isStopped else { return }
+                        self.attachRotation(to: deviceBox.device)
+                    }
+                },
+                onFailure: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self, !self.isStopped else { return }
+                        self.onUnavailable?()
+                    }
+                })
+        }
+
+        func stop() {
+            guard !isStopped else { return }
+            isStopped = true
+            if let runtimeErrorObserver {
+                NotificationCenter.default.removeObserver(runtimeErrorObserver)
+                self.runtimeErrorObserver = nil
+            }
+            rotationObservation?.invalidate()
+            rotationObservation = nil
+            rotation = nil
+            onScan = nil
+            onUnavailable = nil
+            capture.stop()
+        }
+
+        private func handleRuntimeError(_ code: AVError.Code?) {
+            guard !isStopped else { return }
+            if code == .mediaServicesWereReset {
+                capture.restartRunning()
+            } else {
+                onUnavailable?()
+            }
+        }
+
+        private func attachRotation(to device: AVCaptureDevice) {
+            rotationObservation?.invalidate()
+            rotationObservation = nil
+            rotation = nil
+            guard let previewLayer = (view as? PreviewView)?.previewLayer else { return }
+            let coordinator = AVCaptureDevice.RotationCoordinator(
+                device: device, previewLayer: previewLayer)
+            rotation = coordinator
+            Self.rotate(previewLayer, to: coordinator.videoRotationAngleForHorizonLevelPreview)
+            rotationObservation = coordinator.observe(
+                \.videoRotationAngleForHorizonLevelPreview, options: .new
+            ) { [weak self] coordinator, _ in
+                let angle = coordinator.videoRotationAngleForHorizonLevelPreview
+                Task { @MainActor [weak self] in
+                    guard let self, !self.isStopped,
+                        let layer = (self.view as? PreviewView)?.previewLayer
+                    else { return }
+                    Self.rotate(layer, to: angle)
+                }
+            }
+        }
+
+        private static func rotate(_ layer: AVCaptureVideoPreviewLayer, to angle: CGFloat) {
+            guard let connection = layer.connection,
+                connection.isVideoRotationAngleSupported(angle)
+            else { return }
+            connection.videoRotationAngle = angle
+        }
+    }
+
+    private final class PreviewView: UIView {
+        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+
+        var previewLayer: AVCaptureVideoPreviewLayer? {
+            layer as? AVCaptureVideoPreviewLayer
+        }
+    }
+}
+
+private struct CaptureDeviceBox: @unchecked Sendable {
+    let device: AVCaptureDevice
+}
+
+private final class PairingCaptureSession: @unchecked Sendable {
+    let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "dev.bybee.heeler.pairing-qr-scanner")
+    private let metadataOutput = AVCaptureMetadataOutput()
+    private var metadataDelegate: MetadataDelegate?
+    private var onFailure: (@Sendable () -> Void)?
+    private var isStopped = false
+    private var isConfigured = false
+
+    func start(
+        onMetadata: @escaping @Sendable ([String]) -> Void,
+        onConfigured: @escaping @Sendable (CaptureDeviceBox) -> Void,
+        onFailure: @escaping @Sendable () -> Void
+    ) {
+        queue.async {
+            guard !self.isStopped else { return }
+            self.onFailure = onFailure
+            if !self.isConfigured {
+                guard let device = self.configureOnQueue(onMetadata: onMetadata) else {
+                    guard !self.isStopped else { return }
+                    self.onFailure?()
+                    return
+                }
+                self.isConfigured = true
+                guard !self.isStopped else { return }
+                onConfigured(CaptureDeviceBox(device: device))
+            }
+            guard !self.isStopped, !self.session.isRunning else { return }
+            self.session.startRunning()
+            if !self.isStopped, !self.session.isRunning {
+                self.onFailure?()
+            }
+        }
+    }
+
+    func restartRunning() {
+        queue.async {
+            guard self.isConfigured, !self.isStopped, !self.session.isRunning else { return }
+            self.session.startRunning()
+            if !self.isStopped, !self.session.isRunning {
+                self.onFailure?()
+            }
+        }
+    }
+
+    func stop() {
+        queue.async {
+            self.isStopped = true
+            self.onFailure = nil
+            self.metadataOutput.setMetadataObjectsDelegate(nil, queue: nil)
+            self.metadataDelegate = nil
+            if self.session.isRunning {
+                self.session.stopRunning()
+            }
+        }
+    }
+
+    private func configureOnQueue(
+        onMetadata: @escaping @Sendable ([String]) -> Void
+    ) -> AVCaptureDevice? {
+        guard !isStopped,
+            let device = AVCaptureDevice.default(for: .video),
+            let input = try? AVCaptureDeviceInput(device: device)
+        else { return nil }
+
+        session.beginConfiguration()
+        if session.isMultitaskingCameraAccessSupported,
+            !session.isMultitaskingCameraAccessEnabled
+        {
+            session.isMultitaskingCameraAccessEnabled = true
+        }
+        guard session.canAddInput(input) else {
+            session.commitConfiguration()
+            return nil
+        }
+        session.addInput(input)
+        guard session.canAddOutput(metadataOutput) else {
+            session.removeInput(input)
+            session.commitConfiguration()
+            return nil
+        }
+        session.addOutput(metadataOutput)
+        guard metadataOutput.availableMetadataObjectTypes.contains(.qr) else {
+            session.removeOutput(metadataOutput)
+            session.removeInput(input)
+            session.commitConfiguration()
+            return nil
+        }
+        let delegate = MetadataDelegate(onStrings: onMetadata)
+        metadataDelegate = delegate
+        metadataOutput.setMetadataObjectsDelegate(delegate, queue: queue)
+        metadataOutput.metadataObjectTypes = [.qr]
+        session.commitConfiguration()
+        return device
+    }
+
+    private final class MetadataDelegate: NSObject, AVCaptureMetadataOutputObjectsDelegate, Sendable {
+        private let onStrings: @Sendable ([String]) -> Void
+
+        init(onStrings: @escaping @Sendable ([String]) -> Void) {
+            self.onStrings = onStrings
+        }
+
+        func metadataOutput(
+            _ output: AVCaptureMetadataOutput,
+            didOutput metadataObjects: [AVMetadataObject],
+            from connection: AVCaptureConnection
+        ) {
+            let payloads = metadataObjects.compactMap {
+                ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue
+            }
+            guard !payloads.isEmpty else { return }
+            onStrings(payloads)
         }
     }
 }
