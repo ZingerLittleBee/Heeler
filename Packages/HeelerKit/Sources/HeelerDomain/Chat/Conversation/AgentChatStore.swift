@@ -4210,6 +4210,14 @@ package final class AgentChatStore {
         if isAwaitingSession { next.phase = .unavailable(awaitingReason) }
         if olderRequest != nil, next.older == .available { next.older = .loading }
         if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
+        if conversation.isFromCache, !next.isFromCache, artifactSideScan.directoryItems.isEmpty,
+            case .following = next.phase, snapshot.readFailure == nil
+        {
+            let cachedDirectory = conversation.transcript.artifacts.filter { $0.source == .sessionDirectory }
+            if !cachedDirectory.isEmpty {
+                artifactSideScan.directoryItems = cachedDirectory
+            }
+        }
         conversation = next
         recomputeArtifacts()
         // A prompt the transcript recorded since: the terminal is back in
