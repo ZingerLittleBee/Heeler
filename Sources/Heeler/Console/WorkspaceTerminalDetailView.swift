@@ -33,6 +33,9 @@ struct WorkspaceTerminalDetailView: View {
     @State private var closeFailure: String?
     @State private var isCreatingTerminal = false
     @State private var createFailure: String?
+    @State private var tabRename: TabRenameRequest?
+    @State private var movePaneRequest: MovePaneRequest?
+    @State private var isFollowingMove = false
     @State private var retryID = 0
     @State private var certProfileStore = SSHCertificateProfileStore.shared
     @State private var certRenewal = SSHCertificateRenewalController()
@@ -78,7 +81,8 @@ struct WorkspaceTerminalDetailView: View {
     }
 
     private var isMissing: Bool {
-        console.hostStatuses[terminal.hostID] == .connected
+        movePaneRequest == nil && !isFollowingMove
+            && console.hostStatuses[terminal.hostID] == .connected
             && !console.hostsAwaitingSnapshot.contains(terminal.hostID)
             && !console.terminals.contains(where: { $0.id == terminal.id && $0.terminalID == terminal.terminalID })
     }
@@ -142,6 +146,8 @@ struct WorkspaceTerminalDetailView: View {
                             finishedMessage: finishedMessage,
                             hostName: hostName,
                             copyablePaneID: copyablePaneID,
+                            offersRenameTab: capabilities.renamesExistingTabs,
+                            offersMovePane: capabilities.movesPanes,
                             certificateProfileID: certificateProfileID,
                             isHostConnected: isHostConnected,
                             drawerTerminals: drawer?.terminals,
@@ -168,6 +174,10 @@ struct WorkspaceTerminalDetailView: View {
                             hostName: hostName,
                             backTitle: backTitle,
                             copyablePaneID: copyablePaneID,
+                            onRenameTab: capabilities.renamesExistingTabs
+                                ? { @MainActor @Sendable in renameTab() } : nil,
+                            onMovePane: capabilities.movesPanes
+                                ? { @MainActor @Sendable in movePane() } : nil,
                             workspaceDrawer: drawer,
                             keyboardHandoff: keyboardHandoff,
                             backReturnsToAgent: false,
@@ -316,6 +326,13 @@ struct WorkspaceTerminalDetailView: View {
         } message: {
             Text(createFailure ?? "")
         }
+        .modifier(TabRenameSheetPresenter(request: $tabRename, console: console))
+        .modifier(MovePaneSheetPresenter(request: $movePaneRequest, console: console) { _, paneID in
+            followMove(to: paneID)
+        })
+        .modifier(ConsoleDetailPresentationRegistration(
+            agentID: .init(hostID: terminal.hostID, paneID: terminal.paneID),
+            isPresenting: tabRename != nil || movePaneRequest != nil))
         .portPreview(console: console, hostID: terminal.hostID, directory: terminal.pane.cwd)
         .sshCertificateRenewalSheets(controller: certRenewal)
         .retryAfterCertificateReconnect(
@@ -478,6 +495,33 @@ struct WorkspaceTerminalDetailView: View {
         }
     }
 
+    private var listedTerminal: ConsoleTerminal {
+        console.terminals.first { $0.id == terminal.id } ?? terminal
+    }
+
+    private func renameTab() {
+        let current = listedTerminal
+        tabRename = TabRenameRequest(
+            hostID: current.hostID, tabID: current.tabID, label: current.tabLabel ?? "",
+            instance: corePin.joined)
+    }
+
+    private func movePane() {
+        movePaneRequest = MovePaneRequest(terminal: listedTerminal, instance: corePin.joined)
+    }
+
+    private func followMove(to paneID: String) {
+        guard paneID != terminal.paneID else { return }
+        isFollowingMove = true
+        Task { @MainActor in
+            defer { isFollowingMove = false }
+            guard let target = await console.waitForTerminal(paneID: paneID, on: terminal.hostID),
+                isSelected()
+            else { return }
+            onSelectTerminal(target)
+        }
+    }
+
     private func closeTerminal() {
         guard !isClosing else { return }
         isClosing = true
@@ -504,6 +548,8 @@ private struct WorkspaceShellSurfaceKey: Equatable, Sendable {
     let finishedMessage: String?
     let hostName: String?
     let copyablePaneID: String?
+    let offersRenameTab: Bool
+    let offersMovePane: Bool
     let certificateProfileID: String?
     let isHostConnected: Bool
     let drawerTerminals: [ConsoleTerminal]?
