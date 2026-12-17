@@ -677,6 +677,7 @@ package final class BlockedCardStore {
         }
         progress = .acting
         notice = nil
+        closedPromptNotice = nil
         // A text the dialog won't take would stop the answers part way.
         for text in answers.compactMap(\.typedText) {
             do {
@@ -692,6 +693,9 @@ package final class BlockedCardStore {
         }
         present(current)
         guard current.result.fingerprint == shown.dialog.fingerprint, var page = current.result.dialog else {
+            if current.result.dialog == nil, current.result.excerpt?.isQuestion != true {
+                closedPromptNotice = Self.closedMessage
+            }
             finish(notice: Self.changedMessage)
             return
         }
