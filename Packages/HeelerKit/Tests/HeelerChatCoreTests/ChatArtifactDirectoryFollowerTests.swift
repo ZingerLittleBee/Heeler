@@ -484,4 +484,55 @@ struct ChatArtifactDirectoryFollowerTests {
         let readsAfterReturn = await host.reads
         #expect(readsAfterReturn.contains(where: { $0.path == path }))
     }
+
+    @Test("Unreadable .url.json falls back to hostFile without hiding other artifacts while timeouts still throw")
+    func unreadableBookmarkKeepsOtherArtifacts() async throws {
+        let host = VirtualHostFiles()
+        let lockedPath = "\(Self.brainDir)/Locked.url.json"
+        let planPath = "\(Self.brainDir)/implementation_plan.md"
+        await host.write(#"{"url":"https://example.com/locked","title":"Locked"}"#, at: lockedPath)
+        await host.write("# Plan", at: planPath)
+
+        let base = host.hostFiles()
+        let deniedFiles = ChatHostFiles(
+            status: base.status,
+            list: base.list,
+            read: { request in
+                if request.path == lockedPath {
+                    throw TransportError.hostFileUnreadable(status: 3)
+                }
+                return try await base.read(request)
+            },
+            home: base.home)
+
+        var follower = ChatArtifactDirectoryFollower()
+        let result = await pollAgy(follower: &follower, files: deniedFiles)
+        #expect(result.failure == nil)
+        #expect(follower.hasCompletedScan)
+        #expect(result.items.contains { $0.displayPath == "implementation_plan.md" })
+        let locked = try #require(result.items.first { $0.displayPath == "Locked.url.json" })
+        #expect(locked.id == ChatArtifact.hostFileID(for: lockedPath))
+        #expect(locked.kind == .file)
+
+        await host.clearRecords()
+        let cachedResult = await pollAgy(follower: &follower, files: base)
+        #expect(await host.reads.isEmpty)
+        #expect(cachedResult.items == result.items)
+
+        let timeoutFiles = ChatHostFiles(
+            status: base.status,
+            list: base.list,
+            read: { request in
+                if request.path == lockedPath {
+                    throw TransportError.hostFileTimedOut
+                }
+                return try await base.read(request)
+            },
+            home: base.home)
+        var timeoutFollower = ChatArtifactDirectoryFollower()
+        let timedOut = await pollAgy(follower: &timeoutFollower, files: timeoutFiles)
+        #expect(!timeoutFollower.hasCompletedScan)
+        #expect(timedOut.failure == nil)
+        #expect(timedOut.items.isEmpty)
+    }
 }

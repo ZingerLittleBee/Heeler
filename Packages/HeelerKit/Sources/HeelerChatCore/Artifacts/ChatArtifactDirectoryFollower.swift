@@ -101,6 +101,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
     private var lastHintMarker: UInt64 = 0
     private var agyMetadataCache: [String: CachedAgyMetadata] = [:]
     private var agyURLCache: [String: CachedAgyURLBookmark] = [:]
+    package private(set) var hasCompletedScan = false
 
     package init() {}
 
@@ -118,6 +119,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
         lastHintMarker = 0
         agyMetadataCache = [:]
         agyURLCache = [:]
+        hasCompletedScan = false
     }
 
     package mutating func poll(
@@ -219,6 +221,7 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                 failure = nil
                 nextLook = date.addingTimeInterval(limits.missingDirectoryInterval)
             }
+            hasCompletedScan = true
         } catch {
             if isCancellation(error) {
                 return currentResult
@@ -399,12 +402,22 @@ package struct ChatArtifactDirectoryFollower: Sendable {
                     urlBookmark = cached.bookmark
                 } else if metadataReads < limits.agyMetadataReadsPerTick {
                     metadataReads += 1
-                    if let data = try await files.read(
-                        path: fullPath,
-                        from: 0,
-                        to: UInt64(limits.agyMetadataMaxBytes),
-                        chunk: limits.agyMetadataMaxBytes)
-                    {
+                    let data: Data?
+                    do {
+                        data = try await files.read(
+                            path: fullPath,
+                            from: 0,
+                            to: UInt64(limits.agyMetadataMaxBytes),
+                            chunk: limits.agyMetadataMaxBytes)
+                    } catch TransportError.hostFileUnreadable {
+                        agyURLCache[fullPath] = CachedAgyURLBookmark(
+                            fingerprint: fingerprint,
+                            isSettled: Self.isStatSettled(entry.status, at: date),
+                            bookmark: nil)
+                        liveURLPaths.insert(fullPath)
+                        data = nil
+                    }
+                    if let data {
                         let decoded = try? JSONDecoder().decode(AgyURLBookmark.self, from: data)
                         agyURLCache[fullPath] = CachedAgyURLBookmark(
                             fingerprint: fingerprint,
