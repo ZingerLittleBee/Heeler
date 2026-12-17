@@ -1158,6 +1158,11 @@ package final class ConsoleStore {
         coreHostMemory.flush()
     }
 
+    package func reloadIfAwaitingProtectedData() {
+        rowLayouts.reloadIfAwaitingProtectedData()
+        pins.reloadIfAwaitingProtectedData()
+    }
+
     package func saveUnsentText() {
         unsentText.save()
     }

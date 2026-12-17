@@ -7,6 +7,41 @@ import HeelerCoreTestSupport
 @MainActor
 @Suite("Agent row layout store")
 struct AgentRowLayoutStoreTests {
+    @Test func launchBeforeFirstUnlockKeepsSavedLayouts() throws {
+        let saved = InMemoryUserDefaults()
+        let host = UUID(), other = UUID()
+        let custom = AgentRowLayout(rows: [[.init(.pane)]])
+        try AgentRowLayoutStore(defaults: saved).setLayout(custom, for: host)
+        let data = try #require(saved.data(forKey: "agent-row-layouts"))
+
+        let defaults = InMemoryUserDefaults()
+        var isUnlocked = false
+        let store = AgentRowLayoutStore(defaults: defaults, isProtectedDataAvailable: { isUnlocked })
+        #expect(store.isAwaitingProtectedData)
+        #expect(throws: AgentRowLayoutStoreError.awaitingProtectedData) {
+            try store.setLayout(AgentRowLayout(rows: []), for: other)
+        }
+        #expect(defaults.data(forKey: "agent-row-layouts") == nil)
+        #expect(!store.reloadIfAwaitingProtectedData())
+
+        defaults.set(data, forKey: "agent-row-layouts")
+        isUnlocked = true
+        #expect(store.reloadIfAwaitingProtectedData())
+        #expect(store.hostLayouts == [host: custom])
+        try store.setLayout(AgentRowLayout(rows: []), for: other)
+        #expect(AgentRowLayoutStore(defaults: defaults).hostLayouts[host] == custom)
+    }
+
+    @Test func lockedDeviceStillLoadsReadableLayouts() throws {
+        let defaults = InMemoryUserDefaults()
+        let host = UUID()
+        let custom = AgentRowLayout(rows: [[.init(.pane)]])
+        try AgentRowLayoutStore(defaults: defaults).setLayout(custom, for: host)
+        let store = AgentRowLayoutStore(defaults: defaults, isProtectedDataAvailable: { false })
+        #expect(!store.isAwaitingProtectedData)
+        #expect(store.hostLayouts == [host: custom])
+    }
+
     @Test func hostLayoutsPersistWithoutCrossHostChanges() throws {
         let defaults = InMemoryUserDefaults()
         let first = UUID(), second = UUID(), third = UUID()
