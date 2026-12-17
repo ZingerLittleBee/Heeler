@@ -156,9 +156,6 @@ struct QuestionFormTests {
         #expect(outOfBounds.optionDetail(at: 3) == nil)
     }
 
-    /// Antigravity CLI's multi-select page takes a written answer with its
-    /// checks or alone, since Enter in its `Write-in...` field submits
-    /// both. Claude Code's form keeps its Other row in the terminal.
     @Test func anAgyMultiSelectPageTakesAWrittenAnswer() throws {
         let stem = "agy-163-ask-question-multiselect-q1-of-2-checked-120x40"
         let form = try #require(QuestionForm(card: try Self.card(stem, Self.fruitsAndSizeRequest)))
@@ -180,14 +177,24 @@ struct QuestionFormTests {
         #expect(draft.answer(at: 0) == .options([0], text: "mango"))
         draft.type(" ")
         #expect(draft.answer(at: 0) == .options([0]))
+    }
 
-        let claude = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
-        #expect(!claude.writesInWithSelection)
-        var claudeDraft = QuestionFormDraft(form: claude)
-        claudeDraft.type("Teal")
-        #expect(claudeDraft.answer(at: 0) == nil)
-        claudeDraft.toggle(0)
-        #expect(claudeDraft.answer(at: 0) == .options([0]))
+    @Test func aClaudeMultiSelectPageTakesAWrittenAnswer() throws {
+        let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
+        #expect(form.writesInWithSelection)
+        let colors = try Self.dialog("claude-08-c4-auq-q1")
+        #expect(
+            try form.action(.options([0], text: "Teal"), forQuestion: 0, on: colors)
+                == .submitSelection([1], text: "Teal"))
+
+        var draft = QuestionFormDraft(form: form)
+        draft.type("Teal")
+        #expect(draft.answer(at: 0) == .options([], text: "Teal"))
+        draft.toggle(0)
+        #expect(draft.answer(at: 0) == .options([0], text: "Teal"))
+        #expect(
+            form.reviewMatches(
+                #"Red, "Mango, kiwi""#, .options([0], text: "Mango, kiwi"), for: form.questions[0]))
     }
 
     /// Antigravity CLI's Esc skips the question on screen, which stays the
@@ -565,11 +572,44 @@ struct QuestionFormTests {
     @Test func ompFormStartsOnTheFirstFieldOfAChoiceOnlyForm() throws {
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
         #expect(form.sendsAllKeysAtOnce)
-        #expect(!form.writesInWithSelection)
+        #expect(form.writesInWithSelection)
         #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-b-q2", Self.ompRequest)) == nil)
         var other = Self.ompRequest
         other.questions[0].options = ["apple", "plum"]
         #expect(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", other)) == nil)
+    }
+
+    @Test func ompCheckboxPagesPasteAWrittenAnswerIntoTheOtherRow() throws {
+        var checks = Self.ompRequest
+        checks.questions[0].isMultiSelect = true
+        checks.questions[0].fieldKind = .checkbox
+        let form = QuestionForm(program: .omp, questions: checks.questions)
+        #expect(
+            form.batchSteps(for: [.options([0], text: "kiwi"), .option(1)])
+                == [.keys(["space", "down", "down"]), .paste("kiwi"), .keys(["enter", "down", "enter"])])
+        #expect(
+            form.batchSteps(for: [.options([], text: "kiwi"), .option(0)])
+                == [.keys(["down", "down"]), .paste("kiwi"), .keys(["enter", "enter"])])
+        #expect(form.batchSteps(for: [.options([]), .option(0)]) == nil)
+    }
+
+    @Test func ompReviewShowsWrittenAnswersBesideTheChecks() throws {
+        let colors = ChatQuestion(
+            text: "Which colors?", options: ["Red", "Blue"].map { .init(label: $0) }, isMultiSelect: true,
+            fieldKind: .checkbox)
+        let sizes = ChatQuestion(
+            text: "Which sizes?", options: ["Small", "Large"].map { .init(label: $0) }, isMultiSelect: true,
+            fieldKind: .checkbox)
+        let form = QuestionForm(program: .omp, questions: [colors, sizes])
+        let review = try Self.dialog("omp-59-html-form-multiq-review-others")
+        #expect(
+            form.reviewDifference(
+                review, from: [.options([0], text: "Mango, kiwi"), .options([1], text: "medium")]) == nil)
+        #expect(
+            form.reviewDifference(review, from: [.options([0], text: "Mango"), .options([1], text: "medium")])
+                == .question(0))
+        #expect(
+            form.reviewDifference(review, from: [.options([0]), .options([1], text: "medium")]) == .question(0))
     }
 
     @Test func ompKeysAnswerEveryFieldInOneBatch() throws {
