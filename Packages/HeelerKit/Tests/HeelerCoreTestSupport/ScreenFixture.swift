@@ -26,7 +26,9 @@ package enum ScreenFixture {
         "claude-44-c13-phone-long-q1", "claude-45-c13-phone-long-review-wrapped",
         "claude-46-c13-phone-mixed-q1", "claude-47-c13-phone-mixed-review-quoted",
         "claude-48-c14-keyboard-question-clipped-field", "claude-49-c14-keyboard-question-clipped",
-        "claude-50-preview-notes-open-cursor",
+        "claude-50-preview-notes-open-cursor", "claude-51-ask-multiselect-checked",
+        "claude-52-ask-multiselect-typed", "claude-53-ask-multiselect-typed-submit",
+        "claude-54-ask-multiselect-typed-next", "claude-55-ask-multiselect-typed-review",
     ]
 
     package static let codex = [
@@ -83,7 +85,8 @@ package enum ScreenFixture {
         "omp-46-html-form-textarea-b-unfocused", "omp-46-html-form-textarea-c-multiline",
         "omp-47-html-form-note-a-open", "omp-47-html-form-note-b-typed",
         "omp-47-html-form-other-a-focused", "omp-47-html-form-other-b-typed",
-        "omp-48-html-form-review-unanswered", "omp-49-html-form-note-a-radio-noted",
+        "omp-48-html-form-review-unanswered", "omp-58-html-form-multiq-checkbox-other",
+        "omp-59-html-form-multiq-review-others", "omp-49-html-form-note-a-radio-noted",
         "omp-49-html-form-note-b-radio-edit-open", "omp-49-html-form-note-c-checkbox-open",
         "omp-49-html-form-note-d-checkbox-noted", "omp-49-html-form-note-e-checkbox-edit-open",
         "omp-50-html-form-other-wrapped-62", "omp-51-html-form-text-wrapped-62",

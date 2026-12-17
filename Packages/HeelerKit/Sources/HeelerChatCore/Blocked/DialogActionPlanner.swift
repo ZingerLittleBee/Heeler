@@ -392,16 +392,22 @@ private struct ClaudeDialogPlanner {
     }
 
     /// Toggles answers by digit (focus stays put), then moves to the page's
-    /// button and presses Enter. A written answer stays in the terminal, as
-    /// `respond` leaves the page's Other row.
+    /// button and presses Enter. Claude Code's written answer is pasted into
+    /// the Other row on the way, which checks it.
     private func submitSelection(_ ordinals: Set<Int>, text: String?) throws(DialogPlanError) -> DialogActionPlan {
         guard isMultiSelect, let button = dialog.options.first(where: { $0.role == .next }) else {
             throw .unsupported(String(localized: "Only a multi-select question takes a set of answers."))
         }
-        guard text == nil else {
-            throw .unsupported(String(localized: "Heeler does not type into a multi-select question's Other row."))
+        var written: (field: DialogOption, text: String)?
+        if let text {
+            guard dialog.kind == .claudeQuestion,
+                let field = dialog.options.first(where: { $0.role == .otherText && $0.input != nil })
+            else {
+                throw .unsupported(String(localized: "Heeler does not type into a multi-select question's Other row."))
+            }
+            written = (field, try DialogActionPlanner.fieldText(text))
         }
-        guard !ordinals.isEmpty else { throw .emptySelection }
+        guard !ordinals.isEmpty || written != nil else { throw .emptySelection }
         for ordinal in ordinals.sorted() {
             guard let option = dialog.option(ordinal) else { throw .noSuchOption(ordinal) }
             guard option.role == .answer else {
@@ -427,6 +433,11 @@ private struct ClaudeDialogPlanner {
             checked.formSymmetricDifference([option.ordinal])
             builder.keys(digit)
             builder.expect(.checked(checked))
+        }
+        if let written {
+            try builder.move(to: written.field.ordinal)
+            builder.paste(written.text)
+            builder.expect(.inputText(written.text))
         }
         try builder.move(to: button.ordinal)
         builder.keys("enter")

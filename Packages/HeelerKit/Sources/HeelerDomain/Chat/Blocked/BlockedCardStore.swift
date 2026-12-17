@@ -708,7 +708,7 @@ package final class BlockedCardStore {
             }
             let ompNoTypedAnswer = String(
                 localized: "Heeler doesn't type into Oh My Pi's questions. Write your own answer or a note in the terminal.")
-            if case .text = answers[0], !page.options.contains(where: { $0.role == .otherText && $0.input != nil }) {
+            if answers[0].typedText != nil, !page.options.contains(where: { $0.role == .otherText && $0.input != nil }) {
                 finish(notice: ompNoTypedAnswer)
                 return
             }
@@ -722,7 +722,7 @@ package final class BlockedCardStore {
                 localized: "Heeler sent the answers and can't read Oh My Pi's review. Finish here or in the terminal.")
             var starts = [0]
             for index in 1..<answers.count {
-                if case .text = answers[index] {
+                if answers[index].typedText != nil {
                     starts.append(index)
                 }
             }

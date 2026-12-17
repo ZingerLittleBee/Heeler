@@ -412,12 +412,12 @@ private struct BlockedDialogCard: View {
             : String(localized: "Submit", comment: "Sends the chosen answers on a question's last page")
     }
 
-    /// Antigravity CLI's `Write-in...` or Oh My Pi 19.2.1's `Other:` on a
-    /// multi-select question. Enter in its field submits the checked answers
-    /// with the text, so the field goes with Submit rather than a Send of its
-    /// own.
+    /// Claude Code's `Type something`, Antigravity CLI's `Write-in...` or Oh
+    /// My Pi 19.2.1's `Other:` on a multi-select question. Its text goes out
+    /// with the checked answers, so the field goes with Submit rather than a
+    /// Send of its own.
     private var writeInWithSelection: DialogOption? {
-        guard [.agyQuestion, .ompQuestion].contains(dialog.kind), isMultiSelect else { return nil }
+        guard [.claudeQuestion, .agyQuestion, .ompQuestion].contains(dialog.kind), isMultiSelect else { return nil }
         return dialog.options.first { $0.role == .otherText && $0.input != nil }
     }
 
@@ -868,8 +868,8 @@ private struct BlockedDialogCard: View {
             previewAnswer
         case .claudeQuestion, .agyQuestion, .devinQuestion, .droidQuestion, .droidSpecFeedback:
             // agy's `Write-in...` names a row, not what to type: its fields
-            // say what the form's pages say. Claude's card keeps the row
-            // label Claude draws.
+            // say what the form's pages say. Claude's single-select card
+            // keeps the row label Claude draws.
             if writeInWithSelection != nil {
                 VStack(alignment: .leading, spacing: 10) {
                     BlockedTextField(

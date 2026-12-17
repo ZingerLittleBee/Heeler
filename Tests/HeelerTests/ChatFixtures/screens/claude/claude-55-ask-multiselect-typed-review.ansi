@@ -1,0 +1,10 @@
+[49m──────────────────────────────────────────────────────────────────────
+  [1mAsk[0m  Color ✔   Size ✔  [1;7m Submit [0m
+
+  [1mColor:[0m  Red, "Mango, kiwi"
+  [1mSize:[0m   "extra \"large\""
+
+  [38;5;153m❯[39m [38;5;248m1. [38;5;153mSubmit answers[39m
+    [38;5;248m2. [39mCancel
+
+  [38;5;248m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[39m

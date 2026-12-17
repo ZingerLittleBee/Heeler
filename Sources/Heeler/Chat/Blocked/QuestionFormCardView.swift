@@ -134,8 +134,8 @@ struct QuestionFormCard: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Antigravity CLI's multi-select page takes one too: its
-            // `Write-in...` goes with the checks. Claude's page for a
+            // A multi-select page takes one too where its text goes with
+            // the checks (`writesInWithSelection`). Claude's page for a
             // question with previews has no row to type into.
             if !question.hasPreviews, !question.isMultiSelect || form.writesInWithSelection {
                 BlockedTextField(
