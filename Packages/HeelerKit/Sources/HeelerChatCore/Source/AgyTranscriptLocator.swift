@@ -164,8 +164,6 @@ package struct AgyTranscriptLocator: Sendable {
         return nonBoardSender ?? fallbackSender
     }
 
-    /// Decodes a truncated top-level `"content"` JSON string prefix when an
-    /// opening `SYSTEM_MESSAGE` line exceeds `headBytes`.
     private static func partialContentField(in lineData: Data, using decoder: JSONDecoder) -> String? {
         let bytes = Array(lineData)
         var i = 0
@@ -231,14 +229,12 @@ package struct AgyTranscriptLocator: Sendable {
 
     private static func decodeTruncatedJSONString(_ body: ArraySlice<UInt8>, using decoder: JSONDecoder) -> String? {
         var slice = Array(body)
-        // Drop any incomplete trailing UTF-8 sequence.
         if let last = slice.last, last >= 0x80 {
             var cut = slice.count
             while cut > 0, (slice[cut - 1] & 0xC0) == 0x80 { cut -= 1 }
             if cut > 0, slice[cut - 1] >= 0xC0 { cut -= 1 }
             slice.removeSubrange(cut..<slice.count)
         }
-        // Drop any incomplete trailing escape (`\`, `\u`, `\u123`, or lone high surrogate).
         var end = slice.count
         var backslashes = 0
         var scan = end
@@ -249,7 +245,6 @@ package struct AgyTranscriptLocator: Sendable {
         if backslashes % 2 == 1 {
             end -= 1
         } else if end >= 2 {
-            // Check for incomplete `\uXXXX` (2..5 bytes at tail).
             for tailLen in 2...min(5, end) {
                 let start = end - tailLen
                 if slice[start] == UInt8(ascii: "\\"), slice[start + 1] == UInt8(ascii: "u") {
@@ -266,7 +261,6 @@ package struct AgyTranscriptLocator: Sendable {
                 }
             }
         }
-        // Drop a trailing unmatched high UTF-16 surrogate (`\uD800`..`\uDBFF`).
         if end >= 6, slice[end - 6] == UInt8(ascii: "\\"), slice[end - 5] == UInt8(ascii: "u"),
             let hex = String(bytes: slice[(end - 4)..<end], encoding: .ascii),
             let scalar = UInt16(hex, radix: 16), (0xD800...0xDBFF).contains(scalar)

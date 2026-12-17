@@ -153,11 +153,9 @@ struct HostTranscriptSkimTests {
         }
         try #require(window.lines.count == 4)
 
-        // Reordered PLANNER_RESPONSE stays intact (content, thinking, tool_calls).
         #expect(window.lines[0].shortenedKeys == nil)
         #expect(window.lines[0].data == Data(plannerLine.utf8))
 
-        // Reordered USER_INPUT with spaced colons keeps prompt text and only strips base64 media data.
         #expect(window.lines[1].shortenedKeys == ["data"])
         let userStep = try #require(AgyStep.decode(window.lines[1]))
         #expect(userStep.kind == .userInput)
@@ -166,14 +164,12 @@ struct HostTranscriptSkimTests {
         #expect(userStep.request?.isComplete == true)
         #expect(userStep.request?.text.contains(String(repeating: "details ", count: 250).trimmingCharacters(in: .whitespaces)) == true)
 
-        // Reordered GENERIC tool output is still trimmed even when content and nested objects contain PLANNER_RESPONSE.
         #expect(window.lines[2].shortenedKeys == ["content"])
         let toolStep = try #require(AgyStep.decode(window.lines[2]))
         #expect(toolStep.kind == .toolResult)
         #expect(toolStep.isContentShortened)
         #expect((toolStep.content?.utf8.count ?? 0) <= HostTranscriptSkim.Profile.agy.detailCap)
 
-        // Reordered CHECKPOINT stays intact.
         #expect(window.lines[3].shortenedKeys == nil)
         #expect(window.lines[3].data == Data(checkpointLine.utf8))
     }

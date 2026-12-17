@@ -1189,8 +1189,6 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             return ChatNotice(kind: kind, title: title, detail: detail, rawDetail: detail == text ? nil : text)
         }
 
-        /// Prepares truncated or shortened Markdown for display so an unclosed
-        /// fenced code block does not swallow the trailing ellipsis.
         private static func truncatedMarkdown(_ text: String) -> String {
             var openFence: String?
             for line in text.split(separator: "\n", omittingEmptySubsequences: false) {

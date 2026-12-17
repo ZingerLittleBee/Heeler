@@ -178,25 +178,21 @@ struct ChatStandardAdapterTests {
     @Test func agyReducerSurfacesTruncationNoticeForShortenedProseButNotMediaOnlyStripping() throws {
         var reducer = AgyTranscriptReducer()
 
-        // Step 0: USER_INPUT where only media base64 "data" was stripped -> complete prompt, no notice.
         let mediaUserJSON =
             #"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\nCheck screenshot\n</USER_REQUEST>","media":[{"mime_type":"image/png","data":""}]}"#
         let mediaUserLine = ChatLine(
             offset: 0, length: mediaUserJSON.utf8.count + 4096, data: Data(mediaUserJSON.utf8), shortenedKeys: ["data"])
 
-        // Step 1: PLANNER_RESPONSE where only media "data" was stripped -> verbatim prose, no notice.
         let mediaReplyJSON =
             #"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Looks **clean**."}"#
         let mediaReplyLine = ChatLine(
             offset: 5_000, length: mediaReplyJSON.utf8.count + 4096, data: Data(mediaReplyJSON.utf8), shortenedKeys: ["data"])
 
-        // Step 2: USER_INPUT whose "content" was shortened before </USER_REQUEST> -> ellipsis + notice, not recorded as complete prompt.
         let cutUserJSON =
             #"{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\nLong prompt cut mid-sen"}"#
         let cutUserLine = ChatLine(
             offset: 10_000, length: 4_000, data: Data(cutUserJSON.utf8), shortenedKeys: ["content"])
 
-        // Step 3: PLANNER_RESPONSE whose "content" was shortened mid-code-fence -> closes fence, appends ellipsis, and emits notice.
         let cutReplyJSON =
             #"{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Here is the fix:\n```swift\nlet x = 1"}"#
         let cutReplyLine = ChatLine(
@@ -205,7 +201,6 @@ struct ChatStandardAdapterTests {
         reducer.append([mediaUserLine, mediaReplyLine, cutUserLine, cutReplyLine])
         let transcript = reducer.transcript(ChatProjectionContext(activity: .idle))
 
-        // Step 0 & Step 1: clean, no truncation notices.
         #expect(transcript.recordedPrompts.map(\.text) == ["Check screenshot"])
         #expect(transcript.entries.contains {
             $0.id == ChatEntryID("agy:0") && $0.content == .user(ChatUserMessage(text: "Check screenshot", imageCount: 1))
@@ -216,7 +211,6 @@ struct ChatStandardAdapterTests {
         })
         #expect(!transcript.entries.contains { $0.id == ChatEntryID("agy:1:truncated") })
 
-        // Step 2: shortened USER_INPUT appends ellipsis and emits truncation notice.
         #expect(transcript.entries.contains {
             $0.id == ChatEntryID("agy:2") && $0.content == .user(ChatUserMessage(text: "Long prompt cut mid-sen…"))
         })
@@ -227,7 +221,6 @@ struct ChatStandardAdapterTests {
             return false
         })
 
-        // Step 3: shortened PLANNER_RESPONSE closes unclosed fence, appends ellipsis, and emits truncation notice.
         let cutReplyEntry = try #require(transcript.entries.first { $0.id == ChatEntryID("agy:3:text") })
         if case .assistant(let message) = cutReplyEntry.content {
             #expect(message.text == "Here is the fix:\n```swift\nlet x = 1\n```\n\n…")
