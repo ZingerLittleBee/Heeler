@@ -520,6 +520,9 @@ struct AgentChatSurfaceView: View {
             droidRevisionEditor
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
+            closedPromptNotice
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerStagingStatusBar(staging: session.staging)
                 .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
                 .frame(maxWidth: .infinity)
@@ -2894,6 +2897,31 @@ struct AgentChatSurfaceView: View {
     private func cardImageOpener(_ actions: ChatTimelineActions) -> ChatImageOpener? {
         guard actions.offersFiles, let previewFile = actions.previewFile else { return nil }
         return ChatImageOpener { path, title in previewFile(path, title) }
+    }
+
+    @ViewBuilder
+    private var closedPromptNotice: some View {
+        if let blocked = chat?.blocked, let notice = blocked.closedPromptNotice, !showsBlockedCard {
+            Button {
+                blocked.dismissClosedPromptNotice()
+            } label: {
+                Label(notice, systemImage: "exclamationmark.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
+            .accessibilityIdentifier("chat.closed-prompt-notice")
+            .task {
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { blocked.dismissClosedPromptNotice() }
+            }
+        }
     }
 
     private var droidRevisionEditor: some View {

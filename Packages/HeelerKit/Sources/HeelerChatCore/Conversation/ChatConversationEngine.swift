@@ -582,6 +582,7 @@ package actor ChatConversationEngine {
     private var codexRoot: String?
     private let artifactDirectoryLimits: ChatArtifactDirectoryFollower.Limits
     private var artifactDirectoryFollower = ChatArtifactDirectoryFollower()
+    private var restoredDirectoryArtifacts: [ChatArtifact]?
     private let claudeArtifactBackscanLimits: ClaudeArtifactBackscan.Limits
     private var claudeArtifactBackscan = ClaudeArtifactBackscan()
     private var backscannedArtifacts: [ChatArtifact] = []
@@ -1107,7 +1108,7 @@ package actor ChatConversationEngine {
         let mergedArtifacts = ChatArtifactMerger.merge(
             transcript: transcript.artifacts,
             earlier: backscannedArtifacts,
-            directory: artifactDirectoryFollower.currentResult.items)
+            directory: restoredDirectoryArtifacts ?? artifactDirectoryFollower.currentResult.items)
         if let lastSave {
             if lastSave.revision == snapshot.revision, lastSavedArtifacts == mergedArtifacts { return }
             if !force, date.timeIntervalSince(lastSave.date) < saveInterval { return }
@@ -1756,7 +1757,7 @@ package actor ChatConversationEngine {
             let currentDir = artifactDirectoryFollower.currentResult
             let currentBackscan = claudeArtifactBackscan.currentStatus
             return ChatArtifactSideScanResult(
-                directoryItems: currentDir.items,
+                directoryItems: restoredDirectoryArtifacts ?? currentDir.items,
                 backscannedItems: backscannedArtifacts,
                 isScanningEarlier: false,
                 hitBackscanCap: currentBackscan.hitBudgetCap,
@@ -1780,9 +1781,12 @@ package actor ChatConversationEngine {
                 isCancellation: Self.isCancellation)
             if case .following(let currentPath) = snapshot.phase, currentPath == path {
                 artifactDirectoryFollower = follower
+                if follower.hasCompletedScan {
+                    restoredDirectoryArtifacts = nil
+                }
             }
             return ChatArtifactSideScanResult(
-                directoryItems: result.items,
+                directoryItems: restoredDirectoryArtifacts ?? result.items,
                 backscannedItems: backscannedArtifacts,
                 isScanningEarlier: false,
                 hitBackscanCap: false,
@@ -2588,7 +2592,12 @@ package actor ChatConversationEngine {
         olderUnreadable = false
         olderSearch = nil
         needsProjection = false
-        let restored = Self.restoredTranscript(from: cached)
+        var restored = Self.restoredTranscript(from: cached)
+        let directoryArtifacts = restored.artifacts.filter { $0.source == .sessionDirectory }
+        restored.artifacts.removeAll { $0.source == .sessionDirectory }
+        if movedLayout || !artifactDirectoryFollower.hasCompletedScan {
+            restoredDirectoryArtifacts = directoryArtifacts
+        }
         update(mayChangeEntries: true) {
             $0.transcript = restored
             $0.phase = .following(path: path)
