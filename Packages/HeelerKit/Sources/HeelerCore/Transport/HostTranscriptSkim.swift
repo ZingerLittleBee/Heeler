@@ -364,12 +364,12 @@ package enum HostTranscriptSkim {
             while ($line =~ /("(?:[^"\\]++|\\.)*+"|[{\[\]}:,])/g) {
                 my $t = $1;
                 if ($t eq '{' || $t eq '[') {
-                    if ($depth == 1 && ($expect[1] // '') eq 'v' && ($key[1] // '') eq '"payload"' && $t eq '{') {
+                    if ($depth == 1 && defined($expect[1]) && $expect[1] eq 'v' && defined($key[1]) && $key[1] eq '"payload"' && $t eq '{') {
                         $in_pay = 1;
-                    } elsif ($in_pay && $depth == 2 && ($expect[2] // '') eq 'v' && ($key[2] // '') eq '"item"' && $t eq '{') {
+                    } elsif ($in_pay && $depth == 2 && defined($expect[2]) && $expect[2] eq 'v' && defined($key[2]) && $key[2] eq '"item"' && $t eq '{') {
                         $in_item = 1;
                     }
-                    $expect[$depth] = ',' if $depth > 0 && ($expect[$depth] // '') ne 'a';
+                    $expect[$depth] = ',' if $depth > 0 && (!defined($expect[$depth]) || $expect[$depth] ne 'a');
                     $depth++;
                     $expect[$depth] = ($t eq '{') ? 'k' : 'a';
                     $key[$depth] = '';
@@ -379,17 +379,17 @@ package enum HostTranscriptSkim {
                     $depth--;
                     last if $depth <= 0;
                 } elsif ($t eq ':') {
-                    $expect[$depth] = 'v' if ($expect[$depth] // '') eq ':';
+                    $expect[$depth] = 'v' if defined($expect[$depth]) && $expect[$depth] eq ':';
                 } elsif ($t eq ',') {
-                    $expect[$depth] = (($expect[$depth] // '') eq 'a') ? 'a' : 'k';
+                    $expect[$depth] = (defined($expect[$depth]) && $expect[$depth] eq 'a') ? 'a' : 'k';
                     $key[$depth] = '';
                 } else {
-                    my $st = $expect[$depth] // '';
+                    my $st = defined($expect[$depth]) ? $expect[$depth] : '';
                     if ($st eq 'k') {
                         $key[$depth] = $t;
                         $expect[$depth] = ':';
                     } elsif ($st eq 'v') {
-                        my $k = $key[$depth] // '';
+                        my $k = defined($key[$depth]) ? $key[$depth] : '';
                         if ($depth == 1 && $k eq '"type"') {
                             $top = $t unless defined $top;
                         } elsif ($in_pay && $depth == 2) {
