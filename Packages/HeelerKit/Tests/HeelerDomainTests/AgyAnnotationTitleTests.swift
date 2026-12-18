@@ -108,6 +108,14 @@ struct AgyAnnotationTitleTests {
         let hugeValue = String(repeating: "a", count: AgyAnnotationTitle.maximumAnnotationBytes + 32)
         let huge = Data("title: \"\(hugeValue)\"\n".utf8)
         #expect(AgyAnnotationTitle.parse(huge) == nil)
+
+        // Side-question fields coexist with title parsing via the shared parser.
+        let withSideQuestions = """
+            title: "Parent Title"
+            side_question_cascade_ids: "\(Self.secondID)"
+            side_question_titles: { key: "\(Self.secondID)" value: "Quick check" }
+            """
+        #expect(AgyAnnotationTitle.parse(Data(withSideQuestions.utf8)) == "Parent Title")
     }
 
     // MARK: - Root Conversation & Multi-Account Resolution
