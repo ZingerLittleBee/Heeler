@@ -5,9 +5,8 @@ import HeelerChatCore
 import HeelerDomain
 
 /// What runs beside the conversation, over the Composer: an Antigravity CLI
-/// Swarm's row when the Agent runs one, active `/btw` side questions, then
-/// Chat's Background Work (ADR 0024), up to three rows, running work first,
-/// then "+N more". Two
+/// Swarm's row when the Agent runs one, then Chat's Background Work
+/// (ADR 0024), up to three rows, running work first, then "+N more". Two
 /// rows or more stand under a line that counts them by state and folds
 /// them into itself, which the user's choice keeps. Each is one line while
 /// the Composer is open or a Blocked card stands in its place, whatever
@@ -383,7 +382,7 @@ struct ChatStripChevron: View {
 
 private struct ChatBackgroundWorkRows: View {
     let presentation: ChatBackgroundWorkPresentation
-    /// Whether another strip row stands over these.
+    /// Whether the Swarm's row stands over these.
     let isLed: Bool
     let open: (String?) -> Void
 
@@ -531,7 +530,7 @@ private struct ChatBackgroundWorkSummaryLine: View {
 
     let summary: ChatBackgroundWorkPresentation.Summary
     let role: Role
-    /// Whether another strip line stands over this one.
+    /// Whether the Swarm's line stands over this one.
     let isLed: Bool
     let action: () -> Void
 
