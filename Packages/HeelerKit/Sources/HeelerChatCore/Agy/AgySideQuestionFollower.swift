@@ -2,6 +2,8 @@ import Foundation
 import HeelerCore
 
 package struct AgySideQuestionFollower: Sendable {
+    package static let stuckInterval: TimeInterval = AgySwarmParser.stuckInterval
+
     package struct Limits: Sendable, Equatable {
         package var journalFollower = WorkflowJournalFollower.Limits(
             lineCap: 256 << 10, prefixCap: 16 << 10, maximumBytes: 16 << 20)
@@ -230,7 +232,7 @@ package struct AgySideQuestionFollower: Sendable {
 
         let annotationPath = Self.annotationPath(in: root, id: parentID)
         guard RemoteFilePath.isAcceptable(root), RemoteFilePath.isAcceptable(annotationPath) else {
-            return snapshot(isLive: true)
+            return snapshot(isLive: true, at: date)
         }
 
         let clockAdvanced = lastPollDate.map { date > $0 } ?? false
@@ -241,7 +243,7 @@ package struct AgySideQuestionFollower: Sendable {
             let ok = await pollAnnotation(
                 atPath: annotationPath, clockAdvanced: clockAdvanced,
                 files: files, limits: limits, at: date, isCancellation: isCancellation)
-            if !ok { return snapshot(isLive: true) }
+            if !ok { return snapshot(isLive: true, at: date) }
         }
 
         guard let annotation, !annotation.sideQuestionCascadeIDs.isEmpty else {
@@ -303,7 +305,7 @@ package struct AgySideQuestionFollower: Sendable {
                                     openedFull = true
                                 }
                             } catch {
-                                if isCancellation(error) { return snapshot(isLive: true) }
+                                if isCancellation(error) { return snapshot(isLive: true, at: date) }
                             }
                         }
                         if !openedFull {
@@ -364,7 +366,7 @@ package struct AgySideQuestionFollower: Sendable {
                                 continue
                             }
                         } catch {
-                            if isCancellation(error) { return snapshot(isLive: true) }
+                            if isCancellation(error) { return snapshot(isLive: true, at: date) }
                             followed.follower = .compact(
                                 WorkflowJournalFollower(
                                     path: followed.compactPath, limits: limits.journalFollower))
@@ -395,7 +397,7 @@ package struct AgySideQuestionFollower: Sendable {
                     followed.hasCaughtUpOnce = true
                 }
             } catch {
-                if isCancellation(error) { return snapshot(isLive: true) }
+                if isCancellation(error) { return snapshot(isLive: true, at: date) }
                 if case .hostFileUnreadable? = error as? TransportError {
                     followed.isUnreadable = true
                 } else {
@@ -408,17 +410,17 @@ package struct AgySideQuestionFollower: Sendable {
             threads[id] = followed
         }
 
-        return snapshot(isLive: true)
+        return snapshot(isLive: true, at: date)
     }
 
-    package func snapshot(isLive: Bool) -> AgySideQuestionSnapshot? {
+    package func snapshot(isLive: Bool, at date: Date) -> AgySideQuestionSnapshot? {
         guard let annotation, !annotation.sideQuestionCascadeIDs.isEmpty else { return nil }
         let items = annotation.sideQuestionCascadeIDs.map { id -> AgySideQuestionSnapshot.Item in
             let followed = threads[id]
             let title = annotation.sideQuestionTitles[id]
                 ?? followed?.summary.firstPromptTitle
                 ?? String(localized: "Side Question")
-            let status: AgySideQuestionSnapshot.Status
+            var status: AgySideQuestionSnapshot.Status
             if !isLive {
                 status = .idle
             } else if let followed {
@@ -430,6 +432,12 @@ package struct AgySideQuestionFollower: Sendable {
                     status = followed.failures >= 3 || followed.emptyCaughtUpPolls >= 3 ? .idle : .working
                 }
             } else {
+                status = .idle
+            }
+            if status == .working,
+                let lastActivityAt = followed?.summary.lastActivityAt,
+                date.timeIntervalSince(lastActivityAt) > Self.stuckInterval
+            {
                 status = .idle
             }
             return AgySideQuestionSnapshot.Item(

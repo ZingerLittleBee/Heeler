@@ -613,4 +613,84 @@ struct AgySideQuestionFollowerTests {
         #expect(resumed.items[0].status == .working)
         #expect(resumed.holdsActivePace)
     }
+
+    @Test func staleWorkingThreadsSettleIdlePastStuckIntervalAndResumeOnNewActivity() async throws {
+        let files = VirtualHostFiles()
+        var follower = AgySideQuestionFollower()
+
+        await files.write(
+            """
+            side_question_cascade_ids: "\(Self.sideOneID)"
+            side_question_cascade_ids: "\(Self.sideTwoID)"
+            """,
+            at: Self.parentAnnotationPath)
+        await files.write(
+            [
+                Self.userStep(index: 0, text: "Run check"),
+                Self.plannerToolStep(index: 1, toolName: "run_command", summary: "check"),
+            ].joined(separator: "\n") + "\n",
+            at: Self.compactPath(Self.sideOneID))
+        await files.write(
+            [
+                Self.userStep(index: 0, text: "Read file"),
+                Self.plannerToolStep(index: 1, toolName: "read_file", summary: "read"),
+                Self.toolResultStep(index: 2, output: "ok"),
+            ].joined(separator: "\n") + "\n",
+            at: Self.compactPath(Self.sideTwoID))
+
+        let stepOneTime = try #require(ISO8601DateFormatter().date(from: "2026-12-16T10:00:01Z"))
+        let stepTwoTime = try #require(ISO8601DateFormatter().date(from: "2026-12-16T10:00:02Z"))
+
+        let initial = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(), at: stepTwoTime, isCancellation: { _ in false }))
+        #expect(initial.items[0].status == .working)
+        #expect(initial.items[1].status == .working)
+        #expect(initial.activeCount == 2)
+        #expect(initial.holdsActivePace)
+
+        let atBoundary = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(),
+                at: stepOneTime.addingTimeInterval(AgySideQuestionFollower.stuckInterval),
+                isCancellation: { _ in false }))
+        #expect(atBoundary.items[0].status == .working)
+        #expect(atBoundary.items[1].status == .working)
+        #expect(atBoundary.holdsActivePace)
+
+        let onePastFirst = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(),
+                at: stepOneTime.addingTimeInterval(AgySideQuestionFollower.stuckInterval + 0.5),
+                isCancellation: { _ in false }))
+        #expect(onePastFirst.items[0].status == .idle)
+        #expect(onePastFirst.items[1].status == .working)
+        #expect(onePastFirst.activeCount == 1)
+        #expect(onePastFirst.holdsActivePace)
+
+        let twoHoursLater = stepTwoTime.addingTimeInterval(2 * 60 * 60)
+        let abandoned = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(), at: twoHoursLater, isCancellation: { _ in false }))
+        #expect(abandoned.items[0].status == .idle)
+        #expect(abandoned.items[1].status == .idle)
+        #expect(abandoned.activeCount == 0)
+        #expect(!abandoned.holdsActivePace)
+
+        let resumedStep = #"{"step_index":2,"source":"SYSTEM","type":"GENERIC","status":"DONE","created_at":"2026-12-16T12:00:05Z","content":"Command exited with code 0.\n\nCommand output:\ndone"}"#
+        await files.append(resumedStep + "\n", to: Self.compactPath(Self.sideOneID))
+        let resumedAt = try #require(ISO8601DateFormatter().date(from: "2026-12-16T12:00:06Z"))
+        let resumed = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(), at: resumedAt, isCancellation: { _ in false }))
+        #expect(resumed.items[0].status == .working)
+        #expect(resumed.items[1].status == .idle)
+        #expect(resumed.activeCount == 1)
+        #expect(resumed.holdsActivePace)
+    }
 }

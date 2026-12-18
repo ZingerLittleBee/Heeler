@@ -1757,7 +1757,7 @@ package actor ChatConversationEngine {
             snapshot.readFailure == nil,
             let parentID = AgyTranscriptLocator.sessionID(ofTranscript: path)
         else {
-            return agySideQuestions.snapshot(isLive: false)
+            return agySideQuestions.snapshot(isLive: false, at: date)
         }
         var follower = agySideQuestions
         let result = await follower.poll(
@@ -1772,7 +1772,7 @@ package actor ChatConversationEngine {
             agySideQuestions = follower
             return result
         }
-        return agySideQuestions.snapshot(isLive: false)
+        return agySideQuestions.snapshot(isLive: false, at: date)
     }
 
     package func followArtifacts(
