@@ -216,6 +216,14 @@ struct TerminalListView: View {
             TerminalWorkspaceHeader(
                 workspace: workspace, showsHost: showsHost, isNested: nested, onToggle: { toggle(workspace.id) }
             )
+            .contextMenu {
+                Button(
+                    workspace.isPinned ? "Unpin Workspace" : "Pin Workspace",
+                    systemImage: workspace.isPinned ? "pin.slash" : "pin"
+                ) {
+                    toggleWorkspacePin(workspace)
+                }
+            }
             if hosts.first(where: { $0.id == workspace.hostID })?.serverKind == .rex,
                 console.capabilities(for: workspace.hostID).renameWorkspace(id: workspace.workspaceID) {
                 Button {
@@ -249,6 +257,16 @@ struct TerminalListView: View {
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         .selectionDisabled()
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                toggleWorkspacePinAfterSwipe(workspace)
+            } label: {
+                Label(
+                    workspace.isPinned ? "Unpin" : "Pin",
+                    systemImage: workspace.isPinned ? "pin.slash.fill" : "pin.fill")
+            }
+            .tint(.orange)
+        }
         if !workspace.isCollapsed {
             let terminals = workspace.terminals
             // Where the Host cannot start a terminal now, its last shell
@@ -659,6 +677,22 @@ struct TerminalListView: View {
         withAnimation(reduceMotion ? nil : .snappy) { presentation.toggleCollapsed(hostIDs) }
     }
 
+    private func toggleWorkspacePin(_ workspace: TerminalWorkspaceGroup) {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            console.toggleWorkspacePin(
+                hostID: workspace.hostID,
+                primaryKey: workspace.primaryPinKey,
+                aliasKeys: workspace.aliasPinKeys)
+        }
+    }
+
+    private func toggleWorkspacePinAfterSwipe(_ workspace: TerminalWorkspaceGroup) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(1000))
+            toggleWorkspacePin(workspace)
+        }
+    }
+
     // MARK: Creating
 
     private func create(beside terminal: ConsoleTerminal) {
@@ -961,6 +995,13 @@ private struct TerminalWorkspaceHeader: View {
                 Text(workspace.title)
                     .font(.subheadline.weight(isNested ? .medium : .semibold))
                     .foregroundStyle(isNested ? Color.secondary : Color.primary)
+                if workspace.isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .layoutPriority(1)
+                        .accessibilityHidden(true)
+                }
                 if let detail {
                     Text(detail)
                         .font(.subheadline)

@@ -299,6 +299,8 @@ extension ConsoleView {
                 let primary = card.primary
                 let title = card.isRepository ? primary.checkout?.repoName ?? primary.title : primary.title
                 let subtitle = [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · ")
+                let isPinned = console.workspacePins.isPinned(
+                    hostID: primary.id.hostID, workspaceKeys: card.pinKeys)
                 return ConsoleWorkspaceRowKey(
                     pass: pass,
                     placed: placed,
@@ -310,9 +312,11 @@ extension ConsoleView {
                         subtitle: subtitle,
                         agentCount: card.agents.count,
                         isCollapsed: card.isCollapsed,
+                        isPinned: isPinned,
                         accessibilityValue: card.accessibilityValue,
                         checkouts: summarySlicesForCollapsed),
-                    collapsedSummaries: summariesForCollapsed ?? [])
+                    collapsedSummaries: summariesForCollapsed ?? [],
+                    isPinned: isPinned)
             case .summary:
                 let summaries = summariesForCollapsed ?? (card.isRepository ? checkoutSummaries(card) : [])
                 let slices = summariesForCollapsed != nil
@@ -444,10 +448,24 @@ extension ConsoleView {
                 card: card, title: title,
                 subtitle: [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · "),
                 checkouts: key.collapsedSummaries,
+                isPinned: key.isPinned,
                 onToggle: { toggleWorkspaceSection(primary.id) }
             )
             .modifier(ConsoleWorkspaceCardRow(placed: placed, indent: .icon, top: 8, bottom: 4))
             .selectionDisabled()
+            .contextMenu {
+                workspacePinMenuButton(card, isPinned: key.isPinned)
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                Button {
+                    toggleWorkspacePinAfterSwipe(card)
+                } label: {
+                    Label(
+                        key.isPinned ? "Unpin" : "Pin",
+                        systemImage: key.isPinned ? "pin.slash.fill" : "pin.fill")
+                }
+                .tint(.orange)
+            }
         case .summary:
             ConsoleWorkspaceCardSummary(
                 card: card,
@@ -767,6 +785,31 @@ extension ConsoleView {
             withAnimation(reduceMotion ? nil : .snappy) {
                 console.togglePin(hostID: agent.hostID, paneID: agent.agent.paneID)
             }
+        }
+    }
+
+    func workspacePinMenuButton(_ card: ConsoleWorkspaceCard, isPinned: Bool) -> some View {
+        Button(
+            isPinned ? "Unpin Workspace" : "Pin Workspace",
+            systemImage: isPinned ? "pin.slash" : "pin"
+        ) {
+            toggleWorkspacePin(card)
+        }
+    }
+
+    func toggleWorkspacePin(_ card: ConsoleWorkspaceCard) {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            console.toggleWorkspacePin(
+                hostID: card.primary.id.hostID,
+                primaryKey: card.primaryPinKey,
+                aliasKeys: card.aliasPinKeys)
+        }
+    }
+
+    func toggleWorkspacePinAfterSwipe(_ card: ConsoleWorkspaceCard) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(1000))
+            toggleWorkspacePin(card)
         }
     }
 
@@ -1138,9 +1181,13 @@ extension ConsoleView {
                 card: card, title: title,
                 subtitle: [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · "),
                 checkouts: key.collapsedSummaries,
+                isPinned: key.isPinned,
                 onToggle: { toggleWorkspaceSection(primary.id) }
             )
             .modifier(ConsoleWorkspaceGridRow(placed: placed, indent: .icon, top: 8, bottom: 4))
+            .contextMenu {
+                workspacePinMenuButton(card, isPinned: key.isPinned)
+            }
         case .summary:
             ConsoleWorkspaceCardSummary(
                 card: card,
