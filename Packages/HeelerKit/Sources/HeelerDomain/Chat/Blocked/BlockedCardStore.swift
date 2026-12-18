@@ -533,6 +533,11 @@ package final class BlockedCardStore {
             notice = Self.changedMessage
             return
         }
+        if shownCard == nil || shownCard == shown, let request = shown.request,
+           let choice = CodexAnswer.choice(action, on: shown.dialog, request: request),
+           await answeredCodex(choice, request, on: shown, action: action) {
+            return
+        }
         guard beginRexAnswer(shown, from: shownCard) else { return }
         defer { actingRexCard = nil }
         if program.pinsComposerToSession, shownCard != shown {
@@ -667,6 +672,11 @@ package final class BlockedCardStore {
         if shown.dialog.kind == .piQuestion {
             guard let payload = PiQuestionAnswer.payload(for: answers) else { return }
             await answerPi(payload, on: shown)
+            return
+        }
+        if shown.dialog.kind == .codexQuestion, shownCard == nil || shownCard == shown, let request = shown.request,
+           let choice = CodexAnswer.answers(for: request, answers),
+           await answeredCodex(choice, request, on: shown) {
             return
         }
         guard beginRexAnswer(shown, from: shownCard) else { return }
@@ -873,6 +883,48 @@ package final class BlockedCardStore {
         case .unknown:
             finish(notice: String(localized: "Heeler sent the answers but Pi hasn't confirmed them yet. Check the terminal before sending again."))
         }
+    }
+
+    private func answeredCodex(
+        _ choice: CodexAnswer.Choice, _ request: ChatPendingRequest, on shown: BlockedCard,
+        action: DialogAction? = nil
+    ) async -> Bool {
+        guard let deliver = io.answerCodex, let callID = request.callID else { return false }
+        progress = .acting
+        notice = nil
+        closedPromptNotice = nil
+        let fingerprint = shown.dialog.fingerprint
+        guard let current = await observeBeforeActing(), current.result.fingerprint == fingerprint else {
+            progress = .ready
+            return false
+        }
+        let outcome: CodexAnswer.Outcome
+        do {
+            outcome = try await deliver(choice, callID)
+        } catch {
+            progress = .ready
+            return false
+        }
+        switch outcome {
+        case .absent:
+            progress = .ready
+            return false
+        case .unknown:
+            finish(notice: String(localized: "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again."))
+        case .delivered:
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
+            await io.recordAnswer?(choice == .cancel ? .decline : .answer)
+            let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
+            progress = .ready
+            unconfirmedFingerprint = nil
+            if closed.isMet, let last = closed.last {
+                if let action { record(action, on: shown) }
+                present(last)
+            } else {
+                finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
+            }
+        }
+        return true
     }
 
     /// The generic card's option button.
