@@ -2357,6 +2357,9 @@ struct ConsoleStoreTests {
 
         store.recordLaunchPreset("Work account", for: ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"))
 
+        try await waitUntil("the report should arrive") {
+            await !transport.paneMetadataReports.isEmpty
+        }
         try await waitUntil("the report should be followed by a resync") {
             await transport.snapshotFetchCount > snapshotsBefore
         }
