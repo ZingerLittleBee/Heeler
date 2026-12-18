@@ -20,6 +20,10 @@ Entries reference the pull request that made the change.
 - Choose the directory when you resume an Antigravity CLI conversation in a new Workspace. **Resume Conversation** now offers the same **Workspace** picker as **New Agent**: pick an open Workspace, a saved directory, or tap **New Workspace** to browse the Host for a folder, instead of always starting the new Workspace in the Host's home directory. (PR #1254)
 - Show Antigravity CLI `.url.json` bookmark artifacts as openable **Pages** in **Artifacts**, with their description or metadata summary as the subtitle. Tapping a valid `http` or `https` bookmark opens its URL in the browser instead of previewing raw JSON. Heeler keeps bookmarks marked `userFacing: false` listed and falls back to a file preview when a bookmark is pending, oversized, malformed, or uses an invalid or disallowed URL. (PR #1268)
 
+### Changed
+
+- The grid of a Workspace's Agents and terminals is now called **Overview**, on the **More** item and the grid's title, with a grid icon. **Terminals** now always means the tab. (#1206)
+
 ### Fixed
 
 - Say when an answer you tap in **Chat** was not sent because its prompt had already closed. If the prompt was answered in the terminal just before you tapped, the card closed without a word, so a late **No** looked like it had worked. Chat now shows **The prompt had already closed, so your answer wasn't sent.** above the Composer. (PR #1260)
