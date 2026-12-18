@@ -81,10 +81,11 @@ package enum AgyAnswer {
         return .unknown
     }
 
-    // The port and token are in a file only the Host user can read. A step is
+    // The port and token are in a file only the Host user can read: one per
+    // session on macOS, or the shared server's, for a pane attached to it. A step is
     // answered only when exactly one waits and it asks what the card shows.
     private static let python = #"""
-        import base64, json, os, sys, urllib.request
+        import base64, json, os, subprocess, sys, urllib.request
 
         def done(word):
             print("HEELER_AGY_" + word)
@@ -93,11 +94,15 @@ package enum AgyAnswer {
         def squash(text):
             return "".join(str(text).split())
 
+        def attached(pid):
+            args = subprocess.run(["ps", "-o", "args=", "-p", str(int(pid))], capture_output=True, text=True).stdout.split()
+            return "--server" in args or "agentview" in args
+
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
         def call(daemon, method, body):
             request = urllib.request.Request(
-                "http://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/%s" % (int(daemon["httpPort"]), method),
+                "http://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/%s" % (int(daemon.get("httpPort") or daemon["port"]), method),
                 json.dumps(body).encode(),
                 {"content-type": "application/json", "x-codeium-csrf-token": daemon["csrfToken"]})
             with opener.open(request, timeout=2) as response:
@@ -126,12 +131,14 @@ package enum AgyAnswer {
             folder = os.path.expanduser("~/.gemini/antigravity-cli/daemon")
             matches = []
             for name in os.listdir(folder):
-                if not (name.startswith("cli_") and name.endswith(".json")):
+                shared = name == "cli-server.json"
+                if not (shared or name.startswith("cli_") and name.endswith(".json")):
                     continue
                 try:
                     with open(os.path.join(folder, name)) as handle:
                         daemon = json.load(handle)
-                    if daemon.get("pid") not in wanted["pids"]:
+                    mine = any(map(attached, wanted["pids"])) if shared else daemon.get("pid") in wanted["pids"]
+                    if not mine:
                         continue
                     summaries = call(daemon, "GetAllCascadeTrajectories", {}).get("trajectorySummaries", {})
                     for cascade, summary in summaries.items():
