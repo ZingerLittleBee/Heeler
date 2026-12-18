@@ -135,8 +135,6 @@ package final class BlockedCardStore {
     package private(set) var history = BlockedHistory()
     /// Folded to a bar; a new dialog unfolds it.
     package var isCollapsed = false
-    /// The picks on the shown card, which folding it away would otherwise
-    /// drop with its view. They belong to one `dialogGeneration`.
     @ObservationIgnored private var keptDraft: (generation: Int, draft: QuestionFormDraft)?
     @ObservationIgnored private var keptSelection: (generation: Int, ordinals: Set<Int>)?
 
