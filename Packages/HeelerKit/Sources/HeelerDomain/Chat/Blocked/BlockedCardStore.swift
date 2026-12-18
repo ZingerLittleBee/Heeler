@@ -533,6 +533,12 @@ package final class BlockedCardStore {
             notice = Self.changedMessage
             return
         }
+        if program == .omp, shown.dialog.kind == .ompQuestion, shownCard == nil || shownCard == shown,
+           let request = shown.request, request.questions.count == 1,
+           let answer = Self.formAnswer(action, on: shown.dialog),
+           await answeredForm([answer], request, on: shown, action: action) {
+            return
+        }
         guard beginRexAnswer(shown, from: shownCard) else { return }
         defer { actingRexCard = nil }
         if program.pinsComposerToSession, shownCard != shown {
@@ -667,6 +673,10 @@ package final class BlockedCardStore {
         if shown.dialog.kind == .piQuestion {
             guard let payload = PiQuestionAnswer.payload(for: answers) else { return }
             await answerPi(payload, on: shown)
+            return
+        }
+        if program == .omp, shown.dialog.kind == .ompQuestion, shownCard == nil || shownCard == shown,
+           let request = shown.request, await answeredForm(answers, request, on: shown) {
             return
         }
         guard beginRexAnswer(shown, from: shownCard) else { return }
@@ -873,6 +883,58 @@ package final class BlockedCardStore {
         case .unknown:
             finish(notice: String(localized: "Heeler sent the answers but Pi hasn't confirmed them yet. Check the terminal before sending again."))
         }
+    }
+
+    private static func formAnswer(_ action: DialogAction, on dialog: BlockedDialog) -> QuestionFormAnswer? {
+        switch action {
+        case .choose(let ordinal) where dialog.option(ordinal)?.role == .answer: .option(ordinal - 1)
+        case .respond(let ordinal, let text) where dialog.option(ordinal)?.role == .otherText: .text(text)
+        default: nil
+        }
+    }
+
+    private func answeredForm(
+        _ answers: [QuestionFormAnswer], _ request: ChatPendingRequest, on shown: BlockedCard,
+        action: DialogAction? = nil
+    ) async -> Bool {
+        guard let deliver = io.answerPiQuestion, let callID = request.callID,
+              let payload = PiQuestionAnswer.formPayload(for: request, answers)
+        else { return false }
+        progress = .acting
+        notice = nil
+        closedPromptNotice = nil
+        let fingerprint = shown.dialog.fingerprint
+        guard let current = await observeBeforeActing(), current.result.fingerprint == fingerprint else {
+            progress = .ready
+            return false
+        }
+        let outcome: PiQuestionAnswer.Outcome
+        do {
+            outcome = try await deliver(callID, payload)
+        } catch {
+            progress = .ready
+            return false
+        }
+        switch outcome {
+        case .absent, .refused:
+            progress = .ready
+            return false
+        case .unknown:
+            finish(notice: String(localized: "Heeler sent the answers but Oh My Pi hasn't confirmed them yet. Check the terminal before sending again."))
+        case .delivered:
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
+            await io.recordAnswer?(.answer)
+            let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
+            progress = .ready
+            unconfirmedFingerprint = nil
+            if closed.isMet, let last = closed.last {
+                if let action { record(action, on: shown) }
+                present(last)
+            } else {
+                finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
+            }
+        }
+        return true
     }
 
     /// The generic card's option button.

@@ -51,6 +51,32 @@ package enum PiQuestionAnswer {
         return try? JSONSerialization.data(withJSONObject: ["answers": entries], options: [.sortedKeys])
     }
 
+    package static func formPayload(for request: ChatPendingRequest, _ answers: [QuestionFormAnswer]) -> Data? {
+        guard !answers.isEmpty, answers.count == request.questions.count else { return nil }
+        var data: [String: Any] = [:]
+        for (question, answer) in zip(request.questions, answers) {
+            guard let name = question.id, data[name] == nil, let kind = question.fieldKind, kind != .boolDeck else { return nil }
+            func value(_ index: Int) -> String? {
+                question.options.indices.contains(index) ? question.options[index].value : nil
+            }
+            let takesSeveral = kind == .checkbox || kind == .selectMultiple
+            switch answer {
+            case .option(let index) where !takesSeveral:
+                guard let chosen = value(index) else { return nil }
+                data[name] = chosen
+            case .options(let indexes, let text) where takesSeveral:
+                let chosen = indexes.sorted().compactMap(value)
+                guard chosen.count == indexes.count else { return nil }
+                data[name] = chosen + (text.map { [$0] } ?? []).filter { !$0.isEmpty }
+            case .text(let text) where !takesSeveral && kind != .select:
+                data[name] = text
+            default:
+                return nil
+            }
+        }
+        return try? JSONSerialization.data(withJSONObject: ["data": data], options: [.sortedKeys])
+    }
+
     package static func stem(for callID: String) -> String {
         String(String.UnicodeScalarView(callID.unicodeScalars.map { scalar in
             switch scalar.value {

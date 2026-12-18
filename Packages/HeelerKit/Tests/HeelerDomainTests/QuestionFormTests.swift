@@ -308,6 +308,26 @@ struct QuestionFormTests {
         #expect(review.subject.reviewAnswers.map(\.answer) == ["Red", answer])
     }
 
+    @Test func ompFormDataIsKeyedByControlName() throws {
+        let request = ChatPendingRequest(
+            entryID: ChatEntryID("omp:ask"), callID: "call_1", kind: .question, toolName: "ask", summary: "Size?",
+            questions: [
+                ChatQuestion(
+                    id: "size", text: "Size?", options: [ChatQuestion.Option(label: "Large", value: "l")],
+                    fieldKind: .radio),
+                ChatQuestion(
+                    id: "color", text: "Color?", options: [ChatQuestion.Option(label: "Red", value: "r")],
+                    isMultiSelect: true, fieldKind: .checkbox),
+                ChatQuestion(id: "note", text: "Note?", fieldKind: .text),
+            ])
+
+        let payload = try #require(
+            PiQuestionAnswer.formPayload(for: request, [.option(0), .options([0], text: "teal"), .text("hi")]))
+
+        #expect(String(decoding: payload, as: UTF8.self) == #"{"data":{"color":["r","teal"],"note":"hi","size":"l"}}"#)
+        #expect(PiQuestionAnswer.formPayload(for: request, [.skipped, .options([0]), .text("hi")]) == nil)
+    }
+
     // MARK: Driving
 
     @Test func claudeGetsEveryPageAnsweredThenItsReviewSubmitted() async throws {
