@@ -25,6 +25,20 @@ export VERSION BUILD TAG DRY_RUN YES SKIP_CI_CHECK
 export ADHOC_DIR ADHOC_URL ADHOC_UDID ADHOC_IPA ADHOC_PUBLISH_URL
 BUILD_FLAGS ?=
 IOS_WATCH_DEBOUNCE ?= 1s
+LOCAL_CACHE ?= $(HOME)/Library/Caches/HeelerBuild
+LOCAL_CACHE_LIMIT ?= 20G
+LOCAL_XCODEBUILD = python3 scripts/build-slot.py xcodebuild
+LOCAL_PREFIX_MAPPINGS = $(CURDIR)/$(PROJECT)=/^xcodeproj $(CURDIR)/Packages=/^packages \
+	$(CURDIR)/.ci/source-packages=/^source-packages $$(GENERATED_MODULEMAP_DIR)=/^modulemaps
+LOCAL_BUILD_ARGS = -clonedSourcePackagesDirPath .ci/source-packages \
+	COMPILATION_CACHE_ENABLE_CACHING=YES \
+	'COMPILATION_CACHE_CAS_PATH=$(LOCAL_CACHE)/CompilationCache' \
+	COMPILATION_CACHE_LIMIT_SIZE=$(LOCAL_CACHE_LIMIT) \
+	SWIFT_ENABLE_PREFIX_MAPPING=YES SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES \
+	CLANG_ENABLE_PREFIX_MAPPING=YES CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES \
+	'SWIFT_OTHER_PREFIX_MAPPINGS=$(LOCAL_PREFIX_MAPPINGS)' \
+	'CLANG_OTHER_PREFIX_MAPPINGS=$(LOCAL_PREFIX_MAPPINGS)' \
+	COMPILER_INDEX_STORE_ENABLE=NO
 
 # First physical iPhone / iPad paired with devicectl; override with
 # `make install DEVICE=<udid>` or `make install-ipad DEVICE_IPAD=<udid>`.
@@ -32,7 +46,7 @@ DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
 DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
 RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,$(if $(shell command -v uvx 2>/dev/null),uvx ruff,ruff))
 
-.PHONY: help generate resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-changelog testflight-notes testflight-beta
+.PHONY: help generate source-packages resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-changelog testflight-notes testflight-beta
 
 # Command-line DERIVED overrides remain supported for either platform.
 test-app test-directory-browser-ui sim build-sim sim-id: DERIVED = $(DERIVED_SIMULATOR)
@@ -49,14 +63,17 @@ verify-ssh-artifacts: ## Verify HeelerSSH artifact hashes, slices, and policy
 generate: ## Regenerate the Xcode project from project.yml (XcodeGen)
 	xcodegen generate
 
-resolve: generate ## Resolve pinned Swift packages into .ci/source-packages
+source-packages: ## Give this checkout its own .ci/source-packages, cloned from the main checkout
+	python3 scripts/prepare-source-packages.py
+
+resolve: generate source-packages ## Resolve pinned Swift packages into .ci/source-packages
 	xcodebuild -resolvePackageDependencies -project $(PROJECT) -scheme $(SCHEME) \
 		-clonedSourcePackagesDirPath .ci/source-packages
 
-build: generate ## Build Debug for a physical device without installing
-	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
+build: generate source-packages ## Build Debug for a physical device without installing
+	$(LOCAL_XCODEBUILD) -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 		-destination 'generic/platform=iOS' -derivedDataPath $(DERIVED) \
-		-allowProvisioningUpdates build
+		-allowProvisioningUpdates $(LOCAL_BUILD_ARGS) build
 
 # What both CI app builds pass after their xcodebuild action.
 CI_APP_BUILD = -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
@@ -185,10 +202,10 @@ check-device:
 
 # Builds against the concrete device so automatic signing can register it
 # in the development profile; the generic `build` target cannot.
-build-device: check-device generate
-	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
+build-device: check-device generate source-packages
+	$(LOCAL_XCODEBUILD) -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 		-destination 'platform=iOS,id=$(DEVICE)' -derivedDataPath $(DERIVED) \
-		-allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+		-allowProvisioningUpdates -allowProvisioningDeviceRegistration $(LOCAL_BUILD_ARGS) build
 
 install: build-device ## Build Debug, install on the iPhone, and relaunch it
 	xcrun devicectl device install app --device $(DEVICE) \
@@ -215,9 +232,10 @@ watch-ios-device: ## Watch iOS code and install to a connected iPhone/iPad
 		--on-busy-update queue \
 		-- make install DEVICE="$(DEVICE)"
 
-sim: generate ## Build Debug and run it on the simulator (override with SIM=<name>)
-	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
-		-destination 'platform=iOS Simulator,name=$(SIM)' -derivedDataPath $(DERIVED) build
+sim: generate source-packages ## Build Debug and run it on the simulator (override with SIM=<name>)
+	$(LOCAL_XCODEBUILD) -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
+		-destination 'platform=iOS Simulator,name=$(SIM)' -derivedDataPath $(DERIVED) \
+		$(LOCAL_BUILD_ARGS) build
 	xcrun simctl boot '$(SIM)' 2>/dev/null || true
 	open -a Simulator
 	xcrun simctl install booted $(DERIVED)/Build/Products/Debug-iphonesimulator/Heeler.app
@@ -226,10 +244,10 @@ sim: generate ## Build Debug and run it on the simulator (override with SIM=<nam
 sim-ipad: ## Build Debug and run it on the iPad simulator (override with SIM_IPAD=<name>)
 	$(MAKE) sim SIM='$(SIM_IPAD)'
 
-build-sim: generate ## Build Debug for SIM_DESTINATION using .ci/source-packages
-	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
+build-sim: generate source-packages ## Build Debug for SIM_DESTINATION using .ci/source-packages
+	$(LOCAL_XCODEBUILD) -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 		-destination '$(SIM_DESTINATION)' -derivedDataPath $(DERIVED) \
-		-clonedSourcePackagesDirPath .ci/source-packages $(BUILD_FLAGS) build
+		$(LOCAL_BUILD_ARGS) $(BUILD_FLAGS) build
 
 sim-id: build-sim ## Install and launch the app on SIMULATOR_UDID only
 	@test -n "$(SIMULATOR_UDID)" || { echo "SIMULATOR_UDID is required; pass SIMULATOR_UDID=<uuid>"; exit 1; }
