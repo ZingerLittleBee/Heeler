@@ -2223,6 +2223,24 @@ package final class ConsoleStore {
                     try await self.pasteIntoAgent(text, paneID: paneID, on: hostID)
                 }))
         source.requiresIndependentInputSession = hostProjection is RexConsoleProjection
+        if program == .claude, hostProjection is HostConsoleProjection {
+            let live = HerdrTUIClaudeSession(
+                files: files,
+                processInfo: { [weak self] in
+                    guard let self else { throw TransportError.cancelled }
+                    return try await self.projection(for: hostID).processInfo(paneID: paneID)
+                },
+                processes: { [weak self] request in
+                    guard let self else { throw TransportError.cancelled }
+                    return try await self.projection(for: hostID)
+                        .withHostServices { try await $0.readProcesses(request) }
+                })
+            source.agentInfo = { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.liveChatAgentInfo(hostID: hostID, paneID: paneID, following: live)
+            }
+            source.movedTranscriptRoot = { live.configRoot(for: $0) }
+        }
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
         }
@@ -2951,11 +2969,16 @@ package final class ConsoleStore {
         }
     }
 
-    private func liveChatAgentInfo(hostID: Host.ID, paneID: String) async throws -> Agent {
+    private func liveChatAgentInfo(
+        hostID: Host.ID, paneID: String, following claude: HerdrTUIClaudeSession? = nil
+    ) async throws -> Agent {
         let origin = try projection(for: hostID)
         let generation = origin.transportGeneration
         let snapshot = origin.agentsByPane[paneID]
-        let fresh = try await origin.agentInfo(paneID: paneID)
+        var fresh = try await origin.agentInfo(paneID: paneID)
+        if let claude, hostPlatforms[hostID] == .posix {
+            fresh = await claude.follow(fresh)
+        }
         guard hostStates[hostID]?.projection === origin, origin.transportGeneration == generation,
             !origin.isAwaitingSnapshot else { throw TransportError.cancelled }
         let agentID = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
