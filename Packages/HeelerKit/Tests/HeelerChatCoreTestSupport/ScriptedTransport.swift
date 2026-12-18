@@ -31,6 +31,24 @@ package final actor ScriptedTransport: Transport {
         chatAgent = agent
     }
 
+    private var paneProcesses: PaneProcessInfo?
+    private var processFacts: [String: HostProcessReader.Facts] = [:]
+
+    package func scriptProcesses(_ info: PaneProcessInfo, facts: [String: HostProcessReader.Facts]) {
+        paneProcesses = info
+        processFacts = facts
+    }
+
+    package func paneProcessInfo(paneID: String) async throws -> PaneProcessInfo {
+        guard let paneProcesses else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
+        return paneProcesses
+    }
+
+    package func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
+        guard paneProcesses != nil else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
+        return processFacts
+    }
+
     package func agentInfo(_ target: AgentTarget) async throws -> Agent {
         chatAgentReads.append(target)
         guard let chatAgent, chatAgent.paneID == target.target else {
