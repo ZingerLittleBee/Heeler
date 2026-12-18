@@ -35,7 +35,13 @@ package struct AgyAnnotation: Equatable, Sendable {
     package static func parse(_ data: Data) -> AgyAnnotation? {
         guard data.count <= maximumAnnotationBytes else { return nil }
         var parser = PrototextParser(bytes: Array(data))
-        return parser.parseAnnotation()
+        return parser.parseAnnotation(includeSideQuestions: true)
+    }
+
+    package static func parseTitle(_ data: Data) -> String? {
+        guard data.count <= maximumAnnotationBytes else { return nil }
+        var parser = PrototextParser(bytes: Array(data))
+        return parser.parseAnnotation(includeSideQuestions: false)?.title
     }
 
     fileprivate static func canonicalUUID(_ text: String) -> String? {
@@ -49,7 +55,7 @@ private extension AgyAnnotation {
         let bytes: [UInt8]
         var index = 0
 
-        mutating func parseAnnotation() -> AgyAnnotation? {
+        mutating func parseAnnotation(includeSideQuestions: Bool) -> AgyAnnotation? {
             var foundTitle: String?
             var sideQuestionIDs: [String] = []
             var seenSideQuestionIDs: Set<String> = []
@@ -68,9 +74,9 @@ private extension AgyAnnotation {
                 guard index < bytes.count else { return nil }
 
                 if bytes[index] == 0x7B || bytes[index] == 0x3C {
-                    if fieldName == "side_question_titles" {
+                    if includeSideQuestions, fieldName == "side_question_titles" {
                         guard parseSideQuestionTitleEntry(into: &sideQuestionTitles) else { return nil }
-                    } else if fieldName == "title" || fieldName == "side_question_cascade_ids" {
+                    } else if fieldName == "title" || (includeSideQuestions && fieldName == "side_question_cascade_ids") {
                         return nil
                     } else {
                         guard skipBalancedBlock() else { return nil }
@@ -86,7 +92,7 @@ private extension AgyAnnotation {
                             let decoded = readStringValue()
                         else { return nil }
                         foundTitle = decoded
-                    case "side_question_cascade_ids":
+                    case "side_question_cascade_ids" where includeSideQuestions:
                         if byte == 0x5B {
                             guard parseStringList(into: &sideQuestionIDs, seen: &seenSideQuestionIDs) else {
                                 return nil
@@ -101,7 +107,7 @@ private extension AgyAnnotation {
                         } else {
                             return nil
                         }
-                    case "side_question_titles":
+                    case "side_question_titles" where includeSideQuestions:
                         if byte == 0x5B {
                             guard parseSideQuestionTitleList(into: &sideQuestionTitles) else { return nil }
                         } else if byte == 0x7B || byte == 0x3C {

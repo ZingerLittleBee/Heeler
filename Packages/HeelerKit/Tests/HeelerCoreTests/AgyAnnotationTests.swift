@@ -99,6 +99,15 @@ struct AgyAnnotationTests {
 
         let huge = Data(("title: \"" + String(repeating: "a", count: AgyAnnotation.maximumAnnotationBytes + 32) + "\"\n").utf8)
         #expect(AgyAnnotation.parse(huge) == nil)
+        #expect(AgyAnnotation.parseTitle(huge) == nil)
+
+        let titleWithInvalidSideQuestion = """
+            title: "Parent Chat"
+            side_question_cascade_ids: "not-a-uuid"
+            side_question_titles: { value: "Missing key" }
+            """
+        #expect(AgyAnnotation.parse(Data(titleWithInvalidSideQuestion.utf8)) == nil)
+        #expect(AgyAnnotation.parseTitle(Data(titleWithInvalidSideQuestion.utf8)) == "Parent Chat")
     }
 
     @Test func lastEntryWinsForDuplicateTitleAndSideQuestionTitleKeys() {

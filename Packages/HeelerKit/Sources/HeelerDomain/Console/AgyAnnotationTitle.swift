@@ -41,7 +41,7 @@ package enum AgyAnnotationTitle {
     /// Parses top-level `title` from Antigravity CLI's Go `prototext` (`ConversationAnnotations`).
     /// Fails closed (returns `nil`) when truncated or syntactically malformed.
     package static func parse(_ data: Data) -> String? {
-        AgyAnnotation.parse(data)?.title
+        AgyAnnotation.parseTitle(data)
     }
 
     package static func readAnnotation(
