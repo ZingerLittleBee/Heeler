@@ -335,11 +335,7 @@ package struct QuestionFormDraft: Equatable {
     package private(set) var choices: [Int?]
     /// A multi-select question's checked options, by question.
     package private(set) var selections: [Set<Int>]
-    /// A typed answer, by question. It goes with a multi-select question's
-    /// checks where the form takes that.
     package private(set) var texts: [String]
-    /// The single-select questions whose option was picked after the typed
-    /// answer, which stays on the card without being sent.
     private var optionsOverText: Set<Int> = []
     /// The questions skipped, where a page can be (`QuestionForm.skipsPageByPage`).
     package private(set) var skipped: Set<Int> = []
@@ -382,7 +378,6 @@ package struct QuestionFormDraft: Equatable {
         choices[page] == option && !usesText(at: page)
     }
 
-    /// Whether a single-select question's answer is its typed one.
     package func usesText(at index: Int) -> Bool {
         !optionsOverText.contains(index) && !texts[index].trimmingCharacters(in: .whitespaces).isEmpty
     }
@@ -412,7 +407,6 @@ package struct QuestionFormDraft: Equatable {
         if !text.trimmingCharacters(in: .whitespaces).isEmpty { skipped.remove(page) }
     }
 
-    /// Goes back to the typed answer after an option was picked over it.
     package mutating func selectText() {
         optionsOverText.remove(page)
         if !texts[page].trimmingCharacters(in: .whitespaces).isEmpty { skipped.remove(page) }
@@ -426,6 +420,7 @@ package struct QuestionFormDraft: Equatable {
         choices[page] = nil
         selections[page] = []
         texts[page] = ""
+        optionsOverText.remove(page)
         skipped.insert(page)
         if !isLastPage { page += 1 }
     }
