@@ -316,7 +316,9 @@ final class TerminalKeyboardHandoff {
     /// user put away stays away until it comes up again or a keyboard
     /// connects. An Agent's screen rebuilt under a sheet leaves the keys
     /// with the sheet: no handoff says the user meant them for the Agent.
-    var opensFocused: Bool { !isKeptDown && hardwareKeyboard.isConnected() && !isCovered() }
+    var opensFocused: Bool { !isKeptDown && isHardwareKeyboardConnected && !isCovered() }
+
+    var isHardwareKeyboardConnected: Bool { hardwareKeyboard.isConnected() }
 
     /// The user hid the keyboard with its button or a pull, not a screen
     /// putting it away on its own.
