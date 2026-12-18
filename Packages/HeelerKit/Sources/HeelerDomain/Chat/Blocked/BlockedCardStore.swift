@@ -1859,7 +1859,11 @@ package final class BlockedCardStore {
     private func readPreambleIfNeeded() {
         guard case .card(let card) = content, card.dialog.kind == .claudeQuestion,
               let readHistory = io.readHistory
-        else { return }
+        else {
+            preambleRead?.cancel()
+            preambleRead = nil
+            return
+        }
         let generation = dialogGeneration
         guard preambleGeneration != generation else { return }
         preambleRead?.cancel()
@@ -1868,7 +1872,11 @@ package final class BlockedCardStore {
         publishPreamble()
         preambleRead = Task { [weak self] in
             let screen = try? await readHistory()
-            guard !Task.isCancelled, let self, self.preambleGeneration == generation, let screen,
+            guard !Task.isCancelled, let self,
+                  self.dialogGeneration == generation,
+                  self.preambleGeneration == generation,
+                  self.showsQuestionCard,
+                  let screen,
                   let dialog = ClaudeDialogParser.parse(screen).dialog, dialog.title == card.dialog.title
             else { return }
             self.terminalPreamble = ClaudeQuestionPreamble.text(above: dialog.rows.lowerBound, in: screen)

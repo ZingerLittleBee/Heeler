@@ -79,4 +79,36 @@ struct QuestionPreambleStoreTests {
                 pendingRequests: []))
         #expect(store.history.terminalReply == nil)
     }
+
+    @Test func aStaleHistoryReadAfterClosingDoesNotPublish() async throws {
+        let questionScreen = ANSIScreenDecoder.decode(Self.question.joined(separator: "\n"))
+        let emptyScreen = ANSIScreenDecoder.decode("❯ ")
+        let history = ANSIScreenDecoder.decode((Self.reply + Self.question).joined(separator: "\n"))
+        let gate = AsyncStream<Void>.makeStream()
+        let started = AsyncStream<Void>.makeStream()
+        var currentScreen = questionScreen
+        var io = BlockedScreenIO(
+            readScreen: { await MainActor.run { currentScreen } },
+            sendKeys: { _ in },
+            paste: { _ in })
+        io.readHistory = {
+            started.continuation.yield()
+            var iterator = gate.stream.makeAsyncIterator()
+            _ = await iterator.next()
+            return history
+        }
+        let store = BlockedCardStore(program: .claude, io: io, clock: ManualClock().clock)
+        store.update(activity: .blocked)
+        await store.refresh()
+        var startedIterator = started.stream.makeAsyncIterator()
+        _ = await startedIterator.next()
+
+        currentScreen = emptyScreen
+        store.update(activity: .idle)
+        await store.refresh()
+        gate.continuation.yield()
+        gate.continuation.finish()
+        await Task.yield()
+        #expect(store.history.terminalReply == nil)
+    }
 }

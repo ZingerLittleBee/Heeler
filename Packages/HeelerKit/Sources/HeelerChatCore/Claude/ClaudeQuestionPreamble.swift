@@ -7,7 +7,7 @@ package enum ClaudeQuestionPreamble {
         for row in screen.rows.prefix(max(0, top)).reversed() {
             let trimmed = row.trimmedText
             if row.text.hasPrefix("● ") {
-                let head = String(row.text.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                let head = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
                 guard head.range(of: #"^[\w:-]+\(|\(MCP\)"#, options: .regularExpression) == nil else { return nil }
                 return joined([head] + body.reversed())
             }

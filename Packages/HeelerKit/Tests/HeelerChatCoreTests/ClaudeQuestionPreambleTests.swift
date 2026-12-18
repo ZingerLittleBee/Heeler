@@ -28,6 +28,8 @@ struct ClaudeQuestionPreambleTests {
     func summary() {
         #expect(
             text(["  Ran 1 shell command", "", "● They start fast. · summary", "", ""]) == "They start fast.")
+        #expect(
+            text(["● They start fast. ·\u{00a0}summary", "", ""]) == "They start fast.")
     }
 
     @Test(
