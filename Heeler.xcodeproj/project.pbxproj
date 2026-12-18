@@ -266,6 +266,7 @@
 		8D9ED28E1DB5A72B471CBD45 /* AppAppearanceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAEAF21DF91A1BCE4C9F79A3 /* AppAppearanceSettings.swift */; };
 		8DF7095F918DBDA5B76F24F1 /* HeelerExtensionCore in Frameworks */ = {isa = PBXBuildFile; productRef = 6E06BE56E1070406E8757272 /* HeelerExtensionCore */; };
 		8E236CBD551AF9130B943B01 /* HostConnectionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39FDAE57C6482EB8A38B46FA /* HostConnectionDetailView.swift */; };
+		8ECE670BD25B35F5E17A715C /* ShellTerminalHeaderActionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB8EC0C03AF6F7EB7152FA30 /* ShellTerminalHeaderActionsTests.swift */; };
 		8F91EAC7F32AA058E7F23394 /* TerminalKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 247FF74AD248F26A072EA263 /* TerminalKeyboard.swift */; };
 		914CE91C0722469000EC2B47 /* LiveChatBackendLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB2A62933195C5572C6FDA5D /* LiveChatBackendLab.swift */; };
 		9184D8953A86F7C0043C40EE /* SSHIdentitySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2112784FBD61AD6B2A35EF84 /* SSHIdentitySettingsView.swift */; };
@@ -943,6 +944,7 @@
 		FA5EC2519FB1CE38922A5C93 /* ChatTimelineLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTimelineLayout.swift; sourceTree = "<group>"; };
 		FA87D75C0EA2A7DB0033027B /* SSHCertificateRenewalUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHCertificateRenewalUI.swift; sourceTree = "<group>"; };
 		FB43ADC71539AC324F155DD0 /* HeelerWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeelerWidgetsBundle.swift; sourceTree = "<group>"; };
+		FB8EC0C03AF6F7EB7152FA30 /* ShellTerminalHeaderActionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellTerminalHeaderActionsTests.swift; sourceTree = "<group>"; };
 		FBA937EDF831047EA33892F9 /* HeelerTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HeelerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FBB7EE34E9C171459B77B664 /* HostFileViewers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostFileViewers.swift; sourceTree = "<group>"; };
 		FCAC3A34FAACEA391A27213B /* FakeCoreSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeCoreSocket.swift; sourceTree = "<group>"; };
@@ -1079,6 +1081,7 @@
 				086AC9EF34094AD6B995CC24 /* LocalizationBundleTests.swift */,
 				EB05396E5E55060B5A23621C /* NotificationKeyStoreTests.swift */,
 				15EAF40A8B838FF2D02D3E4E /* OverlayNetworkTests.swift */,
+				FB8EC0C03AF6F7EB7152FA30 /* ShellTerminalHeaderActionsTests.swift */,
 				07528112F1EC851708049E85 /* TerminalAttachTests.swift */,
 				1B99CB61015DC220A2D9306A /* TerminalKeyModifiersTests.swift */,
 				9F11B5986980B4EE7E9760F9 /* TerminalWindowResizeCoalescingTests.swift */,
@@ -2630,6 +2633,7 @@
 				E4B62FB8DE7C9D7A9ECA293D /* ScriptedTransport.swift in Sources */,
 				0A606EC74E387CB0244C17E2 /* SeededFuzzer.swift in Sources */,
 				86D405A218C9437C9FDB4C52 /* SharedChatTestFixtures.swift in Sources */,
+				8ECE670BD25B35F5E17A715C /* ShellTerminalHeaderActionsTests.swift in Sources */,
 				19708CED7649D79E0F77D6B4 /* ShellWord.swift in Sources */,
 				C741030ACD5D4002EE27D279 /* SidebarLayoutVectorFile.swift in Sources */,
 				D5750879A465E0B27C9B4431 /* TerminalAttachTests.swift in Sources */,
