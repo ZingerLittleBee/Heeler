@@ -382,6 +382,14 @@ package struct QuestionFormDraft: Equatable {
         !optionsOverText.contains(index) && !texts[index].trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    package func persistedText(at index: Int) -> String {
+        guard form.questions.indices.contains(index), texts.indices.contains(index) else { return "" }
+        if form.questions[index].isMultiSelect || usesText(at: index) {
+            return texts[index]
+        }
+        return ""
+    }
+
     package func isChecked(_ option: Int) -> Bool { selections[page].contains(option) }
 
     package var text: String { texts[page] }

@@ -107,6 +107,7 @@ package final class BlockedCardStore {
     package var droidRevision: DroidRevision?
     @ObservationIgnored package var unsentAnswers: UnsentText?
     @ObservationIgnored package var onRecoverUnsentAnswer: (@MainActor (String) -> Void)?
+    @ObservationIgnored private var savedQuestionFormDraft: (generation: Int, fingerprint: String, draft: QuestionFormDraft)?
 
     private func recoverUnsentAnswers(excluding activeFingerprint: String? = nil) {
         guard let unsentAnswers, let onRecoverUnsentAnswer else { return }
@@ -121,6 +122,26 @@ package final class BlockedCardStore {
 
     package func keepTypedAnswer(_ text: String, field: Int, on card: BlockedCard) {
         unsentAnswers?.keepAnswer(text, to: card.dialog.fingerprint.value, field: field)
+    }
+
+    package func questionFormDraft(for card: BlockedCard, form: QuestionForm, checked: Set<Int>) -> QuestionFormDraft {
+        if let saved = savedQuestionFormDraft,
+           saved.generation == dialogGeneration,
+           saved.fingerprint == card.dialog.fingerprint.value,
+           saved.draft.form == form
+        {
+            return saved.draft
+        }
+        let typed = form.questions.indices.map { typedAnswer(field: $0, on: card) }
+        return QuestionFormDraft(form: form, checked: checked, typed: typed)
+    }
+
+    package func keepQuestionFormDraft(_ draft: QuestionFormDraft, on card: BlockedCard) {
+        let fingerprint = card.dialog.fingerprint.value
+        savedQuestionFormDraft = (dialogGeneration, fingerprint, draft)
+        for index in draft.form.questions.indices {
+            keepTypedAnswer(draft.persistedText(at: index), field: index, on: card)
+        }
     }
     package private(set) var droidStartupStep: String?
     package private(set) var droidHooksDisabled = false
@@ -563,7 +584,9 @@ package final class BlockedCardStore {
             onSent: { [self] in
                 switch action {
                 case .focus, .openNote, .expandQuestions: break
-                default: unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
+                default:
+                    savedQuestionFormDraft = nil
+                    unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
                 }
                 if answerKind != .unknown { holdAnsweredRexCall() }
                 await io.recordAnswer?(answerKind)
@@ -747,6 +770,7 @@ package final class BlockedCardStore {
                     else {
                         return
                     }
+                    savedQuestionFormDraft = nil
                     unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
                     current = turned
                     page = review
@@ -815,7 +839,10 @@ package final class BlockedCardStore {
             else {
                 return
             }
-            if index == 0 { unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value) }
+            if index == 0 {
+                savedQuestionFormDraft = nil
+                unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
+            }
             // Codex and Antigravity CLI submit every answer with the last
             // one.
             if index == form.questions.count - 1, program == .codex || program == .agy {
@@ -860,6 +887,7 @@ package final class BlockedCardStore {
         }
         switch outcome {
         case .delivered:
+            savedQuestionFormDraft = nil
             unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
             piCallsWithoutCard.insert(callID)
             await io.recordAnswer?(.answer)
@@ -1779,6 +1807,7 @@ package final class BlockedCardStore {
             firstSeen = fingerprint.map { ($0, clock.now()) }
             shownSessionCheck = fingerprint == nil ? nil : captureSessionCheck?()
             dialogGeneration += 1
+            savedQuestionFormDraft = nil
             if let degraded, fingerprint.map(degraded.fingerprint.matches) != true { self.degraded = nil }
             if fingerprint != nil {
                 isCollapsed = false
@@ -1886,6 +1915,7 @@ package final class BlockedCardStore {
         shownSessionCheck = nil
         displayedRexKey = nil
         degraded = nil
+        savedQuestionFormDraft = nil
         if recoveringUnsentAnswers, !replacesComposer {
             recoverUnsentAnswers(excluding: nil)
         }
