@@ -4,10 +4,11 @@ import HeelerCore
 import HeelerChatCore
 import HeelerDomain
 
-/// Sheet presentation for the 3-tab Swarm console: standard form sizing on
-/// regular width (never re-measuring scroll geometry on every frame) and
-/// expandable bottom detents on compact width.
-private struct ChatSwarmSheetPresentationModifier: ViewModifier {
+/// Sheet presentation shared by the 3-tab Swarm console and read-only
+/// side-questions sheet: standard form sizing on regular width (never
+/// re-measuring scroll geometry on every frame) and expandable bottom detents
+/// on compact width.
+struct ChatSwarmSheetPresentationModifier: ViewModifier {
     let presentation: ConsoleSheetPresentation
     @Binding var detent: PresentationDetent
 

@@ -5,8 +5,9 @@ import HeelerChatCore
 import HeelerDomain
 
 /// What runs beside the conversation, over the Composer: an Antigravity CLI
-/// Swarm's row when the Agent runs one, then Chat's Background Work
-/// (ADR 0024), up to three rows, running work first, then "+N more". Two
+/// Swarm's row when the Agent runs one, active `/btw` side questions, then
+/// Chat's Background Work (ADR 0024), up to three rows, running work first,
+/// then "+N more". Two
 /// rows or more stand under a line that counts them by state and folds
 /// them into itself, which the user's choice keeps. Each is one line while
 /// the Composer is open or a Blocked card stands in its place, whatever
@@ -27,6 +28,8 @@ struct ChatBackgroundWorkStrip: View {
     /// The Agent's Swarm, which leads the strip.
     var swarm: AgySwarmSnapshot? = nil
     var openSwarm: () -> Void = {}
+    var sideQuestions: AgySideQuestionSnapshot? = nil
+    var openSideQuestions: () -> Void = {}
     var steps: ChatStepList? = nil
     var isStepsRunning = false
     var isStepsFolded = false
@@ -41,6 +44,10 @@ struct ChatBackgroundWorkStrip: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.themeColors) private var themeColors
 
+    private var showsSideQuestions: Bool {
+        sideQuestions.map { !$0.items.isEmpty } ?? false
+    }
+
     private var showsSteps: Bool {
         steps.map { !$0.steps.isEmpty } ?? false
     }
@@ -53,7 +60,7 @@ struct ChatBackgroundWorkStrip: View {
     private var isFoldable: Bool { showsWork && work.rows.count > 1 }
 
     var body: some View {
-        if swarm != nil || showsSteps || showsWork || conversationStatus != nil || sideNote != nil {
+        if swarm != nil || showsSideQuestions || showsSteps || showsWork || conversationStatus != nil || sideNote != nil {
             let shape = RoundedRectangle(cornerRadius: isCondensed ? 14 : 16, style: .continuous)
             VStack(spacing: 0) {
                 if let swarm {
@@ -61,11 +68,18 @@ struct ChatBackgroundWorkStrip: View {
                     ChatSwarmLiveBar(
                         swarm: swarm, isCondensed: isCondensed || (isFoldable && isFolded), open: openSwarm)
                 }
+                if let sideQuestions, showsSideQuestions {
+                    ChatSideQuestionsBar(
+                        sideQuestions: sideQuestions,
+                        isDivided: swarm != nil,
+                        isCondensed: isCondensed,
+                        open: openSideQuestions)
+                }
                 if let steps, showsSteps {
                     ChatStepsSection(
                         steps: steps,
                         isActivelyRunning: isStepsRunning,
-                        isLed: swarm != nil,
+                        isLed: swarm != nil || showsSideQuestions,
                         isCondensed: isCondensed,
                         isFolded: isStepsFolded,
                         toggleFold: toggleStepsFold,
@@ -84,12 +98,12 @@ struct ChatBackgroundWorkStrip: View {
                 if let conversationStatus {
                     ChatConversationStatusRow(
                         status: conversationStatus, isCondensed: isCondensed,
-                        isDivided: swarm != nil || showsSteps || showsWork)
+                        isDivided: swarm != nil || showsSideQuestions || showsSteps || showsWork)
                 }
                 if let sideNote {
                     ChatSideNoteRow(
                         note: sideNote, isCondensed: isCondensed,
-                        isDivided: swarm != nil || showsSteps || showsWork || conversationStatus != nil,
+                        isDivided: swarm != nil || showsSideQuestions || showsSteps || showsWork || conversationStatus != nil,
                         isAnswering: isAnsweringSideNote, answer: answerSideNote)
                 }
             }
@@ -118,7 +132,7 @@ struct ChatBackgroundWorkStrip: View {
     /// it stands for them. The line keeps its place across the fold, so
     /// folding moves the rows and not the line.
     private func content(_ presentation: ChatBackgroundWorkPresentation) -> some View {
-        let isLed = swarm != nil || showsSteps
+        let isLed = swarm != nil || showsSideQuestions || showsSteps
         let role: ChatBackgroundWorkSummaryLine.Role? =
             isCondensed ? .opensSheet : !isFoldable ? nil : isFolded ? .unfolds : .folds
         return VStack(spacing: 0) {
@@ -369,7 +383,7 @@ struct ChatStripChevron: View {
 
 private struct ChatBackgroundWorkRows: View {
     let presentation: ChatBackgroundWorkPresentation
-    /// Whether the Swarm's row stands over these.
+    /// Whether another strip row stands over these.
     let isLed: Bool
     let open: (String?) -> Void
 
@@ -517,7 +531,7 @@ private struct ChatBackgroundWorkSummaryLine: View {
 
     let summary: ChatBackgroundWorkPresentation.Summary
     let role: Role
-    /// Whether the Swarm's line stands over this one.
+    /// Whether another strip line stands over this one.
     let isLed: Bool
     let action: () -> Void
 

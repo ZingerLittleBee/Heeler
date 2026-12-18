@@ -26,7 +26,7 @@ struct ChatAgentConversationDestination: Hashable {
 
 @MainActor
 @Observable
-private final class ChatAgentConversationControls {
+final class ChatAgentConversationControls {
     var isFollowing = true
     var canJumpToPreviousMessage = false
     var canCollapseTrajectory = false
@@ -361,7 +361,7 @@ struct ChatAgentConversationView: View {
     }
 }
 
-private struct ChatAgentConversationFloatingControls: View {
+struct ChatAgentConversationFloatingControls: View {
     let controls: ChatAgentConversationControls
     let isReady: Bool
     let isHoldingTopJump: Bool
