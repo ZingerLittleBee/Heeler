@@ -1010,18 +1010,6 @@ package final class ConsoleListPresentationStore {
         }
     }
 
-    /// Hosts follow the Hosts tab's order; within each Host, Workspaces across
-    /// its Servers follow their first Agent in the supplied priority order. A
-    /// Workspace is one Server's, so two of the same name on two Servers of a
-    /// Host are two sections, both under the Host's name. When `workspacePins`
-    /// or `offlineSavedAgentIDs` is supplied, trees sort globally into pinned
-    /// connected, pinned offline, unpinned connected, and unpinned offline
-    /// buckets (pinned by rank, unpinned in Host/Server/Agent order). Grouping
-    /// never re-sorts Agents or Agent pins.
-    /// `savedStructures` holds the Workspace structure of each Host whose
-    /// rows may be saved Chat entries, which report no checkout: its
-    /// Workspaces had Agents at the last snapshot and count as Workspaces
-    /// with Agents, so the cards keep the shape the live Agents gave them.
     package func workspaceSections(
         hosts: [Host], agents: [ConsoleAgent],
         savedStructures: [Host.ID: [ChatCachedWorkspace]] = [:],

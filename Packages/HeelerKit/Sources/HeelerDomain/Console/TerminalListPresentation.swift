@@ -184,8 +184,6 @@ package struct TerminalHostGroup: Identifiable, Equatable {
     /// a Host with one Server on: one with more expands, and each Server's
     /// problem opens its own sheet from its row.
     package let opensConnectionDetail: Bool
-    /// Pinned Workspaces first by pin rank across this Host's Servers, then
-    /// each Server's unpinned Workspaces in its own order, Server after Server.
     package let workspaces: [TerminalWorkspaceGroup]
     package let isCollapsed: Bool
 

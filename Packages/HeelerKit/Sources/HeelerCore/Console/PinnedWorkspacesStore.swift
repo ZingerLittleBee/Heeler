@@ -1,10 +1,6 @@
 import Foundation
 import Observation
 
-/// Pins the user has chosen on Workspace cards across Agents and Terminals,
-/// keyed by `(hostID, workspaceKey)`. Array order is recency: most recently
-/// pinned first. Git repository cards use `repositoryKey(_:)` so linked
-/// worktrees stay pinned together even when the main checkout closes.
 @MainActor
 @Observable
 package final class PinnedWorkspacesStore {
@@ -28,10 +24,8 @@ package final class PinnedWorkspacesStore {
 
     private var entries: [Entry] = []
     @ObservationIgnored private var ranksByKey: [Key: Int] = [:]
-    /// Increments on every change so list caches and views rebuild immediately.
     package private(set) var revision: UInt64 = 0
-    // UserDefaults is documented thread-safe; Sendable modulo that promise.
-    @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults
 
     package private(set) var isAwaitingProtectedData = false
     @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
@@ -83,8 +77,6 @@ package final class PinnedWorkspacesStore {
         pinRank(hostID: hostID, workspaceKeys: workspaceKeys) != nil
     }
 
-    /// Best (lowest) position in the global pin recency order across the given
-    /// keys. Comparable across Hosts.
     package func pinRank(hostID: Host.ID, workspaceKeys: [String]) -> Int? {
         _ = revision
         return workspaceKeys.lazy
@@ -93,7 +85,6 @@ package final class PinnedWorkspacesStore {
             .min()
     }
 
-    /// Plain value snapshot of ranks per Host for non-isolated projections.
     package func ranksSnapshot() -> [Host.ID: [String: Int]] {
         _ = revision
         var snapshot: [Host.ID: [String: Int]] = [:]
@@ -103,8 +94,6 @@ package final class PinnedWorkspacesStore {
         return snapshot
     }
 
-    /// Unpins every matching key if any key is currently pinned; otherwise pins
-    /// `primaryKey` as most recent.
     package func togglePin(hostID: Host.ID, primaryKey: String, aliasKeys: [String] = []) {
         reloadIfAwaitingProtectedData()
         guard !isAwaitingProtectedData else { return }
@@ -121,7 +110,6 @@ package final class PinnedWorkspacesStore {
         revision += 1
     }
 
-    /// Drops all workspace pins belonging to a removed Host.
     package func removePins(hostID: Host.ID) {
         let kept = entries.filter { $0.hostID != hostID }
         guard kept.count != entries.count else { return }

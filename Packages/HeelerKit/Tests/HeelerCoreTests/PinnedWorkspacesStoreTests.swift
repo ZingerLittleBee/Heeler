@@ -42,7 +42,6 @@ struct PinnedWorkspacesStoreTests {
         #expect(reloaded.ranksSnapshot()[hostB]?["w2"] == 0)
         #expect(reloaded.ranksSnapshot()[hostA]?["w1"] == 1)
 
-        // Unpin then re-pin moves hostA:w1 to most recent.
         reloaded.togglePin(hostID: hostA, primaryKey: "w1")
         reloaded.togglePin(hostID: hostA, primaryKey: "w1")
         #expect(reloaded.pinRank(hostID: hostA, workspaceKeys: ["w1"]) == 0)
@@ -55,7 +54,6 @@ struct PinnedWorkspacesStoreTests {
         let repoKey = PinnedWorkspacesStore.repositoryKey("/src/heeler/.git")
         let store = PinnedWorkspacesStore(defaults: defaults)
 
-        // Simulate a legacy workspaceID pin plus a newer canonical repo pin.
         store.togglePin(hostID: host, primaryKey: "wt-a")
         store.togglePin(hostID: host, primaryKey: "other")
         store.togglePin(hostID: host, primaryKey: repoKey)
@@ -63,7 +61,6 @@ struct PinnedWorkspacesStoreTests {
         #expect(store.isPinned(hostID: host, workspaceKeys: [repoKey, "wt-a"]))
         #expect(store.pinRank(hostID: host, workspaceKeys: [repoKey, "wt-a"]) == 0)
 
-        // Unpinning through the repo card clears both canonical and alias keys.
         store.togglePin(hostID: host, primaryKey: repoKey, aliasKeys: ["main", "wt-a"])
         #expect(!store.isPinned(hostID: host, workspaceKeys: [repoKey, "main", "wt-a"]))
         #expect(store.ranksSnapshot()[host] == ["other": 0])

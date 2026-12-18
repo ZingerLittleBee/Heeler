@@ -871,7 +871,6 @@ package final class ConsoleStore {
         rebuild()
     }
 
-    /// Pins or unpins the Workspace card across Agents and Terminals.
     package func toggleWorkspacePin(hostID: Host.ID, primaryKey: String, aliasKeys: [String] = []) {
         workspacePins.togglePin(hostID: hostID, primaryKey: primaryKey, aliasKeys: aliasKeys)
     }

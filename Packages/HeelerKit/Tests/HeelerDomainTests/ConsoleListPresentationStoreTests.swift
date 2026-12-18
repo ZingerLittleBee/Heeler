@@ -56,7 +56,6 @@ struct ConsoleListPresentationStoreTests {
             presentation.workspaceSections(hosts: [host], agents: initial, workspacePins: workspacePins))
         #expect(cards.map(\.primary.id.workspaceID) == ["w2", "w1"])
 
-        // Closing one session and opening a new one keeps w2 pinned at the top.
         let churned = [
             makeAgent(host: host, workspaceID: "w1", paneID: "w1:p1", status: .blocked),
             makeAgent(host: host, workspaceID: "w2", paneID: "w2:p3", status: .idle),
@@ -80,7 +79,6 @@ struct ConsoleListPresentationStoreTests {
 
         workspacePins.togglePin(hostID: host.id, primaryKey: repoKey)
 
-        // Main checkout is open alongside another workspace.
         let withMain = [
             makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .blocked),
             makeAgent(host: host, workspaceID: "wM", paneID: "wM:p1", checkout: mainCheckout),
@@ -92,7 +90,6 @@ struct ConsoleListPresentationStoreTests {
         #expect(cardsWithMain.first?.isRepository == true)
         #expect(cardsWithMain.map(\.primaryPinKey) == [repoKey, "other"])
 
-        // Main checkout closes; stand-in card stays pinned via canonical repoKey.
         let withoutMain = [
             makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .blocked),
             makeAgent(host: host, workspaceID: "wA", paneID: "wA:p1", checkout: worktreeCheckout),
@@ -146,7 +143,6 @@ struct ConsoleListPresentationStoreTests {
         let initial = presentation.workspaceCardsWithVisibleIDs(hosts: [host], console: console).cards
         #expect(initial.map(\.primary.id.workspaceID) == ["w1", "w2"])
 
-        // Scroll mid-list so workspace order freezes, then pin w2.
         presentation.updateScrollOffsetFromTop(100)
         #expect(presentation.isOrderFrozen)
 
