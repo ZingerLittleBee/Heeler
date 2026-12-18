@@ -90,14 +90,23 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
     /// Agent's. Nil when nothing in the Workspace reports an absolute path.
     package let directory: String?
     package let isCollapsed: Bool
+    package let isPinned: Bool
+    package let pinKeys: [String]
 
     package var id: ID { ID(hostID: hostID, workspaceID: workspaceID) }
+    package var primaryPinKey: String { pinKeys.first ?? workspaceID }
+    package var aliasPinKeys: [String] { Array(pinKeys.dropFirst()) }
 
     /// What VoiceOver hears for the card's header.
     package var headerAccessibilityValue: String {
         let state = isCollapsed ? String(localized: "Collapsed") : String(localized: "Expanded")
         let running = runningCount > 0 ? TerminalRunningCount.text(runningCount) : nil
-        return [TerminalCount.text(terminals.count), running, state].compactMap { $0 }.joined(separator: ", ")
+        return [
+            isPinned ? String(localized: "Pinned") : nil,
+            TerminalCount.text(terminals.count),
+            running,
+            state,
+        ].compactMap { $0 }.joined(separator: ", ")
     }
 
     package var runningCount: Int { terminals.count(where: { $0.runningCommand != nil }) }
@@ -109,7 +118,9 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
         title: String,
         terminals: [ConsoleTerminal],
         directory: String?,
-        isCollapsed: Bool
+        isCollapsed: Bool,
+        isPinned: Bool = false,
+        pinKeys: [String] = []
     ) {
         self.hostID = hostID
         self.hostName = hostName
@@ -118,6 +129,8 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
         self.terminals = terminals
         self.directory = directory
         self.isCollapsed = isCollapsed
+        self.isPinned = isPinned
+        self.pinKeys = pinKeys
     }
 }
 
@@ -171,7 +184,8 @@ package struct TerminalHostGroup: Identifiable, Equatable {
     /// a Host with one Server on: one with more expands, and each Server's
     /// problem opens its own sheet from its row.
     package let opensConnectionDetail: Bool
-    /// Each Server's Workspaces in its own order, Server after Server.
+    /// Pinned Workspaces first by pin rank across this Host's Servers, then
+    /// each Server's unpinned Workspaces in its own order, Server after Server.
     package let workspaces: [TerminalWorkspaceGroup]
     package let isCollapsed: Bool
 
@@ -294,13 +308,15 @@ package struct TerminalListProjection {
     package var collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = []
     package var collapsedHosts: Set<Host.ID> = []
     package var workspaceFallbackDirectories: [Host.ID: [String: String]]? = nil
+    package var pinnedWorkspaceRanks: [Host.ID: [String: Int]] = [:]
 
     package func workspaces(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
         -> [TerminalWorkspaceGroup]
     {
         let shellsByHost = indexedShellsByHost()
-        return visibleGroups(filteredHostIDs).flatMap(\.servers)
-            .flatMap { workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery) }
+        return sortingPinnedFirst(
+            visibleGroups(filteredHostIDs).flatMap(\.servers)
+                .flatMap { workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery) })
     }
 
     package func hostGroups(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
@@ -310,9 +326,10 @@ package struct TerminalListProjection {
         let shellsByHost = indexedShellsByHost()
         return visibleGroups(filteredHostIDs).compactMap { group in
             guard let first = group.servers.first else { return nil }
-            let cards = group.servers.flatMap {
-                workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery)
-            }
+            let cards = sortingPinnedFirst(
+                group.servers.flatMap {
+                    workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery)
+                })
             let servers = group.servers.map { host in
                 ConsoleHostServerState(
                     hostID: host.id, connectionStatus: hostStatuses[host.id],
@@ -415,6 +432,15 @@ package struct TerminalListProjection {
             let label = (workspace?.label ?? all.first?.workspaceLabel)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let groupID = TerminalWorkspaceGroup.ID(hostID: host.id, workspaceID: id)
+            let repoKey = workspace?.checkout.flatMap {
+                $0.repoKey.isEmpty ? nil : PinnedWorkspacesStore.repositoryKey($0.repoKey)
+            }
+            let pinKeys: [String]
+            if let repoKey {
+                pinKeys = !id.isEmpty && id != repoKey ? [repoKey, id] : [repoKey]
+            } else {
+                pinKeys = id.isEmpty ? [] : [id]
+            }
             return TerminalWorkspaceGroup(
                 hostID: host.id,
                 hostName: host.hostName,
@@ -422,8 +448,26 @@ package struct TerminalListProjection {
                 title: label.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Workspace \(id)"),
                 terminals: matching,
                 directory: directory(of: workspace, host: host, workspaceID: id, shells: all),
-                isCollapsed: needle.isEmpty && collapsedWorkspaces.contains(groupID))
+                isCollapsed: needle.isEmpty && collapsedWorkspaces.contains(groupID),
+                isPinned: pinRank(hostID: host.id, keys: pinKeys) != nil,
+                pinKeys: pinKeys)
         }
+    }
+
+    private func pinRank(hostID: Host.ID, keys: [String]) -> Int? {
+        guard let hostRanks = pinnedWorkspaceRanks[hostID] else { return nil }
+        return keys.compactMap { hostRanks[$0] }.min()
+    }
+
+    private func sortingPinnedFirst(_ groups: [TerminalWorkspaceGroup]) -> [TerminalWorkspaceGroup] {
+        guard !pinnedWorkspaceRanks.isEmpty else { return groups }
+        return groups.enumerated()
+            .sorted { lhs, rhs in
+                let lhsRank = pinRank(hostID: lhs.element.hostID, keys: lhs.element.pinKeys) ?? Int.max
+                let rhsRank = pinRank(hostID: rhs.element.hostID, keys: rhs.element.pinKeys) ?? Int.max
+                return (lhsRank, lhs.offset) < (rhsRank, rhs.offset)
+            }
+            .map(\.element)
     }
 
     private func directory(
@@ -466,7 +510,8 @@ package struct TerminalListProjection {
         hostSyncErrors: [Host.ID: String],
         collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = [],
         collapsedHosts: Set<Host.ID> = [],
-        workspaceFallbackDirectories: [Host.ID: [String: String]]? = nil
+        workspaceFallbackDirectories: [Host.ID: [String: String]]? = nil,
+        pinnedWorkspaceRanks: [Host.ID: [String: Int]] = [:]
     ) {
         self.hosts = hosts
         self.terminals = terminals
@@ -479,6 +524,7 @@ package struct TerminalListProjection {
         self.collapsedWorkspaces = collapsedWorkspaces
         self.collapsedHosts = collapsedHosts
         self.workspaceFallbackDirectories = workspaceFallbackDirectories
+        self.pinnedWorkspaceRanks = pinnedWorkspaceRanks
     }
 }
 
@@ -508,7 +554,8 @@ extension TerminalListProjection {
             hostSyncErrors: console.hostSyncErrors,
             collapsedWorkspaces: collapsedWorkspaces,
             collapsedHosts: collapsedHosts,
-            workspaceFallbackDirectories: console.workspaceFallbackDirectories)
+            workspaceFallbackDirectories: console.workspaceFallbackDirectories,
+            pinnedWorkspaceRanks: console.workspacePins.ranksSnapshot())
     }
 }
 

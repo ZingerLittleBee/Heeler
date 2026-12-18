@@ -160,6 +160,34 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
     package var id: ConsoleWorkspaceSection.ID { primary.id }
     package var isRepository: Bool { !nested.isEmpty }
     package var isCollapsed: Bool { primary.isCollapsed }
+    package var primaryPinKey: String { Self.primaryPinKey(for: primary) }
+    package var aliasPinKeys: [String] { Self.aliasPinKeys(primary: primary, nested: nested) }
+    package var pinKeys: [String] { Self.pinKeys(primary: primary, nested: nested) }
+
+    package static func primaryPinKey(for primary: ConsoleWorkspaceSection) -> String {
+        if let repoKey = primary.checkout?.repoKey, !repoKey.isEmpty {
+            return PinnedWorkspacesStore.repositoryKey(repoKey)
+        }
+        return primary.id.workspaceID
+    }
+
+    package static func aliasPinKeys<S: Sequence>(
+        primary: ConsoleWorkspaceSection, nested: S
+    ) -> [String] where S.Element == ConsoleWorkspaceSection {
+        let primaryKey = primaryPinKey(for: primary)
+        var seen: Set<String> = [primaryKey]
+        var aliases: [String] = []
+        for id in [primary.id.workspaceID] + nested.map(\.id.workspaceID) where !id.isEmpty {
+            if seen.insert(id).inserted { aliases.append(id) }
+        }
+        return aliases
+    }
+
+    package static func pinKeys<S: Sequence>(
+        primary: ConsoleWorkspaceSection, nested: S
+    ) -> [String] where S.Element == ConsoleWorkspaceSection {
+        [primaryPinKey(for: primary)] + aliasPinKeys(primary: primary, nested: nested)
+    }
     /// The checkouts that have Agents to list, the main checkout first. A
     /// search can keep a main checkout none of whose Agents match.
     package var checkouts: [ConsoleWorkspaceSection] { ([primary] + nested).filter { !$0.agents.isEmpty } }
@@ -532,6 +560,7 @@ package final class ConsoleListPresentationStore {
     @ObservationIgnored private var nextFrozenWorkspaceRank = 0
     @ObservationIgnored private var lastDisplayedWorkspaceIDs: [ConsoleWorkspaceSection.ID] = []
     @ObservationIgnored private var lastPinnedPaneIDs: [Host.ID: [String]]?
+    @ObservationIgnored private var lastWorkspacePinsStamp: (id: ObjectIdentifier, revision: UInt64)?
     @ObservationIgnored private var lastOrderSearchQuery = ""
     @ObservationIgnored private var hadDeferredReorder = false
     @ObservationIgnored private var cachedQualifierByAgent: [ConsoleAgent.ID: QualifierAgentKey] = [:]
@@ -596,6 +625,8 @@ package final class ConsoleListPresentationStore {
         let consoleID: ObjectIdentifier
         let pinsID: ObjectIdentifier
         let pinsRevision: UInt64
+        let workspacePinsID: ObjectIdentifier
+        let workspacePinsRevision: UInt64
         let orderFreezeGeneration: UInt64
         let isOrderFrozen: Bool
         let hosts: [Host]
@@ -734,6 +765,15 @@ package final class ConsoleListPresentationStore {
                 orderFreezeGeneration &+= 1
             }
         }
+    }
+
+    private func syncWorkspacePinsStamp(_ workspacePins: PinnedWorkspacesStore?) {
+        guard let workspacePins else { return }
+        let stamp = (id: ObjectIdentifier(workspacePins), revision: workspacePins.revision)
+        if let lastWorkspacePinsStamp, lastWorkspacePinsStamp != stamp {
+            clearFrozenRanks()
+        }
+        lastWorkspacePinsStamp = stamp
     }
 
     private func clearFrozenRanks(preservingLastDisplayed: Bool = false) {
@@ -955,7 +995,7 @@ package final class ConsoleListPresentationStore {
     }
 
     private static func repositoryWorkspaceID(_ repoKey: String) -> String {
-        "repository:\(repoKey)"
+        PinnedWorkspacesStore.repositoryKey(repoKey)
     }
 
     private static func layoutRendersStatus(_ layout: AgentRowLayout) -> Bool {
@@ -973,8 +1013,11 @@ package final class ConsoleListPresentationStore {
     /// Hosts follow the Hosts tab's order; within each Host, Workspaces across
     /// its Servers follow their first Agent in the supplied priority order. A
     /// Workspace is one Server's, so two of the same name on two Servers of a
-    /// Host are two sections, both under the Host's name. Grouping never
-    /// re-sorts Agents or pins.
+    /// Host are two sections, both under the Host's name. When `workspacePins`
+    /// or `offlineSavedAgentIDs` is supplied, trees sort globally into pinned
+    /// connected, pinned offline, unpinned connected, and unpinned offline
+    /// buckets (pinned by rank, unpinned in Host/Server/Agent order). Grouping
+    /// never re-sorts Agents or Agent pins.
     /// `savedStructures` holds the Workspace structure of each Host whose
     /// rows may be saved Chat entries, which report no checkout: its
     /// Workspaces had Agents at the last snapshot and count as Workspaces
@@ -984,8 +1027,10 @@ package final class ConsoleListPresentationStore {
         savedStructures: [Host.ID: [ChatCachedWorkspace]] = [:],
         workspaces: [Host.ID: [ConsoleWorkspace]] = [:],
         offlineSavedAgentIDs: Set<ConsoleAgent.ID> = [],
-        filteredHostIDs: Set<Host.ID> = [], searchQuery: String = ""
+        filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "",
+        workspacePins: PinnedWorkspacesStore? = nil
     ) -> [ConsoleWorkspaceSection] {
+        syncWorkspacePinsStamp(workspacePins)
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !statusFilter.isEmpty
         let effectiveAgents = orderedAgents(agents, searchQuery: searchQuery)
@@ -1165,20 +1210,34 @@ package final class ConsoleListPresentationStore {
         }
 
         let canonicalTrees: [[ConsoleWorkspaceSection]]
-        if offlineSavedAgentIDs.isEmpty {
+        if offlineSavedAgentIDs.isEmpty && workspacePins == nil {
             canonicalTrees = groupTrees
         } else {
-            var connectedTrees: [[ConsoleWorkspaceSection]] = []
-            var offlineTrees: [[ConsoleWorkspaceSection]] = []
-            for tree in groupTrees {
-                let treeAgents = tree.flatMap(\.agents)
-                if !treeAgents.isEmpty && treeAgents.allSatisfy({ offlineSavedAgentIDs.contains($0.id) }) {
-                    offlineTrees.append(tree)
-                } else {
-                    connectedTrees.append(tree)
+            canonicalTrees = groupTrees.enumerated()
+                .map { offset, tree -> (offset: Int, tree: [ConsoleWorkspaceSection], isOffline: Bool, rank: Int?) in
+                    let treeAgents = tree.flatMap(\.agents)
+                    let isOffline = !offlineSavedAgentIDs.isEmpty
+                        && !treeAgents.isEmpty
+                        && treeAgents.allSatisfy { offlineSavedAgentIDs.contains($0.id) }
+                    let rank: Int? = if let workspacePins, let primary = tree.first {
+                        workspacePins.pinRank(
+                            hostID: primary.id.hostID,
+                            workspaceKeys: ConsoleWorkspaceCard.pinKeys(
+                                primary: primary, nested: tree.dropFirst()))
+                    } else {
+                        nil
+                    }
+                    return (offset, tree, isOffline, rank)
                 }
-            }
-            canonicalTrees = connectedTrees + offlineTrees
+                .sorted { lhs, rhs in
+                    let lhsPinned = lhs.rank != nil
+                    let rhsPinned = rhs.rank != nil
+                    if lhsPinned != rhsPinned { return lhsPinned }
+                    if lhs.isOffline != rhs.isOffline { return !lhs.isOffline }
+                    if let l = lhs.rank, let r = rhs.rank, l != r { return l < r }
+                    return lhs.offset < rhs.offset
+                }
+                .map(\.tree)
         }
 
         let orderedTrees: [[ConsoleWorkspaceSection]]
@@ -1443,13 +1502,15 @@ package final class ConsoleListPresentationStore {
         filteredHostIDs: Set<Host.ID> = [],
         searchQuery: String = ""
     ) -> [ConsoleWorkspaceSection] {
-        workspaceSections(
+        syncWorkspacePinsStamp(console.workspacePins)
+        return workspaceSections(
             hosts: hosts,
             agents: orderedAgents(in: console, searchQuery: searchQuery),
             savedStructures: console.savedWorkspaceStructures,
             workspaces: console.workspacesByHost,
             offlineSavedAgentIDs: console.offlineSavedAgentIDs,
-            filteredHostIDs: filteredHostIDs, searchQuery: searchQuery)
+            filteredHostIDs: filteredHostIDs, searchQuery: searchQuery,
+            workspacePins: console.workspacePins)
     }
 
     package func workspaceCardsWithVisibleIDs(
@@ -1465,6 +1526,7 @@ package final class ConsoleListPresentationStore {
         let agentsRevision = console.chatDisplayAgentsRevision
         let offlineSavedAgentIDs = console.offlineSavedAgentIDs
         let pinsRevision = console.pins.revision
+        let workspacePinsRevision = console.workspacePins.revision
         let savedStructures = console.savedWorkspaceStructures
         let savedStructuresRevision = console.savedWorkspaceStructuresRevision
         let workspaces = console.workspacesByHost
@@ -1474,6 +1536,8 @@ package final class ConsoleListPresentationStore {
             consoleID: ObjectIdentifier(console),
             pinsID: ObjectIdentifier(console.pins),
             pinsRevision: pinsRevision,
+            workspacePinsID: ObjectIdentifier(console.workspacePins),
+            workspacePinsRevision: workspacePinsRevision,
             orderFreezeGeneration: freezeGen,
             isOrderFrozen: isOrderFrozen,
             hosts: hosts,
@@ -1489,6 +1553,7 @@ package final class ConsoleListPresentationStore {
             return (cached.cards, cached.visibleAgentIDs)
         }
         return PerfTrace.span("console.list.workspace-cards") {
+            syncWorkspacePinsStamp(console.workspacePins)
             let cards = ConsoleWorkspaceCard.cards(
                 workspaceSections(
                     hosts: hosts,
@@ -1497,7 +1562,8 @@ package final class ConsoleListPresentationStore {
                     workspaces: workspaces,
                     offlineSavedAgentIDs: offlineSavedAgentIDs,
                     filteredHostIDs: filteredHostIDs,
-                    searchQuery: trimmedSearch))
+                    searchQuery: trimmedSearch,
+                    workspacePins: console.workspacePins))
             let visibleIDs = cards.flatMap(\.visibleAgentIDs)
             cachedConsoleWorkspaceCards = (key, cards, visibleIDs)
             return (cards, visibleIDs)
