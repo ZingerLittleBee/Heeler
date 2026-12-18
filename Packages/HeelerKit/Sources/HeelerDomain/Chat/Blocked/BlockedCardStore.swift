@@ -892,6 +892,9 @@ package final class BlockedCardStore {
         let outcome: AgyAnswer.Outcome
         do {
             outcome = try await deliver(request)
+        } catch TransportError.hostFeatureUnavailable {
+            progress = .ready
+            return false
         } catch {
             finish(notice: Self.sendFailure(error))
             return true

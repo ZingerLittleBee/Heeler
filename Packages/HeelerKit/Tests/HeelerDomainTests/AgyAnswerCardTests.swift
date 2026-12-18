@@ -3,9 +3,13 @@ import Testing
 
 import HeelerCore
 import HeelerChatCore
+import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerChatCoreTestSupport
+import HeelerTransportTestSupport
+import HeelerDomainTestSupport
+import HeelerExtensionCore
 
 @MainActor
 @Suite("Agy local server answer card", .timeLimit(.minutes(1)))
@@ -13,19 +17,22 @@ struct AgyAnswerCardTests {
     private actor Host {
         var screen: ANSIScreen
         var outcome: AgyAnswer.Outcome
+        var failure: (any Error)?
         var requests: [AgyAnswer.Request] = []
         var keys: [[String]] = []
         var recordedAnswers: [BlockedAnswerKind] = []
 
-        init(screen: ANSIScreen, outcome: AgyAnswer.Outcome) {
+        init(screen: ANSIScreen, outcome: AgyAnswer.Outcome, failure: (any Error)? = nil) {
             self.screen = screen
             self.outcome = outcome
+            self.failure = failure
         }
 
         func read() -> ANSIScreen { screen }
 
-        func deliver(_ request: AgyAnswer.Request) -> AgyAnswer.Outcome {
+        func deliver(_ request: AgyAnswer.Request) throws -> AgyAnswer.Outcome {
             requests.append(request)
+            if let failure { throw failure }
             return outcome
         }
 
@@ -45,7 +52,7 @@ struct AgyAnswerCardTests {
             sendKeys: { keys in await host.press(keys) },
             paste: { _ in },
             recordAnswer: { kind in await host.record(kind) })
-        io.answerAgy = { request in await host.deliver(request) }
+        io.answerAgy = { request in try await host.deliver(request) }
         return BlockedCardStore(program: .agy, io: io, clock: ManualClock().clock)
     }
 
@@ -128,5 +135,60 @@ struct AgyAnswerCardTests {
         #expect(await host.keys.isEmpty)
         #expect(store.notice?.contains("Antigravity") == true)
         #expect(store.content == .card(card))
+    }
+
+    @Test func hostFeatureUnavailableFallsBackToTypingKeys() async throws {
+        let screen = try ScreenFixture.screen("agy-30-perm-run-command-default-120x40")
+        let host = Host(
+            screen: screen, outcome: .delivered,
+            failure: TransportError.hostFeatureUnavailable(feature: "Chat is not yet supported on native Windows"))
+        let store = Self.makeStore(host)
+        let card = try await Self.commandCard(store)
+
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await host.requests == [.command("sleep 40; echo probe-done", allow: true)])
+        #expect(await host.keys == [["1"]])
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
+    @Test func nonPOSIXHerdrTUIHostReturnsAbsentFromConsoleAnswerAgy() async throws {
+        let agentInfo = AgentInfo.fixture(paneID: "w1:p1", status: .blocked, kind: "agy")
+        let snapshot = SessionSnapshot.fixture(
+            agents: [agentInfo],
+            workspaces: [.fixture(workspaceID: "w1", label: "app")])
+        let transport = ScriptedTransport(snapshot: snapshot)
+        await transport.scriptChat(files: VirtualHostFiles(home: "/home/dev").hostFiles(), agent: Agent(agentInfo))
+        await transport.scriptProcesses(
+            PaneProcessInfo(paneID: "w1:p1", foregroundProcesses: [PaneProcessInfoProcess(name: "agy", pid: 4242)]),
+            facts: [:])
+        let host = HeelerCore.Host(address: "win.example", username: "dev")
+        let store = ConsoleStore(
+            prefetchesProcessBoundChats: false,
+            chatCache: VolatileChatTranscriptCache(),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions,
+                    connect: { transport },
+                    keepalive: nil)
+            })
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        var budget = PollBudget(.seconds(20))
+        while budget.hasTimeLeft, store.hostsAwaitingSnapshot.contains(host.id) {
+            try await budget.nextPoll()
+        }
+        await store.resolveHostPlatform(host.id)
+        var platformBudget = PollBudget(.seconds(20))
+        while platformBudget.hasTimeLeft, store.hostPlatforms[host.id] == nil {
+            try await platformBudget.nextPoll()
+        }
+        let agent = try #require(store.agents.first)
+        let chat = try #require(store.chatStore(for: agent, program: .agy))
+        let answerAgy = try #require(chat.screenIO.answerAgy)
+        let outcome = try await answerAgy(.command("echo hi", allow: true))
+        #expect(outcome == .absent)
     }
 }
