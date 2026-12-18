@@ -3206,6 +3206,10 @@ package final class ConsoleStore {
         return agent
     }
 
+    package func recordLaunchPreset(_ name: String, for id: ConsoleAgent.ID) {
+        hostStates[id.hostID]?.projection.recordLaunchPreset(name, paneID: id.paneID)
+    }
+
     /// Suspends until `id` is reported by its Host's sync machinery, its program
     /// has ended for good, or the timeout elapses. The new-agent flow (#12) opens the started Agent's
     /// terminal, and the row it navigates to exists only once the post-start
