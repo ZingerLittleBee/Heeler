@@ -1009,7 +1009,6 @@ struct AgentDetailHeaderAction: Identifiable {
     let systemImage: String
     var subtitle: String?
     let showsInRow: Bool
-    /// Listed under the Terminal submenu, a Shell's counterpart of Agent.
     let isInTerminalMenu: Bool
     let role: ButtonRole?
     let isDisabled: Bool

@@ -9,7 +9,6 @@ Entries reference the pull request that made the change.
 
 ### Added
 
-- A Shell Terminal's top **More** now lines up with an Agent's. **Changes** and **Files** open on the shell's current folder, and a **Terminal** submenu holds **Worktree Details** (in a linked worktree), **Rename Workspace** and **Close Terminal**, each where the Host supports it. (#1206)
 - Type your own answer on multiple-choice questions from **Chat**. Claude Code's card for a question that takes several options now has the **Type your own answer** field, on a single question or on a page of several, and so do the checkbox pages of Oh My Pi's multi-question forms. What you write goes to the Agent together with the options you checked. (#1210; PR #1263)
 - Answer Oh My Pi's multiple-choice forms in **Chat** without a request per tap. A form of two or more radio or checkbox questions now keeps your choices on the phone, **Submit Answers** sends every answer to Oh My Pi back to back (a typed answer goes to the Other row with its paste), checks Oh My Pi's review page against them, and only then submits. A form with a text box or a dropdown, or one with a draft in the prompt, keeps the card it had. (#1212; PR #1219)
 - Choose between **Sidebar** and **Full Screen** layouts on iPad in **Settings › Appearance**. **Full Screen** arranges **Agents** and **Terminals** in a wide multi-column card grid across **All Agents**, **By Host**, and **By Workspace**, opens each Agent or Terminal full screen with Back navigation, and uses the top tab bar for switching tabs. (PR #1252)

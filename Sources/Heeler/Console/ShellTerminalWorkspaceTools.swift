@@ -3,8 +3,6 @@ import UIKit
 import HeelerCore
 import HeelerDomain
 
-/// Which of the Workspace's screens a Shell Terminal's More menu offers, by
-/// the same checks as an Agent's, against the shell's own folder.
 struct ShellTerminalWorkspaceOffers: Equatable, Sendable {
     let changes: Bool
     let files: Bool
@@ -25,7 +23,6 @@ struct ShellTerminalWorkspaceOffers: Equatable, Sendable {
     }
 }
 
-/// What a Shell Terminal's screen has open over it from those menu items.
 @MainActor
 @Observable
 final class ShellTerminalWorkspacePresentation {
@@ -44,7 +41,6 @@ final class ShellTerminalWorkspacePresentation {
         guard changes?.store == nil else { return }
         let hostID = terminal.hostID
         let paneID = ConsoleAgent.ID(hostID: hostID, paneID: terminal.paneID)
-        // No Agent row to follow and no message to put a reference in.
         let presentation = AgentChangesPresentation(insertsReferences: false) { [console] fixed in
             console.makeChangesStore(
                 agentID: paneID, hostID: hostID, fixedDirectory: fixed, openingDirectory: fixed)
@@ -71,7 +67,6 @@ final class ShellTerminalWorkspacePresentation {
     }
 }
 
-/// The screens and sheets behind those menu items.
 struct ShellTerminalWorkspaceSheets: ViewModifier {
     @Bindable var presentation: ShellTerminalWorkspacePresentation
     let terminal: ConsoleTerminal
@@ -138,7 +133,6 @@ struct ShellTerminalWorkspaceSheets: ViewModifier {
 }
 
 extension WorktreeDetailStore {
-    /// Worktree Details for a Workspace, opened from an Agent or a Shell.
     @MainActor
     static func forWorkspace(
         _ workspaceID: String, label: String?, checkout: RepositoryCheckout,
