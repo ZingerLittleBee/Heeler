@@ -421,26 +421,13 @@ package struct TerminalListProjection {
         for shell in shells where seenWorkspaceIDs.insert(shell.workspaceID).inserted {
             ordered.append((shell.workspaceID, nil))
         }
-        let reposWithLinkedWorktrees = Set(
-            known.compactMap { workspace -> String? in
-                guard let checkout = workspace.checkout, checkout.isLinkedWorktree, !checkout.repoKey.isEmpty else {
-                    return nil
-                }
-                return checkout.repoKey
-            }
-            + agents.compactMap { agent -> String? in
-                guard agent.hostID == host.id,
-                    let checkout = agent.repositoryCheckout, checkout.isLinkedWorktree, !checkout.repoKey.isEmpty
-                else { return nil }
-                return checkout.repoKey
+        let pinScope = RepositoryPinScope(
+            checkouts: known.compactMap { workspace in
+                workspace.checkout.map { (workspaceID: workspace.id, checkout: $0) }
+            } + agents.compactMap { agent in
+                guard agent.hostID == host.id, let checkout = agent.repositoryCheckout else { return nil }
+                return (workspaceID: agent.agent.workspaceID, checkout: checkout)
             })
-        var mainWorkspaceIDByRepo: [String: String] = [:]
-        for workspace in known {
-            guard let checkout = workspace.checkout, !checkout.isLinkedWorktree, !checkout.repoKey.isEmpty,
-                mainWorkspaceIDByRepo[checkout.repoKey] == nil
-            else { continue }
-            mainWorkspaceIDByRepo[checkout.repoKey] = workspace.id
-        }
         let offersNewTerminal = host.capabilities.startsTerminals
         return ordered.compactMap { id, workspace in
             let all = shellsByWorkspace[id] ?? []
@@ -450,15 +437,12 @@ package struct TerminalListProjection {
             let label = (workspace?.label ?? all.first?.workspaceLabel)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let groupID = TerminalWorkspaceGroup.ID(hostID: host.id, workspaceID: id)
-            let repoKey: String?
-            if let checkout = workspace?.checkout, !checkout.repoKey.isEmpty,
-                checkout.isLinkedWorktree
-                    || (reposWithLinkedWorktrees.contains(checkout.repoKey)
-                        && mainWorkspaceIDByRepo[checkout.repoKey] == id)
+            let repoKey: String? = if let checkout = workspace?.checkout,
+                pinScope.usesRepositoryKey(workspaceID: id, checkout: checkout)
             {
-                repoKey = PinnedWorkspacesStore.repositoryKey(checkout.repoKey)
+                PinnedWorkspacesStore.repositoryKey(checkout.repoKey)
             } else {
-                repoKey = nil
+                nil
             }
             let pinKeys: [String]
             if let repoKey {

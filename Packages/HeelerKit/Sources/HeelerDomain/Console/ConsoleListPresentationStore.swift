@@ -63,6 +63,7 @@ package struct ConsoleWorkspaceSection: Identifiable, Equatable, Sendable {
     /// The checkout's path as rows print directories, with `~` for home.
     package var pathText: String?
     package var isPinned: Bool
+    package var usesRepositoryPinKey: Bool
 
     package var isNested: Bool { parentID != nil }
     package var statusCounts: ConsoleHostAgentStatusCounts { .init(agents: agents) }
@@ -82,7 +83,8 @@ package struct ConsoleWorkspaceSection: Identifiable, Equatable, Sendable {
         parentID: ID? = nil,
         checkout: RepositoryCheckout? = nil,
         pathText: String? = nil,
-        isPinned: Bool = false
+        isPinned: Bool = false,
+        usesRepositoryPinKey: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -93,6 +95,7 @@ package struct ConsoleWorkspaceSection: Identifiable, Equatable, Sendable {
         self.checkout = checkout
         self.pathText = pathText
         self.isPinned = isPinned
+        self.usesRepositoryPinKey = usesRepositoryPinKey
     }
 }
 
@@ -173,7 +176,7 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
         isRepository: Bool = false
     ) -> String {
         if let checkout = primary.checkout, !checkout.repoKey.isEmpty,
-            isRepository || checkout.isLinkedWorktree
+            isRepository || primary.usesRepositoryPinKey || checkout.isLinkedWorktree
         {
             return PinnedWorkspacesStore.repositoryKey(checkout.repoKey)
         }
@@ -1196,6 +1199,33 @@ package final class ConsoleListPresentationStore {
                     tree.append(contentsOf: children)
                     trees.append(tree)
                 }
+                let openSorted = open.sorted { $0.order < $1.order }
+                let pinScope = RepositoryPinScope(
+                    checkouts: openSorted.compactMap { workspace in
+                        workspace.checkout.map { (workspaceID: workspace.id, checkout: $0) }
+                    } + allOrder.compactMap { workspaceID in
+                        checkoutByWorkspace[workspaceID].map { (workspaceID: workspaceID, checkout: $0) }
+                    })
+                var repoOwnerByRepo: [String: String] = [:]
+                for tree in trees where tree.count > 1 {
+                    guard let primary = tree.first, let repoKey = primary.checkout?.repoKey, !repoKey.isEmpty,
+                        repoOwnerByRepo[repoKey] == nil
+                    else { continue }
+                    repoOwnerByRepo[repoKey] = primary.id.workspaceID
+                }
+                for index in trees.indices {
+                    if let primary = trees[index].first,
+                        let checkout = primary.checkout,
+                        !checkout.repoKey.isEmpty,
+                        trees[index].count > 1
+                            || pinScope.usesRepositoryKey(
+                                workspaceID: primary.id.workspaceID,
+                                checkout: checkout,
+                                repoOwnerByRepo: repoOwnerByRepo)
+                    {
+                        trees[index][0].usesRepositoryPinKey = true
+                    }
+                }
                 return trees.enumerated().map { treeOffset, tree in
                     let rank = tree.lazy.flatMap(\.agents).compactMap { agentPositions[$0.id] }.min() ?? Int.max
                     return (rank, serverOffset, treeOffset, tree)
@@ -1658,6 +1688,37 @@ package final class ConsoleListPresentationStore {
         defaults.set(
             collapsedHostIDs.map(\.uuidString).sorted(),
             forKey: Self.collapsedHostsDefaultsKey)
+    }
+}
+
+struct RepositoryPinScope {
+    let reposWithLinkedWorktrees: Set<String>
+    let mainWorkspaceIDByRepo: [String: String]
+
+    init<S: Sequence>(checkouts: S) where S.Element == (workspaceID: String, checkout: RepositoryCheckout) {
+        var reposWithLinked: Set<String> = []
+        var mainByRepo: [String: String] = [:]
+        for (workspaceID, checkout) in checkouts where !checkout.repoKey.isEmpty {
+            if checkout.isLinkedWorktree {
+                reposWithLinked.insert(checkout.repoKey)
+            } else if mainByRepo[checkout.repoKey] == nil {
+                mainByRepo[checkout.repoKey] = workspaceID
+            }
+        }
+        self.reposWithLinkedWorktrees = reposWithLinked
+        self.mainWorkspaceIDByRepo = mainByRepo
+    }
+
+    func usesRepositoryKey(
+        workspaceID: String,
+        checkout: RepositoryCheckout?,
+        repoOwnerByRepo: [String: String] = [:]
+    ) -> Bool {
+        guard let checkout, !checkout.repoKey.isEmpty else { return false }
+        if checkout.isLinkedWorktree { return true }
+        guard reposWithLinkedWorktrees.contains(checkout.repoKey) else { return false }
+        let owner = repoOwnerByRepo[checkout.repoKey] ?? mainWorkspaceIDByRepo[checkout.repoKey]
+        return owner == workspaceID
     }
 }
 

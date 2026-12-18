@@ -320,6 +320,135 @@ struct ConsoleListPresentationStoreTests {
         #expect(updated.first { $0.primary.id.workspaceID == "main2" }?.isPinned == false)
     }
 
+    @Test func mainCheckoutWithShellOnlyLinkedWorktreeSyncsPinsAcrossAgentsAndTerminals() throws {
+        let host = Host.fixture(name: "studio")
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let mainCheckout = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/src/heeler", isLinkedWorktree: false)
+        let linkedCheckout = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/src/heeler-feature", isLinkedWorktree: true)
+        let repoKey = PinnedWorkspacesStore.repositoryKey("/src/heeler/.git")
+        let agents = [
+            makeAgent(host: host, workspaceID: "proj", paneID: "proj:p1", status: .blocked),
+            makeAgent(host: host, workspaceID: "main", paneID: "main:p1", status: .idle, checkout: mainCheckout),
+        ]
+        let workspaces = [
+            ConsoleWorkspace(id: "proj", label: "proj", order: 0),
+            ConsoleWorkspace(id: "main", label: "main", order: 1, checkout: mainCheckout),
+            ConsoleWorkspace(id: "wt", label: "wt", order: 2, checkout: linkedCheckout),
+        ]
+        let terminals = [
+            ConsoleTerminal(
+                hostID: host.id,
+                hostName: host.displayName,
+                pane: PaneInfo(
+                    agentStatus: .unknown,
+                    focused: false,
+                    paneID: "wt:p1",
+                    revision: 1,
+                    tabID: "wt:t1",
+                    terminalID: "term-wt:p1",
+                    workspaceID: "wt",
+                    cwd: "/src/heeler-feature"),
+                workspaceLabel: "wt",
+                tabLabel: "shell",
+                workspaceOrder: 2,
+                tabPosition: 0,
+                snapshotOrder: 0,
+                snapshotAgentKind: nil)
+        ]
+
+        func terminalGroups() -> [TerminalWorkspaceGroup] {
+            TerminalListProjection(
+                hosts: [host],
+                terminals: terminals,
+                workspacesByHost: [host.id: workspaces],
+                agents: agents,
+                hostStatuses: [host.id: .connected],
+                hostStandingFailures: [:],
+                hostsAwaitingSnapshot: [],
+                hostSyncErrors: [:],
+                pinnedWorkspaceRanks: workspacePins.ranksSnapshot()
+            ).workspaces()
+        }
+
+        func agentCards() -> [ConsoleWorkspaceCard] {
+            ConsoleWorkspaceCard.cards(
+                presentation.workspaceSections(
+                    hosts: [host], agents: agents, workspaces: [host.id: workspaces], workspacePins: workspacePins))
+        }
+
+        let terminalMain = try #require(terminalGroups().first { $0.workspaceID == "main" })
+        #expect(terminalMain.pinKeys == [repoKey, "main"])
+        workspacePins.togglePin(hostID: host.id, primaryKey: terminalMain.primaryPinKey, aliasKeys: terminalMain.aliasPinKeys)
+
+        let pinnedAgents = agentCards()
+        let agentMain = try #require(pinnedAgents.first { $0.primary.id.workspaceID == "main" })
+        #expect(pinnedAgents.map(\.primary.id.workspaceID) == ["main", "proj"])
+        #expect(!agentMain.isRepository)
+        #expect(agentMain.isPinned)
+        #expect(agentMain.pinKeys == [repoKey, "main"])
+        #expect(agentMain.rows.contains { if case .header = $0.row { true } else { false } })
+
+        workspacePins.togglePin(hostID: host.id, primaryKey: agentMain.primaryPinKey, aliasKeys: agentMain.aliasPinKeys)
+        #expect(terminalGroups().allSatisfy { !$0.isPinned })
+        #expect(agentCards().map(\.primary.id.workspaceID) == ["proj", "main"])
+    }
+
+    @Test func pinnedRepositoryCardKeepsPinWhenSearchOrStatusFilterHidesLinkedWorktree() throws {
+        let host = Host.fixture(name: "studio")
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let mainCheckout = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/src/heeler", isLinkedWorktree: false)
+        let linkedCheckout = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/wt/pin", isLinkedWorktree: true)
+        let repoKey = PinnedWorkspacesStore.repositoryKey("/src/heeler/.git")
+        let agents = [
+            makeAgent(host: host, workspaceID: "main", paneID: "main:p1", status: .blocked, checkout: mainCheckout),
+            makeAgent(host: host, workspaceID: "wt", paneID: "wt:p1", status: .idle, checkout: linkedCheckout),
+            makeAgent(host: host, workspaceID: "main2", paneID: "main2:p1", status: .idle, checkout: mainCheckout),
+        ]
+
+        let initial = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
+        let repoCard = try #require(initial.first { $0.primary.id.workspaceID == "main" })
+        workspacePins.togglePin(hostID: host.id, primaryKey: repoCard.primaryPinKey, aliasKeys: repoCard.aliasPinKeys)
+
+        let searchedMain = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(
+                hosts: [host], agents: agents, searchQuery: "Task main:p1", workspacePins: workspacePins))
+        let matchedMain = try #require(searchedMain.first)
+        #expect(matchedMain.nested.isEmpty)
+        #expect(matchedMain.isPinned)
+        #expect(matchedMain.pinKeys == [repoKey, "main"])
+        #expect(matchedMain.rows.contains { if case .header = $0.row { true } else { false } })
+
+        let searchedSecondMain = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(
+                hosts: [host], agents: agents, searchQuery: "Task main2:p1", workspacePins: workspacePins))
+        let matchedSecondMain = try #require(searchedSecondMain.first)
+        #expect(!matchedSecondMain.isPinned)
+        #expect(matchedSecondMain.pinKeys == ["main2"])
+
+        presentation.toggleStatusFilter(.blocked)
+        let filteredMain = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
+        #expect(filteredMain.first?.isPinned == true)
+        #expect(filteredMain.first?.pinKeys == [repoKey, "main"])
+        presentation.toggleStatusFilter(.blocked)
+
+        workspacePins.togglePin(hostID: host.id, primaryKey: matchedMain.primaryPinKey, aliasKeys: matchedMain.aliasPinKeys)
+        let afterUnpin = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
+        #expect(afterUnpin.allSatisfy { !$0.isPinned })
+    }
+
     private func waitUntil(
         _ comment: Comment, timeout: Duration = .seconds(15),
         sourceLocation: SourceLocation = #_sourceLocation,
