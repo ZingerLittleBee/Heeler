@@ -2343,6 +2343,56 @@ struct ConsoleStoreTests {
         }
     }
 
+    @Test func aRecordedLaunchPresetIsReportedOnThePaneAndResnapshotted() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1")]))
+        let store = makeStore(transports: [host.id: transport])
+        defer { store.setHosts([]) }
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the initial agent should arrive") {
+            guard store.agents.count == 1 else { return false }
+            let subscribed = await transport.capturedSubscriptions.last?.contains(
+                .pane(.agentStatusChanged, paneID: "w1:p1")) == true
+            let settled = await transport.snapshotFetchCount >= 2
+            return subscribed && settled
+        }
+        let snapshotsBefore = await transport.snapshotFetchCount
+
+        store.recordLaunchPreset("Work account", for: ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"))
+
+        try await waitUntil("the report should be followed by a resync") {
+            await transport.snapshotFetchCount > snapshotsBefore
+        }
+        #expect(await transport.paneMetadataReports == [
+            PaneReportMetadataParams(
+                paneID: "w1:p1", source: "heeler", tokens: ["launch_preset": "Work account"])
+        ])
+    }
+
+    @Test func aRefusedLaunchPresetRecordLeavesTheHostConnected() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1")]))
+        await transport.setPaneMetadataFailure(.channelFailed(detail: "refused"))
+        let store = makeStore(transports: [host.id: transport])
+        defer { store.setHosts([]) }
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the initial agent should arrive") { store.agents.count == 1 }
+
+        store.recordLaunchPreset("Work account", for: ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"))
+
+        try await waitUntil("the report is attempted") {
+            await transport.paneMetadataReports.count == 1
+        }
+        #expect(store.hostStatuses[host.id] == .connected)
+        #expect(store.agents.map(\.agent.paneID) == ["w1:p1"])
+    }
+
     @Test func startAgentForwardsItsParamsAndResnapshots() async throws {
         // Agent launch (#12): the request reaches the Host's transport, and the
         // started pane surfaces via one explicit resync rather than waiting

@@ -30296,6 +30296,29 @@
         }
       }
     },
+    "File Links" : {
+      "comment" : "Section of the Links sheet listing file paths seen in the Agent's Attach terminal",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルリンク"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案連結"
+          }
+        }
+      }
+    },
     "File and image uploads" : {
       "comment" : "Name of a feature that is unavailable, shown under \"This feature is unavailable on the Host\".",
       "localizations" : {
@@ -44420,6 +44443,29 @@
         }
       }
     },
+    "Launch Preset the Agent was started with" : {
+      "comment" : "Description of the launch_preset Agent List Field in the field picker.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントの起動に使った起動プリセット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动 Agent 时使用的启动预设"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動 Agent 時使用的啟動預設集"
+          }
+        }
+      }
+    },
     "Launch Presets" : {
       "localizations" : {
         "ja" : {
@@ -45000,6 +45046,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已連結的工作樹"
+          }
+        }
+      }
+    },
+    "Links" : {
+      "comment" : "Title of the sheet with the web links and file paths seen in the Agent's Attach terminal",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リンク"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結"
           }
         }
       }

@@ -243,6 +243,24 @@ struct AgentRowRendererTests {
                 == ["Working"])
     }
 
+    @Test func launchPresetRendersThePaneTokenAndStaysAbsentWithoutIt() {
+        func row(tokens: [String: String]) -> ConsoleAgent {
+            ConsoleAgent(
+                hostID: UUID(), hostName: "Studio Mac",
+                agent: Agent(
+                    terminalID: "term", kind: "claude", title: "Fix", status: .idle,
+                    workspaceID: "w", tabID: "t", paneID: "p", cwd: "/work/heeler", revision: 1,
+                    tokens: tokens),
+                workspaceLabel: nil, repositoryCheckout: nil)
+        }
+        let layout = AgentRowLayout(rows: [[.init(.launchPreset), .init(.directory)]])
+
+        #expect(AgentRowRenderer.render(layout: layout, agent: row(tokens: ["launch_preset": "Work account"]))
+            .map { $0.map(\.text).joined() } == ["Work account · heeler"])
+        #expect(AgentRowRenderer.render(layout: layout, agent: row(tokens: [:]))
+            .map { $0.map(\.text).joined() } == ["heeler"])
+    }
+
     @Test func anUnknownStatusIsLeftOutOfTheRow() {
         let unknown = ConsoleAgent(
             hostID: UUID(), hostName: "Studio Mac",
