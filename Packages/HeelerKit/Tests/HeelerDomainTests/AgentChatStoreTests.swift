@@ -5556,7 +5556,7 @@ struct AgentChatStoreTests {
         #expect(reopened.store.artifacts.items.contains { $0.displayPath == "implementation_plan.md" })
     }
 
-    @Test func agySideQuestionsPublishUpdateActivePaceAndClearOnDismissal() async throws {
+    @Test func agySideQuestionsAskedInTheTerminalJoinSideChatAndKeepTheirAnswers() async throws {
         let parentID = Self.first
         let sideID = Self.second
         let root = "/home/dev/.gemini/antigravity-cli"
@@ -5583,15 +5583,15 @@ struct AgentChatStoreTests {
 
         await fixture.store.step()
         try await Self.waitUntil {
-            fixture.store.agySideQuestions?.items.count == 1
+            fixture.store.sideChat.entries.count == 1
         }
-        let working = try #require(fixture.store.agySideQuestions)
-        #expect(working.items[0].id == sideID)
-        #expect(working.items[0].title == "Quick /btw")
-        #expect(working.items[0].status == .working)
-        #expect(working.holdsActivePace)
-        #expect(fixture.store.hasRunningBackgroundWork)
-        #expect(runningChanges.last == true)
+        let asked = try #require(fixture.store.sideChat.entries.first)
+        #expect(asked.question == "Why is this slow?")
+        #expect(asked.origin == .terminal)
+        #expect(asked.state == .answering)
+        #expect(fixture.store.agySideQuestions?.holdsActivePace == true)
+        #expect(!fixture.store.hasRunningBackgroundWork)
+        #expect(runningChanges.last != true)
 
         await fixture.files.append(
             #"{"step_index":3,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:03Z","content":"It waits on disk."}"# + "\n",
@@ -5599,12 +5599,9 @@ struct AgentChatStoreTests {
         fixture.advance(5)
         await fixture.store.step()
         try await Self.waitUntil {
-            fixture.store.agySideQuestions?.items.first?.status == .idle
+            fixture.store.sideChat.entries.first?.answer == "It waits on disk."
         }
-        #expect(fixture.store.agySideQuestions?.items.first?.previewText == "It waits on disk.")
-        #expect(fixture.store.agySideQuestions?.holdsActivePace == false)
-        #expect(!fixture.store.hasRunningBackgroundWork)
-        #expect(runningChanges.last == false)
+        #expect(fixture.store.sideChat.unreadCount == 0)
 
         await fixture.files.write(
             "side_question_titles: { key: \"\(sideID)\" value: \"Quick /btw\" }\n",
@@ -5614,6 +5611,44 @@ struct AgentChatStoreTests {
         try await Self.waitUntil {
             fixture.store.agySideQuestions == nil
         }
+        #expect(fixture.store.sideChat.entries.map(\.answer) == ["It waits on disk."])
+    }
+
+    @Test func aSideQuestionAskedInChatClaimsItsAnswerAndCountsAsUnread() async throws {
+        let parentID = Self.first
+        let sideID = Self.second
+        let root = "/home/dev/.gemini/antigravity-cli"
+        let transcriptPath = "\(root)/brain/\(parentID)/.system_generated/logs/transcript_full.jsonl"
+        let annotationPath = "\(root)/annotations/\(parentID).pbtxt"
+        let sideCompactPath = "\(root)/brain/\(sideID)/.system_generated/logs/transcript.jsonl"
+
+        let fixture = Fixture(session: parentID, program: .agy)
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: transcriptPath)
+        await fixture.store.step()
+        #expect(fixture.store.supportsSideChat)
+
+        let id = fixture.store.beginSideQuestion("Why  is this slow?")
+        fixture.store.sideQuestionDidSend(id, messageID: UUID())
+        #expect(fixture.store.sideChat.entry(id)?.state == .answering)
+
+        await fixture.files.write("side_question_cascade_ids: \"\(sideID)\"\n", at: annotationPath)
+        await fixture.files.write(
+            #"{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:02Z","content":"<USER_REQUEST>\nWhy is this slow?\n</USER_REQUEST>"}"# + "\n"
+                + #"{"step_index":3,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:03Z","content":"It waits on disk."}"# + "\n",
+            at: sideCompactPath)
+        fixture.advance(5)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.sideChat.entry(id)?.answer == "It waits on disk."
+        }
+        #expect(fixture.store.sideChat.entries.count == 1)
+        #expect(fixture.store.sideChat.entry(id)?.sourceID == sideID)
+        #expect(fixture.store.sideChat.unreadCount == 1)
+        #expect(fixture.store.sideChat.lastAnswer == "It waits on disk.")
+
+        fixture.store.markSideChatRead()
+        #expect(fixture.store.sideChat.unreadCount == 0)
     }
 
     private static func savedIDs(_ cache: VolatileChatTranscriptCache, _ key: ChatCacheKey) async -> [String] {

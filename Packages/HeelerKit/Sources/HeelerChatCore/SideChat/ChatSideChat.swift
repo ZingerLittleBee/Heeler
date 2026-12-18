@@ -1,0 +1,264 @@
+import Foundation
+import HeelerCore
+
+package struct ChatSideQuestionObservation: Equatable, Sendable {
+    package enum Phase: Equatable, Sendable {
+        case answering
+        case answered(String)
+        case failed(String)
+        case ended
+    }
+
+    package var id: String
+    package var question: String?
+    package var phase: Phase
+    package var finishedAt: Date?
+
+    package init(id: String, question: String?, phase: Phase, finishedAt: Date? = nil) {
+        self.id = id
+        self.question = question
+        self.phase = phase
+        self.finishedAt = finishedAt
+    }
+
+    package static func agy(_ snapshot: AgySideQuestionSnapshot) -> [ChatSideQuestionObservation] {
+        snapshot.items.map { item in
+            let phase: Phase
+            switch item.status {
+            case .working:
+                phase = .answering
+            case .idle:
+                if let answer = item.answer {
+                    phase = .answered(answer)
+                } else if let failure = item.failure {
+                    phase = .failed(failure)
+                } else {
+                    phase = .ended
+                }
+            }
+            return ChatSideQuestionObservation(
+                id: item.id, question: item.question, phase: phase, finishedAt: item.lastActivityAt)
+        }
+    }
+}
+
+package struct ChatSideChat: Equatable, Sendable {
+    package enum Origin: Equatable, Sendable {
+        case chat
+        case terminal
+    }
+
+    package enum State: Equatable, Sendable {
+        case asking
+        case answering
+        case answered(String)
+        case cancelled
+        case failed(String)
+        case unconfirmed
+
+        package var isActive: Bool {
+            switch self {
+            case .asking, .answering: true
+            case .answered, .cancelled, .failed, .unconfirmed: false
+            }
+        }
+    }
+
+    package struct Entry: Identifiable, Equatable, Sendable {
+        package let id: UUID
+        package var question: String
+        package var origin: Origin
+        package var state: State
+        package var askedAt: Date
+        package var answeredAt: Date?
+        package var sourceID: String?
+        package var messageID: UUID?
+        package var isUnread = false
+
+        package init(
+            id: UUID, question: String, origin: Origin, state: State, askedAt: Date,
+            answeredAt: Date? = nil, sourceID: String? = nil, messageID: UUID? = nil, isUnread: Bool = false
+        ) {
+            self.id = id
+            self.question = question
+            self.origin = origin
+            self.state = state
+            self.askedAt = askedAt
+            self.answeredAt = answeredAt
+            self.sourceID = sourceID
+            self.messageID = messageID
+            self.isUnread = isUnread
+        }
+
+        package var answer: String? {
+            if case .answered(let text) = state { return text }
+            return nil
+        }
+
+        var awaitsSource: Bool {
+            sourceID == nil && origin == .chat && (state.isActive || state == .unconfirmed)
+        }
+
+        package var answerDuration: TimeInterval? {
+            guard let answeredAt, answer != nil, origin == .chat else { return nil }
+            return max(0, answeredAt.timeIntervalSince(askedAt))
+        }
+    }
+
+    package static let unconfirmedAfter: TimeInterval = 60
+
+    package private(set) var entries: [Entry] = []
+    private var forgottenSourceIDs: Set<String> = []
+
+    package init(entries: [Entry] = []) {
+        self.entries = entries
+    }
+
+    package var activeEntry: Entry? {
+        entries.last { $0.state.isActive }
+    }
+
+    package var isAnswering: Bool { activeEntry != nil }
+
+    package var unreadCount: Int {
+        entries.count { $0.isUnread }
+    }
+
+    package var lastAnswer: String? {
+        entries.last { $0.answer != nil }?.answer
+    }
+
+    package var isEmpty: Bool { entries.isEmpty }
+
+    package func entry(_ id: Entry.ID) -> Entry? {
+        entries.first { $0.id == id }
+    }
+
+    @discardableResult
+    package mutating func ask(_ question: String, id: UUID = UUID(), at date: Date) -> Entry {
+        let entry = Entry(id: id, question: question, origin: .chat, state: .asking, askedAt: date)
+        entries.append(entry)
+        return entry
+    }
+
+    package mutating func sent(_ id: Entry.ID, messageID: UUID?) {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[index].messageID = messageID
+        if entries[index].state == .asking {
+            entries[index].state = .answering
+        }
+    }
+
+    package mutating func withdraw(_ id: Entry.ID) {
+        entries.removeAll { $0.id == id }
+    }
+
+    package mutating func fail(_ id: Entry.ID, reason: String) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].state.isActive else { return }
+        entries[index].state = .failed(reason)
+    }
+
+    package mutating func markUnconfirmed(_ id: Entry.ID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].state.isActive else { return }
+        entries[index].state = .unconfirmed
+    }
+
+    package mutating func cancel(_ id: Entry.ID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].state.isActive else { return }
+        entries[index].state = .cancelled
+        if let source = entries[index].sourceID { forgottenSourceIDs.insert(source) }
+    }
+
+    package mutating func markRead() {
+        for index in entries.indices where entries[index].isUnread {
+            entries[index].isUnread = false
+        }
+    }
+
+    package mutating func clear() {
+        for entry in entries {
+            if let source = entry.sourceID { forgottenSourceIDs.insert(source) }
+        }
+        entries = []
+    }
+
+    package mutating func observe(
+        _ observations: [ChatSideQuestionObservation], at date: Date, markUnread: Bool = true
+    ) {
+        let byID = Dictionary(observations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var claimed = Set(entries.compactMap(\.sourceID))
+        for index in entries.indices {
+            guard let source = entries[index].sourceID, !forgottenSourceIDs.contains(source) else { continue }
+            if let observation = byID[source] {
+                apply(observation, to: index, at: date, markUnread: markUnread)
+            } else if entries[index].state.isActive {
+                entries[index].state = .cancelled
+            }
+        }
+        for index in entries.indices where entries[index].awaitsSource {
+            guard
+                let observation = observations.first(where: { observation in
+                    !claimed.contains(observation.id) && !forgottenSourceIDs.contains(observation.id)
+                        && observation.question.map { ChatSideQuestionRules.matches(entries[index].question, $0) }
+                            == true
+                })
+            else { continue }
+            claimed.insert(observation.id)
+            entries[index].sourceID = observation.id
+            apply(observation, to: index, at: date, markUnread: markUnread)
+        }
+        for observation in observations
+        where !claimed.contains(observation.id) && !forgottenSourceIDs.contains(observation.id) {
+            guard let question = observation.question else { continue }
+            if entries.contains(where: { $0.awaitsSource && ChatSideQuestionRules.matches($0.question, question) }) {
+                continue
+            }
+            claimed.insert(observation.id)
+            entries.append(
+                Entry(
+                    id: UUID(), question: question, origin: .terminal, state: .answering, askedAt: date,
+                    sourceID: observation.id))
+            apply(observation, to: entries.count - 1, at: date, markUnread: false)
+        }
+    }
+
+    package mutating func expireUnmatched(at date: Date, after interval: TimeInterval = unconfirmedAfter) {
+        for index in entries.indices
+        where entries[index].sourceID == nil && entries[index].state == .answering
+            && date.timeIntervalSince(entries[index].askedAt) >= interval
+        {
+            entries[index].state = .unconfirmed
+        }
+    }
+
+    private mutating func apply(
+        _ observation: ChatSideQuestionObservation, to index: Int, at date: Date, markUnread: Bool
+    ) {
+        switch observation.phase {
+        case .answering:
+            switch entries[index].state {
+            case .asking, .answering, .unconfirmed:
+                entries[index].state = .answering
+            case .answered, .cancelled, .failed:
+                break
+            }
+        case .answered(let text):
+            if entries[index].answer != text {
+                let wasAnswered = entries[index].answer != nil
+                entries[index].state = .answered(text)
+                if !wasAnswered {
+                    entries[index].answeredAt = observation.finishedAt.map { max($0, entries[index].askedAt) } ?? date
+                    if markUnread, entries[index].origin == .chat { entries[index].isUnread = true }
+                }
+            }
+        case .failed(let reason):
+            if entries[index].state.isActive || entries[index].state == .unconfirmed {
+                entries[index].state = .failed(reason)
+            }
+        case .ended:
+            if entries[index].state.isActive {
+                entries[index].state = .unconfirmed
+            }
+        }
+    }
+}

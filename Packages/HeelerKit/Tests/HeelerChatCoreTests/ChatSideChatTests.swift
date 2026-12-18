@@ -1,0 +1,229 @@
+import Foundation
+import HeelerChatCore
+import HeelerCore
+import Testing
+
+@Suite struct ChatSideChatTests {
+    private static let start = Date(timeIntervalSince1970: 1_000_000)
+
+    private static func at(_ seconds: TimeInterval) -> Date {
+        start.addingTimeInterval(seconds)
+    }
+
+    private static func asked(_ question: String) -> (ChatSideChat, UUID) {
+        var thread = ChatSideChat()
+        let entry = thread.ask(question, at: start)
+        thread.sent(entry.id, messageID: UUID())
+        return (thread, entry.id)
+    }
+
+    @Test func aSentQuestionClaimsTheMatchingObservationAndKeepsItsAnswer() throws {
+        var (thread, id) = Self.asked("Why  is the build slow?")
+        #expect(thread.entry(id)?.state == .answering)
+        #expect(thread.isAnswering)
+
+        thread.observe([.init(id: "side-1", question: "Why is the build slow?", phase: .answering)], at: Self.at(2))
+        #expect(thread.entry(id)?.sourceID == "side-1")
+        #expect(thread.entries.count == 1)
+
+        thread.observe(
+            [.init(id: "side-1", question: "Why is the build slow?", phase: .answered("Disk."), finishedAt: Self.at(9))],
+            at: Self.at(10))
+        let entry = try #require(thread.entry(id))
+        #expect(entry.answer == "Disk.")
+        #expect(entry.answerDuration == 9)
+        #expect(entry.isUnread)
+        #expect(thread.unreadCount == 1)
+        #expect(thread.lastAnswer == "Disk.")
+        #expect(!thread.isAnswering)
+
+        thread.observe([], at: Self.at(20))
+        #expect(thread.entry(id)?.answer == "Disk.", "agy forgets a dismissed side question; the thread keeps it")
+
+        thread.markRead()
+        #expect(thread.unreadCount == 0)
+    }
+
+    @Test func aQuestionAskedInTheTerminalJoinsTheThreadWithoutCountingAsUnread() throws {
+        var thread = ChatSideChat()
+
+        thread.observe([.init(id: "side-1", question: nil, phase: .answering)], at: Self.at(1))
+        #expect(thread.isEmpty, "a question is shown once its text is known")
+
+        thread.observe([.init(id: "side-1", question: "What changed?", phase: .answering)], at: Self.at(2))
+        let entry = try #require(thread.entries.first)
+        #expect(entry.origin == .terminal)
+        #expect(entry.state == .answering)
+
+        thread.observe([.init(id: "side-1", question: "What changed?", phase: .answered("Two files."))], at: Self.at(3))
+        #expect(thread.entries.first?.answer == "Two files.")
+        #expect(thread.unreadCount == 0)
+        #expect(thread.entries.first?.answerDuration == nil)
+    }
+
+    @Test func aSideQuestionThatVanishesWhileAnsweringIsCancelled() {
+        var (thread, id) = Self.asked("Why?")
+        thread.observe([.init(id: "side-1", question: "Why?", phase: .answering)], at: Self.at(1))
+
+        thread.observe([], at: Self.at(2))
+
+        #expect(thread.entry(id)?.state == .cancelled)
+    }
+
+    @Test func aQuestionWithNoSideQuestionInAMinuteIsUnconfirmedUntilOneArrives() {
+        var (thread, id) = Self.asked("Why?")
+
+        thread.expireUnmatched(at: Self.at(59))
+        #expect(thread.entry(id)?.state == .answering)
+        thread.expireUnmatched(at: Self.at(60))
+        #expect(thread.entry(id)?.state == .unconfirmed)
+
+        thread.observe([.init(id: "side-1", question: "Why?", phase: .answered("Because."))], at: Self.at(70))
+
+        #expect(thread.entries.count == 1)
+        #expect(thread.entry(id)?.answer == "Because.")
+    }
+
+    @Test func anEndedSideQuestionWithNoAnswerIsUnconfirmedAndAFailureIsShown() {
+        var (thread, id) = Self.asked("One")
+        let second = thread.ask("Two", at: Self.at(1)).id
+        thread.sent(second, messageID: nil)
+
+        thread.observe(
+            [
+                .init(id: "a", question: "One", phase: .ended),
+                .init(id: "b", question: "Two", phase: .failed("Quota exceeded.")),
+            ], at: Self.at(5))
+
+        #expect(thread.entry(id)?.state == .unconfirmed)
+        #expect(thread.entry(second)?.state == .failed("Quota exceeded."))
+    }
+
+    @Test func cancelledAndClearedSideQuestionsStayForgotten() {
+        var (thread, id) = Self.asked("Why?")
+        thread.observe([.init(id: "side-1", question: "Why?", phase: .answering)], at: Self.at(1))
+        thread.cancel(id)
+
+        thread.observe([.init(id: "side-1", question: "Why?", phase: .answered("Late."))], at: Self.at(2))
+        #expect(thread.entry(id)?.state == .cancelled)
+        #expect(thread.entries.count == 1)
+
+        thread.observe([.init(id: "side-2", question: "Other?", phase: .answered("Yes."))], at: Self.at(3))
+        #expect(thread.entries.count == 2)
+        thread.clear()
+        thread.observe([.init(id: "side-2", question: "Other?", phase: .answered("Yes."))], at: Self.at(4))
+
+        #expect(thread.isEmpty)
+    }
+
+    @Test func aRefusedQuestionLeavesTheThreadAndAFailedSendIsShown() {
+        var thread = ChatSideChat()
+        let refused = thread.ask("Refused", at: Self.start).id
+        let failed = thread.ask("Failed", at: Self.start).id
+
+        thread.withdraw(refused)
+        thread.fail(failed, reason: "Offline.")
+
+        #expect(thread.entries.map(\.id) == [failed])
+        #expect(thread.entry(failed)?.state == .failed("Offline."))
+        #expect(!thread.isAnswering)
+    }
+
+    @Test func agyItemsBecomeObservations() {
+        let snapshot = AgySideQuestionSnapshot(
+            items: [
+                .init(id: "a", title: "", status: .working, question: "Q1"),
+                .init(id: "b", title: "", status: .idle, question: "Q2", answer: "A2"),
+                .init(id: "c", title: "", status: .idle, question: "Q3", failure: "F3"),
+                .init(id: "d", title: "", status: .idle, question: "Q4"),
+            ], isLive: true)
+
+        #expect(
+            ChatSideQuestionObservation.agy(snapshot).map(\.phase) == [
+                .answering, .answered("A2"), .failed("F3"), .ended,
+            ])
+    }
+
+    @Test func aSideQuestionIsSentAsBtwWithItsWhitespaceFolded() {
+        #expect(ChatSideQuestionRules.outgoingText("  why\n is  it slow? ") == "/btw why is it slow? ")
+        #expect(ChatSideQuestionRules.validate(" \n ") == .invalidText("Type a question first."))
+        #expect(ChatSideQuestionRules.validate("\u{200B}") == .invalidText("Type a question first."))
+        #expect(
+            ChatSideQuestionRules.validate("a\u{1B}[2J")
+                == .invalidText("The message contains terminal control characters."))
+        #expect(ChatSideQuestionRules.validate("why?") == nil)
+    }
+
+    @Test func onlyAgyOffersSideChat() {
+        #expect(ChatProgram.allCases.filter(ChatSideQuestionRules.supports) == [.agy])
+    }
+
+    private static func agyScreen(_ card: [String]) -> ANSIScreen {
+        let rows = ["  Antigravity CLI"] + card + [String(repeating: "─", count: 60), ">", String(repeating: "─", count: 60)]
+        return ANSIScreenDecoder.decode(rows.joined(separator: "\r\n"))
+    }
+
+    private static let working = agyScreen([
+        " ┃ /btw what is 2+2? answer in one", " ┃ short sentence", " ┃", " ┃ ⣽  Working... (Enter/Esc to cancel)",
+    ])
+
+    private static let answered = agyScreen([
+        " ┃ /btw what is 2+2?", " ┃", " ┃   It is 4.", " ┃ Tab to expand · Enter/Esc to dismiss",
+    ])
+
+    @Test func agysSideQuestionCardIsRead() throws {
+        let working = try #require(ChatSideQuestionCard.read(Self.working, program: .agy))
+        #expect(working == ChatSideQuestionCard(question: "what is 2+2? answer in one short sentence", phase: .answering))
+        #expect(working.shows("what is 2+2?  answer in one short sentence"))
+        #expect(!working.shows("what is 3+3?"))
+
+        #expect(
+            ChatSideQuestionCard.read(Self.answered, program: .agy)
+                == ChatSideQuestionCard(question: "what is 2+2?", phase: .answered))
+        #expect(ChatSideQuestionCard.read(Self.agyScreen([" ┃ plain quote"]), program: .agy) == nil)
+        #expect(ChatSideQuestionCard.read(Self.working, program: .grok) == nil)
+    }
+
+    private actor Terminal {
+        var screens: [ANSIScreen]
+        var keys: [[String]] = []
+
+        init(_ screens: [ANSIScreen]) { self.screens = screens }
+
+        func read() -> ANSIScreen {
+            screens.count > 1 ? screens.removeFirst() : screens[0]
+        }
+
+        func send(_ keys: [String]) { self.keys.append(keys) }
+    }
+
+    private static func io(_ terminal: Terminal) -> BlockedScreenIO {
+        BlockedScreenIO(
+            readScreen: { await terminal.read() },
+            sendKeys: { await terminal.send($0) },
+            paste: { _ in })
+    }
+
+    @Test func stopPressesEscapeOnlyWhileTheCardStillAnswersThatQuestion() async {
+        let answering = Terminal([Self.working])
+        #expect(
+            await ChatSideQuestionControl.stop(
+                question: "what is 2+2? answer in one short sentence", program: .agy, io: Self.io(answering)) == .sent)
+        #expect(await answering.keys == [["esc"]])
+
+        let other = Terminal([Self.working])
+        #expect(await ChatSideQuestionControl.stop(question: "Different?", program: .agy, io: Self.io(other)) == .notShowing)
+        #expect(await other.keys.isEmpty)
+
+        let finished = Terminal([Self.answered])
+        #expect(await ChatSideQuestionControl.stop(question: "what is 2+2?", program: .agy, io: Self.io(finished)) == .notShowing)
+        #expect(await finished.keys.isEmpty)
+    }
+
+    @Test func anotherSideQuestionWaitsWhileOneIsAnswering() async {
+        #expect(
+            await ChatSideQuestionControl.preflight(program: .agy, io: Self.io(Terminal([Self.working])))
+                == .inputNotReady(ChatSideQuestionControl.busyReason))
+        #expect(await ChatSideQuestionControl.preflight(program: .agy, io: Self.io(Terminal([Self.answered]))) == nil)
+    }
+}

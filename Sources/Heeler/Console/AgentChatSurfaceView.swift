@@ -218,14 +218,6 @@ struct AgentChatSurfaceView: View {
                 }
             }
         }
-        .sheet(isPresented: $presentationModel.isShowingSideQuestions) {
-            if let chat {
-                ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) {
-                    ChatSideQuestionsSheet(
-                        chat: chat, isHostConnected: isHostConnected, sheetPresentation: $0)
-                }
-            }
-        }
         .sheet(isPresented: $presentationModel.isShowingSteps) {
             if let chat {
                 ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) {
@@ -502,9 +494,135 @@ struct AgentChatSurfaceView: View {
         }
     }
 
+    private var supportsSideChat: Bool {
+        guard let chat, chat.supportsSideChat else { return false }
+        return showsChatInput && !console.isSavedChat(agent.id)
+    }
+
+    private var showsSideChatPanel: Bool {
+        presentationModel.isShowingSideChat && supportsSideChat && presentation == .timeline
+    }
+
+    private var sideChatFloatsOverComposer: Bool {
+        horizontalSizeClass != .regular
+    }
+
+    @ViewBuilder
+    private var sideChatPanel: some View {
+        if showsSideChatPanel, let chat {
+            ChatSideChatPanel(
+                thread: chat.sideChat,
+                isAgentWorking: agent.agent.status == .working,
+                heldReason: sideChatHeldReason,
+                isSending: presentationModel.isSendingSideQuestion,
+                draft: $presentationModel.sideChatDraft,
+                notice: presentationModel.sideChatNotice,
+                focusesOnAppear: presentationModel.focusesSideChatOnOpen,
+                send: { question in Task { await askSideQuestion(question) } },
+                stop: { Task { await stopSideQuestion() } },
+                clear: { Task { await chat.clearSideChat() } },
+                collapse: { setSideChatOpen(false) })
+            .frame(
+                maxWidth: sideChatFloatsOverComposer ? .infinity : 420,
+                maxHeight: sideChatFloatsOverComposer ? 520 : 560)
+            .padding(.horizontal, sideChatFloatsOverComposer ? 12 : 16)
+            .padding(.bottom, sideChatFloatsOverComposer ? 6 : 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .transition(
+                reduceMotion ? .opacity : .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity))
+            .onChange(of: chat.sideChat.unreadCount, initial: true) { _, count in
+                if count > 0 { chat.markSideChatRead() }
+            }
+        }
+    }
+
+    private var sideChatHeldReason: String? {
+        if !isHostConnected { return String(localized: "Waiting for the Host connection") }
+        if agent.agent.status == .blocked { return ComposerRefusal.agentBlocked.message }
+        return nil
+    }
+
+    private func setSideChatOpen(_ open: Bool) {
+        if open { presentationModel.composerKeyboardDismissRequest += 1 }
+        presentationModel.focusesSideChatOnOpen = open
+        withAnimation(reduceMotion ? nil : .spring(response: 0.266, dampingFraction: 1)) {
+            presentationModel.isShowingSideChat = open
+        }
+        if open { chat?.markSideChatRead() }
+    }
+
+    private var sideQuestionPolicy: ComposerDeliveryPolicy? {
+        guard let chat else { return nil }
+        return chatSendPolicy.sideQuestion(program: program, io: chat.screenIO)
+    }
+
+    private func askSideQuestion(_ question: String) async {
+        guard let chat, let policy = sideQuestionPolicy, !presentationModel.isSendingSideQuestion else { return }
+        if let refusal = ChatSideQuestionRules.validate(question) {
+            presentationModel.sideChatNotice = refusal.message
+            return
+        }
+        presentationModel.isSendingSideQuestion = true
+        presentationModel.sideChatNotice = nil
+        defer { presentationModel.isSendingSideQuestion = false }
+        let id = chat.beginSideQuestion(question)
+        presentationModel.sideChatDraft = ""
+        let result = await composer.sendSideQuestion(question, id: id, policy: policy)
+        switch result {
+        case .deliveredViaPrompt, .submittedViaAttach, .deliveredViaAttach, .pressedKey:
+            chat.sideQuestionDidSend(id, messageID: id)
+        case .outcomeUnknown:
+            chat.sideQuestionDidSend(id, messageID: id)
+            chat.syncSideQuestionDelivery([id: .outcomeUnknown])
+        case .refused(let refusal):
+            chat.sideQuestionWasRefused(id)
+            restoreSideChatDraft(question)
+            presentationModel.sideChatNotice = refusal.message
+        case .failed:
+            if case .failed(let detail) = composer.sideQuestionState(id) {
+                chat.sideQuestionDidFail(id, reason: detail)
+            } else {
+                chat.sideQuestionDidFail(id, reason: AgentChatStore.sideQuestionNotTaken)
+            }
+        case .ignored:
+            chat.sideQuestionWasRefused(id)
+            restoreSideChatDraft(question)
+        }
+    }
+
+    private func restoreSideChatDraft(_ question: String) {
+        let current = presentationModel.sideChatDraft
+        presentationModel.sideChatDraft = current.isEmpty ? question : "\(question)\n\(current)"
+    }
+
+    private func stopSideQuestion() async {
+        guard let chat, let active = chat.sideChat.activeEntry else { return }
+        if case .failed(let reason) = await chat.stopSideQuestion(active.id) {
+            presentationModel.sideChatNotice = reason
+        }
+    }
+
+    private var sideQuestionDeliveries: [UUID: AgentComposerStore.DeliveryState] {
+        Dictionary(
+            composer.messages.filter(\.isSideQuestion).map { ($0.id, $0.state) },
+            uniquingKeysWith: { _, last in last })
+    }
+
     private var chatSurface: some View {
         conversation
         .overlay(alignment: .bottom) { floatingTimelineControls }
+        .overlay(alignment: .bottomLeading) {
+            if !sideChatFloatsOverComposer { sideChatPanel }
+        }
+        .onChange(of: sideQuestionDeliveries) { _, states in
+            chat?.syncSideQuestionDelivery(states)
+        }
+        .onChange(of: presentationModel.sideChatDraft) { _, _ in
+            if presentationModel.sideChatNotice != nil { presentationModel.sideChatNotice = nil }
+        }
+        .onChange(of: supportsSideChat) { _, supported in
+            if !supported, presentationModel.isShowingSideChat { presentationModel.isShowingSideChat = false }
+        }
         .overlay(alignment: .bottom) {
             if let whatsNew, offersConversationSwitch, showsChatInput, presentation == .timeline,
                 !showsBlockedCard
@@ -548,6 +666,9 @@ struct AgentChatSurfaceView: View {
             if showsChatInput {
                 KeyedContent(key: composerChromeKey) { composerChrome }
                     .equatable()
+                    .opacity(showsSideChatPanel && sideChatFloatsOverComposer ? 0 : 1)
+                    .allowsHitTesting(!(showsSideChatPanel && sideChatFloatsOverComposer))
+                    .accessibilityHidden(showsSideChatPanel && sideChatFloatsOverComposer)
                     .environment(\.chatDepartureStatus, departureStatus)
                     // Its own background, so the fade rides every change of the
                     // Composer's place and height with it: the keyboard, the
@@ -594,6 +715,13 @@ struct AgentChatSurfaceView: View {
                 .allowsHitTesting(isToolsShown)
                 .accessibilityElement(children: isToolsShown ? .contain : .ignore)
                 .accessibilityHidden(!isToolsShown)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if sideChatFloatsOverComposer {
+                sideChatPanel
+                    .keyboardLiftPadding(keyboardInset, restingInset: 0, isEnabled: true)
+                    .padding(.top, headerObstruction + 8)
             }
         }
         .padding(.top, topInset)
@@ -671,6 +799,8 @@ struct AgentChatSurfaceView: View {
             onArtifactHeightChange: { height in
                 if artifactControlHeight != height { artifactControlHeight = height }
             },
+            showsSideChat: supportsSideChat && !showsSideChatPanel,
+            openSideChat: { setSideChatOpen(true) },
             collapse: { presentationModel.collapseRequest += 1 },
             openArtifacts: {
                 presentationModel.composerKeyboardDismissRequest += 1
@@ -2974,7 +3104,6 @@ struct AgentChatSurfaceView: View {
                     isFolded: foldsBackgroundWork,
                     toggleFold: { foldsBackgroundWork.toggle() },
                     openSwarm: { presentationModel.isShowingSwarm = true },
-                    openSideQuestions: { presentationModel.isShowingSideQuestions = true },
                     isStepsFolded: foldsSteps,
                     toggleStepsFold: { foldsSteps.toggle() },
                     openSteps: { presentationModel.isShowingSteps = true },
@@ -3429,6 +3558,8 @@ private struct ChatFloatingTimelineControlsOverlay: View {
     let isHoldingTopJump: Bool
     let onCollapseHeightChange: (CGFloat) -> Void
     let onArtifactHeightChange: (CGFloat) -> Void
+    let showsSideChat: Bool
+    let openSideChat: () -> Void
     let collapse: () -> Void
     let openArtifacts: () -> Void
     let jumpPrevious: () -> Void
@@ -3440,6 +3571,13 @@ private struct ChatFloatingTimelineControlsOverlay: View {
     var body: some View {
         let isReady = timeline.state.isReady
         HStack(alignment: .bottom, spacing: 0) {
+            if showsSideChat, showsTimeline, isReady, let chat {
+                ChatSideChatButton(
+                    isAnswering: chat.sideChat.isAnswering,
+                    unreadCount: chat.sideChat.unreadCount,
+                    open: openSideChat)
+                    .padding(.leading, -ChatMessageJumpControl.hitInset)
+            }
             Spacer(minLength: 0)
             ChatCollapseTrajectoryButton(
                 isVisible: showsTimeline && isReady && controls.canCollapseTrajectory,
@@ -3517,7 +3655,6 @@ private struct BackgroundWorkInset: View {
     let isFolded: Bool
     let toggleFold: () -> Void
     let openSwarm: () -> Void
-    let openSideQuestions: () -> Void
     let isStepsFolded: Bool
     let toggleStepsFold: () -> Void
     let openSteps: () -> Void
@@ -3555,8 +3692,6 @@ private struct BackgroundWorkInset: View {
             open: open,
             swarm: chat.agySwarm,
             openSwarm: openSwarm,
-            sideQuestions: chat.agySideQuestions,
-            openSideQuestions: openSideQuestions,
             steps: visibleSteps,
             isStepsRunning: isStepsRunning,
             isStepsFolded: isStepsFolded,

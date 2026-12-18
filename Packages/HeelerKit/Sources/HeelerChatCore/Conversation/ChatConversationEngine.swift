@@ -627,7 +627,6 @@ package actor ChatConversationEngine {
     private var agyWorkerPeek: PeekedConversation?
     private let agySideQuestionLimits: AgySideQuestionFollower.Limits
     private var agySideQuestions = AgySideQuestionFollower()
-    private var agySideQuestionPeek: PeekedConversation?
     private var claudeAgentPeek: PeekedConversation?
     /// Where the Agent's own program keeps Transcripts, from a check of its process
     /// (ADR 0034): Claude Code's config dir, or Pi's or Oh My Pi's sessions folder.
@@ -1749,6 +1748,10 @@ package actor ChatConversationEngine {
         return agySwarm.snapshot(isLive: false, at: date)
     }
 
+    package func wakeAgySideQuestions() {
+        agySideQuestions.wake()
+    }
+
     package func followAgySideQuestions() async -> AgySideQuestionSnapshot? {
         guard reference.program == .agy else { return nil }
         let date = now()
@@ -1893,69 +1896,6 @@ package actor ChatConversationEngine {
             inFolder: AgyTranscriptLocator.folder(in: root, id: workerID))
         guard RemoteFilePath.isAcceptable(workerPath) else { return .failure(.gone) }
         return .success(workerPath)
-    }
-
-    package func agySideQuestionTranscript(
-        of conversationID: String, isWorking: Bool, loadsEarlier: Bool = false
-    ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
-        let paths: (parent: String, full: String, compact: String)
-        switch agySideQuestionPaths(conversationID) {
-        case .success(let resolved): paths = resolved
-        case .failure(let failure): return .failure(failure)
-        }
-        let currentFull = agySideQuestionPeek?.path == paths.full ? agySideQuestionPeek : nil
-        let (fullPeek, fullResult) = await peekedTranscript(
-            currentFull, path: paths.full, isWorking: isWorking, loadsEarlier: loadsEarlier,
-            makeReducer: { AgyTranscriptReducer() })
-        guard !Task.isCancelled,
-            case .following(let currentParent) = snapshot.phase,
-            currentParent == paths.parent
-        else {
-            return .failure(.notFollowing)
-        }
-        switch fullResult {
-        case .success, .failure(.notFollowing), .failure(.tooLong):
-            agySideQuestionPeek = fullPeek
-            return fullResult
-        case .failure(.unreadable):
-            if currentFull != nil || agySideQuestionPeek?.path != paths.compact {
-                agySideQuestionPeek = fullPeek
-            }
-            return fullResult
-        case .failure(.gone):
-            let currentCompact = agySideQuestionPeek?.path == paths.compact ? agySideQuestionPeek : nil
-            let (compactPeek, compactResult) = await peekedTranscript(
-                currentCompact, path: paths.compact, isWorking: isWorking, loadsEarlier: loadsEarlier,
-                makeReducer: { AgyTranscriptReducer() })
-            guard !Task.isCancelled,
-                case .following(let afterCompactParent) = snapshot.phase,
-                afterCompactParent == paths.parent
-            else {
-                return .failure(.notFollowing)
-            }
-            agySideQuestionPeek = compactPeek
-            return compactResult
-        }
-    }
-
-    private func agySideQuestionPaths(
-        _ conversationID: String
-    ) -> Result<(parent: String, full: String, compact: String), ChatToolOutputFailure> {
-        guard reference.program == .agy,
-            case .following(let path) = snapshot.phase
-        else {
-            return .failure(.notFollowing)
-        }
-        guard let sideID = ConversationReference.canonicalUUID(conversationID) else {
-            return .failure(.gone)
-        }
-        let root = AgyTranscriptLocator.root(ofTranscript: path)
-        guard let fullPath = AgySwarmFollower.fullTranscriptPath(in: root, conversationID: sideID),
-            let compactPath = AgySwarmFollower.compactTranscriptPath(in: root, conversationID: sideID)
-        else {
-            return .failure(.gone)
-        }
-        return .success((parent: path, full: fullPath, compact: compactPath))
     }
 
     package func claudeAgentTranscript(
@@ -2113,18 +2053,6 @@ package actor ChatConversationEngine {
     ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
         guard let reference = tool.output, let peek = agyWorkerPeek,
             case .success(let workerPath) = agySwarmPath(conversationID), peek.path == workerPath
-        else {
-            return .failure(.notFollowing)
-        }
-        return await peekedOutput(of: tool, at: reference, in: peek)
-    }
-
-    package func agySideQuestionOutput(
-        of conversationID: String, tool: ChatToolActivity
-    ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
-        guard let reference = tool.output, let peek = agySideQuestionPeek,
-            case .success(let paths) = agySideQuestionPaths(conversationID),
-            peek.path == paths.full || peek.path == paths.compact
         else {
             return .failure(.notFollowing)
         }
@@ -2806,7 +2734,6 @@ package actor ChatConversationEngine {
         endOlderSearch()
         source = nil
         reducer = nil
-        agySideQuestionPeek = nil
         isCacheBacked = false
         update {
             $0.phase = .unavailable(reason)
