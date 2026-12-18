@@ -11,8 +11,6 @@ import HeelerChatCoreTestSupport
 import HeelerDomainTestSupport
 import HeelerExtensionCore
 
-/// A herdr TUI Host that still names the session Claude Code was copied away
-/// from (#1273).
 @MainActor
 @Suite("herdr TUI Claude session")
 struct HerdrTUIClaudeSessionTests {

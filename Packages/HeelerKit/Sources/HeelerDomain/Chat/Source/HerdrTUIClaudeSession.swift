@@ -3,9 +3,6 @@ import HeelerExtensionCore
 import HeelerCore
 import HeelerChatCore
 
-/// herdr can keep naming the conversation Claude Code has left, as after the
-/// session is copied to another account (#1273). The process's own registry
-/// entry names the one it is in (ADR 0034).
 @MainActor
 package final class HerdrTUIClaudeSession {
     private struct Process {
@@ -34,8 +31,6 @@ package final class HerdrTUIClaudeSession {
         self.processInfo = processInfo
     }
 
-    /// herdr's record, naming the session the process is in where that differs.
-    /// A read that says nothing leaves the last answer for the same report.
     package func follow(_ record: Agent) async -> Agent {
         guard let reported = record.agentSession,
             case .bound(let reference) = ConversationReference.resolve(reported), reference.program == .claude
@@ -56,8 +51,6 @@ package final class HerdrTUIClaudeSession {
         return move.map { record.applyingAgentSession($0.session) } ?? record
     }
 
-    /// The config folder of a session `follow` moved to, which can be one no
-    /// added Account names.
     package func configRoot(for reference: ConversationReference) -> String? {
         configRoots[reference.sessionID]
     }
@@ -80,8 +73,6 @@ package final class HerdrTUIClaudeSession {
             .map { ($0.sessionID, process.configRoot) }
     }
 
-    /// The foreground job's leader when it is Claude Code, else the only Claude
-    /// Code in the job.
     private static func claudeCodePID(in info: PaneProcessInfo) -> String? {
         let found = (info.foregroundProcesses ?? []).filter {
             HerdrCoreSessionBinder.isClaudeCode(.init(name: $0.name))

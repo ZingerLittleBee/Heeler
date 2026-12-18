@@ -31,7 +31,6 @@ package struct AgentChatSource: Sendable {
     package var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
     package var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
     package var sessionSeed: @MainActor @Sendable () -> AgentSessionSeed? = { nil }
-    /// The config folder of a session `agentInfo` named in herdr's place.
     package var movedTranscriptRoot: (@MainActor @Sendable (ConversationReference) -> String?)? = nil
     package var onConversationFollowed: (@MainActor @Sendable () -> Void)? = nil
     package var rememberSwitch: (@MainActor @Sendable (_ reported: String?, _ target: String) -> Void)? = nil
