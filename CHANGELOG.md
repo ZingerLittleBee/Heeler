@@ -40,6 +40,7 @@ Entries reference the pull request that made the change.
 - Read the day you hold in the **Usage** tab's chart, or tap on an iPad. West of UTC, as in the Americas, holding a day's point read the day before and moved the line there. East of UTC, holding just left of a point did the same. (PR #1239)
 - Keep an Antigravity CLI **Chat**, its background work, and **Swarm** member progress in sync after you rewind the conversation. Antigravity CLI keeps the rolled-back steps in its transcript and writes the new ones after them, so Chat showed none of the new messages until the conversation went past where it had been before the rewind. Chat now replaces the rolled-back steps with the new ones. (PR #1255)
 - Stop Heeler from closing on an iPhone while the **Agents** or **Terminals** filter is open as Hosts connect. When a Host finished connecting, the **New** button could appear next to **Filter Agents** or **Filter by Host** and close its list partway through opening, which crashed the app. The list now opens below the button and stays open while the buttons beside it change. Reported by neohob on #1187. (PR #1259)
+- Keep your typed answer when you pick an option on a card with several questions. The text stays in **Type your own answer**, dimmed while the option is your answer, and tapping the field switches back to it. (#1292)
 
 ## [0.1.28]
 

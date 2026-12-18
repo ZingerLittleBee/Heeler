@@ -137,7 +137,13 @@ struct QuestionFormCard: View {
             if !question.hasPreviews, !question.isMultiSelect || form.writesInWithSelection {
                 BlockedTextField(
                     placeholder: String(localized: "Type your own answer"),
-                    text: Binding(get: { draft.text }, set: { draft.type($0) }), isFocused: $isTextFocused)
+                    text: Binding(get: { draft.text }, set: { if $0 != draft.text { draft.type($0) } }),
+                    isFocused: $isTextFocused)
+                    // Dimmed while an option is the answer instead.
+                    .opacity(question.isMultiSelect || draft.usesText(at: page) || draft.text.isEmpty ? 1 : 0.5)
+                    .onChange(of: isTextFocused) { _, focused in
+                        if focused { draft.selectText() }
+                    }
             }
             HStack(spacing: 8) {
                 if page > 0 {

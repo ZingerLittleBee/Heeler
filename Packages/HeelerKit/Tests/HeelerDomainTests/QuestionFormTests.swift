@@ -250,6 +250,23 @@ struct QuestionFormTests {
         #expect(first.answers == [.option(0), .option(1)])
     }
 
+    @Test func pickingAnOptionKeepsTheTypedAnswerToGoBackTo() throws {
+        let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
+        var draft = QuestionFormDraft(form: form)
+        draft.go(to: 1)
+        draft.type("Huge")
+        #expect(draft.answer(at: 1) == .text("Huge"))
+        draft.choose(0)
+        #expect(draft.text == "Huge")
+        #expect(draft.isChosen(0))
+        #expect(draft.answer(at: 1) == .option(0))
+        draft.selectText()
+        #expect(!draft.isChosen(0))
+        #expect(draft.answer(at: 1) == .text("Huge"))
+        draft.type("")
+        #expect(draft.answer(at: 1) == .option(0))
+    }
+
     @Test func theReviewMustListTheAnswersGiven() throws {
         let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
         let review = try Self.dialog("claude-14-c4-review")
