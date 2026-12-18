@@ -608,6 +608,18 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }.value
     }
 
+    /// `readAgentScreen` with up to `lines` of scrollback above it.
+    package func readAgentHistory(_ paneID: String, lines: Int) async throws -> ANSIScreen {
+        let read = try await session.withTransport { transport in
+            try await transport.readAgent(
+                AgentReadParams(source: .recent, target: paneID, format: .ansi, lines: lines, stripANSI: false))
+        }
+        let text = read.text
+        return await Task.detached(priority: .userInitiated) {
+            ANSIScreenDecoder.decode(text)
+        }.value
+    }
+
     package func readTerminalScreen(_ paneID: String) async throws -> ANSIScreen {
         let read = try await session.withTransport { transport in
             try await transport.readPane(
