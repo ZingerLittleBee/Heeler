@@ -74,7 +74,8 @@ package enum AgyAnswer {
         let lines = stdout.split(whereSeparator: \.isNewline)
         if lines.contains("HEELER_AGY_DELIVERED") { return .delivered }
         if lines.contains("HEELER_AGY_ABSENT") { return .absent }
-        return .unknown
+        if lines.contains("HEELER_AGY_UNKNOWN") || lines.contains("HEELER_AGY_SENDING") { return .unknown }
+        return .absent
     }
 
     private static let python = #"""
@@ -151,6 +152,7 @@ package enum AgyAnswer {
                 done("ABSENT")
         except Exception:
             done("ABSENT")
+        print("HEELER_AGY_SENDING", flush=True)
         try:
             call(matches[0][0], "HandleCascadeUserInteraction", matches[0][1])
         except urllib.error.HTTPError:
