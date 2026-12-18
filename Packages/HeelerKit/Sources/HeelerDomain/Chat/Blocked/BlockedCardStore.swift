@@ -124,7 +124,6 @@ package final class BlockedCardStore {
     }
     @ObservationIgnored private var terminalPreamble: String?
     @ObservationIgnored private var recentProse: [String] = []
-    /// The conversation's last entry, now and when the screen was read.
     @ObservationIgnored private var lastEntryID: ChatEntryID?
     @ObservationIgnored private var preambleAnchor: ChatEntryID?
     @ObservationIgnored private var preambleGeneration: Int?
@@ -371,7 +370,6 @@ package final class BlockedCardStore {
         }
         recentProse = prose
         lastEntryID = transcript.entries.last?.id
-        // The conversation moved on after the question closed.
         if terminalPreamble != nil, !showsQuestionCard, lastEntryID != preambleAnchor {
             terminalPreamble = nil
         }
@@ -1858,7 +1856,6 @@ package final class BlockedCardStore {
         if case .card(let card) = content { card.dialog.kind == .claudeQuestion } else { false }
     }
 
-    /// One read per question: what Claude wrote above it.
     private func readPreambleIfNeeded() {
         guard case .card(let card) = content, card.dialog.kind == .claudeQuestion,
               let readHistory = io.readHistory

@@ -608,7 +608,6 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }.value
     }
 
-    /// `readAgentScreen` with up to `lines` of scrollback above it.
     package func readAgentHistory(_ paneID: String, lines: Int) async throws -> ANSIScreen {
         let read = try await session.withTransport { transport in
             try await transport.readAgent(

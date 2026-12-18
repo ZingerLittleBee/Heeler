@@ -1,8 +1,6 @@
 import Foundation
 import HeelerCore
 
-/// The reply Claude Code printed above an open question. It can stay out of
-/// the transcript until the question is answered, so only the screen has it.
 package enum ClaudeQuestionPreamble {
     package static func text(above top: Int, in screen: ANSIScreen) -> String? {
         var body: [String] = []
@@ -43,8 +41,6 @@ package enum ClaudeQuestionPreamble {
             of: #"^(Ran|Read|Searched( for)?|Listed|Called|Wrote|Edited) .*\d"#, options: .regularExpression) != nil
     }
 
-    /// Whether `conversation` already shows `preamble`, comparing letters and
-    /// digits only since the terminal wraps lines and drops Markdown marks.
     package static func isShown(_ preamble: String, in conversation: [String]) -> Bool {
         let opening = comparable(preamble).prefix(48)
         return conversation.contains { comparable($0).contains(opening) }

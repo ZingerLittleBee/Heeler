@@ -12,8 +12,6 @@ package struct BlockedHistory: Equatable, Sendable {
     /// Codex's asynchronous answers by question id.
     package private(set) var queuedAnswers: [String: String] = [:]
 
-    /// The reply above an open question, read from the terminal while the
-    /// transcript does not have it.
     package var terminalReply: TerminalReply?
 
     package struct TerminalReply: Equatable, Sendable {

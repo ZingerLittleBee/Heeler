@@ -18,7 +18,6 @@ package struct BlockedScreenIO: Sendable {
     package var holdsDialogsWhileUnknown = false
     package var checksTrustWithStaleWorkingReport = false
     package var readScreen: @Sendable () async throws -> ANSIScreen
-    /// The screen with recent scrollback. Nil where the Host cannot read it.
     package var readHistory: (@Sendable () async throws -> ANSIScreen)? = nil
     package var readOpensAttach = false
     package var sendKeys: @Sendable ([String]) async throws -> Void
