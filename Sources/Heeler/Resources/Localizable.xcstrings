@@ -44443,6 +44443,29 @@
         }
       }
     },
+    "Launch Preset the Agent was started with" : {
+      "comment" : "Description of the launch_preset Agent List Field in the field picker.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントの起動に使った起動プリセット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动 Agent 时使用的启动预设"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動 Agent 時使用的啟動預設集"
+          }
+        }
+      }
+    },
     "Launch Presets" : {
       "localizations" : {
         "ja" : {
