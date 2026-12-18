@@ -52,6 +52,8 @@ struct ConsoleTabBarBridge: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> BridgeView {
+        request.hidesBar = hidesBar
+        request.chromeScheme = chromeScheme
         let view = BridgeView(request: request)
         request.bridges.add(view)
         return view
