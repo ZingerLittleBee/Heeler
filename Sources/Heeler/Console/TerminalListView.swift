@@ -37,14 +37,6 @@ struct TerminalListView: View {
     @State private var closeFailure: String?
     @State private var hiddenSidebarCache = HiddenTerminalListCache()
 
-    /// Between Workspace cards; the header's own 44-point row already
-    /// separates collapsed ones.
-    private static let workspaceSpacing: CGFloat = 0
-    /// Above and below a Workspace header in place of the grouped list's
-    /// own header padding, so collapsed Workspaces stack like rows; the
-    /// 44-point target stays.
-    private static let workspaceHeaderPadding: CGFloat = 3
-
     private func capabilities(of terminal: ConsoleTerminal) -> HostCapabilities {
         console.capabilities(for: terminal.hostID)
     }
@@ -112,11 +104,10 @@ struct TerminalListView: View {
         } else {
             List(selection: $selection) {
                 ForEach(workspaces) { @Sendable workspace in
-                    MainActorContent { workspaceSection(workspace, showsHost: true) }
+                    MainActorContent { workspaceRows(workspace, showsHost: true, nested: false) }
                 }
             }
-            .listStyle(.insetGrouped)
-            .listSectionSpacing(.compact)
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
             .modifier(ConsoleSidebarListTint())
@@ -245,14 +236,18 @@ struct TerminalListView: View {
         }
     }
 
-    /// One By Host Workspace: its header, then its card's rows.
     @ViewBuilder
-    private func workspaceRows(_ workspace: TerminalWorkspaceGroup) -> some View {
-        workspaceHeader(workspace, showsHost: false, nested: true)
-        // Indented to the card's content, under the Host header's name.
+    private func workspaceRows(
+        _ workspace: TerminalWorkspaceGroup,
+        showsHost: Bool = false,
+        nested: Bool = true
+    ) -> some View {
+        workspaceHeader(workspace, showsHost: showsHost, nested: nested)
         .listRowInsets(
             EdgeInsets(
-                top: 4, leading: TerminalCardRow.contentInset, bottom: 0,
+                top: nested ? 4 : 3,
+                leading: nested ? TerminalCardRow.contentInset : TerminalCardRow.margin,
+                bottom: nested ? 0 : 3,
                 trailing: TerminalCardRow.margin))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -318,39 +313,6 @@ struct TerminalListView: View {
         }
     }
 
-    private func workspaceSection(
-        _ workspace: TerminalWorkspaceGroup, showsHost: Bool
-    ) -> some View {
-        Section {
-            if !workspace.isCollapsed {
-                let keys = makeTerminalRowKeys(
-                    workspace.terminals, showsTab: workspace.terminals.count > 1,
-                    liftsCard: false, endsInNewTerminal: false)
-                ForEach(keys, id: \.terminal.id) { @Sendable key in
-                    KeyedContent(key: key) {
-                        terminalRow(key.terminal, showsTab: key.showsTab)
-                            .listRowBackground(cardSlice(isSelected: key.isSelected))
-                    }
-                }
-                // Every card ends in New Terminal, clear of the header's
-                // collapse control: a mistap there would open a real tab.
-                if console.capabilities(for: workspace.id.hostID).startsTerminals {
-                    newTerminalRow(workspace)
-                        .listRowBackground(cardSlice(isSelected: false))
-                }
-            }
-        } header: {
-            workspaceHeader(workspace, showsHost: showsHost)
-                // Out to the cards' edges, under the title, rather than
-                // indented to the rows' content.
-                .listRowInsets(
-                    EdgeInsets(
-                        top: Self.workspaceHeaderPadding, leading: 0,
-                        bottom: Self.workspaceHeaderPadding, trailing: 0))
-        }
-        .listSectionSpacing(.custom(Self.workspaceSpacing))
-    }
-
     private func makeTerminalRowKeys(
         _ terminals: [ConsoleTerminal], showsTab: Bool, liftsCard: Bool, endsInNewTerminal: Bool
     ) -> [TerminalRowKey] {
@@ -390,14 +352,6 @@ struct TerminalListView: View {
 
     private func currentTerminal(_ fallback: ConsoleTerminal) -> ConsoleTerminal {
         console.terminals.first { $0.id == fallback.id } ?? fallback
-    }
-
-    /// A By Workspace row's slice of its card. The list rounds the card's
-    /// ends on the cells, so the focus ring takes the cell's corners.
-    private func cardSlice(isSelected: Bool) -> some View {
-        ListCard.fill(inSidebar: isSidebarColumn)
-            .overlay(isSelected ? ConsoleRowSelection.fill : Color.clear)
-            .background { if isSidebarColumn { ListRowCellFocusHalo() } }
     }
 
     private func isFolded(_ group: TerminalHostGroup) -> Bool {
