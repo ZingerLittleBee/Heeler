@@ -697,6 +697,7 @@ private struct AgentDetailHeaderMenuSnapshot: Equatable, Sendable {
         let systemImage: String
         let subtitle: String?
         let showsInRow: Bool
+        let isInTerminalMenu: Bool
         let role: ButtonRole?
         let isDisabled: Bool
     }
@@ -723,6 +724,7 @@ private struct AgentDetailHeaderMenuSnapshot: Equatable, Sendable {
                 systemImage: item.element.systemImage,
                 subtitle: item.element.subtitle,
                 showsInRow: item.element.showsInRow,
+                isInTerminalMenu: item.element.isInTerminalMenu,
                 role: item.element.role,
                 isDisabled: item.element.isDisabled)
         }
@@ -844,8 +846,18 @@ private struct AgentDetailHeaderMenuItems: View {
                 .disabled(backAction.isDisabled)
             }
         }
-        ForEach(snapshot.actions.filter { !$0.showsInRow }, id: \.index) { @Sendable entry in
+        ForEach(snapshot.actions.filter { !$0.showsInRow && !$0.isInTerminalMenu }, id: \.index) { @Sendable entry in
             MainActorContent { AgentDetailHeaderMenuButton(entry: entry, performers: performers) }
+        }
+        let terminalActions = snapshot.actions.filter(\.isInTerminalMenu)
+        if !terminalActions.isEmpty {
+            Menu {
+                ForEach(terminalActions, id: \.index) { @Sendable entry in
+                    MainActorContent { AgentDetailHeaderMenuButton(entry: entry, performers: performers) }
+                }
+            } label: {
+                Label("Terminal", systemImage: "ellipsis.circle")
+            }
         }
         if let agent = snapshot.agent, !agent.groups.isEmpty {
             Menu {
@@ -997,6 +1009,8 @@ struct AgentDetailHeaderAction: Identifiable {
     let systemImage: String
     var subtitle: String?
     let showsInRow: Bool
+    /// Listed under the Terminal submenu, a Shell's counterpart of Agent.
+    let isInTerminalMenu: Bool
     let role: ButtonRole?
     let isDisabled: Bool
     let confirmation: AgentDetailHeaderConfirmation?
@@ -1008,6 +1022,7 @@ struct AgentDetailHeaderAction: Identifiable {
         systemImage: String,
         subtitle: String? = nil,
         showsInRow: Bool = false,
+        isInTerminalMenu: Bool = false,
         role: ButtonRole? = nil,
         isDisabled: Bool = false,
         confirmation: AgentDetailHeaderConfirmation? = nil,
@@ -1018,6 +1033,7 @@ struct AgentDetailHeaderAction: Identifiable {
         self.systemImage = systemImage
         self.subtitle = subtitle
         self.showsInRow = showsInRow
+        self.isInTerminalMenu = isInTerminalMenu
         self.role = role
         self.isDisabled = isDisabled
         self.confirmation = confirmation
