@@ -26,7 +26,10 @@ package final class AttachLinkIndex {
 
     private static let maximumLinkCount = 20
 
+    private static let maximumFilePathCount = 20
+
     package private(set) var links: [AttachLink] = []
+    package private(set) var filePaths: [String] = []
 
     @ObservationIgnored private var streamObservedTargets: Set<String> = []
     @ObservationIgnored private var viewportOnlyTargets: Set<String> = []
@@ -54,12 +57,13 @@ package final class AttachLinkIndex {
         streamContinuation.yield(.chunk(data, generation: streamGeneration))
     }
 
-    package func receiveViewportText(_ text: String) {
+    package func receiveViewportText(_ text: String, columns: Int? = nil) {
         guard text != lastScannedViewportText || lastScannedStreamRevision != streamRevision else {
             return
         }
         lastScannedViewportText = text
         lastScannedStreamRevision = streamRevision
+        recordFilePaths(TerminalFilePaths.paths(in: text, columns: columns))
         guard Self.mayContainLinkOrOSC(text) else { return }
         var viewportScanner = AttachLinkScanner()
         viewportScanner.receive(text.utf8) { target in
@@ -122,6 +126,20 @@ package final class AttachLinkIndex {
         viewportOnlyTargets.removeAll(keepingCapacity: false)
         knownTargets.removeAll(keepingCapacity: false)
         links.removeAll(keepingCapacity: false)
+        filePaths.removeAll(keepingCapacity: false)
+    }
+
+    private func recordFilePaths(_ found: [String]) {
+        var updated = filePaths
+        for path in found where !updated.contains(path) {
+            updated.removeAll { path.hasPrefix($0) }
+            guard !updated.contains(where: { $0.hasPrefix(path) }) else { continue }
+            updated.insert(path, at: 0)
+        }
+        updated = Array(updated.prefix(Self.maximumFilePathCount))
+        if updated != filePaths {
+            filePaths = updated
+        }
     }
 
     private func startStreamWorkerIfNeeded() {

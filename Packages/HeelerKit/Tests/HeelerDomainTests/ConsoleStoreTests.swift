@@ -2352,7 +2352,13 @@ struct ConsoleStoreTests {
 
         store.setHosts([host])
         await store.resume()
-        try await waitUntil("the initial agent should arrive") { store.agents.count == 1 }
+        try await waitUntil("the initial agent should arrive") {
+            guard store.agents.count == 1 else { return false }
+            let subscribed = await transport.capturedSubscriptions.last?.contains(
+                .pane(.agentStatusChanged, paneID: "w1:p1")) == true
+            let settled = await transport.snapshotFetchCount >= 2
+            return subscribed && settled
+        }
         let snapshotsBefore = await transport.snapshotFetchCount
 
         store.recordLaunchPreset("Work account", for: ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1"))
