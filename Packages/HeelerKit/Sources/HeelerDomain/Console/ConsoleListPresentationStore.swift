@@ -62,6 +62,7 @@ package struct ConsoleWorkspaceSection: Identifiable, Equatable, Sendable {
     package var checkout: RepositoryCheckout?
     /// The checkout's path as rows print directories, with `~` for home.
     package var pathText: String?
+    package var isPinned: Bool
 
     package var isNested: Bool { parentID != nil }
     package var statusCounts: ConsoleHostAgentStatusCounts { .init(agents: agents) }
@@ -80,7 +81,8 @@ package struct ConsoleWorkspaceSection: Identifiable, Equatable, Sendable {
         isCollapsed: Bool,
         parentID: ID? = nil,
         checkout: RepositoryCheckout? = nil,
-        pathText: String? = nil
+        pathText: String? = nil,
+        isPinned: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -90,6 +92,7 @@ package struct ConsoleWorkspaceSection: Identifiable, Equatable, Sendable {
         self.parentID = parentID
         self.checkout = checkout
         self.pathText = pathText
+        self.isPinned = isPinned
     }
 }
 
@@ -160,13 +163,19 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
     package var id: ConsoleWorkspaceSection.ID { primary.id }
     package var isRepository: Bool { !nested.isEmpty }
     package var isCollapsed: Bool { primary.isCollapsed }
-    package var primaryPinKey: String { Self.primaryPinKey(for: primary) }
+    package var isPinned: Bool { primary.isPinned }
+    package var primaryPinKey: String { Self.primaryPinKey(for: primary, isRepository: isRepository) }
     package var aliasPinKeys: [String] { Self.aliasPinKeys(primary: primary, nested: nested) }
     package var pinKeys: [String] { Self.pinKeys(primary: primary, nested: nested) }
 
-    package static func primaryPinKey(for primary: ConsoleWorkspaceSection) -> String {
-        if let repoKey = primary.checkout?.repoKey, !repoKey.isEmpty {
-            return PinnedWorkspacesStore.repositoryKey(repoKey)
+    package static func primaryPinKey(
+        for primary: ConsoleWorkspaceSection,
+        isRepository: Bool = false
+    ) -> String {
+        if let checkout = primary.checkout, !checkout.repoKey.isEmpty,
+            isRepository || checkout.isLinkedWorktree
+        {
+            return PinnedWorkspacesStore.repositoryKey(checkout.repoKey)
         }
         return primary.id.workspaceID
     }
@@ -174,10 +183,11 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
     package static func aliasPinKeys<S: Sequence>(
         primary: ConsoleWorkspaceSection, nested: S
     ) -> [String] where S.Element == ConsoleWorkspaceSection {
-        let primaryKey = primaryPinKey(for: primary)
+        let nestedSections = Array(nested)
+        let primaryKey = primaryPinKey(for: primary, isRepository: !nestedSections.isEmpty)
         var seen: Set<String> = [primaryKey]
         var aliases: [String] = []
-        for id in [primary.id.workspaceID] + nested.map(\.id.workspaceID) where !id.isEmpty {
+        for id in [primary.id.workspaceID] + nestedSections.map(\.id.workspaceID) where !id.isEmpty {
             if seen.insert(id).inserted { aliases.append(id) }
         }
         return aliases
@@ -186,7 +196,9 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
     package static func pinKeys<S: Sequence>(
         primary: ConsoleWorkspaceSection, nested: S
     ) -> [String] where S.Element == ConsoleWorkspaceSection {
-        [primaryPinKey(for: primary)] + aliasPinKeys(primary: primary, nested: nested)
+        let nestedSections = Array(nested)
+        return [primaryPinKey(for: primary, isRepository: !nestedSections.isEmpty)]
+            + aliasPinKeys(primary: primary, nested: nestedSections)
     }
     /// The checkouts that have Agents to list, the main checkout first. A
     /// search can keep a main checkout none of whose Agents match.
@@ -221,7 +233,7 @@ package struct ConsoleWorkspaceCard: Identifiable, Equatable, Sendable {
                     }
                 }
             }
-        } else if primary.agents.count == 1 {
+        } else if primary.agents.count == 1 && !primary.isPinned {
             items.append((.agent(primary.agents[0], of: primary, standsAlone: true), .none))
         } else {
             items.append((.header, .none))
@@ -1207,15 +1219,19 @@ package final class ConsoleListPresentationStore {
                     let isOffline = !offlineSavedAgentIDs.isEmpty
                         && !treeAgents.isEmpty
                         && treeAgents.allSatisfy { offlineSavedAgentIDs.contains($0.id) }
-                    let rank: Int? = if let workspacePins, let primary = tree.first {
+                    var updatedTree = tree
+                    let rank: Int? = if let workspacePins, let primary = updatedTree.first {
                         workspacePins.pinRank(
                             hostID: primary.id.hostID,
                             workspaceKeys: ConsoleWorkspaceCard.pinKeys(
-                                primary: primary, nested: tree.dropFirst()))
+                                primary: primary, nested: updatedTree.dropFirst()))
                     } else {
                         nil
                     }
-                    return (offset, tree, isOffline, rank)
+                    if rank != nil, !updatedTree.isEmpty {
+                        updatedTree[0].isPinned = true
+                    }
+                    return (offset, updatedTree, isOffline, rank)
                 }
                 .sorted { lhs, rhs in
                     let lhsPinned = lhs.rank != nil

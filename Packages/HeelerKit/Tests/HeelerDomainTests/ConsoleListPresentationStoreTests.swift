@@ -225,6 +225,101 @@ struct ConsoleListPresentationStoreTests {
         #expect(currentWorkspaceIDs() == ["w3", "w2", "w1"])
     }
 
+    @Test func pinnedWorkspaceDownToOneAgentStillOffersHeader() throws {
+        let host = Host.fixture(name: "studio")
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let agents = [
+            makeAgent(host: host, workspaceID: "w1", paneID: "w1:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "w2", paneID: "w2:p1", status: .idle),
+        ]
+
+        let beforePin = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
+        let unpinnedW2 = try #require(beforePin.first { $0.primary.id.workspaceID == "w2" })
+        #expect(!unpinnedW2.isPinned)
+        #expect(!unpinnedW2.rows.contains { if case .header = $0.row { true } else { false } })
+
+        workspacePins.togglePin(hostID: host.id, primaryKey: "w2")
+        let afterPin = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
+        let pinnedW2 = try #require(afterPin.first { $0.primary.id.workspaceID == "w2" })
+        #expect(afterPin.map(\.primary.id.workspaceID) == ["w2", "w1"])
+        #expect(pinnedW2.isPinned)
+        #expect(pinnedW2.rows.contains { if case .header = $0.row { true } else { false } })
+
+        workspacePins.togglePin(hostID: host.id, primaryKey: pinnedW2.primaryPinKey, aliasKeys: pinnedW2.aliasPinKeys)
+        let afterUnpin = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
+        let restoredW2 = try #require(afterUnpin.first { $0.primary.id.workspaceID == "w2" })
+        #expect(!restoredW2.isPinned)
+        #expect(!restoredW2.rows.contains { if case .header = $0.row { true } else { false } })
+    }
+
+    @Test func pinningOneWorkspaceOfARepositoryDoesNotPinASeparateCard() throws {
+        let host = Host.fixture(name: "studio")
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let checkoutA = RepositoryCheckout(
+            repoKey: "/src/mono/.git", repoName: "mono", repoRoot: "/src/mono",
+            checkoutPath: "/src/mono/a", isLinkedWorktree: false)
+        let checkoutB = RepositoryCheckout(
+            repoKey: "/src/mono/.git", repoName: "mono", repoRoot: "/src/mono",
+            checkoutPath: "/src/mono/b", isLinkedWorktree: false)
+        let agents = [
+            makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .blocked),
+            makeAgent(host: host, workspaceID: "w1", paneID: "w1:p1", status: .idle, checkout: checkoutA),
+            makeAgent(host: host, workspaceID: "w2", paneID: "w2:p1", status: .idle, checkout: checkoutB),
+        ]
+
+        let initial = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
+        let cardW1 = try #require(initial.first { $0.primary.id.workspaceID == "w1" })
+        let cardW2 = try #require(initial.first { $0.primary.id.workspaceID == "w2" })
+        #expect(cardW1.primaryPinKey == "w1")
+        #expect(cardW2.primaryPinKey == "w2")
+
+        workspacePins.togglePin(hostID: host.id, primaryKey: cardW1.primaryPinKey, aliasKeys: cardW1.aliasPinKeys)
+        let updated = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
+        #expect(updated.map(\.primary.id.workspaceID) == ["w1", "other", "w2"])
+        #expect(updated.first { $0.primary.id.workspaceID == "w1" }?.isPinned == true)
+        #expect(updated.first { $0.primary.id.workspaceID == "w2" }?.isPinned == false)
+    }
+
+    @Test func pinningRepositoryCardWithLinkedWorktreeDoesNotPinSecondMainWorkspace() throws {
+        let host = Host.fixture(name: "studio")
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let mainCheckout = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/src/heeler", isLinkedWorktree: false)
+        let linkedCheckout = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/wt/pin", isLinkedWorktree: true)
+        let agents = [
+            makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .blocked),
+            makeAgent(host: host, workspaceID: "main1", paneID: "m1:p1", status: .idle, checkout: mainCheckout),
+            makeAgent(host: host, workspaceID: "wt", paneID: "wt:p1", status: .idle, checkout: linkedCheckout),
+            makeAgent(host: host, workspaceID: "main2", paneID: "m2:p1", status: .idle, checkout: mainCheckout),
+        ]
+
+        let initial = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
+        let repoCard = try #require(initial.first { $0.primary.id.workspaceID == "main1" })
+        let secondMain = try #require(initial.first { $0.primary.id.workspaceID == "main2" })
+        #expect(repoCard.isRepository)
+        #expect(repoCard.primaryPinKey == PinnedWorkspacesStore.repositoryKey("/src/heeler/.git"))
+        #expect(!secondMain.isRepository)
+        #expect(secondMain.primaryPinKey == "main2")
+
+        workspacePins.togglePin(hostID: host.id, primaryKey: repoCard.primaryPinKey, aliasKeys: repoCard.aliasPinKeys)
+        let updated = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspacePins: workspacePins))
+        #expect(updated.map(\.primary.id.workspaceID) == ["main1", "other", "main2"])
+        #expect(updated.first { $0.primary.id.workspaceID == "main2" }?.isPinned == false)
+    }
+
     private func waitUntil(
         _ comment: Comment, timeout: Duration = .seconds(15),
         sourceLocation: SourceLocation = #_sourceLocation,

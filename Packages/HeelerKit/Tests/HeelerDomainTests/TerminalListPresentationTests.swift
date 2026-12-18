@@ -145,4 +145,67 @@ struct TerminalListPresentationTests {
         #expect(listed[0].headerAccessibilityValue.contains("Pinned"))
         #expect(!listed[2].headerAccessibilityValue.contains("Pinned"))
     }
+
+    @Test func separateNonWorktreeWorkspacesOfSameRepositoryPinIndependently() {
+        let host = Host.fixture(name: "alpha")
+        let checkoutA = RepositoryCheckout(
+            repoKey: "/src/mono/.git", repoName: "mono", repoRoot: "/src/mono",
+            checkoutPath: "/src/mono/a", isLinkedWorktree: false)
+        let checkoutB = RepositoryCheckout(
+            repoKey: "/src/mono/.git", repoName: "mono", repoRoot: "/src/mono",
+            checkoutPath: "/src/mono/b", isLinkedWorktree: false)
+        let workspaces = [
+            ConsoleWorkspace(id: "w1", label: "w1", order: 0, checkout: checkoutA),
+            ConsoleWorkspace(id: "w2", label: "w2", order: 1, checkout: checkoutB),
+        ]
+        let terminals = [
+            makeShell(host: host, workspaceID: "w1", paneID: "w1:p1", order: 0),
+            makeShell(host: host, workspaceID: "w2", paneID: "w2:p1", order: 1),
+        ]
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        let initial = makeProjection(
+            hosts: [host], terminals: terminals, workspacesByHost: [host.id: workspaces], workspacePins: workspacePins
+        ).workspaces()
+        #expect(initial.map(\.pinKeys) == [["w1"], ["w2"]])
+
+        workspacePins.togglePin(hostID: host.id, primaryKey: initial[1].primaryPinKey, aliasKeys: initial[1].aliasPinKeys)
+        let updated = makeProjection(
+            hosts: [host], terminals: terminals, workspacesByHost: [host.id: workspaces], workspacePins: workspacePins
+        ).workspaces()
+        #expect(updated.map(\.workspaceID) == ["w2", "w1"])
+        #expect(updated.map(\.isPinned) == [true, false])
+    }
+
+    @Test func secondNonWorktreeWorkspaceDoesNotShareLinkedWorktreeRepositoryPin() {
+        let host = Host.fixture(name: "alpha")
+        let repoKey = PinnedWorkspacesStore.repositoryKey("/src/heeler/.git")
+        let mainCheckout = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/src/heeler", isLinkedWorktree: false)
+        let linkedCheckout = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/wt/feature", isLinkedWorktree: true)
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        workspacePins.togglePin(hostID: host.id, primaryKey: repoKey)
+
+        let listed = makeProjection(
+            hosts: [host],
+            terminals: [
+                makeShell(host: host, workspaceID: "main1", paneID: "m1:p1", order: 0),
+                makeShell(host: host, workspaceID: "main2", paneID: "m2:p1", order: 1),
+                makeShell(host: host, workspaceID: "wt", paneID: "wt:p1", order: 2),
+            ],
+            workspacesByHost: [
+                host.id: [
+                    ConsoleWorkspace(id: "main1", label: "main1", order: 0, checkout: mainCheckout),
+                    ConsoleWorkspace(id: "main2", label: "main2", order: 1, checkout: mainCheckout),
+                    ConsoleWorkspace(id: "wt", label: "wt", order: 2, checkout: linkedCheckout),
+                ]
+            ],
+            workspacePins: workspacePins
+        ).workspaces()
+        #expect(listed.map(\.workspaceID) == ["main1", "wt", "main2"])
+        #expect(listed.map(\.isPinned) == [true, true, false])
+        #expect(listed[2].pinKeys == ["main2"])
+    }
 }
