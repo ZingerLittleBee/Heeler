@@ -110,6 +110,8 @@ package final actor ScriptedTransport: Transport {
     package private(set) var agentRenames: [AgentRenameParams] = []
     package private(set) var workspaceRenames: [WorkspaceRenameParams] = []
     package private(set) var tabRenames: [TabRenameParams] = []
+    package private(set) var paneMetadataReports: [PaneReportMetadataParams] = []
+    private var paneMetadataFailure: TransportError?
     private var renameFailure: TransportError?
     private var startFailure: TransportError?
     private var startedAgent: AgentInfo?
@@ -820,6 +822,15 @@ package final actor ScriptedTransport: Transport {
     package func renameWorkspace(_ params: WorkspaceRenameParams) async throws {
         if let renameFailure { throw renameFailure }
         workspaceRenames.append(params)
+    }
+
+    package func setPaneMetadataFailure(_ failure: TransportError?) {
+        paneMetadataFailure = failure
+    }
+
+    package func reportPaneMetadata(_ params: PaneReportMetadataParams) async throws {
+        paneMetadataReports.append(params)
+        if let paneMetadataFailure { throw paneMetadataFailure }
     }
 
     package func createShellTerminal(
