@@ -68,6 +68,7 @@ struct StartAgentView: View {
                 awaitAgentVisible: { await console.waitForAgent($0) },
                 isAgentListed: { id in console.agents.contains { $0.id == id } },
                 programExit: { console.programExit(of: $0) },
+                recordLaunchPreset: { console.recordLaunchPreset($0, for: $1) },
                 origin: origin,
                 gitHubLaunch: gitHubLaunch,
                 offersDesktopAppNames: { console.capabilities(for: $0).namesNewWorkspaces },

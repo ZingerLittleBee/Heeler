@@ -137,6 +137,7 @@ package protocol ConsoleHostProjection: AnyObject, Sendable {
     func renameAgent(_ paneID: String, name: String?) async throws
     func renameTab(_ tabID: String, label: String) async throws
     func renameWorkspace(_ workspaceID: String, label: String) async throws
+    func recordLaunchPreset(_ name: String, paneID: String)
 
     // MARK: One Agent
 
@@ -352,6 +353,8 @@ extension ConsoleHostProjection {
     package func renameTab(_ tabID: String, label: String) async throws {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Rename Tab"))
     }
+
+    package func recordLaunchPreset(_ name: String, paneID: String) {}
 
     package func startTemplate(_ request: TemplateLaunchRequest) async throws -> Agent {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Templates"))

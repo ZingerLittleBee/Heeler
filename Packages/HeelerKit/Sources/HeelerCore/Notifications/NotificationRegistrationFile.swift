@@ -477,7 +477,8 @@ private extension AgentRowLayout {
         .object([
             "rows": .array(normalizedForConsole().rows.map { row in
                 .array(row.map { field in
-                    var value: [String: JSONValue] = ["token": .string(field.token.rawValue)]
+                    let name = field.token == .launchPreset ? "$\(field.token.rawValue)" : field.token.rawValue
+                    var value: [String: JSONValue] = ["token": .string(name)]
                     if let fg = field.fg { value["fg"] = .string(fg.rawValue) }
                     if let bold = field.bold { value["bold"] = .bool(bold) }
                     if let dim = field.dim { value["dim"] = .bool(dim) }

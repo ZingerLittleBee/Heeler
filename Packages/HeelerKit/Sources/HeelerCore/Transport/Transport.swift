@@ -179,6 +179,8 @@ package protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
 
     func renameTab(_ params: TabRenameParams) async throws -> TabInfoResponse
 
+    func reportPaneMetadata(_ params: PaneReportMetadataParams) async throws
+
     /// Renames a workspace (`workspace.rename`): the Console management
     /// action (#98). The server accepts any label — empty, whitespace, and
     /// very long labels all pass (verified live against herdr 0.7.5); the
@@ -1556,8 +1558,29 @@ extension TransportError {
     }
 }
 
+package struct PaneReportMetadataParams: Encodable, Equatable, Sendable {
+    package let paneID: String
+    package let source: String
+    package let tokens: [String: String]
+
+    package init(paneID: String, source: String, tokens: [String: String]) {
+        self.paneID = paneID
+        self.source = source
+        self.tokens = tokens
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case paneID = "pane_id"
+        case source, tokens
+    }
+}
+
 extension Transport {
     package func renameTab(_ params: TabRenameParams) async throws -> TabInfoResponse {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Rename Tab"))
+    }
+
+    package func reportPaneMetadata(_ params: PaneReportMetadataParams) async throws {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Launch Presets"))
     }
 }
