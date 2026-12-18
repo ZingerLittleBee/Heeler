@@ -1595,4 +1595,147 @@ struct ChatConversationEngineTests {
         #expect(reset.transcript.entries == undone.entries)
         #expect(reset.transcript.turns == undone.turns)
     }
+
+    @Test func cachedArtifactsSurviveAReopenWhoseScanFails() async throws {
+        let brainDir = "/home/dev/.gemini/antigravity-cli/brain/\(Self.sessionID)"
+        let transcriptPath = "\(brainDir)/.system_generated/logs/transcript_full.jsonl"
+        let docsPath = "\(brainDir)/Docs.url.json"
+        let host = VirtualHostFiles()
+        await host.write(Self.lines(0..<30), at: transcriptPath)
+        await host.write(#"{"url":"https://example.com/docs","title":"Docs"}"#, at: docsPath)
+
+        let cache = VolatileChatTranscriptCache()
+        let clock = Clock()
+        let key = ChatCacheKey(hostID: Self.host, herdrSession: "", program: .agy, conversationID: Self.sessionID)
+        let ref = ConversationReference(program: .agy, sessionID: Self.sessionID)
+        let adapter = NumberedChatReducer.adapter(revision: 1, limits: Self.limits, wantsFirstLine: false)
+
+        let first = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: host.hostFiles(), cache: cache,
+            adapter: adapter, now: { clock.now })
+        let initial = await first.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        #expect(initial.phase == .following(path: transcriptPath))
+        let firstScan = await first.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        #expect(firstScan.directoryItems.contains { $0.displayPath == "Docs.url.json" })
+        await first.save(force: true)
+
+        await host.clearRecords()
+        let base = host.hostFiles()
+        let failingList = ChatHostFiles(
+            status: base.status,
+            list: { _ in throw TransportError.hostFileTimedOut },
+            read: base.read,
+            home: base.home)
+        let reopened = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: failingList, cache: cache,
+            adapter: adapter, now: { clock.now })
+        _ = await reopened.restore()
+        let confirmed = await reopened.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        #expect(confirmed.phase == .following(path: transcriptPath))
+        #expect(!confirmed.isFromCache)
+        #expect(await host.listings.isEmpty)
+        let bytesRead = await host.reads.reduce(0) { $0 + $1.maxBytes }
+        #expect(bytesRead <= Self.limits.headLength + Self.limits.anchorLength)
+
+        await reopened.save(force: true)
+        let beforeScanOffline = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: failingList, cache: cache,
+            adapter: adapter, now: { clock.now })
+        let beforeScanRestored = await beforeScanOffline.restore()
+        #expect(beforeScanRestored.transcript.artifacts.contains { $0.displayPath == "Docs.url.json" })
+
+        let timedOutScan = await reopened.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        #expect(timedOutScan.directoryFailure == nil)
+        #expect(timedOutScan.directoryItems.contains { $0.displayPath == "Docs.url.json" })
+        await reopened.save(force: true)
+        let afterFailOffline = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: failingList, cache: cache,
+            adapter: adapter, now: { clock.now })
+        let afterFailRestored = await afterFailOffline.restore()
+        #expect(afterFailRestored.transcript.artifacts.contains { $0.displayPath == "Docs.url.json" })
+
+        let deniedList = ChatHostFiles(
+            status: base.status,
+            list: { _ in throw TransportError.hostFileUnreadable(status: 3) },
+            read: base.read,
+            home: base.home)
+        let deniedReopen = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: deniedList, cache: cache,
+            adapter: adapter, now: { clock.now })
+        _ = await deniedReopen.restore()
+        _ = await deniedReopen.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        let deniedScan = await deniedReopen.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        #expect(deniedScan.directoryFailure == .denied)
+        #expect(deniedScan.directoryItems.contains { $0.displayPath == "Docs.url.json" })
+
+        let missingDir = ChatHostFiles(
+            status: base.status,
+            list: { _ in nil },
+            read: base.read,
+            home: base.home)
+        let cleared = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: missingDir, cache: cache,
+            adapter: adapter, now: { clock.now })
+        _ = await cleared.restore()
+        _ = await cleared.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        let clearedScan = await cleared.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: true)
+        #expect(clearedScan.directoryFailure == nil)
+        #expect(clearedScan.directoryItems.isEmpty)
+        await cleared.save(force: true)
+        let afterMissingOffline = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: missingDir, cache: cache,
+            adapter: adapter, now: { clock.now })
+        let afterMissingRestored = await afterMissingOffline.restore()
+        #expect(afterMissingRestored.transcript.artifacts.isEmpty)
+    }
+
+    @Test func reopenKeepsCachedPagesUntilEveryBookmarkIsRead() async throws {
+        let brainDir = "/home/dev/.gemini/antigravity-cli/brain/\(Self.sessionID)"
+        let transcriptPath = "\(brainDir)/.system_generated/logs/transcript_full.jsonl"
+        let host = VirtualHostFiles()
+        await host.write(Self.lines(0..<10), at: transcriptPath)
+        for index in 1...6 {
+            await host.write(
+                #"{"url":"https://example.com/p\#(index)","title":"Page \#(index)"}"#,
+                at: "\(brainDir)/0\(index).url.json")
+        }
+
+        let cache = VolatileChatTranscriptCache()
+        let clock = Clock()
+        clock.now = Date(timeIntervalSince1970: 1_780_000_100)
+        let key = ChatCacheKey(hostID: Self.host, herdrSession: "", program: .agy, conversationID: Self.sessionID)
+        let ref = ConversationReference(program: .agy, sessionID: Self.sessionID)
+        let adapter = NumberedChatReducer.adapter(revision: 1, limits: Self.limits, wantsFirstLine: false)
+
+        let first = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: host.hostFiles(), cache: cache,
+            adapter: adapter, now: { clock.now })
+        _ = await first.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        _ = await first.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: false)
+        clock.now = clock.now.addingTimeInterval(2)
+        let full = await first.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: false)
+        #expect(full.directoryItems.filter { $0.kind == .page }.count == 6)
+        await first.save(force: true)
+
+        let reopened = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: host.hostFiles(), cache: cache,
+            adapter: adapter, now: { clock.now })
+        _ = await reopened.restore()
+        _ = await reopened.open(directories: [Self.cwd], context: ChatProjectionContext(activity: .idle))
+        let tick1 = await reopened.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: false)
+        #expect(tick1.directoryItems.filter { $0.kind == .page }.count == 6)
+
+        await reopened.save(force: true)
+        let offline = ChatConversationEngine(
+            reference: ref, cacheKey: key, files: host.hostFiles(), cache: cache,
+            adapter: adapter, now: { clock.now })
+        let restored = await offline.restore()
+        #expect(restored.transcript.artifacts.filter { $0.kind == .page }.count == 6)
+
+        await host.write(#"{"url":"https://example.com/updated","title":"Updated"}"#, at: "\(brainDir)/01.url.json")
+        clock.now = clock.now.addingTimeInterval(2)
+        let tick2 = await reopened.followArtifacts(isActive: false, hintMarker: 0, forceRefresh: false)
+        #expect(tick2.directoryItems.filter { $0.kind == .page }.count == 6)
+        #expect(tick2.directoryItems.contains { $0.title == "Updated" })
+    }
 }

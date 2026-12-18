@@ -677,7 +677,9 @@ final class BarItemLocator {
         while let current = responder {
             if let navigation = (current as? UIViewController)?.navigationController {
                 let item = navigation.navigationBar.topItem
-                let items = (item?.trailingItemGroups.flatMap(\.barButtonItems) ?? [])
+                let items = (item?.leadingItemGroups.flatMap(\.barButtonItems) ?? [])
+                    + (item?.leftBarButtonItems ?? [])
+                    + (item?.trailingItemGroups.flatMap(\.barButtonItems) ?? [])
                     + (item?.rightBarButtonItems ?? [])
                 return items.first { $0.accessibilityIdentifier == identifier }?.frame(in: window)
             }

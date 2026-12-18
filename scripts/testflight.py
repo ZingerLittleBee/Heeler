@@ -928,6 +928,56 @@ def require_folded(notes: str, latest: str, latest_source: str, version: str) ->
                            f"move them under ## [{previous}] before cutting {version}")
 
 
+def merged_changes(since: str) -> list[tuple[str, str]]:
+    changes = []
+    log = run("git", "log", "--first-parent", "--format=%h%x1f%s%x1f%b%x1e", f"{since}..HEAD" if since else "HEAD")
+    for record in filter(None, (item.strip("\n") for item in log.split("\x1e"))):
+        commit, subject, body = record.split("\x1f")
+        if merge := re.match(r"Merge pull request #([0-9]+) ", subject):
+            changes.append((f"#{merge[1]}", next(filter(None, body.splitlines()), subject)))
+        elif squash := re.fullmatch(r"(.+) \(#([0-9]+)\)", subject):
+            changes.append((f"#{squash[2]}", squash[1]))
+        else:
+            changes.append((commit, subject))
+    return changes
+
+
+def check_changelog() -> None:
+    run("git", "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    if run("git", "rev-list", "--count", "HEAD..origin/main") != "0":
+        raise ReleaseError("HEAD is behind origin/main; update it before checking the changelog")
+    tags = remote_tags()
+    latest = latest_tag(tags)
+    current, floor, _ = next_build(latest)
+    version = os.environ.get("VERSION", "") or current
+    if not version:
+        raise ReleaseError("Pass VERSION=X.Y.Z for the first candidate")
+    if version_tuple(version) < version_tuple(floor):
+        raise ReleaseError("VERSION cannot decrease")
+    since = latest_tag({tag: source for tag, source in tags.items() if tag.split("/")[1] != version})
+    text = Path("CHANGELOG.md").read_text()
+    cited = set(re.findall(r"#[0-9]+", text))
+    missing = [(name, title) for name, title in merged_changes(tags.get(since, "")) if name not in cited]
+    print(f"Merged since {since or 'the first commit'}, cited by no changelog entry: {len(missing)}")
+    for name, title in missing:
+        print(f"  {name} {title}")
+    if latest:
+        before = changelog_entries(build_notes(run("git", "show", f"{tags[latest]}:CHANGELOG.md"), current))
+        kept = set(changelog_entries(text))
+        gone = [entry for category, entry in before if (category, entry) not in kept]
+        print(f"In {latest}'s notes, but removed or reworded since: {len(gone)}")
+        for entry in gone:
+            print(f"  {entry}")
+    sys.stdout.flush()
+    notes = build_notes(text, version)
+    if latest and version != current:
+        require_folded(notes, latest, tags[latest], version)
+    entries = changelog_entries(notes)
+    counts = ", ".join(f"{sum(kind == category for kind, _ in entries)} {category}"
+                       for category in dict.fromkeys(category for category, _ in entries))
+    print(f"The changelog is ready for {version}: {counts}")
+
+
 def require_green_ci(github: GitHub, source: str) -> None:
     raw = run(
         "gh", "run", "list",
@@ -1029,7 +1079,7 @@ def cut(skip_ci_check: bool = False) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = {"cut": cut, "status": status, "retry": lambda: status(retry=True), "check": check,
-                "notes": beta_notes, "beta": external_beta,
+                "changelog": check_changelog, "notes": beta_notes, "beta": external_beta,
                 "ci-init": initialize, "ci-plan": plan, "ci-upload": upload, "ci-retry": automatic_retry,
                 "ci-observe": observe, "ci-publish": publish_record, "ci-symbols": check_symbols}
     parser.add_argument("command", choices=commands)

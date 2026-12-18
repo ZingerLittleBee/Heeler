@@ -207,12 +207,27 @@ struct DialogActionPlannerTests {
         #expect(throws: DialogPlanError.unsupported("Heeler does not type into a multi-select question's Other row.")) {
             try plan(.respond(ordinal: 4, text: "Teal"), stem)
         }
-        // Only Antigravity CLI's set takes a written answer.
-        #expect(throws: DialogPlanError.unsupported("Heeler does not type into a multi-select question's Other row.")) {
-            try plan(.submitSelection([1], text: "Teal"), stem)
-        }
         #expect(throws: DialogPlanError.unsupported("Only a multi-select question takes a set of answers.")) {
             try plan(.submitSelection([1]), "claude-11-c4-q2")
+        }
+    }
+
+    @Test("A written answer goes into the Other row before the page's button")
+    func multiSelectWrittenAnswer() throws {
+        let checked = try plan(.submitSelection([1], text: " mango "), "claude-51-ask-multiselect-checked")
+        #expect(
+            checked.steps == [
+                .keys(["down"]), .expect(.focus(ordinal: 2)), .keys(["down"]), .expect(.focus(ordinal: 3)),
+                .keys(["down"]), .expect(.focus(ordinal: 4)), .paste("mango"), .expect(.inputText("mango")),
+                .keys(["down"]), .expect(.focus(ordinal: 5)), .keys(["enter"]),
+            ])
+        let alone = try plan(.submitSelection([], text: "mango"), "claude-08-c4-auq-q1")
+        #expect(alone.steps.contains(.paste("mango")))
+        for stem in [
+            "claude-52-ask-multiselect-typed", "claude-53-ask-multiselect-typed-submit",
+            "claude-54-ask-multiselect-typed-next",
+        ] {
+            #expect(throws: DialogPlanError.textFieldNotEmpty) { try plan(.submitSelection([1], text: "kiwi"), stem) }
         }
     }
 
@@ -628,10 +643,7 @@ struct DialogActionPlannerTests {
         #expect(
             try plan(.submitSelection([1], text: "Custom SSO"), "omp-40-html-form-checkbox-a-dialog").steps
                 == [
-                    .keys(["space"]), .expect(.checked([1])),
-                    .keys(["down"]), .expect(.focus(ordinal: 2)),
-                    .keys(["down"]), .expect(.focus(ordinal: 3)),
-                    .keys(["down"]), .expect(.focus(ordinal: 4)),
+                    .keys(["space", "down", "down", "down"]), .expect(.checked([1])), .expect(.focus(ordinal: 4)),
                     .paste("Custom SSO"), .expect(.inputText("Custom SSO")),
                     .keys(["enter"]),
                 ])
@@ -643,6 +655,21 @@ struct DialogActionPlannerTests {
         #expect(throws: DialogPlanError.textFieldNotEmpty) {
             try plan(.respond(ordinal: 3, text: "more"), "omp-47-html-form-other-b-typed")
         }
+
+        #expect(
+            try plan(.submitSelection([], text: "Custom SSO"), "omp-40-html-form-checkbox-a-dialog").steps
+                == [
+                    .keys(["down", "down", "down"]), .expect(.focus(ordinal: 4)),
+                    .paste("Custom SSO"), .expect(.inputText("Custom SSO")),
+                    .keys(["enter"]),
+                ])
+        #expect(
+            try plan(.respond(ordinal: 4, text: "networking"), "omp-49-html-form-note-a-radio-noted").steps
+                == [
+                    .keys(["down", "down", "down"]), .expect(.focus(ordinal: 4)),
+                    .paste("networking"), .expect(.inputText("networking")),
+                    .keys(["enter"]),
+                ])
 
         // `<select>` dropdown steps horizontally with Left/Right and closes an
         // expanded overlay with Esc first.

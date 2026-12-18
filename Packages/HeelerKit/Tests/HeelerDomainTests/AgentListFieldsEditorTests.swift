@@ -558,7 +558,7 @@ struct AgentListFieldsInlineEditingTests {
             AgentLayoutTokensEditing.availableBuiltins(
                 in: AgentLayoutTokensEditing.row(2, in: editor.layout(for: hostID).rows),
                 from: AgentRowToken.heelerBuiltins)
-                == [.host, .backend, .status, .directory, .path])
+                == [.host, .backend, .status, .directory, .path, .launchPreset])
         #expect(defaults.data(forKey: "agent-row-layouts") == Data("not json".utf8))
     }
 

@@ -1,0 +1,4 @@
+module CHeelerSSHSupport {
+    umbrella header "CHeelerSSHSupport.h"
+    export *
+}

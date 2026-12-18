@@ -44420,6 +44420,29 @@
         }
       }
     },
+    "Launch Preset the Agent was started with" : {
+      "comment" : "Description of the launch_preset Agent List Field in the field picker.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントの起動に使った起動プリセット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动 Agent 时使用的启动预设"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動 Agent 時使用的啟動預設集"
+          }
+        }
+      }
+    },
     "Launch Presets" : {
       "localizations" : {
         "ja" : {
@@ -84632,6 +84655,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "程式已遺失。新的 Shell 稍後會取而代之。"
+          }
+        }
+      }
+    },
+    "The prompt had already closed, so your answer wasn't sent." : {
+      "comment" : "Chat notice when a card answer found its prompt already gone",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロンプトはすでに閉じていたため、回答は送信されませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该提示已关闭，因此你的回答未发送。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該提示已關閉，因此你的回答未送出。"
           }
         }
       }

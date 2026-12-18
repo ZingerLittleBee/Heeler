@@ -15,7 +15,7 @@ package struct AgentChatSource: Sendable {
     /// Re-reads the Agent's record (`agent.get`). herdr reports a changed
     /// session through no event, so Chat asks after status changes, and
     /// every few seconds while it shows an idle Agent.
-    package let agentInfo: @Sendable () async throws -> Agent
+    package var agentInfo: @Sendable () async throws -> Agent
     package let cache: any ChatTranscriptCache
     package let adapter: ChatTranscriptAdapter
     /// Where images Chat reads whole from the Host are kept, so showing one
@@ -31,6 +31,7 @@ package struct AgentChatSource: Sendable {
     package var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
     package var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
     package var sessionSeed: @MainActor @Sendable () -> AgentSessionSeed? = { nil }
+    package var movedTranscriptRoot: (@MainActor @Sendable (ConversationReference) -> String?)? = nil
     package var onConversationFollowed: (@MainActor @Sendable () -> Void)? = nil
     package var rememberSwitch: (@MainActor @Sendable (_ reported: String?, _ target: String) -> Void)? = nil
     package var forgetSwitch: (@MainActor @Sendable () -> Void)? = nil
@@ -3564,7 +3565,8 @@ package final class AgentChatStore {
                 coreScope: transcriptCacheScope),
             files: source.files, cache: source.cache, adapter: source.adapter,
             agyBackgroundWorkLimits: agyLimits,
-            transcriptRoot: source.sessionEvidence == nil ? resolvedSeed?.transcriptRoot : evidenceRoot,
+            transcriptRoot: source.sessionEvidence == nil
+                ? source.movedTranscriptRoot?(reference) ?? resolvedSeed?.transcriptRoot : evidenceRoot,
             sessionMayPrecedeItsStore: source.sessionEvidence != nil || resolvedSeed?.isNewLaunch == true,
             startsAwaitingFirstMessage: startsAwaitingFirstMessage, now: now)
     }
@@ -4210,6 +4212,14 @@ package final class AgentChatStore {
         if isAwaitingSession { next.phase = .unavailable(awaitingReason) }
         if olderRequest != nil, next.older == .available { next.older = .loading }
         if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
+        if conversation.isFromCache, !next.isFromCache, artifactSideScan.directoryItems.isEmpty,
+            case .following = next.phase, snapshot.readFailure == nil
+        {
+            let cachedDirectory = conversation.transcript.artifacts.filter { $0.source == .sessionDirectory }
+            if !cachedDirectory.isEmpty {
+                artifactSideScan.directoryItems = cachedDirectory
+            }
+        }
         conversation = next
         recomputeArtifacts()
         // A prompt the transcript recorded since: the terminal is back in
