@@ -27,6 +27,8 @@ BUILD_FLAGS ?=
 IOS_WATCH_DEBOUNCE ?= 1s
 LOCAL_CACHE ?= $(HOME)/Library/Caches/HeelerBuild
 LOCAL_CACHE_LIMIT ?= 20G
+HEELER_BUILD_SLOT_DIR ?= $(LOCAL_CACHE)/build-slots
+export HEELER_BUILD_SLOT_DIR
 LOCAL_XCODEBUILD = python3 scripts/build-slot.py xcodebuild
 LOCAL_PREFIX_MAPPINGS = $(CURDIR)/$(PROJECT)=/^xcodeproj $(CURDIR)/Packages=/^packages \
 	$(CURDIR)/.ci/source-packages=/^source-packages $$(GENERATED_MODULEMAP_DIR)=/^modulemaps
