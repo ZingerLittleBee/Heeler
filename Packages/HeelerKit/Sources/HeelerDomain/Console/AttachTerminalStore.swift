@@ -439,6 +439,8 @@ package final class AttachTerminalStore {
     /// The terminal view's geometry, reported on first layout and on every
     /// change (rotation, split view, keyboard). The first report opens the
     /// session; later changes ride the live channel as window-change.
+    package var gridColumns: Int? { cols }
+
     package func viewDidResize(cols: Int, rows: Int) {
         guard cols > 0, rows > 0, cols != self.cols || rows != self.rows else { return }
         self.cols = cols
