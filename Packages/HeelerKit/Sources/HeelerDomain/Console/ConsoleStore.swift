@@ -2244,6 +2244,18 @@ package final class ConsoleStore {
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
         }
+        if program == .agy, !(hostProjection is RexConsoleProjection) {
+            let projection = hostProjection
+            source.screen.answerAgy = { [weak self] request in
+                guard let self else { throw TransportError.cancelled }
+                let info = try? await self.projection(for: hostID).processInfo(paneID: paneID)
+                let pids = info?.foregroundProcesses?.map(\.pid) ?? []
+                guard !pids.isEmpty else { return .absent }
+                let script = AgyAnswer.deliveryScript(processIDs: pids, request: request)
+                let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                return AgyAnswer.outcome(stdout: output)
+            }
+        }
         if program == .pi, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
             source.screen.answerPiQuestion = { callID, payload in

@@ -529,6 +529,11 @@ package final class BlockedCardStore {
             }
             return
         }
+        if case .choose(let ordinal) = action, shownCard == nil || shownCard == shown,
+           let request = AgyAnswer.request(choosing: ordinal, on: shown.dialog),
+           await answeredAgy(request, on: shown) {
+            return
+        }
         if let saved = shownCard?.conversationGeneration, saved != inputConversationGeneration {
             notice = Self.changedMessage
             return
@@ -667,6 +672,11 @@ package final class BlockedCardStore {
         if shown.dialog.kind == .piQuestion {
             guard let payload = PiQuestionAnswer.payload(for: answers) else { return }
             await answerPi(payload, on: shown)
+            return
+        }
+        if shown.dialog.kind == .agyQuestion, shownCard == nil || shownCard == shown,
+           let request = AgyAnswer.request(questions: form.questions.map(\.text), answers: answers),
+           await answeredAgy(request, on: shown) {
             return
         }
         guard beginRexAnswer(shown, from: shownCard) else { return }
@@ -873,6 +883,33 @@ package final class BlockedCardStore {
         case .unknown:
             finish(notice: String(localized: "Heeler sent the answers but Pi hasn't confirmed them yet. Check the terminal before sending again."))
         }
+    }
+
+    /// Whether the answer is dealt with. False sends nothing, and the caller
+    /// types the keys over a fresh read of the screen.
+    private func answeredAgy(_ request: AgyAnswer.Request, on shown: BlockedCard) async -> Bool {
+        guard let deliver = io.answerAgy else { return false }
+        progress = .acting
+        notice = nil
+        let outcome: AgyAnswer.Outcome
+        do {
+            outcome = try await deliver(request)
+        } catch {
+            finish(notice: Self.sendFailure(error))
+            return true
+        }
+        switch outcome {
+        case .delivered:
+            unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
+            await io.recordAnswer?(.answer)
+            clear()
+        case .unknown:
+            finish(notice: String(localized: "Heeler sent the answers but Antigravity hasn't confirmed them yet. Check the terminal before sending again."))
+        case .absent:
+            progress = .ready
+            return false
+        }
+        return true
     }
 
     /// The generic card's option button.

@@ -24,6 +24,7 @@ package struct BlockedScreenIO: Sendable {
     package var typeWhileShowing: (@Sendable (Typing, @escaping @Sendable (ANSIScreen) async -> Bool) async throws -> Void)? = nil
     package var recordAnswer: (@Sendable (BlockedAnswerKind) async -> Void)? = nil
     package var answerPiQuestion: (@Sendable (_ callID: String, _ payload: Data) async throws -> PiQuestionAnswer.Outcome)? = nil
+    package var answerAgy: (@Sendable (AgyAnswer.Request) async throws -> AgyAnswer.Outcome)? = nil
 
     package init(
         droidTarget: (@Sendable () async throws -> DroidDialogTarget?)? = nil,
