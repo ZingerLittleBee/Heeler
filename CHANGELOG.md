@@ -9,7 +9,6 @@ Entries reference the pull request that made the change.
 
 ### Added
 
-- Answers to Antigravity CLI from **Chat** go to its local server on the Host instead of being typed: questions, including multi-select and several at once, and a command's **Yes** or **No**. A typed answer, or a Host where the server can't be reached, is answered with keys as before. (#1105)
 - Type your own answer on multiple-choice questions from **Chat**. Claude Code's card for a question that takes several options now has the **Type your own answer** field, on a single question or on a page of several, and so do the checkbox pages of Oh My Pi's multi-question forms. What you write goes to the Agent together with the options you checked. (#1210; PR #1263)
 - Answer Oh My Pi's multiple-choice forms in **Chat** without a request per tap. A form of two or more radio or checkbox questions now keeps your choices on the phone, **Submit Answers** sends every answer to Oh My Pi back to back (a typed answer goes to the Other row with its paste), checks Oh My Pi's review page against them, and only then submits. A form with a text box or a dropdown, or one with a draft in the prompt, keeps the card it had. (#1212; PR #1219)
 - Choose between **Sidebar** and **Full Screen** layouts on iPad in **Settings › Appearance**. **Full Screen** arranges **Agents** and **Terminals** in a wide multi-column card grid across **All Agents**, **By Host**, and **By Workspace**, opens each Agent or Terminal full screen with Back navigation, and uses the top tab bar for switching tabs. (PR #1252)

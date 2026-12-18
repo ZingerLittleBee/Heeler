@@ -529,13 +529,13 @@ package final class BlockedCardStore {
             }
             return
         }
+        if let saved = shownCard?.conversationGeneration, saved != inputConversationGeneration {
+            notice = Self.changedMessage
+            return
+        }
         if case .choose(let ordinal) = action, shownCard == nil || shownCard == shown,
            let request = AgyAnswer.request(choosing: ordinal, on: shown.dialog),
            await answeredAgy(request, on: shown) {
-            return
-        }
-        if let saved = shownCard?.conversationGeneration, saved != inputConversationGeneration {
-            notice = Self.changedMessage
             return
         }
         guard beginRexAnswer(shown, from: shownCard) else { return }
@@ -885,8 +885,6 @@ package final class BlockedCardStore {
         }
     }
 
-    /// Whether the answer is dealt with. False sends nothing, and the caller
-    /// types the keys over a fresh read of the screen.
     private func answeredAgy(_ request: AgyAnswer.Request, on shown: BlockedCard) async -> Bool {
         guard let deliver = io.answerAgy else { return false }
         progress = .acting
@@ -901,8 +899,24 @@ package final class BlockedCardStore {
         switch outcome {
         case .delivered:
             unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
-            await io.recordAnswer?(.answer)
+            let declines: Bool
+            switch request {
+            case .questions:
+                declines = false
+            case .command(_, let allow):
+                declines = !allow
+                if let id = shown.request?.callID {
+                    answeredCalls.insert(id)
+                    if allow { history.record(.allowed, forCall: id) }
+                }
+            }
+            await io.recordAnswer?(declines ? .decline : .answer)
+            quietSince = clock.now()
             clear()
+            if declines {
+                answerHandedTurnBack = true
+                composerFocusRequest += 1
+            }
         case .unknown:
             finish(notice: String(localized: "Heeler sent the answers but Antigravity hasn't confirmed them yet. Check the terminal before sending again."))
         case .absent:

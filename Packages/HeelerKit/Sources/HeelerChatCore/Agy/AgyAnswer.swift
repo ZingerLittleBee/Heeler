@@ -1,7 +1,5 @@
 import Foundation
 
-/// Answers Antigravity CLI through the local server its terminal runs. Anything
-/// but `.delivered` or `.unknown` sends nothing, so the card types the keys.
 package enum AgyAnswer {
     package enum Request: Equatable, Sendable {
         case questions([Question])
@@ -24,7 +22,6 @@ package enum AgyAnswer {
         case unknown
     }
 
-    /// Nil when an answer is typed or skipped, which only the keys can send.
     package static func request(questions: [String], answers: [QuestionFormAnswer]) -> Request? {
         guard questions.count == answers.count, !answers.isEmpty else { return nil }
         var result: [Question] = []
@@ -41,13 +38,12 @@ package enum AgyAnswer {
         return .questions(result)
     }
 
-    /// One tap on a single-choice question, or a command's Yes or No.
     package static func request(choosing ordinal: Int, on dialog: BlockedDialog) -> Request? {
         guard let option = dialog.option(ordinal) else { return nil }
         switch dialog.kind {
         case .agyQuestion where option.role == .answer && option.isChecked == nil && dialog.progress == "Question 1/1":
             return .questions([Question(text: dialog.title, selected: [ordinal - 1])])
-        case .agyCommand where option.role == .approve || option.role == .decline:
+        case .agyCommand where !dialog.subject.isRequestCut && (option.role == .approve || option.role == .decline):
             return dialog.subject.command.map { .command($0, allow: option.role == .approve) }
         default:
             return nil
@@ -81,9 +77,6 @@ package enum AgyAnswer {
         return .unknown
     }
 
-    // The port and token are in a file only the Host user can read: one per
-    // session on macOS, or the shared server's, for a pane attached to it. A step is
-    // answered only when exactly one waits and it asks what the card shows.
     private static let python = #"""
         import base64, json, os, subprocess, sys, urllib.request
 

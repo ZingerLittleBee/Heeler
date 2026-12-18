@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import HeelerChatCore
+import HeelerChatCoreTestSupport
 
 struct AgyAnswerTests {
     @Test func picksAreSentAndTypedAnswersAreLeftToTheKeys() {
@@ -10,6 +11,23 @@ struct AgyAnswerTests {
         #expect(AgyAnswer.request(questions: ["Size?"], answers: [.text("Medium")]) == nil)
         #expect(AgyAnswer.request(questions: ["Colors?"], answers: [.options([0], text: "Teal")]) == nil)
         #expect(AgyAnswer.request(questions: ["Size?"], answers: [.skipped]) == nil)
+    }
+
+    @Test func choosingOnCommandDialogMatchesApproveDeclineAndSkipsPersistentOrCut() throws {
+        let screen = try ScreenFixture.screen("agy-30-perm-run-command-default-120x40")
+        let dialog = try #require(AgyDialogParser.parse(screen).dialog)
+        #expect(AgyAnswer.request(choosing: 1, on: dialog) == .command("sleep 40; echo probe-done", allow: true))
+        #expect(AgyAnswer.request(choosing: 2, on: dialog) == nil)
+        #expect(AgyAnswer.request(choosing: 4, on: dialog) == .command("sleep 40; echo probe-done", allow: false))
+
+        var cutSubject = dialog.subject
+        cutSubject.isRequestCut = true
+        let cutDialog = BlockedDialog(
+            kind: dialog.kind, title: dialog.title, sourceSuffix: dialog.sourceSuffix,
+            positionLabel: dialog.positionLabel, body: dialog.body, progress: dialog.progress,
+            options: dialog.options, rows: dialog.rows, fingerprint: dialog.fingerprint,
+            focus: dialog.focus, subject: cutSubject)
+        #expect(AgyAnswer.request(choosing: 1, on: cutDialog) == nil)
     }
 
     @Test func onlyAConfirmedSendCountsAsDelivered() {
