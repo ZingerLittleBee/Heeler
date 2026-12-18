@@ -5593,7 +5593,6 @@ struct AgentChatStoreTests {
         #expect(fixture.store.hasRunningBackgroundWork)
         #expect(runningChanges.last == true)
 
-        // Side question finishes its reply -> status turns idle and active pace drops.
         await fixture.files.append(
             #"{"step_index":3,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:03Z","content":"It waits on disk."}"# + "\n",
             to: sideCompactPath)
@@ -5607,7 +5606,6 @@ struct AgentChatStoreTests {
         #expect(!fixture.store.hasRunningBackgroundWork)
         #expect(runningChanges.last == false)
 
-        // Removing the side question from side_question_cascade_ids clears it immediately.
         await fixture.files.write(
             "side_question_titles: { key: \"\(sideID)\" value: \"Quick /btw\" }\n",
             at: annotationPath)

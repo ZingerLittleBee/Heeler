@@ -490,8 +490,6 @@ package final class AgentChatStore {
     /// Antigravity CLI's native Swarm (`members.json`, `board.jsonl`, member
     /// transcripts, and narrator `view.json`), as last read.
     package private(set) var agySwarm: AgySwarmSnapshot?
-    /// Active Antigravity CLI `/btw` side-question threads referenced by the
-    /// parent conversation's annotation file.
     package private(set) var agySideQuestions: AgySideQuestionSnapshot?
     package private(set) var artifacts = ChatArtifactSnapshot()
     /// Isolated boolean for `ChatTurnSignals.isBackgroundWorkRunning` so 1-second

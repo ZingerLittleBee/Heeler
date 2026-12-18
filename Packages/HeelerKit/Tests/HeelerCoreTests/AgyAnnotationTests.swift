@@ -58,7 +58,6 @@ struct AgyAnnotationTests {
                     Self.secondID: #"Escaped "Q" 🐝"#,
                 ]))
 
-        // Empty lists and missing map value (proto3 default empty string) are valid.
         let empty = """
             side_question_cascade_ids: []
             side_question_titles: [{ key: "\(Self.firstID)" }]
@@ -71,7 +70,6 @@ struct AgyAnnotationTests {
 
     @Test func failsClosedOnMalformedFieldsAndOversizedFiles() {
         let invalidCases: [String] = [
-            // Non-UUID / empty / non-string side_question_cascade_ids.
             #"side_question_cascade_ids: "not-a-uuid""#,
             #"side_question_cascade_ids: """#,
             #"side_question_cascade_ids: 123"#,
@@ -80,7 +78,6 @@ struct AgyAnnotationTests {
             #"side_question_cascade_ids: ["\#(Self.firstID)", 42]"#,
             #"side_question_cascade_ids: ["\#(Self.firstID)",]"#,
             #"side_question_cascade_ids: ["\#(Self.firstID)" "\#(Self.secondID)"]"#,
-            // Malformed side_question_titles entries and lists.
             #"side_question_titles: "bad""#,
             #"side_question_titles: 123"#,
             #"side_question_titles: { value: "Missing key" }"#,
@@ -91,7 +88,6 @@ struct AgyAnnotationTests {
             #"side_question_titles: { key: "\#(Self.firstID)" value: "Hi" >"#,
             #"side_question_titles: [{ key: "\#(Self.firstID)" value: "Hi" },]"#,
             #"side_question_titles: [{ key: "\#(Self.firstID)" value: "Hi" } { key: "\#(Self.secondID)" value: "Two" }]"#,
-            // Missing colon on scalar fields.
             #"side_question_titles: { key "\#(Self.firstID)" value: "Hi" }"#,
             #"title: "unterminated"#,
         ]
@@ -99,10 +95,8 @@ struct AgyAnnotationTests {
             #expect(AgyAnnotation.parse(Data(input.utf8)) == nil, "Expected nil for: \(input)")
         }
 
-        // Invalid UTF-8 bytes fail closed.
         #expect(AgyAnnotation.parse(Data([0xFF, 0xFE, 0x0A])) == nil)
 
-        // Files larger than 16 KiB fail closed.
         let huge = Data(("title: \"" + String(repeating: "a", count: AgyAnnotation.maximumAnnotationBytes + 32) + "\"\n").utf8)
         #expect(AgyAnnotation.parse(huge) == nil)
     }

@@ -1,7 +1,5 @@
 import Foundation
 
-/// Live snapshot of active Antigravity CLI `/btw` side-question threads
-/// referenced by `<configRoot>/annotations/<parent-uuid>.pbtxt`.
 package struct AgySideQuestionSnapshot: Equatable, Sendable {
     package enum Status: String, Equatable, Sendable {
         case working

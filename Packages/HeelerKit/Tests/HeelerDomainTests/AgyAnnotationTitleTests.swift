@@ -109,7 +109,6 @@ struct AgyAnnotationTitleTests {
         let huge = Data("title: \"\(hugeValue)\"\n".utf8)
         #expect(AgyAnnotationTitle.parse(huge) == nil)
 
-        // Side-question fields coexist with title parsing via the shared parser.
         let withSideQuestions = """
             title: "Parent Title"
             side_question_cascade_ids: "\(Self.secondID)"

@@ -1,10 +1,6 @@
 import Foundation
 import HeelerCore
 
-/// Follows active Antigravity CLI `/btw` side questions listed in the parent
-/// conversation's `<configRoot>/annotations/<parent-uuid>.pbtxt` and tails
-/// each active thread's compact `transcript.jsonl` (falling back to
-/// `transcript_full.jsonl` when compact is missing) within bounded byte budgets.
 package struct AgySideQuestionFollower: Sendable {
     package struct Limits: Sendable, Equatable {
         package var journalFollower = WorkflowJournalFollower.Limits(
@@ -557,8 +553,6 @@ package struct AgySideQuestionFollower: Sendable {
             skim: .agy)
     }
 
-    /// Guards stat-only caching against same-second same-byte-length rewrites on
-    /// filesystems reporting whole-second modification times.
     private static func isStatSettled(_ status: RemoteFileStatus, at date: Date) -> Bool {
         guard let mtime = status.modificationTime else { return false }
         let nowSeconds = max(0, Int64(date.timeIntervalSince1970))

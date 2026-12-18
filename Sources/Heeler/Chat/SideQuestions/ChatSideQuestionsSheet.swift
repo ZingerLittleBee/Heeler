@@ -3,8 +3,6 @@ import HeelerCore
 import HeelerChatCore
 import HeelerDomain
 
-/// Read-only sheet presenting active Antigravity CLI `/btw` side-question
-/// threads with a pill switcher when two or more threads are active.
 struct ChatSideQuestionsSheet: View {
     let chat: AgentChatStore
     let isHostConnected: Bool

@@ -1749,8 +1749,6 @@ package actor ChatConversationEngine {
         return agySwarm.snapshot(isLive: false, at: date)
     }
 
-    /// Reads `<root>/annotations/<parent-uuid>.pbtxt` and tails active `/btw`
-    /// side-question transcripts within bounded per-call budgets.
     package func followAgySideQuestions() async -> AgySideQuestionSnapshot? {
         guard reference.program == .agy else { return nil }
         let date = now()
@@ -1897,9 +1895,6 @@ package actor ChatConversationEngine {
         return .success(workerPath)
     }
 
-    /// Reads and incrementally follows one `/btw` side question's
-    /// `transcript_full.jsonl`, falling back to compact `transcript.jsonl`
-    /// when `transcript_full.jsonl` is absent.
     package func agySideQuestionTranscript(
         of conversationID: String, isWorking: Bool, loadsEarlier: Bool = false
     ) async -> Result<ChatTranscript, ChatToolOutputFailure> {

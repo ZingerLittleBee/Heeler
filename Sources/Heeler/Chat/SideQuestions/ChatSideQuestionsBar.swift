@@ -1,8 +1,6 @@
 import SwiftUI
 import HeelerCore
 
-/// Compact strip row inside `ChatBackgroundWorkStrip` for active
-/// Antigravity CLI `/btw` side-question threads.
 struct ChatSideQuestionsBar: View {
     let sideQuestions: AgySideQuestionSnapshot
     let isDivided: Bool

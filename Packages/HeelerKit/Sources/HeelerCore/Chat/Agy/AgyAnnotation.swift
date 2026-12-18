@@ -1,7 +1,5 @@
 import Foundation
 
-/// Parsed fields of an Antigravity CLI (`agy`) `<configRoot>/annotations/<id>.pbtxt`
-/// (`ConversationAnnotations`) file.
 package struct AgyAnnotation: Equatable, Sendable {
     package static let maximumAnnotationBytes = 16 * 1024
 
@@ -34,10 +32,6 @@ package struct AgyAnnotation: Equatable, Sendable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Parses top-level `title`, `side_question_cascade_ids`, and
-    /// `side_question_titles` from Antigravity CLI's Go `prototext`
-    /// (`ConversationAnnotations`). Fails closed (returns `nil`) when
-    /// oversized, truncated, or syntactically malformed.
     package static func parse(_ data: Data) -> AgyAnnotation? {
         guard data.count <= maximumAnnotationBytes else { return nil }
         var parser = PrototextParser(bytes: Array(data))

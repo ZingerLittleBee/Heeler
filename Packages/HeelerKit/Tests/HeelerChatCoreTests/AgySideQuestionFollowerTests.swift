@@ -120,7 +120,6 @@ struct AgySideQuestionFollowerTests {
         let files = VirtualHostFiles()
         var follower = AgySideQuestionFollower()
 
-        // No annotation file yet -> nil, waits 10s unless parent grows.
         let initial = await follower.poll(
             root: Self.root, parentID: Self.parentID, parentOffset: 10,
             files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false })
@@ -128,13 +127,11 @@ struct AgySideQuestionFollowerTests {
         let firstStatuses = await files.statuses.filter { $0 == Self.parentAnnotationPath }.count
         #expect(firstStatuses == 1)
 
-        // Within 10s and unchanged parent offset -> skipped without even stat'ing.
         _ = await follower.poll(
             root: Self.root, parentID: Self.parentID, parentOffset: 10,
             files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3), isCancellation: { _ in false })
         #expect(await files.statuses.filter { $0 == Self.parentAnnotationPath }.count == firstStatuses)
 
-        // Parent transcript grew -> rechecks immediately.
         await files.write(
             "side_question_cascade_ids: \"\(Self.sideOneID)\"\n",
             at: Self.parentAnnotationPath)
@@ -149,7 +146,6 @@ struct AgySideQuestionFollowerTests {
         #expect(appeared.items[0].status == .working)
         #expect(appeared.holdsActivePace)
 
-        // Unchanged settled annotation file -> stat'd only, not re-read.
         let readsAfterAppear = await files.reads.filter { $0.path == Self.parentAnnotationPath }.count
         _ = await follower.poll(
             root: Self.root, parentID: Self.parentID, parentOffset: 42,
@@ -168,14 +164,12 @@ struct AgySideQuestionFollowerTests {
             side_question_titles: { key: "\(Self.sideOneID)" value: "Auth check" }
             """,
             at: Self.parentAnnotationPath)
-        // Side 1 has only transcript_full.jsonl (compact missing).
         await files.write(
             [
                 Self.userStep(index: 5, text: "Why does auth retry?"),
                 Self.assistantStep(index: 6, text: "Because the token expires early."),
             ].joined(separator: "\n") + "\n",
             at: Self.fullPath(Self.sideOneID))
-        // Side 2 uses compact transcript.jsonl and stays working mid-tool.
         await files.write(
             [
                 Self.userStep(index: 5, text: "Inspect query plan"),
@@ -195,7 +189,6 @@ struct AgySideQuestionFollowerTests {
         #expect(snap.items[1].status == .working)
         #expect(snap.holdsActivePace)
 
-        // Compact file appears for side 1 and updates preview.
         await files.write(
             [
                 Self.userStep(index: 5, text: "Why does auth retry?"),
@@ -208,7 +201,6 @@ struct AgySideQuestionFollowerTests {
                 files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3), isCancellation: { _ in false }))
         #expect(refreshed.items[0].previewText == "Updated compact reply.")
 
-        // Dismiss side 1 from side_question_cascade_ids while leaving its title and brain folder on disk.
         await files.write(
             """
             side_question_cascade_ids: "\(Self.sideTwoID)"
@@ -223,7 +215,6 @@ struct AgySideQuestionFollowerTests {
         #expect(afterDismiss.items.map(\.id) == [Self.sideTwoID])
         #expect(afterDismiss.items[0].title == "SQL plan")
 
-        // Dismiss remaining side question -> snapshot becomes nil immediately.
         await files.write(
             "side_question_titles: { key: \"\(Self.sideTwoID)\" value: \"SQL plan\" }\n",
             at: Self.parentAnnotationPath)
@@ -235,7 +226,6 @@ struct AgySideQuestionFollowerTests {
 
     @Test func engineTranscriptFallsBackToCompactPlacesForkDividerPaginatesAndLoadsOutput() async throws {
         let files = VirtualHostFiles()
-        // Only compact transcript.jsonl exists initially, starting at step_index > 0.
         await files.write(
             [
                 Self.userStep(index: 5, text: "Side question prompt"),
@@ -256,7 +246,6 @@ struct AgySideQuestionFollowerTests {
             return false
         })
 
-        // Full transcript with multiple pages + truncated tool output replaces compact cleanly.
         let fullOutput = Self.numbered(100)
         var lines = (5..<15).map { index in
             let body = "Step \(index): " + String(repeating: "x", count: 80)
@@ -298,7 +287,6 @@ struct AgySideQuestionFollowerTests {
         #expect(expanded.preview?.isTruncated == false)
         #expect(expanded.preview?.text.contains("line 100") == true)
 
-        // Worker peek remains isolated from side-question peek.
         #expect(
             await engine.agySwarmOutput(of: Self.sideOneID, tool: tool) == .failure(.notFollowing))
     }
