@@ -5556,6 +5556,68 @@ struct AgentChatStoreTests {
         #expect(reopened.store.artifacts.items.contains { $0.displayPath == "implementation_plan.md" })
     }
 
+    @Test func agySideQuestionsPublishUpdateActivePaceAndClearOnDismissal() async throws {
+        let parentID = Self.first
+        let sideID = Self.second
+        let root = "/home/dev/.gemini/antigravity-cli"
+        let transcriptPath = "\(root)/brain/\(parentID)/.system_generated/logs/transcript_full.jsonl"
+        let annotationPath = "\(root)/annotations/\(parentID).pbtxt"
+        let sideCompactPath = "\(root)/brain/\(sideID)/.system_generated/logs/transcript.jsonl"
+
+        var runningChanges: [Bool] = []
+        let fixture = Fixture(
+            session: parentID, program: .agy,
+            onRunningBackgroundWorkChanged: { runningChanges.append($0) })
+        defer { fixture.store.end() }
+
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: transcriptPath)
+        await fixture.files.write(
+            """
+            side_question_cascade_ids: "\(sideID)"
+            side_question_titles: { key: "\(sideID)" value: "Quick /btw" }
+            """,
+            at: annotationPath)
+        await fixture.files.write(
+            #"{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:02Z","content":"<USER_REQUEST>\nWhy is this slow?\n</USER_REQUEST>"}"# + "\n",
+            at: sideCompactPath)
+
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.agySideQuestions?.items.count == 1
+        }
+        let working = try #require(fixture.store.agySideQuestions)
+        #expect(working.items[0].id == sideID)
+        #expect(working.items[0].title == "Quick /btw")
+        #expect(working.items[0].status == .working)
+        #expect(working.holdsActivePace)
+        #expect(fixture.store.hasRunningBackgroundWork)
+        #expect(runningChanges.last == true)
+
+        // Side question finishes its reply -> status turns idle and active pace drops.
+        await fixture.files.append(
+            #"{"step_index":3,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:03Z","content":"It waits on disk."}"# + "\n",
+            to: sideCompactPath)
+        fixture.advance(5)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.agySideQuestions?.items.first?.status == .idle
+        }
+        #expect(fixture.store.agySideQuestions?.items.first?.previewText == "It waits on disk.")
+        #expect(fixture.store.agySideQuestions?.holdsActivePace == false)
+        #expect(!fixture.store.hasRunningBackgroundWork)
+        #expect(runningChanges.last == false)
+
+        // Removing the side question from side_question_cascade_ids clears it immediately.
+        await fixture.files.write(
+            "side_question_titles: { key: \"\(sideID)\" value: \"Quick /btw\" }\n",
+            at: annotationPath)
+        fixture.advance(5)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.agySideQuestions == nil
+        }
+    }
+
     private static func savedIDs(_ cache: VolatileChatTranscriptCache, _ key: ChatCacheKey) async -> [String] {
         guard case .hit(let document) = await cache.load(key) else { return [] }
         return document.entries.map(\.id.rawValue)
