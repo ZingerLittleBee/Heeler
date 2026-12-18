@@ -3256,12 +3256,24 @@ package final class ConsoleStore {
         _ identity: ShellTerminalIdentity, on hostID: Host.ID,
         timeout: Duration = .seconds(5)
     ) async -> ConsoleTerminal? {
+        await waitForTerminal(timeout: timeout) {
+            $0.hostID == hostID && $0.terminalID == identity.terminalID
+        }
+    }
+
+    package func waitForTerminal(
+        paneID: String, on hostID: Host.ID, timeout: Duration = .seconds(5)
+    ) async -> ConsoleTerminal? {
+        await waitForTerminal(timeout: timeout) { $0.hostID == hostID && $0.paneID == paneID }
+    }
+
+    private func waitForTerminal(
+        timeout: Duration, where matches: (ConsoleTerminal) -> Bool
+    ) async -> ConsoleTerminal? {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: timeout)
         while true {
-            if let terminal = terminals.first(where: {
-                $0.hostID == hostID && $0.terminalID == identity.terminalID
-            }) {
+            if let terminal = terminals.first(where: matches) {
                 return terminal
             }
             guard clock.now < deadline else { return nil }
