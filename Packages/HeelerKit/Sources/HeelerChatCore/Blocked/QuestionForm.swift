@@ -40,6 +40,14 @@ package struct QuestionForm: Equatable, Sendable {
     /// in full. A single question, or any later page, is answered as the
     /// card shows it.
     package init?(card: BlockedCard) {
+        if card.takesData {
+            guard let request = card.request, request.questions.count > 1,
+                Set(request.questions.compactMap(\.id)).count == request.questions.count,
+                request.questions.allSatisfy(Self.takesData)
+            else { return nil }
+            self.init(program: card.dialog.program, questions: request.questions)
+            return
+        }
         guard let request = card.request, request.questions.count > (card.dialog.kind == .piQuestion ? 0 : 1),
             request.questions.allSatisfy({ !$0.options.isEmpty })
         else { return nil }
@@ -77,6 +85,14 @@ package struct QuestionForm: Equatable, Sendable {
             && dialog.focus.notesText == nil
             && !dialog.hasTypedText
             && !dialog.answersHeld
+    }
+
+    private static func takesData(_ question: ChatQuestion) -> Bool {
+        switch question.fieldKind {
+        case .radio, .checkbox, .select, .selectMultiple: !question.options.isEmpty
+        case .text: true
+        case .boolDeck, nil: false
+        }
     }
 
     private static func supportsOmpBatch(_ question: ChatQuestion) -> Bool {

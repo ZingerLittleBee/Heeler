@@ -70,14 +70,24 @@ package enum PiQuestionAnswer {
                 data[name] = chosen + (text.map { [$0] } ?? []).filter { !$0.isEmpty }
             case .text(let text) where !takesSeveral && kind != .select:
                 data[name] = text
-            case .skipped:
-                break
             default:
                 return nil
             }
         }
-        guard !data.isEmpty else { return nil }
         return try? JSONSerialization.data(withJSONObject: ["data": data], options: [.sortedKeys])
+    }
+
+    package static func waitingScript(callID: String) -> Data {
+        let script = """
+            d="${HEELER_PI_ANSWERS_DIR:-$HOME/.heeler/pi-answers}"
+            [ -e "$d/\(stem(for: callID)).open" ] && echo HEELER_PI_OPEN || echo HEELER_PI_ABSENT
+
+            """
+        return Data(script.utf8)
+    }
+
+    package static func isWaiting(stdout: String) -> Bool {
+        stdout.split(separator: "\n").contains("HEELER_PI_OPEN")
     }
 
     package static func stem(for callID: String) -> String {

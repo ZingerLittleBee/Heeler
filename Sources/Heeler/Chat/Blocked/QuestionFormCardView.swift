@@ -24,7 +24,8 @@ struct QuestionFormCard: View {
         self.maxHeight = maxHeight
         // Options already checked in the terminal stay checked.
         let shown = card.dialog.options.filter { $0.role == .answer }
-        let checked = Set(shown.indices.filter { card.dialog.focus.checked.contains(shown[$0].ordinal) })
+        let checked = card.takesData
+            ? [] : Set(shown.indices.filter { card.dialog.focus.checked.contains(shown[$0].ordinal) })
         let typed = form.questions.indices.map { store.typedAnswer(field: $0, on: card) }
         _draft = State(initialValue: QuestionFormDraft(form: form, checked: checked, typed: typed))
     }
@@ -49,7 +50,9 @@ struct QuestionFormCard: View {
             BlockedScrollingContent(maxHeight: maxHeight) {
                 VStack(alignment: .leading, spacing: 10) {
                     prompt
-                    options
+                    if !question.options.isEmpty {
+                        options
+                    }
                     if let preview {
                         BlockedOptionPreview(text: preview)
                     }
@@ -134,7 +137,8 @@ struct QuestionFormCard: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !question.hasPreviews, !question.isMultiSelect || form.writesInWithSelection {
+            if !question.hasPreviews, question.fieldKind != .select,
+                !question.isMultiSelect || form.writesInWithSelection {
                 BlockedTextField(
                     placeholder: String(localized: "Type your own answer"),
                     text: Binding(get: { draft.text }, set: { draft.type($0) }), isFocused: $isTextFocused)

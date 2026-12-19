@@ -104,6 +104,8 @@ package final class BlockedCardStore {
         package var notice: String?
         package init(session: String) { self.session = session }
     }
+    @ObservationIgnored private var waitingForms: Set<String> = []
+    @ObservationIgnored private var unreachableForms: Set<String> = []
     package var droidRevision: DroidRevision?
     @ObservationIgnored package var unsentAnswers: UnsentText?
     @ObservationIgnored package var onRecoverUnsentAnswer: (@MainActor (String) -> Void)?
@@ -675,8 +677,13 @@ package final class BlockedCardStore {
             await answerPi(payload, on: shown)
             return
         }
-        if program == .omp, shown.dialog.kind == .ompQuestion, shownCard == nil || shownCard == shown,
+        if program == .omp, shown.takesData || shown.dialog.kind == .ompQuestion,
+           shownCard == nil || shownCard == shown,
            let request = shown.request, await answeredForm(answers, request, on: shown) {
+            return
+        }
+        if shown.takesData {
+            finish(notice: Self.changedMessage)
             return
         }
         guard beginRexAnswer(shown, from: shownCard) else { return }
@@ -916,6 +923,10 @@ package final class BlockedCardStore {
             return false
         }
         switch outcome {
+        case .absent where shown.takesData:
+            waitingForms.remove(callID)
+            unreachableForms.insert(callID)
+            finish(notice: String(localized: "Heeler's extension can't reach this question. Answer it in the terminal."))
         case .absent, .refused:
             progress = .ready
             return false
@@ -1060,6 +1071,7 @@ package final class BlockedCardStore {
         guard progress != .acting, readsScreen else { return }
         limitFirstUnknownRead()
         let observation = await observe()
+        await noteWaitingForm(observation)
         let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
         let holdsAwaitingRexTrust =
             readRexRequests != nil
@@ -1100,6 +1112,16 @@ package final class BlockedCardStore {
         } else {
             consecutiveCleanIdleReads = 0
         }
+    }
+
+    private func noteWaitingForm(_ observation: DialogObservation?) async {
+        guard program == .omp, let isWaiting = io.piQuestionWaiting, let dialog = observation?.result.dialog,
+            [.ompQuestion, .ompQuestionReview].contains(dialog.kind),
+            let callID = matchingRequest(for: dialog)?.callID,
+            !waitingForms.contains(callID), !unreachableForms.contains(callID),
+            await isWaiting(callID)
+        else { return }
+        waitingForms.insert(callID)
     }
 
     /// The idle read found no dialog it names, or failed: it was the one
@@ -1864,9 +1886,11 @@ package final class BlockedCardStore {
                 next = .generic(Self.excerpt(of: dialog, on: observation.screen, reason: degraded.reason))
             } else {
                 if let id = request?.callID { noteShown(dialog, forCall: id) }
-                next = .card(BlockedCard(conversationGeneration: captureSessionCheck == nil ? nil : inputConversationGeneration,
+                var card = BlockedCard(conversationGeneration: captureSessionCheck == nil ? nil : inputConversationGeneration,
                     target: observedDroidTarget, patch: observedDroidPatch, dialog: dialog, request: request,
-                    rexRecordEnd: recordEnd))
+                    rexRecordEnd: recordEnd)
+                card.takesData = request?.callID.map(waitingForms.contains) ?? false
+                next = .card(card)
             }
         case .unrecognized(let excerpt):
             next = .generic(excerpt)

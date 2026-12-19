@@ -2251,6 +2251,13 @@ package final class ConsoleStore {
                 let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
                 return PiQuestionAnswer.outcome(stdout: output)
             }
+            if program == .omp {
+                source.screen.piQuestionWaiting = { callID in
+                    let script = PiQuestionAnswer.waitingScript(callID: callID)
+                    let output = try? await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                    return output.map(PiQuestionAnswer.isWaiting(stdout:)) ?? false
+                }
+            }
         }
         if program.pinsComposerToSession {
             source.screen.hostName = host.name
