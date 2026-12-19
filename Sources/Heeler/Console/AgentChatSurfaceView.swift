@@ -218,6 +218,14 @@ struct AgentChatSurfaceView: View {
                 }
             }
         }
+        .sheet(isPresented: $presentationModel.isShowingSideQuestions) {
+            if let chat {
+                ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) {
+                    ChatSideQuestionsSheet(
+                        chat: chat, isHostConnected: isHostConnected, sheetPresentation: $0)
+                }
+            }
+        }
         .sheet(isPresented: $presentationModel.isShowingSteps) {
             if let chat {
                 ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) {
@@ -2966,6 +2974,7 @@ struct AgentChatSurfaceView: View {
                     isFolded: foldsBackgroundWork,
                     toggleFold: { foldsBackgroundWork.toggle() },
                     openSwarm: { presentationModel.isShowingSwarm = true },
+                    openSideQuestions: { presentationModel.isShowingSideQuestions = true },
                     isStepsFolded: foldsSteps,
                     toggleStepsFold: { foldsSteps.toggle() },
                     openSteps: { presentationModel.isShowingSteps = true },
@@ -3333,7 +3342,8 @@ private final class ChatTimelineEntriesMemo {
         let key = Key(
             generation: generation, revision: revision, history: history,
             outputs: outputs, shellCommands: shellCommands)
-        if lastKey == key, lastEntries.count == rawEntries.count + shellCommands.records.count {
+        let added = shellCommands.records.count + (history.terminalReply == nil ? 0 : 1)
+        if lastKey == key, lastEntries.count == rawEntries.count + added {
             return (lastEntries, lastTurns, entriesRevision)
         }
         entriesRevision &+= 1
@@ -3508,6 +3518,7 @@ private struct BackgroundWorkInset: View {
     let isFolded: Bool
     let toggleFold: () -> Void
     let openSwarm: () -> Void
+    let openSideQuestions: () -> Void
     let isStepsFolded: Bool
     let toggleStepsFold: () -> Void
     let openSteps: () -> Void
@@ -3545,6 +3556,8 @@ private struct BackgroundWorkInset: View {
             open: open,
             swarm: chat.agySwarm,
             openSwarm: openSwarm,
+            sideQuestions: chat.agySideQuestions,
+            openSideQuestions: openSideQuestions,
             steps: visibleSteps,
             isStepsRunning: isStepsRunning,
             isStepsFolded: isStepsFolded,
