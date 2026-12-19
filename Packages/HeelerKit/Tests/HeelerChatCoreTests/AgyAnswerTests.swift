@@ -175,5 +175,107 @@ struct AgyAnswerTests {
         #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
         #expect(!FileManager.default.fileExists(atPath: handledFile.path))
     }
+
+    @Test(arguments: ["timeout", "http_error", "malformed"])
+    func cascadeReadFailureReturnsAbsentInsteadOfAnsweringAnotherCascade(failureMode: String) throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-unique-\(UUID().uuidString)")
+        let daemonDir = home.appendingPathComponent(".gemini/antigravity-cli/daemon")
+        try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let handledFile = home.appendingPathComponent("handled.log")
+        let readyFile = home.appendingPathComponent("port.txt")
+        let serverScript = #"""
+            import http.server, json, sys, time
+            handled_path, ready_path, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *args): pass
+                def do_POST(self):
+                    length = int(self.headers.get("content-length", "0"))
+                    body = json.loads(self.rfile.read(length).decode() or "{}")
+                    method = self.path.rsplit("/", 1)[-1]
+                    if method == "GetAllCascadeTrajectories":
+                        resp = {"trajectorySummaries": {
+                            "background": {"trajectoryId": "traj-bg", "stepCount": 1},
+                            "foreground": {"trajectoryId": "traj-fg", "stepCount": 1},
+                        }}
+                    elif method == "GetCascadeTrajectorySteps":
+                        if body.get("cascadeId") == "foreground":
+                            if mode == "timeout":
+                                time.sleep(2.5)
+                            elif mode == "http_error":
+                                self.send_response(500)
+                                self.end_headers()
+                                return
+                            else:
+                                resp = {"steps": [{"status": "CORTEX_STEP_STATUS_WAITING", "requestedInteraction": "bad"}]}
+                        if body.get("cascadeId") != "foreground" or mode == "timeout":
+                            resp = {"steps": [{"status": "CORTEX_STEP_STATUS_WAITING",
+                                               "requestedInteraction": {"permission": {"resource": {"action": "command", "target": "rm -rf build"}}}}]}
+                    elif method == "HandleCascadeUserInteraction":
+                        with open(handled_path, "a") as out:
+                            out.write(json.dumps(body) + "\n")
+                        resp = {}
+                    else:
+                        self.send_response(404); self.end_headers(); return
+                    data = json.dumps(resp).encode()
+                    try:
+                        self.send_response(200)
+                        self.send_header("content-type", "application/json")
+                        self.send_header("content-length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                    except BrokenPipeError:
+                        pass
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            with open(ready_path, "w") as out:
+                out.write(str(srv.server_address[1]))
+            srv.serve_forever()
+            """#
+
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        server.arguments = ["python3", "-c", serverScript, handledFile.path, readyFile.path, failureMode]
+        try server.run()
+        defer {
+            server.terminate()
+            server.waitUntilExit()
+        }
+
+        var port: Int?
+        for _ in 0..<100 {
+            if let text = try? String(contentsOf: readyFile, encoding: .utf8), let parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                port = parsed
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        let serverPort = try #require(port)
+
+        let daemonConfig = #"{"pid": 4242, "port": \#(serverPort), "csrfToken": "tok"}"#
+        try daemonConfig.write(to: daemonDir.appendingPathComponent("cli_4242.json"), atomically: true, encoding: .utf8)
+
+        let script = AgyAnswer.deliveryScript(processIDs: [4242], request: .command("rm -rf build", allow: true))
+        let runner = Process()
+        runner.executableURL = URL(fileURLWithPath: "/bin/sh")
+        runner.arguments = ["-s"]
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home.path
+        runner.environment = env
+        let input = Pipe()
+        let output = Pipe()
+        let error = Pipe()
+        runner.standardInput = input
+        runner.standardOutput = output
+        runner.standardError = error
+        try runner.run()
+        input.fileHandleForWriting.write(script)
+        input.fileHandleForWriting.closeFile()
+        runner.waitUntilExit()
+
+        let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
+        #expect(!FileManager.default.fileExists(atPath: handledFile.path))
+    }
     #endif
 }

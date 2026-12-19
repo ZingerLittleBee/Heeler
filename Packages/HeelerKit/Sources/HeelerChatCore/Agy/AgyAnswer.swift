@@ -179,22 +179,22 @@ package enum AgyAnswer {
                 try:
                     with open(os.path.join(folder, name)) as handle:
                         daemon = json.load(handle)
-                    if type(daemon.get("pid")) is not int or daemon["pid"] not in wanted["pids"]:
-                        continue
-                    summaries = call(daemon, "GetAllCascadeTrajectories", {}).get("trajectorySummaries", {})
-                    for cascade, summary in summaries.items():
-                        offset = max(0, summary.get("stepCount", 0) - 10)
-                        steps = call(daemon, "GetCascadeTrajectorySteps",
-                                     {"cascadeId": cascade, "stepOffset": offset}).get("steps", [])
-                        for index, step in enumerate(steps):
-                            if step.get("status") != "CORTEX_STEP_STATUS_WAITING":
-                                continue
-                            answer = interaction(wanted, step.get("requestedInteraction", {}))
-                            if answer:
-                                answer.update(trajectoryId=summary["trajectoryId"], stepIndex=offset + index)
-                                matches.append((daemon, {"cascadeId": cascade, "interaction": answer}))
                 except Exception:
                     continue
+                if not isinstance(daemon, dict) or type(daemon.get("pid")) is not int or daemon["pid"] not in wanted["pids"]:
+                    continue
+                summaries = call(daemon, "GetAllCascadeTrajectories", {}).get("trajectorySummaries", {})
+                for cascade, summary in summaries.items():
+                    offset = max(0, summary.get("stepCount", 0) - 10)
+                    steps = call(daemon, "GetCascadeTrajectorySteps",
+                                 {"cascadeId": cascade, "stepOffset": offset}).get("steps", [])
+                    for index, step in enumerate(steps):
+                        if step.get("status") != "CORTEX_STEP_STATUS_WAITING":
+                            continue
+                        answer = interaction(wanted, step.get("requestedInteraction", {}))
+                        if answer:
+                            answer.update(trajectoryId=summary["trajectoryId"], stepIndex=offset + index)
+                            matches.append((daemon, {"cascadeId": cascade, "interaction": answer}))
             if len(matches) != 1:
                 done("ABSENT")
         except Exception:
