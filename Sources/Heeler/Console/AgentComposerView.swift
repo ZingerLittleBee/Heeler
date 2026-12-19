@@ -1115,7 +1115,7 @@ struct AgentComposerView: View {
     /// Only this surface's own messages: a failure from the other one is
     /// retried there, the way it was sent.
     private var latestFailure: (id: AgentComposerStore.Message.ID, detail: String)? {
-        guard let message = store.messages.last(where: { $0.route == sendPolicy.route }),
+        guard let message = store.messages.last(where: { $0.route == sendPolicy.route && !$0.isSideQuestion }),
               case .failed(let detail) = message.state
         else { return nil }
         return (message.id, detail)
@@ -1129,7 +1129,7 @@ struct AgentComposerView: View {
     }
 
     private var latestOutcomeUnknown: AgentComposerStore.Message.ID? {
-        guard let message = store.messages.last(where: { $0.route == sendPolicy.route }),
+        guard let message = store.messages.last(where: { $0.route == sendPolicy.route && !$0.isSideQuestion }),
               message.state == .outcomeUnknown
         else { return nil }
         return message.id

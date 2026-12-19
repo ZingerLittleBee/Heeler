@@ -43,7 +43,7 @@ package struct ClaudeStopWithdrawal: Sendable {
     }
 
     @MainActor package static func candidate(in messages: [AgentComposerStore.Message]) -> AgentComposerStore.Message? {
-        guard let latest = messages.last(where: { $0.route == .chat }),
+        guard let latest = messages.last(where: { $0.route == .chat && !$0.isSideQuestion }),
             case .delivered(let progress) = latest.state, progress != .done
         else { return nil }
         return latest
