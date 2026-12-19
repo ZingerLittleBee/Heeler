@@ -991,6 +991,7 @@ package final class BlockedCardStore {
         }
         switch outcome {
         case .delivered:
+            keptDraft = nil
             unsentAnswers?.forgetAnswers(to: fingerprint.value)
             let declines: Bool
             switch request {

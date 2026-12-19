@@ -70,13 +70,54 @@ struct AgyAnswerTests {
         try process.run()
         input.fileHandleForWriting.write(script)
         input.fileHandleForWriting.closeFile()
-        process.waitUntilExit()
         let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        _ = error.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
         #expect(stdout.isEmpty)
         #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
     }
 
-    @Test func sharedServerFileReturnsAbsentInsteadOfAnsweringAnotherPane() throws {
+    private func waitForServerPort(
+        in readyFile: URL,
+        server: Process,
+        stderr: Pipe,
+        timeout: Duration = .seconds(20)
+    ) async throws -> Int {
+        let deadline = ContinuousClock.now + timeout
+        var port: Int?
+        while ContinuousClock.now < deadline {
+            if let text = try? String(contentsOf: readyFile, encoding: .utf8),
+               let parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+               parsed > 0 {
+                port = parsed
+                break
+            }
+            if !server.isRunning {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        if port == nil,
+           let text = try? String(contentsOf: readyFile, encoding: .utf8),
+           let parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+           parsed > 0 {
+            port = parsed
+        }
+        if let port {
+            return port
+        }
+        let wasRunning = server.isRunning
+        if wasRunning {
+            server.terminate()
+        }
+        server.waitUntilExit()
+        let stderrText = String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        return try #require(
+            port,
+            "test server did not publish a port (wasRunning=\(wasRunning), status=\(server.terminationStatus), stderr=\(stderrText))")
+    }
+
+    @Test func sharedServerFileReturnsAbsentInsteadOfAnsweringAnotherPane() async throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-shared-\(UUID().uuidString)")
         let daemonDir = home.appendingPathComponent(".gemini/antigravity-cli/daemon")
         try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
@@ -85,7 +126,7 @@ struct AgyAnswerTests {
         let handledFile = home.appendingPathComponent("handled.log")
         let readyFile = home.appendingPathComponent("port.txt")
         let serverScript = #"""
-            import http.server, json, sys
+            import http.server, json, os, sys
             handled_path, ready_path = sys.argv[1], sys.argv[2]
             class Handler(http.server.BaseHTTPRequestHandler):
                 def log_message(self, *args): pass
@@ -117,36 +158,36 @@ struct AgyAnswerTests {
                     self.end_headers()
                     self.wfile.write(data)
             srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-            with open(ready_path, "w") as out:
+            tmp_path = ready_path + ".tmp"
+            with open(tmp_path, "w") as out:
                 out.write(str(srv.server_address[1]))
+            os.replace(tmp_path, ready_path)
             srv.serve_forever()
             """#
 
         let server = Process()
+        let serverError = Pipe()
         server.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         server.arguments = ["python3", "-c", serverScript, handledFile.path, readyFile.path]
+        server.standardError = serverError
         try server.run()
         defer {
-            server.terminate()
+            if server.isRunning {
+                server.terminate()
+            }
             server.waitUntilExit()
         }
 
-        var port: Int?
-        for _ in 0..<100 {
-            if let text = try? String(contentsOf: readyFile, encoding: .utf8), let parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                port = parsed
-                break
-            }
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-        let serverPort = try #require(port)
+        let serverPort = try await waitForServerPort(in: readyFile, server: server, stderr: serverError)
 
         let dummyClient = Process()
         dummyClient.executableURL = URL(fileURLWithPath: "/bin/sh")
         dummyClient.arguments = ["-c", "sleep 30; true", "agy", "--server"]
         try dummyClient.run()
         defer {
-            dummyClient.terminate()
+            if dummyClient.isRunning {
+                dummyClient.terminate()
+            }
             dummyClient.waitUntilExit()
         }
 
@@ -169,15 +210,15 @@ struct AgyAnswerTests {
         try runner.run()
         input.fileHandleForWriting.write(script)
         input.fileHandleForWriting.closeFile()
-        runner.waitUntilExit()
-
         let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        _ = error.fileHandleForReading.readDataToEndOfFile()
+        runner.waitUntilExit()
         #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
         #expect(!FileManager.default.fileExists(atPath: handledFile.path))
     }
 
     @Test(arguments: ["timeout", "http_error", "malformed"])
-    func cascadeReadFailureReturnsAbsentInsteadOfAnsweringAnotherCascade(failureMode: String) throws {
+    func cascadeReadFailureReturnsAbsentInsteadOfAnsweringAnotherCascade(failureMode: String) async throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-unique-\(UUID().uuidString)")
         let daemonDir = home.appendingPathComponent(".gemini/antigravity-cli/daemon")
         try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
@@ -186,7 +227,7 @@ struct AgyAnswerTests {
         let handledFile = home.appendingPathComponent("handled.log")
         let readyFile = home.appendingPathComponent("port.txt")
         let serverScript = #"""
-            import http.server, json, sys, time
+            import http.server, json, os, sys, time
             handled_path, ready_path, mode = sys.argv[1], sys.argv[2], sys.argv[3]
             class Handler(http.server.BaseHTTPRequestHandler):
                 def log_message(self, *args): pass
@@ -202,7 +243,7 @@ struct AgyAnswerTests {
                     elif method == "GetCascadeTrajectorySteps":
                         if body.get("cascadeId") == "foreground":
                             if mode == "timeout":
-                                time.sleep(2.5)
+                                time.sleep(3.5)
                             elif mode == "http_error":
                                 self.send_response(500)
                                 self.end_headers()
@@ -228,29 +269,27 @@ struct AgyAnswerTests {
                     except BrokenPipeError:
                         pass
             srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-            with open(ready_path, "w") as out:
+            tmp_path = ready_path + ".tmp"
+            with open(tmp_path, "w") as out:
                 out.write(str(srv.server_address[1]))
+            os.replace(tmp_path, ready_path)
             srv.serve_forever()
             """#
 
         let server = Process()
+        let serverError = Pipe()
         server.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         server.arguments = ["python3", "-c", serverScript, handledFile.path, readyFile.path, failureMode]
+        server.standardError = serverError
         try server.run()
         defer {
-            server.terminate()
+            if server.isRunning {
+                server.terminate()
+            }
             server.waitUntilExit()
         }
 
-        var port: Int?
-        for _ in 0..<100 {
-            if let text = try? String(contentsOf: readyFile, encoding: .utf8), let parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                port = parsed
-                break
-            }
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-        let serverPort = try #require(port)
+        let serverPort = try await waitForServerPort(in: readyFile, server: server, stderr: serverError)
 
         let daemonConfig = #"{"pid": 4242, "port": \#(serverPort), "csrfToken": "tok"}"#
         try daemonConfig.write(to: daemonDir.appendingPathComponent("cli_4242.json"), atomically: true, encoding: .utf8)
@@ -271,9 +310,9 @@ struct AgyAnswerTests {
         try runner.run()
         input.fileHandleForWriting.write(script)
         input.fileHandleForWriting.closeFile()
-        runner.waitUntilExit()
-
         let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        _ = error.fileHandleForReading.readDataToEndOfFile()
+        runner.waitUntilExit()
         #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
         #expect(!FileManager.default.fileExists(atPath: handledFile.path))
     }
