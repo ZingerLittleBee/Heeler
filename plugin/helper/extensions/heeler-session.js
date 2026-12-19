@@ -262,8 +262,133 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
   }
 }
 
+const MODEL_POLL_MS = 300;
+const MODEL_STALE_MS = 24 * 60 * 60 * 1000;
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"];
+
+export function modelsFolder(env = process.env) {
+  return env.HEELER_PI_MODELS_DIR || join(homedir(), ".heeler", "pi-models");
+}
+
+async function availableModels(program, context) {
+  const listed = (await context?.models?.list?.()) ?? context?.modelRegistry?.getAvailable?.() ?? [];
+  return Array.isArray(listed) ? listed.filter((model) => model?.provider && model?.id) : [];
+}
+
+export function bridgeModelSwitch(program, folder = modelsFolder()) {
+  try {
+    if (typeof program?.setModel !== "function") return;
+    let context;
+    let timer;
+    let stem;
+    let swept = false;
+
+    const publish = async () => {
+      if (!context || !stem) return;
+      const models = await availableModels(program, context);
+      const current = context.model ?? context.models?.current?.();
+      const thinking = program.getThinkingLevel?.() ?? null;
+      const levels = Array.isArray(current?.thinkingLevels)
+        ? current.thinkingLevels
+        : current?.reasoning
+          ? THINKING_LEVELS
+          : [];
+      const state = {
+        models: models.map((model) => ({ provider: model.provider, id: model.id, name: model.name ?? model.id })),
+        current: current && models.some((model) => model.provider === current.provider && model.id === current.id)
+          ? { provider: current.provider, id: current.id }
+          : null,
+        thinking,
+        levels,
+        canSetThinking: typeof program.setThinkingLevel === "function",
+        pid: process.pid,
+      };
+      const path = join(folder, `${stem}.json`);
+      await writeFile(`${path}.tmp`, JSON.stringify(state), { mode: 0o600 });
+      await rename(`${path}.tmp`, path);
+    };
+
+    const writeResult = async (verdict) => {
+      const path = join(folder, `${stem}.result.json`);
+      await writeFile(`${path}.tmp`, JSON.stringify(verdict), { mode: 0o600 });
+      await rename(`${path}.tmp`, path);
+    };
+
+    const take = async () => {
+      const path = join(folder, `${stem}.switch.json`);
+      let request;
+      try {
+        request = JSON.parse(readFileSync(path, "utf8"));
+      } catch (error) {
+        if (error?.code === "ENOENT") return;
+        request = null;
+      }
+      rmSync(path, { force: true });
+      if (request === null || typeof request !== "object") {
+        return writeResult({ ok: false, code: "invalid_payload", reason: "unreadable request" });
+      }
+      if (context?.isIdle?.() === false) return writeResult({ ok: false, code: "busy" });
+      if (typeof request.provider === "string" && typeof request.modelId === "string") {
+        const models = await availableModels(program, context);
+        const model = models.find((candidate) => candidate.provider === request.provider && candidate.id === request.modelId);
+        if (!model) return writeResult({ ok: false, code: "not_found" });
+        if ((await program.setModel(model)) === false) {
+          return writeResult({ ok: false, code: "no_credentials", reason: "no API key for this model" });
+        }
+      }
+      if (typeof request.thinking === "string") {
+        if (typeof program.setThinkingLevel !== "function") return writeResult({ ok: false, code: "unsupported_thinking" });
+        program.setThinkingLevel(request.thinking);
+      }
+      await publish();
+      return writeResult({ ok: true });
+    };
+
+    const start = async (_event, next) => {
+      try {
+        context = next;
+        const session = next?.sessionManager?.getSessionId?.();
+        if (!session) return;
+        const mine = answerStem(session);
+        if (mine !== stem) {
+          stem = mine;
+          await mkdir(folder, { recursive: true, mode: 0o700 });
+          if (!swept) {
+            swept = true;
+            for (const name of readdirSync(folder)) {
+              const file = join(folder, name);
+              try {
+                if (Date.now() - statSync(file).mtimeMs > MODEL_STALE_MS) rmSync(file, { force: true });
+              } catch {
+              }
+            }
+          }
+          rmSync(join(folder, `${stem}.switch.json`), { force: true });
+          rmSync(join(folder, `${stem}.result.json`), { force: true });
+        }
+        await publish();
+        if (!timer) {
+          timer = setInterval(() => {
+            take().catch((error) => writeResult({ ok: false, code: "failed", reason: String(error?.message ?? error) }).catch(() => {}));
+          }, MODEL_POLL_MS);
+          timer.unref();
+        }
+      } catch {
+      }
+    };
+
+    for (const event of ["session_start", "session_switch", "session_branch", "model_select"]) program.on?.(event, start);
+    program.on?.("session_shutdown", () => {
+      clearInterval(timer);
+      timer = undefined;
+    });
+  } catch {
+  }
+}
+
 export default async function heelerSession(program) {
   bridgeQuestionAnswers(program);
+  bridgeModelSwitch(program);
   const terminal = process.env.HC_TERMINAL_ID;
   if (!terminal) {
     const pane = tmuxPane(process.env);
