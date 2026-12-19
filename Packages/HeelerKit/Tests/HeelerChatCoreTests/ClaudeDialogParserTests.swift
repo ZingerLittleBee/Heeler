@@ -216,6 +216,9 @@ struct ClaudeDialogParserTests {
         let divided = try #require(
             ClaudeDialogParser.parse(try ScreenFixture.screen("claude-57-diff-panel-divider-question")).dialog)
         #expect(divided.options.map(\.label).prefix(2) == ["Keep", "Revert"])
+        let short = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-58-diff-panel-short-pane-question")).dialog)
+        #expect(short.options.map(\.label).prefix(2) == ["One", "Two"])
     }
 
     @Test("Any other colored row over the footer is not a live question")
