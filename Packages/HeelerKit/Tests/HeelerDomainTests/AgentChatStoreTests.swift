@@ -5682,6 +5682,58 @@ struct AgentChatStoreTests {
         #expect(fixture.store.sideChat.entry(id)?.state == .answering)
     }
 
+    @Test func aSideQuestionAskedFromChatIsFoundWithoutTheIdleAnnotationWait() async throws {
+        let parentID = Self.first
+        let sideID = Self.second
+        let root = "/home/dev/.gemini/antigravity-cli"
+        let transcriptPath = "\(root)/brain/\(parentID)/.system_generated/logs/transcript_full.jsonl"
+        let annotationPath = "\(root)/annotations/\(parentID).pbtxt"
+        let sideCompactPath = "\(root)/brain/\(sideID)/.system_generated/logs/transcript.jsonl"
+
+        let fixture = Fixture(session: parentID, program: .agy)
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: transcriptPath)
+        await fixture.store.step()
+
+        let id = fixture.store.beginSideQuestion("Why is this slow?")
+        fixture.store.sideQuestionDidSend(id, messageID: UUID())
+        fixture.advance(1)
+        await fixture.store.step()
+
+        await fixture.files.write("side_question_cascade_ids: \"\(sideID)\"\n", at: annotationPath)
+        await fixture.files.write(
+            #"{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:02Z","content":"<USER_REQUEST>\nWhy is this slow?\n</USER_REQUEST>"}"# + "\n",
+            at: sideCompactPath)
+        fixture.advance(3)
+        await fixture.store.step()
+
+        #expect(fixture.store.sideChat.entry(id)?.sourceID == sideID)
+    }
+
+    @Test func stopWaitsUntilTheSideQuestionHasBeenSent() async {
+        let idle = ANSIScreenDecoder.decode(">")
+        let fixture = Fixture(
+            session: Self.first, program: .agy,
+            screen: BlockedScreenIO(readScreen: { idle }, sendKeys: { _ in }, paste: { _ in }))
+        defer { fixture.store.end() }
+        let id = fixture.store.beginSideQuestion("Why?")
+
+        #expect(await fixture.store.stopSideQuestion(id) == .notShowing)
+        #expect(fixture.store.sideChat.entry(id)?.state == .asking)
+    }
+
+    @Test func clearingKeepsTheSideQuestionWhenStopCannotReachTheTerminal() async {
+        let fixture = Fixture(session: Self.first, program: .agy)
+        defer { fixture.store.end() }
+        let id = fixture.store.beginSideQuestion("Why?")
+        fixture.store.sideQuestionDidSend(id, messageID: UUID())
+
+        let reason = await fixture.store.clearSideChat()
+
+        #expect(reason != nil)
+        #expect(fixture.store.sideChat.entry(id)?.state == .answering)
+    }
+
     @Test func switchingToAnotherAgySessionAndBackShowsItsSideQuestionsAgain() async throws {
         let parentID = Self.first
         let otherID = Self.second

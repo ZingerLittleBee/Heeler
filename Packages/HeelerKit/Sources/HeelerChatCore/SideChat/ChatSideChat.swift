@@ -198,9 +198,9 @@ package struct ChatSideChat: Equatable, Sendable {
                 entries[index].state = .cancelled
             }
         }
-        for index in entries.indices where entries[index].awaitsSource {
+        for index in entries.indices.reversed() where entries[index].awaitsSource {
             guard
-                let observation = observations.first(where: { observation in
+                let observation = observations.last(where: { observation in
                     !claimed.contains(observation.id) && !forgottenSourceIDs.contains(observation.id)
                         && observation.question.map { ChatSideQuestionRules.matches(entries[index].question, $0) }
                             == true

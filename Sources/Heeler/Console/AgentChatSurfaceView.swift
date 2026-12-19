@@ -528,7 +528,7 @@ struct AgentChatSurfaceView: View {
                 focusesOnAppear: presentationModel.focusesSideChatOnOpen,
                 send: { question in Task { await askSideQuestion(question) } },
                 stop: { Task { await stopSideQuestion() } },
-                clear: { Task { await chat.clearSideChat() } },
+                clear: { Task { await clearSideChat() } },
                 collapse: { setSideChatOpen(false) })
             .frame(
                 maxWidth: sideChatFloatsOverComposer ? .infinity : 420,
@@ -600,6 +600,13 @@ struct AgentChatSurfaceView: View {
         case .ignored:
             chat.sideQuestionWasRefused(id)
             presentationModel.restoreSideQuestion(question)
+        }
+    }
+
+    private func clearSideChat() async {
+        guard let chat else { return }
+        if let reason = await chat.clearSideChat() {
+            presentationModel.sideChatNotice = reason
         }
     }
 

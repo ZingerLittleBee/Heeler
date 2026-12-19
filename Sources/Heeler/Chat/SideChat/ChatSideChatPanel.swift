@@ -104,6 +104,7 @@ struct ChatSideChatPanel: View {
             Button(role: .destructive, action: clear) {
                 Label("Clear Side Chat", systemImage: "trash")
             }
+            .disabled(isSending)
         } label: {
             circleGlyph("ellipsis")
         }
@@ -211,7 +212,7 @@ struct ChatSideChatPanel: View {
     }
 
     private var showsStop: Bool {
-        thread.activeEntry != nil
+        thread.activeEntry?.state == .answering
     }
 
     private var canSend: Bool {

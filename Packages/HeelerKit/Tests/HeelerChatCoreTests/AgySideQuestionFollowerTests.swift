@@ -254,6 +254,76 @@ struct AgySideQuestionFollowerTests {
         #expect(snapshot.items[0].failure == "Quota exceeded.")
     }
 
+    @Test func theLastOfAReplyAndAnErrorDecidesHowASideQuestionEnds() async throws {
+        let files = VirtualHostFiles()
+        var follower = AgySideQuestionFollower()
+
+        await files.write("side_question_cascade_ids: \"\(Self.sideOneID)\"\n", at: Self.parentAnnotationPath)
+        await files.write(
+            [
+                Self.userStep(index: 0, text: "Why is it slow?"),
+                Self.assistantStep(index: 1, text: "Disk."),
+                #"{"step_index":2,"source":"SYSTEM","type":"ERROR_MESSAGE","status":"DONE","created_at":"2026-12-16T10:00:02Z","error":"Quota exceeded."}"#,
+            ].joined(separator: "\n") + "\n",
+            at: Self.compactPath(Self.sideOneID))
+        let failed = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
+        #expect(failed.items[0].answer == nil)
+        #expect(failed.items[0].failure == "Quota exceeded.")
+
+        await files.append(
+            [
+                Self.toolResultStep(index: 3, output: "retried"),
+                #"{"step_index":4,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:04Z"}"#,
+            ].joined(separator: "\n") + "\n",
+            to: Self.compactPath(Self.sideOneID))
+        let recovered = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3), isCancellation: { _ in false }))
+        #expect(recovered.items[0].status == .idle)
+        #expect(recovered.items[0].failure == nil)
+    }
+
+    @Test func aWakeWhileTheAnnotationIsBeingReadIsKept() async throws {
+        let files = VirtualHostFiles()
+        await files.write(Self.userStep(index: 0, text: "Main task") + "\n", at: Self.parentTranscriptPath)
+        let hold = HoldOnce()
+        let (entered, enter) = AsyncStream<Void>.makeStream()
+        let (released, release) = AsyncStream<Void>.makeStream()
+        let base = files.hostFiles()
+        let held = ChatHostFiles(
+            status: { path in
+                if path == Self.parentAnnotationPath, await hold.take() {
+                    enter.yield()
+                    for await _ in released { break }
+                }
+                return try await base.status(path)
+            },
+            list: base.list, read: base.read, home: base.home)
+        let engine = ChatConversationEngine(
+            reference: ConversationReference(program: .agy, sessionID: Self.parentID),
+            cacheKey: ChatCacheKey(hostID: UUID(), herdrSession: "", program: .agy, conversationID: Self.parentID),
+            files: held,
+            cache: VolatileChatTranscriptCache(),
+            adapter: try #require(ChatTranscriptAdapter.standard(for: .agy)),
+            now: { Self.baseDate })
+        _ = await engine.open(directories: ["/home/dev/proj"], context: ChatProjectionContext(activity: .idle))
+
+        let polling = Task { await engine.followAgySideQuestions() }
+        for await _ in entered { break }
+        await engine.wakeAgySideQuestions()
+        release.yield()
+        #expect(await polling.value == nil)
+
+        await files.write("side_question_cascade_ids: \"\(Self.sideOneID)\"\n", at: Self.parentAnnotationPath)
+        await files.write(Self.userStep(index: 0, text: "Why?") + "\n", at: Self.compactPath(Self.sideOneID))
+        let snapshot = await engine.followAgySideQuestions()
+        #expect(snapshot?.items.map(\.id) == [Self.sideOneID])
+    }
+
     @Test func fullFallbackIgnoresPartialCompactFirstLineUntilNewlineArrives() async throws {
         let files = VirtualHostFiles()
         var follower = AgySideQuestionFollower()
@@ -429,5 +499,14 @@ struct AgySideQuestionFollowerTests {
         #expect(resumed.items[1].status == .idle)
         #expect(resumed.activeCount == 1)
         #expect(resumed.holdsActivePace)
+    }
+}
+
+private actor HoldOnce {
+    private var isArmed = true
+
+    func take() -> Bool {
+        defer { isArmed = false }
+        return isArmed
     }
 }

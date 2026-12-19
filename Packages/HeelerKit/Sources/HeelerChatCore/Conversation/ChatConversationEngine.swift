@@ -627,6 +627,7 @@ package actor ChatConversationEngine {
     private var agyWorkerPeek: PeekedConversation?
     private let agySideQuestionLimits: AgySideQuestionFollower.Limits
     private var agySideQuestions = AgySideQuestionFollower()
+    private var agySideQuestionWakes = 0
     private var claudeAgentPeek: PeekedConversation?
     /// Where the Agent's own program keeps Transcripts, from a check of its process
     /// (ADR 0034): Claude Code's config dir, or Pi's or Oh My Pi's sessions folder.
@@ -1749,10 +1750,11 @@ package actor ChatConversationEngine {
     }
 
     package func wakeAgySideQuestions() {
+        agySideQuestionWakes += 1
         agySideQuestions.wake()
     }
 
-    package func followAgySideQuestions() async -> AgySideQuestionSnapshot? {
+    package func followAgySideQuestions(expectingActivity: Bool = false) async -> AgySideQuestionSnapshot? {
         guard reference.program == .agy else { return nil }
         let date = now()
         guard case .following(let path) = snapshot.phase,
@@ -1763,15 +1765,18 @@ package actor ChatConversationEngine {
             return agySideQuestions.snapshot(isLive: false, at: date)
         }
         var follower = agySideQuestions
+        let wakes = agySideQuestionWakes
         let result = await follower.poll(
             root: AgyTranscriptLocator.root(ofTranscript: path),
             parentID: parentID,
             parentOffset: snapshot.readOffset,
             files: files,
             limits: agySideQuestionLimits,
+            expectingActivity: expectingActivity,
             at: date,
             isCancellation: Self.isCancellation)
         if case .following(let currentPath) = snapshot.phase, currentPath == path {
+            if agySideQuestionWakes != wakes { follower.wake() }
             agySideQuestions = follower
             return result
         }

@@ -1612,7 +1612,7 @@ package final class AgentChatStore {
     }
 
     package func stopSideQuestion(_ id: UUID) async -> ChatSideQuestionControl.Outcome {
-        guard let entry = sideChat.entry(id), entry.state.isActive else { return .notShowing }
+        guard let entry = sideChat.entry(id), entry.state == .answering else { return .notShowing }
         let outcome = await ChatSideQuestionControl.stop(question: entry.question, program: program, io: screenIO)
         switch outcome {
         case .sent, .notShowing:
@@ -1625,11 +1625,14 @@ package final class AgentChatStore {
         return outcome
     }
 
-    package func clearSideChat() async {
-        if let active = sideChat.activeEntry {
-            _ = await stopSideQuestion(active.id)
+    package func clearSideChat() async -> String? {
+        if let active = sideChat.activeEntry,
+            case .failed(let reason) = await stopSideQuestion(active.id)
+        {
+            return reason
         }
         sideChat.clear()
+        return nil
     }
 
     package func markSideChatRead() {
@@ -2394,7 +2397,7 @@ package final class AgentChatStore {
                     rawAgySwarm = swarm
                 }
             }
-            let sideQuestions = await engine.followAgySideQuestions()
+            let sideQuestions = await engine.followAgySideQuestions(expectingActivity: sideChat.isAnswering)
             if engine === self.engine {
                 rawAgySideQuestions = sideQuestions
                 observeSideQuestions(sideQuestions)

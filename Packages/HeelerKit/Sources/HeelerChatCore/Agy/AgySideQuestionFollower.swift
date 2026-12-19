@@ -134,6 +134,7 @@ package struct AgySideQuestionFollower: Sendable {
                 case .plannerResponse:
                     if step.isPlannerError {
                         isTurnEnded = true
+                        latestReply = nil
                         if let content = step.content, let preview = Self.oneLine(content, maxLength: 140) {
                             latestPreview = preview
                         } else if let err = step.trimmedError, let preview = Self.oneLine(err, maxLength: 140) {
@@ -150,9 +151,11 @@ package struct AgySideQuestionFollower: Sendable {
                             latestPreview = preview
                         }
                         latestReply = step.calls.isEmpty ? Self.reply(step.content) : nil
+                        latestError = nil
                     }
                 case .errorMessage:
                     isTurnEnded = true
+                    latestReply = nil
                     if let err = step.trimmedError, let preview = Self.oneLine(err, maxLength: 140) {
                         latestPreview = preview
                     }
@@ -161,6 +164,7 @@ package struct AgySideQuestionFollower: Sendable {
                     }
                 case .toolResult:
                     isTurnEnded = false
+                    latestError = nil
                 case .systemMessage, .checkpoint, .ephemeral, .unknown:
                     break
                 }
@@ -256,9 +260,15 @@ package struct AgySideQuestionFollower: Sendable {
         parentOffset: UInt64,
         files: ChatHostFiles,
         limits: Limits = Limits(),
+        expectingActivity: Bool = false,
         at date: Date,
         isCancellation: (any Error) -> Bool
     ) async -> AgySideQuestionSnapshot? {
+        var limits = limits
+        if expectingActivity {
+            limits.inactiveAnnotationInterval = min(
+                limits.inactiveAnnotationInterval, limits.unchangedAnnotationInterval)
+        }
         guard let parentID = ConversationReference.canonicalUUID(rawParentID) else {
             reset()
             return nil

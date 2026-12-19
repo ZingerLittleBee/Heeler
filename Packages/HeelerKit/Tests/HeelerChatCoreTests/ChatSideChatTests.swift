@@ -137,6 +137,31 @@ import Testing
         #expect(cleared.entries.map(\.origin) == [.terminal])
     }
 
+    @Test func aQuestionAskedAgainAfterAnEarlyCancelTakesTheNewerSideQuestion() {
+        var (thread, first) = Self.asked("Why?")
+        thread.cancel(first)
+        let second = thread.ask("Why?", at: Self.at(1)).id
+        thread.sent(second, messageID: UUID())
+
+        thread.observe(
+            [
+                .init(id: "side-1", question: "Why?", phase: .answered("Old.")),
+                .init(id: "side-2", question: "Why?", phase: .answered("New.")),
+            ],
+            at: Self.at(2))
+
+        #expect(thread.entry(second)?.answer == "New.")
+        #expect(thread.entries.count == 2)
+
+        var (dismissed, cancelled) = Self.asked("Why?")
+        dismissed.cancel(cancelled)
+        let again = dismissed.ask("Why?", at: Self.at(1)).id
+        dismissed.sent(again, messageID: UUID())
+        dismissed.observe([.init(id: "side-2", question: "Why?", phase: .answered("New."))], at: Self.at(2))
+
+        #expect(dismissed.entry(again)?.answer == "New.")
+    }
+
     @Test func aLongQuestionMatchesTheShortenedTextAgyRecords() {
         let question = String(repeating: "word ", count: 1000)
         var (thread, id) = Self.asked(question)
