@@ -4376,6 +4376,28 @@
         }
       }
     },
+    "%lld checkouts" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件のチェックアウト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个检出"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個檢出"
+          }
+        }
+      }
+    },
     "%lld checks are failing and changes were requested. GitHub may refuse this merge." : {
       "comment" : "Warning over the Merge sheet. Argument: how many checks fail.",
       "localizations" : {
@@ -9689,6 +9711,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加你的主机"
+          }
+        }
+      }
+    },
+    "Add a Host before creating Workspace groups." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースグループを作成する前にホストを追加してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先添加主机，再创建工作区分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先新增主機，再建立工作區分組。"
           }
         }
       }
@@ -21532,6 +21576,28 @@
         }
       }
     },
+    "Collapses this Workspace Group." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このワークスペースグループを折りたたみます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起此工作区分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合此工作區分組。"
+          }
+        }
+      }
+    },
     "Collapses this Workspace." : {
       "localizations" : {
         "ja" : {
@@ -27081,6 +27147,28 @@
         }
       }
     },
+    "Delete Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除分組"
+          }
+        }
+      }
+    },
     "Delete Network" : {
       "localizations" : {
         "ja" : {
@@ -27254,6 +27342,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除此 checkout 並關閉其工作區。不會刪除任何分支。"
+          }
+        }
+      }
+    },
+    "Deleting a group leaves its Workspaces ungrouped." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを削除すると、含まれるワークスペースは未分類になります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除分组后，其中的工作区将变为未分组状态。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除分組後，其中的工作區將變為未分組狀態。"
           }
         }
       }
@@ -29256,6 +29366,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "編輯草稿"
+          }
+        }
+      }
+    },
+    "Edit Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを編集"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯分組"
+          }
+        }
+      }
+    },
+    "Edit Group…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを編集…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑分组…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯分組…"
           }
         }
       }
@@ -31570,6 +31724,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "展開此主機。"
+          }
+        }
+      }
+    },
+    "Expands this Workspace Group." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このワークスペースグループを展開します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开此工作区分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開此工作區分組。"
           }
         }
       }
@@ -36124,6 +36300,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grok Build 的畫面顯示的是另一個工作階段。請在終端機中切換回這個對話，再重新傳送。"
+          }
+        }
+      }
+    },
+    "Group Not Found" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループが見つかりません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到分組"
+          }
+        }
+      }
+    },
+    "Group name" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ名"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分组名称"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分組名稱"
           }
         }
       }
@@ -42427,6 +42647,28 @@
         }
       }
     },
+    "Host & Workspace" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストとワークスペース"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按主机和工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依主機與工作區"
+          }
+        }
+      }
+    },
     "Host API connection latency" : {
       "localizations" : {
         "ja" : {
@@ -48719,6 +48961,28 @@
         }
       }
     },
+    "Manage Groups…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループを管理…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理分组…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理分組…"
+          }
+        }
+      }
+    },
     "Manage Snippets" : {
       "localizations" : {
         "ja" : {
@@ -50996,6 +51260,50 @@
         }
       }
     },
+    "New Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規グループ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增分組"
+          }
+        }
+      }
+    },
+    "New Group…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規グループ…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建分组…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增分組…"
+          }
+        }
+      }
+    },
     "New Host" : {
       "localizations" : {
         "ja" : {
@@ -52878,6 +53186,28 @@
         }
       }
     },
+    "No Workspace groups yet." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースグループはまだありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无工作区分组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚無工作區分組。"
+          }
+        }
+      }
+    },
     "No Workspaces" : {
       "localizations" : {
         "ja" : {
@@ -52896,6 +53226,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有工作區"
+          }
+        }
+      }
+    },
+    "No active Workspaces on this Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストにはアクティブなワークスペースがありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机上没有活跃工作区。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主機上沒有活躍工作區。"
           }
         }
       }
@@ -59782,6 +60134,28 @@
         }
       }
     },
+    "Organizes Workspaces under this Host in Agents and Terminals." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントとターミナルでこのホスト配下のワークスペースを整理します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 和终端中整理此主机下的工作区。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 和終端中整理此主機下的工作區。"
+          }
+        }
+      }
+    },
     "Other Folder…" : {
       "localizations" : {
         "ja" : {
@@ -66427,6 +66801,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除工作樹"
+          }
+        }
+      }
+    },
+    "Remove from Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループから削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移出分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從分組移除"
           }
         }
       }
@@ -97655,6 +98051,28 @@
         }
       }
     },
+    "Ungrouped" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未分類"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未分組"
+          }
+        }
+      }
+    },
     "Unified" : {
       "comment" : "Diff layout",
       "localizations" : {
@@ -102780,6 +103198,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作區 %@"
+          }
+        }
+      }
+    },
+    "Workspace Group" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースグループ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區分組"
+          }
+        }
+      }
+    },
+    "Workspace Groups" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースグループ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区分组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區分組"
+          }
+        }
+      }
+    },
+    "Workspace Groups…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースグループ…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区分组…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區分組…"
           }
         }
       }
