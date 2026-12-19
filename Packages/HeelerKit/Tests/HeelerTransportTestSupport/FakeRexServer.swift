@@ -351,6 +351,7 @@ extension RexControlLink.Options {
     /// No client pings, and an identity that never changes with the app's version.
     package static var testing: RexControlLink.Options {
         var options = RexControlLink.Options()
+        options.closeDeadline = .seconds(15)
         options.keepalive = nil
         options.identity = RexClientIdentity(name: "Heeler", version: "1.2.3", label: "Heeler")
         return options

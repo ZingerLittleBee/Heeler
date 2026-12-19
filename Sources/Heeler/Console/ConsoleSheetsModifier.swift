@@ -1097,7 +1097,12 @@ extension ConsoleView {
             if request.asksFirst {
                 pendingTabClose = live
             } else {
-                closeTabNow(live)
+                let title = AgentCardPresentation(
+                    agent: live, layout: console.rowLayout(for: live.hostID)
+                ).switcherTitle
+                let isSelected = notificationRouter.path.last == live.id
+                console.scheduleDeferredClose(live, title: title)
+                if isSelected { clearSelection() }
             }
         }
     }
