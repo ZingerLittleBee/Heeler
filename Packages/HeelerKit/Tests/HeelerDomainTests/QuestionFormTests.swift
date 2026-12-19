@@ -308,6 +308,26 @@ struct QuestionFormTests {
         #expect(review.subject.reviewAnswers.map(\.answer) == ["Red", answer])
     }
 
+    @Test func ompFormDataIsKeyedByControlName() throws {
+        let request = ChatPendingRequest(
+            entryID: ChatEntryID("omp:ask"), callID: "call_1", kind: .question, toolName: "ask", summary: "Size?",
+            questions: [
+                ChatQuestion(
+                    id: "size", text: "Size?", options: [ChatQuestion.Option(label: "Large", value: "l")],
+                    fieldKind: .radio),
+                ChatQuestion(
+                    id: "color", text: "Color?", options: [ChatQuestion.Option(label: "Red", value: "r")],
+                    isMultiSelect: true, fieldKind: .checkbox),
+                ChatQuestion(id: "note", text: "Note?", fieldKind: .text),
+            ])
+
+        let payload = try #require(
+            PiQuestionAnswer.formPayload(for: request, [.option(0), .options([0], text: "teal"), .text("hi")]))
+
+        #expect(String(decoding: payload, as: UTF8.self) == #"{"data":{"color":["r","teal"],"note":"hi","size":"l"}}"#)
+        #expect(PiQuestionAnswer.formPayload(for: request, [.skipped, .options([0]), .text("hi")]) == nil)
+    }
+
     // MARK: Driving
 
     @Test func claudeGetsEveryPageAnsweredThenItsReviewSubmitted() async throws {
@@ -598,6 +618,53 @@ struct QuestionFormTests {
             ChatQuestion(text: "Pick a fruit", options: ["apple", "pear"].map { .init(label: $0) }, fieldKind: .radio),
             ChatQuestion(text: "Pick a size", options: ["small", "large"].map { .init(label: $0) }, fieldKind: .radio),
         ])
+
+    @Test func aWaitingExtensionGivesEveryOmpFieldKindAFormOnAnyPage() throws {
+        var request = Self.ompRequest
+        request.questions = [
+            ChatQuestion(id: "size", text: "Pick a size", options: ["small", "large"], fieldKind: .select),
+            ChatQuestion(id: "note", text: "Note?", fieldKind: .text),
+        ]
+        var card = try Self.card("omp-39-html-form-multiq-b-q2", request)
+        #expect(QuestionForm(card: card) == nil)
+        card.takesData = true
+        #expect(QuestionForm(card: card)?.questions.count == 2)
+    }
+
+    @Test(arguments: [PiQuestionAnswer.Outcome.delivered, .absent])
+    func aWaitingExtensionTakesTheWholeFormAsDataWithoutKeys(_ outcome: PiQuestionAnswer.Outcome) async throws {
+        var request = Self.ompRequest
+        request.questions = [
+            ChatQuestion(id: "size", text: "Pick a size", options: [.init(label: "small", value: "s")], fieldKind: .select),
+            ChatQuestion(id: "note", text: "Note?", fieldKind: .text),
+        ]
+        let screen = try ScreenFixture.screen("omp-39-html-form-multiq-b-q2")
+        let sent = FakeOMPForm(outcome: outcome)
+        var io = BlockedScreenIO(
+            readScreen: { await sent.delivered == nil ? screen : ANSIScreen(rows: []) },
+            sendKeys: { await sent.press($0) },
+            paste: { _ in })
+        io.piQuestionWaiting = { _ in true }
+        io.answerPiQuestion = { _, payload in await sent.deliver(payload) }
+        let store = BlockedCardStore(program: .omp, io: io, clock: ManualClock().clock)
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card, got \(store.content)")
+            return
+        }
+        #expect(card.takesData)
+
+        await store.submit([.option(0), .text("hi")], shownCard: card)
+
+        #expect(await sent.keys.isEmpty)
+        if outcome == .delivered {
+            #expect(await sent.delivered == #"{"data":{"note":"hi","size":"s"}}"#)
+        } else {
+            #expect(store.notice?.contains("terminal") == true)
+        }
+    }
 
     @Test func ompFormStartsOnTheFirstFieldOfAChoiceOnlyForm() throws {
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
@@ -1415,4 +1482,19 @@ struct QuestionFormTests {
             pasted.append(text)
         }
     }
+}
+
+private actor FakeOMPForm {
+    private let outcome: PiQuestionAnswer.Outcome
+    private(set) var delivered: String?
+    private(set) var keys: [[String]] = []
+
+    init(outcome: PiQuestionAnswer.Outcome) { self.outcome = outcome }
+
+    func deliver(_ payload: Data) -> PiQuestionAnswer.Outcome {
+        delivered = String(decoding: payload, as: UTF8.self)
+        return outcome
+    }
+
+    func press(_ pressed: [String]) { keys.append(pressed) }
 }

@@ -1342,7 +1342,7 @@ private enum PiHTMLForm {
                     }
 
                     let header = (sectionTitle != nil && sectionTitle != prompt) ? sectionTitle : nil
-                    let chatOptions = field.options.map { ChatQuestion.Option(label: $0.label) }
+                    let chatOptions = field.options.map { ChatQuestion.Option(label: $0.label, value: $0.value) }
                     let recommendedIndex: Int? =
                         (field.kind == .radio || field.kind == .select) ? field.options.lastIndex(where: \.isChecked) : nil
 

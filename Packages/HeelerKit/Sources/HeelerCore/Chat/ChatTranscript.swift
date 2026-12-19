@@ -896,8 +896,10 @@ package struct ChatQuestion: Equatable, Codable, Sendable {
         /// Claude's `preview`: what choosing the option gives, as text the
         /// terminal draws in a box beside the options.
         package var preview: String?
+        package var value: String?
 
-        package init(label: String, detail: String? = nil, preview: String? = nil) {
+        package init(label: String, detail: String? = nil, preview: String? = nil, value: String? = nil) {
+            self.value = value
             self.label = label
             self.detail = detail
             self.preview = preview

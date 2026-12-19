@@ -6,7 +6,7 @@
 // only Node built-ins, since it runs from that folder.
 
 import { execFile } from "node:child_process";
-import { readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -262,8 +262,90 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
   }
 }
 
+const HIDDEN_INPUT = /type\s*=\s*["']?hidden\b/i;
+
+export function bridgeFormAnswers(program, folder = answersFolder()) {
+  try {
+    if (!program?.typebox || typeof program.on !== "function") return;
+    const wrapped = new WeakSet();
+    const calls = new Map();
+    program.on("tool_call", (event, context) => {
+      try {
+        const html = event?.input?.html;
+        if (event?.toolName !== "ask" || !event.toolCallId || typeof html !== "string" || HIDDEN_INPUT.test(html)) return;
+        let owner = context?.ui;
+        while (owner && !Object.hasOwn(owner, "formDialog")) owner = Object.getPrototypeOf(owner);
+        if (typeof owner?.formDialog !== "function") return;
+        calls.set(html, String(event.toolCallId));
+        if (wrapped.has(owner)) return;
+        wrapped.add(owner);
+        const original = owner.formDialog;
+        owner.formDialog = function (form, options) {
+          const toolCallId = calls.get(form);
+          if (!toolCallId) return original.call(this, form, options);
+          calls.delete(form);
+          return answerForm(original.bind(this), form, options, toolCallId, folder);
+        };
+      } catch {
+      }
+    });
+  } catch {
+  }
+}
+
+async function answerForm(original, html, options, toolCallId, folder) {
+  const stem = answerStem(toolCallId);
+  const path = (suffix) => join(folder, `${stem}${suffix}`);
+  try {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    for (const name of readdirSync(folder)) {
+      try {
+        if (Date.now() - statSync(join(folder, name)).mtimeMs > ANSWER_STALE_MS) {
+          rmSync(join(folder, name), { force: true });
+        }
+      } catch {
+      }
+    }
+    for (const suffix of [".json", ".result.json"]) rmSync(path(suffix), { force: true });
+    writeFileSync(path(".open"), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
+  } catch {
+    return original(html, options);
+  }
+  const close = new AbortController();
+  const signal = options?.signal ? AbortSignal.any([options.signal, close.signal]) : close.signal;
+  let timer;
+  const answered = new Promise((resolve) => {
+    timer = setInterval(() => {
+      try {
+        let data;
+        try {
+          data = JSON.parse(readFileSync(path(".json"), "utf8"))?.data;
+        } catch (error) {
+          if (error?.code === "ENOENT") return;
+        }
+        rmSync(path(".json"), { force: true });
+        const ok = data !== null && typeof data === "object" && !Array.isArray(data);
+        writeFileSync(path(".result.tmp"), JSON.stringify(ok ? { ok } : { ok, code: "invalid_payload" }), { mode: 0o600 });
+        renameSync(path(".result.tmp"), path(".result.json"));
+        if (!ok) return;
+        clearInterval(timer);
+        resolve({ data });
+        close.abort();
+      } catch {
+      }
+    }, ANSWER_POLL_MS);
+  });
+  try {
+    return await Promise.race([answered, original(html, { ...options, signal })]);
+  } finally {
+    clearInterval(timer);
+    for (const suffix of [".open", ".json"]) rmSync(path(suffix), { force: true });
+  }
+}
+
 export default async function heelerSession(program) {
   bridgeQuestionAnswers(program);
+  bridgeFormAnswers(program);
   const terminal = process.env.HC_TERMINAL_ID;
   if (!terminal) {
     const pane = tmuxPane(process.env);
