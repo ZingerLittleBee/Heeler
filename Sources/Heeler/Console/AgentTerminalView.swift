@@ -1236,7 +1236,7 @@ struct AgentTerminalView: View {
         var actions: [AgentDetailHeaderAction] = []
         if workspaceDrawer != nil {
             actions.append(AgentDetailHeaderAction(
-                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
+                id: "terminals", title: "Overview", systemImage: "square.grid.2x2",
                 showsInRow: true
             ) {
                 openTerminalOverview()
@@ -1297,7 +1297,8 @@ struct AgentTerminalView: View {
         }
         if offers.copyPaneID, let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) {
             actions.append(AgentDetailHeaderAction(
-                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol, subtitle: paneID
+                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol,
+                subtitle: PaneIDCopy.menuSubtitle(paneID)
             ) {
                 PaneIDCopy.copy(paneID)
             })

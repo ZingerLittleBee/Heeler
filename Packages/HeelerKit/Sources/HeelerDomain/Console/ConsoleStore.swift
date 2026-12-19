@@ -2276,12 +2276,19 @@ package final class ConsoleStore {
                 return await CodexAnswer.deliver(choice, over: socket)
             }
         }
-        if program == .pi, !(hostProjection is RexConsoleProjection) {
+        if program == .pi || program == .omp, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
             source.screen.answerPiQuestion = { callID, payload in
                 let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
                 let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
                 return PiQuestionAnswer.outcome(stdout: output)
+            }
+            if program == .omp {
+                source.screen.piQuestionWaiting = { callID in
+                    let script = PiQuestionAnswer.waitingScript(callID: callID)
+                    let output = try? await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                    return output.map(PiQuestionAnswer.isWaiting(stdout:)) ?? false
+                }
             }
         }
         if program == .claude, hostProjection is HostConsoleProjection {
