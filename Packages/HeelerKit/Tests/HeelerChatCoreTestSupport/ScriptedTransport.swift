@@ -31,6 +31,24 @@ package final actor ScriptedTransport: Transport {
         chatAgent = agent
     }
 
+    private var paneProcesses: PaneProcessInfo?
+    private var processFacts: [String: HostProcessReader.Facts] = [:]
+
+    package func scriptProcesses(_ info: PaneProcessInfo, facts: [String: HostProcessReader.Facts]) {
+        paneProcesses = info
+        processFacts = facts
+    }
+
+    package func paneProcessInfo(paneID: String) async throws -> PaneProcessInfo {
+        guard let paneProcesses else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
+        return paneProcesses
+    }
+
+    package func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
+        guard paneProcesses != nil else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
+        return processFacts
+    }
+
     package func agentInfo(_ target: AgentTarget) async throws -> Agent {
         chatAgentReads.append(target)
         guard let chatAgent, chatAgent.paneID == target.target else {
@@ -110,6 +128,8 @@ package final actor ScriptedTransport: Transport {
     package private(set) var agentRenames: [AgentRenameParams] = []
     package private(set) var workspaceRenames: [WorkspaceRenameParams] = []
     package private(set) var tabRenames: [TabRenameParams] = []
+    package private(set) var paneMetadataReports: [PaneReportMetadataParams] = []
+    private var paneMetadataFailure: TransportError?
     private var renameFailure: TransportError?
     private var startFailure: TransportError?
     private var startedAgent: AgentInfo?
@@ -820,6 +840,15 @@ package final actor ScriptedTransport: Transport {
     package func renameWorkspace(_ params: WorkspaceRenameParams) async throws {
         if let renameFailure { throw renameFailure }
         workspaceRenames.append(params)
+    }
+
+    package func setPaneMetadataFailure(_ failure: TransportError?) {
+        paneMetadataFailure = failure
+    }
+
+    package func reportPaneMetadata(_ params: PaneReportMetadataParams) async throws {
+        paneMetadataReports.append(params)
+        if let paneMetadataFailure { throw paneMetadataFailure }
     }
 
     package func createShellTerminal(

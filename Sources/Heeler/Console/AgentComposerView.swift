@@ -304,6 +304,9 @@ struct AgentComposerView: View {
         .onChange(of: keyboardDismissRequest) { _, _ in
             if isKeyboardPresented { hideKeyboard() }
         }
+        .onChange(of: sendingMessageID) { _, sending in
+            if sending != nil { hideKeyboardAfterSend() }
+        }
         .onChange(of: isInputFocused) { _, isFocused in
             keyboardPresentationFollowsFocus(isFocused)
             if isFocused { keyboardHandoff.keyboardCameUp() }
@@ -973,6 +976,13 @@ struct AgentComposerView: View {
         isInputFocused = false
     }
 
+    private func hideKeyboardAfterSend() {
+        guard isKeyboardPresented, status != .blocked,
+            !keyboardHandoff.isHardwareKeyboardConnected
+        else { return }
+        hideKeyboard()
+    }
+
     /// Once per pull: the finger is often still moving after this.
     private func hideKeyboardFromPull() {
         guard isKeyboardPresented else { return }
@@ -1066,6 +1076,13 @@ struct AgentComposerView: View {
               case .failed(let detail) = message.state
         else { return nil }
         return (message.id, detail)
+    }
+
+    private var sendingMessageID: AgentComposerStore.Message.ID? {
+        guard let message = store.messages.last(where: { $0.route == sendPolicy.route }),
+              message.state == .sending
+        else { return nil }
+        return message.id
     }
 
     private var latestOutcomeUnknown: AgentComposerStore.Message.ID? {

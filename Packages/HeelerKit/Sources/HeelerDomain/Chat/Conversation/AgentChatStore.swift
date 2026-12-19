@@ -15,7 +15,7 @@ package struct AgentChatSource: Sendable {
     /// Re-reads the Agent's record (`agent.get`). herdr reports a changed
     /// session through no event, so Chat asks after status changes, and
     /// every few seconds while it shows an idle Agent.
-    package let agentInfo: @Sendable () async throws -> Agent
+    package var agentInfo: @Sendable () async throws -> Agent
     package let cache: any ChatTranscriptCache
     package let adapter: ChatTranscriptAdapter
     /// Where images Chat reads whole from the Host are kept, so showing one
@@ -31,6 +31,7 @@ package struct AgentChatSource: Sendable {
     package var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
     package var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
     package var sessionSeed: @MainActor @Sendable () -> AgentSessionSeed? = { nil }
+    package var movedTranscriptRoot: (@MainActor @Sendable (ConversationReference) -> String?)? = nil
     package var onConversationFollowed: (@MainActor @Sendable () -> Void)? = nil
     package var rememberSwitch: (@MainActor @Sendable (_ reported: String?, _ target: String) -> Void)? = nil
     package var forgetSwitch: (@MainActor @Sendable () -> Void)? = nil
@@ -490,6 +491,7 @@ package final class AgentChatStore {
     /// Antigravity CLI's native Swarm (`members.json`, `board.jsonl`, member
     /// transcripts, and narrator `view.json`), as last read.
     package private(set) var agySwarm: AgySwarmSnapshot?
+    package private(set) var agySideQuestions: AgySideQuestionSnapshot?
     package private(set) var artifacts = ChatArtifactSnapshot()
     /// Isolated boolean for `ChatTurnSignals.isBackgroundWorkRunning` so 1-second
     /// Swarm / Background Work progress updates do not invalidate `AgentChatSurfaceView`.
@@ -525,7 +527,9 @@ package final class AgentChatStore {
 
     package var hasRunningBackgroundWork: Bool {
         isHostConnected
-            && ((backgroundWork.holdsActivePace && canRetireBackgroundWork) || agySwarm?.holdsActivePace == true)
+            && ((backgroundWork.holdsActivePace && canRetireBackgroundWork)
+                || agySwarm?.holdsActivePace == true
+                || agySideQuestions?.holdsActivePace == true)
     }
 
     private var canRetireBackgroundWork: Bool {
@@ -1019,6 +1023,7 @@ package final class AgentChatStore {
     @ObservationIgnored private var agyFileEvidence: [String: ChatBackgroundWorkEvidence] = [:]
     @ObservationIgnored private var agyScreenEvidence: [String: ChatBackgroundWorkEvidence] = [:]
     @ObservationIgnored private var rawAgySwarm: AgySwarmSnapshot?
+    @ObservationIgnored private var rawAgySideQuestions: AgySideQuestionSnapshot?
     @ObservationIgnored private var artifactSideScan = ChatArtifactSideScanResult()
     @ObservationIgnored private var artifactRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var needsAgyScreenCheck = true
@@ -1278,6 +1283,8 @@ package final class AgentChatStore {
         retiredStripStepsOffset = nil
         rawAgySwarm = nil
         agySwarm = nil
+        rawAgySideQuestions = nil
+        agySideQuestions = nil
         artifactRefreshTask?.cancel()
         artifactRefreshTask = nil
         artifactSideScan = ChatArtifactSideScanResult()
@@ -1554,6 +1561,25 @@ package final class AgentChatStore {
             return .failure(.notFollowing)
         }
         return await engine.agySwarmOutput(of: conversationID, tool: tool)
+    }
+
+    package func loadSideQuestionTranscript(
+        conversationID: String, isWorking: Bool, loadsEarlier: Bool = false
+    ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
+        guard program == .agy, case .following = conversation.phase, isHostConnected, let engine else {
+            return .failure(.notFollowing)
+        }
+        return await engine.agySideQuestionTranscript(
+            of: conversationID, isWorking: isWorking, loadsEarlier: loadsEarlier)
+    }
+
+    package func loadSideQuestionOutput(
+        conversationID: String, tool: ChatToolActivity
+    ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
+        guard program == .agy, case .following = conversation.phase, isHostConnected, let engine else {
+            return .failure(.notFollowing)
+        }
+        return await engine.agySideQuestionOutput(of: conversationID, tool: tool)
     }
 
     package func loadAgentTranscript(
@@ -2302,6 +2328,10 @@ package final class AgentChatStore {
                     rawAgySwarm = swarm
                 }
             }
+            let sideQuestions = await engine.followAgySideQuestions()
+            if engine === self.engine {
+                rawAgySideQuestions = sideQuestions
+            }
         }
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
         if olderRequest == nil, polled || opened,
@@ -2657,7 +2687,10 @@ package final class AgentChatStore {
         }
         // herdr can report the Agent idle while its program still runs
         // work in the background.
-        if backgroundWork.holdsActivePace || agySwarm?.holdsActivePace == true { return active }
+        if backgroundWork.holdsActivePace
+            || agySwarm?.holdsActivePace == true
+            || agySideQuestions?.holdsActivePace == true
+        { return active }
         return timing.idleInterval
     }
 
@@ -3466,6 +3499,8 @@ package final class AgentChatStore {
         agyScreenEvidence = [:]
         rawAgySwarm = nil
         agySwarm = nil
+        rawAgySideQuestions = nil
+        agySideQuestions = nil
         artifactRefreshTask?.cancel()
         artifactRefreshTask = nil
         artifactSideScan = ChatArtifactSideScanResult()
@@ -3564,7 +3599,8 @@ package final class AgentChatStore {
                 coreScope: transcriptCacheScope),
             files: source.files, cache: source.cache, adapter: source.adapter,
             agyBackgroundWorkLimits: agyLimits,
-            transcriptRoot: source.sessionEvidence == nil ? resolvedSeed?.transcriptRoot : evidenceRoot,
+            transcriptRoot: source.sessionEvidence == nil
+                ? source.movedTranscriptRoot?(reference) ?? resolvedSeed?.transcriptRoot : evidenceRoot,
             sessionMayPrecedeItsStore: source.sessionEvidence != nil || resolvedSeed?.isNewLaunch == true,
             startsAwaitingFirstMessage: startsAwaitingFirstMessage, now: now)
     }
@@ -4309,8 +4345,26 @@ package final class AgentChatStore {
             agySwarm = nextSwarm
             swarmBoard.warm(swarm: nextSwarm)
         }
+        let nextSideQuestions: AgySideQuestionSnapshot?
+        if hasReadLive, var raw = rawAgySideQuestions, !raw.items.isEmpty {
+            let effectiveLive = isLive && isHostConnected
+            if !effectiveLive {
+                raw.isLive = false
+                for index in raw.items.indices {
+                    raw.items[index].status = .idle
+                }
+            }
+            nextSideQuestions = raw
+        } else {
+            nextSideQuestions = nil
+        }
+        if nextSideQuestions != agySideQuestions {
+            agySideQuestions = nextSideQuestions
+        }
         let nextRunningForTurns =
-            next.rows.contains { $0.isRunning && !$0.isStale } || nextSwarm?.holdsActivePace == true
+            next.rows.contains { $0.isRunning && !$0.isStale }
+            || nextSwarm?.holdsActivePace == true
+            || nextSideQuestions?.holdsActivePace == true
         if nextRunningForTurns != isBackgroundWorkRunningForTurns {
             isBackgroundWorkRunningForTurns = nextRunningForTurns
         }
