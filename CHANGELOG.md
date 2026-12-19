@@ -22,7 +22,6 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
-- Answer a Claude Code question from **Chat** while Claude Code's diff panel is open beside it. On a wide terminal the card could say the top of the question was off screen although all of it was showing.
 - Say when an answer you tap in **Chat** was not sent because its prompt had already closed. If the prompt was answered in the terminal just before you tapped, the card closed without a word, so a late **No** looked like it had worked. Chat now shows **The prompt had already closed, so your answer wasn't sent.** above the Composer. (PR #1260)
 - Send a typed answer to a single Oh My Pi question, or to a form with a text box or a dropdown, in fewer requests from **Chat**. Heeler moved to the Other row one key at a time and read the screen after each, so on a slow connection the answer could fail with nothing applied in the terminal. The keys to that row now go in one request, and Heeler still checks the row and the text before it submits. (#1223; PR #1262)
 - Paste and scan a Pairing Code when you run Heeler on a Mac. **Scan to Pair** now shows a **Paste Pairing Code** button there, takes Command-V, and scans the code with the Mac's camera, and the paste button in **Direct Input** and **Shell Terminals** works on a Mac too. (PR #1269)
