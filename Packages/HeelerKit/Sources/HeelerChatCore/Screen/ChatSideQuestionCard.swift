@@ -43,7 +43,7 @@ package struct ChatSideQuestionCard: Equatable, Sendable {
         let card = rows[top...hintIndex].map { String($0.dropFirst(agyBar.count)).trimmingCharacters(in: .whitespaces) }
         guard let first = card.first, first.hasPrefix("/btw ") || first == "/btw" else { return nil }
         var questionLines = [String(first.dropFirst(4)).trimmingCharacters(in: .whitespaces)]
-        for line in card.dropFirst() {
+        for line in card.dropFirst().dropLast() {
             if line.isEmpty { break }
             questionLines.append(line)
         }

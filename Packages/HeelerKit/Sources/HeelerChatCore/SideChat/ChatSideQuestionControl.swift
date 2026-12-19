@@ -1,4 +1,5 @@
 import Foundation
+import os
 import HeelerCore
 
 package enum ChatSideQuestionControl {
@@ -25,8 +26,11 @@ package enum ChatSideQuestionControl {
     private static func press(
         program: ChatProgram, io: BlockedScreenIO, when matches: @escaping @Sendable (ChatSideQuestionCard) -> Bool
     ) async -> Outcome {
+        let lastCheck = OSAllocatedUnfairLock(initialState: true)
         let check: @Sendable (ANSIScreen) async -> Bool = { screen in
-            ChatSideQuestionCard.read(screen, program: program).map(matches) ?? false
+            let shows = ChatSideQuestionCard.read(screen, program: program).map(matches) ?? false
+            lastCheck.withLock { $0 = shows }
+            return shows
         }
         do {
             let screen = try await io.readScreen()
@@ -37,6 +41,7 @@ package enum ChatSideQuestionControl {
             if let error = error as? TransportError {
                 return .failed(error.presentation.explanation)
             }
+            if !lastCheck.withLock({ $0 }) { return .notShowing }
             return .failed(String(localized: "Heeler couldn't reach the Agent's terminal."))
         }
     }

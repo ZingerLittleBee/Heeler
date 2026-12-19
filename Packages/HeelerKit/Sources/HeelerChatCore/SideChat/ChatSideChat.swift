@@ -110,7 +110,7 @@ package struct ChatSideChat: Equatable, Sendable {
 
     package private(set) var entries: [Entry] = []
     private var forgottenSourceIDs: Set<String> = []
-    private var forgottenQuestions: [String] = []
+    private var forgottenQuestions: [ForgottenQuestion] = []
     private var askEpoch = 0
     private var firstSeenEpochs: [String: Int] = [:]
 
@@ -171,7 +171,7 @@ package struct ChatSideChat: Equatable, Sendable {
 
     package mutating func cancel(_ id: Entry.ID) {
         guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].state.isActive else { return }
-        if entries[index].awaitsSource { forgottenQuestions.append(entries[index].question) }
+        if entries[index].awaitsSource { forgottenQuestions.append(.init(entries[index])) }
         entries[index].state = .cancelled
         if let source = entries[index].sourceID { forgottenSourceIDs.insert(source) }
     }
@@ -185,7 +185,7 @@ package struct ChatSideChat: Equatable, Sendable {
     package mutating func clear() {
         for entry in entries {
             if let source = entry.sourceID { forgottenSourceIDs.insert(source) }
-            if entry.awaitsSource { forgottenQuestions.append(entry.question) }
+            if entry.awaitsSource { forgottenQuestions.append(.init(entry)) }
         }
         entries = []
     }
@@ -222,7 +222,9 @@ package struct ChatSideChat: Equatable, Sendable {
         for observation in observations
         where !claimed.contains(observation.id) && !forgottenSourceIDs.contains(observation.id) {
             guard let question = observation.question else { continue }
-            if let forgotten = forgottenQuestions.firstIndex(where: { ChatSideQuestionRules.matches($0, question) }) {
+            if let forgotten = forgottenQuestions.firstIndex(where: { forgotten in
+                ChatSideQuestionRules.matches(forgotten.question, question)
+            }) {
                 forgottenQuestions.remove(at: forgotten)
                 forgottenSourceIDs.insert(observation.id)
                 continue
@@ -239,6 +241,18 @@ package struct ChatSideChat: Equatable, Sendable {
                     id: UUID(), question: question, origin: .terminal, state: .answering, askedAt: date,
                     sourceID: observation.id))
             apply(observation, to: entries.count - 1, at: date, markUnread: false)
+        }
+        let recorded = entries.filter { $0.origin == .chat && $0.sourceID != nil }.map(\.askEpoch).max() ?? 0
+        forgottenQuestions.removeAll { $0.askEpoch < recorded }
+    }
+
+    private struct ForgottenQuestion: Equatable, Sendable {
+        var question: String
+        var askEpoch: Int
+
+        init(_ entry: Entry) {
+            question = entry.question
+            askEpoch = entry.askEpoch
         }
     }
 

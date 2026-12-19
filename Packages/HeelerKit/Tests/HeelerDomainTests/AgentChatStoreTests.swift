@@ -5740,6 +5740,34 @@ struct AgentChatStoreTests {
         #expect(await keys.keys == [["esc"]])
     }
 
+    @Test func clearingDuringAStopThatFailsKeepsTheSideQuestion() async throws {
+        let card = ANSIScreenDecoder.decode(
+            [" ┃ /btw Why?", " ┃", " ┃ ⣽  Working... (Enter/Esc to cancel)", "────", ">", "────"].joined(separator: "\r\n"))
+        let gate = HistoryGate()
+        let fixture = Fixture(
+            session: Self.first, program: .agy,
+            screen: BlockedScreenIO(
+                readScreen: { card },
+                sendKeys: { _ in
+                    await gate.pass()
+                    throw TerminalGone()
+                },
+                paste: { _ in }))
+        defer { fixture.store.end() }
+        let id = fixture.store.beginSideQuestion("Why?")
+        fixture.store.sideQuestionDidSend(id, messageID: UUID())
+
+        let stop = Task { await fixture.store.stopSideQuestion(id) }
+        try await Self.waitUntil { await gate.held == 1 }
+        let clear = Task { await fixture.store.clearSideChat() }
+        for _ in 0..<10 { await Task.yield() }
+        await gate.open()
+
+        #expect(await stop.value != .sent)
+        #expect(await clear.value != nil)
+        #expect(fixture.store.sideChat.entry(id)?.state == .answering)
+    }
+
     @Test func stopKeepsASideQuestionWhoseCardAlreadyShowsTheAnswer() async throws {
         let parentID = Self.first
         let sideID = Self.second
@@ -5883,6 +5911,8 @@ struct ChatStageExitTests {
         #expect(hides == 0)
     }
 }
+
+private struct TerminalGone: Error {}
 
 private actor KeyLog {
     private(set) var keys: [[String]] = []

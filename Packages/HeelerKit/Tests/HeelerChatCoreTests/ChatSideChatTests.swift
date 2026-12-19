@@ -162,6 +162,24 @@ import Testing
         #expect(dismissed.entry(again)?.answer == "New.")
     }
 
+    @Test func aQuestionCancelledBeforeAgyRecordedItDoesNotHideLaterOnes() {
+        var (thread, first) = Self.asked("Why?")
+        thread.cancel(first)
+        let second = thread.ask("Why?", at: Self.at(1)).id
+        thread.sent(second, messageID: UUID())
+        thread.observe([.init(id: "side-2", question: "Why?", phase: .answered("New."))], at: Self.at(2))
+
+        thread.observe(
+            [
+                .init(id: "side-2", question: "Why?", phase: .answered("New.")),
+                .init(id: "side-3", question: "Why?", phase: .answering),
+            ],
+            at: Self.at(3))
+
+        #expect(thread.entries.map(\.origin) == [.chat, .chat, .terminal])
+        #expect(thread.entries.last?.sourceID == "side-3")
+    }
+
     @Test func aNewQuestionDoesNotTakeASideQuestionThatWasThereBeforeIt() {
         var thread = ChatSideChat()
         thread.observe([.init(id: "side-1", question: nil, phase: .answering)], at: Self.at(1))
@@ -259,6 +277,35 @@ import Testing
         #expect(ChatSideQuestionCard.read(Self.agyScreen([" ┃ plain quote"]), program: .agy) == nil)
         #expect(ChatSideQuestionCard.read(Self.working, program: .grok) == nil)
     }
+
+    @Test func aCardWithNoBlankRowBeforeItsHintReadsOnlyTheQuestion() async {
+        let compact = Self.agyScreen([" ┃ /btw what is 2+2?", " ┃ ⣽  Working... (Enter/Esc to cancel)"])
+        let terminal = Terminal([compact])
+
+        #expect(
+            ChatSideQuestionCard.read(compact, program: .agy)
+                == ChatSideQuestionCard(question: "what is 2+2?", phase: .answering))
+        #expect(await ChatSideQuestionControl.stop(question: "what is 2+2?", program: .agy, io: Self.io(terminal)) == .sent)
+    }
+
+    @Test func aCardThatGoesAwayBeforeTheKeyIsReportedAsNotShowing() async {
+        let terminal = Terminal([Self.working, Self.answered])
+        let io = BlockedScreenIO(
+            readScreen: { await terminal.read() },
+            sendKeys: { await terminal.send($0) },
+            paste: { _ in },
+            typeWhileShowing: { typing, stillShows in
+                guard await stillShows(await terminal.read()) else { throw CardChanged() }
+                if case .keys(let keys) = typing { await terminal.send(keys) }
+            })
+
+        #expect(
+            await ChatSideQuestionControl.stop(
+                question: "what is 2+2? answer in one short sentence", program: .agy, io: io) == .notShowing)
+        #expect(await terminal.keys.isEmpty)
+    }
+
+    private struct CardChanged: Error {}
 
     @Test func aCardLeftAboveAnExitedAgyIsNotRead() async {
         let exited = ANSIScreenDecoder.decode(
