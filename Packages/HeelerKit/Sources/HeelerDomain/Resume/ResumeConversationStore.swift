@@ -150,6 +150,8 @@ package final class ResumeConversationStore {
     package private(set) var holders: [ResumableConversation.ID: ConsoleAgent] = [:]
     package private(set) var accountNames: [String: String] = [:]
     package private(set) var readTitles: [ResumableConversation.ID: String] = [:]
+    /// What the last check found for bookmarks the list does not show. Kept per conversation id, cleared with the Host choice.
+    private var bookmarkTranscripts: [ResumableConversation.ID: BookmarkTranscript] = [:]
     package private(set) var isReadingTitles = false
     package private(set) var isLoadingMore = false
     package private(set) var loadingGroup: ConversationGroup.Kind?
@@ -240,6 +242,7 @@ package final class ResumeConversationStore {
     private func forgetReads() {
         readListings = [:]
         readTitles = [:]
+        bookmarkTranscripts = [:]
         home = nil
         accountNames = [:]
         refreshFailures = [:]
@@ -1007,12 +1010,15 @@ package final class ResumeConversationStore {
         let title = await ChatSwitchList.readTitle(
             reference,
             cacheKey: ChatCacheKey(hostID: hostID, socketLocation: host.socketLocation, reference: reference),
-            files: console.chatHostFiles(for: hostID), adapter: adapter, transcriptRoot: listed.root,
+            files: console.chatHostFiles(for: hostID), adapter: adapter,
+            transcriptRoot: listed.root.isEmpty ? nil : listed.root,
             directories: listed.conversation.directory.map { [$0] } ?? [], context: ChatProjectionContext(),
             now: { Date() })
         guard isCurrent(hostID, epoch) else { return }
         // A title read for a row that changed meanwhile is that row's no more.
-        guard case .listed(let rows) = readListings[listed.conversation.program], rows.contains(listed) else { return }
+        let isListed: Bool
+        if case .listed(let rows) = readListings[listed.conversation.program] { isListed = rows.contains(listed) } else { isListed = false }
+        guard isListed || bookmarkedRows.contains(where: { $0.listed == listed }) else { return }
         readTitles[listed.id] = title ?? ""
         if let title, !title.isEmpty { console.resumeLists.keep(title: title, of: listed, on: hostID, epoch: epoch) }
     }
@@ -1084,6 +1090,124 @@ package final class ResumeConversationStore {
         .contains { $0.localizedStandardContains(query) }
     }
 
+    // MARK: Bookmarks
+
+    /// Whether the Host still has a bookmarked conversation's transcript.
+    package enum BookmarkTranscript: Equatable, Sendable {
+        case unchecked
+        case present
+        case missing
+    }
+
+    package struct BookmarkedRow: Identifiable, Equatable {
+        package let listed: ListedConversation
+        package let transcript: BookmarkTranscript
+
+        package var id: ListedConversation.ID { listed.id }
+        package var isMissing: Bool { transcript == .missing }
+    }
+
+    package struct BookmarkCheckKey: Hashable {
+        package let hostID: Host.ID
+        package let epoch: UInt64
+        package let unlisted: [ResumableConversation.ID]
+    }
+
+    package var bookmarkedStore: BookmarkedConversationStore { console.bookmarks }
+
+    /// This Host's bookmarks that match the filter and search, newest first.
+    /// A bookmark the list also shows takes the list's row, which knows more
+    /// (age, Account, where the transcript is).
+    package var bookmarkedRows: [BookmarkedRow] {
+        guard let connection = selectedHostConnection else { return [] }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let listedNow = Dictionary(
+            listedRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return console.bookmarks.bookmarks(on: connection).compactMap { bookmark -> BookmarkedRow? in
+            guard let saved = bookmark.conversation else { return nil }
+            guard programFilter == nil || programFilter == saved.program else { return nil }
+            let row: ListedConversation
+            let transcript: BookmarkTranscript
+            if let live = listedNow[bookmark.id] {
+                row = live
+                transcript = .present
+            } else {
+                row = ListedConversation(conversation: saved, root: saved.accountDirectory ?? "")
+                transcript = bookmarkTranscripts[bookmark.id] ?? .unchecked
+            }
+            guard query.isEmpty || matches(row, query) else { return nil }
+            return BookmarkedRow(listed: row, transcript: transcript)
+        }
+    }
+
+    private var listedRows: [ListedConversation] {
+        ResumableProgram.allCases.flatMap { program -> [ListedConversation] in
+            guard case .listed(let conversations) = listings[program] else { return [] }
+            return conversations
+        }
+    }
+
+    package func isBookmarked(_ listed: ListedConversation) -> Bool {
+        guard let connection = selectedHostConnection else { return false }
+        return console.bookmarks.isBookmarked(listed.id, on: connection)
+    }
+
+    package func toggleBookmark(_ listed: ListedConversation) {
+        guard let connection = selectedHostConnection else { return }
+        if console.bookmarks.isBookmarked(listed.id, on: connection) {
+            console.bookmarks.remove(listed.id, on: connection)
+        } else {
+            var conversation = listed.conversation
+            if conversation.title?.isEmpty != false, let read = readTitles[listed.id], !read.isEmpty {
+                conversation.title = read
+            }
+            console.bookmarks.add(conversation, on: connection)
+        }
+    }
+
+    package func removeBookmark(_ listed: ListedConversation) {
+        guard let connection = selectedHostConnection else { return }
+        console.bookmarks.remove(listed.id, on: connection)
+        bookmarkTranscripts[listed.id] = nil
+    }
+
+    /// The title a bookmarked row shows: the one it was saved with, else one read from the Host.
+    package func bookmarkTitle(of row: BookmarkedRow) -> String {
+        title(of: row.listed)
+    }
+
+    /// What the bookmark check reads for: the Server entry and the bookmarks
+    /// the list does not show. Nil while the list is still loading, since a
+    /// bookmark in it needs no check.
+    package var bookmarkCheckKey: BookmarkCheckKey? {
+        guard let hostID = readerHostID, !isLoading, let connection = selectedHostConnection else { return nil }
+        let listedIDs = Set(listedRows.map(\.id))
+        let unlisted = console.bookmarks.bookmarks(on: connection).map(\.id).filter { !listedIDs.contains($0) }
+        guard !unlisted.isEmpty else { return nil }
+        return BookmarkCheckKey(hostID: hostID, epoch: console.resumeLists.epoch(on: hostID), unlisted: unlisted)
+    }
+
+    /// Asks the Host whether each bookmark the list does not show still has
+    /// its transcript. A read that cannot tell leaves the row as it was.
+    package func checkBookmarkedTranscripts() async {
+        guard let key = bookmarkCheckKey else { return }
+        let rows = bookmarkedRows.filter { key.unlisted.contains($0.id) }
+        for row in rows where bookmarkTranscripts[row.id] != .present {
+            let result = await preview(row.listed)
+            guard !Task.isCancelled, isCurrent(key.hostID, key.epoch) else { return }
+            switch result {
+            case .missing: bookmarkTranscripts[row.id] = .missing
+            case .conversation: bookmarkTranscripts[row.id] = .present
+            case .unreadable: break
+            }
+        }
+    }
+
+    package func readBookmarkTitle(of row: BookmarkedRow) async {
+        guard row.listed.conversation.title?.isEmpty != false, !row.isMissing else { return }
+        await readTitle(of: row.listed)
+    }
+
     package func preview(_ listed: ListedConversation) async -> ChatCandidatePreview {
         let program = listed.conversation.program.chatProgram
         if program == .amp {
@@ -1105,9 +1229,9 @@ package final class ResumeConversationStore {
         return await ChatCandidatePreview.read(
             reference,
             cacheKey: ChatCacheKey(hostID: hostID, socketLocation: host.socketLocation, reference: reference),
-            files: files, adapter: adapter, transcriptRoot: listed.root,
+            files: files, adapter: adapter, transcriptRoot: listed.root.isEmpty ? nil : listed.root,
             directories: listed.conversation.directory.map { [$0] } ?? [], context: ChatProjectionContext(),
-            now: { Date() })
+            reportsMissing: true, now: { Date() })
     }
 
     package var isResuming: Bool {

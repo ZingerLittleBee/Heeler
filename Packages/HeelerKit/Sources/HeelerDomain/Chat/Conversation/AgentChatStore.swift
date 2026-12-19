@@ -174,19 +174,28 @@ package enum ChatPickConfirmation: Equatable, Sendable {
 package enum ChatCandidatePreview: Equatable, Sendable {
     case conversation(title: String?, entries: [ChatEntry])
     case unreadable(String)
+    /// The Host has no transcript under this conversation's name. Only a read
+    /// that asks (`reportsMissing`) tells this from `unreadable`.
+    case missing(String)
 
     private static let entryLimit = 40
 
     package static func read(
         _ reference: ConversationReference, cacheKey: ChatCacheKey, files: ChatHostFiles,
         adapter: ChatTranscriptAdapter, transcriptRoot: String?, directories: [String],
-        context: ChatProjectionContext, now: @escaping @Sendable () -> Date
+        context: ChatProjectionContext, reportsMissing: Bool = false, now: @escaping @Sendable () -> Date
     ) async -> Self {
         let engine = ChatConversationEngine(
             reference: reference, cacheKey: cacheKey, files: files, cache: VolatileChatTranscriptCache(),
             adapter: adapter, transcriptRoot: transcriptRoot, now: now)
         let snapshot = await engine.open(directories: directories, context: context)
-        if case .unavailable(let reason) = snapshot.phase { return .unreadable(reason.explanation) }
+        if case .unavailable(let reason) = snapshot.phase {
+            switch reason {
+            case .notFound(searchedAll: true), .awaitingFirstMessage:
+                return reportsMissing ? .missing(reason.explanation) : .unreadable(reason.explanation)
+            default: return .unreadable(reason.explanation)
+            }
+        }
         if let failure = snapshot.readFailure { return .unreadable(failure.presentation.message) }
         let entries = snapshot.transcript.entries.filter { entry in
             switch entry.content {
