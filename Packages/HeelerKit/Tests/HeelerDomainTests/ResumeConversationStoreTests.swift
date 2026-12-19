@@ -646,6 +646,83 @@ import HeelerDomainTestSupport
         return rows
     }
 
+    @Test func markingEveryLoadedRowDoneFetchesEarlierUndonePages() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let sessions = (1...25).map { String(format: "%08x-0000-4000-8000-000000000000", $0) }
+        await rig.scan(rig.host).setRows(sessions.enumerated().map { index, session in
+            .init(session: session, title: "Chat \(index + 1)", age: UInt32(index * 60))
+        })
+        let store = rig.open()
+        await store.load()
+        let firstPage = store.groups.flatMap(\.conversations)
+        #expect(firstPage.count == HostConversationReader.limit)
+        #expect(store.canLoadMoreFolders)
+
+        for row in firstPage {
+            store.toggleDone(row)
+        }
+        try await Self.waitUntil { !store.isLoadingMore && !store.groups.isEmpty }
+
+        let visible = store.groups.flatMap(\.conversations).map(\.conversation.sessionID)
+        #expect(visible == Array(sessions.dropFirst(HostConversationReader.limit)))
+        #expect(store.hiddenDoneCount == HostConversationReader.limit)
+        #expect(!store.canLoadMoreFolders)
+    }
+
+    @Test func loadingWhenFirstPageIsAllDoneAutomaticallyFetchesEarlierPage() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let sessions = (1...25).map { String(format: "%08x-0000-4000-8000-000000000000", $0) }
+        await rig.scan(rig.host).setRows(sessions.enumerated().map { index, session in
+            .init(session: session, title: String(format: "Chat %02d", index + 1), age: UInt32(index * 60))
+        })
+        let hostConnection = try #require(connection(rig.host))
+        let firstPageIDs = sessions.prefix(HostConversationReader.limit).map {
+            ResumableConversation(program: .claude, sessionID: $0).id
+        }
+        rig.console.doneConversations.markDone(firstPageIDs, on: hostConnection)
+
+        let store = rig.open()
+        await store.load()
+        let expected = Array(sessions.dropFirst(HostConversationReader.limit))
+        #expect(store.groups.flatMap(\.conversations).map(\.conversation.sessionID) == expected)
+        #expect(store.hiddenDoneCount == HostConversationReader.limit)
+
+        let titleSorted = rig.open()
+        titleSorted.sortOrder = .titleAscending
+        await titleSorted.load()
+        #expect(titleSorted.groups.flatMap(\.conversations).map(\.conversation.sessionID) == expected)
+    }
+
+    @Test func allDoneBeyondAutoBackfillCapStillOffersEarlierPages() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let total = HostConversationReader.limit * 4 + 5
+        let sessions = (1...total).map { String(format: "%08x-0000-4000-8000-000000000000", $0) }
+        await rig.scan(rig.host).setRows(sessions.enumerated().map { index, session in
+            .init(session: session, title: "Chat \(index + 1)", age: UInt32(index * 60))
+        })
+        let hostConnection = try #require(connection(rig.host))
+        let doneIDs = sessions.prefix(HostConversationReader.limit * 4).map {
+            ResumableConversation(program: .claude, sessionID: $0).id
+        }
+        rig.console.doneConversations.markDone(doneIDs, on: hostConnection)
+
+        let store = rig.open()
+        await store.load()
+        #expect(store.groups.isEmpty)
+        #expect(store.canLoadMoreFolders)
+        #expect(store.canLoadMore)
+
+        store.loadMoreFolders()
+        try await Self.waitUntil { !store.isLoadingMore && !store.groups.isEmpty }
+
+        let visible = store.groups.flatMap(\.conversations).map(\.conversation.sessionID)
+        #expect(visible == Array(sessions.suffix(5)))
+        #expect(!store.canLoadMoreFolders)
+    }
+
     // MARK: Rig
 
     @MainActor

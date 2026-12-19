@@ -155,6 +155,7 @@ package actor RexControlLink {
         package var requestDeadline: Duration = .seconds(30)
         /// The largest message accepted from the server.
         package var maximumInboundBytes = 16 * 1024 * 1024
+        package var closeDeadline: Duration = .seconds(2)
         /// Client pings, so a connection that went silent is noticed.
         package var keepalive: WebSocketLink.Options.Keepalive? = .init(interval: .seconds(30), pongDeadline: .seconds(15))
         package var webSocket: WebSocketLink.Options {
@@ -163,6 +164,7 @@ package actor RexControlLink {
             // The link's own reader drains every message as it arrives, so
             // read-ahead never stops reading and pings are always answered.
             options.readAheadBytes = .max
+            options.closeDeadline = closeDeadline
             options.keepalive = keepalive
             return options
         }

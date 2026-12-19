@@ -155,6 +155,7 @@ package final actor ScriptedTransport: Transport {
     private var pingFailures: [Int: TransportError] = [:]
     private var pingGate: ScriptedTransportCallGate?
     private var closeGate: ScriptedTransportCallGate?
+    private var nextPaneOrTabCloseGate: ScriptedTransportCallGate?
 
     private var serverInfo: ServerInfo
     private var snapshot: SessionSnapshot
@@ -618,6 +619,16 @@ package final actor ScriptedTransport: Transport {
         closeGate = gate
     }
 
+    package func gateNextPaneOrTabClose(using gate: ScriptedTransportCallGate) {
+        nextPaneOrTabCloseGate = gate
+    }
+
+    private func passPaneOrTabCloseGate() async {
+        let gate = nextPaneOrTabCloseGate
+        nextPaneOrTabCloseGate = nil
+        await gate?.waitUntilOpen()
+    }
+
     /// Parks the next terminal open after recording its request. Tests use the
     /// gate's entry edge as a deterministic proof that Attach startup began.
     package func gateNextAttach(using gate: ScriptedTransportCallGate) {
@@ -778,11 +789,13 @@ package final actor ScriptedTransport: Transport {
     }
 
     package func closePane(_ params: PaneTarget) async throws {
+        await passPaneOrTabCloseGate()
         if let closeFailure { throw closeFailure }
         closedPanes.append(params)
     }
 
     package func closeTab(_ params: TabTarget) async throws {
+        await passPaneOrTabCloseGate()
         if let closeFailure { throw closeFailure }
         closedTabs.append(params)
     }

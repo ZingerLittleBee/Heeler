@@ -553,6 +553,7 @@ package final class FakeRexTerminalReads: @unchecked Sendable {
 extension RexDataLink.Options {
     package static var testing: RexDataLink.Options {
         var options = RexDataLink.Options()
+        options.closeDeadline = .seconds(15)
         options.keepalive = nil
         return options
     }

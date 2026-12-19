@@ -856,40 +856,6 @@ struct ConsoleChatCacheTests {
         Issue.record("Timed out waiting for the directory read", sourceLocation: sourceLocation)
     }
 
-    /// Suspends only the initial directory load. Documents and persistence
-    /// use the real in-memory cache implementation.
-    private actor DirectoryGateCache: ChatTranscriptCache {
-        private let backing = VolatileChatTranscriptCache()
-        private var gate: CheckedContinuation<Void, Never>?
-        private var released = false
-        var isWaiting: Bool { gate != nil }
-
-        func release() {
-            released = true
-            gate?.resume()
-            gate = nil
-        }
-
-        func loadAgentDirectory(for host: Host) async -> ChatAgentDirectory.Contents {
-            let saved = await backing.loadAgentDirectory(for: host)
-            if !released { await withCheckedContinuation { gate = $0 } }
-            return saved
-        }
-
-        func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: Host) async {
-            await backing.saveAgentDirectory(contents, for: host)
-        }
-
-        func load(_ key: ChatCacheKey) async -> ChatCacheLoadResult { await backing.load(key) }
-        func save(_ document: ChatCacheDocument) async { await backing.save(document) }
-        func remove(_ key: ChatCacheKey) async { await backing.remove(key) }
-        func retainHosts(_ hostIDs: Set<UUID>) async { await backing.retainHosts(hostIDs) }
-        func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
-        func removeAll() async { await backing.removeAll() }
-        func diskUsage() async -> Int64 { await backing.diskUsage() }
-        func prune() async { await backing.prune() }
-    }
-
     private actor CountingDirectoryCache: ChatTranscriptCache {
         private let backing = VolatileChatTranscriptCache()
         private(set) var saveCount = 0

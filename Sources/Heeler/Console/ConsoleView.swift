@@ -498,6 +498,7 @@ struct ConsoleView: View {
                         onSelectTab: { selectedTab.wrappedValue = $0 },
                         onSelectAgent: { selectAgent($0) },
                         onOpenStartedAgent: { id in
+                            console.cancelDeferredClose(ifMatching: id)
                             if currentTab != .agents { selectedTab.wrappedValue = .agents }
                             openAnew(.agent(id))
                             notificationRouter.path = [id]
@@ -1150,6 +1151,7 @@ struct ConsoleView: View {
     }
 
     func selectAgent(_ id: ConsoleAgent.ID) {
+        console.cancelDeferredClose(ifMatching: id)
         changeSelection {
             openAnew(.agent(id))
             showAgentsList(parking: parkedSelection)
@@ -1241,6 +1243,8 @@ struct ConsoleView: View {
     }
 
     func openNotificationTarget(_ target: AgentNotificationTarget, requiresKnownAgent: Bool) {
+        console.cancelDeferredClose(
+            ifMatching: ConsoleAgent.ID(hostID: target.hostID, paneID: target.paneID))
         if let sceneRouting {
             sceneRouting.open(target, requiresKnownAgent: requiresKnownAgent)
         } else {
