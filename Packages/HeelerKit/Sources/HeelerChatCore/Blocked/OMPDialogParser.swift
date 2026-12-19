@@ -514,6 +514,19 @@ package enum OMPDialogParser {
         return HTMLFieldLabel(text: text, isFocused: isFocused, isRequired: isRequired, rangeHint: rangeHint)
     }
 
+    private static func parseHTMLBarLabel(
+        _ block: [OMPPanel.Line], firstBar: Int
+    ) -> (label: HTMLFieldLabel, prefix: [OMPPanel.Line])? {
+        let line = block[firstBar - 1]
+        if let label = parseHTMLFieldLabel(line) {
+            return (label, Array(block[..<(firstBar - 1)]))
+        }
+        guard firstBar > 1, line.indent == 1, line.text.count == 1, line.text.first.map(pointers.contains) == true
+        else { return nil }
+        let legend = block[..<(firstBar - 1)].map(\.text).joined(separator: " ")
+        return (HTMLFieldLabel(text: legend, isFocused: true, isRequired: false, rangeHint: nil), [])
+    }
+
     /// Parses an inline option note pair (`Note for <label> · enter save…` +
     /// `<text>▏`) starting at `index` in `lines`.
     private static func parseHTMLInlineNote(
@@ -561,9 +574,8 @@ package enum OMPDialogParser {
         _ block: [OMPPanel.Line], firstBar: Int
     ) -> ParsedHTMLOpenBlock? {
         guard let value = parseHTMLSelectValue(block[firstBar]),
-            let label = parseHTMLFieldLabel(block[firstBar - 1])
+            let (label, prefixLines) = parseHTMLBarLabel(block, firstBar: firstBar)
         else { return nil }
-        let prefixLines = Array(block[..<(firstBar - 1)])
         let body: [String]
         if prefixLines.isEmpty {
             body = [label.text]
@@ -626,8 +638,7 @@ package enum OMPDialogParser {
     private static func parseHTMLTextBlock(
         _ block: [OMPPanel.Line], firstBar: Int, hadScrollbar: Bool
     ) -> ParsedHTMLOpenBlock? {
-        guard let label = parseHTMLFieldLabel(block[firstBar - 1]) else { return nil }
-        let prefixLines = Array(block[..<(firstBar - 1)])
+        guard let (label, prefixLines) = parseHTMLBarLabel(block, firstBar: firstBar) else { return nil }
         let body: [String]
         if prefixLines.isEmpty {
             body = [label.text]
