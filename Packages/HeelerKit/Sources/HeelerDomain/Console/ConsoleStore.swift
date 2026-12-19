@@ -2164,6 +2164,10 @@ package final class ConsoleStore {
         chatStores[id]
     }
 
+    package func isPrefetchingChat(on hostID: Host.ID) -> Bool {
+        chatPrefetchTasks[hostID] != nil
+    }
+
     package func chatStore(for agent: ConsoleAgent, program: ChatProgram) -> AgentChatStore? {
         let capabilities = capabilities(for: agent.hostID)
         let savedChat = isSavedChat(agent.id)

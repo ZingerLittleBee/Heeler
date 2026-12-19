@@ -1,8 +1,278 @@
 import Foundation
 import Testing
+#if os(macOS)
+import Darwin
+import Synchronization
+#endif
 
 @testable import HeelerChatCore
 import HeelerChatCoreTestSupport
+
+#if os(macOS)
+private final class AgyTestHTTPServer: Sendable {
+    struct Response: Sendable {
+        let statusCode: Int
+        let body: String?
+    }
+
+    private struct State: Sendable {
+        var stopped = false
+        var wakeWriteFD: Int32
+        var waiters: [DispatchSemaphore] = []
+        var handledBodies: [Data] = []
+    }
+
+    private enum SetupError: Error {
+        case socketFailed(Int32)
+        case bindFailed(Int32)
+        case listenFailed(Int32)
+        case sockNameFailed(Int32)
+        case pipeFailed(Int32)
+    }
+
+    let port: Int
+    private let state: Mutex<State>
+    private let handler: @Sendable (String, Data, AgyTestHTTPServer) -> Response
+
+    init(handler: @escaping @Sendable (String, Data, AgyTestHTTPServer) -> Response) throws {
+        self.handler = handler
+
+        let listenerFD = socket(AF_INET, SOCK_STREAM, 0)
+        guard listenerFD >= 0 else { throw SetupError.socketFailed(errno) }
+
+        var one: Int32 = 1
+        _ = setsockopt(listenerFD, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
+
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = 0
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+
+        let bindResult = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(listenerFD, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bindResult == 0 else {
+            let code = errno
+            close(listenerFD)
+            throw SetupError.bindFailed(code)
+        }
+
+        guard listen(listenerFD, 16) == 0 else {
+            let code = errno
+            close(listenerFD)
+            throw SetupError.listenFailed(code)
+        }
+
+        var boundAddress = sockaddr_in()
+        var addressLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let nameResult = withUnsafeMutablePointer(to: &boundAddress) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                getsockname(listenerFD, $0, &addressLength)
+            }
+        }
+        guard nameResult == 0 else {
+            let code = errno
+            close(listenerFD)
+            throw SetupError.sockNameFailed(code)
+        }
+
+        var wakePipe: [Int32] = [-1, -1]
+        guard pipe(&wakePipe) == 0 else {
+            let code = errno
+            close(listenerFD)
+            throw SetupError.pipeFailed(code)
+        }
+
+        self.port = Int(UInt16(bigEndian: boundAddress.sin_port))
+        self.state = Mutex(State(wakeWriteFD: wakePipe[1]))
+
+        let wakeReadFD = wakePipe[0]
+        DispatchQueue(label: "heeler.test.agy-http-server").async { [weak self] in
+            defer {
+                close(listenerFD)
+                close(wakeReadFD)
+            }
+            while let self, !self.isStopped {
+                var descriptors = [
+                    pollfd(fd: listenerFD, events: Int16(POLLIN), revents: 0),
+                    pollfd(fd: wakeReadFD, events: Int16(POLLIN), revents: 0),
+                ]
+                let ready = poll(&descriptors, 2, -1)
+                if ready < 0 {
+                    if errno == EINTR { continue }
+                    break
+                }
+                if (descriptors[1].revents & Int16(POLLIN | POLLHUP | POLLERR)) != 0 || self.isStopped {
+                    break
+                }
+                if (descriptors[0].revents & Int16(POLLIN)) != 0 {
+                    let clientFD = accept(listenerFD, nil, nil)
+                    if clientFD >= 0 {
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            self.handleClient(clientFD)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    deinit {
+        stop()
+    }
+
+    var isStopped: Bool {
+        state.withLock { $0.stopped }
+    }
+
+    var handledCount: Int {
+        state.withLock { $0.handledBodies.count }
+    }
+
+    func recordHandled(_ body: Data) {
+        state.withLock { $0.handledBodies.append(body) }
+    }
+
+    func waitUnlessStopped(milliseconds: Int) -> Bool {
+        let semaphore = DispatchSemaphore(value: 0)
+        let shouldWait = state.withLock { state -> Bool in
+            guard !state.stopped else { return false }
+            state.waiters.append(semaphore)
+            return true
+        }
+        guard shouldWait else { return false }
+        _ = semaphore.wait(timeout: .now() + .milliseconds(milliseconds))
+        return !isStopped
+    }
+
+    func stop() {
+        let (wakeFD, waiters) = state.withLock { state -> (Int32, [DispatchSemaphore]) in
+            if state.stopped { return (-1, []) }
+            state.stopped = true
+            let fd = state.wakeWriteFD
+            state.wakeWriteFD = -1
+            let waiters = state.waiters
+            state.waiters.removeAll()
+            return (fd, waiters)
+        }
+        if wakeFD >= 0 {
+            var byte: UInt8 = 1
+            _ = write(wakeFD, &byte, 1)
+            close(wakeFD)
+        }
+        for waiter in waiters {
+            waiter.signal()
+        }
+    }
+
+    private func handleClient(_ clientFD: Int32) {
+        defer { close(clientFD) }
+        var one: Int32 = 1
+        _ = setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        var timeout = timeval(tv_sec: 5, tv_usec: 0)
+        let timeoutSize = socklen_t(MemoryLayout<timeval>.size)
+        _ = setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &timeout, timeoutSize)
+        _ = setsockopt(clientFD, SOL_SOCKET, SO_SNDTIMEO, &timeout, timeoutSize)
+
+        guard let request = Self.readRequest(from: clientFD) else { return }
+        let response = handler(request.method, request.body, self)
+        guard !isStopped else { return }
+        Self.writeResponse(response, to: clientFD)
+    }
+
+    private static func readRequest(from clientFD: Int32) -> (method: String, body: Data)? {
+        let delimiter = Data("\r\n\r\n".utf8)
+        var buffer = Data()
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        var headerRange: Range<Data.Index>?
+
+        while headerRange == nil {
+            let count = read(clientFD, &chunk, chunk.count)
+            if count > 0 {
+                buffer.append(contentsOf: chunk[0..<count])
+                headerRange = buffer.range(of: delimiter)
+                if buffer.count > 65_536 && headerRange == nil { return nil }
+            } else if count < 0 && errno == EINTR {
+                continue
+            } else {
+                return nil
+            }
+        }
+
+        guard let headerRange else { return nil }
+        let headerText = String(decoding: buffer[..<headerRange.lowerBound], as: UTF8.self)
+        let lines = headerText.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else { return nil }
+        let parts = requestLine.split(separator: " ")
+        guard parts.count >= 2 else { return nil }
+        let path = String(parts[1])
+        let method = path.split(separator: "/").last.map(String.init) ?? ""
+
+        var contentLength = 0
+        for line in lines.dropFirst() {
+            if let colon = line.firstIndex(of: ":") {
+                let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                if name == "content-length" {
+                    let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                    contentLength = Int(value) ?? 0
+                }
+            }
+        }
+
+        var body = Data(buffer[headerRange.upperBound...])
+        while body.count < contentLength {
+            let count = read(clientFD, &chunk, chunk.count)
+            if count > 0 {
+                body.append(contentsOf: chunk[0..<count])
+            } else if count < 0 && errno == EINTR {
+                continue
+            } else {
+                break
+            }
+        }
+        if body.count > contentLength {
+            body = Data(body.prefix(contentLength))
+        }
+        return (method, body)
+    }
+
+    private static func writeResponse(_ response: Response, to clientFD: Int32) {
+        let reason: String
+        switch response.statusCode {
+        case 200: reason = "OK"
+        case 404: reason = "Not Found"
+        case 500: reason = "Internal Server Error"
+        default: reason = "Error"
+        }
+        let bodyData = response.body.map { Data($0.utf8) } ?? Data()
+        var header = "HTTP/1.1 \(response.statusCode) \(reason)\r\n"
+        if response.body != nil {
+            header += "Content-Type: application/json\r\n"
+        }
+        header += "Content-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
+        var payload = Data(header.utf8)
+        payload.append(bodyData)
+
+        var sent = 0
+        payload.withUnsafeBytes { rawBuffer in
+            guard let base = rawBuffer.baseAddress else { return }
+            while sent < payload.count {
+                let written = write(clientFD, base + sent, payload.count - sent)
+                if written > 0 {
+                    sent += written
+                } else if written < 0 && errno == EINTR {
+                    continue
+                } else {
+                    break
+                }
+            }
+        }
+    }
+}
+#endif
 
 struct AgyAnswerTests {
     @Test func picksAndTypedAnswersAreSentAndSkipsAreLeftToTheKeys() {
@@ -45,7 +315,47 @@ struct AgyAnswerTests {
     }
 
     #if os(macOS)
-    @Test func brokenPythonStubReturnsAbsentInsteadOfUnknown() throws {
+    private func runShellScript(_ script: Data, environment: [String: String]) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let process = Process()
+                    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+                    process.arguments = ["-s"]
+                    process.environment = environment
+                    let input = Pipe()
+                    let output = Pipe()
+                    let error = Pipe()
+                    process.standardInput = input
+                    process.standardOutput = output
+                    process.standardError = error
+                    try process.run()
+                    input.fileHandleForWriting.write(script)
+                    input.fileHandleForWriting.closeFile()
+
+                    let group = DispatchGroup()
+                    group.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        _ = error.fileHandleForReading.readDataToEndOfFile()
+                        group.leave()
+                    }
+                    let stdoutData = output.fileHandleForReading.readDataToEndOfFile()
+                    group.wait()
+                    process.waitUntilExit()
+                    continuation.resume(returning: String(decoding: stdoutData, as: UTF8.self))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private static func jsonStringField(_ name: String, in data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return object[name] as? String
+    }
+
+    @Test func brokenPythonStubReturnsAbsentInsteadOfUnknown() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-stub-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -55,66 +365,11 @@ struct AgyAnswerTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
 
         let script = AgyAnswer.deliveryScript(processIDs: [1], request: .command("echo hi", allow: true))
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-s"]
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "\(dir.path):\(env["PATH"] ?? "/usr/bin:/bin")"
-        process.environment = env
-        let input = Pipe()
-        let output = Pipe()
-        let error = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = error
-        try process.run()
-        input.fileHandleForWriting.write(script)
-        input.fileHandleForWriting.closeFile()
-        let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        _ = error.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        let stdout = try await runShellScript(script, environment: env)
         #expect(stdout.isEmpty)
         #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
-    }
-
-    private func waitForServerPort(
-        in readyFile: URL,
-        server: Process,
-        stderr: Pipe,
-        timeout: Duration = .seconds(20)
-    ) async throws -> Int {
-        let deadline = ContinuousClock.now + timeout
-        var port: Int?
-        while ContinuousClock.now < deadline {
-            if let text = try? String(contentsOf: readyFile, encoding: .utf8),
-               let parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-               parsed > 0 {
-                port = parsed
-                break
-            }
-            if !server.isRunning {
-                break
-            }
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        if port == nil,
-           let text = try? String(contentsOf: readyFile, encoding: .utf8),
-           let parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-           parsed > 0 {
-            port = parsed
-        }
-        if let port {
-            return port
-        }
-        let wasRunning = server.isRunning
-        if wasRunning {
-            server.terminate()
-        }
-        server.waitUntilExit()
-        let stderrText = String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        return try #require(
-            port,
-            "test server did not publish a port (wasRunning=\(wasRunning), status=\(server.terminationStatus), stderr=\(stderrText))")
     }
 
     @Test func sharedServerFileReturnsAbsentInsteadOfAnsweringAnotherPane() async throws {
@@ -123,98 +378,39 @@ struct AgyAnswerTests {
         try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
 
-        let handledFile = home.appendingPathComponent("handled.log")
-        let readyFile = home.appendingPathComponent("port.txt")
-        let serverScript = #"""
-            import http.server, json, os, sys
-            handled_path, ready_path = sys.argv[1], sys.argv[2]
-            class Handler(http.server.BaseHTTPRequestHandler):
-                def log_message(self, *args): pass
-                def do_POST(self):
-                    length = int(self.headers.get("content-length", "0"))
-                    body = json.loads(self.rfile.read(length).decode() or "{}")
-                    method = self.path.rsplit("/", 1)[-1]
-                    if method == "GetAllCascadeTrajectories":
-                        resp = {"trajectorySummaries": {
-                            "cascade-pane-A": {"trajectoryId": "traj-A", "stepCount": 1},
-                            "cascade-pane-B": {"trajectoryId": "traj-B", "stepCount": 1},
-                        }}
-                    elif method == "GetCascadeTrajectorySteps":
-                        if body.get("cascadeId") == "cascade-pane-B":
-                            resp = {"steps": [{"status": "CORTEX_STEP_STATUS_WAITING",
-                                               "requestedInteraction": {"permission": {"resource": {"action": "command", "target": "npm test"}}}}]}
-                        else:
-                            resp = {"steps": [{"status": "CORTEX_STEP_STATUS_DONE"}]}
-                    elif method == "HandleCascadeUserInteraction":
-                        with open(handled_path, "a") as out:
-                            out.write(json.dumps(body) + "\n")
-                        resp = {}
-                    else:
-                        self.send_response(404); self.end_headers(); return
-                    data = json.dumps(resp).encode()
-                    self.send_response(200)
-                    self.send_header("content-type", "application/json")
-                    self.send_header("content-length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
-            srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-            tmp_path = ready_path + ".tmp"
-            with open(tmp_path, "w") as out:
-                out.write(str(srv.server_address[1]))
-            os.replace(tmp_path, ready_path)
-            srv.serve_forever()
-            """#
-
-        let server = Process()
-        let serverError = Pipe()
-        server.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        server.arguments = ["python3", "-c", serverScript, handledFile.path, readyFile.path]
-        server.standardError = serverError
-        try server.run()
-        defer {
-            if server.isRunning {
-                server.terminate()
+        let server = try AgyTestHTTPServer { method, body, server in
+            switch method {
+            case "GetAllCascadeTrajectories":
+                return .init(
+                    statusCode: 200,
+                    body: #"{"trajectorySummaries":{"cascade-pane-A":{"trajectoryId":"traj-A","stepCount":1},"cascade-pane-B":{"trajectoryId":"traj-B","stepCount":1}}}"#)
+            case "GetCascadeTrajectorySteps":
+                if Self.jsonStringField("cascadeId", in: body) == "cascade-pane-B" {
+                    return .init(
+                        statusCode: 200,
+                        body: #"{"steps":[{"status":"CORTEX_STEP_STATUS_WAITING","requestedInteraction":{"permission":{"resource":{"action":"command","target":"npm test"}}}}]}"#)
+                }
+                return .init(statusCode: 200, body: #"{"steps":[{"status":"CORTEX_STEP_STATUS_DONE"}]}"#)
+            case "HandleCascadeUserInteraction":
+                server.recordHandled(body)
+                return .init(statusCode: 200, body: "{}")
+            default:
+                return .init(statusCode: 404, body: nil)
             }
-            server.waitUntilExit()
         }
+        defer { server.stop() }
 
-        let serverPort = try await waitForServerPort(in: readyFile, server: server, stderr: serverError)
-
-        let dummyClient = Process()
-        dummyClient.executableURL = URL(fileURLWithPath: "/bin/sh")
-        dummyClient.arguments = ["-c", "sleep 30; true", "agy", "--server"]
-        try dummyClient.run()
-        defer {
-            if dummyClient.isRunning {
-                dummyClient.terminate()
-            }
-            dummyClient.waitUntilExit()
-        }
-
-        let sharedConfig = #"{"port": \#(serverPort), "csrfToken": "tok"}"#
+        let sharedConfig = #"{"port": \#(server.port), "csrfToken": "tok"}"#
         try sharedConfig.write(to: daemonDir.appendingPathComponent("cli-server.json"), atomically: true, encoding: .utf8)
 
-        let script = AgyAnswer.deliveryScript(processIDs: [Int(dummyClient.processIdentifier)], request: .command("npm test", allow: true))
-        let runner = Process()
-        runner.executableURL = URL(fileURLWithPath: "/bin/sh")
-        runner.arguments = ["-s"]
+        let script = AgyAnswer.deliveryScript(
+            processIDs: [Int(ProcessInfo.processInfo.processIdentifier)],
+            request: .command("npm test", allow: true))
         var env = ProcessInfo.processInfo.environment
         env["HOME"] = home.path
-        runner.environment = env
-        let input = Pipe()
-        let output = Pipe()
-        let error = Pipe()
-        runner.standardInput = input
-        runner.standardOutput = output
-        runner.standardError = error
-        try runner.run()
-        input.fileHandleForWriting.write(script)
-        input.fileHandleForWriting.closeFile()
-        let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        _ = error.fileHandleForReading.readDataToEndOfFile()
-        runner.waitUntilExit()
+        let stdout = try await runShellScript(script, environment: env)
         #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
-        #expect(!FileManager.default.fileExists(atPath: handledFile.path))
+        #expect(server.handledCount == 0)
     }
 
     @Test(arguments: ["timeout", "http_error", "malformed"])
@@ -224,97 +420,47 @@ struct AgyAnswerTests {
         try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
 
-        let handledFile = home.appendingPathComponent("handled.log")
-        let readyFile = home.appendingPathComponent("port.txt")
-        let serverScript = #"""
-            import http.server, json, os, sys, time
-            handled_path, ready_path, mode = sys.argv[1], sys.argv[2], sys.argv[3]
-            class Handler(http.server.BaseHTTPRequestHandler):
-                def log_message(self, *args): pass
-                def do_POST(self):
-                    length = int(self.headers.get("content-length", "0"))
-                    body = json.loads(self.rfile.read(length).decode() or "{}")
-                    method = self.path.rsplit("/", 1)[-1]
-                    if method == "GetAllCascadeTrajectories":
-                        resp = {"trajectorySummaries": {
-                            "background": {"trajectoryId": "traj-bg", "stepCount": 1},
-                            "foreground": {"trajectoryId": "traj-fg", "stepCount": 1},
-                        }}
-                    elif method == "GetCascadeTrajectorySteps":
-                        if body.get("cascadeId") == "foreground":
-                            if mode == "timeout":
-                                time.sleep(3.5)
-                            elif mode == "http_error":
-                                self.send_response(500)
-                                self.end_headers()
-                                return
-                            else:
-                                resp = {"steps": [{"status": "CORTEX_STEP_STATUS_WAITING", "requestedInteraction": "bad"}]}
-                        if body.get("cascadeId") != "foreground" or mode == "timeout":
-                            resp = {"steps": [{"status": "CORTEX_STEP_STATUS_WAITING",
-                                               "requestedInteraction": {"permission": {"resource": {"action": "command", "target": "rm -rf build"}}}}]}
-                    elif method == "HandleCascadeUserInteraction":
-                        with open(handled_path, "a") as out:
-                            out.write(json.dumps(body) + "\n")
-                        resp = {}
-                    else:
-                        self.send_response(404); self.end_headers(); return
-                    data = json.dumps(resp).encode()
-                    try:
-                        self.send_response(200)
-                        self.send_header("content-type", "application/json")
-                        self.send_header("content-length", str(len(data)))
-                        self.end_headers()
-                        self.wfile.write(data)
-                    except BrokenPipeError:
-                        pass
-            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-            tmp_path = ready_path + ".tmp"
-            with open(tmp_path, "w") as out:
-                out.write(str(srv.server_address[1]))
-            os.replace(tmp_path, ready_path)
-            srv.serve_forever()
-            """#
-
-        let server = Process()
-        let serverError = Pipe()
-        server.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        server.arguments = ["python3", "-c", serverScript, handledFile.path, readyFile.path, failureMode]
-        server.standardError = serverError
-        try server.run()
-        defer {
-            if server.isRunning {
-                server.terminate()
+        let server = try AgyTestHTTPServer { method, body, server in
+            let validWaitingStep = #"{"steps":[{"status":"CORTEX_STEP_STATUS_WAITING","requestedInteraction":{"permission":{"resource":{"action":"command","target":"rm -rf build"}}}}]}"#
+            switch method {
+            case "GetAllCascadeTrajectories":
+                return .init(
+                    statusCode: 200,
+                    body: #"{"trajectorySummaries":{"background":{"trajectoryId":"traj-bg","stepCount":1},"foreground":{"trajectoryId":"traj-fg","stepCount":1}}}"#)
+            case "GetCascadeTrajectorySteps":
+                if Self.jsonStringField("cascadeId", in: body) == "foreground" {
+                    if failureMode == "timeout" {
+                        guard server.waitUnlessStopped(milliseconds: 3500) else {
+                            return .init(statusCode: 503, body: nil)
+                        }
+                        return .init(statusCode: 200, body: validWaitingStep)
+                    }
+                    if failureMode == "http_error" {
+                        return .init(statusCode: 500, body: nil)
+                    }
+                    return .init(
+                        statusCode: 200,
+                        body: #"{"steps":[{"status":"CORTEX_STEP_STATUS_WAITING","requestedInteraction":"bad"}]}"#)
+                }
+                return .init(statusCode: 200, body: validWaitingStep)
+            case "HandleCascadeUserInteraction":
+                server.recordHandled(body)
+                return .init(statusCode: 200, body: "{}")
+            default:
+                return .init(statusCode: 404, body: nil)
             }
-            server.waitUntilExit()
         }
+        defer { server.stop() }
 
-        let serverPort = try await waitForServerPort(in: readyFile, server: server, stderr: serverError)
-
-        let daemonConfig = #"{"pid": 4242, "port": \#(serverPort), "csrfToken": "tok"}"#
+        let daemonConfig = #"{"pid": 4242, "port": \#(server.port), "csrfToken": "tok"}"#
         try daemonConfig.write(to: daemonDir.appendingPathComponent("cli_4242.json"), atomically: true, encoding: .utf8)
 
         let script = AgyAnswer.deliveryScript(processIDs: [4242], request: .command("rm -rf build", allow: true))
-        let runner = Process()
-        runner.executableURL = URL(fileURLWithPath: "/bin/sh")
-        runner.arguments = ["-s"]
         var env = ProcessInfo.processInfo.environment
         env["HOME"] = home.path
-        runner.environment = env
-        let input = Pipe()
-        let output = Pipe()
-        let error = Pipe()
-        runner.standardInput = input
-        runner.standardOutput = output
-        runner.standardError = error
-        try runner.run()
-        input.fileHandleForWriting.write(script)
-        input.fileHandleForWriting.closeFile()
-        let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        _ = error.fileHandleForReading.readDataToEndOfFile()
-        runner.waitUntilExit()
+        let stdout = try await runShellScript(script, environment: env)
         #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
-        #expect(!FileManager.default.fileExists(atPath: handledFile.path))
+        #expect(server.handledCount == 0)
     }
     #endif
 }
