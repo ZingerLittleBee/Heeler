@@ -459,11 +459,24 @@ struct ChatSendRulesTests {
         #expect(Self.rules(.codex).validate(text) == nil, "only Grok Build reads them mid-text")
     }
 
-    @Test func grokAllowsALeadingGoalAndBtw() {
-        let rules = Self.rules(.grok)
+    @Test func grokAllowsALeadingGoal() {
+        #expect(Self.rules(.grok).validate("/goal x") == nil)
+    }
 
-        #expect(rules.validate("/goal x") == nil)
-        #expect(rules.validate("  /btw why") == nil)
+    @Test func aTypedSideQuestionGoesToSideChatOrTheTerminal() {
+        let sideChat = ComposerRefusal.invalidText("Ask this in Side Chat instead.")
+
+        #expect(Self.rules(.agy).validate("  /btw why") == sideChat)
+        #expect(Self.rules(.agy).validate("/BTW") == sideChat)
+        #expect(
+            Self.rules(.grok).validate("/btw why")
+                == .invalidText("Chat can't follow Grok Build side questions yet. Ask in the terminal."))
+        #expect(
+            Self.rules(.claude).validate("/btw why")
+                == .invalidText("Chat can't follow Claude Code side questions yet. Ask in the terminal."))
+        #expect(Self.rules(.pi).validate("/btw why") == nil)
+        #expect(Self.rules(.opencode).validate("/btw why") == nil)
+        #expect(Self.rules(.agy).validate("/btwx why") == nil)
     }
 
     /// A token starts at `/` after whitespace and runs to the next

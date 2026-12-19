@@ -589,6 +589,7 @@ package final class ConsoleStore {
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
     package let rowLayouts: AgentRowLayoutStore
+    package let composerButtons: ComposerButtonLayoutStore
     @ObservationIgnored package let followRecords: ChatFollowRecordStore
     @ObservationIgnored private var checkedFollowRecords: Set<ConsoleAgent.ID> = []
     @ObservationIgnored private var restoredSwitchHolds: [ConsoleAgent.ID: ChatSwitchHold] = [:]
@@ -751,6 +752,7 @@ package final class ConsoleStore {
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
+        composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
         followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
         chatCache: any ChatTranscriptCache = VolatileChatTranscriptCache(),
         hostFileCache: HostFileCache = HostFileCache(
@@ -834,6 +836,7 @@ package final class ConsoleStore {
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
         self.rowLayouts = rowLayouts
+        self.composerButtons = composerButtons
         self.followRecords = followRecords
         self.makeSession = makeSession
         self.connectCore = connectCore
@@ -1162,6 +1165,7 @@ package final class ConsoleStore {
 
     package func reloadIfAwaitingProtectedData() {
         rowLayouts.reloadIfAwaitingProtectedData()
+        composerButtons.reloadIfAwaitingProtectedData()
         pins.reloadIfAwaitingProtectedData()
     }
 
@@ -2276,12 +2280,19 @@ package final class ConsoleStore {
                 return await CodexAnswer.deliver(choice, over: socket)
             }
         }
-        if program == .pi, !(hostProjection is RexConsoleProjection) {
+        if program == .pi || program == .omp, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
             source.screen.answerPiQuestion = { callID, payload in
                 let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
                 let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
                 return PiQuestionAnswer.outcome(stdout: output)
+            }
+            if program == .omp {
+                source.screen.piQuestionWaiting = { callID in
+                    let script = PiQuestionAnswer.waitingScript(callID: callID)
+                    let output = try? await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                    return output.map(PiQuestionAnswer.isWaiting(stdout:)) ?? false
+                }
             }
         }
         if program == .claude, hostProjection is HostConsoleProjection {
