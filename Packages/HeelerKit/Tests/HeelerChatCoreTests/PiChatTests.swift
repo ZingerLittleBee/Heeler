@@ -692,7 +692,7 @@ struct PiChatTests {
                 == [
                     ChatQuestion(
                         id: "opcao", text: "Teste: qual opção você escolhe?",
-                        options: ["Opção A", "Opção B", "Opção C"], isMultiSelect: false, fieldKind: .radio,
+                        options: [.init(label: "Opção A", value: "a"), .init(label: "Opção B", value: "b"), .init(label: "Opção C", value: "c")], isMultiSelect: false, fieldKind: .radio,
                         recommendedIndex: 0)
                 ])
 
@@ -791,20 +791,20 @@ struct PiChatTests {
                 == [
                     ChatQuestion(
                         id: "features", header: "Services & Infra", text: "Which modules to enable?",
-                        options: ["Auth & SSO", "Audit logs"], isMultiSelect: true, fieldKind: .checkbox,
+                        options: [.init(label: "Auth & SSO", value: "auth"), .init(label: "Audit logs", value: "logs")], isMultiSelect: true, fieldKind: .checkbox,
                         recommendedIndex: nil, answer: "Auth & SSO, Audit logs"),
                     ChatQuestion(
                         id: "region", header: nil, text: "Region",
-                        options: ["US East", "EU West — Frankfurt"], isMultiSelect: false, fieldKind: .select,
+                        options: [.init(label: "US East", value: "us"), .init(label: "EU West — Frankfurt", value: "eu")], isMultiSelect: false, fieldKind: .select,
                         recommendedIndex: 1, answer: "EU West — Frankfurt"),
                     ChatQuestion(
                         id: "tags", header: nil, text: "Release tags",
-                        options: ["API", "CLI"], isMultiSelect: true, fieldKind: .selectMultiple,
+                        options: [.init(label: "API", value: "api"), .init(label: "CLI", value: "cli")], isMultiSelect: true, fieldKind: .selectMultiple,
                         recommendedIndex: nil, answer: "API, CLI"),
                     ChatQuestion(
                         id: "ttl_days", header: nil, text: "TTL (days)",
                         options: [], isMultiSelect: false, fieldKind: .text, recommendedIndex: nil,
-                        answer: "30"),
+                        answer: "30", isNumeric: true),
                     ChatQuestion(
                         id: "notes", header: nil, text: "Extra \"notes\"",
                         options: [], isMultiSelect: false, fieldKind: .text, recommendedIndex: nil,
@@ -828,7 +828,7 @@ struct PiChatTests {
             deckTool.questions
                 == [
                     ChatQuestion(
-                        id: "release", text: "Publish v2?", options: ["Ship", "Hold"],
+                        id: "release", text: "Publish v2?", options: [.init(label: "Ship", value: "true"), .init(label: "Hold", value: "false")],
                         isMultiSelect: false, fieldKind: .boolDeck, answer: "Ship")
                 ])
 

@@ -580,6 +580,7 @@ import HeelerDomain
                 pins: PinnedAgentsStore(defaults: defaults),
                 workspacePins: PinnedWorkspacesStore(defaults: defaults),
                 rowLayouts: AgentRowLayoutStore(defaults: defaults),
+                composerButtons: ComposerButtonLayoutStore(defaults: defaults),
                 usageSettings: AgentUsageSettings(defaults: defaults),
                 gitHubSettings: GitHubSettings(defaults: defaults),
                 makeSession: { host, subscriptions in

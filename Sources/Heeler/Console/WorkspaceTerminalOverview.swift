@@ -185,7 +185,7 @@ struct WorkspaceTerminalOverview: View {
                 grid(ordered, isLandscape: geometry.size.width > geometry.size.height)
             }
             .background(themeColors.background.ignoresSafeArea())
-            .navigationTitle("Terminals")
+            .navigationTitle("Overview")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(themeColors.background, for: .navigationBar)
             .toolbar { toolbar }
@@ -231,7 +231,7 @@ struct WorkspaceTerminalOverview: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             VStack(spacing: 1) {
-                Text("Terminals")
+                Text("Overview")
                     .font(.headline)
                 if !subtitle.isEmpty {
                     Text(verbatim: subtitle)

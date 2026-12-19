@@ -245,7 +245,7 @@ package actor WebSocketLink {
     package static func connect(
         over channel: any HeelerSSHAPIChannel,
         path: String,
-        subprotocol: String,
+        subprotocol: String?,
         options: Options = Options(),
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) async throws -> WebSocketLink {

@@ -180,7 +180,6 @@
 		57131CD69FE8F9F4D47C92F9 /* ChatFileDiffView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10A5B1E17E7BBF6E3F89CF89 /* ChatFileDiffView.swift */; };
 		5871584C71B9001F276C59BC /* AgentDetailHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0CF924A5A56449015AB3AAE /* AgentDetailHeader.swift */; };
 		59CD4E34E00F6D073E7BD036 /* FakeTransportConnector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BCD91B303BD7B0892CB75F4 /* FakeTransportConnector.swift */; };
-		5A3968FAD1F597FDD5CCC033 /* ChatSideQuestionsBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59A2FED136486541AE1C5653 /* ChatSideQuestionsBar.swift */; };
 		5A98029E225B32328656767B /* AgentChatToolsKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43F3283223330283DE52DF1C /* AgentChatToolsKeyboard.swift */; };
 		5A9C5B291C8AEEA954AF3905 /* live-activity.webp in Resources */ = {isa = PBXBuildFile; fileRef = 9FE0D6956D1E7FB9E576B6ED /* live-activity.webp */; };
 		5AE19E756AC8746C068E5D59 /* DemoOpenCodeChatSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE055700998ED82B854B293E /* DemoOpenCodeChatSample.swift */; };
@@ -247,6 +246,7 @@
 		826DE556C7F81007F58F36F5 /* OverlayNetworkFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C89BC31B4F07D5241B092FA /* OverlayNetworkFormView.swift */; };
 		82D2E1E1417F79DDFD5A3BFF /* ComposerVoiceControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 974D58E1400071FFEC11333C /* ComposerVoiceControls.swift */; };
 		83497518A9793BBE646A2752 /* FakeVoiceWebSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85420152121CEBD15302222C /* FakeVoiceWebSocket.swift */; };
+		83AA4760017DE94BFFA989C3 /* ShellTerminalWorkspaceTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 519731DD14295D75D41BFDE5 /* ShellTerminalWorkspaceTools.swift */; };
 		84107CE13DF5FB29C1D05AA0 /* TerminalScrollControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A5AC4A835B6FCE7731E251E /* TerminalScrollControl.swift */; };
 		845B6E45C06C55CCC011D6F0 /* TerminalGridReportPhaseRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 747773ABBBA6ECEDAD7786DE /* TerminalGridReportPhaseRecorder.swift */; };
 		84B28C811DDAC7AD116DEA66 /* AgentSurfaceSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5F34EC973A2A5DF252383FB /* AgentSurfaceSheets.swift */; };
@@ -279,6 +279,7 @@
 		958EEC6029CF59BB53865B4E /* HostSystemMetricsLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F731123B1E97DFAE2962B907 /* HostSystemMetricsLine.swift */; };
 		969B76AC090D1C90D25F2F1B /* ComposerCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C314AD440C3926E0E596FEEF /* ComposerCameraView.swift */; };
 		97238B97FBF22592274A990F /* HerdrCoreVectorFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 555487848EA898AC7DAC5B4A /* HerdrCoreVectorFile.swift */; };
+		9A10E9348397CBC3E754D362 /* ChatSideChatPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27754DD20612B7B13CD40D63 /* ChatSideChatPanel.swift */; };
 		9AA26D72B34CCF2E34C8C675 /* WorktreeDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 669A53C020B39F9DFAFE005E /* WorktreeDetailView.swift */; };
 		9C2DDF0F05F30E8E9FA39607 /* LocalizationBundleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 086AC9EF34094AD6B995CC24 /* LocalizationBundleTests.swift */; };
 		9C51C643D127C437FBFBF38B /* WorkspaceTerminalOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB2525AEB84B2CD659FCAEBC /* WorkspaceTerminalOverview.swift */; };
@@ -313,6 +314,7 @@
 		AEE3EAD6534D2D9774BBDB1E /* SkillContentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFB68C31A4C8A5EE1BAE32EC /* SkillContentSheet.swift */; };
 		AF9F81E5ED4922B88D971418 /* ChatArtifactsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6CD34D75C2981BFB0912883 /* ChatArtifactsView.swift */; };
 		AFD913B37F96751C95666974 /* SidebarSearchDrawer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B671CE47EB462C3933AF4283 /* SidebarSearchDrawer.swift */; };
+		AFDFCF0A5662EB952BD5FBB9 /* ChatSideChatButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8B108BBA31D4215C1ED457B /* ChatSideChatButton.swift */; };
 		B1AB54CA26E52887BC383B3C /* AgentListFieldsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAE86260EA6111621498F139 /* AgentListFieldsSettingsView.swift */; };
 		B2E20FBEA7684162A53E0ADF /* ScriptedRexHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2885376ECD3C8E907E3F59 /* ScriptedRexHost.swift */; };
 		B46678C5FB94B61342A8715A /* WindowsProcessTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56F3F8064DF1F676CEFB16CB /* WindowsProcessTable.swift */; };
@@ -438,7 +440,6 @@
 		F3E9E4B1663C7477CA87E175 /* ChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BD94049BF2E77711F6CA376 /* ChangesView.swift */; };
 		F3F13C390EB8AC791896A305 /* AgentUsageWide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D879166A477CE2494AED65E /* AgentUsageWide.swift */; };
 		F412415E590CF50DCB822B90 /* OverlayNetworkDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E28337A4A47CCCDB2EB3EF /* OverlayNetworkDraft.swift */; };
-		F41F4F4E951769E79598489B /* ChatSideQuestionsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D619BBDA90092F2AE93B4A97 /* ChatSideQuestionsSheet.swift */; };
 		F4F04C3FBF9D1AC8AF87DA06 /* NewHostWizardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83445AAEA6753854D5B6B221 /* NewHostWizardView.swift */; };
 		F4FE604E1C96A711618231CE /* AgentActivityDecryptor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60468938DA99734F4DCBBEC /* AgentActivityDecryptor.swift */; };
 		F522ECA4B8CB274566711D33 /* ChangesManualSleeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 011144B2209A3433849C686D /* ChangesManualSleeper.swift */; };
@@ -452,6 +453,7 @@
 		F7BEF300908EDFA47E9540A7 /* AgentUsageStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 029887EC83335A8AED8C8ABC /* AgentUsageStrip.swift */; };
 		F847D64EBDEDC3BFD6661852 /* AgentUsageSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB5D1AC908F51C2892239EEA /* AgentUsageSection.swift */; };
 		F88AEB8CE04B398A3C29907A /* OverlayNetworkDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 762A8B303FAD4132D5F6B60C /* OverlayNetworkDetailView.swift */; };
+		F8C3E412A7564E6240BCDEC2 /* ComposerButtonsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6494123683A30520DF7F8598 /* ComposerButtonsSettingsView.swift */; };
 		F8D65F54BA2C27606B01EE73 /* RenameSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C82C6169E59B0000AA3FF5CC /* RenameSheetView.swift */; };
 		F8F4EE50984753841FD11295 /* AgentChatSurfaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 269BFB4884879DE2DBE46F2E /* AgentChatSurfaceView.swift */; };
 		FA19EF5420E1D4FFFEF78155 /* TerminalStatusDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAC3DCDEF81B14A2019DDBE /* TerminalStatusDialog.swift */; };
@@ -588,6 +590,7 @@
 		269BFB4884879DE2DBE46F2E /* AgentChatSurfaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentChatSurfaceView.swift; sourceTree = "<group>"; };
 		26B335DB0EFFAADB16F9134D /* FakePairingConnector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakePairingConnector.swift; sourceTree = "<group>"; };
 		2772D640E2EA7B299227D52D /* LiveActivityHostPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityHostPublisherTests.swift; sourceTree = "<group>"; };
+		27754DD20612B7B13CD40D63 /* ChatSideChatPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSideChatPanel.swift; sourceTree = "<group>"; };
 		2782D0CCB8DD0CC97AF6932C /* AcknowledgementsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AcknowledgementsView.swift; sourceTree = "<group>"; };
 		27950D09736733112C4C4AEA /* AgentKindMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentKindMark.swift; sourceTree = "<group>"; };
 		28141EC5F0E9549FE295D83D /* RexInventoryLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexInventoryLiveTests.swift; sourceTree = "<group>"; };
@@ -654,6 +657,7 @@
 		50C35405DA6BC65FF0B922B4 /* VoiceInputSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceInputSettingsView.swift; sourceTree = "<group>"; };
 		5100F5DD911C674B737B0C3C /* ChangesBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesBadge.swift; sourceTree = "<group>"; };
 		518B30C9CD529B24F1787858 /* AgentUsageStyle+Report.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentUsageStyle+Report.swift"; sourceTree = "<group>"; };
+		519731DD14295D75D41BFDE5 /* ShellTerminalWorkspaceTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellTerminalWorkspaceTools.swift; sourceTree = "<group>"; };
 		51EE6515A20AFA09762788C5 /* SnippetsKeyboardPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetsKeyboardPane.swift; sourceTree = "<group>"; };
 		5251BDACB3DD7424C74AA697 /* PiHostEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiHostEvidence.swift; sourceTree = "<group>"; };
 		527A0944EDF47AC0D14E3B71 /* AgentActionMenuContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentActionMenuContent.swift; sourceTree = "<group>"; };
@@ -667,7 +671,6 @@
 		57256A991B61797A1D4ECE30 /* DiffLayoutEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiffLayoutEnvironment.swift; sourceTree = "<group>"; };
 		57CF1E3AF234B1D2D550EC3F /* ChatTimelineController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTimelineController.swift; sourceTree = "<group>"; };
 		57EAD92008AF144C63F5582E /* TerminalAppearancePane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalAppearancePane.swift; sourceTree = "<group>"; };
-		59A2FED136486541AE1C5653 /* ChatSideQuestionsBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSideQuestionsBar.swift; sourceTree = "<group>"; };
 		59A749D2AF2390BCACBADED3 /* HeelerNotificationService.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = HeelerNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A105E8E30AD352943FA5589 /* tmux-input-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "tmux-input-v1.json"; sourceTree = "<group>"; };
 		5A3319D35C3BBCD2CB151843 /* TerminalSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalSettings.swift; sourceTree = "<group>"; };
@@ -689,6 +692,7 @@
 		62C3F322BF44ADFEF60742B4 /* DemoChatSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoChatSample.swift; sourceTree = "<group>"; };
 		630E9308D8F20348362563F7 /* WhatsNewMediaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewMediaView.swift; sourceTree = "<group>"; };
 		648AB1591DDB08B3CD85DE8C /* GitHubMediaLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubMediaLoader.swift; sourceTree = "<group>"; };
+		6494123683A30520DF7F8598 /* ComposerButtonsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerButtonsSettingsView.swift; sourceTree = "<group>"; };
 		64A48D8F30A4817A4C69D59B /* CommitHistoryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommitHistoryViews.swift; sourceTree = "<group>"; };
 		669A53C020B39F9DFAFE005E /* WorktreeDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeDetailView.swift; sourceTree = "<group>"; };
 		66B70100FB78F319E7136652 /* AgentLayoutErrorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLayoutErrorView.swift; sourceTree = "<group>"; };
@@ -827,6 +831,7 @@
 		B7E9A27C6D207D4887132159 /* push-token-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "push-token-v1.json"; sourceTree = "<group>"; };
 		B850B34406603B1EC21E871A /* GenericDialogCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenericDialogCardView.swift; sourceTree = "<group>"; };
 		B8A581B6727F3022144FB848 /* HostRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostRouteTests.swift; sourceTree = "<group>"; };
+		B8B108BBA31D4215C1ED457B /* ChatSideChatButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSideChatButton.swift; sourceTree = "<group>"; };
 		B9B88D8BE1FE537385292162 /* UsageWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageWidgets.swift; sourceTree = "<group>"; };
 		BA1677F2F2E8A1A86F349906 /* TerminalLastFrameCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalLastFrameCover.swift; sourceTree = "<group>"; };
 		BA34B35B5CAE41E2AAC2DF75 /* ReadableColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadableColumn.swift; sourceTree = "<group>"; };
@@ -891,7 +896,6 @@
 		D43B9262091B9B731E2A69BA /* DomainTestHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DomainTestHelpers.swift; sourceTree = "<group>"; };
 		D46DEE9ECECAF179DB591F32 /* InteractivePopGesture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractivePopGesture.swift; sourceTree = "<group>"; };
 		D55E70552115069109E2E2CB /* HerdrCoreStartSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreStartSection.swift; sourceTree = "<group>"; };
-		D619BBDA90092F2AE93B4A97 /* ChatSideQuestionsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSideQuestionsSheet.swift; sourceTree = "<group>"; };
 		D65EC4EC643F5629A9136D72 /* HeelerKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HeelerKit; path = Packages/HeelerKit; sourceTree = SOURCE_ROOT; };
 		D663C74D9F4453BB34CA7A36 /* ComposerDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerDrop.swift; sourceTree = "<group>"; };
 		D6EA52B6C673891A3ABBA27E /* AgentNotificationBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentNotificationBannerView.swift; sourceTree = "<group>"; };
@@ -1241,21 +1245,12 @@
 				704136BE68C2C0528D6B71CD /* Blocked */,
 				1502BE8D0C82472625FE3051 /* Compose */,
 				72B1FC2BD2ED0178B234D54B /* Droid */,
-				30E3DDBD469E97A98EBE9224 /* SideQuestions */,
+				6D3390CE4FC7E76BC8448912 /* SideChat */,
 				3C4BB7D55819141DC530AC44 /* Swarm */,
 				403D296230F2BFA7D54865B5 /* Switch */,
 				086B437C82A76D96AD082C67 /* Timeline */,
 			);
 			path = Chat;
-			sourceTree = "<group>";
-		};
-		30E3DDBD469E97A98EBE9224 /* SideQuestions */ = {
-			isa = PBXGroup;
-			children = (
-				59A2FED136486541AE1C5653 /* ChatSideQuestionsBar.swift */,
-				D619BBDA90092F2AE93B4A97 /* ChatSideQuestionsSheet.swift */,
-			);
-			path = SideQuestions;
 			sourceTree = "<group>";
 		};
 		31B1E1F57D7E8ED141424A90 /* HandOff */ = {
@@ -1496,6 +1491,7 @@
 				07A6A8381CE83D1F110DE1EA /* SearchDrawerTuck.swift */,
 				8BB54B93940C297518A3440B /* ShellTerminalPasswordFill.swift */,
 				819E36D9E9AE398B986ECACC /* ShellTerminalView.swift */,
+				519731DD14295D75D41BFDE5 /* ShellTerminalWorkspaceTools.swift */,
 				B671CE47EB462C3933AF4283 /* SidebarSearchDrawer.swift */,
 				6137F891C34AE9E7951804F7 /* SolvingOrbView.swift */,
 				CC2E07D2395573D9EF9DE8B9 /* StartAgentView.swift */,
@@ -1522,6 +1518,15 @@
 				AD69BB4579A415BE96578319 /* HeelerWidgets.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		6D3390CE4FC7E76BC8448912 /* SideChat */ = {
+			isa = PBXGroup;
+			children = (
+				B8B108BBA31D4215C1ED457B /* ChatSideChatButton.swift */,
+				27754DD20612B7B13CD40D63 /* ChatSideChatPanel.swift */,
+			);
+			path = SideChat;
 			sourceTree = "<group>";
 		};
 		6FFD92C960E90CDE315E2C7C /* HeelerUsageCore */ = {
@@ -1891,6 +1896,7 @@
 				93D2E4A140AF701961448C94 /* ASWebAuthSessionProvider.swift */,
 				75AD4D2E9AF7A381719AB084 /* ChatCacheSettingsSection.swift */,
 				F9255BA36958DA6DB7BF58CF /* ChatTextSettings.swift */,
+				6494123683A30520DF7F8598 /* ComposerButtonsSettingsView.swift */,
 				1E29A7A180D280F5CD69E94F /* DiagnosticsSettingsView.swift */,
 				6F597B15CD985FE962D8D0EB /* HostFileCacheSettingsSection.swift */,
 				5416AE7B7A89E2987620E65E /* NotificationDisclosureView.swift */,
@@ -2352,8 +2358,8 @@
 				4B4AF53F76B341571A348495 /* ChatPinnedPromptBand.swift in Sources */,
 				F68B599F159AD5082B919176 /* ChatRowView.swift in Sources */,
 				54888AFC62E07E5AEB509C2D /* ChatSheetSection.swift in Sources */,
-				5A3968FAD1F597FDD5CCC033 /* ChatSideQuestionsBar.swift in Sources */,
-				F41F4F4E951769E79598489B /* ChatSideQuestionsSheet.swift in Sources */,
+				AFDFCF0A5662EB952BD5FBB9 /* ChatSideChatButton.swift in Sources */,
+				9A10E9348397CBC3E754D362 /* ChatSideChatPanel.swift in Sources */,
 				D7BEA631DB97FB856F02B610 /* ChatStepsStrip.swift in Sources */,
 				529A33DD861882A86316682C /* ChatSwarmLiveBar.swift in Sources */,
 				9393659C506CE9BCD3F2A960 /* ChatSwarmSheet.swift in Sources */,
@@ -2369,6 +2375,7 @@
 				A25D752D1FF77B0A6F4DAA15 /* CommandBlock.swift in Sources */,
 				E26DD27021D2C4C27C09A7D0 /* CommitDetailView.swift in Sources */,
 				D8615DA8216877418164FF71 /* CommitHistoryViews.swift in Sources */,
+				F8C3E412A7564E6240BCDEC2 /* ComposerButtonsSettingsView.swift in Sources */,
 				07BE476C3284A0E68AA580EA /* ComposerCamera.swift in Sources */,
 				969B76AC090D1C90D25F2F1B /* ComposerCameraView.swift in Sources */,
 				49924070055C376D1C0E2A8E /* ComposerDrop.swift in Sources */,
@@ -2494,6 +2501,7 @@
 				D8FA3A3189491AC2A765C6BC /* SettingsView.swift in Sources */,
 				418F5008370E903A74222B60 /* ShellTerminalPasswordFill.swift in Sources */,
 				0CA75907397EA525E9E7D742 /* ShellTerminalView.swift in Sources */,
+				83AA4760017DE94BFFA989C3 /* ShellTerminalWorkspaceTools.swift in Sources */,
 				AFD913B37F96751C95666974 /* SidebarSearchDrawer.swift in Sources */,
 				AEE3EAD6534D2D9774BBDB1E /* SkillContentSheet.swift in Sources */,
 				299786029A482075003F78B9 /* SkillsKeyboardPane.swift in Sources */,
