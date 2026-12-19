@@ -6,13 +6,17 @@ package struct StashedAgent: Codable, Hashable, Sendable, Identifiable {
     package let program: String
     package let sessionID: String
     package var title: String?
+    package var name: String?
     package var directory: String?
     package var accountDirectory: String?
 
-    package init(_ conversation: ResumableConversation, title: String?) {
+    package var displayTitle: String { title ?? name ?? sessionID }
+
+    package init(_ conversation: ResumableConversation, name: String?) {
         program = conversation.program.rawValue
         sessionID = conversation.sessionID
-        self.title = title ?? conversation.title
+        title = conversation.title
+        self.name = name
         directory = conversation.directory
         accountDirectory = conversation.accountDirectory
     }
@@ -106,6 +110,19 @@ package final class StashStore {
         entries.removeAll { $0.id == id }
         guard entries.count != before else { return }
         changed()
+    }
+
+    package func setTitles(_ titles: [ResumableConversation.ID: String], in id: UUID) {
+        ensureLoaded()
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        var didChange = false
+        for position in entries[index].agents.indices {
+            let agentID = entries[index].agents[position].id
+            guard let title = titles[agentID], !title.isEmpty, entries[index].agents[position].title != title else { continue }
+            entries[index].agents[position].title = title
+            didChange = true
+        }
+        if didChange { changed() }
     }
 
     package func removeAgents(_ agentIDs: Set<ResumableConversation.ID>, from id: UUID) {

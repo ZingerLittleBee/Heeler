@@ -84,6 +84,31 @@ package final class StashRestoreModel {
         store.resetResumeState()
     }
 
+    package func readTitles(of stashes: [Stash]) async {
+        var stores: [HostMachine.Connection: ResumeConversationStore] = [:]
+        for stash in stashes {
+            let untitled = stash.agents.filter { $0.title?.isEmpty != false && $0.conversation != nil }
+            guard !untitled.isEmpty else { continue }
+            let store: ResumeConversationStore
+            if let known = stores[stash.hostConnection] {
+                store = known
+            } else {
+                store = ResumeConversationStore(hosts: hosts, console: console)
+                store.selectedHostConnection = stash.hostConnection
+                await store.load()
+                stores[stash.hostConnection] = store
+            }
+            var found: [ResumableConversation.ID: String] = [:]
+            for agent in untitled {
+                guard let conversation = agent.conversation else { continue }
+                let listed = ListedConversation(conversation: conversation, root: conversation.accountDirectory ?? "")
+                await store.readTitle(of: listed)
+                if let title = store.readTitles[listed.id], !title.isEmpty { found[agent.id] = title }
+            }
+            console.stashes.setTitles(found, in: stash.id)
+        }
+    }
+
     package func remove(_ agent: StashedAgent, from stash: Stash) {
         console.stashes.removeAgents([agent.id], from: stash.id)
         outcomes[stash.id]?[agent.id] = nil

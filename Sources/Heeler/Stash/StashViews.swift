@@ -197,6 +197,7 @@ struct StashesView: View {
             }
         }
         .interactiveDismissDisabled(model.restoringID != nil)
+        .task { await model.readTitles(of: sections.flatMap(\.1)) }
     }
 }
 
@@ -256,7 +257,7 @@ private struct StashCard: View {
                 AgentKindBadge(kind: program.agentKind, size: 28)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(agent.title ?? agent.sessionID)
+                Text(agent.displayTitle)
                     .lineLimit(1)
                 switch outcome {
                 case nil:

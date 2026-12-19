@@ -90,8 +90,8 @@ struct StashTests {
         let stash = Stash(
             hostConnection: connection, title: "Docs", directory: "/docs", createdAt: Date(timeIntervalSince1970: 100),
             agents: [
-                StashedAgent(ResumableConversation(program: .claude, sessionID: "a"), title: "One"),
-                StashedAgent(ResumableConversation(program: .codex, sessionID: "b"), title: "Two"),
+                StashedAgent(ResumableConversation(program: .claude, sessionID: "a"), name: "One"),
+                StashedAgent(ResumableConversation(program: .codex, sessionID: "b"), name: "Two"),
             ])
         let store = StashStore(defaults: defaults)
         store.add(stash)
@@ -106,9 +106,22 @@ struct StashTests {
     @Test func aStashedAgentBuildsTheConversationToResume() throws {
         let conversation = ResumableConversation(
             program: .codex, sessionID: "abc", title: "Old", directory: "/work", accountDirectory: "/acct")
-        let agent = StashedAgent(conversation, title: "Release notes")
+        let agent = StashedAgent(conversation, name: "Release notes")
         let rebuilt = try #require(agent.conversation)
         #expect(rebuilt.program == .codex && rebuilt.sessionID == "abc")
-        #expect(rebuilt.title == "Release notes" && rebuilt.directory == "/work" && rebuilt.accountDirectory == "/acct")
+        #expect(rebuilt.title == "Old" && agent.displayTitle == "Old" && rebuilt.directory == "/work" && rebuilt.accountDirectory == "/acct")
+    }
+
+    @Test func readTitlesReplaceTheAgentNameInTheSavedStash() {
+        let store = StashStore(defaults: InMemoryUserDefaults())
+        let agent = StashedAgent(ResumableConversation(program: .claude, sessionID: "a"), name: "claude")
+        let stash = Stash(
+            hostConnection: HostMachine.Connection(.fixture()), title: "Docs", directory: nil,
+            createdAt: Date(timeIntervalSince1970: 1), agents: [agent])
+        store.add(stash)
+        #expect(store.stash(stash.id)?.agents.first?.displayTitle == "claude")
+
+        store.setTitles([agent.id: "Release notes draft"], in: stash.id)
+        #expect(store.stash(stash.id)?.agents.first?.displayTitle == "Release notes draft")
     }
 }

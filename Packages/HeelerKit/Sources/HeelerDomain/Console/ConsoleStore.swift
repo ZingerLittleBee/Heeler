@@ -8348,7 +8348,7 @@ extension ConsoleStore {
         if pendingAgentClose != nil { commitPendingAgentCloseNow() }
         let connection = HostMachine.Connection(host)
         let saved = goes.compactMap { item in
-            item.conversation.map { StashedAgent($0, title: item.agent.agent.displayName) }
+            item.conversation.map { StashedAgent($0, name: item.agent.agent.displayName) }
         }
         let closes = goes.map { item in
             PendingAgentClose(
