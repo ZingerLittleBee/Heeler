@@ -116,4 +116,68 @@ struct PiModelSwitcherTests {
         }
         #expect(message == TransportError.hostFeatureUnavailable(feature: "Chat").presentation.message)
     }
+
+    @Test func aThinkingChoiceMadeWhileAModelSwitchIsInFlightIsNotLost() async {
+        actor Gate {
+            private var entered: CheckedContinuation<Void, Never>?
+            private var hasEntered = false
+            private var release: CheckedContinuation<Void, Never>?
+            private var hasReleased = false
+
+            func enterAndWait() async {
+                hasEntered = true
+                entered?.resume()
+                entered = nil
+                if hasReleased { return }
+                await withCheckedContinuation { release = $0 }
+            }
+
+            func waitUntilEntered() async {
+                if hasEntered { return }
+                await withCheckedContinuation { entered = $0 }
+            }
+
+            func open() {
+                hasReleased = true
+                release?.resume()
+                release = nil
+            }
+        }
+
+        let stateFinal =
+            #"HEELER_PIM_STATE\#n{"models":[{"provider":"a","id":"x","name":"X"},{"provider":"b","id":"y","name":"Y"}],"current":{"provider":"b","id":"y"},"thinking":"high","levels":["low","high"],"canSetThinking":true}"# + "\n"
+        let gate = Gate()
+        let host = Host([Self.state, Self.ok, Self.stateAfter, Self.ok, stateFinal])
+        let switcher = PiModelSwitcher(sessionID: "s1") { script in
+            let text = String(decoding: script, as: UTF8.self)
+            if text.contains(#""modelId":"y""#) {
+                await gate.enterAndWait()
+            }
+            return try host.run(script)
+        }
+        await switcher.refresh()
+
+        let first = Task { await switcher.choose(model: y, isIdle: true) }
+        await gate.waitUntilEntered()
+        await switcher.choose(thinking: "high", isIdle: true)
+        #expect(switcher.pending?.thinking == "high")
+
+        await gate.open()
+        await first.value
+
+        #expect(switcher.pending == nil)
+        #expect(switcher.state?.current?.key == "b/y")
+        #expect(switcher.state?.thinking == "high")
+        #expect(host.scripts.contains { $0.contains(#""thinking":"high""#) })
+    }
+
+    @Test func aModelChangedOnTheHostShowsAfterTheAgentBecomesIdle() async {
+        let (switcher, host) = switcher([Self.state, Self.stateAfter])
+        await switcher.refresh()
+        #expect(switcher.state?.current?.key == "a/x")
+
+        await switcher.agentBecameIdle()
+        #expect(switcher.state?.current?.key == "b/y")
+        #expect(host.scripts.count == 2)
+    }
 }

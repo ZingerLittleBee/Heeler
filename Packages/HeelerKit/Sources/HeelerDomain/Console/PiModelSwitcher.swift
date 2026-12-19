@@ -57,44 +57,60 @@ package final class PiModelSwitcher {
     }
 
     package func agentBecameIdle() async {
-        guard let pending, !isApplying else { return }
-        await apply(pending)
+        guard !isApplying else { return }
+        if let queued = pending {
+            pending = nil
+            await apply(queued)
+        } else {
+            await refresh()
+        }
     }
 
     private func submit(_ request: PiModelSwitch.Request, isIdle: Bool) async {
-        guard isIdle else {
+        guard isIdle, !isApplying else {
             pending = request
             return
         }
+        pending = nil
         await apply(request)
     }
 
-    private func apply(_ request: PiModelSwitch.Request) async {
+    private func apply(_ initialRequest: PiModelSwitch.Request) async {
         guard !isApplying else { return }
         isApplying = true
         defer { isApplying = false }
-        do {
-            let output = try await run(PiModelSwitch.switchScript(sessionID: sessionID, request: request))
-            switch PiModelSwitch.outcome(stdout: output) {
-            case .delivered:
+        var current: PiModelSwitch.Request? = initialRequest
+        while let request = current {
+            current = nil
+            do {
+                let output = try await run(PiModelSwitch.switchScript(sessionID: sessionID, request: request))
+                switch PiModelSwitch.outcome(stdout: output) {
+                case .delivered:
+                    await refresh()
+                    if let queued = pending {
+                        pending = nil
+                        current = queued
+                    }
+                case .busy:
+                    var merged = request
+                    if let newerModel = pending?.model { merged.model = newerModel }
+                    if let newerThinking = pending?.thinking { merged.thinking = newerThinking }
+                    pending = merged
+                case .absent:
+                    pending = nil
+                    state = nil
+                    phase = .needsUpdate
+                case .refused(let code, let reason):
+                    pending = nil
+                    phase = .failed(Self.message(code: code, reason: reason))
+                case .unknown:
+                    pending = nil
+                    phase = .failed(String(localized: "The Agent did not confirm the change."))
+                }
+            } catch {
                 pending = nil
-                await refresh()
-            case .busy:
-                pending = request
-            case .absent:
-                pending = nil
-                state = nil
-                phase = .needsUpdate
-            case .refused(let code, let reason):
-                pending = nil
-                phase = .failed(Self.message(code: code, reason: reason))
-            case .unknown:
-                pending = nil
-                phase = .failed(String(localized: "The Agent did not confirm the change."))
+                phase = .failed(Self.describe(error))
             }
-        } catch {
-            pending = nil
-            phase = .failed(Self.describe(error))
         }
     }
 

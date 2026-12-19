@@ -275,6 +275,16 @@ async function availableModels(program, context) {
   return Array.isArray(listed) ? listed.filter((model) => model?.provider && model?.id) : [];
 }
 
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
 export function bridgeModelSwitch(program, folder = modelsFolder()) {
   try {
     if (typeof program?.setModel !== "function") return;
@@ -346,8 +356,8 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
 
     const start = async (_event, next) => {
       try {
-        context = next;
-        const session = next?.sessionManager?.getSessionId?.();
+        context = next ?? context;
+        const session = context?.sessionManager?.getSessionId?.();
         if (!session) return;
         const mine = answerStem(session);
         if (mine !== stem) {
@@ -358,7 +368,15 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
             for (const name of readdirSync(folder)) {
               const file = join(folder, name);
               try {
-                if (Date.now() - statSync(file).mtimeMs > MODEL_STALE_MS) rmSync(file, { force: true });
+                if (Date.now() - statSync(file).mtimeMs <= MODEL_STALE_MS) continue;
+                if (name.endsWith(".json") && !name.endsWith(".switch.json") && !name.endsWith(".result.json")) {
+                  try {
+                    const state = JSON.parse(readFileSync(file, "utf8"));
+                    if (isProcessAlive(state?.pid)) continue;
+                  } catch {
+                  }
+                }
+                rmSync(file, { force: true });
               } catch {
               }
             }
@@ -377,7 +395,9 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       }
     };
 
-    for (const event of ["session_start", "session_switch", "session_branch", "model_select"]) program.on?.(event, start);
+    for (const event of ["session_start", "session_switch", "session_branch", "model_select", "thinking_level_select"]) {
+      program.on?.(event, start);
+    }
     program.on?.("session_shutdown", () => {
       clearInterval(timer);
       timer = undefined;

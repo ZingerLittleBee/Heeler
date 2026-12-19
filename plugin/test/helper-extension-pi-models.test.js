@@ -1,6 +1,6 @@
 import { after, beforeEach, suite, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -159,5 +159,34 @@ suite("model switching for Pi and Oh My Pi", () => {
     bridgeModelSwitch(pi.program, folder);
     await pi.fire("session_start");
     assert.equal(existsSync(folder), false);
+  });
+
+  test("the stale sweep keeps a live session's state file and removes a dead one", async () => {
+    mkdirSync(folder, { recursive: true });
+    const liveFile = join(folder, "live-session.json");
+    const deadFile = join(folder, "dead-session.json");
+    writeFileSync(liveFile, JSON.stringify({ models: [], current: null, pid: process.pid }));
+    writeFileSync(deadFile, JSON.stringify({ models: [], current: null, pid: 99999999 }));
+    const old = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    utimesSync(liveFile, old, old);
+    utimesSync(deadFile, old, old);
+
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+
+    assert.equal(existsSync(liveFile), true);
+    assert.equal(existsSync(deadFile), false);
+  });
+
+  test("a thinking level change in the TUI republishes the state file", async () => {
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    assert.equal(read("sess-1.json").thinking, "medium");
+
+    pi.state.level = "xhigh";
+    await pi.fire("thinking_level_select");
+    assert.equal(read("sess-1.json").thinking, "xhigh");
   });
 });

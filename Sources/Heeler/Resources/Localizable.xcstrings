@@ -75759,7 +75759,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能体空闲时切换到 %@"
+            "value" : "Agent 空闲时切换到 %@"
           }
         },
         "zh-Hant" : {
@@ -77474,7 +77474,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能体未确认此更改。"
+            "value" : "Agent 未确认此更改。"
           }
         },
         "zh-Hant" : {
@@ -78054,7 +78054,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能体拒绝了此更改。"
+            "value" : "Agent 拒绝了此更改。"
           }
         },
         "zh-Hant" : {
