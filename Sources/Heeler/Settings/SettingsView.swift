@@ -218,6 +218,12 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier(Self.agentListDestination.rawValue)
                 NavigationLink {
+                    ComposerButtonsSettingsView(console: console, hosts: rowLayoutHosts)
+                } label: {
+                    Label("Composer Buttons", systemImage: "rectangle.and.pencil.and.ellipsis")
+                }
+                .accessibilityIdentifier("settings.composerButtons")
+                NavigationLink {
                     AgentsAndAccountsSettingsView(console: console, hosts: hosts)
                 } label: {
                     Label("Agents & Accounts", systemImage: "person.crop.rectangle.stack")

@@ -1431,7 +1431,8 @@ struct AgentTerminalView: View {
             keyboardDismissRequest: composerKeyboardDismissRequest,
             collapsesWithoutKeyboard: false,
             interrupt: stopInterrupt,
-            offersSend: console.capabilities(for: agent.hostID).composerSend)
+            offersSend: console.capabilities(for: agent.hostID).composerSend,
+            buttonLayout: console.composerButtons.layout(for: agent.hostID))
     }
 
     /// The Composer's Stop: one Esc over the Attach PTY, or on a core Host the
