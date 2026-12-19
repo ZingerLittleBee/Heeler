@@ -1488,6 +1488,18 @@ struct AgentChatSurfaceView: View {
         }
     }
 
+    /// A Host that reports no status for Antigravity (Tmux) leaves
+    /// `agentActivity` at `.unknown`; the screen check before typing tells a
+    /// running turn from an empty box.
+    private var settingsActivity: @MainActor () -> ChatAgentActivity {
+        let activity = agentActivity
+        let isAgy = program == .agy
+        return {
+            let current = activity()
+            return isAgy && current == .unknown ? .idle : current
+        }
+    }
+
     private var readRawAgentScreen: @MainActor () async throws -> ANSIScreen {
         let paneID = agent.agent.paneID
         let hostID = agent.hostID
@@ -1923,7 +1935,7 @@ struct AgentChatSurfaceView: View {
             && !isSwitchingSetting
             && !isComposerSending
             && !session.agentKeys.isRunningQueuedWork
-            && agentActivity() == .idle
+            && settingsActivity() == .idle
     }
 
     private enum PendingSettingsReadiness {
@@ -1947,7 +1959,7 @@ struct AgentChatSurfaceView: View {
             !isSwitchingSetting,
             !isComposerSending,
             !session.agentKeys.isRunningQueuedWork,
-            agentActivity() == .idle
+            settingsActivity() == .idle
         else { return .waiting }
         return .ready
     }
@@ -2119,7 +2131,7 @@ struct AgentChatSurfaceView: View {
                     !overrides.isSwitchingConversation,
                     !isComposerSending,
                     !session.agentKeys.isRunningQueuedWork,
-                    agentActivity() == .idle
+                    settingsActivity() == .idle
                 else {
                     shouldRetryWhenIdle = true
                     return
@@ -2527,7 +2539,7 @@ struct AgentChatSurfaceView: View {
         generation: Int,
         chat: AgentChatStore
     ) async -> InputBoxReadiness {
-        let activity = agentActivity
+        let activity = settingsActivity
         for attempt in 0..<4 {
             guard !Task.isCancelled, isOnStage(), chat.conversationGeneration == generation,
                 console.isHostReadyForInput(agent.hostID)
@@ -2541,6 +2553,10 @@ struct AgentChatSurfaceView: View {
             guard currentActivity == .idle, !isComposerSending, !session.agentKeys.isRunningQueuedWork,
                 !session.settingOverrides.isSwitchingConversation
             else { return .retryWhenIdle }
+            if program == .agy, AgyScreen(screen).showsRunningTurn {
+                try? await Task.sleep(for: .seconds(1))
+                return .retryWhenIdle
+            }
             switch PreSendGate.check(screen, program: program, activity: currentActivity) {
             case .send:
                 return .ready(screen)
@@ -2630,7 +2646,7 @@ struct AgentChatSurfaceView: View {
         _ command: String, kind: AgyScreen.SettingCommand
     ) async -> SettingCommandOutcome<(label: String, footer: AgyScreen.FooterModel?)> {
         guard let chat else { return .failed }
-        let activity = agentActivity
+        let activity = settingsActivity
         guard activity() == .idle, !isComposerSending, !session.agentKeys.isRunningQueuedWork else {
             return .retryWhenIdle
         }
