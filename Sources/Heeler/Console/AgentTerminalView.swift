@@ -1327,7 +1327,8 @@ struct AgentTerminalView: View {
         }
         if offers.copyPaneID, let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) {
             actions.append(AgentDetailHeaderAction(
-                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol, subtitle: paneID
+                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol,
+                subtitle: PaneIDCopy.menuSubtitle(paneID)
             ) {
                 PaneIDCopy.copy(paneID)
             })

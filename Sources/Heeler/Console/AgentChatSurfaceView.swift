@@ -3233,14 +3233,16 @@ struct AgentChatSurfaceView: View {
         }
         if offers.copyPaneID, let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) {
             actions.append(AgentDetailHeaderAction(
-                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol, subtitle: paneID
+                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol,
+                subtitle: PaneIDCopy.menuSubtitle(paneID)
             ) {
                 PaneIDCopy.copy(paneID)
             })
         }
         if let sessionID = chatSessionID {
             actions.append(AgentDetailHeaderAction(
-                id: "copy-session-id", title: "Copy Session ID", systemImage: PaneIDCopy.symbol, subtitle: sessionID
+                id: "copy-session-id", title: "Copy Session ID", systemImage: PaneIDCopy.symbol,
+                subtitle: PaneIDCopy.menuSubtitle(sessionID)
             ) {
                 UIPasteboard.general.string = sessionID
             })

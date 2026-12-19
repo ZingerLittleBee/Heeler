@@ -828,14 +828,12 @@ private struct AgentDetailHeaderMenuItems: View {
             }
         }
         if let backAction = snapshot.backAction {
-            Section {
-                Button {
-                    performers.performBack()
-                } label: {
-                    Label(backAction.title, systemImage: "chevron.left")
-                }
-                .disabled(backAction.isDisabled)
+            Button {
+                performers.performBack()
+            } label: {
+                Label(backAction.title, systemImage: "chevron.left")
             }
+            .disabled(backAction.isDisabled)
         }
         ForEach(snapshot.actions.filter { !$0.showsInRow }, id: \.index) { @Sendable entry in
             MainActorContent { AgentDetailHeaderMenuButton(entry: entry, performers: performers) }
