@@ -70,10 +70,13 @@ package enum PiQuestionAnswer {
                 data[name] = chosen + (text.map { [$0] } ?? []).filter { !$0.isEmpty }
             case .text(let text) where !takesSeveral && kind != .select:
                 data[name] = text
+            case .skipped:
+                break
             default:
                 return nil
             }
         }
+        guard !data.isEmpty else { return nil }
         return try? JSONSerialization.data(withJSONObject: ["data": data], options: [.sortedKeys])
     }
 

@@ -325,7 +325,10 @@ struct QuestionFormTests {
             PiQuestionAnswer.formPayload(for: request, [.option(0), .options([0], text: "teal"), .text("hi")]))
 
         #expect(String(decoding: payload, as: UTF8.self) == #"{"data":{"color":["r","teal"],"note":"hi","size":"l"}}"#)
-        #expect(PiQuestionAnswer.formPayload(for: request, [.skipped, .options([0]), .text("hi")]) == nil)
+        let skipped = try #require(
+            PiQuestionAnswer.formPayload(for: request, [.skipped, .options([0]), .skipped]))
+        #expect(String(decoding: skipped, as: UTF8.self) == #"{"data":{"color":["r"]}}"#)
+        #expect(PiQuestionAnswer.formPayload(for: request, [.skipped, .skipped, .skipped]) == nil)
     }
 
     // MARK: Driving
