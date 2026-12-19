@@ -3,22 +3,11 @@ import Observation
 import HeelerCore
 import HeelerChatCore
 
-/// A user-defined folder that organizes Workspaces belonging to one Host
-/// (across all Server records of that Host per ADR 0047).
 package struct ConsoleWorkspaceGroup: Identifiable, Equatable, Codable, Sendable {
     package let id: UUID
     package var name: String
-    /// Catalog Server record ids of the Host that owns this group. Holding
-    /// every Server id keeps the group intact across Host renames and
-    /// multi-Server Hosts, matching `ConsoleListPresentationStore.hostFilter`.
     package var hostIDs: Set<Host.ID>
-    /// Workspaces assigned to this group. Each Workspace belongs to at most
-    /// one group on its Host.
     package var workspaceIDs: Set<ConsoleWorkspaceSection.ID>
-    /// Sibling checkout Workspace ids recorded alongside each repository
-    /// stand-in key (`repository:<repoKey>`), so reassigning or removing any
-    /// linked worktree atomically moves or removes every checkout of that
-    /// repository on the Host (including closed or Agents-only checkouts).
     package var repoMembers: [ConsoleWorkspaceSection.ID: Set<ConsoleWorkspaceSection.ID>]
 
     package init(
@@ -51,21 +40,15 @@ package struct ConsoleWorkspaceGroup: Identifiable, Equatable, Codable, Sendable
                 forKey: .repoMembers) ?? [:]
     }
 
-    /// Trims surrounding whitespace; returns nil when blank.
     package static func normalizedName(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Whether this group belongs to the Host whose Servers have `serverIDs`.
     package func belongs(to serverIDs: [Host.ID]) -> Bool {
         !hostIDs.isDisjoint(with: serverIDs)
     }
 
-    /// Partitions one Host's items into custom groups (in stored group order,
-    /// omitting groups that have no items to show) and remaining ungrouped
-    /// items. Each item provides prioritized member keys (e.g. primary
-    /// Workspace first, repository stand-in second, nested worktrees next).
     package static func partition<Item>(
         _ items: [Item],
         hostIDs: [Host.ID],
@@ -92,7 +75,6 @@ package struct ConsoleWorkspaceGroup: Identifiable, Equatable, Codable, Sendable
         return (grouped, ungrouped)
     }
 
-    /// Finds the first group matching the highest-priority member key.
     package static func match(
         memberIDs: [ConsoleWorkspaceSection.ID],
         in hostGroups: [ConsoleWorkspaceGroup]
@@ -106,8 +88,6 @@ package struct ConsoleWorkspaceGroup: Identifiable, Equatable, Codable, Sendable
     }
 }
 
-/// One user-defined Workspace group projected inside a Host section of the
-/// Agents tab's By Host & Workspace presentation.
 package struct ConsoleWorkspaceGroupSection: Identifiable, Equatable, Sendable {
     package let id: ConsoleWorkspaceGroup.ID
     package let name: String
@@ -147,9 +127,6 @@ package struct ConsoleWorkspaceGroupSection: Identifiable, Equatable, Sendable {
     }
 }
 
-/// One Host section in the Agents tab's By Host & Workspace presentation:
-/// carries the Host's header state along with its custom Workspace groups and
-/// remaining ungrouped Workspace cards.
 package struct ConsoleHostWorkspaceSection: Identifiable, Equatable {
     package let host: ConsoleHostSection
     package let workspaceGroups: [ConsoleWorkspaceGroupSection]
@@ -183,10 +160,6 @@ package struct ConsoleHostWorkspaceSection: Identifiable, Equatable {
 }
 
 extension ConsoleWorkspaceCard {
-    /// Prioritized identifiers for per-Host Workspace group membership: the
-    /// repository stand-in first when present (so repository membership stays
-    /// unified across main checkouts and linked worktrees), then the card's
-    /// primary Workspace and each linked worktree.
     package var groupMemberIDs: [ConsoleWorkspaceSection.ID] {
         var result: [ConsoleWorkspaceSection.ID] = []
         var seen: Set<ConsoleWorkspaceSection.ID> = []
@@ -208,7 +181,6 @@ extension ConsoleWorkspaceCard {
     }
 }
 
-/// One Workspace entry offered in the Manage / New Workspace Group sheet.
 package struct ConsoleWorkspaceGroupChoice: Identifiable, Hashable, Sendable {
     package let id: ConsoleWorkspaceSection.ID
     package let title: String
@@ -227,10 +199,6 @@ package struct ConsoleWorkspaceGroupChoice: Identifiable, Hashable, Sendable {
         self.memberIDs = memberIDs
     }
 
-    /// Resolves `preselected` against collapsed `liveChoices`, deduplicating by
-    /// overlapping `memberIDs` so opening New Group from a linked worktree in
-    /// Terminals or from a closed-main repository card in Agents selects the
-    /// collapsed repository entry instead of inserting a duplicate row.
     package static func resolvingAvailableChoices(
         _ liveChoices: [Self],
         preselected: Self?
@@ -264,9 +232,6 @@ package struct ConsoleWorkspaceGroupChoice: Identifiable, Hashable, Sendable {
         return ([preselected] + liveChoices, preselected.id)
     }
 
-    /// Collects all known live and saved Workspaces for a Host's Server
-    /// records, collapsing linked worktrees of the same repository on a Server
-    /// into one entry so assigning it covers the whole repository card.
     @MainActor
     package static func choices(for hostIDs: [Host.ID], console: ConsoleStore) -> [Self] {
         choices(
@@ -407,9 +372,6 @@ package struct ConsoleWorkspaceGroupChoice: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Persists user-defined per-Host Workspace groups and their collapse state.
-/// Shared by the Agents tab (`By Host & Workspace`) and the Terminals tab
-/// (`By Host`) so grouping a Workspace organizes both views consistently.
 @MainActor
 @Observable
 package final class ConsoleWorkspaceGroupStore {
@@ -420,7 +382,6 @@ package final class ConsoleWorkspaceGroupStore {
     package private(set) var collapsedGroupIDs: Set<ConsoleWorkspaceGroup.ID>
     package private(set) var revision: UInt64 = 0
 
-    // UserDefaults is documented thread-safe; Sendable modulo that promise.
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
 
     package init(defaults: UserDefaults = .standard) {
@@ -511,10 +472,6 @@ package final class ConsoleWorkspaceGroupStore {
         }
     }
 
-    /// Assigns `workspaceIDs` to `groupID`, removing them (and any sibling
-    /// checkouts previously associated with the same repository on that Host)
-    /// from any other group on the same Host so a Workspace or repository
-    /// belongs to at most one group per Host.
     package func assign(
         _ workspaceIDs: [ConsoleWorkspaceSection.ID],
         to groupID: ConsoleWorkspaceGroup.ID,
@@ -532,8 +489,6 @@ package final class ConsoleWorkspaceGroupStore {
         persistGroups()
     }
 
-    /// Removes `workspaceIDs` (and any sibling checkouts previously associated
-    /// with the same repository on that Host) from any group on the Host.
     package func remove(
         _ workspaceIDs: [ConsoleWorkspaceSection.ID],
         fromGroupsOn hostIDs: [Host.ID]

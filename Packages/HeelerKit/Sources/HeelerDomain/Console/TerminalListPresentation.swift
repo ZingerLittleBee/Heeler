@@ -94,18 +94,12 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
     package let pinKeys: [String]
     package let pinnedPaneIDs: Set<String>
     package let repoKey: String?
-    /// All Workspace ids on this Server that share `repoKey` (main checkout and
-    /// linked worktrees), so reassigning or removing one worktree updates the
-    /// whole repository uniformly across Agents and Terminals.
     package let repoMemberWorkspaceIDs: [String]
 
     package var id: ID { ID(hostID: hostID, workspaceID: workspaceID) }
     package var primaryPinKey: String { pinKeys.first ?? workspaceID }
     package var aliasPinKeys: [String] { Array(pinKeys.dropFirst()) }
 
-    /// Prioritized member keys for per-Host custom Workspace group matching
-    /// and mutations: repository stand-in first when present, then this
-    /// Workspace and all sibling checkouts of the same repository on this Server.
     package var groupMemberIDs: [ConsoleWorkspaceSection.ID] {
         let primary = ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: workspaceID)
         guard let repoKey else { return [primary] }
@@ -203,8 +197,6 @@ package enum TerminalCount {
     }
 }
 
-/// One user-defined Workspace group projected inside a Host section of the
-/// Terminals tab's By Host presentation.
 package struct TerminalWorkspaceCustomGroup: Identifiable, Equatable {
     package let id: ConsoleWorkspaceGroup.ID
     package let name: String
@@ -253,10 +245,7 @@ package struct TerminalHostGroup: Identifiable, Equatable {
     /// problem opens its own sheet from its row.
     package let opensConnectionDetail: Bool
     package let workspaces: [TerminalWorkspaceGroup]
-    /// User-defined Workspace groups on this Host that have at least one
-    /// visible Workspace card.
     package let workspaceGroups: [TerminalWorkspaceCustomGroup]
-    /// Workspaces on this Host not assigned to any custom group.
     package let ungroupedWorkspaces: [TerminalWorkspaceGroup]
     package let isCollapsed: Bool
 
