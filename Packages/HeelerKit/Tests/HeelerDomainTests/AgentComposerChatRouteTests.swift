@@ -35,6 +35,89 @@ struct AgentComposerChatRouteTests {
         }
     }
 
+    @Test func aSideQuestionSendsBtwWithoutTouchingTheDraftOrTheConversation() async throws {
+        let transport = ScriptedTransport()
+        let store = Self.store(transport)
+        let idle = try ScreenFixture.screen("agy-02-idle-empty-120x40")
+        let io = BlockedScreenIO(readScreen: { idle }, sendKeys: { _ in }, paste: { _ in })
+        let policy = Self.chatPolicy().sideQuestion(program: .agy, io: io)
+        let rules = ChatSendRules(
+            program: .agy, commands: ChatCommandMenu.commands(skills: [], agentIsIdle: true, program: .agy))
+        store.replaceDraft(with: "half-written prompt")
+
+        #expect(await store.sendSideQuestion("   ", policy: policy) == .refused(.invalidText("Type a question first.")))
+        let id = UUID()
+        let result = await store.sendSideQuestion("  why is it\n slow? ", id: id, policy: policy)
+
+        #expect(result == .deliveredViaPrompt)
+        #expect(await transport.agentPromptParams.map(\.text) == ["/btw why is it slow? "])
+        #expect(store.draft == "half-written prompt")
+        #expect(store.messages.map(\.isSideQuestion) == [true])
+        #expect(store.sideQuestionState(id) != nil)
+        #expect(ChatComposerEchoes.sentMessages(store.messages, rules: rules).isEmpty)
+        #expect(ChatComposerEchoes.pending(store.messages, statuses: [:]).isEmpty)
+    }
+
+    @Test func anUnsettledSideQuestionDoesNotKeepTheSendLockAfterThePromptIsRecorded() async throws {
+        let transport = ScriptedTransport()
+        let checkedSend = UnknownOutcomeSend()
+        let store = AgentComposerStore(target: "w1:p1", checkedSend: checkedSend) { params in
+            try await transport.promptAgent(params)
+        }
+        let idle = try ScreenFixture.screen("agy-02-idle-empty-120x40")
+        let io = BlockedScreenIO(readScreen: { idle }, sendKeys: { _ in }, paste: { _ in })
+
+        #expect(await store.sendSideQuestion("why?", policy: Self.chatPolicy().sideQuestion(program: .agy, io: io)) == .outcomeUnknown)
+        store.replaceDraft(with: "fix it")
+        #expect(await store.send(policy: Self.chatPolicy()) == .outcomeUnknown)
+        let prompt = try #require(store.messages.first { !$0.isSideQuestion })
+
+        store.settleUnknownOutcomes(recorded: [prompt.id])
+
+        #expect(checkedSend.clearedLocks == 1)
+    }
+
+    @Test func theMainAgentFinishingWhileASideQuestionIsSentDoesNotConfirmIt() async throws {
+        let transport = ScriptedTransport()
+        let store = Self.store(transport)
+        let idle = try ScreenFixture.screen("agy-02-idle-empty-120x40")
+        let io = BlockedScreenIO(readScreen: { idle }, sendKeys: { _ in }, paste: { _ in })
+        let policy = Self.chatPolicy(preflight: { _ in
+            store.agentStatusDidChange(.done)
+            return nil
+        }).sideQuestion(program: .agy, io: io)
+        let id = UUID()
+
+        #expect(await store.sendSideQuestion("why?", id: id, policy: policy) == .deliveredViaPrompt)
+        #expect(!store.isMessageConfirmed(id))
+    }
+
+    @Test func aSideQuestionWaitsForTheOneAgyIsAnswering() async throws {
+        let transport = ScriptedTransport()
+        let store = Self.store(transport, status: .working)
+        let card = ANSIScreenDecoder.decode(
+            [" ┃ /btw first?", " ┃", " ┃ ⣽  Working... (Enter/Esc to cancel)", "────", ">", "────"]
+                .joined(separator: "\r\n"))
+        let io = BlockedScreenIO(readScreen: { card }, sendKeys: { _ in }, paste: { _ in })
+
+        let result = await store.sendSideQuestion("second?", policy: Self.chatPolicy().sideQuestion(program: .agy, io: io))
+
+        #expect(result == .refused(.inputNotReady(ChatSideQuestionControl.busyReason)))
+        #expect(store.messages.isEmpty)
+        #expect(await transport.agentPromptParams.isEmpty)
+    }
+
+    @Test func aBlockedAgentRefusesASideQuestion() async {
+        let transport = ScriptedTransport()
+        let store = Self.store(transport, status: .blocked)
+        let io = BlockedScreenIO(readScreen: { ANSIScreenDecoder.decode("") }, sendKeys: { _ in }, paste: { _ in })
+
+        let result = await store.sendSideQuestion("why?", policy: Self.chatPolicy().sideQuestion(program: .agy, io: io))
+
+        #expect(result == .refused(.agentBlocked))
+        #expect(await transport.agentPromptParams.isEmpty)
+    }
+
     @Test func blockedAgentRefusesWithoutTouchingTheTerminal() async {
         let transport = ScriptedTransport()
         var writes: [Data] = []
@@ -538,5 +621,20 @@ struct AgentComposerChatRouteTests {
             try await budget.nextPoll()
         }
         #expect(await condition(), comment, sourceLocation: sourceLocation)
+    }
+}
+
+@MainActor
+private final class UnknownOutcomeSend: CheckedComposerSend {
+    private(set) var clearedLocks = 0
+
+    func send(
+        _: String, route _: ComposerRoute, attach _: AgentAttachStore?, verifying _: ComposerWriteVerification?
+    ) async -> CheckedSendOutcome {
+        .outcomeUnknown
+    }
+
+    func clearUnknownOutcomeLock() {
+        clearedLocks += 1
     }
 }
