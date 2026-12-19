@@ -1652,7 +1652,8 @@ struct AgentChatSurfaceView: View {
             floatsOverConversation: true,
             interrupt: stopInterrupt,
             supportsCommandMode: supportsCommandMode,
-            buttonLayout: console.composerButtons.layout(for: hostID))
+            buttonLayout: console.composerButtons.layout(for: hostID),
+            sendTo: composerSendTo)
         .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
         .frame(maxWidth: .infinity)
     }
@@ -3011,6 +3012,18 @@ struct AgentChatSurfaceView: View {
 
     private var isHostConnected: Bool {
         console.hostStatuses[agent.hostID] == .connected
+    }
+
+    private var composerSendTo: AgentComposerSendTo? {
+        guard console.capabilities(for: agent.hostID).composerSend else { return nil }
+        let sender = agent
+        return AgentComposerSendTo(
+            targets: console.sendToTargets(for: sender),
+            send: { [console] text, target in
+                try await console.sendToAgent(text, from: sender, to: target.id)
+            },
+            open: { id in onSwitch(id) },
+            offersMentions: chat?.agySwarm == nil)
     }
 
     private var composerActions: AgentComposerActions {

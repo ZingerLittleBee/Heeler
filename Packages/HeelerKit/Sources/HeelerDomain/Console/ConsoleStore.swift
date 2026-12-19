@@ -1629,6 +1629,10 @@ package final class ConsoleStore {
         return hostStates[id.hostID]?.projection === rex
     }
 
+    package func runAgentMessage(_ script: Data, on hostID: Host.ID) async throws -> String {
+        try await projection(for: hostID).withHostServices { try await $0.runAgentMessage(script) }
+    }
+
     private func projection(for hostID: Host.ID) throws -> any ConsoleHostProjection {
         guard let projection = hostStates[hostID]?.projection else {
             throw TransportError.sshUnreachable(

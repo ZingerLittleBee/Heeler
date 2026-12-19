@@ -4,12 +4,13 @@ package enum ComposerButton: String, CaseIterable, Codable, Hashable, Sendable {
     case add
     case commandMode = "command_mode"
     case links
+    case sendTo = "send_to"
     case voice
 
     package var showsWhenFolded: Bool {
         switch self {
         case .add, .voice: true
-        case .commandMode, .links: false
+        case .commandMode, .links, .sendTo: false
         }
     }
 
@@ -26,7 +27,7 @@ package struct ComposerButtonLayout: Codable, Equatable, Sendable {
     package var left: [ComposerButton]
     package var right: [ComposerButton]
 
-    package static let standard = Self(left: [.add, .commandMode, .links], right: [.voice])
+    package static let standard = Self(left: [.add, .commandMode, .links, .sendTo], right: [.voice])
 
     package init(left: [ComposerButton], right: [ComposerButton]) {
         self.left = left
