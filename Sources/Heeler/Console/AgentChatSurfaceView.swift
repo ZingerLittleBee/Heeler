@@ -547,10 +547,7 @@ struct AgentChatSurfaceView: View {
     private var sideChatDraft: Binding<String> {
         Binding(
             get: { presentationModel.sideChatDraft },
-            set: { draft in
-                if presentationModel.sideChatNotice != nil { presentationModel.sideChatNotice = nil }
-                presentationModel.sideChatDraft = draft
-            })
+            set: { presentationModel.editSideChatDraft($0) })
     }
 
     private var sideChatHeldReason: String? {
@@ -593,8 +590,7 @@ struct AgentChatSurfaceView: View {
             chat.syncSideQuestionDelivery([id: .outcomeUnknown])
         case .refused(let refusal):
             chat.sideQuestionWasRefused(id)
-            restoreSideChatDraft(question)
-            presentationModel.sideChatNotice = refusal.message
+            presentationModel.restoreSideQuestion(question, notice: refusal.message)
         case .failed:
             if case .failed(let detail) = composer.sideQuestionState(id) {
                 chat.sideQuestionDidFail(id, reason: detail)
@@ -603,13 +599,8 @@ struct AgentChatSurfaceView: View {
             }
         case .ignored:
             chat.sideQuestionWasRefused(id)
-            restoreSideChatDraft(question)
+            presentationModel.restoreSideQuestion(question)
         }
-    }
-
-    private func restoreSideChatDraft(_ question: String) {
-        let current = presentationModel.sideChatDraft
-        presentationModel.sideChatDraft = current.isEmpty ? question : "\(question)\n\(current)"
     }
 
     private func stopSideQuestion() async {

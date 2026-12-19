@@ -58,6 +58,25 @@ struct AgentComposerChatRouteTests {
         #expect(ChatComposerEchoes.pending(store.messages, statuses: [:]).isEmpty)
     }
 
+    @Test func anUnsettledSideQuestionDoesNotKeepTheSendLockAfterThePromptIsRecorded() async throws {
+        let transport = ScriptedTransport()
+        let checkedSend = UnknownOutcomeSend()
+        let store = AgentComposerStore(target: "w1:p1", checkedSend: checkedSend) { params in
+            try await transport.promptAgent(params)
+        }
+        let idle = try ScreenFixture.screen("agy-02-idle-empty-120x40")
+        let io = BlockedScreenIO(readScreen: { idle }, sendKeys: { _ in }, paste: { _ in })
+
+        #expect(await store.sendSideQuestion("why?", policy: Self.chatPolicy().sideQuestion(program: .agy, io: io)) == .outcomeUnknown)
+        store.replaceDraft(with: "fix it")
+        #expect(await store.send(policy: Self.chatPolicy()) == .outcomeUnknown)
+        let prompt = try #require(store.messages.first { !$0.isSideQuestion })
+
+        store.settleUnknownOutcomes(recorded: [prompt.id])
+
+        #expect(checkedSend.clearedLocks == 1)
+    }
+
     @Test func aSideQuestionWaitsForTheOneAgyIsAnswering() async throws {
         let transport = ScriptedTransport()
         let store = Self.store(transport, status: .working)
@@ -587,5 +606,20 @@ struct AgentComposerChatRouteTests {
             try await budget.nextPoll()
         }
         #expect(await condition(), comment, sourceLocation: sourceLocation)
+    }
+}
+
+@MainActor
+private final class UnknownOutcomeSend: CheckedComposerSend {
+    private(set) var clearedLocks = 0
+
+    func send(
+        _: String, route _: ComposerRoute, attach _: AgentAttachStore?, verifying _: ComposerWriteVerification?
+    ) async -> CheckedSendOutcome {
+        .outcomeUnknown
+    }
+
+    func clearUnknownOutcomeLock() {
+        clearedLocks += 1
     }
 }

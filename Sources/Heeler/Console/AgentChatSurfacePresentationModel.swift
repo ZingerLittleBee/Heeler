@@ -157,6 +157,16 @@ final class AgentChatSurfacePresentationModel {
             || certRenewalPendingManualPaste
     }
 
+    func editSideChatDraft(_ draft: String) {
+        if sideChatNotice != nil { sideChatNotice = nil }
+        sideChatDraft = draft
+    }
+
+    func restoreSideQuestion(_ question: String, notice: String? = nil) {
+        sideChatDraft = sideChatDraft.isEmpty ? question : "\(question)\n\(sideChatDraft)"
+        if let notice { sideChatNotice = notice }
+    }
+
     func requestJumpToEntry(_ entryID: ChatEntryID) {
         entryJumpSequence += 1
         entryJumpRequest = ChatTimelineEntryJumpRequest(token: entryJumpSequence, entryID: entryID)

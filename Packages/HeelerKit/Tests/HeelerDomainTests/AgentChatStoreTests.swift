@@ -5651,6 +5651,80 @@ struct AgentChatStoreTests {
         #expect(fixture.store.sideChat.unreadCount == 0)
     }
 
+    @Test func aLateDeliveryCheckDoesNotFailASideQuestionAgyIsAnswering() async throws {
+        let parentID = Self.first
+        let sideID = Self.second
+        let root = "/home/dev/.gemini/antigravity-cli"
+        let transcriptPath = "\(root)/brain/\(parentID)/.system_generated/logs/transcript_full.jsonl"
+        let annotationPath = "\(root)/annotations/\(parentID).pbtxt"
+        let sideCompactPath = "\(root)/brain/\(sideID)/.system_generated/logs/transcript.jsonl"
+
+        let fixture = Fixture(session: parentID, program: .agy)
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: transcriptPath)
+        await fixture.store.step()
+
+        let messageID = UUID()
+        let id = fixture.store.beginSideQuestion("Why is this slow?")
+        fixture.store.sideQuestionDidSend(id, messageID: messageID)
+        await fixture.files.write("side_question_cascade_ids: \"\(sideID)\"\n", at: annotationPath)
+        await fixture.files.write(
+            #"{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:02Z","content":"<USER_REQUEST>\nWhy is this slow?\n</USER_REQUEST>"}"# + "\n",
+            at: sideCompactPath)
+        fixture.advance(5)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.sideChat.entry(id)?.sourceID == sideID
+        }
+
+        fixture.store.syncSideQuestionDelivery([messageID: .undelivered])
+
+        #expect(fixture.store.sideChat.entry(id)?.state == .answering)
+    }
+
+    @Test func switchingToAnotherAgySessionAndBackShowsItsSideQuestionsAgain() async throws {
+        let parentID = Self.first
+        let otherID = Self.second
+        let sideID = "0c3b2f7e-8d41-4f6a-9b1e-5a7d2c9e4f60"
+        let root = "/home/dev/.gemini/antigravity-cli"
+        let annotationPath = "\(root)/annotations/\(parentID).pbtxt"
+        let sideCompactPath = "\(root)/brain/\(sideID)/.system_generated/logs/transcript.jsonl"
+        func transcriptPath(_ id: String) -> String {
+            "\(root)/brain/\(id)/.system_generated/logs/transcript_full.jsonl"
+        }
+
+        let fixture = Fixture(session: parentID, program: .agy)
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: transcriptPath(parentID))
+        await fixture.files.write(NumberedChatReducer.lines(10..<12), at: transcriptPath(otherID))
+        await fixture.files.write("side_question_cascade_ids: \"\(sideID)\"\n", at: annotationPath)
+        await fixture.files.write(
+            #"{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:02Z","content":"<USER_REQUEST>\nWhy is this slow?\n</USER_REQUEST>"}"# + "\n",
+            at: sideCompactPath)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.sideChat.entries.first?.sourceID == sideID
+        }
+
+        await fixture.server.set(Self.agent(session: otherID, program: .agy))
+        fixture.store.agentDidChange(Self.agent(session: otherID, program: .agy))
+        fixture.advance(5)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.conversation.phase == .following(path: transcriptPath(otherID))
+        }
+        #expect(fixture.store.sideChat.isEmpty)
+
+        await fixture.server.set(Self.agent(session: parentID, program: .agy))
+        fixture.store.agentDidChange(Self.agent(session: parentID, program: .agy))
+        fixture.advance(5)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.sideChat.entries.first?.sourceID == sideID
+        }
+        #expect(fixture.store.sideChat.entries.count == 1)
+    }
+
     private static func savedIDs(_ cache: VolatileChatTranscriptCache, _ key: ChatCacheKey) async -> [String] {
         guard case .hit(let document) = await cache.load(key) else { return [] }
         return document.entries.map(\.id.rawValue)

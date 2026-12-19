@@ -231,6 +231,29 @@ struct AgySideQuestionFollowerTests {
         #expect(failedContent.items[0].previewText == "Partial reply")
     }
 
+    @Test func anErrorAfterAToolCallFailsInsteadOfAnsweringWithTheToolCommentary() async throws {
+        let files = VirtualHostFiles()
+        var follower = AgySideQuestionFollower()
+
+        await files.write("side_question_cascade_ids: \"\(Self.sideOneID)\"\n", at: Self.parentAnnotationPath)
+        await files.write(
+            [
+                Self.userStep(index: 0, text: "Why is it slow?"),
+                #"{"step_index":1,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:01Z","content":"Let me check the logs.","tool_calls":[{"name":"run_command","args":{"CommandLine":"tail log"}}]}"#,
+                Self.toolResultStep(index: 2, output: "ok"),
+                #"{"step_index":3,"source":"SYSTEM","type":"ERROR_MESSAGE","status":"DONE","created_at":"2026-12-16T10:00:03Z","error":"Quota exceeded."}"#,
+            ].joined(separator: "\n") + "\n",
+            at: Self.compactPath(Self.sideOneID))
+
+        let snapshot = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
+        #expect(snapshot.items[0].status == .idle)
+        #expect(snapshot.items[0].answer == nil)
+        #expect(snapshot.items[0].failure == "Quota exceeded.")
+    }
+
     @Test func fullFallbackIgnoresPartialCompactFirstLineUntilNewlineArrives() async throws {
         let files = VirtualHostFiles()
         var follower = AgySideQuestionFollower()

@@ -116,6 +116,38 @@ import Testing
         #expect(thread.isEmpty)
     }
 
+    @Test func aQuestionCancelledOrClearedBeforeAgyRecordsItDoesNotReturnFromTheTerminal() {
+        var (cancelled, id) = Self.asked("Why?")
+        cancelled.cancel(id)
+        cancelled.observe([.init(id: "side-1", question: "Why?", phase: .answered("Late."))], at: Self.at(1))
+        #expect(cancelled.entries.count == 1)
+        #expect(cancelled.entry(id)?.state == .cancelled)
+
+        var (cleared, _) = Self.asked("Why?")
+        cleared.clear()
+        cleared.observe([.init(id: "side-1", question: "Why?", phase: .answered("Late."))], at: Self.at(1))
+        #expect(cleared.isEmpty)
+
+        cleared.observe(
+            [
+                .init(id: "side-1", question: "Why?", phase: .answered("Late.")),
+                .init(id: "side-2", question: "Why?", phase: .answering),
+            ],
+            at: Self.at(2))
+        #expect(cleared.entries.map(\.origin) == [.terminal])
+    }
+
+    @Test func aLongQuestionMatchesTheShortenedTextAgyRecords() {
+        let question = String(repeating: "word ", count: 1000)
+        var (thread, id) = Self.asked(question)
+        let recorded = String(ChatSideQuestionRules.normalized(question).prefix(3999)) + "…"
+
+        thread.observe([.init(id: "side-1", question: recorded, phase: .answered("Done."))], at: Self.at(2))
+
+        #expect(thread.entries.count == 1)
+        #expect(thread.entry(id)?.answer == "Done.")
+    }
+
     @Test func aRefusedQuestionLeavesTheThreadAndAFailedSendIsShown() {
         var thread = ChatSideChat()
         let refused = thread.ask("Refused", at: Self.start).id
