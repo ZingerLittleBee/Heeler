@@ -26,7 +26,7 @@ package final class ComposerButtonLayoutStore {
     package private(set) var hostLayouts: [Host.ID: ComposerButtonLayout] = [:]
     package private(set) var catalogLoadError: ComposerButtonLayoutStoreError?
     package private(set) var isAwaitingProtectedData = false
-    @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
 
     package init(
