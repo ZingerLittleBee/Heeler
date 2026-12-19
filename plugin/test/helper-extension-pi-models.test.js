@@ -1,0 +1,163 @@
+import { after, beforeEach, suite, test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const EXTENSION = fileURLToPath(new URL("../helper/extensions/heeler-session.js", import.meta.url));
+const { bridgeModelSwitch, modelsFolder } = await import(pathToFileURL(EXTENSION).href);
+
+const root = mkdtempSync(join(tmpdir(), "heeler-pi-models-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+let count = 0;
+let folder;
+beforeEach(() => {
+  folder = join(root, `models-${count++}`);
+});
+
+const MODELS = [
+  { provider: "anthropic", id: "sonnet", name: "Sonnet", reasoning: true },
+  { provider: "openai", id: "gpt", name: "GPT", reasoning: false },
+];
+
+function fakePi({ idle = true, credentials = true, listing = "models", thinking = true } = {}) {
+  const handlers = new Map();
+  const state = { model: MODELS[0], level: "medium", calls: [] };
+  const context = {
+    sessionManager: { getSessionId: () => "sess-1" },
+    isIdle: () => idle,
+    get model() {
+      return state.model;
+    },
+  };
+  if (listing === "models") context.models = { list: async () => MODELS };
+  else context.modelRegistry = { getAvailable: () => MODELS };
+  const program = {
+    on(name, handler) {
+      handlers.set(name, [...(handlers.get(name) ?? []), handler]);
+    },
+    async setModel(model) {
+      state.calls.push(["setModel", model.id]);
+      if (!credentials) return false;
+      state.model = model;
+      return true;
+    },
+    getThinkingLevel: () => state.level,
+  };
+  if (thinking) {
+    program.setThinkingLevel = (level) => {
+      state.calls.push(["setThinkingLevel", level]);
+      state.level = level;
+    };
+  }
+  const fire = (name) => Promise.all((handlers.get(name) ?? []).map((handler) => handler({}, context)));
+  return { program, fire, state, context, setIdle: (value) => (idle = value) };
+}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+async function until(check, what) {
+  for (let i = 0; i < 100; i++) {
+    if (check()) return;
+    await sleep(50);
+  }
+  assert.fail(`timed out: ${what}`);
+}
+const read = (name) => JSON.parse(readFileSync(join(folder, name), "utf8"));
+const request = (value) => writeFileSync(join(folder, "sess-1.switch.json"), JSON.stringify(value));
+
+suite("model switching for Pi and Oh My Pi", () => {
+  test("the folder honours the environment override", () => {
+    assert.equal(modelsFolder({ HEELER_PI_MODELS_DIR: "/x" }), "/x");
+  });
+
+  test("a session publishes its models, the active one and the thinking level", async () => {
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    const state = read("sess-1.json");
+    assert.deepEqual(state.models.map((model) => model.id), ["sonnet", "gpt"]);
+    assert.deepEqual(state.current, { provider: "anthropic", id: "sonnet" });
+    assert.equal(state.thinking, "medium");
+    assert.ok(state.levels.includes("high"));
+    assert.equal(state.canSetThinking, true);
+  });
+
+  test("Pi's registry lists the models when there is no models API", async () => {
+    const pi = fakePi({ listing: "registry" });
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    assert.equal(read("sess-1.json").models.length, 2);
+  });
+
+  test("a current model outside the list is not reported as active", async () => {
+    const pi = fakePi();
+    pi.state.model = { provider: "unknown", id: "unknown" };
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    assert.equal(read("sess-1.json").current, null);
+  });
+
+  test("a switch request sets the model and reports it", async () => {
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    request({ provider: "openai", modelId: "gpt" });
+    await until(() => existsSync(join(folder, "sess-1.result.json")), "result");
+    assert.deepEqual(read("sess-1.result.json"), { ok: true });
+    assert.deepEqual(pi.state.calls, [["setModel", "gpt"]]);
+    assert.deepEqual(read("sess-1.json").current, { provider: "openai", id: "gpt" });
+    assert.equal(existsSync(join(folder, "sess-1.switch.json")), false);
+  });
+
+  test("the thinking level rides along or goes alone", async () => {
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    request({ thinking: "high" });
+    await until(() => existsSync(join(folder, "sess-1.result.json")), "result");
+    assert.deepEqual(pi.state.calls, [["setThinkingLevel", "high"]]);
+    assert.equal(read("sess-1.json").thinking, "high");
+  });
+
+  test("a busy Agent refuses and changes nothing", async () => {
+    const pi = fakePi({ idle: false });
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    request({ provider: "openai", modelId: "gpt" });
+    await until(() => existsSync(join(folder, "sess-1.result.json")), "result");
+    assert.deepEqual(read("sess-1.result.json"), { ok: false, code: "busy" });
+    assert.deepEqual(pi.state.calls, []);
+  });
+
+  test("an unknown model and a missing key are reported", async () => {
+    const pi = fakePi({ credentials: false });
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    request({ provider: "nobody", modelId: "none" });
+    await until(() => existsSync(join(folder, "sess-1.result.json")), "not found");
+    assert.equal(read("sess-1.result.json").code, "not_found");
+    rmSync(join(folder, "sess-1.result.json"));
+    request({ provider: "openai", modelId: "gpt" });
+    await until(() => existsSync(join(folder, "sess-1.result.json")), "no key");
+    assert.equal(read("sess-1.result.json").code, "no_credentials");
+  });
+
+  test("an unreadable request is refused", async () => {
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    writeFileSync(join(folder, "sess-1.switch.json"), "{nope");
+    await until(() => existsSync(join(folder, "sess-1.result.json")), "result");
+    assert.equal(read("sess-1.result.json").code, "invalid_payload");
+  });
+
+  test("a program with no setModel gets no bridge", async () => {
+    const pi = fakePi();
+    delete pi.program.setModel;
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    assert.equal(existsSync(folder), false);
+  });
+});
