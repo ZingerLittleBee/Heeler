@@ -88,7 +88,7 @@ struct ChatSideChatPanel: View {
 
     private var moreMenu: some View {
         Menu {
-            if thread.activeEntry != nil {
+            if showsStop {
                 Button(action: stop) {
                     Label("Stop Answering", systemImage: "stop.circle")
                 }
