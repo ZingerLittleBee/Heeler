@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -110,6 +110,79 @@ test("Stop clears open requests without deleting sent acknowledgments", async (t
   await hook(dir, "Stop").done;
   assert.deepEqual(await waiting.done, { code: 0, stdout: "" });
   assert.deepEqual(readdirSync(dir), [`${answeredName}.sent`]);
+});
+
+test("PostToolUse handles large payloads quickly with or without open requests", async (t) => {
+  const dir = folder(t);
+  const big = 'a"b\\c{d}[e]"tool_use_id":"nested"'.repeat(12000);
+
+  const t0 = performance.now();
+  await hook(dir, "PostToolUse", {
+    tool_name: "Edit",
+    tool_input: { file_path: "/tmp/a.swift" },
+    tool_response: { originalFile: big },
+    tool_use_id: "toolu_big_no_open",
+  }).done;
+  const elapsedNoOpen = performance.now() - t0;
+  assert.ok(elapsedNoOpen < 1500, `expected fast exit without open requests, took ${elapsedNoOpen}ms`);
+
+  const waiting = hook(dir, "PermissionRequest", {
+    tool_name: "Edit",
+    tool_use_id: "toolu_big_match",
+    tool_input: { file_path: "/tmp/a.swift" },
+  });
+  await waitingName(dir);
+
+  const t1 = performance.now();
+  await hook(dir, "PostToolUse", {
+    tool_name: "Edit",
+    tool_input: { file_path: "/tmp/a.swift" },
+    tool_response: { originalFile: big },
+    tool_use_id: "toolu_big_match",
+  }).done;
+  const elapsedWithOpen = performance.now() - t1;
+  assert.ok(elapsedWithOpen < 2000, `expected linear parsing on large payload, took ${elapsedWithOpen}ms`);
+  assert.deepEqual(await waiting.done, { code: 0, stdout: "" });
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test("hook claims the answer atomically before reading it", async (t) => {
+  const dir = folder(t);
+  const shimDir = folder(t);
+  const catShim = join(shimDir, "cat");
+  writeFileSync(
+    catShim,
+    '#!/bin/sh\nif [ "$#" -gt 0 ]; then sleep 0.6; fi\nexec /bin/cat "$@"\n',
+  );
+  chmodSync(catShim, 0o755);
+
+  const child = spawn("/bin/sh", [SCRIPT], {
+    env: { PATH: `${shimDir}:${process.env.PATH}`, HEELER_CLAUDE_ANSWERS_DIR: dir },
+  });
+  const output = [];
+  child.stdout.on("data", (chunk) => output.push(chunk));
+  const done = new Promise((resolve) =>
+    child.on("close", (code) => resolve({ code, stdout: Buffer.concat(output).toString() })),
+  );
+  child.stdin.end(
+    JSON.stringify({ hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "ls" } }),
+  );
+
+  const name = await waitingName(dir);
+  writeFileSync(join(dir, `${name}.json`), '{"decision":1}');
+
+  let claimed = false;
+  for (let i = 0; i < 40; i += 1) {
+    if (existsSync(join(dir, `${name}.taken`))) {
+      claimed = true;
+      assert.equal(existsSync(join(dir, `${name}.json`)), false);
+      break;
+    }
+    await sleep(50);
+  }
+  assert.equal(claimed, true);
+  assert.deepEqual(await done, { code: 0, stdout: '{"decision":1}' });
+  assert.deepEqual(readdirSync(dir), [`${name}.sent`]);
 });
 
 test("SIGTERM clears the request", async (t) => {

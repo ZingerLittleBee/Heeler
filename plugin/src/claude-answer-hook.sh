@@ -10,89 +10,118 @@ input=$(cat)
 
 json_field() {
   awk -v target="$1" '
-    function ws(c) { return c == " " || c == "\t" || c == "\r" || c == "\n" }
-    function skip_ws() { while (i <= n && ws(substr(s, i, 1))) i++ }
-    function read_str(   start, c) {
-      start = i
-      i++
-      while (i <= n) {
-        c = substr(s, i, 1)
-        i++
-        if (c == "\\") {
-          if (i <= n) i++
-        } else if (c == "\"") {
-          break
-        }
-      }
-      return substr(s, start, i - start)
+    function trailing_bs(str,   k, j) {
+      k = length(str)
+      if (k == 0 || substr(str, k, 1) != "\\") return 0
+      j = 1
+      while (j < k && substr(str, k - j, 1) == "\\") j++
+      return j
     }
-    function read_val(keep,   r, c, d, start) {
-      skip_ws()
-      c = substr(s, i, 1)
-      if (c == "\"") {
-        r = read_str()
-        return keep ? r : ""
-      }
-      if (c == "{" || c == "[") {
-        d = 0
-        r = ""
-        while (i <= n) {
-          c = substr(s, i, 1)
-          if (c == "\"") {
-            if (keep) r = r read_str()
-            else read_str()
-            continue
-          }
-          if (ws(c)) {
-            skip_ws()
-            continue
-          }
-          start = i
-          while (i <= n) {
-            c = substr(s, i, 1)
-            if (c == "\"" || ws(c)) break
-            if (c == "{" || c == "[") d++
-            else if (c == "}" || c == "]") d--
-            i++
-            if (d == 0) break
-          }
-          if (keep) r = r substr(s, start, i - start)
-          if (d == 0) break
-        }
-        return r
-      }
-      start = i
-      while (i <= n) {
-        c = substr(s, i, 1)
-        if (c == "," || c == "}" || c == "]" || ws(c)) break
-        i++
-      }
-      return keep ? substr(s, start, i - start) : ""
+    BEGIN {
+      RS = "\""
+      in_str = 0
+      depth = 0
+      state = "start"
+      keep = 0
+      val = ""
+      sbuf = ""
     }
-    BEGIN { s = "" }
-    { s = (NR == 1 ? $0 : s "\n" $0) }
-    END {
-      n = length(s)
-      i = 1
-      skip_ws()
-      if (substr(s, i, 1) != "{") exit
-      i++
-      while (i <= n) {
-        skip_ws()
-        c = substr(s, i, 1)
-        if (c == "}") break
-        if (c == ",") { i++; continue }
-        if (c != "\"") break
-        k = read_str()
-        skip_ws()
-        if (substr(s, i, 1) != ":") break
-        i++
-        if (k == "\"" target "\"") {
-          printf "%s", read_val(1)
-          exit
+    {
+      if (in_str) {
+        if (trailing_bs($0) % 2 == 1) {
+          if (keep || (depth == 1 && state == "key")) sbuf = sbuf $0 "\""
+          next
         }
-        read_val(0)
+        in_str = 0
+        if (depth == 1 && state == "key") {
+          k = "\"" sbuf $0 "\""
+          sbuf = ""
+          state = "colon"
+        } else if (depth == 1 && state == "val") {
+          if (keep) {
+            printf "\"%s%s\"", sbuf, $0
+            exit
+          }
+          sbuf = ""
+          state = "after_val"
+        } else if (depth > 1 && keep) {
+          val = val "\"" sbuf $0 "\""
+          sbuf = ""
+        } else {
+          sbuf = ""
+        }
+        next
       }
+
+      if (depth > 1 && !keep && index($0, "}") == 0 && index($0, "]") == 0) {
+        if (index($0, "{") || index($0, "[")) {
+          seg = $0
+          depth += gsub(/\{/, "", seg) + gsub(/\[/, "", seg)
+        }
+        in_str = 1
+        next
+      }
+
+      seg = $0
+      gsub(/[ \t\r\n]+/, "", seg)
+      m = length(seg)
+      for (j = 1; j <= m; j++) {
+        c = substr(seg, j, 1)
+        if (depth == 0) {
+          if (c == "{") {
+            depth = 1
+            state = "key"
+          } else {
+            exit
+          }
+        } else if (depth == 1) {
+          if (state == "key") {
+            if (c == "}") exit
+            if (c == ",") continue
+            exit
+          } else if (state == "colon") {
+            if (c == ":") {
+              keep = (k == "\"" target "\"")
+              val = ""
+              state = "val"
+            } else {
+              exit
+            }
+          } else if (state == "val") {
+            if (c == "{" || c == "[") {
+              depth++
+              if (keep) val = val c
+            } else if (c == "," || c == "}") {
+              if (keep) {
+                printf "%s", val
+                exit
+              }
+              if (c == "}") exit
+              state = "key"
+            } else {
+              if (keep) val = val c
+            }
+          } else if (state == "after_val") {
+            if (c == ",") state = "key"
+            else if (c == "}") exit
+            else exit
+          }
+        } else {
+          if (keep) val = val c
+          if (c == "{" || c == "[") depth++
+          else if (c == "}" || c == "]") {
+            depth--
+            if (depth == 1) {
+              if (keep) {
+                printf "%s", val
+                exit
+              }
+              state = "after_val"
+            }
+          }
+        }
+      }
+      in_str = 1
     }
   '
 }
@@ -104,20 +133,28 @@ case $event in
     mkdir -p "$dir" 2>/dev/null || exit 0
     name=$dir/$claude.$$
     printf '%s\n' "$input" > "$name.tmp" && mv "$name.tmp" "$name.open" || exit 0
-    trap 'rm -f "$name.open" "$name.json"; exit 0' HUP INT TERM
+    trap 'rm -f "$name.open" "$name.json" "$name.taken"; exit 0' HUP INT TERM
     waited=0
     while [ -e "$name.open" ] && kill -0 "$claude" 2>/dev/null && [ "$waited" -lt 172000 ]; do
-      if [ -e "$name.json" ]; then
-        cat "$name.json"
+      if [ -e "$name.json" ] && mv "$name.json" "$name.taken" 2>/dev/null; then
+        cat "$name.taken"
         : > "$name.sent"
         break
       fi
       sleep 0.5
       waited=$((waited + 1))
     done
-    rm -f "$name.open" "$name.json"
+    rm -f "$name.open" "$name.json" "$name.taken"
     ;;
   '"PostToolUse"' | '"PostToolUseFailure"')
+    has_open=0
+    for open in "$dir/$claude".*.open; do
+      if [ -e "$open" ]; then
+        has_open=1
+        break
+      fi
+    done
+    [ "$has_open" -eq 1 ] || exit 0
     tool=$(printf '%s' "$input" | json_field tool_name)
     [ -n "$tool" ] || exit 0
     call_id=$(printf '%s' "$input" | json_field tool_use_id)

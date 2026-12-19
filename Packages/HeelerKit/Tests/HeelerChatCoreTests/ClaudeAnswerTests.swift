@@ -172,6 +172,42 @@ struct ClaudeAnswerTests {
         #expect(remaining == ["hook.sh"])
     }
 
+    @Test func aDelayedClaimReportsUnknownInsteadOfAbsent() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("claude-answers-\(UUID())")
+        let shimDir = folder.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: shimDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var repository = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { repository.deleteLastPathComponent() }
+        let source = repository.appendingPathComponent("plugin/src/claude-answer-hook.sh")
+        let hookPath = folder.appendingPathComponent("hook.sh")
+        try FileManager.default.copyItem(at: source, to: hookPath)
+
+        let catShim = shimDir.appendingPathComponent("cat")
+        try Data("#!/bin/sh\nif [ \"$#\" -gt 0 ]; then sleep 4.6; fi\nexec /bin/cat \"$@\"\n".utf8).write(to: catShim)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: catShim.path)
+
+        let hook = try Self.shell([hookPath.path], folder: folder, path: "\(shimDir.path):/usr/bin:/bin")
+        try hook.input.write(
+            contentsOf: Data(
+                #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"touch 'a b'"}}"#.utf8))
+        try hook.input.close()
+
+        let list = ClaudeAnswer.listScript(processIDs: [Int(ProcessInfo.processInfo.processIdentifier)])
+        var waiting: [ClaudeAnswer.Waiting] = []
+        for _ in 0..<100 where waiting.isEmpty {
+            try await Task.sleep(for: .milliseconds(50))
+            waiting = ClaudeAnswer.waiting(stdout: try Self.run(list, folder: folder))
+        }
+        let found = try #require(ClaudeAnswer.decision(.allow, for: Self.command, among: waiting))
+        let delivery = ClaudeAnswer.deliveryScript(name: found.name, payload: found.payload)
+
+        let outcome = ClaudeAnswer.outcome(stdout: try Self.run(delivery, folder: folder))
+        #expect(outcome == .unknown)
+        hook.process.waitUntilExit()
+        #expect(hook.output.readDataToEndOfFile() == found.payload)
+    }
+
     @Test func aHostWithoutTheHookSaysItIsOff() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("claude-answers-\(UUID())")
         let output = try Self.run(ClaudeAnswer.listScript(processIDs: [1]), folder: folder)
@@ -179,14 +215,14 @@ struct ClaudeAnswerTests {
     }
 
     private static func shell(
-        _ arguments: [String], folder: URL
+        _ arguments: [String], folder: URL, path: String = "/usr/bin:/bin"
     ) throws -> (process: Process, input: FileHandle, output: FileHandle) {
         let process = Process()
         let input = Pipe()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = arguments
-        process.environment = ["PATH": "/usr/bin:/bin", "HEELER_CLAUDE_ANSWERS_DIR": folder.path]
+        process.environment = ["PATH": path, "HEELER_CLAUDE_ANSWERS_DIR": folder.path]
         process.standardInput = input
         process.standardOutput = output
         try process.run()

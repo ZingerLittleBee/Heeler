@@ -228,7 +228,7 @@ package enum ClaudeAnswer {
               sleep 0.1
               i=$((i + 1))
             done
-            if rm "$d/$n.json" 2>/dev/null; then echo HEELER_CLAUDE_ABSENT; else echo HEELER_CLAUDE_PENDING; fi
+            if [ -e "$d/$n.sent" ]; then rm -f "$d/$n.sent"; echo HEELER_CLAUDE_SENT; elif rm "$d/$n.json" 2>/dev/null; then echo HEELER_CLAUDE_ABSENT; else echo HEELER_CLAUDE_PENDING; fi
 
             """
         return Data(script.utf8)
