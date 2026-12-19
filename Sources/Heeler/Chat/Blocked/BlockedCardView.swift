@@ -80,7 +80,7 @@ private struct BlockedDialogCard: View {
         self.card = card
         self.store = store
         self.maxHeight = maxHeight
-        _selection = State(initialValue: card.dialog.focus.checked)
+        _selection = State(initialValue: store.checkedSelection() ?? card.dialog.focus.checked)
         let typed = store.typedAnswer(field: 0, on: card)
         _text = State(initialValue: typed)
         _isAddingNote = State(initialValue: !typed.isEmpty && Self.noteKinds.contains(card.dialog.kind))
@@ -154,6 +154,7 @@ private struct BlockedDialogCard: View {
                 })
         }
         .onChange(of: text) { _, text in store.keepTypedAnswer(text, field: 0, on: card) }
+        .onChange(of: selection) { _, selection in store.keepCheckedSelection(selection) }
     }
 
     /// Claude's `Chat about this`: no answer, a conversation instead. It
