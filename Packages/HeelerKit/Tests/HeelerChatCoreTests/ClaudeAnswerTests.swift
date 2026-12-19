@@ -183,11 +183,30 @@ struct ClaudeAnswerTests {
         let hookPath = folder.appendingPathComponent("hook.sh")
         try FileManager.default.copyItem(at: source, to: hookPath)
 
+        let release = folder.appendingPathComponent("release")
         let catShim = shimDir.appendingPathComponent("cat")
-        try Data("#!/bin/sh\nif [ \"$#\" -gt 0 ]; then sleep 4.6; fi\nexec /bin/cat \"$@\"\n".utf8).write(to: catShim)
+        try Data(
+            """
+            #!/bin/sh
+            if [ "$#" -gt 0 ]; then
+              i=0
+              while [ ! -e "$HEELER_CLAUDE_ANSWERS_DIR/release" ] && [ "$i" -lt 600 ]; do
+                sleep 0.05
+                i=$((i + 1))
+              done
+            fi
+            exec /bin/cat "$@"
+            """.utf8
+        ).write(to: catShim)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: catShim.path)
 
         let hook = try Self.shell([hookPath.path], folder: folder, path: "\(shimDir.path):/usr/bin:/bin")
+        defer {
+            FileManager.default.createFile(atPath: release.path, contents: nil)
+            if hook.process.isRunning {
+                hook.process.terminate()
+            }
+        }
         try hook.input.write(
             contentsOf: Data(
                 #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"touch 'a b'"}}"#.utf8))
@@ -203,6 +222,7 @@ struct ClaudeAnswerTests {
         let delivery = ClaudeAnswer.deliveryScript(name: found.name, payload: found.payload)
 
         let outcome = ClaudeAnswer.outcome(stdout: try Self.run(delivery, folder: folder))
+        FileManager.default.createFile(atPath: release.path, contents: nil)
         #expect(outcome == .unknown)
         hook.process.waitUntilExit()
         #expect(hook.output.readDataToEndOfFile() == found.payload)
