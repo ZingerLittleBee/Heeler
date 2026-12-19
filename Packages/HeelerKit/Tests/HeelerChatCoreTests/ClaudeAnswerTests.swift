@@ -3,6 +3,7 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
+import HeelerChatCoreTestSupport
 
 @Suite("Claude Code answers")
 struct ClaudeAnswerTests {
@@ -47,6 +48,42 @@ struct ClaudeAnswerTests {
         #expect(try Self.decision(found.payload)["interrupt"] as? Bool == true)
         #expect(ClaudeAnswer.decision(.allow, for: Self.command, among: [other]) == nil)
         #expect(ClaudeAnswer.decision(.allow, for: Self.command, among: [asked, asked]) == nil)
+    }
+
+    @Test func aPlanCardsChoicesAreThePlansDecisions() throws {
+        let plan = ChatPendingRequest(
+            entryID: ChatEntryID("claude:plan"), callID: "toolu_3", kind: .other, toolName: "ExitPlanMode",
+            summary: "# Plan")
+        let dialog = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-16-c6-exitplan-1")).dialog)
+        func choice(_ role: DialogOptionRole) -> ClaudeAnswer.Choice? {
+            guard let option = dialog.options.first(where: { $0.role == role }) else { return nil }
+            let action: DialogAction =
+                role == .otherText
+                ? .respond(ordinal: option.ordinal, text: " add a test ") : .choose(ordinal: option.ordinal)
+            return ClaudeAnswer.choice(action, on: dialog, request: plan)
+        }
+
+        #expect(choice(.approve) == .approvePlan(mode: "default"))
+        #expect(choice(.otherText) == .revisePlan("add a test"))
+
+        let waiting = try Self.waiting("1.2", tool: "ExitPlanMode", input: ["plan": "# Plan"])
+        let approved = try #require(
+            ClaudeAnswer.decision(.approvePlan(mode: "acceptEdits"), for: plan, among: [waiting]))
+        let decision = try Self.decision(approved.payload)
+        #expect(decision["updatedInput"] as? [String: String] == ["plan": "# Plan"])
+        #expect((decision["updatedPermissions"] as? [[String: String]])?.first?["mode"] == "acceptEdits")
+    }
+
+    @Test func aNoteOnNoDeclinesWithoutStoppingTheTurn() throws {
+        let waiting = try Self.waiting("1.2", tool: "Bash", input: ["command": "touch 'a b'"])
+
+        let found = try #require(
+            ClaudeAnswer.decision(.denyWithNote("use ls"), for: Self.command, among: [waiting]))
+
+        let decision = try Self.decision(found.payload)
+        #expect(decision["interrupt"] == nil)
+        #expect((decision["message"] as? String)?.hasSuffix("the user said:\nuse ls") == true)
     }
 
     @Test func questionAnswersKeepTheCallsInput() throws {

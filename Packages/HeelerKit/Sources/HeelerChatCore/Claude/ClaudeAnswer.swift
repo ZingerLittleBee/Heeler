@@ -9,6 +9,16 @@ package enum ClaudeAnswer {
         case answers([String])
         case allow
         case deny
+        case denyWithNote(String)
+        case approvePlan(mode: String)
+        case revisePlan(String)
+
+        package var declines: Bool {
+            switch self {
+            case .deny, .denyWithNote, .revisePlan: true
+            case .answers, .allow, .approvePlan: false
+            }
+        }
     }
 
     package struct Waiting: Equatable, Sendable {
@@ -62,11 +72,34 @@ package enum ClaudeAnswer {
                 return nil
             }
         case .claudeBash, .claudeFileEdit, .claudeFileCreate, .claudeFileRead, .claudeFetch:
-            guard case .choose(let ordinal) = action else { return nil }
-            switch dialog.option(ordinal)?.role {
-            case .approve: return .allow
-            case .decline: return .deny
-            default: return nil
+            switch action {
+            case .choose(let ordinal):
+                switch dialog.option(ordinal)?.role {
+                case .approve: return .allow
+                case .decline: return .deny
+                default: return nil
+                }
+            case .amend(let ordinal, let note):
+                let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard dialog.option(ordinal)?.role == .decline, !note.isEmpty else { return nil }
+                return .denyWithNote(note)
+            default:
+                return nil
+            }
+        case .claudePlan:
+            guard request.toolName == "ExitPlanMode" else { return nil }
+            switch action {
+            case .choose(let ordinal):
+                guard let option = dialog.option(ordinal) else { return nil }
+                if option.role == .approve { return .approvePlan(mode: "default") }
+                guard option.role == .approveModeSwitch, option.label.contains("auto-accept edits") else { return nil }
+                return .approvePlan(mode: "acceptEdits")
+            case .respond(let ordinal, let text):
+                let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard dialog.option(ordinal)?.role == .otherText, !text.isEmpty else { return nil }
+                return .revisePlan(text)
+            default:
+                return nil
             }
         default:
             return nil
@@ -151,9 +184,13 @@ package enum ClaudeAnswer {
         case .allow:
             decision = ["behavior": "allow"]
         case .deny:
+            decision = ["behavior": "deny", "interrupt": true, "message": rejected]
+        case .denyWithNote(let note), .revisePlan(let note):
+            decision = ["behavior": "deny", "message": "\(rejected) To tell you how to proceed, the user said:\n\(note)"]
+        case .approvePlan(let mode):
             decision = [
-                "behavior": "deny", "interrupt": true,
-                "message": "The user doesn't want to proceed with this tool use.",
+                "behavior": "allow", "updatedInput": input,
+                "updatedPermissions": [["type": "setMode", "mode": mode, "destination": "session"]],
             ]
         }
         let output = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": decision] as [String: Any]]
@@ -163,7 +200,10 @@ package enum ClaudeAnswer {
         return (name, payload)
     }
 
+    private static let rejected = "The user doesn't want to proceed with this tool use."
+
     private static func isCall(_ input: [String: Any], of request: ChatPendingRequest) -> Bool {
+        if request.toolName == "ExitPlanMode" { return true }
         if request.toolName == "AskUserQuestion" {
             let questions = input["questions"] as? [[String: Any]] ?? []
             return questions.compactMap { $0["question"] as? String } == request.questions.map(\.text)

@@ -915,7 +915,7 @@ package final class BlockedCardStore {
             finish(notice: String(localized: "Heeler sent the answer but Claude Code hasn't confirmed it yet. Check the terminal before sending again."))
         case .delivered:
             unsentAnswers?.forgetAnswers(to: fingerprint.value)
-            await io.recordAnswer?(choice == .deny ? .decline : .answer)
+            await io.recordAnswer?(choice.declines ? .decline : .answer)
             let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
             progress = .ready
             unconfirmedFingerprint = nil

@@ -1,8 +1,4 @@
 #!/bin/sh
-# Heeler's Claude Code answer hook. A PermissionRequest is held open here while
-# the terminal dialog stays usable, and Chat may answer it by writing
-# `<name>.json`, which is printed as the hook's decision. PostToolUse and Stop
-# clear what an answer given in the terminal left behind. It never fails a hook.
 
 LC_ALL=C
 export LC_ALL
@@ -21,7 +17,6 @@ tool=$(json_word tool_name)
 
 case $event in
   PermissionRequest)
-    [ "$tool" != ExitPlanMode ] || exit 0
     mkdir -p "$dir" 2>/dev/null || exit 0
     name=$dir/$claude.$$
     printf '%s\n' "$input" > "$name.tmp" && mv "$name.tmp" "$name.open" || exit 0

@@ -66,11 +66,6 @@ test("SIGTERM clears the request", async (t) => {
   assert.deepEqual(readdirSync(dir), []);
 });
 
-test("plan approvals are not held", async (t) => {
-  const dir = folder(t);
-  assert.deepEqual(await hook(dir, "PermissionRequest", { tool_name: "ExitPlanMode" }).done, { code: 0, stdout: "" });
-});
-
 test("the hook is installed under the home folder and refreshed", (t) => {
   const home = folder(t);
   const target = join(home, ".heeler", "claude-answers", "hook.sh");
