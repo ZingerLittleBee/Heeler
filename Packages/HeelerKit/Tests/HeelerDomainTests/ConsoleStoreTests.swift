@@ -3063,6 +3063,10 @@ struct ConsoleStoreTests {
                 try await Task.sleep(for: .milliseconds(10))
             }
             await store.resolveHostPlatform(host.id)
+            while store.hostPlatforms[host.id] != .posix {
+                guard ContinuousClock.now < deadline else { throw CancellationError() }
+                try await Task.sleep(for: .milliseconds(10))
+            }
             return DeferredCloseRig(store: store, transport: transport)
         }
     }
