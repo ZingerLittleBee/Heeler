@@ -174,8 +174,6 @@ package enum ChatPickConfirmation: Equatable, Sendable {
 package enum ChatCandidatePreview: Equatable, Sendable {
     case conversation(title: String?, entries: [ChatEntry])
     case unreadable(String)
-    /// The Host has no transcript under this conversation's name. Only a read
-    /// that asks (`reportsMissing`) tells this from `unreadable`.
     case missing(String)
 
     private static let entryLimit = 40

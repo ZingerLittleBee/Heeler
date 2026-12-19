@@ -2,8 +2,6 @@ import Foundation
 import Observation
 import HeelerCore
 
-/// A conversation the user keeps to reopen later. Only a pointer: the Host
-/// holds the transcript, so a bookmark can outlive it.
 package struct BookmarkedConversation: Codable, Hashable, Sendable, Identifiable {
     package let hostConnection: HostMachine.Connection
     package let program: String
@@ -27,7 +25,6 @@ package struct BookmarkedConversation: Codable, Hashable, Sendable, Identifiable
         self.bookmarkedAt = bookmarkedAt
     }
 
-    /// Nil when a later version of Heeler bookmarked a program this one does not know.
     package var conversation: ResumableConversation? {
         guard let program = ResumableProgram(rawValue: program) else { return nil }
         return ResumableConversation(
@@ -38,9 +35,6 @@ package struct BookmarkedConversation: Codable, Hashable, Sendable, Identifiable
     package var id: ResumableConversation.ID { program + ":" + sessionID }
 }
 
-/// Bookmarks kept on this device, by Host connection and conversation. The
-/// record is a plain pointer (Host, program, session id, folder, title) so
-/// other lists of saved conversations can reuse it.
 @MainActor
 @Observable
 package final class BookmarkedConversationStore {
@@ -61,9 +55,7 @@ package final class BookmarkedConversationStore {
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var isLoaded = false
-    /// Set when the saved bytes are from a version this one cannot read; they stay untouched.
     @ObservationIgnored private var keepsSavedBytes = false
-    /// Newest first.
     @ObservationIgnored private var entries: [BookmarkedConversation] = []
     private var revision: UInt64 = 0
 
@@ -84,14 +76,12 @@ package final class BookmarkedConversationStore {
         return entries.contains { $0.hostConnection == hostConnection && $0.id == conversationID }
     }
 
-    /// This Host's bookmarks, newest first.
     package func bookmarks(on hostConnection: HostMachine.Connection) -> [BookmarkedConversation] {
         _ = revision
         ensureLoaded()
         return entries.filter { $0.hostConnection == hostConnection }
     }
 
-    /// Adds the bookmark, or moves an existing one to the top with the newer title and folder.
     package func add(_ conversation: ResumableConversation, on hostConnection: HostMachine.Connection) {
         ensureLoaded()
         var entry = BookmarkedConversation(
@@ -115,7 +105,6 @@ package final class BookmarkedConversationStore {
         changed()
     }
 
-    /// Drops every bookmark of a Host connection that was removed.
     package func removeAll(on hostConnection: HostMachine.Connection) {
         ensureLoaded()
         let before = entries.count

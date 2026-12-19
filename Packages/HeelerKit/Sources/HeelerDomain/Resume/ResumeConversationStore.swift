@@ -150,7 +150,6 @@ package final class ResumeConversationStore {
     package private(set) var holders: [ResumableConversation.ID: ConsoleAgent] = [:]
     package private(set) var accountNames: [String: String] = [:]
     package private(set) var readTitles: [ResumableConversation.ID: String] = [:]
-    /// What the last check found for bookmarks the list does not show. Kept per conversation id, cleared with the Host choice.
     private var bookmarkTranscripts: [ResumableConversation.ID: BookmarkTranscript] = [:]
     package private(set) var isReadingTitles = false
     package private(set) var isLoadingMore = false
@@ -1090,9 +1089,7 @@ package final class ResumeConversationStore {
         .contains { $0.localizedStandardContains(query) }
     }
 
-    // MARK: Bookmarks
 
-    /// Whether the Host still has a bookmarked conversation's transcript.
     package enum BookmarkTranscript: Equatable, Sendable {
         case unchecked
         case present
@@ -1115,9 +1112,6 @@ package final class ResumeConversationStore {
 
     package var bookmarkedStore: BookmarkedConversationStore { console.bookmarks }
 
-    /// This Host's bookmarks that match the filter and search, newest first.
-    /// A bookmark the list also shows takes the list's row, which knows more
-    /// (age, Account, where the transcript is).
     package var bookmarkedRows: [BookmarkedRow] {
         guard let connection = selectedHostConnection else { return [] }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1171,14 +1165,10 @@ package final class ResumeConversationStore {
         bookmarkTranscripts[listed.id] = nil
     }
 
-    /// The title a bookmarked row shows: the one it was saved with, else one read from the Host.
     package func bookmarkTitle(of row: BookmarkedRow) -> String {
         title(of: row.listed)
     }
 
-    /// What the bookmark check reads for: the Server entry and the bookmarks
-    /// the list does not show. Nil while the list is still loading, since a
-    /// bookmark in it needs no check.
     package var bookmarkCheckKey: BookmarkCheckKey? {
         guard let hostID = readerHostID, !isLoading, let connection = selectedHostConnection else { return nil }
         let listedIDs = Set(listedRows.map(\.id))
@@ -1187,8 +1177,6 @@ package final class ResumeConversationStore {
         return BookmarkCheckKey(hostID: hostID, epoch: console.resumeLists.epoch(on: hostID), unlisted: unlisted)
     }
 
-    /// Asks the Host whether each bookmark the list does not show still has
-    /// its transcript. A read that cannot tell leaves the row as it was.
     package func checkBookmarkedTranscripts() async {
         guard let key = bookmarkCheckKey else { return }
         let rows = bookmarkedRows.filter { key.unlisted.contains($0.id) }

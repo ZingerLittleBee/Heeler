@@ -558,7 +558,6 @@ import HeelerDomainTestSupport
         #expect(rig.projection(rig.host)?.launches == 0)
     }
 
-    // MARK: Bookmarks
 
     @Test func aBookmarkOutlivesTheListAndAListedOneTakesTheListsRow() async throws {
         let rig = try await Rig()
@@ -568,7 +567,6 @@ import HeelerDomainTestSupport
         let store = rig.open()
         await store.load()
         let machine = try #require(connection(rig.host))
-        // Older than the list's 30 days: the scan no longer shows it.
         rig.console.bookmarks.add(
             ResumableConversation(program: .claude, sessionID: Self.third, title: "Old", directory: "/home/dev/app"),
             on: machine)
@@ -579,7 +577,6 @@ import HeelerDomainTestSupport
         #expect(rows.map(\.transcript) == [.present, .unchecked])
         #expect(rows.first?.listed.conversation.modified != nil)
         #expect(rows.last?.listed.conversation.title == "Old")
-        // The list still shows the bookmarked row, as it did before.
         #expect(Self.claudeSessions(store) == [Self.first, Self.second])
     }
 

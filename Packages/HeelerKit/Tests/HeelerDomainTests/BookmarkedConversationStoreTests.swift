@@ -38,7 +38,6 @@ import HeelerDomain
 
         let kept = store.bookmarks(on: machine)
         #expect(kept.map(\.id) == [first.id, second.id])
-        // A bookmark made from a live Agent knows no title; the one it had stays.
         #expect(kept.first?.title == "One")
     }
 
