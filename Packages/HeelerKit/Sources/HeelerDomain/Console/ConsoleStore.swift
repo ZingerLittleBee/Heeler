@@ -680,6 +680,7 @@ package final class ConsoleStore {
     package let cachedChats: ConsoleChatCache
     @ObservationIgnored private var chatPrefetchTasks: [Host.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var chatPrefetchActiveAgent: [Host.ID: ConsoleAgent.ID] = [:]
+    @ObservationIgnored private var claudeTaskRoots: [Host.ID: ClaudeTaskRoots] = [:]
     @ObservationIgnored private var chatPrefetched: [ConsoleAgent.ID: String] = [:]
     /// Prefetches that found no conversation yet, by the key they ran for.
     @ObservationIgnored private var chatPrefetchRetries: [ConsoleAgent.ID: (key: String, count: Int)] = [:]
@@ -927,6 +928,7 @@ package final class ConsoleStore {
             chatPrefetchTasks[id]?.cancel()
             chatPrefetchTasks[id] = nil
             chatPrefetchActiveAgent[id] = nil
+            claudeTaskRoots[id] = nil
             chatPrefetched = chatPrefetched.filter { $0.key.hostID != id }
             chatPrefetchRetries = chatPrefetchRetries.filter { $0.key.hostID != id }
             chatPrefetchAwaitingTurnStatus = chatPrefetchAwaitingTurnStatus.filter {
@@ -2244,6 +2246,16 @@ package final class ConsoleStore {
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
         }
+        if program == .codex, hostProjection is HostConsoleProjection {
+            source.screen.answerCodex = { [weak self] choice in
+                guard let self,
+                    let tui = try await self.projection(for: hostID) as? HostConsoleProjection,
+                    let path = try await tui.codexSharedServerSocketPath(paneID: paneID)
+                else { return .absent }
+                let socket = try await tui.withHostServices { try await $0.openWebSocket(socketPath: path) }
+                return await CodexAnswer.deliver(choice, over: socket)
+            }
+        }
         if program == .pi || program == .omp, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
             source.screen.answerPiQuestion = { callID, payload in
@@ -2257,6 +2269,14 @@ package final class ConsoleStore {
                     let output = try? await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
                     return output.map(PiQuestionAnswer.isWaiting(stdout:)) ?? false
                 }
+            }
+        }
+        if program == .claude, hostProjection is HostConsoleProjection {
+            source.screen.readHistory = { [weak self] in
+                guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection else {
+                    throw TransportError.cancelled
+                }
+                return try await tui.readAgentHistory(paneID, lines: 200)
             }
         }
         if program.pinsComposerToSession {
@@ -2762,6 +2782,9 @@ package final class ConsoleStore {
             }
             return try await readHeadAndTail(path, headBytes, tailBytes, expectedSize)
         }
+        let roots = claudeTaskRoots[hostID] ?? ClaudeTaskRoots()
+        claudeTaskRoots[hostID] = roots
+        files.claudeTaskRoots = roots
         return files
     }
 
@@ -6869,7 +6892,7 @@ extension ConsoleStore: NotificationTransportProvider {
         return PortPreviewSession(link: link, hostName: host.machineName, directory: directory, target: target)
     }
 
-    private func catalogHost(_ hostID: Host.ID) -> Host? {
+    package func catalogHost(_ hostID: Host.ID) -> Host? {
         catalog.first { $0.id == hostID }
     }
 

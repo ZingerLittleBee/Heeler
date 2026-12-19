@@ -27,7 +27,9 @@ struct QuestionFormCard: View {
         let checked = card.takesData
             ? [] : Set(shown.indices.filter { card.dialog.focus.checked.contains(shown[$0].ordinal) })
         let typed = form.questions.indices.map { store.typedAnswer(field: $0, on: card) }
-        _draft = State(initialValue: QuestionFormDraft(form: form, checked: checked, typed: typed))
+        _draft = State(
+            initialValue: store.formDraft(for: form)
+                ?? QuestionFormDraft(form: form, checked: checked, typed: typed))
     }
 
     private var question: ChatQuestion { draft.question }
@@ -76,6 +78,7 @@ struct QuestionFormCard: View {
                     asideTitle: chat?.label, aside: chatInstead)
             }
         }
+        .onChange(of: draft) { _, draft in store.keepFormDraft(draft) }
         .onChange(of: draft.texts) { old, new in
             for index in new.indices where !old.indices.contains(index) || old[index] != new[index] {
                 store.keepTypedAnswer(new[index], field: index, on: card)

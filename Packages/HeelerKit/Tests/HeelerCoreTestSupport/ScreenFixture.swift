@@ -29,6 +29,7 @@ package enum ScreenFixture {
         "claude-50-preview-notes-open-cursor", "claude-51-ask-multiselect-checked",
         "claude-52-ask-multiselect-typed", "claude-53-ask-multiselect-typed-submit",
         "claude-54-ask-multiselect-typed-next", "claude-55-ask-multiselect-typed-review",
+        "claude-56-diff-panel-question", "claude-57-diff-panel-divider-question", "claude-58-diff-panel-short-pane-question",
     ]
 
     package static let codex = [

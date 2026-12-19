@@ -37098,6 +37098,29 @@
         }
       }
     },
+    "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again." : {
+      "comment" : "Chat notice when a Codex answer is unconfirmed",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を送信しましたが、Codexはまだ確認していません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Codex 尚未确认。再次发送前请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Codex 尚未確認。再次傳送前請檢查終端機。"
+          }
+        }
+      }
+    },
     "Heeler sent the answers and can't read Oh My Pi's review. Finish here or in the terminal." : {
       "localizations" : {
         "zh-Hans" : {
