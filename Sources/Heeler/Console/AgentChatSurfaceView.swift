@@ -526,6 +526,7 @@ struct AgentChatSurfaceView: View {
                 draft: sideChatDraft,
                 notice: presentationModel.sideChatNotice,
                 focusesOnAppear: presentationModel.focusesSideChatOnOpen,
+                voice: presentationModel.sideChatVoice,
                 send: { question in Task { await askSideQuestion(question) } },
                 stop: { Task { await stopSideQuestion() } },
                 clear: { Task { await clearSideChat() } },
@@ -572,7 +573,7 @@ struct AgentChatSurfaceView: View {
 
     private func askSideQuestion(_ question: String) async {
         guard let chat, let policy = sideQuestionPolicy, !presentationModel.isSendingSideQuestion else { return }
-        if let refusal = ChatSideQuestionRules.validate(question) {
+        if let refusal = ChatSideQuestionRules.validate(question, program: program) {
             presentationModel.sideChatNotice = refusal.message
             return
         }

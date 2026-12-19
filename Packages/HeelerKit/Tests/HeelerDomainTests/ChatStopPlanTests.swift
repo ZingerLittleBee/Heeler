@@ -21,7 +21,7 @@ struct ChatStopPlanTests {
         let plan = ChatStopPlan.standard(for: program)
 
         #expect(plan.keys == ["esc"])
-        #expect((plan.screenGuard != nil) == (program == .agy || program == .droid))
+        #expect((plan.screenGuard != nil) == (program == .agy || program == .droid || program == .omp))
         #expect(plan.wait == AgentStopWait.escape)
         #expect(plan.wait.window == .seconds(3))
         #expect(plan.wait.unconfirmedNotice == "Esc went, but the Agent still shows Working.")

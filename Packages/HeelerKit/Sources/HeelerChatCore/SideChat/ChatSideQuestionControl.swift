@@ -10,6 +10,9 @@ package enum ChatSideQuestionControl {
     }
 
     package static let busyReason = String(localized: "Available once the current side question finishes.")
+    package static let stopRefusal = String(
+        localized: "A side question is showing in the Agent's terminal, so Stop pressed nothing. Stop it in Side Chat, or close it in the terminal first."
+    )
 
     package static func preflight(program: ChatProgram, io: BlockedScreenIO) async -> ComposerRefusal? {
         guard let screen = try? await io.readScreen() else { return nil }
@@ -20,6 +23,12 @@ package enum ChatSideQuestionControl {
     package static func stop(question: String, program: ChatProgram, io: BlockedScreenIO) async -> Outcome {
         await press(program: program, io: io) { card in
             card.phase == .answering && card.shows(question)
+        }
+    }
+
+    package static func dismiss(question: String, program: ChatProgram, io: BlockedScreenIO) async -> Outcome {
+        await press(program: program, io: io) { card in
+            card.phase == .answered && card.shows(question)
         }
     }
 

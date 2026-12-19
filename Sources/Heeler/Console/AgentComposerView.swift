@@ -768,7 +768,7 @@ struct AgentComposerView: View {
     @ViewBuilder
     private var voiceButton: some View {
         if let voiceInput, inputMode == .composer {
-            AgentComposerVoiceButton(voice: store.voice, tint: secondaryActionTint) {
+            ComposerVoiceButton(voice: store.voice, tint: secondaryActionTint) {
                 let wasRecording = store.voice.isRecording
                 let wasResting = !store.voice.isBusy
                 if wasRecording {
@@ -1404,68 +1404,6 @@ struct AgentComposerSendButtonStyle: ButtonStyle {
     private var backgroundColor: Color {
         guard isEnabled else { return Color(uiColor: .label).opacity(0.12) }
         return isCommandMode ? Color.accentColor : Color(uiColor: .label)
-    }
-}
-
-private struct AgentComposerVoiceButton: View {
-    let voice: ComposerVoiceInput
-    let tint: Color
-    let action: () -> Void
-
-    var body: some View {
-        let activeTint = voice.isRecording ? Color(uiColor: .systemRed) : tint
-        Button(action: action) {
-            ZStack {
-                switch voice.phase {
-                case .starting, .transcribing, .downloadingModel:
-                    ProgressView()
-                        .controlSize(.small)
-                case .recording:
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                case .idle, .failed:
-                    Image(systemName: "mic")
-                        .font(.system(size: 15, weight: .semibold))
-                }
-            }
-            .foregroundStyle(activeTint)
-            .frame(width: 32, height: 32)
-            .background(activeTint.opacity(0.14), in: Circle())
-            .frame(width: 44, height: 44)
-            .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .allowsHitTesting(!isWaiting)
-        .accessibilityRespondsToUserInteraction(!isWaiting)
-        .accessibilityLabel("Voice Input")
-        .accessibilityValue(accessibilityValue)
-        .accessibilityHint(accessibilityHint)
-        .accessibilityIdentifier("composer.voice")
-    }
-
-    private var isWaiting: Bool {
-        switch voice.phase {
-        case .starting, .transcribing, .downloadingModel: true
-        case .idle, .recording, .failed: false
-        }
-    }
-
-    private var accessibilityValue: String {
-        switch voice.phase {
-        case .starting: String(localized: "Starting")
-        case .recording: String(localized: "Recording")
-        case .transcribing: String(localized: "Transcribing")
-        case .downloadingModel: String(localized: "Downloading Speech Model…")
-        case .idle, .failed: ""
-        }
-    }
-
-    private var accessibilityHint: String {
-        switch voice.phase {
-        case .idle, .failed: String(localized: "Records speech and adds its text to the draft")
-        case .recording: String(localized: "Stops recording and adds its text to the draft")
-        case .starting, .transcribing, .downloadingModel: ""
-        }
     }
 }
 

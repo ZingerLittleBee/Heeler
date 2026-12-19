@@ -349,7 +349,6 @@ package struct GrokScreen: Sendable {
             let text = withoutScrollbar(row.trimmedText)
             if text.hasPrefix("┌─ Resume session") || (text.contains("↑↓ nav") && text.contains("d delete"))
                 || (text.hasPrefix("┃") && text.contains("Rewind to which turn?"))
-                || (text.hasPrefix("╭─ /btw ") && text.hasSuffix("[Esc] ╮"))
             {
                 return text
             }

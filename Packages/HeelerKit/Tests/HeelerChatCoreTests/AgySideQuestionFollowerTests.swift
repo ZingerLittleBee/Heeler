@@ -314,7 +314,7 @@ struct AgySideQuestionFollowerTests {
 
         let polling = Task { await engine.followAgySideQuestions() }
         for await _ in entered { break }
-        await engine.wakeAgySideQuestions()
+        await engine.wakeSideQuestions()
         release.yield()
         #expect(await polling.value == nil)
 

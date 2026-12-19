@@ -6,6 +6,7 @@ package struct ChatSideQuestionObservation: Equatable, Sendable {
         case answering
         case answered(String)
         case failed(String)
+        case cancelled
         case ended
     }
 
@@ -39,6 +40,24 @@ package struct ChatSideQuestionObservation: Equatable, Sendable {
             return ChatSideQuestionObservation(
                 id: item.id, question: item.question, phase: phase, finishedAt: item.lastActivityAt)
         }
+    }
+}
+
+package struct ChatSideQuestionSnapshot: Equatable, Sendable {
+    package var observations: [ChatSideQuestionObservation]
+    package var isLive: Bool
+
+    package init(observations: [ChatSideQuestionObservation], isLive: Bool) {
+        self.observations = observations
+        self.isLive = isLive
+    }
+
+    package init(_ snapshot: AgySideQuestionSnapshot) {
+        self.init(observations: ChatSideQuestionObservation.agy(snapshot), isLive: snapshot.isLive)
+    }
+
+    package var holdsActivePace: Bool {
+        isLive && observations.contains { $0.phase == .answering }
     }
 }
 
@@ -133,6 +152,10 @@ package struct ChatSideChat: Equatable, Sendable {
     }
 
     package var isEmpty: Bool { entries.isEmpty }
+
+    package var awaitingConfirmation: Entry? {
+        entries.last { $0.awaitsSource && $0.state == .answering }
+    }
 
     package func entry(_ id: Entry.ID) -> Entry? {
         entries.first { $0.id == id }
@@ -300,6 +323,10 @@ package struct ChatSideChat: Equatable, Sendable {
         case .failed(let reason):
             if entries[index].state.isActive || entries[index].state == .unconfirmed {
                 entries[index].state = .failed(reason)
+            }
+        case .cancelled:
+            if entries[index].state.isActive || entries[index].state == .unconfirmed {
+                entries[index].state = .cancelled
             }
         case .ended:
             if entries[index].state.isActive {

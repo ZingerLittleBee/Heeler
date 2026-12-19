@@ -627,7 +627,9 @@ package actor ChatConversationEngine {
     private var agyWorkerPeek: PeekedConversation?
     private let agySideQuestionLimits: AgySideQuestionFollower.Limits
     private var agySideQuestions = AgySideQuestionFollower()
-    private var agySideQuestionWakes = 0
+    private var grokSideQuestions = GrokSideQuestionFollower()
+    private var ompSideQuestions = OmpSideQuestionFollower()
+    private var sideQuestionWakes = 0
     private var claudeAgentPeek: PeekedConversation?
     /// Where the Agent's own program keeps Transcripts, from a check of its process
     /// (ADR 0034): Claude Code's config dir, or Pi's or Oh My Pi's sessions folder.
@@ -1733,9 +1735,60 @@ package actor ChatConversationEngine {
         return agySwarm.snapshot(isLive: false, at: date)
     }
 
-    package func wakeAgySideQuestions() {
-        agySideQuestionWakes += 1
+    package func wakeSideQuestions() {
+        sideQuestionWakes += 1
         agySideQuestions.wake()
+        grokSideQuestions.wake()
+        ompSideQuestions.wake()
+    }
+
+    package func followSideQuestions(expectingActivity: Bool = false) async -> ChatSideQuestionSnapshot? {
+        switch reference.program {
+        case .agy:
+            return await followAgySideQuestions(expectingActivity: expectingActivity).map(ChatSideQuestionSnapshot.init)
+        case .grok:
+            return await followGrokSideQuestions(expectingActivity: expectingActivity)
+        case .omp:
+            return await followOmpSideQuestions(expectingActivity: expectingActivity)
+        case .claude, .codex, .pi, .opencode, .droid, .devin, .amp:
+            return nil
+        }
+    }
+
+    private func followGrokSideQuestions(expectingActivity: Bool) async -> ChatSideQuestionSnapshot? {
+        let date = now()
+        guard case .following(let path) = snapshot.phase, !snapshot.isFromCache, snapshot.readFailure == nil else {
+            return grokSideQuestions.snapshot(isLive: false)
+        }
+        var follower = grokSideQuestions
+        let wakes = sideQuestionWakes
+        let result = await follower.poll(
+            transcript: path, files: files, expectingActivity: expectingActivity, at: date,
+            isCancellation: Self.isCancellation)
+        if case .following(let currentPath) = snapshot.phase, currentPath == path {
+            if sideQuestionWakes != wakes { follower.wake() }
+            grokSideQuestions = follower
+            return result
+        }
+        return grokSideQuestions.snapshot(isLive: false)
+    }
+
+    private func followOmpSideQuestions(expectingActivity: Bool) async -> ChatSideQuestionSnapshot? {
+        let date = now()
+        guard case .following(let path) = snapshot.phase, !snapshot.isFromCache, snapshot.readFailure == nil else {
+            return ompSideQuestions.snapshot(isLive: false, at: date)
+        }
+        var follower = ompSideQuestions
+        let wakes = sideQuestionWakes
+        let result = await follower.poll(
+            transcript: path, files: files, expectingActivity: expectingActivity, at: date,
+            isCancellation: Self.isCancellation)
+        if case .following(let currentPath) = snapshot.phase, currentPath == path {
+            if sideQuestionWakes != wakes { follower.wake() }
+            ompSideQuestions = follower
+            return result
+        }
+        return ompSideQuestions.snapshot(isLive: false, at: date)
     }
 
     package func followAgySideQuestions(expectingActivity: Bool = false) async -> AgySideQuestionSnapshot? {
@@ -1749,7 +1802,7 @@ package actor ChatConversationEngine {
             return agySideQuestions.snapshot(isLive: false, at: date)
         }
         var follower = agySideQuestions
-        let wakes = agySideQuestionWakes
+        let wakes = sideQuestionWakes
         let result = await follower.poll(
             root: AgyTranscriptLocator.root(ofTranscript: path),
             parentID: parentID,
@@ -1760,7 +1813,7 @@ package actor ChatConversationEngine {
             at: date,
             isCancellation: Self.isCancellation)
         if case .following(let currentPath) = snapshot.phase, currentPath == path {
-            if agySideQuestionWakes != wakes { follower.wake() }
+            if sideQuestionWakes != wakes { follower.wake() }
             agySideQuestions = follower
             return result
         }

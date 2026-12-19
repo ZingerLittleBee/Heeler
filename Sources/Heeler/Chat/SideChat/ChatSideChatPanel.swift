@@ -11,13 +11,16 @@ struct ChatSideChatPanel: View {
     @Binding var draft: String
     let notice: String?
     let focusesOnAppear: Bool
+    let voice: ComposerVoiceInput
     let send: (String) -> Void
     let stop: () -> Void
     let clear: () -> Void
     let collapse: () -> Void
 
     @FocusState private var isFieldFocused: Bool
+    @State private var isVoiceSetupPresented = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
 
     private static let cornerRadius: CGFloat = 24
 
@@ -40,7 +43,34 @@ struct ChatSideChatPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.side-chat.panel")
         .onAppear {
+            voice.onTranscript = landVoiceText
             if focusesOnAppear, heldReason == nil { isFieldFocused = true }
+        }
+        .onDisappear {
+            voice.composerDidLeaveScreen()
+        }
+        .sheet(isPresented: $isVoiceSetupPresented) {
+            if let voiceInput {
+                NavigationStack {
+                    VoiceInputSettingsView(settings: voiceInput.settings, isSheet: true)
+                }
+            }
+        }
+    }
+
+    private func landVoiceText() {
+        guard let landed = voice.takeDraftText() else { return }
+        if !landed.text.isEmpty {
+            draft += VoiceInputSpacing.fitted(landed.text, after: draft.last, before: nil)
+        }
+        if landed.sends {
+            if canSend {
+                let question = draft
+                isFieldFocused = false
+                send(question)
+            }
+        } else if voice.streams, !landed.text.isEmpty, heldReason == nil {
+            isFieldFocused = true
         }
     }
 
@@ -216,7 +246,15 @@ struct ChatSideChatPanel: View {
     }
 
     private var canSend: Bool {
-        hasDraft && heldReason == nil && thread.activeEntry == nil && !isSending
+        hasDraft && heldReason == nil && thread.activeEntry == nil && !isSending && !voice.blocksSend
+    }
+
+    private var showsVoiceBar: Bool {
+        voiceInput != nil && voice.isBusy && !voice.showsRecorder
+    }
+
+    private var showsVoiceRecorder: Bool {
+        voiceInput != nil && voice.showsRecorder
     }
 
     private var caption: String? {
@@ -228,6 +266,14 @@ struct ChatSideChatPanel: View {
 
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if let voiceInput, !showsVoiceRecorder, let failure = voice.failure {
+                ComposerVoiceFailureRow(
+                    failure: failure,
+                    retry: { voiceInput.retry(voice) },
+                    openVoiceInputSettings: { isVoiceSetupPresented = true },
+                    dismiss: { voice.dismissFailure() })
+                    .padding(.horizontal, 6)
+            }
             if let caption {
                 Text(caption)
                     .font(.footnote)
@@ -236,20 +282,49 @@ struct ChatSideChatPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("chat.side-chat.notice")
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField(
-                    thread.isEmpty ? String(localized: "Ask on the side…") : String(localized: "Ask a follow-up…"),
-                    text: $draft, axis: .vertical
-                )
-                .lineLimit(1...4)
-                .font(.body)
-                .focused($isFieldFocused)
-                .disabled(heldReason != nil)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("chat.side-chat.field")
-                trailingButton
-                    .padding(.bottom, 4)
+            Group {
+                if let voiceInput, showsVoiceRecorder {
+                    ComposerLiveVoiceRecorder(
+                        voice: voice,
+                        draft: draft,
+                        selection: NSRange(location: (draft as NSString).length, length: 0),
+                        blocksSend: heldReason != nil || thread.activeEntry != nil || isSending,
+                        stop: { voiceInput.stop(voice) },
+                        send: { voiceInput.stop(voice, sending: true) },
+                        downloadModel: { voiceInput.downloadModel(voice) },
+                        restart: { voiceInput.start(voice) },
+                        retry: { voiceInput.retry(voice) },
+                        openVoiceInputSettings: { isVoiceSetupPresented = true })
+                    .padding(.vertical, 8)
+                    .padding(.trailing, 4)
+                } else {
+                    HStack(alignment: .bottom, spacing: 4) {
+                        if showsVoiceBar {
+                            ComposerVoiceBar(voice: voice) { voice.cancel() }
+                                .padding(.vertical, 6)
+                                .padding(.leading, -10)
+                        } else {
+                            TextField(
+                                thread.isEmpty
+                                    ? String(localized: "Ask on the side…") : String(localized: "Ask a follow-up…"),
+                                text: $draft, axis: .vertical
+                            )
+                            .lineLimit(1...4)
+                            .font(.body)
+                            .focused($isFieldFocused)
+                            .disabled(heldReason != nil)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("chat.side-chat.field")
+                        }
+                        voiceButton
+                            .padding(.bottom, 2)
+                        if !showsVoiceBar {
+                            trailingButton
+                                .padding(.bottom, 4)
+                        }
+                    }
+                }
             }
             .padding(.leading, 16)
             .padding(.trailing, 6)
@@ -258,7 +333,10 @@ struct ChatSideChatPanel: View {
                 Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous)
             )
             .overlay {
-                if isFieldFocused || hasDraft {
+                if voice.isInRecordingMode {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(Color(uiColor: .systemRed), lineWidth: 1.5)
+                } else if isFieldFocused || hasDraft {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .stroke(Color.accentColor.opacity(0.65), lineWidth: 1)
                 }
@@ -267,6 +345,27 @@ struct ChatSideChatPanel: View {
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
         .padding(.top, 4)
+    }
+
+    @ViewBuilder
+    private var voiceButton: some View {
+        if let voiceInput {
+            ComposerVoiceButton(voice: voice, tint: Color(uiColor: .label).opacity(0.72)) {
+                let wasRecording = voice.isRecording
+                let wasResting = !voice.isBusy
+                if wasRecording {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+                if voiceInput.toggle(voice) == .needsSetup {
+                    isVoiceSetupPresented = true
+                } else if wasResting, voice.phase == .starting {
+                    isFieldFocused = false
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                }
+            }
+            .disabled(heldReason != nil)
+            .opacity(heldReason != nil ? 0.38 : 1)
+        }
     }
 
     @ViewBuilder

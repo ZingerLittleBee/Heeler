@@ -295,16 +295,16 @@ import Testing
 
     @Test func aSideQuestionIsSentAsBtwWithItsWhitespaceFolded() {
         #expect(ChatSideQuestionRules.outgoingText("  why\n is  it slow? ") == "/btw why is it slow? ")
-        #expect(ChatSideQuestionRules.validate(" \n ") == .invalidText("Type a question first."))
-        #expect(ChatSideQuestionRules.validate("\u{200B}") == .invalidText("Type a question first."))
+        #expect(ChatSideQuestionRules.validate(" \n ", program: .agy) == .invalidText("Type a question first."))
+        #expect(ChatSideQuestionRules.validate("\u{200B}", program: .agy) == .invalidText("Type a question first."))
         #expect(
-            ChatSideQuestionRules.validate("a\u{1B}[2J")
+            ChatSideQuestionRules.validate("a\u{1B}[2J", program: .agy)
                 == .invalidText("The message contains terminal control characters."))
-        #expect(ChatSideQuestionRules.validate("why?") == nil)
+        #expect(ChatSideQuestionRules.validate("why?", program: .agy) == nil)
     }
 
-    @Test func onlyAgyOffersSideChat() {
-        #expect(ChatProgram.allCases.filter(ChatSideQuestionRules.supports) == [.agy])
+    @Test func agyGrokAndOmpOfferSideChat() {
+        #expect(ChatProgram.allCases.filter(ChatSideQuestionRules.supports) == [.omp, .grok, .agy])
     }
 
     private static func agyScreen(_ card: [String]) -> ANSIScreen {

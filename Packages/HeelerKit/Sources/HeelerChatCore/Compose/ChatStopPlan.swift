@@ -53,7 +53,15 @@ package struct ChatStopPlan: Sendable {
     /// Chat's Stop in each program.
     package static func standard(for program: ChatProgram) -> ChatStopPlan {
         switch program {
-        case .claude, .codex, .pi, .omp, .amp: .escape
+        case .claude, .codex, .pi, .amp: .escape
+        case .omp:
+            ChatStopPlan(
+                keys: ["esc"],
+                screenGuard: { context in
+                    ChatSideQuestionCard.read(context.screen, program: .omp) == nil
+                        ? .press : .refuse(ChatSideQuestionControl.stopRefusal)
+                },
+                wait: .escape, accessibilityHint: AgentComposerInterrupt.escapeHint)
         case .devin:
             ChatStopPlan(keys: ["esc", "esc"], screenGuard: DevinInputBox.stop, wait: .escape,
                          accessibilityHint: String(localized: "Presses Esc twice to interrupt Devin"))

@@ -12,6 +12,7 @@ struct ComposerVoiceButton: View {
     let action: () -> Void
 
     var body: some View {
+        let activeTint = voice.isRecording ? Color(uiColor: .systemRed) : tint
         Button(action: action) {
             ZStack {
                 switch voice.phase {
@@ -26,16 +27,15 @@ struct ComposerVoiceButton: View {
                         .font(.system(size: 15, weight: .semibold))
                 }
             }
-            .frame(width: 18, height: 18)
+            .foregroundStyle(activeTint)
+            .frame(width: 32, height: 32)
+            .background(activeTint.opacity(0.14), in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(.circle)
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.circle)
-        .tint(voice.isRecording ? Color(uiColor: .systemRed) : tint)
-        // Not `disabled`: that repaints the circle, near black in Dark Mode,
-        // and the mic should only gain its spinner.
+        .buttonStyle(.plain)
         .allowsHitTesting(!isWaiting)
         .accessibilityRespondsToUserInteraction(!isWaiting)
-        .frame(minWidth: 44, minHeight: 44)
         .accessibilityLabel("Voice Input")
         .accessibilityValue(accessibilityValue)
         .accessibilityHint(accessibilityHint)

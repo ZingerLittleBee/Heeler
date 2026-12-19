@@ -468,9 +468,8 @@ struct ChatSendRulesTests {
 
         #expect(Self.rules(.agy).validate("  /btw why") == sideChat)
         #expect(Self.rules(.agy).validate("/BTW") == sideChat)
-        #expect(
-            Self.rules(.grok).validate("/btw why")
-                == .invalidText("Chat can't follow Grok Build side questions yet. Ask in the terminal."))
+        #expect(Self.rules(.grok).validate("/btw why") == sideChat)
+        #expect(Self.rules(.omp).validate(" /Btw why") == sideChat)
         #expect(
             Self.rules(.claude).validate("/btw why")
                 == .invalidText("Chat can't follow Claude Code side questions yet. Ask in the terminal."))
