@@ -335,9 +335,8 @@ package struct QuestionFormDraft: Equatable {
     package private(set) var choices: [Int?]
     /// A multi-select question's checked options, by question.
     package private(set) var selections: [Set<Int>]
-    /// A typed answer, by question. It wins over a chosen option, and goes
-    /// with a multi-select question's checks where the form takes that.
     package private(set) var texts: [String]
+    private var optionsOverText: Set<Int> = []
     /// The questions skipped, where a page can be (`QuestionForm.skipsPageByPage`).
     package private(set) var skipped: Set<Int> = []
 
@@ -369,14 +368,26 @@ package struct QuestionFormDraft: Equatable {
             let written = form.writesInWithSelection && !text.isEmpty ? text : nil
             if !selections[index].isEmpty || written != nil { return .options(selections[index], text: written) }
         } else {
-            if !text.isEmpty { return .text(text) }
+            if usesText(at: index) { return .text(text) }
             if let choice = choices[index] { return .option(choice) }
         }
         return skipped.contains(index) ? .skipped : nil
     }
 
     package func isChosen(_ option: Int) -> Bool {
-        choices[page] == option && texts[page].trimmingCharacters(in: .whitespaces).isEmpty
+        choices[page] == option && !usesText(at: page)
+    }
+
+    package func usesText(at index: Int) -> Bool {
+        !optionsOverText.contains(index) && !texts[index].trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    package func persistedText(at index: Int) -> String {
+        guard form.questions.indices.contains(index), texts.indices.contains(index) else { return "" }
+        if form.questions[index].isMultiSelect || usesText(at: index) {
+            return texts[index]
+        }
+        return ""
     }
 
     package func isChecked(_ option: Int) -> Bool { selections[page].contains(option) }
@@ -388,7 +399,7 @@ package struct QuestionFormDraft: Equatable {
     /// previews a digit only shows the option's, so the page stays.
     package mutating func choose(_ option: Int) {
         choices[page] = option
-        texts[page] = ""
+        optionsOverText.insert(page)
         skipped.remove(page)
         if !isLastPage, !question.hasPreviews { page += 1 }
     }
@@ -400,7 +411,13 @@ package struct QuestionFormDraft: Equatable {
 
     package mutating func type(_ text: String) {
         texts[page] = text
+        optionsOverText.remove(page)
         if !text.trimmingCharacters(in: .whitespaces).isEmpty { skipped.remove(page) }
+    }
+
+    package mutating func selectText() {
+        optionsOverText.remove(page)
+        if !texts[page].trimmingCharacters(in: .whitespaces).isEmpty { skipped.remove(page) }
     }
 
     /// Skips the page shown, not the one on screen, and moves on as a
@@ -411,6 +428,7 @@ package struct QuestionFormDraft: Equatable {
         choices[page] = nil
         selections[page] = []
         texts[page] = ""
+        optionsOverText.remove(page)
         skipped.insert(page)
         if !isLastPage { page += 1 }
     }
