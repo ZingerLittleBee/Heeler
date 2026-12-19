@@ -17,7 +17,7 @@ package struct ChatSideQuestionCard: Equatable, Sendable {
 
     package static func read(_ screen: ANSIScreen, program: ChatProgram) -> ChatSideQuestionCard? {
         switch program {
-        case .agy: agy(screen.rows.map(\.trimmedText))
+        case .agy: agy(screen.rows[((screen.rows.lastIndex(where: AgyScreen.isExitLine) ?? -1) + 1)...].map(\.trimmedText))
         case .grok, .claude, .codex, .pi, .omp, .opencode, .droid, .devin, .amp: nil
         }
     }

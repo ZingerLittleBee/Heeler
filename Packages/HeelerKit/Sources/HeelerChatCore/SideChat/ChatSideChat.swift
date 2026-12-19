@@ -74,6 +74,7 @@ package struct ChatSideChat: Equatable, Sendable {
         package var sourceID: String?
         package var messageID: UUID?
         package var isUnread = false
+        var askEpoch = 0
 
         package init(
             id: UUID, question: String, origin: Origin, state: State, askedAt: Date,
@@ -110,6 +111,8 @@ package struct ChatSideChat: Equatable, Sendable {
     package private(set) var entries: [Entry] = []
     private var forgottenSourceIDs: Set<String> = []
     private var forgottenQuestions: [String] = []
+    private var askEpoch = 0
+    private var firstSeenEpochs: [String: Int] = [:]
 
     package init(entries: [Entry] = []) {
         self.entries = entries
@@ -137,7 +140,9 @@ package struct ChatSideChat: Equatable, Sendable {
 
     @discardableResult
     package mutating func ask(_ question: String, id: UUID = UUID(), at date: Date) -> Entry {
-        let entry = Entry(id: id, question: question, origin: .chat, state: .asking, askedAt: date)
+        askEpoch += 1
+        var entry = Entry(id: id, question: question, origin: .chat, state: .asking, askedAt: date)
+        entry.askEpoch = askEpoch
         entries.append(entry)
         return entry
     }
@@ -188,6 +193,9 @@ package struct ChatSideChat: Equatable, Sendable {
     package mutating func observe(
         _ observations: [ChatSideQuestionObservation], at date: Date, markUnread: Bool = true
     ) {
+        for observation in observations where firstSeenEpochs[observation.id] == nil {
+            firstSeenEpochs[observation.id] = askEpoch
+        }
         let byID = Dictionary(observations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var claimed = Set(entries.compactMap(\.sourceID))
         for index in entries.indices {
@@ -202,6 +210,7 @@ package struct ChatSideChat: Equatable, Sendable {
             guard
                 let observation = observations.last(where: { observation in
                     !claimed.contains(observation.id) && !forgottenSourceIDs.contains(observation.id)
+                        && firstSeenEpochs[observation.id, default: 0] >= entries[index].askEpoch
                         && observation.question.map { ChatSideQuestionRules.matches(entries[index].question, $0) }
                             == true
                 })
@@ -218,7 +227,10 @@ package struct ChatSideChat: Equatable, Sendable {
                 forgottenSourceIDs.insert(observation.id)
                 continue
             }
-            if entries.contains(where: { $0.awaitsSource && ChatSideQuestionRules.matches($0.question, question) }) {
+            if entries.contains(where: { entry in
+                entry.awaitsSource && firstSeenEpochs[observation.id, default: 0] >= entry.askEpoch
+                    && ChatSideQuestionRules.matches(entry.question, question)
+            }) {
                 continue
             }
             claimed.insert(observation.id)

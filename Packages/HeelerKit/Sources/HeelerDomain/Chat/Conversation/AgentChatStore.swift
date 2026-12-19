@@ -493,6 +493,7 @@ package final class AgentChatStore {
     package private(set) var agySwarm: AgySwarmSnapshot?
     package private(set) var agySideQuestions: AgySideQuestionSnapshot?
     package private(set) var sideChat = ChatSideChat()
+    @ObservationIgnored private var stoppingSideQuestions: Set<UUID> = []
     package private(set) var artifacts = ChatArtifactSnapshot()
     /// Isolated boolean for `ChatTurnSignals.isBackgroundWorkRunning` so 1-second
     /// Swarm / Background Work progress updates do not invalidate `AgentChatSurfaceView`.
@@ -1612,11 +1613,17 @@ package final class AgentChatStore {
     }
 
     package func stopSideQuestion(_ id: UUID) async -> ChatSideQuestionControl.Outcome {
-        guard let entry = sideChat.entry(id), entry.state == .answering else { return .notShowing }
+        guard let entry = sideChat.entry(id), entry.state == .answering,
+            stoppingSideQuestions.insert(id).inserted
+        else { return .notShowing }
+        defer { stoppingSideQuestions.remove(id) }
         let outcome = await ChatSideQuestionControl.stop(question: entry.question, program: program, io: screenIO)
         switch outcome {
-        case .sent, .notShowing:
+        case .sent:
             sideChat.cancel(id)
+            Task { [engine] in await engine?.wakeAgySideQuestions() }
+            wake()
+        case .notShowing:
             Task { [engine] in await engine?.wakeAgySideQuestions() }
             wake()
         case .failed:

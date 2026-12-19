@@ -162,6 +162,25 @@ import Testing
         #expect(dismissed.entry(again)?.answer == "New.")
     }
 
+    @Test func aNewQuestionDoesNotTakeASideQuestionThatWasThereBeforeIt() {
+        var thread = ChatSideChat()
+        thread.observe([.init(id: "side-1", question: nil, phase: .answering)], at: Self.at(1))
+        let id = thread.ask("What changed?", at: Self.at(2)).id
+        thread.sent(id, messageID: UUID())
+
+        thread.observe([.init(id: "side-1", question: "What changed?", phase: .answered("Old."))], at: Self.at(3))
+        #expect(thread.entry(id)?.sourceID == nil)
+        #expect(thread.entries.map(\.origin) == [.chat, .terminal])
+
+        thread.observe(
+            [
+                .init(id: "side-1", question: "What changed?", phase: .answered("Old.")),
+                .init(id: "side-2", question: "What changed?", phase: .answered("New.")),
+            ],
+            at: Self.at(4))
+        #expect(thread.entry(id)?.answer == "New.")
+    }
+
     @Test func aLongQuestionMatchesTheShortenedTextAgyRecords() {
         let question = String(repeating: "word ", count: 1000)
         var (thread, id) = Self.asked(question)
@@ -239,6 +258,21 @@ import Testing
                 == ChatSideQuestionCard(question: "what is 2+2?", phase: .answered))
         #expect(ChatSideQuestionCard.read(Self.agyScreen([" ┃ plain quote"]), program: .agy) == nil)
         #expect(ChatSideQuestionCard.read(Self.working, program: .grok) == nil)
+    }
+
+    @Test func aCardLeftAboveAnExitedAgyIsNotRead() async {
+        let exited = ANSIScreenDecoder.decode(
+            [
+                "  Antigravity CLI", " ┃ /btw what is 2+2?", " ┃ ⣽  Working... (Enter/Esc to cancel)",
+                String(repeating: "─", count: 60), ">", String(repeating: "─", count: 60),
+                "Resume with -c (or command below):", "agy -c", "$",
+            ].joined(separator: "\r\n"))
+        let terminal = Terminal([exited])
+
+        #expect(ChatSideQuestionCard.read(exited, program: .agy) == nil)
+        #expect(await ChatSideQuestionControl.preflight(program: .agy, io: Self.io(terminal)) == nil)
+        #expect(await ChatSideQuestionControl.stop(question: "what is 2+2?", program: .agy, io: Self.io(terminal)) == .notShowing)
+        #expect(await terminal.keys.isEmpty)
     }
 
     private actor Terminal {
