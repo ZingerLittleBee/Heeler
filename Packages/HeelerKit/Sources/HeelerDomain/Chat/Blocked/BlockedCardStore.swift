@@ -906,14 +906,20 @@ package final class BlockedCardStore {
             unconfirmedFingerprint = fingerprint
             finish(notice: String(localized: "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again."))
         case .delivered:
+            let isDecline = choice.reply == .cancel || choice.reply == .decline
             unsentAnswers?.forgetAnswers(to: fingerprint.value)
-            await io.recordAnswer?(choice.reply == .cancel || choice.reply == .decline ? .decline : .answer)
+            await io.recordAnswer?(isDecline ? .decline : .answer)
             let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
             if closed.isMet, let last = closed.last {
                 progress = .ready
                 unconfirmedFingerprint = nil
+                quietSince = clock.now()
                 record(action, on: shown)
                 present(last)
+                if isDecline {
+                    if content == .none { answerHandedTurnBack = true }
+                    composerFocusRequest += 1
+                }
             } else {
                 unconfirmedFingerprint = fingerprint
                 if let last = closed.last?.result.fingerprint, last.matches(fingerprint) {

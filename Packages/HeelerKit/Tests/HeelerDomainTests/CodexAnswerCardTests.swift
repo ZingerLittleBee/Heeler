@@ -148,9 +148,11 @@ struct CodexAnswerCardTests {
             paste: { _ in await host.typed() })
         io.answerCodex = { choice in await host.deliver(choice) }
         io.recordAnswer = { kind in await host.record(kind) }
-        let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
+        let clock = ManualClock()
+        let store = BlockedCardStore(program: .codex, io: io, clock: clock.clock)
         store.update(activity: .blocked)
         await store.refresh()
+        _ = clock.advance(.seconds(5))
         guard case .card(let card) = store.content else {
             Issue.record("No card")
             return
@@ -160,6 +162,60 @@ struct CodexAnswerCardTests {
         #expect(await host.choices.map(\.reply) == [.decline])
         #expect(await host.keys == 0)
         #expect(await host.recordedAnswers == [.decline])
+        #expect(store.content == .none)
+        #expect(store.composerFocusRequest == 1)
+        #expect(store.replacesComposer == false)
+    }
+
+    @Test func aDeclineThroughTheServerHandsTheTurnBackToTheComposer() async throws {
+        let host = CodexApprovalHost(outcome: .delivered)
+        var io = BlockedScreenIO(
+            readScreen: { try await host.read() },
+            sendKeys: { _ in await host.typed() },
+            paste: { _ in await host.typed() })
+        io.answerCodex = { choice in await host.deliver(choice) }
+        let clock = ManualClock()
+        let store = BlockedCardStore(program: .codex, io: io, clock: clock.clock)
+        store.update(activity: .blocked)
+        await store.refresh()
+        _ = clock.advance(.seconds(5))
+        guard case .card(let card) = store.content else {
+            Issue.record("No card")
+            return
+        }
+        let decline = try #require(card.dialog.options.first { $0.role == .decline })
+        await store.perform(.choose(ordinal: decline.ordinal), shownCard: card)
+
+        #expect(await host.choices.map(\.reply) == [.cancel])
+        #expect(await host.keys == 0)
+        #expect(store.content == .none)
+        #expect(store.composerFocusRequest == 1)
+        #expect(store.replacesComposer == false)
+    }
+
+    @Test func anApprovalThroughTheServerLeavesNoUnreadableCard() async throws {
+        let host = CodexApprovalHost(outcome: .delivered)
+        var io = BlockedScreenIO(
+            readScreen: { try await host.read() },
+            sendKeys: { _ in await host.typed() },
+            paste: { _ in await host.typed() })
+        io.answerCodex = { choice in await host.deliver(choice) }
+        let clock = ManualClock()
+        let store = BlockedCardStore(program: .codex, io: io, clock: clock.clock)
+        store.update(activity: .blocked)
+        await store.refresh()
+        _ = clock.advance(.seconds(5))
+        guard case .card(let card) = store.content else {
+            Issue.record("No card")
+            return
+        }
+        let approve = try #require(card.dialog.options.first { $0.role == .approve })
+        await store.perform(.choose(ordinal: approve.ordinal), shownCard: card)
+
+        #expect(await host.choices.map(\.reply) == [.accept])
+        #expect(await host.keys == 0)
+        #expect(store.content == .none)
+        #expect(store.composerFocusRequest == 0)
     }
 }
 
