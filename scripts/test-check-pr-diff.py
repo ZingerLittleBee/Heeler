@@ -44,6 +44,27 @@ class CommentLinesTests(unittest.TestCase):
         )
         self.assertEqual(CHECKER.comment_lines("A.swift", text), set())
 
+    def test_swift_single_line_raw_string_with_triple_quotes_does_not_swallow_comments(
+        self,
+    ) -> None:
+        text = (
+            'let q = #""""#\n'
+            'let s = #"""#\n'
+            'let after = 1\n'
+            '// real comment\n'
+        )
+        self.assertEqual(CHECKER.comment_lines("A.swift", text), {4})
+
+    def test_swift_bare_regex_literal_and_division(self) -> None:
+        text = (
+            'let r = /https?:\\/\\//\n'
+            'let m = s.wholeMatch(of: /Question (\\d+)\\/(\\d+): (.+)/)\n'
+            'let p = s.wholeMatch(of: /^[A-Za-z]:[\\\\\\/].*/)\n'
+            'let trailing = /a\\/b/ // real comment\n'
+            'let ratio = a / b // division comment\n'
+        )
+        self.assertEqual(CHECKER.comment_lines("A.swift", text), {4, 5})
+
     def test_trailing_comment_counts(self) -> None:
         self.assertEqual(CHECKER.comment_lines("a.js", "run(); // why\n"), {1})
 
@@ -62,6 +83,24 @@ class CommentLinesTests(unittest.TestCase):
         )
         self.assertEqual(CHECKER.comment_lines("a.mjs", text), {2, 3})
 
+    def test_tsx_jsx_text_urls_pass_while_jsx_and_trailing_comments_fail(self) -> None:
+        text = (
+            'export function Link() {\n'
+            '  const f = <T,>(x: T) => x;\n'
+            '  const g = <T extends string>(x: T) => x;\n'
+            '  const a = <div>https://example.com</div>; // trailing\n'
+            '  return (\n'
+            '    <>\n'
+            '      <a href="https://example.com" onClick={() => f(g("ok"))}>\n'
+            '        https://example.com/docs\n'
+            '      </a>\n'
+            '      {/* jsx comment */}\n'
+            '    </>\n'
+            '  );\n'
+            '}\n'
+        )
+        self.assertEqual(CHECKER.comment_lines("link.tsx", text), {4, 10})
+
     def test_shebang_and_swift_tools_version_pass(self) -> None:
         self.assertEqual(CHECKER.comment_lines("a.py", "#!/usr/bin/env python3\nx = 1\n"), set())
         self.assertEqual(CHECKER.comment_lines("a.sh", "#!/bin/sh\necho hi\n"), set())
@@ -74,6 +113,26 @@ class CommentLinesTests(unittest.TestCase):
     def test_shell_comments_not_hashes_in_expansions(self) -> None:
         text = 'echo "${#arr[@]}" "$#"\nls # list\necho \'# quoted\'\necho "a \\" # still quoted"\n'
         self.assertEqual(CHECKER.comment_lines("a.sh", text), {2})
+
+    def test_shell_heredoc_and_multiline_quotes_are_not_comments(self) -> None:
+        text = (
+            "#!/bin/sh\n"
+            "cat > out.sh <<'EOF'\n"
+            "#!/bin/sh\n"
+            "# inside single-quoted heredoc\n"
+            "EOF\n"
+            "cat <<-INDENT\n"
+            "\t# inside indented heredoc\n"
+            "\tINDENT\n"
+            'msg="line 1\n'
+            '# inside multiline double quote"\n'
+            "single='line 1\n"
+            "# inside multiline single quote'\n"
+            'read -r x <<< "$msg" # trailing comment after here-string\n'
+            'val="$(awk -F\'"\' \'{ print $2 }\' file)"\n'
+            "# real shell comment\n"
+        )
+        self.assertEqual(CHECKER.comment_lines("install.sh", text), {13, 15})
 
     def test_other_file_types_are_ignored(self) -> None:
         self.assertEqual(CHECKER.comment_lines("README.md", "# Title\n// text\n"), set())
@@ -139,6 +198,28 @@ class DiffTests(unittest.TestCase):
         self.assertEqual(
             self.commit(),
             ["CHANGELOG.md: leave it to the maintainer, who writes it at release time"],
+        )
+
+    def test_space_and_special_paths_are_checked(self) -> None:
+        self.write("Sources/My File.swift", "let x = 1 // added\n")
+        self.assertEqual(self.commit(), ["Sources/My File.swift:1: added comment"])
+
+    def test_renamed_space_path_keeps_existing_comments_and_flags_new_ones(self) -> None:
+        self.git("mv", "Sources/A.swift", "Sources/Renamed File.swift")
+        self.write(
+            "Sources/Renamed File.swift",
+            "// existing\nlet a = 1\n// added after rename\n",
+        )
+        self.assertEqual(self.commit(), ["Sources/Renamed File.swift:3: added comment"])
+
+    def test_missing_checked_file_reports_violation(self) -> None:
+        self.write("Sources/B.swift", "let b = 2\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "add")
+        (self.root / "Sources/B.swift").unlink()
+        self.assertEqual(
+            CHECKER.check_diff(self.root, "main"),
+            ["Sources/B.swift: changed file missing from working tree"],
         )
 
     def test_clean_change_passes(self) -> None:
