@@ -2246,12 +2246,30 @@ package final class ConsoleStore {
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
         }
+        if program == .codex, hostProjection is HostConsoleProjection {
+            source.screen.answerCodex = { [weak self] choice in
+                guard let self,
+                    let tui = try await self.projection(for: hostID) as? HostConsoleProjection,
+                    let path = try await tui.codexSharedServerSocketPath(paneID: paneID)
+                else { return .absent }
+                let socket = try await tui.withHostServices { try await $0.openWebSocket(socketPath: path) }
+                return await CodexAnswer.deliver(choice, over: socket)
+            }
+        }
         if program == .pi, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
             source.screen.answerPiQuestion = { callID, payload in
                 let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
                 let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
                 return PiQuestionAnswer.outcome(stdout: output)
+            }
+        }
+        if program == .claude, hostProjection is HostConsoleProjection {
+            source.screen.readHistory = { [weak self] in
+                guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection else {
+                    throw TransportError.cancelled
+                }
+                return try await tui.readAgentHistory(paneID, lines: 200)
             }
         }
         if program.pinsComposerToSession {
