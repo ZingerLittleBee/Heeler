@@ -57,6 +57,46 @@ test("an answer given in the terminal releases the wait", async (t) => {
   assert.deepEqual(readdirSync(dir), []);
 });
 
+test("PostToolUse for another call of the same tool leaves a waiting request open", async (t) => {
+  const dir = folder(t);
+  const { done } = hook(dir, "PermissionRequest", {
+    tool_name: "Read",
+    tool_input: { file_path: "/etc/hosts" },
+  });
+  const name = await waitingName(dir);
+  await hook(dir, "PostToolUse", {
+    tool_name: "Read",
+    tool_input: { file_path: "/tmp/unrelated.txt" },
+  }).done;
+  assert.equal(existsSync(join(dir, `${name}.open`)), true);
+  writeFileSync(join(dir, `${name}.json`), '{"decision":1}');
+  assert.deepEqual(await done, { code: 0, stdout: '{"decision":1}' });
+  assert.deepEqual(readdirSync(dir), [`${name}.sent`]);
+});
+
+test("PostToolUse clears only the matching call when tool_use_id or tool_input matches", async (t) => {
+  const dir = folder(t);
+  const kept = hook(dir, "PermissionRequest", {
+    tool_name: "Read",
+    tool_use_id: "toolu_keep",
+    tool_input: { file_path: "/etc/hosts" },
+  });
+  const keptName = await waitingName(dir);
+  await hook(dir, "PostToolUse", {
+    tool_name: "Read",
+    tool_use_id: "toolu_other",
+    tool_input: { file_path: "/etc/hosts" },
+  }).done;
+  assert.equal(existsSync(join(dir, `${keptName}.open`)), true);
+  await hook(dir, "PostToolUse", {
+    tool_name: "Read",
+    tool_use_id: "toolu_keep",
+    tool_input: { file_path: "/etc/hosts" },
+  }).done;
+  assert.deepEqual(await kept.done, { code: 0, stdout: "" });
+  assert.deepEqual(readdirSync(dir), []);
+});
+
 test("SIGTERM clears the request", async (t) => {
   const dir = folder(t);
   const { child, done } = hook(dir, "PermissionRequest");
