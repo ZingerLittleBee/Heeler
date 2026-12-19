@@ -2262,6 +2262,14 @@ package final class ConsoleStore {
                 return PiQuestionAnswer.outcome(stdout: output)
             }
         }
+        if program == .claude, hostProjection is HostConsoleProjection {
+            source.screen.readHistory = { [weak self] in
+                guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection else {
+                    throw TransportError.cancelled
+                }
+                return try await tui.readAgentHistory(paneID, lines: 200)
+            }
+        }
         if program.pinsComposerToSession {
             source.screen.hostName = host.name
             source.screen.droidTarget = { [weak self] in

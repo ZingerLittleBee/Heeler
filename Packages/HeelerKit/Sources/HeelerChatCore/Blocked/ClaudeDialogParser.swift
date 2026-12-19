@@ -19,12 +19,46 @@ package enum ClaudeDialogParser {
     package static let reviewPage = "Review your answers"
 
     package static func parse(_ screen: ANSIScreen) -> DialogParseResult {
+        let screen = ClaudeSidePanel.removed(from: screen)
         if ClaudeInputBox.locate(in: screen) != nil { return .none }
         if let trust = ClaudeTrustDialogReader.read(screen) { return trust }
         guard let block = ClaudeOptionBlock(screen: screen) else {
             return ClaudeLooseDialogReader.read(screen)
         }
         return ClaudeDialogReader(screen: screen, block: block).read()
+    }
+}
+
+private enum ClaudeSidePanel {
+    static func removed(from screen: ANSIScreen) -> ANSIScreen {
+        for rule in screen.rows.reversed() {
+            let width = rule.text.prefix { $0 == "─" }.count
+            guard width >= 20, width < screen.columns - 4,
+                screen.rows.allSatisfy({ $0.text(from: width).first.map { $0.isWhitespace || $0 == "│" } ?? true }),
+                screen.rows.contains(where: { $0.contentWidth > width && $0.trimmedText.hasSuffix("✕") })
+            else { continue }
+            return ANSIScreen(
+                rows: screen.rows.map { cut($0, to: width) },
+                reportedColumns: screen.reportedColumns.map { min($0, width) })
+        }
+        return screen
+    }
+
+    private static func cut(_ row: ScreenRow, to width: Int) -> ScreenRow {
+        let runs = row.runs.compactMap { run -> ScreenRun? in
+            if run.endColumn <= width { return run }
+            if run.column >= width { return nil }
+            var text = ""
+            var cells = 0
+            for character in run.text {
+                let next = cells + TerminalCellWidth.width(of: character)
+                if run.column + next > width { break }
+                text.append(character)
+                cells = next
+            }
+            return text.isEmpty ? nil : ScreenRun(text: text, style: run.style, column: run.column, width: cells)
+        }
+        return ScreenRow(index: row.index, runs: runs)
     }
 }
 
