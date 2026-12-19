@@ -1605,7 +1605,8 @@ struct AgentChatSurfaceView: View {
             focusRequest: chat?.blocked.composerFocusRequest ?? 0,
             keyboardDismissRequest: presentationModel.composerKeyboardDismissRequest,
             keyboardIsLeaving: keyboardIsLeaving,
-            supportsCommandMode: supportsCommandMode)
+            supportsCommandMode: supportsCommandMode,
+            composerButtons: console.composerButtons.layout(for: agent.hostID))
     }
 
     private var composerStatus: AgentStatus {
@@ -1658,7 +1659,9 @@ struct AgentChatSurfaceView: View {
             keyboardIsLeaving: keyboardIsLeaving,
             floatsOverConversation: true,
             interrupt: stopInterrupt,
-            supportsCommandMode: supportsCommandMode)
+            supportsCommandMode: supportsCommandMode,
+            buttonLayout: console.composerButtons.layout(for: hostID),
+            sendTo: composerSendTo)
         .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
         .frame(maxWidth: .infinity)
     }
@@ -3020,6 +3023,18 @@ struct AgentChatSurfaceView: View {
         console.hostStatuses[agent.hostID] == .connected
     }
 
+    private var composerSendTo: AgentComposerSendTo? {
+        guard console.capabilities(for: agent.hostID).composerSend else { return nil }
+        let sender = agent
+        return AgentComposerSendTo(
+            targets: console.sendToTargets(for: sender),
+            send: { [console] text, target in
+                try await console.sendToAgent(text, from: sender, to: target.id)
+            },
+            open: { id in onSwitch(id) },
+            offersMentions: chat?.agySwarm == nil)
+    }
+
     private var composerActions: AgentComposerActions {
         let removesSavedChat = console.isSavedChat(agent.id)
         let offers = AgentDetailMenuOffers(
@@ -3420,6 +3435,7 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var keyboardDismissRequest: Int
     var keyboardIsLeaving: Bool
     var supportsCommandMode: Bool
+    var composerButtons: ComposerButtonLayout
 }
 
 private struct ChatFloatingTimelineControlsOverlay: View {

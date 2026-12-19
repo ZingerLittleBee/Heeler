@@ -136,8 +136,29 @@ package enum ClaudeUserText: Sendable, Equatable {
     package static func peerMessages(in text: String) -> [String]? {
         guard let header = peerMessageHeaders.first(where: { text.hasPrefix($0) }) else { return nil }
         let body = text.dropFirst(header.count).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let tag = ClaudeText.leadingTag(of: body), externalTags.contains(tag) else { return nil }
-        return teammateMessages(ofTag: tag, in: body)
+        if let tag = ClaudeText.leadingTag(of: body), externalTags.contains(tag) {
+            return teammateMessages(ofTag: tag, in: body)
+        }
+        guard text.dropFirst(header.count).first?.isNewline == true else { return nil }
+        return socketMessage(in: body).map { [$0] }
+    }
+
+    private static let peerMessageFooter = "This came from another Claude session"
+
+    private static func socketMessage(in text: String) -> String? {
+        var body = text
+        if let footer = body.range(of: peerMessageFooter) { body = String(body[..<footer.lowerBound]) }
+        body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        var sender: String?
+        if ClaudeText.leadingTag(of: body) == "cross-session-message",
+            let block = ClaudeText.blocks(ofTag: "cross-session-message", in: body).first
+        {
+            sender = ClaudeText.attribute("from-name", in: block.openingTag)
+            body = block.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !body.isEmpty else { return nil }
+        let title = sender.map { String(localized: "Message from @\($0)") } ?? String(localized: "Message from another session")
+        return title + "\n" + body
     }
 
     /// Each `<tag>` block in `text` as the terminal lists it: "Message from
@@ -149,6 +170,7 @@ package enum ClaudeUserText: Sendable, Equatable {
         return blocks.map { block in
             let content = block.content.trimmingCharacters(in: .whitespacesAndNewlines)
             let sender = ClaudeText.attribute("teammate_id", in: block.openingTag)
+                ?? ClaudeText.attribute("from-name", in: block.openingTag)
             if let idle = idleNotification(content) {
                 let name = idle.from ?? sender
                 let title =
@@ -260,6 +282,7 @@ package struct ClaudeTeammateMessage: Sendable, Equatable {
             let object = ClaudeText.mailboxObject(content)
             guard
                 let sender = ClaudeText.attribute("teammate_id", in: block.openingTag)
+                ?? ClaudeText.attribute("from-name", in: block.openingTag)
                     ?? (object?["from"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
             else { return nil }
             let kind: Kind =

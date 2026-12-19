@@ -11,6 +11,19 @@ extension AgentComposerKeyboardPresentation {
     }
 }
 
+struct AgentComposerSendTo {
+    let targets: [SendToTarget]
+    let send: (String, SendToTarget) async throws -> SendToDelivery
+    let open: (SendToTarget.ID) -> Void
+    var offersMentions = true
+}
+
+enum AgentComposerSendToNotice: Equatable {
+    case sent(String)
+    case held(SendToTarget)
+    case failed(String)
+}
+
 struct AgentComposerActions {
     let canBegin: Bool
     let attachLinkCount: Int
@@ -160,6 +173,11 @@ struct AgentComposerView: View {
     /// Return and ⌘↩ send nothing.
     var offersSend = true
     var supportsCommandMode = false
+    var buttonLayout = ComposerButtonLayout.standard
+    var sendTo: AgentComposerSendTo? = nil
+    @State private var sendToTarget: SendToTarget?
+    @State private var sendToNotice: AgentComposerSendToNotice?
+    @State private var isSendingToAgent = false
     /// The app's microphone owner; absent in previews and tests, which
     /// leaves the mic out.
     @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
@@ -417,6 +435,14 @@ struct AgentComposerView: View {
                 outcomeUnknownRow(unanswered)
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
+            if let target = sendToTarget {
+                sendToChip(target)
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
+            }
+            if let notice = sendToNotice {
+                sendToNoticeRow(notice)
+                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
+            }
             if let voiceInput, !showsLiveVoiceRecorder, let failure = store.voice.failure {
                 ComposerVoiceFailureRow(
                     failure: failure,
@@ -459,6 +485,16 @@ struct AgentComposerView: View {
                     }
                 },
                 onDismiss: { isSuggestionsDismissed = true })
+        } else if let sendTo, sendTo.offersMentions, !store.isCommandMode, isInputFocused, !isSuggestionsDismissed,
+            let mention = AgentMentionTrigger.detect(draft: store.draft),
+            case let matches = mention.matches(in: sendTo.targets), !matches.isEmpty
+        {
+            AgentComposerMentionSuggestions(
+                targets: matches,
+                onSelect: { target in
+                    store.replaceTrailingToken(mention.token, with: target.paneID + " ")
+                },
+                onDismiss: { isSuggestionsDismissed = true })
         } else if let skills, let trigger = suggestionTrigger,
             isInputFocused, !isSuggestionsDismissed
         {
@@ -478,9 +514,8 @@ struct AgentComposerView: View {
     /// would drop the focus and any keyboard handoff in flight.
     private var editorRow: some View {
         HStack(spacing: 8) {
-            if isCollapsed, offersAddMenu {
-                addMenu
-                    .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
+            if isCollapsed {
+                ForEach(buttonLayout.left.filter(\.showsWhenFolded), id: \.self) { foldedButton($0) }
             }
             HStack(alignment: .top, spacing: 6) {
                 if store.isCommandMode {
@@ -543,8 +578,7 @@ struct AgentComposerView: View {
             .accessibilityElement(children: .contain)
             .modifier(ComposerVoiceCover(isCovered: coversEditorRow))
             if isCollapsed {
-                voiceButton
-                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
+                ForEach(buttonLayout.right.filter(\.showsWhenFolded), id: \.self) { foldedButton($0) }
                 primaryButton
                     .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown || showsLiveVoiceRecorder))
             }
@@ -553,10 +587,31 @@ struct AgentComposerView: View {
             if coversEditorRow {
                 HStack(spacing: 8) {
                     voiceBar
-                    Color.clear.frame(width: offersSend ? 44 + 8 + 44 : 44, height: 1)
+                    Color.clear.frame(width: foldedRightWidth, height: 1)
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func foldedButton(_ button: ComposerButton) -> some View {
+        switch button {
+        case .add:
+            if offersAddMenu {
+                addMenu
+                    .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
+            }
+        case .voice:
+            voiceButton
+                .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
+        case .commandMode, .links, .sendTo:
+            EmptyView()
+        }
+    }
+
+    private var foldedRightWidth: CGFloat {
+        let count = buttonLayout.right.filter(\.showsWhenFolded).count + (offersSend ? 1 : 0)
+        return CGFloat(max(count, 1)) * 44 + CGFloat(max(count - 1, 0)) * 8
     }
 
     private var commandPrefixChip: some View {
@@ -687,7 +742,14 @@ struct AgentComposerView: View {
                         voiceBar
                     }
                 }
-            voiceButton
+            ForEach(buttonLayout.right, id: \.self) { button in
+                if button == .voice {
+                    voiceButton
+                } else {
+                    composerButton(button)
+                        .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
+                }
+            }
             primaryButton
                 .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
         }
@@ -695,30 +757,144 @@ struct AgentComposerView: View {
 
     private var leadingActions: some View {
         HStack(spacing: 8) {
-            if offersAddMenu { addMenu }
-            if supportsCommandMode { commandModeButton }
-
-            if let links = linkPresentation {
-                Button {
-                    actions.showAttachLinks()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "link")
-                        Text("\(links.count)")
-                            .monospacedDigit()
-                    }
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(secondaryActionTint)
-                .font(.footnote.weight(.semibold))
-                .frame(minHeight: 44)
-                .accessibilityLabel("Attach Links")
-                .accessibilityValue(links.accessibilityValue)
-                .modifier(attachLinksPopover)
-            }
+            ForEach(buttonLayout.left, id: \.self) { composerButton($0) }
 
             Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private func composerButton(_ button: ComposerButton) -> some View {
+        switch button {
+        case .add:
+            if offersAddMenu { addMenu }
+        case .commandMode:
+            if supportsCommandMode { commandModeButton }
+        case .links:
+            linksButton
+        case .sendTo:
+            sendToButton
+        case .voice:
+            voiceButton
+        }
+    }
+
+    private var sendToButton: some View {
+        Menu {
+            if let sendTo, !sendTo.targets.isEmpty {
+                ForEach(sendTo.targets) { target in
+                    Button {
+                        sendToTarget = target
+                        sendToNotice = nil
+                    } label: {
+                        Text(verbatim: "\(target.name) · \(target.paneID)")
+                    }
+                }
+            } else {
+                Text("No other Agents on this Host")
+            }
+        } label: {
+            Image(systemName: "arrowshape.turn.up.right")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(sendToTarget == nil ? secondaryActionTint : Color.white)
+                .frame(width: 32, height: 32)
+                .background(
+                    sendToTarget == nil ? secondaryActionTint.opacity(0.14) : Color.accentColor,
+                    in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .opacity(sendTo == nil ? 0.38 : 1)
+        .disabled(sendTo == nil)
+        .accessibilityLabel("Send To")
+        .accessibilityIdentifier("composer.sendTo")
+    }
+
+    private func sendToChip(_ target: SendToTarget) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrowshape.turn.up.right")
+            Text("Next message goes to \(target.name)")
+                .lineLimit(1)
+            Button {
+                sendToTarget = nil
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stop sending to \(target.name)")
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func sendToNoticeRow(_ notice: AgentComposerSendToNotice) -> some View {
+        HStack(spacing: 8) {
+            switch notice {
+            case .sent(let name):
+                Label("Sent to \(name)", systemImage: "checkmark.circle")
+            case .held(let target):
+                Text("\(target.name) has not taken the message yet. Claude Code holds it until it is approved in the terminal, and drops it after 5 minutes.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open terminal") { sendTo?.open(target.id) }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+            case .failed(let message):
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.errorInk)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 4)
+        .accessibilityIdentifier("composer.sendTo.notice")
+    }
+
+    private func sendToAgent(_ sendTo: AgentComposerSendTo, _ target: SendToTarget) {
+        let text = store.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isSendingToAgent else { return }
+        isSendingToAgent = true
+        Task {
+            defer { isSendingToAgent = false }
+            do {
+                let delivery = try await sendTo.send(text, target)
+                store.replaceDraft(with: "")
+                sendToTarget = nil
+                sendToNotice = delivery == .held ? .held(target) : .sent(target.name)
+            } catch {
+                sendToNotice = .failed(
+                    (error as? TransportError)?.presentation.message ?? error.localizedDescription)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var linksButton: some View {
+        if let links = linkPresentation {
+            Button {
+                actions.showAttachLinks()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "link")
+                    Text("\(links.count)")
+                        .monospacedDigit()
+                }
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(secondaryActionTint)
+            .font(.footnote.weight(.semibold))
+            .frame(minHeight: 44)
+            .accessibilityLabel("Attach Links")
+            .accessibilityValue(links.accessibilityValue)
+            .modifier(attachLinksPopover)
         }
     }
 
@@ -831,6 +1007,10 @@ struct AgentComposerView: View {
 
     private func sendDraft() {
         guard offersSend else { return }
+        if let sendTo, let target = sendToTarget {
+            sendToAgent(sendTo, target)
+            return
+        }
         Task { await deliverDraft { await store.send(policy: activeSendPolicy) } }
     }
 
@@ -1197,6 +1377,61 @@ private struct ComposerCardSurface: ViewModifier {
                     .overlay { shape.fill(ThemeVeil.card) }
             }
         }
+    }
+}
+
+private struct AgentComposerMentionSuggestions: View {
+    let targets: [SendToTarget]
+    let onSelect: (SendToTarget) -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Agents")
+                    .font(.caption.weight(.semibold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss Agent Suggestions")
+            }
+            .padding(.horizontal, 14)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(targets) { target in
+                        Button {
+                            onSelect(target)
+                        } label: {
+                            HStack {
+                                Text(verbatim: target.paneID)
+                                    .font(.body.monospaced())
+                                Text(verbatim: target.name)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxHeight: 176)
+            .scrollBounceBehavior(.basedOnSize)
+            Divider()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Agent Suggestions")
     }
 }
 

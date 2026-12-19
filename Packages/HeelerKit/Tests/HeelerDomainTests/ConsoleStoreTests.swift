@@ -4011,6 +4011,49 @@ struct ConsoleStoreTests {
         #expect(await second.agentPromptParams.isEmpty, "a lost send must not run again")
     }
 
+    @Test func sendToTypesIntoTheTargetWhenTheHostCannotPromptAnAgent() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1"), .fixture(paneID: "w1:p2")]))
+        await transport.setAgentPromptFailure(TransportError.hostFeatureUnavailable(feature: "The Composer"))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("both Agents should arrive") { store.agents.count == 2 }
+        let sender = try #require(store.agents.first { $0.agent.paneID == "w1:p1" })
+        let target = try #require(store.agents.first { $0.agent.paneID == "w1:p2" })
+
+        let delivery = try await store.sendToAgent("hello", from: sender, to: target.id)
+
+        #expect(delivery == .typed)
+        let typed = AgentMessage.typedText("hello", from: "w1:p1", to: "w1:p2")
+        #expect(await transport.paneSendInputs.map(\.text) == [typed])
+        #expect(await transport.paneSendInputs.map(\.paneID) == ["w1:p2"])
+        #expect(await transport.agentSendKeysParams.map(\.keys) == [["enter"]])
+        #expect(await transport.agentSendKeysParams.map(\.target) == ["w1:p2"])
+    }
+
+    @Test func sendToPromptsTheTargetWhenTheHostCanPromptAnAgent() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1"), .fixture(paneID: "w1:p2")]))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("both Agents should arrive") { store.agents.count == 2 }
+        let sender = try #require(store.agents.first { $0.agent.paneID == "w1:p1" })
+        let target = try #require(store.agents.first { $0.agent.paneID == "w1:p2" })
+
+        let delivery = try await store.sendToAgent("hello", from: sender, to: target.id)
+
+        #expect(delivery == .typed)
+        #expect(await transport.agentPromptParams.map(\.target) == ["w1:p2"])
+        #expect(await transport.paneSendInputs.isEmpty)
+        #expect(await transport.agentSendKeysParams.isEmpty)
+    }
+
     @Test func leavingPastTheGracePeriodKeepsTheDetailsAgent() async throws {
         let host = Host.fixture()
         let transport = ScriptedTransport(

@@ -1439,6 +1439,28 @@
         }
       }
     },
+    "%@ has not taken the message yet. Claude Code holds it until it is approved in the terminal, and drops it after 5 minutes." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ はまだメッセージを受け取っていません。Claude Code はターミナルで承認されるまで保留し、5分後に破棄します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 尚未接收该消息。Claude Code 会保留它，直到在终端中批准，5 分钟后丢弃。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 尚未接收該訊息。Claude Code 會保留它，直到在終端機中核准，5 分鐘後捨棄。"
+          }
+        }
+      }
+    },
     "%@ hasn't reported a status." : {
       "comment" : "%@ is a program name",
       "localizations" : {
@@ -9291,6 +9313,28 @@
         }
       }
     },
+    "Add a Host to choose its Composer Buttons." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを追加すると、そのコンポーザのボタンを選べます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加主机后即可选择其输入框按钮。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增主機後即可選擇其輸入框按鈕。"
+          }
+        }
+      }
+    },
     "Add a Host to configure its Agent rows." : {
       "localizations" : {
         "ja" : {
@@ -10541,6 +10585,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以彩色膠囊顯示 Agent 狀態"
+          }
+        }
+      }
+    },
+    "Agent Suggestions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントの候補"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智能体建议"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理建議"
           }
         }
       }
@@ -12757,6 +12823,28 @@
         }
       }
     },
+    "Apply these buttons to all Hosts?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのボタンをすべてのホストに適用しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将这些按钮应用到所有主机？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要將這些按鈕套用到所有主機嗎？"
+          }
+        }
+      }
+    },
     "Apply these fields to all Hosts?" : {
       "localizations" : {
         "ja" : {
@@ -14642,6 +14730,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟通知之前"
+          }
+        }
+      }
+    },
+    "Beside Send" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信の横"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送旁边"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送旁邊"
           }
         }
       }
@@ -20756,6 +20866,50 @@
         }
       }
     },
+    "Composer Buttons" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンポーザのボタン"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入框按钮"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入框按鈕"
+          }
+        }
+      }
+    },
+    "Composer Preview" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンポーザのプレビュー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入框预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入框預覽"
+          }
+        }
+      }
+    },
     "Composer." : {
       "comment" : "VoiceOver announcement when focus moves to the Composer.",
       "localizations" : {
@@ -26831,6 +26985,28 @@
         }
       }
     },
+    "Dismiss Agent Suggestions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントの候補を閉じる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭智能体建议"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉代理建議"
+          }
+        }
+      }
+    },
     "Dismiss Commands" : {
       "localizations" : {
         "ja" : {
@@ -27378,6 +27554,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Droid 的钩子已上报此会话。待 Droid 自身日志确认后，“对话”就会跟进，这可能需要半分钟。如果长时间无进展，请在此终端中重启或恢复 Droid。"
+          }
+        }
+      }
+    },
+    "Each Host decides which buttons sit around the Composer in Chat and where. Open a Host to change them." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各ホストごとに、チャットのコンポーザ周りに置くボタンとその位置を決めます。ホストを開いて変更します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每台主机各自决定聊天输入框周围显示哪些按钮以及放在哪一侧。打开主机即可更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每台主機各自決定聊天輸入框周圍顯示哪些按鈕以及放在哪一側。開啟主機即可變更。"
           }
         }
       }
@@ -29407,6 +29605,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這裡的每個項目都以點開頭。"
+          }
+        }
+      }
+    },
+    "Every other Host already uses these buttons." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他のホストはすべてすでにこのボタンを使っています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他所有主机已在使用这些按钮。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他所有主機已在使用這些按鈕。"
           }
         }
       }
@@ -36689,6 +36909,28 @@
         }
       }
     },
+    "Heeler kept the saved data untouched. Every Host shows the standard buttons, and editing is paused until you reset." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存データはそのまま残してあります。すべてのホストで標準のボタンを表示し、リセットするまで編集は一時停止します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 保留了已保存的数据，未作改动。所有主机都显示标准按钮，重置之前暂停编辑。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 保留了已儲存的資料，未作更動。所有主機都顯示標準按鈕，重設之前暫停編輯。"
+          }
+        }
+      }
+    },
     "Heeler lists Amp threads by running amp on a macOS or Linux Host, and couldn't run it here." : {
       "localizations" : {
         "zh-Hans" : {
@@ -39615,6 +39857,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Herdr 的狀態文字。Heeler 以 status_badge 欄位或狀態環顯示狀態，不會顯示在這一列；加入 status 即可以文字顯示。"
+          }
+        }
+      }
+    },
+    "Hidden" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隐藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隱藏"
           }
         }
       }
@@ -44808,6 +45072,28 @@
         }
       }
     },
+    "Left of the Text" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストの左"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文本左侧"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字左側"
+          }
+        }
+      }
+    },
     "Less" : {
       "localizations" : {
         "ja" : {
@@ -46859,6 +47145,28 @@
         }
       }
     },
+    "Message from another session" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のセッションからのメッセージ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自另一会话的消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來自另一工作階段的訊息"
+          }
+        }
+      }
+    },
     "Message the Agent" : {
       "localizations" : {
         "ja" : {
@@ -47273,6 +47581,28 @@
         }
       }
     },
+    "Move Beside Send" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信の横へ移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到发送旁边"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到傳送旁邊"
+          }
+        }
+      }
+    },
     "Move Left" : {
       "localizations" : {
         "ja" : {
@@ -47367,6 +47697,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移到左側"
+          }
+        }
+      }
+    },
+    "Move to Left of the Text" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストの左へ移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到文本左侧"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到文字左側"
           }
         }
       }
@@ -48748,6 +49100,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下一个选项"
+          }
+        }
+      }
+    },
+    "Next message goes to %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次のメッセージは %@ に送られます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一条消息将发送给 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一則訊息將傳送給 %@"
           }
         }
       }
@@ -50616,6 +50990,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "檔案結尾沒有換行"
+          }
+        }
+      }
+    },
+    "No other Agents on this Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストに他のエージェントはありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机上没有其他智能体"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主機上沒有其他代理"
           }
         }
       }
@@ -54686,6 +55082,28 @@
         }
       }
     },
+    "Open terminal" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルを開く"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟終端機"
+          }
+        }
+      }
+    },
     "Open the Devin terminal to check the current turn before interrupting it." : {
       "localizations" : {
         "zh-Hans" : {
@@ -56145,6 +56563,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟安全輸入欄位，回應畫面上的密碼提示"
+          }
+        }
+      }
+    },
+    "Opens button actions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボタンの操作を開きます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开按钮操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟按鈕操作"
           }
         }
       }
@@ -64729,6 +65169,28 @@
         }
       }
     },
+    "Reset Saved Buttons" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したボタンをリセット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置已保存的按钮"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重設已儲存的按鈕"
+          }
+        }
+      }
+    },
     "Reset Saved Fields" : {
       "localizations" : {
         "ja" : {
@@ -64769,6 +65231,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要重設已儲存的 Agent 清單欄位嗎？"
+          }
+        }
+      }
+    },
+    "Reset saved Composer Buttons?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したコンポーザのボタンをリセットしますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置已保存的输入框按钮？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要重設已儲存的輸入框按鈕嗎？"
           }
         }
       }
@@ -67734,6 +68218,28 @@
         }
       }
     },
+    "Saved buttons can’t be read" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したボタンを読み込めません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取已保存的按钮"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取已儲存的按鈕"
+          }
+        }
+      }
+    },
     "Saved fields can’t be read" : {
       "localizations" : {
         "ja" : {
@@ -69087,6 +69593,28 @@
         }
       }
     },
+    "Sent to %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に送信しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已发送给 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已傳送給 %@"
+          }
+        }
+      }
+    },
     "Sent to the Agent as its first prompt. Line breaks become spaces. A long prompt is saved as a file on the Host for the Agent to read." : {
       "localizations" : {
         "ja" : {
@@ -70167,6 +70695,28 @@
         }
       }
     },
+    "Show Beside Send" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信の横に表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示在发送旁边"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示在傳送旁邊"
+          }
+        }
+      }
+    },
     "Show Changes" : {
       "localizations" : {
         "ja" : {
@@ -70381,6 +70931,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示主机问题"
+          }
+        }
+      }
+    },
+    "Show Left of the Text" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストの左に表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示在文本左侧"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示在文字左側"
           }
         }
       }
@@ -74083,6 +74655,28 @@
         }
       }
     },
+    "Stop sending to %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ への送信をやめる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止发送给 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止傳送給 %@"
+          }
+        }
+      }
+    },
     "Stop swarm worker" : {
       "localizations" : {
         "ja" : {
@@ -75880,6 +76474,28 @@
         }
       }
     },
+    "Tap a button to move it, hide it or show it. Changes save right away." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボタンをタップすると、移動、非表示、表示ができます。変更はすぐに保存されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按按钮即可移动、隐藏或显示它。更改会立即保存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下按鈕即可移動、隱藏或顯示。變更會立即儲存。"
+          }
+        }
+      }
+    },
     "Tap a directory to use it. Touch and hold for more." : {
       "localizations" : {
         "ja" : {
@@ -76710,6 +77326,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "該 Agent 已不在列表中。"
+          }
+        }
+      }
+    },
+    "That Agent is no longer on this Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのエージェントはこのホストにもういません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该智能体已不在此主机上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該代理已不在此主機上。"
+          }
+        }
+      }
+    },
+    "That Agent is not taking messages. Open it and try again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのエージェントはメッセージを受け付けていません。開いてもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该智能体未接收消息。请打开它后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該代理未接收訊息。請開啟後重試。"
           }
         }
       }
@@ -78084,6 +78744,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Herdr Core 主機上的輸入框"
+          }
+        }
+      }
+    },
+    "The Composer shows only Add and Voice Input while its text is folded. A button an Agent's program does not support stays hidden for that Agent." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストを折りたたんでいる間、コンポーザには追加と音声入力だけが表示されます。Agent のプログラムが対応していないボタンは、その Agent では非表示のままです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文本折叠时，输入框只显示“添加”和“语音输入”。Agent 的程序不支持的按钮，对该 Agent 仍保持隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字摺疊時，輸入框只顯示「新增」和「語音輸入」。Agent 的程式不支援的按鈕，對該 Agent 仍保持隱藏。"
           }
         }
       }
@@ -84466,6 +85148,29 @@
         }
       }
     },
+    "The other %lld Hosts' buttons are replaced with %@'s and saved right away. Changes you make here later stay on %@." : {
+      "comment" : "Apply to other Hosts confirmation. %1$lld is the other Host count; %2$@ and %3$@ are this Host's name.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他の %1$lld 台のホストのボタンは %2$@ のボタンに置き換えられ、すぐに保存されます。この後ここで行う変更は %3$@ にだけ反映されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另外 %1$lld 台主机的按钮将替换为 %2$@ 的设置并立即保存。此后在此处所做的更改仅作用于 %3$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他 %1$lld 個主機的按鈕會被取代為 %2$@ 的設定並立即儲存。你之後在此所做的變更只會留在 %3$@。"
+          }
+        }
+      }
+    },
     "The other %lld Hosts' rows, right sides included, are replaced with %@'s and saved right away. Changes you make here later stay on %@." : {
       "comment" : "Apply to other Hosts confirmation. %1$lld is the other Host count; %2$@ and %3$@ are this Host's name.",
       "localizations" : {
@@ -84485,6 +85190,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "其他 %lld 個主機的列（含右側欄位）會被取代為 %@ 的設定並立即儲存。你之後在此所做的變更只會留在 %@。"
+          }
+        }
+      }
+    },
+    "The other Host's buttons are replaced with %@'s and saved right away. Changes you make here later stay on %@." : {
+      "comment" : "Apply to other Hosts confirmation. Both arguments are this Host's name.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他のホストのボタンは %1$@ のボタンに置き換えられ、すぐに保存されます。この後ここで行う変更は %2$@ にだけ反映されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一台主机的按钮将替换为 %1$@ 的设置并立即保存。此后在此处所做的更改仅作用于 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他主機的按鈕會被取代為 %1$@ 的設定並立即儲存。你之後在此所做的變更只會留在 %2$@。"
           }
         }
       }
@@ -85574,6 +86302,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取已儲存的 Agent 清單欄位。沒有任何變更。請重設已儲存的欄位以重新開始。"
+          }
+        }
+      }
+    },
+    "The saved Composer Buttons could not be read. Nothing was changed. Reset Saved Buttons to start over." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したコンポーザのボタンを読み込めませんでした。何も変更していません。最初からやり直すには「保存したボタンをリセット」を使います。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取已保存的输入框按钮，未作任何更改。请重置已保存的按钮以重新开始。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取已儲存的輸入框按鈕，未作任何變更。請重設已儲存的按鈕以重新開始。"
           }
         }
       }
@@ -87274,6 +88024,28 @@
         }
       }
     },
+    "The unreadable saved buttons are deleted. Every Host returns to the standard buttons and can be edited again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込めない保存済みのボタンは削除されます。すべてのホストが標準のボタンに戻り、再び編集できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取的已保存按钮将被删除。所有主机恢复为标准按钮，并可再次编辑。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取的已儲存按鈕將被刪除。所有主機恢復為標準按鈕，並可再次編輯。"
+          }
+        }
+      }
+    },
     "The unreadable saved fields are deleted. Every Host returns to its Herdr fields and can be edited again." : {
       "localizations" : {
         "ja" : {
@@ -87470,6 +88242,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主題"
+          }
+        }
+      }
+    },
+    "These buttons could not be saved." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボタンの配置を保存できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存这些按钮。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存這些按鈕。"
           }
         }
       }
