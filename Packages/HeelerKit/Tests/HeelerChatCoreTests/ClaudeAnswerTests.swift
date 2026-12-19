@@ -110,6 +110,7 @@ struct ClaudeAnswerTests {
         try FileManager.default.copyItem(at: source, to: folder.appendingPathComponent("hook.sh"))
 
         let hook = try Self.shell([folder.appendingPathComponent("hook.sh").path], folder: folder)
+        defer { Self.stop(hook.process) }
         try hook.input.write(
             contentsOf: Data(
                 #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"touch 'a b'"}}"#.utf8))
@@ -119,15 +120,15 @@ struct ClaudeAnswerTests {
         var waiting: [ClaudeAnswer.Waiting] = []
         for _ in 0..<100 where waiting.isEmpty {
             try await Task.sleep(for: .milliseconds(50))
-            waiting = ClaudeAnswer.waiting(stdout: try Self.run(list, folder: folder))
+            waiting = ClaudeAnswer.waiting(stdout: try await Self.run(list, folder: folder))
         }
         let found = try #require(ClaudeAnswer.decision(.allow, for: Self.command, among: waiting))
         let delivery = ClaudeAnswer.deliveryScript(name: found.name, payload: found.payload)
 
-        #expect(ClaudeAnswer.outcome(stdout: try Self.run(delivery, folder: folder)) == .delivered)
-        hook.process.waitUntilExit()
+        try #require(ClaudeAnswer.outcome(stdout: try await Self.run(delivery, folder: folder)) == .delivered)
+        try #require(await Self.waitForExit(hook.process))
         #expect(hook.output.readDataToEndOfFile() == found.payload)
-        #expect(ClaudeAnswer.outcome(stdout: try Self.run(delivery, folder: folder)) == .absent)
+        #expect(ClaudeAnswer.outcome(stdout: try await Self.run(delivery, folder: folder)) == .absent)
     }
 
     @Test func anImmediateStopDoesNotHideASentDelivery() async throws {
@@ -141,6 +142,7 @@ struct ClaudeAnswerTests {
         try FileManager.default.copyItem(at: source, to: hookPath)
 
         let hook = try Self.shell([hookPath.path], folder: folder)
+        defer { Self.stop(hook.process) }
         try hook.input.write(
             contentsOf: Data(
                 #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"touch 'a b'"}}"#.utf8))
@@ -150,23 +152,25 @@ struct ClaudeAnswerTests {
         var waiting: [ClaudeAnswer.Waiting] = []
         for _ in 0..<100 where waiting.isEmpty {
             try await Task.sleep(for: .milliseconds(50))
-            waiting = ClaudeAnswer.waiting(stdout: try Self.run(list, folder: folder))
+            waiting = ClaudeAnswer.waiting(stdout: try await Self.run(list, folder: folder))
         }
         let found = try #require(
             ClaudeAnswer.decision(.denyWithNote("use ls"), for: Self.command, among: waiting))
         let delivery = ClaudeAnswer.deliveryScript(name: found.name, payload: found.payload)
 
-        let stopTask = Task.detached {
-            hook.process.waitUntilExit()
+        let stopTask = Task {
+            guard await Self.waitForExit(hook.process) else { return false }
             let stop = try Self.shell([hookPath.path], folder: folder)
+            defer { Self.stop(stop.process) }
             try stop.input.write(contentsOf: Data(#"{"hook_event_name":"Stop"}"#.utf8))
             try stop.input.close()
-            stop.process.waitUntilExit()
+            return await Self.waitForExit(stop.process)
         }
+        defer { stopTask.cancel() }
 
-        let outcome = ClaudeAnswer.outcome(stdout: try Self.run(delivery, folder: folder))
-        try await stopTask.value
-        #expect(outcome == .delivered)
+        let outcome = ClaudeAnswer.outcome(stdout: try await Self.run(delivery, folder: folder))
+        try #require(outcome == .delivered)
+        try #require(try await stopTask.value)
         #expect(hook.output.readDataToEndOfFile() == found.payload)
         let remaining = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         #expect(remaining == ["hook.sh"])
@@ -174,8 +178,10 @@ struct ClaudeAnswerTests {
 
     @Test func aDelayedClaimReportsUnknownInsteadOfAbsent() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("claude-answers-\(UUID())")
-        let shimDir = folder.appendingPathComponent("bin")
-        try FileManager.default.createDirectory(at: shimDir, withIntermediateDirectories: true)
+        let hookBin = folder.appendingPathComponent("hook-bin")
+        let deliveryBin = folder.appendingPathComponent("delivery-bin")
+        try FileManager.default.createDirectory(at: hookBin, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: deliveryBin, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         var repository = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { repository.deleteLastPathComponent() }
@@ -184,14 +190,15 @@ struct ClaudeAnswerTests {
         try FileManager.default.copyItem(at: source, to: hookPath)
 
         let release = folder.appendingPathComponent("release")
-        let catShim = shimDir.appendingPathComponent("cat")
+        let catShim = hookBin.appendingPathComponent("cat")
         try Data(
             """
             #!/bin/sh
             if [ "$#" -gt 0 ]; then
+              : > "$HEELER_CLAUDE_ANSWERS_DIR/claimed"
               i=0
               while [ ! -e "$HEELER_CLAUDE_ANSWERS_DIR/release" ] && [ "$i" -lt 600 ]; do
-                sleep 0.05
+                /bin/sleep 0.05
                 i=$((i + 1))
               done
             fi
@@ -200,12 +207,36 @@ struct ClaudeAnswerTests {
         ).write(to: catShim)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: catShim.path)
 
-        let hook = try Self.shell([hookPath.path], folder: folder, path: "\(shimDir.path):/usr/bin:/bin")
+        let hookSleepShim = hookBin.appendingPathComponent("sleep")
+        try Data(
+            """
+            #!/bin/sh
+            exec /bin/sleep 0.05
+            """.utf8
+        ).write(to: hookSleepShim)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hookSleepShim.path)
+
+        let deliverySleepShim = deliveryBin.appendingPathComponent("sleep")
+        try Data(
+            """
+            #!/bin/sh
+            if [ ! -e "$HEELER_CLAUDE_ANSWERS_DIR/waited" ]; then
+              : > "$HEELER_CLAUDE_ANSWERS_DIR/waited"
+              i=0
+              while [ ! -e "$HEELER_CLAUDE_ANSWERS_DIR/claimed" ] && [ "$i" -lt 200 ]; do
+                /bin/sleep 0.05
+                i=$((i + 1))
+              done
+            fi
+            exit 0
+            """.utf8
+        ).write(to: deliverySleepShim)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: deliverySleepShim.path)
+
+        let hook = try Self.shell([hookPath.path], folder: folder, path: "\(hookBin.path):/usr/bin:/bin")
         defer {
             FileManager.default.createFile(atPath: release.path, contents: nil)
-            if hook.process.isRunning {
-                hook.process.terminate()
-            }
+            Self.stop(hook.process)
         }
         try hook.input.write(
             contentsOf: Data(
@@ -216,21 +247,22 @@ struct ClaudeAnswerTests {
         var waiting: [ClaudeAnswer.Waiting] = []
         for _ in 0..<100 where waiting.isEmpty {
             try await Task.sleep(for: .milliseconds(50))
-            waiting = ClaudeAnswer.waiting(stdout: try Self.run(list, folder: folder))
+            waiting = ClaudeAnswer.waiting(stdout: try await Self.run(list, folder: folder))
         }
         let found = try #require(ClaudeAnswer.decision(.allow, for: Self.command, among: waiting))
         let delivery = ClaudeAnswer.deliveryScript(name: found.name, payload: found.payload)
 
-        let outcome = ClaudeAnswer.outcome(stdout: try Self.run(delivery, folder: folder))
+        let outcome = ClaudeAnswer.outcome(
+            stdout: try await Self.run(delivery, folder: folder, path: "\(deliveryBin.path):/usr/bin:/bin"))
         FileManager.default.createFile(atPath: release.path, contents: nil)
-        #expect(outcome == .unknown)
-        hook.process.waitUntilExit()
+        try #require(outcome == .unknown)
+        try #require(await Self.waitForExit(hook.process))
         #expect(hook.output.readDataToEndOfFile() == found.payload)
     }
 
-    @Test func aHostWithoutTheHookSaysItIsOff() throws {
+    @Test func aHostWithoutTheHookSaysItIsOff() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("claude-answers-\(UUID())")
-        let output = try Self.run(ClaudeAnswer.listScript(processIDs: [1]), folder: folder)
+        let output = try await Self.run(ClaudeAnswer.listScript(processIDs: [1]), folder: folder)
         #expect(ClaudeAnswer.isOff(stdout: output))
     }
 
@@ -249,13 +281,38 @@ struct ClaudeAnswerTests {
         return (process, input.fileHandleForWriting, output.fileHandleForReading)
     }
 
-    private static func run(_ script: Data, folder: URL) throws -> String {
-        let shell = try shell([], folder: folder)
-        try shell.input.write(contentsOf: script)
-        try shell.input.close()
-        let output = shell.output.readDataToEndOfFile()
-        shell.process.waitUntilExit()
-        return String(decoding: output, as: UTF8.self)
+    private static func run(
+        _ script: Data, folder: URL, path: String = "/usr/bin:/bin"
+    ) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let shell = try shell([], folder: folder, path: path)
+                    try shell.input.write(contentsOf: script)
+                    try shell.input.close()
+                    let output = shell.output.readDataToEndOfFile()
+                    shell.process.waitUntilExit()
+                    continuation.resume(returning: String(decoding: output, as: UTF8.self))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private static func waitForExit(_ process: Process, timeout: Duration = .seconds(15)) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while process.isRunning && ContinuousClock.now < deadline {
+            if Task.isCancelled { return false }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return !process.isRunning
+    }
+
+    private static func stop(_ process: Process) {
+        if process.isRunning {
+            process.terminate()
+        }
     }
 
     @Test func theAnswerHooksAreAddedAndRemovedAlone() throws {
