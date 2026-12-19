@@ -227,3 +227,29 @@ test("the hook is installed under the home folder and refreshed", (t) => {
   installClaudeAnswerHook({ home });
   assert.equal(readFileSync(target, "utf8"), readFileSync(SCRIPT, "utf8"));
 });
+
+test("hook awk regexes use POSIX-portable bracket expressions and parse fields after nested arrays", async (t) => {
+  const script = readFileSync(SCRIPT, "utf8");
+  assert.doesNotMatch(script, /\/[^/\n]*\[[^/\n]*\\[[\]]/);
+
+  const dir = folder(t);
+  const kept = hook(dir, "PermissionRequest", {
+    tool_name: "Bash",
+    tool_input: { command: "ls", args: [1, { nested: [2, 3] }] },
+    tool_use_id: "toolu_after_nested",
+  });
+  const keptName = await waitingName(dir);
+  await hook(dir, "PostToolUse", {
+    tool_name: "Bash",
+    tool_input: { command: "pwd", args: [4, { nested: [5, 6] }] },
+    tool_use_id: "toolu_other_after_nested",
+  }).done;
+  assert.equal(existsSync(join(dir, `${keptName}.open`)), true);
+  await hook(dir, "PostToolUse", {
+    tool_name: "Bash",
+    tool_input: { command: "ls", args: [1, { nested: [2, 3] }] },
+    tool_use_id: "toolu_after_nested",
+  }).done;
+  assert.deepEqual(await kept.done, { code: 0, stdout: "" });
+  assert.deepEqual(readdirSync(dir), []);
+});

@@ -80,7 +80,7 @@ json_field() {
 
       seg = $0
       gsub(/[ \t\r\n]+/, "", seg)
-      gsub(/[{}\[\],:]/, "\n&\n", seg)
+      gsub(/[][{},:]/, "\n&\n", seg)
       n = split(seg, tok, "\n")
       for (j = 1; j <= n; j++) {
         c = tok[j]
