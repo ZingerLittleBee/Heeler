@@ -6885,7 +6885,7 @@ extension ConsoleStore: NotificationTransportProvider {
         return PortPreviewSession(link: link, hostName: host.machineName, directory: directory, target: target)
     }
 
-    private func catalogHost(_ hostID: Host.ID) -> Host? {
+    package func catalogHost(_ hostID: Host.ID) -> Host? {
         catalog.first { $0.id == hostID }
     }
 
