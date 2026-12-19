@@ -3096,7 +3096,7 @@ struct AgentChatSurfaceView: View {
             })
         let effort: AgentComposerPicker? =
             state.flatMap { state in
-                guard state.canSetThinking, !state.levels.isEmpty else { return nil }
+                guard state.canSetThinking, state.levels.count > 1 else { return nil }
                 return AgentComposerPicker(
                     title: state.thinking ?? String(localized: "Effort"),
                     choices: state.levels.map { (id: $0, title: $0) }, selectedID: state.thinking,

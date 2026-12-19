@@ -195,7 +195,7 @@ suite("model switching for Pi and Oh My Pi", () => {
     const pi = fakePi();
     bridgeModelSwitch(pi.program, folder);
     await pi.fire("session_start");
-    const levels = ["low", "medium", "high", "xhigh"];
+    const levels = ["off", "minimal", "low", "medium", "high"];
     for (let i = 0; i < 20; i++) {
       const target = levels[i % levels.length];
       rmSync(join(folder, "sess-1.result.json"), { force: true });
@@ -204,5 +204,40 @@ suite("model switching for Pi and Oh My Pi", () => {
       assert.deepEqual(read("sess-1.result.json"), { ok: true });
       assert.equal(read("sess-1.json").thinking, target);
     }
+  });
+
+  test("published thinking levels match Pi's thinkingLevelMap rules", async () => {
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    assert.deepEqual(read("sess-1.json").levels, ["off", "minimal", "low", "medium", "high"]);
+
+    pi.state.model = MODELS[1];
+    await pi.fire("model_select");
+    assert.deepEqual(read("sess-1.json").levels, ["off"]);
+
+    pi.state.model = {
+      provider: "anthropic",
+      id: "sonnet",
+      name: "Sonnet",
+      reasoning: true,
+      thinkingLevelMap: { minimal: null, xhigh: "xhigh", max: "max" },
+    };
+    await pi.fire("model_select");
+    assert.deepEqual(read("sess-1.json").levels, ["off", "low", "medium", "high", "xhigh", "max"]);
+  });
+
+  test("a clamped thinking level is refused instead of reporting ok", async () => {
+    const pi = fakePi();
+    pi.program.setThinkingLevel = () => {
+      pi.state.level = "high";
+      void pi.fire("thinking_level_select");
+    };
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    request({ thinking: "xhigh" });
+    await until(() => existsSync(join(folder, "sess-1.result.json")), "clamped result");
+    assert.deepEqual(read("sess-1.result.json"), { ok: false, code: "unsupported_level" });
+    assert.equal(read("sess-1.json").thinking, "high");
   });
 });

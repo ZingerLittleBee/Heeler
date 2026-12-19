@@ -264,7 +264,19 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
 
 const MODEL_POLL_MS = 300;
 const MODEL_STALE_MS = 24 * 60 * 60 * 1000;
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"];
+const EXTENDED_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+function supportedThinkingLevels(model) {
+  if (!model) return [];
+  if (Array.isArray(model.thinkingLevels)) return model.thinkingLevels;
+  if (!model.reasoning) return ["off"];
+  return EXTENDED_THINKING_LEVELS.filter((level) => {
+    const mapped = model.thinkingLevelMap?.[level];
+    if (mapped === null) return false;
+    if (level === "xhigh" || level === "max") return mapped !== undefined;
+    return true;
+  });
+}
 
 export function modelsFolder(env = process.env) {
   return env.HEELER_PI_MODELS_DIR || join(homedir(), ".heeler", "pi-models");
@@ -311,11 +323,7 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       const models = await availableModels(program, context);
       const current = context.model ?? context.models?.current?.();
       const thinking = program.getThinkingLevel?.() ?? null;
-      const levels = Array.isArray(current?.thinkingLevels)
-        ? current.thinkingLevels
-        : current?.reasoning
-          ? THINKING_LEVELS
-          : [];
+      const levels = supportedThinkingLevels(current);
       const state = {
         models: models.map((model) => ({ provider: model.provider, id: model.id, name: model.name ?? model.id })),
         current: current && models.some((model) => model.provider === current.provider && model.id === current.id)
@@ -362,6 +370,10 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       if (typeof request.thinking === "string") {
         if (typeof program.setThinkingLevel !== "function") return writeResult({ ok: false, code: "unsupported_thinking" });
         program.setThinkingLevel(request.thinking);
+        if (typeof program.getThinkingLevel === "function" && program.getThinkingLevel() !== request.thinking) {
+          await publish();
+          return writeResult({ ok: false, code: "unsupported_level" });
+        }
       }
       await publish();
       return writeResult({ ok: true });
