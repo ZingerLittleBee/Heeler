@@ -380,7 +380,7 @@ package struct TranscriptFollower: Sendable {
             RemoteFileRange(
                 path: path, offset: anchorStart, maxBytes: firstMaxBytes,
                 skipFileSize: status.size != nil))
-        guard let reportedLength = firstSlice.length ?? status.size else { return .missing }
+        guard let reportedLength = firstSlice.length else { return .missing }
         let reported = status.size.map { max($0, reportedLength) } ?? reportedLength
         knownSize = reported
         var initialNew = Data()

@@ -2776,7 +2776,9 @@ package final class AgentChatStore {
             || agySideQuestions?.holdsActivePace == true
             || sideChat.isAnswering
         { return active }
-        return isVisible ? timing.visibleIdleInterval : timing.idleInterval
+        return isVisible
+            ? max(active, min(timing.idleInterval, timing.visibleIdleInterval))
+            : timing.idleInterval
     }
 
     private func readTimedOutConversationNow() {
