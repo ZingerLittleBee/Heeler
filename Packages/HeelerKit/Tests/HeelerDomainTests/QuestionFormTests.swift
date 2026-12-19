@@ -308,6 +308,28 @@ struct QuestionFormTests {
         #expect(review.subject.reviewAnswers.map(\.answer) == ["Red", answer])
     }
 
+    @Test func aWaitingHookTakesClaudesAnswersWithoutKeys() async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let hook = FakeClaudeHook(outcome: .delivered)
+        let store = try await Self.store(tui, request: Self.claudeRequest, hook: hook)
+
+        await store.submit([.options([0, 2]), .text("Medium\nplease")])
+
+        #expect(await hook.choices == [.answers(["Red, Blue", "Medium\nplease"])])
+        #expect(await tui.keys.isEmpty)
+        #expect(store.content == .none)
+    }
+
+    @Test(arguments: [nil, ClaudeAnswer.Outcome.absent])
+    func claudeGetsKeysWithoutAWaitingHook(_ outcome: ClaudeAnswer.Outcome?) async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let store = try await Self.store(tui, request: Self.claudeRequest, hook: FakeClaudeHook(outcome: outcome))
+
+        await store.submit([.options([0, 2]), .text("Medium")])
+
+        #expect(await !tui.keys.isEmpty)
+    }
+
     // MARK: Driving
 
     @Test func claudeGetsEveryPageAnsweredThenItsReviewSubmitted() async throws {
@@ -572,14 +594,20 @@ struct QuestionFormTests {
     }
 
     /// A store showing the drawn program's first page as a form.
-    private static func store(_ tui: FakeQuestionTUI, request: ChatPendingRequest) async throws -> BlockedCardStore {
-        let store = BlockedCardStore(
-            program: await tui.program,
-            io: BlockedScreenIO(
-                readScreen: { await tui.read() },
-                sendKeys: { await tui.send($0) },
-                paste: { await tui.paste($0) }),
-            clock: ManualClock().clock)
+    private static func store(
+        _ tui: FakeQuestionTUI, request: ChatPendingRequest, hook: FakeClaudeHook? = nil
+    ) async throws -> BlockedCardStore {
+        var io = BlockedScreenIO(
+            readScreen: {
+                if let hook, await hook.answered { return ANSIScreen(rows: []) }
+                return await tui.read()
+            },
+            sendKeys: { await tui.send($0) },
+            paste: { await tui.paste($0) })
+        if let hook {
+            io.prepareClaudeAnswer = { choice, _ in await hook.prepare(choice) }
+        }
+        let store = BlockedCardStore(program: await tui.program, io: io, clock: ManualClock().clock)
         store.update(transcript: ChatTranscript(entries: [], pendingRequests: [request]))
         store.update(activity: .blocked)
         await store.refresh()
@@ -1414,5 +1442,28 @@ struct QuestionFormTests {
         func paste(_ text: String) {
             pasted.append(text)
         }
+    }
+}
+
+private actor FakeClaudeHook {
+    private let outcome: ClaudeAnswer.Outcome?
+    private(set) var choices: [ClaudeAnswer.Choice] = []
+    private(set) var answered = false
+
+    init(outcome: ClaudeAnswer.Outcome?) {
+        self.outcome = outcome
+    }
+
+    func prepare(_ choice: ClaudeAnswer.Choice) -> ClaudeAnswer.Delivery? {
+        choices.append(choice)
+        guard let outcome else { return nil }
+        return {
+            await self.deliver(outcome)
+        }
+    }
+
+    private func deliver(_ outcome: ClaudeAnswer.Outcome) -> ClaudeAnswer.Outcome {
+        answered = outcome == .delivered
+        return outcome
     }
 }

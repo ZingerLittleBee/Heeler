@@ -84,10 +84,12 @@ package protocol CommandHookSettings {
 package struct CommandHookEntry: Equatable, Sendable {
     package let event: String
     package let matcher: String?
+    package let timeout: Int?
 
-    package init(event: String, matcher: String?) {
+    package init(event: String, matcher: String?, timeout: Int? = nil) {
         self.event = event
         self.matcher = matcher
+        self.timeout = timeout
     }
 }
 
@@ -102,7 +104,7 @@ package extension CommandHookSettings {
         if let matcher = entry.matcher { fields.append("\"matcher\": \(jsonString(matcher))") }
         fields.append(
             "\"hooks\": [{\"type\": \"command\", \"command\": \(jsonString(command(script: script))), "
-                + "\"timeout\": \(timeout)}]")
+                + "\"timeout\": \(entry.timeout ?? timeout)}]")
         return "{" + fields.joined(separator: ", ") + "}"
     }
 
