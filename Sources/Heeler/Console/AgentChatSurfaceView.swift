@@ -3357,7 +3357,8 @@ private final class ChatTimelineEntriesMemo {
         let key = Key(
             generation: generation, revision: revision, history: history,
             outputs: outputs, shellCommands: shellCommands)
-        if lastKey == key, lastEntries.count == rawEntries.count + shellCommands.records.count {
+        let added = shellCommands.records.count + (history.terminalReply == nil ? 0 : 1)
+        if lastKey == key, lastEntries.count == rawEntries.count + added {
             return (lastEntries, lastTurns, entriesRevision)
         }
         entriesRevision &+= 1

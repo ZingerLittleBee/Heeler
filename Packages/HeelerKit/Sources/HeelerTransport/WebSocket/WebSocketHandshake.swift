@@ -12,27 +12,26 @@ package struct WebSocketHandshake: Sendable {
     private static let headerEnd = Data("\r\n\r\n".utf8)
 
     package let key: String
-    package let subprotocol: String
+    package let subprotocol: String?
     package let request: Data
 
     /// `nonce` is the 16 random bytes behind `Sec-WebSocket-Key`.
-    package init(path: String, host: String, subprotocol: String, nonce: Data) throws(WebSocketError) {
+    package init(path: String, host: String, subprotocol: String?, nonce: Data) throws(WebSocketError) {
         guard path.hasPrefix("/"), Self.isVisibleASCII(path), Self.isVisibleASCII(host),
-            Self.isVisibleASCII(subprotocol), !subprotocol.contains(","), nonce.count == 16
+            subprotocol.map({ Self.isVisibleASCII($0) && !$0.contains(",") }) != false, nonce.count == 16
         else { throw .upgradeInvalid(.invalidRequest) }
         key = nonce.base64EncodedString()
         self.subprotocol = subprotocol
+        let offered = subprotocol.map { ["Sec-WebSocket-Protocol: \($0)"] } ?? []
         request = Data(
-            [
+            ([
                 "GET \(path) HTTP/1.1",
                 "Host: \(host)",
                 "Upgrade: websocket",
                 "Connection: Upgrade",
                 "Sec-WebSocket-Key: \(key)",
                 "Sec-WebSocket-Version: 13",
-                "Sec-WebSocket-Protocol: \(subprotocol)",
-                "", "",
-            ].joined(separator: "\r\n").utf8)
+            ] + offered + ["", ""]).joined(separator: "\r\n").utf8)
     }
 
     /// The `Sec-WebSocket-Accept` a server must answer `key` with.
@@ -68,7 +67,7 @@ package struct WebSocketHandshake: Sendable {
         guard Self.tokens(fields["sec-websocket-extensions"]).isEmpty else {
             throw .upgradeInvalid(.unexpectedExtension)
         }
-        guard fields["sec-websocket-protocol"] == [subprotocol] else { throw .upgradeInvalid(.wrongSubprotocol) }
+        guard fields["sec-websocket-protocol"] == subprotocol.map({ [$0] }) else { throw .upgradeInvalid(.wrongSubprotocol) }
         return Data(received[end.upperBound...])
     }
 
@@ -107,7 +106,7 @@ package struct WebSocketHandshake: Sendable {
 
     package init(
         key: String,
-        subprotocol: String,
+        subprotocol: String?,
         request: Data
     ) {
         self.key = key
