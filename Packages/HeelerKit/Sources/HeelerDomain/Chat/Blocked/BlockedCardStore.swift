@@ -973,6 +973,7 @@ package final class BlockedCardStore {
             progress = .ready
             return false
         case .unknown:
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
             unconfirmedFingerprint = fingerprint
             finish(notice: String(localized: "Heeler sent the answer but Claude Code hasn't confirmed it yet. Check the terminal before sending again."))
         case .delivered:

@@ -137,7 +137,7 @@ case $event in
     done
     ;;
   '"Stop"')
-    rm -f "$dir/$claude".*.open "$dir/$claude".*.sent
+    rm -f "$dir/$claude".*.open
     ;;
 esac
 exit 0

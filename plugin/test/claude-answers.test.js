@@ -97,6 +97,21 @@ test("PostToolUse clears only the matching call when tool_use_id or tool_input m
   assert.deepEqual(readdirSync(dir), []);
 });
 
+test("Stop clears open requests without deleting sent acknowledgments", async (t) => {
+  const dir = folder(t);
+  const answered = hook(dir, "PermissionRequest", { tool_input: { command: "ls" } });
+  const answeredName = await waitingName(dir);
+  writeFileSync(join(dir, `${answeredName}.json`), '{"decision":1}');
+  assert.deepEqual(await answered.done, { code: 0, stdout: '{"decision":1}' });
+
+  const waiting = hook(dir, "PermissionRequest", { tool_input: { command: "pwd" } });
+  await waitingName(dir);
+
+  await hook(dir, "Stop").done;
+  assert.deepEqual(await waiting.done, { code: 0, stdout: "" });
+  assert.deepEqual(readdirSync(dir), [`${answeredName}.sent`]);
+});
+
 test("SIGTERM clears the request", async (t) => {
   const dir = folder(t);
   const { child, done } = hook(dir, "PermissionRequest");

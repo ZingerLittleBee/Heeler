@@ -353,6 +353,45 @@ struct QuestionFormTests {
         #expect(await !tui.keys.isEmpty)
     }
 
+    @Test(arguments: [ClaudeAnswer.Outcome.delivered, ClaudeAnswer.Outcome.unknown])
+    func claudeHookDeclineWithNoteDoesNotRecoverNoteIntoComposer(_ outcome: ClaudeAnswer.Outcome) async throws {
+        let screen = try ScreenFixture.screen("claude-03-bash-touch-permission")
+        let request = ChatPendingRequest(
+            entryID: ChatEntryID("tool:bash"), callID: "toolu_bash", kind: .command, toolName: "Bash",
+            summary: "touch heeler-probe.txt")
+        let hook = FakeClaudeHook(outcome: outcome)
+        let box = ScreenBox(screen: screen)
+        var io = BlockedScreenIO(
+            readScreen: { await box.read() },
+            sendKeys: { _ in },
+            paste: { _ in })
+        io.prepareClaudeAnswer = { choice, _ in await hook.prepare(choice) }
+        let store = BlockedCardStore(program: .claude, io: io, clock: ManualClock().clock)
+        let unsent = UnsentTextStore()
+        var recovered: [String] = []
+        store.unsentAnswers = unsent.text(of: ConsoleAgent.ID(hostID: UUID(), paneID: "pane-1"))
+        store.onRecoverUnsentAnswer = { recovered.append($0) }
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .card(let card) = store.content,
+              let decline = card.dialog.options.first(where: { $0.role == .decline })
+        else {
+            Issue.record("Expected Claude Bash permission card with decline option, got \(store.content)")
+            return
+        }
+
+        store.keepTypedAnswer("Use marker c instead", field: 0, on: card)
+        await box.closeAfterRead()
+        await store.perform(.amend(ordinal: decline.ordinal, note: "Use marker c instead"), shownCard: card)
+        store.update(activity: .idle)
+        await store.refresh()
+
+        #expect(await hook.choices == [.denyWithNote("Use marker c instead")])
+        #expect(recovered.isEmpty)
+    }
+
     @Test func ompFormDataIsKeyedByControlName() throws {
         let request = ChatPendingRequest(
             entryID: ChatEntryID("omp:ask"), callID: "call_1", kind: .question, toolName: "ask", summary: "Size?",
@@ -1666,6 +1705,28 @@ struct QuestionFormTests {
         func paste(_ text: String) {
             pasted.append(text)
         }
+    }
+}
+
+private actor ScreenBox {
+    private var screen: ANSIScreen
+    private var closesOnNextRead = false
+
+    init(screen: ANSIScreen) {
+        self.screen = screen
+    }
+
+    func closeAfterRead() {
+        closesOnNextRead = true
+    }
+
+    func read() -> ANSIScreen {
+        let current = screen
+        if closesOnNextRead {
+            closesOnNextRead = false
+            screen = ANSIScreen(rows: [])
+        }
+        return current
     }
 }
 
