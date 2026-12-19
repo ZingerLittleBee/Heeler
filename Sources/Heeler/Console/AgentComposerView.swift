@@ -273,7 +273,14 @@ struct AgentComposerView: View {
             agentID: switcher.selectedID,
             isFocused: isInputFocused,
             hasDraft: { offersSend && store.canSend },
-            send: { await deliverDraft { await store.send(policy: activeSendPolicy) } }))
+            send: {
+                guard offersSend else { return }
+                if let sendTo, let target = sendToTarget {
+                    await sendToAgent(sendTo, target)
+                    return
+                }
+                await deliverDraft { await store.send(policy: activeSendPolicy) }
+            }))
         .sheet(isPresented: $isVoiceSetupPresented) {
             if let voiceInput {
                 NavigationStack {
@@ -850,21 +857,19 @@ struct AgentComposerView: View {
         .accessibilityIdentifier("composer.sendTo.notice")
     }
 
-    private func sendToAgent(_ sendTo: AgentComposerSendTo, _ target: SendToTarget) {
+    private func sendToAgent(_ sendTo: AgentComposerSendTo, _ target: SendToTarget) async {
         let text = store.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSendingToAgent else { return }
         isSendingToAgent = true
-        Task {
-            defer { isSendingToAgent = false }
-            do {
-                let delivery = try await sendTo.send(text, target)
-                store.replaceDraft(with: "")
-                sendToTarget = nil
-                sendToNotice = delivery == .held ? .held(target) : .sent(target.name)
-            } catch {
-                sendToNotice = .failed(
-                    (error as? TransportError)?.presentation.message ?? error.localizedDescription)
-            }
+        defer { isSendingToAgent = false }
+        do {
+            let delivery = try await sendTo.send(text, target)
+            store.replaceDraft(with: "")
+            sendToTarget = nil
+            sendToNotice = delivery == .held ? .held(target) : .sent(target.name)
+        } catch {
+            sendToNotice = .failed(
+                (error as? TransportError)?.presentation.message ?? error.localizedDescription)
         }
     }
 
@@ -1001,7 +1006,7 @@ struct AgentComposerView: View {
     private func sendDraft() {
         guard offersSend else { return }
         if let sendTo, let target = sendToTarget {
-            sendToAgent(sendTo, target)
+            Task { await sendToAgent(sendTo, target) }
             return
         }
         Task { await deliverDraft { await store.send(policy: activeSendPolicy) } }

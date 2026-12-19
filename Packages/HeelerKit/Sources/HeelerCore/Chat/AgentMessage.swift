@@ -122,9 +122,31 @@ package enum AgentMessage {
         except Exception as e:
             print('HEELER_MSG_REFUSED ' + str(e).replace('\n', ' ')[:120])
             raise SystemExit
-        files = glob.glob(os.path.join(d, 'projects', '*', P['target'] + '.jsonl'))
+        def delivered(tail):
+            if P['id'] in tail:
+                return True
+            ex = P['excerpt']
+            if not ex:
+                return False
+            if ex in tail or json.dumps(ex, ensure_ascii=False)[1:-1] in tail or json.dumps(ex, ensure_ascii=True)[1:-1] in tail:
+                return True
+            for raw in tail.splitlines():
+                try:
+                    obj = json.loads(raw)
+                except Exception:
+                    continue
+                msg = obj.get('message') if isinstance(obj, dict) else None
+                content = msg.get('content') if isinstance(msg, dict) else None
+                if isinstance(content, str) and ex in content:
+                    return True
+                if isinstance(content, list):
+                    for part in content:
+                        if isinstance(part, dict) and isinstance(part.get('text'), str) and ex in part['text']:
+                            return True
+            return False
         for _ in range(24):
             time.sleep(0.25)
+            files = glob.glob(os.path.join(d, 'projects', '*', P['target'] + '.jsonl'))
             for f in files:
                 try:
                     with open(f, 'rb') as h:
@@ -133,7 +155,7 @@ package enum AgentMessage {
                         tail = h.read().decode('utf-8', 'replace')
                 except Exception:
                     continue
-                if P['id'] in tail or (P['excerpt'] and P['excerpt'] in tail):
+                if delivered(tail):
                     print('HEELER_MSG_DELIVERED')
                     raise SystemExit
         print('HEELER_MSG_HELD')

@@ -93,4 +93,101 @@ struct AgentMessageTests {
         #expect(payload["minimum"] == AgentMessage.minimumClaudeVersion)
         #expect(payload["id"] == "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0")
     }
+
+    @Test func deliveryScriptConfirmsMultilineAndQuotedBodyInJsonTranscript() throws {
+        let root = URL(fileURLWithPath: "/tmp/hm-\(UUID().uuidString.prefix(8))")
+        let claudeDir = root.appendingPathComponent(".claude")
+        let sessionsDir = claudeDir.appendingPathComponent("sessions")
+        let projectDir = claudeDir.appendingPathComponent("projects/demo")
+        let socketPath = root.appendingPathComponent("c.sock").path
+        let transcriptURL = projectDir.appendingPathComponent("target-1.jsonl")
+        let fm = FileManager.default
+        try fm.createDirectory(at: sessionsDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: projectDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let sessionInfo: [String: Any] = [
+            "sessionId": "target-1",
+            "pid": ProcessInfo.processInfo.processIdentifier,
+            "version": "2.1.353",
+            "messagingSocketPath": socketPath,
+        ]
+        try JSONSerialization.data(withJSONObject: sessionInfo)
+            .write(to: sessionsDir.appendingPathComponent("target-1.json"))
+        try Data().write(to: transcriptURL)
+
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        server.arguments = [
+            "-c",
+            """
+            import json, os, socket, sys
+            sock_path, transcript_path = sys.argv[1], sys.argv[2]
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.bind(sock_path)
+            s.listen(1)
+            sys.stdout.write('READY\\n')
+            sys.stdout.flush()
+            conn, _ = s.accept()
+            raw = b''
+            while True:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                raw += chunk
+            conn.close()
+            s.close()
+            incoming = json.loads(raw.decode('utf-8'))
+            record = {
+                'type': 'user',
+                'message': {
+                    'role': 'user',
+                    'content': 'Another Claude session sent a message:\\n' + incoming['message']['content'],
+                },
+            }
+            with open(transcript_path, 'a', encoding='utf-8') as f:
+                f.write(json.dumps(record, ensure_ascii=False) + '\\n')
+            """,
+            socketPath,
+            transcriptURL.path,
+        ]
+        let readyPipe = Pipe()
+        server.standardOutput = readyPipe
+        try server.run()
+        defer {
+            if server.isRunning { server.terminate() }
+            server.waitUntilExit()
+        }
+        let readyData = try #require(try readyPipe.fileHandleForReading.read(upToCount: 6))
+        #expect(String(decoding: readyData, as: UTF8.self) == "READY\n")
+
+        let body = "First line with \"quotes\"\nSecond line with \\backslash"
+        let line = AgentMessage.nativeLine(
+            body: body, senderAddress: AgentMessage.senderAddressPlaceholder, senderName: "planner",
+            permissionClass: "prompting", messageID: id)
+        let script = AgentMessage.deliveryScript(
+            targetSessionID: "target-1", senderSessionID: nil, line: line, messageID: id,
+            fallbackAddress: AgentMessage.heelerAddress(name: "planner"),
+            bodyExcerpt: String(body.prefix(60)))
+
+        let client = Process()
+        client.executableURL = URL(fileURLWithPath: "/bin/sh")
+        client.arguments = ["-s"]
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = root.path
+        env.removeValue(forKey: "CLAUDE_CONFIG_DIR")
+        client.environment = env
+        let input = Pipe()
+        let output = Pipe()
+        client.standardInput = input
+        client.standardOutput = output
+        try client.run()
+        try input.fileHandleForWriting.write(contentsOf: script)
+        try input.fileHandleForWriting.close()
+        let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        client.waitUntilExit()
+
+        #expect(client.terminationStatus == 0)
+        #expect(AgentMessage.outcome(stdout: stdout) == .delivered)
+    }
 }
