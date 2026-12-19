@@ -31,11 +31,15 @@ final class AgentChangesPresentation {
     @ObservationIgnored private let makeStoreIn: @MainActor (String?) -> ChangesStore
     @ObservationIgnored private let row: (changes: AgentRowChanges, agentID: ConsoleAgent.ID)?
 
+    @ObservationIgnored private let insertsReferences: Bool
+
     init(
         row: (changes: AgentRowChanges, agentID: ConsoleAgent.ID)? = nil,
+        insertsReferences: Bool = true,
         makeStoreIn: @escaping @MainActor (_ directory: String?) -> ChangesStore
     ) {
         self.row = row
+        self.insertsReferences = insertsReferences
         self.makeStoreIn = makeStoreIn
     }
 
@@ -54,10 +58,12 @@ final class AgentChangesPresentation {
         if store.copyToPasteboard == nil {
             store.copyToPasteboard = { UIPasteboard.general.string = $0 }
         }
-        store.insertReference = { [weak self, weak store] text in
-            guard let self, let store, self.store === store else { return }
-            self.pendingInsertion = text
-            self.leaveShown()
+        if insertsReferences {
+            store.insertReference = { [weak self, weak store] text in
+                guard let self, let store, self.store === store else { return }
+                self.pendingInsertion = text
+                self.leaveShown()
+            }
         }
         self.store = store
         if let row {
