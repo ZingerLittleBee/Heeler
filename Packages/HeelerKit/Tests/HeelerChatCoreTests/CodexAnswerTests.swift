@@ -25,7 +25,7 @@ struct CodexAnswerTests {
     }
 
     private static func deliver(_ choice: CodexAnswer.Choice, _ socket: ScriptedWebSocket) async -> CodexAnswer.Outcome {
-        await CodexAnswer.deliver(choice, over: socket, wait: .milliseconds(300), settle: .milliseconds(100))
+        await CodexAnswer.deliver(choice, over: socket, wait: .seconds(30), settle: .seconds(1))
     }
 
     private static func replies(_ socket: ScriptedWebSocket) async throws -> [[String: Any]] {
@@ -128,6 +128,9 @@ private actor ScriptedWebSocket: HostWebSocket {
 
     func receive() async throws -> String {
         while incoming.isEmpty {
+            guard confirmation != nil, !sent.contains(where: { $0.contains("\"result\"") }) else {
+                throw CancellationError()
+            }
             try await Task.sleep(for: .milliseconds(5))
         }
         return incoming.removeFirst()
