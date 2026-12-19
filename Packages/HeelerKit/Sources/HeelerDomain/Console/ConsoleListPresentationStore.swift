@@ -36,12 +36,10 @@ package enum ConsoleListPresentationMode: String, CaseIterable, Identifiable, Se
         }
     }
 
-    /// Whether this presentation organizes rows under collapsible Host headers.
     package var usesHostSections: Bool {
         self == .grouped || self == .byHostAndWorkspace
     }
 
-    /// Whether this presentation groups Agents into Workspace cards.
     package var usesWorkspaceCards: Bool {
         self == .byWorkspace || self == .byHostAndWorkspace
     }
@@ -1129,9 +1127,6 @@ package final class ConsoleListPresentationStore {
         return projected
     }
 
-    /// Projects collapsible Host sections containing each Host's Workspace
-    /// cards partitioned into user-defined custom Workspace groups (when any
-    /// exist on that Host) followed by ungrouped Workspace cards.
     package func hostWorkspaceSections(
         hosts: [Host],
         agents: [ConsoleAgent],

@@ -10,12 +10,8 @@ import HeelerDomain
 enum ConsoleWorkspaceCardMetrics {
     /// From the card's edge to its icons.
     static let padding: CGFloat = 16
-    /// From the list edge to the card when a plain list draws cards itself
-    /// (`By Host & Workspace`), matching `TerminalCardRow.margin`.
     static let margin: CGFloat = 16
-    /// Continuous corner radius of a plain-list card slice.
     static let cornerRadius: CGFloat = 20
-    /// Vertical gap outside each end of a plain-list card (`6 + 6 == gap`).
     static let cardVerticalInset: CGFloat = 6
     /// More room at a card's rounded ends, so the content there clears
     /// the corners' curve.
@@ -75,8 +71,6 @@ struct ConsoleWorkspaceCardRow: ViewModifier {
     /// Whether the row is at least the list's shortest row, centered in it
     /// as the list would center it; a summary fits its content instead.
     var fillsShortestRow = true
-    /// True inside a plain list (`By Host & Workspace`), where each row draws
-    /// its own rounded card slice so Host headers can pin above it.
     var drawsOwnCard = false
     private var iconWidth = CardIconWidth()
     @Environment(\.displayScale) private var displayScale
@@ -144,8 +138,6 @@ struct ConsoleWorkspaceCardRow: ViewModifier {
                         bottom: bottomOuter, trailing: Metrics.margin))
         } else {
             Metrics.fill(inSidebar: isSidebarColumn)
-                // The selection shows only beside the sidebar, where
-                // the detail stays on stage; see `ConsoleRowSelection`.
                 .overlay(isSidebarColumn && isSelected ? ConsoleRowSelection.fill : Color.clear)
                 .overlay(alignment: .top) { rule }
                 .background { if isSidebarColumn { ListRowCellFocusHalo() } }
@@ -557,11 +549,6 @@ private struct ConsoleFoldTurn: ViewModifier {
     }
 }
 
-// MARK: - Custom per-Host Workspace groups
-
-/// Collapsible subheader for a user-defined Workspace group inside an
-/// expanded Host section, shared by the Agents (`By Host & Workspace`) and
-/// Terminals (`By Host`) lists.
 struct ConsoleWorkspaceGroupHeaderView: View {
     let name: String
     let isCollapsed: Bool
@@ -620,8 +607,6 @@ struct ConsoleWorkspaceGroupHeaderView: View {
     }
 }
 
-/// Quiet divider label shown before ungrouped Workspaces inside a Host
-/// section only when that Host also displays at least one custom group.
 struct ConsoleWorkspaceUngroupedHeaderView: View {
     var body: some View {
         Text("Ungrouped")
@@ -637,8 +622,6 @@ struct ConsoleWorkspaceUngroupedHeaderView: View {
     }
 }
 
-/// Context-menu submenu letting the user assign or unassign a Workspace from
-/// its Host's custom Workspace groups.
 struct ConsoleWorkspaceGroupAssignmentMenu: View {
     let hostIDs: [Host.ID]
     let memberIDs: [ConsoleWorkspaceSection.ID]
@@ -724,8 +707,6 @@ struct ConsoleWorkspaceGroupsSheetRequest: Identifiable, Equatable {
     }
 }
 
-/// Manages user-defined Workspace groups per Host: create, rename, delete,
-/// reorder, and assign Workspaces to groups.
 struct ConsoleWorkspaceGroupsSheet: View {
     let request: ConsoleWorkspaceGroupsSheetRequest
     let hosts: [HostMachine]
