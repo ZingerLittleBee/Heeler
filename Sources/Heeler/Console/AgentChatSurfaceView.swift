@@ -1488,9 +1488,6 @@ struct AgentChatSurfaceView: View {
         }
     }
 
-    /// A Host that reports no status for Antigravity (Tmux) leaves
-    /// `agentActivity` at `.unknown`; the screen check before typing tells a
-    /// running turn from an empty box.
     private var settingsActivity: @MainActor () -> ChatAgentActivity {
         let activity = agentActivity
         let isAgy = program == .agy
