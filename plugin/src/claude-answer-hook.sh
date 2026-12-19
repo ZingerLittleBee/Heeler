@@ -23,38 +23,54 @@ json_field() {
       depth = 0
       state = "start"
       keep = 0
-      val = ""
+      need_q = 0
       sbuf = ""
+      key_long = 0
+      max_key = length(target)
     }
     {
       if (in_str) {
+        if (need_q) {
+          printf "\""
+          need_q = 0
+        }
         if (trailing_bs($0) % 2 == 1) {
-          if (keep || (depth == 1 && state == "key")) sbuf = sbuf $0 "\""
+          if (keep) {
+            printf "%s\"", $0
+          } else if (depth == 1 && state == "key" && !key_long) {
+            if (length(sbuf) + length($0) + 1 > max_key) key_long = 1
+            else sbuf = sbuf $0 "\""
+          }
           next
         }
         in_str = 0
         if (depth == 1 && state == "key") {
-          k = "\"" sbuf $0 "\""
+          k = key_long ? "" : "\"" sbuf $0 "\""
           sbuf = ""
+          key_long = 0
           state = "colon"
         } else if (depth == 1 && state == "val") {
           if (keep) {
-            printf "\"%s%s\"", sbuf, $0
+            printf "%s\"", $0
             exit
           }
-          sbuf = ""
           state = "after_val"
         } else if (depth > 1 && keep) {
-          val = val "\"" sbuf $0 "\""
-          sbuf = ""
-        } else {
-          sbuf = ""
+          printf "%s\"", $0
         }
         next
       }
 
-      if (depth > 1 && !keep && index($0, "}") == 0 && index($0, "]") == 0) {
-        if (index($0, "{") || index($0, "[")) {
+      if (depth > 1 && index($0, "}") == 0 && index($0, "]") == 0) {
+        if (keep) {
+          seg = $0
+          gsub(/[ \t\r\n]+/, "", seg)
+          printf "%s", seg
+          if (index(seg, "{") || index(seg, "[")) {
+            depth += gsub(/\{/, "", seg) + gsub(/\[/, "", seg)
+          }
+          need_q = 1
+        } else if (index($0, "{") || index($0, "[")) {
           seg = $0
           depth += gsub(/\{/, "", seg) + gsub(/\[/, "", seg)
         }
@@ -64,9 +80,11 @@ json_field() {
 
       seg = $0
       gsub(/[ \t\r\n]+/, "", seg)
-      m = length(seg)
-      for (j = 1; j <= m; j++) {
-        c = substr(seg, j, 1)
+      gsub(/[{}\[\],:]/, "\n&\n", seg)
+      n = split(seg, tok, "\n")
+      for (j = 1; j <= n; j++) {
+        c = tok[j]
+        if (c == "") continue
         if (depth == 0) {
           if (c == "{") {
             depth = 1
@@ -82,7 +100,6 @@ json_field() {
           } else if (state == "colon") {
             if (c == ":") {
               keep = (k == "\"" target "\"")
-              val = ""
               state = "val"
             } else {
               exit
@@ -90,16 +107,13 @@ json_field() {
           } else if (state == "val") {
             if (c == "{" || c == "[") {
               depth++
-              if (keep) val = val c
+              if (keep) printf "%s", c
             } else if (c == "," || c == "}") {
-              if (keep) {
-                printf "%s", val
-                exit
-              }
+              if (keep) exit
               if (c == "}") exit
               state = "key"
             } else {
-              if (keep) val = val c
+              if (keep) printf "%s", c
             }
           } else if (state == "after_val") {
             if (c == ",") state = "key"
@@ -107,20 +121,18 @@ json_field() {
             else exit
           }
         } else {
-          if (keep) val = val c
+          if (keep) printf "%s", c
           if (c == "{" || c == "[") depth++
           else if (c == "}" || c == "]") {
             depth--
             if (depth == 1) {
-              if (keep) {
-                printf "%s", val
-                exit
-              }
+              if (keep) exit
               state = "after_val"
             }
           }
         }
       }
+      if (keep && (depth > 1 || (depth == 1 && state == "val"))) need_q = 1
       in_str = 1
     }
   '
@@ -158,7 +170,8 @@ case $event in
     tool=$(printf '%s' "$input" | json_field tool_name)
     [ -n "$tool" ] || exit 0
     call_id=$(printf '%s' "$input" | json_field tool_use_id)
-    tool_input=$(printf '%s' "$input" | json_field tool_input)
+    has_tool_input=0
+    tool_input=""
     for open in "$dir/$claude".*.open; do
       [ -e "$open" ] || continue
       open_tool=$(json_field tool_name < "$open")
@@ -167,6 +180,10 @@ case $event in
       if [ -n "$call_id" ] && [ -n "$open_id" ]; then
         [ "$open_id" = "$call_id" ] || continue
       else
+        if [ "$has_tool_input" -eq 0 ]; then
+          tool_input=$(printf '%s' "$input" | json_field tool_input)
+          has_tool_input=1
+        fi
         open_input=$(json_field tool_input < "$open")
         [ "$open_input" = "$tool_input" ] || continue
       fi

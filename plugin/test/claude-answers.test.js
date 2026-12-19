@@ -144,6 +144,31 @@ test("PostToolUse handles large payloads quickly with or without open requests",
   assert.ok(elapsedWithOpen < 2000, `expected linear parsing on large payload, took ${elapsedWithOpen}ms`);
   assert.deepEqual(await waiting.done, { code: 0, stdout: "" });
   assert.deepEqual(readdirSync(dir), []);
+
+  const writeWaiting = hook(dir, "PermissionRequest", {
+    tool_name: "Write",
+    tool_input: { file_path: "/tmp/large.json", content: big },
+  });
+  const writeName = await waitingName(dir);
+
+  const t2 = performance.now();
+  await hook(dir, "PostToolUse", {
+    tool_name: "Write",
+    tool_input: { file_path: "/tmp/other.json", content: big },
+  }).done;
+  const elapsedWriteMismatch = performance.now() - t2;
+  assert.ok(elapsedWriteMismatch < 2000, `expected linear parsing on large mismatched tool_input, took ${elapsedWriteMismatch}ms`);
+  assert.equal(existsSync(join(dir, `${writeName}.open`)), true);
+
+  const t3 = performance.now();
+  await hook(dir, "PostToolUse", {
+    tool_name: "Write",
+    tool_input: { file_path: "/tmp/large.json", content: big },
+  }).done;
+  const elapsedWriteMatch = performance.now() - t3;
+  assert.ok(elapsedWriteMatch < 2000, `expected linear parsing on large matching tool_input, took ${elapsedWriteMatch}ms`);
+  assert.deepEqual(await writeWaiting.done, { code: 0, stdout: "" });
+  assert.deepEqual(readdirSync(dir), []);
 });
 
 test("hook claims the answer atomically before reading it", async (t) => {
