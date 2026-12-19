@@ -680,6 +680,7 @@ package final class ConsoleStore {
     package let cachedChats: ConsoleChatCache
     @ObservationIgnored private var chatPrefetchTasks: [Host.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var chatPrefetchActiveAgent: [Host.ID: ConsoleAgent.ID] = [:]
+    @ObservationIgnored private var claudeTaskRoots: [Host.ID: ClaudeTaskRoots] = [:]
     @ObservationIgnored private var chatPrefetched: [ConsoleAgent.ID: String] = [:]
     /// Prefetches that found no conversation yet, by the key they ran for.
     @ObservationIgnored private var chatPrefetchRetries: [ConsoleAgent.ID: (key: String, count: Int)] = [:]
@@ -927,6 +928,7 @@ package final class ConsoleStore {
             chatPrefetchTasks[id]?.cancel()
             chatPrefetchTasks[id] = nil
             chatPrefetchActiveAgent[id] = nil
+            claudeTaskRoots[id] = nil
             chatPrefetched = chatPrefetched.filter { $0.key.hostID != id }
             chatPrefetchRetries = chatPrefetchRetries.filter { $0.key.hostID != id }
             chatPrefetchAwaitingTurnStatus = chatPrefetchAwaitingTurnStatus.filter {
@@ -2773,6 +2775,9 @@ package final class ConsoleStore {
             }
             return try await readHeadAndTail(path, headBytes, tailBytes, expectedSize)
         }
+        let roots = claudeTaskRoots[hostID] ?? ClaudeTaskRoots()
+        claudeTaskRoots[hostID] = roots
+        files.claudeTaskRoots = roots
         return files
     }
 
@@ -6880,7 +6885,7 @@ extension ConsoleStore: NotificationTransportProvider {
         return PortPreviewSession(link: link, hostName: host.machineName, directory: directory, target: target)
     }
 
-    private func catalogHost(_ hostID: Host.ID) -> Host? {
+    package func catalogHost(_ hostID: Host.ID) -> Host? {
         catalog.first { $0.id == hostID }
     }
 

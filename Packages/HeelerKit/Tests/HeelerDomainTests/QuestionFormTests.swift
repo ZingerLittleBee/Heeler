@@ -250,6 +250,29 @@ struct QuestionFormTests {
         #expect(first.answers == [.option(0), .option(1)])
     }
 
+    @Test func picksOutliveTheFoldedCardButNotItsDialog() async throws {
+        let tui = FakeQuestionTUI(.codex, Self.codexQuestions)
+        let store = try await Self.store(tui, request: Self.codexRequest)
+        let form = QuestionForm(program: .codex, questions: try #require(Self.codexRequest.questions))
+        var draft = QuestionFormDraft(form: form)
+        draft.choose(0)
+        store.keepFormDraft(draft)
+        store.keepCheckedSelection([2])
+
+        store.isCollapsed = true
+        store.isCollapsed = false
+        await store.refresh()
+
+        #expect(store.formDraft(for: form) == draft)
+        #expect(store.checkedSelection() == [2])
+
+        await tui.send(["1"])
+        await store.refresh()
+
+        #expect(store.formDraft(for: form) == nil)
+        #expect(store.checkedSelection() == nil)
+    }
+
     @Test func pickingAnOptionKeepsTheTypedAnswerToGoBackTo() throws {
         let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
         var draft = QuestionFormDraft(form: form)
@@ -282,18 +305,22 @@ struct QuestionFormTests {
             return
         }
         let form = try #require(QuestionForm(card: card))
+        func restoredDraft(from target: BlockedCardStore) -> QuestionFormDraft {
+            let typed = form.questions.indices.map { target.typedAnswer(field: $0, on: card) }
+            return target.formDraft(for: form) ?? QuestionFormDraft(form: form, checked: [], typed: typed)
+        }
 
-        var draft = store.questionFormDraft(for: card, form: form, checked: [])
+        var draft = restoredDraft(from: store)
         draft.type("Purple")
-        store.keepQuestionFormDraft(draft, on: card)
+        store.keepFormDraft(draft, on: card)
         #expect(store.typedAnswer(field: 0, on: card) == "Purple")
 
         draft.choose(0)
         draft.go(to: 0)
-        store.keepQuestionFormDraft(draft, on: card)
+        store.keepFormDraft(draft, on: card)
         #expect(store.typedAnswer(field: 0, on: card) == "")
 
-        let rebuilt = store.questionFormDraft(for: card, form: form, checked: [])
+        let rebuilt = restoredDraft(from: store)
         #expect(rebuilt.page == 0)
         #expect(rebuilt.isChosen(0))
         #expect(!rebuilt.usesText(at: 0))
@@ -302,21 +329,21 @@ struct QuestionFormTests {
 
         let relaunched = try await Self.store(tui, request: Self.codexRequest)
         relaunched.unsentAnswers = unsent.text(of: agentID)
-        let afterRelaunch = relaunched.questionFormDraft(for: card, form: form, checked: [])
+        let afterRelaunch = restoredDraft(from: relaunched)
         #expect(afterRelaunch.answer(at: 0) == nil)
         #expect(afterRelaunch.text == "")
 
         var switchedBack = rebuilt
         switchedBack.selectText()
-        store.keepQuestionFormDraft(switchedBack, on: card)
+        store.keepFormDraft(switchedBack, on: card)
         #expect(store.typedAnswer(field: 0, on: card) == "Purple")
 
-        let afterSelectTextRelaunch = relaunched.questionFormDraft(for: card, form: form, checked: [])
+        let afterSelectTextRelaunch = restoredDraft(from: relaunched)
         #expect(afterSelectTextRelaunch.answer(at: 0) == .text("Purple"))
         #expect(afterSelectTextRelaunch.text == "Purple")
 
         await store.submit([.option(0), .option(0)])
-        let afterSubmit = store.questionFormDraft(for: card, form: form, checked: [])
+        let afterSubmit = restoredDraft(from: store)
         #expect(afterSubmit.answer(at: 0) == nil)
         #expect(afterSubmit.text == "")
     }
@@ -332,15 +359,19 @@ struct QuestionFormTests {
             return
         }
         let form = try #require(QuestionForm(card: card))
+        func restoredDraft(from target: BlockedCardStore) -> QuestionFormDraft {
+            let typed = form.questions.indices.map { target.typedAnswer(field: $0, on: card) }
+            return target.formDraft(for: form) ?? QuestionFormDraft(form: form, checked: [], typed: typed)
+        }
 
-        var draft = store.questionFormDraft(for: card, form: form, checked: [])
+        var draft = restoredDraft(from: store)
         draft.type("Teal")
         draft.toggle(0)
-        store.keepQuestionFormDraft(draft, on: card)
+        store.keepFormDraft(draft, on: card)
         #expect(draft.persistedText(at: 0) == "Teal")
         #expect(store.typedAnswer(field: 0, on: card) == "Teal")
 
-        let rebuilt = store.questionFormDraft(for: card, form: form, checked: [])
+        let rebuilt = restoredDraft(from: store)
         #expect(rebuilt.isChecked(0))
         #expect(rebuilt.text == "Teal")
         #expect(rebuilt.answer(at: 0) == .options([0], text: "Teal"))
