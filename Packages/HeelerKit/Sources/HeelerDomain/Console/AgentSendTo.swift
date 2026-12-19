@@ -72,7 +72,12 @@ extension ConsoleStore {
             }
         }
         let typed = AgentMessage.typedText(text, from: sender.agent.paneID, to: target.agent.paneID)
-        _ = try await promptAgent(AgentPromptParams(target: target.agent.paneID, text: typed), on: hostID)
+        do {
+            _ = try await promptAgent(AgentPromptParams(target: target.agent.paneID, text: typed), on: hostID)
+        } catch TransportError.hostFeatureUnavailable {
+            try await pasteIntoAgent(typed, paneID: target.agent.paneID, on: hostID)
+            try await sendAgentKeys(["enter"], to: target.agent.paneID, on: hostID)
+        }
         return .typed
     }
 }
