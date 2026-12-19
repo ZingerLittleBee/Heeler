@@ -273,6 +273,110 @@ struct QuestionFormTests {
         #expect(store.checkedSelection() == nil)
     }
 
+    @Test func pickingAnOptionKeepsTheTypedAnswerToGoBackTo() throws {
+        let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
+        var draft = QuestionFormDraft(form: form)
+        draft.go(to: 1)
+        draft.type("Huge")
+        #expect(draft.answer(at: 1) == .text("Huge"))
+        #expect(draft.persistedText(at: 1) == "Huge")
+        draft.choose(0)
+        #expect(draft.text == "Huge")
+        #expect(draft.isChosen(0))
+        #expect(draft.answer(at: 1) == .option(0))
+        #expect(draft.persistedText(at: 1) == "")
+        draft.selectText()
+        #expect(!draft.isChosen(0))
+        #expect(draft.answer(at: 1) == .text("Huge"))
+        #expect(draft.persistedText(at: 1) == "Huge")
+        draft.type("")
+        #expect(draft.answer(at: 1) == .option(0))
+        #expect(draft.persistedText(at: 1) == "")
+    }
+
+    @Test func questionFormDraftSurvivesCardRebuildWithoutResurrectingOverriddenText() async throws {
+        let unsent = UnsentTextStore(file: nil)
+        let agentID = ConsoleAgent.ID(hostID: UUID(), paneID: "w1:p1")
+        let tui = FakeQuestionTUI(.codex, Self.codexQuestions)
+        let store = try await Self.store(tui, request: Self.codexRequest)
+        store.unsentAnswers = unsent.text(of: agentID)
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        let form = try #require(QuestionForm(card: card))
+        func restoredDraft(from target: BlockedCardStore) -> QuestionFormDraft {
+            let typed = form.questions.indices.map { target.typedAnswer(field: $0, on: card) }
+            return target.formDraft(for: form) ?? QuestionFormDraft(form: form, checked: [], typed: typed)
+        }
+
+        var draft = restoredDraft(from: store)
+        draft.type("Purple")
+        store.keepFormDraft(draft, on: card)
+        #expect(store.typedAnswer(field: 0, on: card) == "Purple")
+
+        draft.choose(0)
+        draft.go(to: 0)
+        store.keepFormDraft(draft, on: card)
+        #expect(store.typedAnswer(field: 0, on: card) == "")
+
+        let rebuilt = restoredDraft(from: store)
+        #expect(rebuilt.page == 0)
+        #expect(rebuilt.isChosen(0))
+        #expect(!rebuilt.usesText(at: 0))
+        #expect(rebuilt.text == "Purple")
+        #expect(rebuilt.answer(at: 0) == .option(0))
+
+        let relaunched = try await Self.store(tui, request: Self.codexRequest)
+        relaunched.unsentAnswers = unsent.text(of: agentID)
+        let afterRelaunch = restoredDraft(from: relaunched)
+        #expect(afterRelaunch.answer(at: 0) == nil)
+        #expect(afterRelaunch.text == "")
+
+        var switchedBack = rebuilt
+        switchedBack.selectText()
+        store.keepFormDraft(switchedBack, on: card)
+        #expect(store.typedAnswer(field: 0, on: card) == "Purple")
+
+        let afterSelectTextRelaunch = restoredDraft(from: relaunched)
+        #expect(afterSelectTextRelaunch.answer(at: 0) == .text("Purple"))
+        #expect(afterSelectTextRelaunch.text == "Purple")
+
+        await store.submit([.option(0), .option(0)])
+        let afterSubmit = restoredDraft(from: store)
+        #expect(afterSubmit.answer(at: 0) == nil)
+        #expect(afterSubmit.text == "")
+    }
+
+    @Test func multiSelectDraftKeepsPersistedTextWithCheckedOptions() async throws {
+        let unsent = UnsentTextStore(file: nil)
+        let agentID = ConsoleAgent.ID(hostID: UUID(), paneID: "w1:p2")
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+        store.unsentAnswers = unsent.text(of: agentID)
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        let form = try #require(QuestionForm(card: card))
+        func restoredDraft(from target: BlockedCardStore) -> QuestionFormDraft {
+            let typed = form.questions.indices.map { target.typedAnswer(field: $0, on: card) }
+            return target.formDraft(for: form) ?? QuestionFormDraft(form: form, checked: [], typed: typed)
+        }
+
+        var draft = restoredDraft(from: store)
+        draft.type("Teal")
+        draft.toggle(0)
+        store.keepFormDraft(draft, on: card)
+        #expect(draft.persistedText(at: 0) == "Teal")
+        #expect(store.typedAnswer(field: 0, on: card) == "Teal")
+
+        let rebuilt = restoredDraft(from: store)
+        #expect(rebuilt.isChecked(0))
+        #expect(rebuilt.text == "Teal")
+        #expect(rebuilt.answer(at: 0) == .options([0], text: "Teal"))
+    }
+
     @Test func theReviewMustListTheAnswersGiven() throws {
         let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
         let review = try Self.dialog("claude-14-c4-review")
