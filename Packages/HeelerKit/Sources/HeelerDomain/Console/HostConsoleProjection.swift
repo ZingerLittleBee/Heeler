@@ -664,6 +664,22 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         return agent
     }
 
+    package func recordLaunchPreset(_ name: String, paneID: String) {
+        Task { [weak self, session] in
+            do {
+                try await session.withTransportOnce { transport in
+                    try await transport.reportPaneMetadata(
+                        PaneReportMetadataParams(
+                            paneID: paneID, source: "heeler",
+                            tokens: [AgentRowToken.launchPreset.rawValue: name]))
+                }
+            } catch {
+                return
+            }
+            self?.scheduleResync()
+        }
+    }
+
     package func availableAgentKinds() async throws -> [SupportedAgentKind] {
         try await session.withTransport { transport in
             try await transport.availableAgentKinds()

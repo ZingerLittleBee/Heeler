@@ -714,6 +714,7 @@ package final class StartAgentStore {
     private let awaitAgentVisible: (ConsoleAgent.ID) async -> Void
     private let isAgentListed: (ConsoleAgent.ID) -> Bool
     private let programExit: (ConsoleAgent.ID) -> ProgramExit?
+    private let recordLaunchPreset: (String, ConsoleAgent.ID) -> Void
     @ObservationIgnored private let recents: RecentLaunchStore
     package let directories: WorkspaceDirectories
     /// The device's Launch Presets, read when the form shows them.
@@ -745,6 +746,7 @@ package final class StartAgentStore {
         awaitAgentVisible: @escaping (ConsoleAgent.ID) async -> Void,
         isAgentListed: @escaping (ConsoleAgent.ID) -> Bool = { _ in true },
         programExit: @escaping (ConsoleAgent.ID) -> ProgramExit? = { _ in nil },
+        recordLaunchPreset: @escaping (String, ConsoleAgent.ID) -> Void = { _, _ in },
         origin: LaunchOrigin? = nil,
         gitHubLaunch: GitHubLaunch? = nil,
         recents: RecentLaunchStore = RecentLaunchStore(),
@@ -786,6 +788,7 @@ package final class StartAgentStore {
         self.awaitAgentVisible = awaitAgentVisible
         self.isAgentListed = isAgentListed
         self.programExit = programExit
+        self.recordLaunchPreset = recordLaunchPreset
         self.recents = recents
         self.directories = WorkspaceDirectories(recents: recents)
         // Origin wins; else the item's Server; else the Server last chosen
@@ -1472,6 +1475,9 @@ package final class StartAgentStore {
                 }
             }
             let startedID = ConsoleAgent.ID(hostID: hostID, paneID: agent.paneID)
+            if case .kind = launch, let preset {
+                recordLaunchPreset(preset.name, startedID)
+            }
             // The wait is bounded; on timeout the owner still navigates and
             // the row catches up with the next resync.
             await awaitAgentVisible(startedID)

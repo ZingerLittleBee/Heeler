@@ -2128,6 +2128,13 @@ package actor HeelerSSHTransport: Transport {
             decoding: WorkspaceInfoResponse.self)
     }
 
+    package func reportPaneMetadata(_ params: PaneReportMetadataParams) async throws {
+        _ = try await request(
+            method: "pane.report_metadata",
+            params: params,
+            decoding: OkResponse.self)
+    }
+
     // MARK: Notification plugin files
 
     package static let notificationRegistrationFileName = "notifications.json"
