@@ -57,4 +57,14 @@ struct PiModelSwitchTests {
         #expect(script.contains(#"'{"thinking":"it'\''s"}'"#))
         #expect(String(decoding: PiModelSwitch.readScript(sessionID: "abc"), as: UTF8.self).contains("s='abc'"))
     }
+
+    @Test func aSessionFilePathNamesTheSameFilesAsItsUUID() {
+        let uuid = "01a28d10-ba6f-715c-9778-c7997a425231"
+        let path = "/home/user/.pi/agent/sessions/--work--/2026-12-19T06-50-13-488Z_\(uuid).jsonl"
+        for program in [ChatProgram.pi, .omp] {
+            let reference = ConversationReference(program: program, sessionID: path)
+            #expect(PiModelSwitch.stem(for: reference.draftSessionID) == uuid)
+            #expect(PiModelSwitch.stem(for: ConversationReference(program: program, sessionID: uuid).draftSessionID) == uuid)
+        }
+    }
 }

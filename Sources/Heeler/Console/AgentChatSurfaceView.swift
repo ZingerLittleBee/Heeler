@@ -3062,7 +3062,7 @@ struct AgentChatSurfaceView: View {
     }
 
     private var piModelButtons: AgentComposerModelButtons? {
-        guard let sessionID = chat?.followedConversation?.sessionID else { return nil }
+        guard let sessionID = chat?.followedConversation?.draftSessionID else { return nil }
         let switcher = console.piModelSwitcher(for: agent, sessionID: sessionID)
         let isIdle = isSessionControlsEnabled
         let state = switcher.state
