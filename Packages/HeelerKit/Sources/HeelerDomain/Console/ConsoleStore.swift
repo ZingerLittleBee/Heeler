@@ -2245,13 +2245,12 @@ package final class ConsoleStore {
             source.screen = typing.blockedScreen
         }
         if program == .codex, hostProjection is HostConsoleProjection {
-            let projection = hostProjection
-            let hostFiles = files
-            source.screen.answerCodex = { choice in
-                let info = try await projection.processInfo(paneID: paneID)
-                guard CodexLaunch.launchesOnSharedServer(info) == true else { return .absent }
-                let path = CodexLaunch.controlSocketPath(home: try await hostFiles.home())
-                let socket = try await projection.withHostServices { try await $0.openWebSocket(socketPath: path) }
+            source.screen.answerCodex = { [weak self] choice in
+                guard let self,
+                    let tui = try await self.projection(for: hostID) as? HostConsoleProjection,
+                    let path = try await tui.codexSharedServerSocketPath(paneID: paneID)
+                else { return .absent }
+                let socket = try await tui.withHostServices { try await $0.openWebSocket(socketPath: path) }
                 return await CodexAnswer.deliver(choice, over: socket)
             }
         }

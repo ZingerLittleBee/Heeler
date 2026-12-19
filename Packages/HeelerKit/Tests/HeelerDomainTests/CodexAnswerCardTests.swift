@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 import HeelerCore
+import HeelerExtensionCore
 import HeelerChatCore
 import HeelerDomain
 import HeelerChatCoreTestSupport
@@ -118,5 +119,88 @@ struct CodexAnswerCardTests {
         await host.clearScreen()
         await store.refresh()
         #expect(store.progress == .ready)
+    }
+}
+
+@Suite("Codex shared server socket lookup")
+struct CodexSharedServerSocketLookupTests {
+    private static func info(argv: [String] = ["codex"], group: Int = 100) -> PaneProcessInfo {
+        PaneProcessInfo(
+            paneID: "pane-1",
+            foregroundProcessGroupID: group,
+            foregroundProcesses: [PaneProcessInfoProcess(name: "codex", pid: group, argv: argv)])
+    }
+
+    private static func codexFacts(
+        descendants: [String] = [],
+        home: HostProcessReader.Variable = .value("/Users/alice"),
+        codexHome: HostProcessReader.Variable = .unset,
+        openFiles: HostProcessReader.Reading<[String]> = .value([])
+    ) -> HostProcessReader.Facts {
+        HostProcessReader.Facts(
+            variables: ["HOME": home, "CODEX_HOME": codexHome],
+            openFiles: openFiles,
+            arguments: .value([]),
+            name: "codex",
+            descendants: .value(descendants))
+    }
+
+    @Test func aSharedDaemonCodexUsesItsHomeControlSocketAndIgnoresManagedDaemonChild() {
+        let daemon = HostProcessReader.Facts(
+            variables: ["HOME": .value("/Users/alice"), "CODEX_HOME": .unset],
+            openFiles: .value(["/Users/alice/.codex/sessions/2026/12/19/rollout-2026-12-19T00-00-00-01900000-0000-7000-8000-000000000001.jsonl"]),
+            arguments: .value(["--managed-daemon"]),
+            name: "codex")
+        let facts = [
+            "100": Self.codexFacts(descendants: ["101"]),
+            "101": daemon,
+        ]
+
+        let socket = HostConsoleProjection.codexSharedServerSocketPath(info: Self.info(), root: "100", facts: facts)
+        #expect(socket == "/Users/alice/.codex/app-server-control/app-server-control.sock")
+    }
+
+    @Test func aCustomCodexHomeResolvesItsOwnControlSocket() {
+        let facts = [
+            "100": Self.codexFacts(codexHome: .value("/tmp/custom-codex/"))
+        ]
+
+        let socket = HostConsoleProjection.codexSharedServerSocketPath(info: Self.info(), root: "100", facts: facts)
+        #expect(socket == "/tmp/custom-codex/app-server-control/app-server-control.sock")
+    }
+
+    @Test func aCodexHoldingItsOwnRolloutFallsBackToKeys() {
+        let rollout = "/Users/alice/.codex/sessions/2026/12/19/rollout-2026-12-19T00-00-00-01900000-0000-7000-8000-000000000001.jsonl"
+        let facts = [
+            "100": Self.codexFacts(openFiles: .value([rollout]))
+        ]
+
+        let socket = HostConsoleProjection.codexSharedServerSocketPath(info: Self.info(), root: "100", facts: facts)
+        #expect(socket == nil)
+    }
+
+    @Test func aCodexHoldingAThreadLockFallsBackToKeys() {
+        let lock = "/Users/alice/.codex/thread-writer-locks/01900000-0000-7000-8000-000000000001.lock"
+        let facts = [
+            "100": Self.codexFacts(openFiles: .value([lock]))
+        ]
+
+        let socket = HostConsoleProjection.codexSharedServerSocketPath(info: Self.info(), root: "100", facts: facts)
+        #expect(socket == nil)
+    }
+
+    @Test func unreadableOpenFilesOrEnvironmentFallsBackToKeys() {
+        let unreadableFiles = ["100": Self.codexFacts(openFiles: .unavailable)]
+        let unreadableEnv = ["100": Self.codexFacts(home: .unavailable, codexHome: .unavailable)]
+
+        #expect(HostConsoleProjection.codexSharedServerSocketPath(info: Self.info(), root: "100", facts: unreadableFiles) == nil)
+        #expect(HostConsoleProjection.codexSharedServerSocketPath(info: Self.info(), root: "100", facts: unreadableEnv) == nil)
+    }
+
+    @Test func aNoDaemonLaunchReturnsNil() {
+        let facts = ["100": Self.codexFacts()]
+        let socket = HostConsoleProjection.codexSharedServerSocketPath(
+            info: Self.info(argv: ["codex", "--no-daemon"]), root: "100", facts: facts)
+        #expect(socket == nil)
     }
 }
