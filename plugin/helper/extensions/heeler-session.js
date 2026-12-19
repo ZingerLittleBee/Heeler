@@ -450,6 +450,12 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       }
       if (typeof request.thinking === "string") {
         if (typeof program.setThinkingLevel !== "function") return writeResult({ ok: false, code: "unsupported_thinking" });
+        const current = context?.model ?? context?.models?.current?.();
+        const levels = supportedThinkingLevels(current);
+        if (levels.length > 0 && !levels.includes(request.thinking)) {
+          await publish();
+          return writeResult({ ok: false, code: "unsupported_level" });
+        }
         program.setThinkingLevel(request.thinking);
         if (typeof program.getThinkingLevel === "function" && program.getThinkingLevel() !== request.thinking) {
           await publish();

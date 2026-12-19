@@ -102,7 +102,10 @@ package final class PiModelSwitcher {
                     phase = .needsUpdate
                 case .refused(let code, let reason):
                     pending = nil
-                    phase = .failed(Self.message(code: code, reason: reason))
+                    await refresh()
+                    if phase != .needsUpdate {
+                        phase = .failed(Self.message(code: code, reason: reason))
+                    }
                 case .unknown:
                     pending = nil
                     phase = .failed(String(localized: "The Agent did not confirm the change."))

@@ -227,17 +227,28 @@ suite("model switching for Pi and Oh My Pi", () => {
     assert.deepEqual(read("sess-1.json").levels, ["off", "low", "medium", "high", "xhigh", "max"]);
   });
 
+  test("an unsupported thinking level is refused without calling setThinkingLevel", async () => {
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    request({ thinking: "xhigh" });
+    await until(() => existsSync(join(folder, "sess-1.result.json")), "unsupported result");
+    assert.deepEqual(read("sess-1.result.json"), { ok: false, code: "unsupported_level" });
+    assert.deepEqual(pi.state.calls, []);
+    assert.equal(read("sess-1.json").thinking, "medium");
+  });
+
   test("a clamped thinking level is refused instead of reporting ok", async () => {
     const pi = fakePi();
     pi.program.setThinkingLevel = () => {
-      pi.state.level = "high";
+      pi.state.level = "low";
       void pi.fire("thinking_level_select");
     };
     bridgeModelSwitch(pi.program, folder);
     await pi.fire("session_start");
-    request({ thinking: "xhigh" });
+    request({ thinking: "high" });
     await until(() => existsSync(join(folder, "sess-1.result.json")), "clamped result");
     assert.deepEqual(read("sess-1.result.json"), { ok: false, code: "unsupported_level" });
-    assert.equal(read("sess-1.json").thinking, "high");
+    assert.equal(read("sess-1.json").thinking, "low");
   });
 });

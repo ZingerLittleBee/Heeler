@@ -98,6 +98,23 @@ struct PiModelSwitcherTests {
         #expect(switcher.phase == .ready)
     }
 
+    @Test func aRefusalRefreshesStateFromTheHost() async {
+        let refusal = "HEELER_PIM_RESULT\n{\"ok\":false,\"code\":\"unsupported_level\"}\n"
+        let hostState =
+            #"HEELER_PIM_STATE\#n{"models":[{"provider":"a","id":"x","name":"X"},{"provider":"b","id":"y","name":"Y"}],"current":{"provider":"b","id":"y"},"thinking":"medium","levels":["off","low","medium","high"],"canSetThinking":true}"# + "\n"
+        let (switcher, host) = switcher([Self.state, refusal, hostState])
+        await switcher.refresh()
+        await switcher.choose(thinking: "max", isIdle: true)
+        #expect(switcher.pending == nil)
+        #expect(switcher.state?.current?.key == "b/y")
+        #expect(switcher.state?.thinking == "medium")
+        #expect(switcher.state?.levels == ["off", "low", "medium", "high"])
+        #expect(switcher.phase == .failed(PiModelSwitcher.message(code: "unsupported_level", reason: nil)))
+        #expect(host.scripts.count == 3)
+        switcher.dismissFailure()
+        #expect(switcher.phase == .ready)
+    }
+
     @Test func aBridgeThatVanishedAsksForAnUpdate() async {
         let (switcher, _) = switcher([Self.state, "HEELER_PIM_ABSENT\n"])
         await switcher.refresh()
