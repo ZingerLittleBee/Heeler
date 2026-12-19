@@ -2,10 +2,26 @@ import Foundation
 import HeelerCore
 
 package enum CodexAnswer {
-    package enum Choice: Equatable, Sendable {
-        case answers([[String]])
-        case accept
-        case cancel
+    package struct Choice: Equatable, Sendable {
+        package enum Prompt: Equatable, Sendable {
+            case command(String)
+            case question(String)
+        }
+
+        package enum Reply: Equatable, Sendable {
+            case accept
+            case cancel
+            case option(String)
+            case note(String)
+        }
+
+        package let prompt: Prompt
+        package let reply: Reply
+
+        package init(prompt: Prompt, reply: Reply) {
+            self.prompt = prompt
+            self.reply = reply
+        }
     }
 
     package enum Outcome: Equatable, Sendable {
@@ -16,32 +32,28 @@ package enum CodexAnswer {
 
     private static let otherLabel = "None of the above"
     private static let commandMethod = "item/commandExecution/requestApproval"
-    private static let fileMethod = "item/fileChange/requestApproval"
     private static let questionMethod = "item/tool/requestUserInput"
 
-    package static func choice(
-        _ action: DialogAction, on dialog: BlockedDialog, request: ChatPendingRequest
-    ) -> Choice? {
+    package static func choice(_ action: DialogAction, on dialog: BlockedDialog) -> Choice? {
         switch dialog.kind {
         case .codexQuestion:
-            guard request.questions.count == 1 else { return nil }
+            guard dialog.progress == "Question 1/1", let question = dialog.subject.question else { return nil }
             switch action {
             case .choose(let ordinal):
-                guard let option = dialog.option(ordinal), option.role == .answer,
-                    let labels = request.questions.first?.options.map(\.label), labels.indices.contains(ordinal - 1)
-                else { return nil }
-                return .answers([[labels[ordinal - 1]]])
+                guard let option = dialog.option(ordinal), option.role == .answer else { return nil }
+                return Choice(prompt: .question(question), reply: .option(option.label))
             case .respond(let ordinal, let text):
-                guard dialog.option(ordinal)?.role == .otherText else { return nil }
-                return answers(for: request, [.text(text)])
+                let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard dialog.option(ordinal)?.role == .otherText, !note.isEmpty else { return nil }
+                return Choice(prompt: .question(question), reply: .note(note))
             default:
                 return nil
             }
-        case .codexExec, .codexPatch:
-            guard case .choose(let ordinal) = action else { return nil }
+        case .codexExec:
+            guard case .choose(let ordinal) = action, let command = dialog.subject.command else { return nil }
             switch dialog.option(ordinal)?.role {
-            case .approve: return .accept
-            case .decline: return .cancel
+            case .approve: return Choice(prompt: .command(command), reply: .accept)
+            case .decline: return Choice(prompt: .command(command), reply: .cancel)
             default: return nil
             }
         default:
@@ -49,38 +61,28 @@ package enum CodexAnswer {
         }
     }
 
-    package static func answers(for request: ChatPendingRequest, _ answers: [QuestionFormAnswer]) -> Choice? {
-        guard !request.questions.isEmpty, answers.count == request.questions.count else { return nil }
-        var values: [[String]] = []
-        for (question, answer) in zip(request.questions, answers) {
-            switch answer {
-            case .option(let index):
-                guard question.options.indices.contains(index) else { return nil }
-                values.append([question.options[index].label])
-            case .text(let text):
-                let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !note.isEmpty else { return nil }
-                values.append([otherLabel, "user_note: \(note)"])
-            case .options, .skipped:
-                return nil
-            }
-        }
-        return .answers(values)
-    }
-
     package static func deliver(
-        _ choice: Choice, callID: String, over socket: any HostWebSocket,
+        _ choice: Choice, over socket: any HostWebSocket,
         wait: Duration = .seconds(5), settle: Duration = .seconds(1)
     ) async -> Outcome {
-        let outcome = await converse(choice, callID: callID, socket: socket, wait: wait, settle: settle)
+        let inbox = Inbox()
+        let reader = Task {
+            do {
+                while !Task.isCancelled { await inbox.push(try await socket.receive()) }
+            } catch {
+                await inbox.end()
+            }
+        }
+        let outcome = await converse(choice, socket: socket, inbox: inbox, wait: wait, settle: settle)
+        reader.cancel()
         await socket.close()
         return outcome
     }
 
     private static func converse(
-        _ choice: Choice, callID: String, socket: any HostWebSocket, wait: Duration, settle: Duration
+        _ choice: Choice, socket: any HostWebSocket, inbox: Inbox, wait: Duration, settle: Duration
     ) async -> Outcome {
-        let requestID: Any
+        let requestID: String
         let reply: String
         do {
             try await socket.send(
@@ -91,64 +93,87 @@ package enum CodexAnswer {
                         "capabilities": ["experimentalApi": true],
                     ],
                 ]))
-            _ = try await response(1, on: socket, within: wait)
+            _ = try await response(1, from: inbox, within: wait)
             try await socket.send(text(["method": "initialized"]))
             try await socket.send(text(["id": 2, "method": "thread/loaded/list", "params": [String: Any]()]))
-            let loaded = try await response(2, on: socket, within: wait)
-            let threads = (loaded["result"] as? [String: Any])?["data"] as? [String] ?? []
-            guard !threads.isEmpty else { return .absent }
+            let loaded = try await response(2, from: inbox, within: wait)["result"] as? [String: Any]
+            let threads = loaded?["data"] as? [String] ?? []
+            guard !threads.isEmpty, loaded?["nextCursor"] as? String == nil else { return .absent }
             for (index, thread) in threads.enumerated() {
                 try await socket.send(
                     text(["id": 3 + index, "method": "thread/resume", "params": ["threadId": thread, "excludeTurns": true]]))
             }
             var unanswered = Set(3..<3 + threads.count)
-            var found: [String: Any]?
-            while found == nil {
-                let message = try await next(on: socket, within: unanswered.isEmpty ? settle : wait)
-                if message["method"] == nil, let id = message["id"] as? Int {
-                    unanswered.remove(id)
-                } else if message["id"] != nil, (message["params"] as? [String: Any])?["itemId"] as? String == callID {
-                    found = message
+            var matches: [(id: Any, result: [String: Any])] = []
+            while true {
+                guard let message = await next(from: inbox, within: unanswered.isEmpty ? settle : wait) else {
+                    guard unanswered.isEmpty else { return .absent }
+                    break
+                }
+                guard let id = message["id"] else { continue }
+                if message["method"] == nil {
+                    if let number = id as? Int { unanswered.remove(number) }
+                } else if let result = result(choice, for: message) {
+                    matches.append((id, result))
                 }
             }
-            guard let found, let id = found["id"], let result = result(choice, for: found) else { return .absent }
-            requestID = id
-            reply = text(["id": id, "result": result])
+            guard matches.count == 1, let match = matches.first else { return .absent }
+            requestID = String(describing: match.id)
+            reply = text(["id": match.id, "result": match.result])
         } catch {
             return .absent
         }
         do {
             try await socket.send(reply)
-            while true {
-                let message = try await next(on: socket, within: wait)
-                guard message["method"] as? String == "serverRequest/resolved",
-                    let resolved = (message["params"] as? [String: Any])?["requestId"]
-                else { continue }
-                if String(describing: resolved) == String(describing: requestID) { return .delivered }
-            }
         } catch {
             return .unknown
         }
+        while let message = await next(from: inbox, within: wait) {
+            guard message["method"] as? String == "serverRequest/resolved",
+                let resolved = (message["params"] as? [String: Any])?["requestId"]
+            else { continue }
+            if String(describing: resolved) == requestID { return .delivered }
+        }
+        return .unknown
     }
 
     private static func result(_ choice: Choice, for message: [String: Any]) -> [String: Any]? {
         let method = message["method"] as? String
-        switch choice {
-        case .accept, .cancel:
-            guard method == commandMethod || method == fileMethod else { return nil }
-            return ["decision": choice == .accept ? "accept" : "cancel"]
-        case .answers(let values):
+        let params = message["params"] as? [String: Any] ?? [:]
+        switch (choice.prompt, choice.reply) {
+        case (.command(let command), .accept), (.command(let command), .cancel):
+            guard method == commandMethod, params["networkApprovalContext"] as? [String: Any] == nil else { return nil }
+            let actions = params["commandActions"] as? [[String: Any]] ?? []
+            let shown = [params["command"] as? String] + actions.map { $0["command"] as? String }
+            guard shown.contains(where: { $0.map(squeezed) == squeezed(command) }) else { return nil }
+            return ["decision": choice.reply == .accept ? "accept" : "cancel"]
+        case (.question(let text), _):
             guard method == questionMethod,
-                let questions = (message["params"] as? [String: Any])?["questions"] as? [[String: Any]],
-                questions.count == values.count
+                let questions = params["questions"] as? [[String: Any]], questions.count == 1,
+                let question = questions.first, let id = question["id"] as? String,
+                (question["question"] as? String).map(squeezed) == squeezed(text)
             else { return nil }
-            let ids = questions.compactMap { $0["id"] as? String }
-            guard ids.count == values.count else { return nil }
-            return [
-                "answers": Dictionary(
-                    zip(ids, values.map { ["answers": $0] }), uniquingKeysWith: { first, _ in first })
-            ]
+            let labels = (question["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
+            let answers: [String]
+            switch choice.reply {
+            case .option(let shown):
+                let same = labels.filter { squeezed($0) == squeezed(shown) }
+                guard same.count == 1 else { return nil }
+                answers = same
+            case .note(let note):
+                guard question["isOther"] as? Bool == true else { return nil }
+                answers = [otherLabel, "user_note: \(note)"]
+            case .accept, .cancel:
+                return nil
+            }
+            return ["answers": [id: ["answers": answers]]]
+        default:
+            return nil
         }
+    }
+
+    private static func squeezed(_ text: String) -> String {
+        String(text.filter { !$0.isWhitespace })
     }
 
     private static func text(_ object: [String: Any]) -> String {
@@ -156,27 +181,40 @@ package enum CodexAnswer {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private static func response(
-        _ id: Int, on socket: any HostWebSocket, within wait: Duration
-    ) async throws -> [String: Any] {
-        while true {
-            let message = try await next(on: socket, within: wait)
+    private static func response(_ id: Int, from inbox: Inbox, within wait: Duration) async throws -> [String: Any] {
+        while let message = await next(from: inbox, within: wait) {
             guard message["method"] == nil, message["id"] as? Int == id else { continue }
-            guard message["error"] == nil else { throw CancellationError() }
+            guard message["error"] == nil else { break }
             return message
+        }
+        throw CancellationError()
+    }
+
+    private static func next(from inbox: Inbox, within wait: Duration) async -> [String: Any]? {
+        let deadline = ContinuousClock.now + wait
+        while true {
+            if let line = await inbox.pop() {
+                return (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] ?? [:]
+            }
+            if await inbox.ended || ContinuousClock.now >= deadline { return nil }
+            guard (try? await Task.sleep(for: .milliseconds(10))) != nil else { return nil }
         }
     }
 
-    private static func next(on socket: any HostWebSocket, within wait: Duration) async throws -> [String: Any] {
-        let line = try await withThrowingTaskGroup(of: String.self) { group in
-            group.addTask { try await socket.receive() }
-            group.addTask {
-                try await Task.sleep(for: wait)
-                throw CancellationError()
-            }
-            defer { group.cancelAll() }
-            return try await group.next() ?? ""
+    private actor Inbox {
+        private var lines: [String] = []
+        private(set) var ended = false
+
+        func push(_ line: String) {
+            lines.append(line)
         }
-        return (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] ?? [:]
+
+        func end() {
+            ended = true
+        }
+
+        func pop() -> String? {
+            lines.isEmpty ? nil : lines.removeFirst()
+        }
     }
 }

@@ -308,28 +308,6 @@ struct QuestionFormTests {
         #expect(review.subject.reviewAnswers.map(\.answer) == ["Red", answer])
     }
 
-    @Test func codexsServerTakesEveryAnswerWithoutKeys() async throws {
-        let tui = FakeQuestionTUI(.codex, Self.codexQuestions)
-        let server = FakeCodexServer(outcome: .delivered)
-        let store = try await Self.store(tui, request: Self.codexRequest, server: server)
-        let answers = Self.codexQuestions.map { _ in QuestionFormAnswer.option(0) }
-
-        await store.submit(answers)
-
-        #expect(await server.choices == [try #require(CodexAnswer.answers(for: Self.codexRequest, answers))])
-        #expect(await tui.keys.isEmpty)
-        #expect(store.content == .none)
-    }
-
-    @Test func codexGetsKeysWhenItsServerHoldsNoRequest() async throws {
-        let tui = FakeQuestionTUI(.codex, Self.codexQuestions)
-        let store = try await Self.store(tui, request: Self.codexRequest, server: FakeCodexServer(outcome: .absent))
-
-        await store.submit(Self.codexQuestions.map { _ in .option(0) })
-
-        #expect(await !tui.keys.isEmpty)
-    }
-
     // MARK: Driving
 
     @Test func claudeGetsEveryPageAnsweredThenItsReviewSubmitted() async throws {
@@ -594,20 +572,14 @@ struct QuestionFormTests {
     }
 
     /// A store showing the drawn program's first page as a form.
-    private static func store(
-        _ tui: FakeQuestionTUI, request: ChatPendingRequest, server: FakeCodexServer? = nil
-    ) async throws -> BlockedCardStore {
-        var io = BlockedScreenIO(
-            readScreen: {
-                if let server, await server.answered { return ANSIScreen(rows: []) }
-                return await tui.read()
-            },
-            sendKeys: { await tui.send($0) },
-            paste: { await tui.paste($0) })
-        if let server {
-            io.answerCodex = { choice, _ in await server.deliver(choice) }
-        }
-        let store = BlockedCardStore(program: await tui.program, io: io, clock: ManualClock().clock)
+    private static func store(_ tui: FakeQuestionTUI, request: ChatPendingRequest) async throws -> BlockedCardStore {
+        let store = BlockedCardStore(
+            program: await tui.program,
+            io: BlockedScreenIO(
+                readScreen: { await tui.read() },
+                sendKeys: { await tui.send($0) },
+                paste: { await tui.paste($0) }),
+            clock: ManualClock().clock)
         store.update(transcript: ChatTranscript(entries: [], pendingRequests: [request]))
         store.update(activity: .blocked)
         await store.refresh()
@@ -1442,21 +1414,5 @@ struct QuestionFormTests {
         func paste(_ text: String) {
             pasted.append(text)
         }
-    }
-}
-
-private actor FakeCodexServer {
-    private let outcome: CodexAnswer.Outcome
-    private(set) var choices: [CodexAnswer.Choice] = []
-    private(set) var answered = false
-
-    init(outcome: CodexAnswer.Outcome) {
-        self.outcome = outcome
-    }
-
-    func deliver(_ choice: CodexAnswer.Choice) -> CodexAnswer.Outcome {
-        choices.append(choice)
-        answered = outcome == .delivered
-        return outcome
     }
 }

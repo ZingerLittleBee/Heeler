@@ -2247,10 +2247,12 @@ package final class ConsoleStore {
         if program == .codex, hostProjection is HostConsoleProjection {
             let projection = hostProjection
             let hostFiles = files
-            source.screen.answerCodex = { choice, callID in
+            source.screen.answerCodex = { choice in
+                let info = try await projection.processInfo(paneID: paneID)
+                guard CodexLaunch.launchesOnSharedServer(info) == true else { return .absent }
                 let path = CodexLaunch.controlSocketPath(home: try await hostFiles.home())
                 let socket = try await projection.withHostServices { try await $0.openWebSocket(socketPath: path) }
-                return await CodexAnswer.deliver(choice, callID: callID, over: socket)
+                return await CodexAnswer.deliver(choice, over: socket)
             }
         }
         if program == .pi, !(hostProjection is RexConsoleProjection) {

@@ -533,9 +533,8 @@ package final class BlockedCardStore {
             notice = Self.changedMessage
             return
         }
-        if shownCard == nil || shownCard == shown, let request = shown.request,
-           let choice = CodexAnswer.choice(action, on: shown.dialog, request: request),
-           await answeredCodex(choice, request, on: shown, action: action) {
+        if shownCard == nil || shownCard == shown, let choice = CodexAnswer.choice(action, on: shown.dialog),
+           await answeredCodex(choice, on: shown, action: action) {
             return
         }
         guard beginRexAnswer(shown, from: shownCard) else { return }
@@ -672,11 +671,6 @@ package final class BlockedCardStore {
         if shown.dialog.kind == .piQuestion {
             guard let payload = PiQuestionAnswer.payload(for: answers) else { return }
             await answerPi(payload, on: shown)
-            return
-        }
-        if shown.dialog.kind == .codexQuestion, shownCard == nil || shownCard == shown, let request = shown.request,
-           let choice = CodexAnswer.answers(for: request, answers),
-           await answeredCodex(choice, request, on: shown) {
             return
         }
         guard beginRexAnswer(shown, from: shownCard) else { return }
@@ -886,10 +880,9 @@ package final class BlockedCardStore {
     }
 
     private func answeredCodex(
-        _ choice: CodexAnswer.Choice, _ request: ChatPendingRequest, on shown: BlockedCard,
-        action: DialogAction? = nil
+        _ choice: CodexAnswer.Choice, on shown: BlockedCard, action: DialogAction
     ) async -> Bool {
-        guard let deliver = io.answerCodex, let callID = request.callID else { return false }
+        guard let deliver = io.answerCodex else { return false }
         progress = .acting
         notice = nil
         closedPromptNotice = nil
@@ -900,7 +893,7 @@ package final class BlockedCardStore {
         }
         let outcome: CodexAnswer.Outcome
         do {
-            outcome = try await deliver(choice, callID)
+            outcome = try await deliver(choice)
         } catch {
             progress = .ready
             return false
@@ -913,12 +906,12 @@ package final class BlockedCardStore {
             finish(notice: String(localized: "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again."))
         case .delivered:
             unsentAnswers?.forgetAnswers(to: fingerprint.value)
-            await io.recordAnswer?(choice == .cancel ? .decline : .answer)
+            await io.recordAnswer?(choice.reply == .cancel ? .decline : .answer)
             let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
             progress = .ready
             unconfirmedFingerprint = nil
             if closed.isMet, let last = closed.last {
-                if let action { record(action, on: shown) }
+                record(action, on: shown)
                 present(last)
             } else {
                 finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
