@@ -110,6 +110,18 @@ targets:
           - CFBundleURLName: dev.bybee.heeler
             CFBundleURLSchemes:
               - heeler
+        # Non-secret `.heelerconfig` JSON configuration export/import (#665).
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: dev.bybee.heeler.configuration
+            UTTypeDescription: Heeler Configuration
+            UTTypeConformsTo:
+              - public.json
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - heelerconfig
+              public.mime-type:
+                - application/json
     entitlements:
       path: Sources/Heeler/Heeler.entitlements
       properties:

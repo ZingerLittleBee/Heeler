@@ -101,6 +101,14 @@ package final class LaunchPresetStore {
         presets.filter { kinds.contains($0.kind) }
     }
 
+    package func applyMerged(_ merged: [LaunchPreset]) {
+        ensureLoaded()
+        guard merged != loadedPresets else { return }
+        loadedPresets = merged
+        persist()
+        revision &+= 1
+    }
+
     private func persist() {
         guard let data = try? JSONEncoder().encode(loadedPresets) else { return }
         defaults.set(data, forKey: Self.defaultsKey)

@@ -86,6 +86,28 @@ enum SettingsDiagnosticsDestination: String, Sendable {
     }
 }
 
+/// Settings › Export & Import Settings, under the same identity/metatype/
+/// destination convention as the other Settings routes.
+enum SettingsTransferDestination: String, Sendable {
+    case transfer = "settings.transfer"
+
+    var destinationTypeName: String { String(reflecting: ConfigurationTransferSettingsView.self) }
+
+    @MainActor
+    func destinationView(
+        terminal: TerminalSettings,
+        appearance: AppAppearanceSettings,
+        relaySettings: NotificationRelaySettings,
+        console: ConsoleStore
+    ) -> ConfigurationTransferSettingsView {
+        ConfigurationTransferSettingsView(
+            terminal: terminal,
+            appearance: appearance,
+            relaySettings: relaySettings,
+            console: console)
+    }
+}
+
 /// The Settings tab's root, on iPad a sheet's, or with both GitHub and Usage
 /// on a page the Hosts tab pushes: a shallow menu into Agent fields,
 /// notifications and appearance (theme, terminal and Chat).
@@ -123,6 +145,7 @@ struct SettingsView: View {
     static let agentListDestination = SettingsAgentListDestination.fields
     static let overlayNetworksDestination = SettingsOverlayNetworksDestination.networks
     static let sshIdentityDestination = SettingsSSHIdentityDestination.sshIdentity
+    static let transferDestination = SettingsTransferDestination.transfer
     static let diagnosticsDestination = SettingsDiagnosticsDestination.diagnostics
 
     static let repositoryURL = URL(string: "https://github.com/ZingerLittleBee/Heeler")
@@ -322,6 +345,19 @@ struct SettingsView: View {
                 cache: console.chatCache, alsoClearing: [console.hostFileCache],
                 didClear: { chatCacheClears += 1 })
             HostFileCacheSettingsSection(cache: console.hostFileCache, remeasuring: chatCacheClears)
+
+            Section {
+                NavigationLink {
+                    Self.transferDestination.destinationView(
+                        terminal: terminal,
+                        appearance: appearance,
+                        relaySettings: relaySettings,
+                        console: console)
+                } label: {
+                    Label("Export & Import Settings", systemImage: "arrow.up.arrow.down.circle")
+                }
+                .accessibilityIdentifier(Self.transferDestination.rawValue)
+            }
 
             Section {
                 NavigationLink {
