@@ -31,7 +31,7 @@ struct ClaudeTaskRootsTests {
         #expect(await host.listings.count == 1)
     }
 
-    @Test("A stale name falls back to a fresh listing")
+    @Test("Names that no longer exist fall back to a fresh listing")
     func relistsWhenTheFolderMoved() async throws {
         let host = await Self.host(roots: ["claude-1000"], sessions: ["a"])
         let files = host.hostFiles()
@@ -44,7 +44,7 @@ struct ClaudeTaskRootsTests {
         #expect(await host.listings.count == 2)
     }
 
-    @Test("A conversation with no task folder relists once and finds nothing")
+    @Test("A conversation with no task folder finds nothing without another listing")
     func noFolder() async throws {
         let host = await Self.host(roots: ["claude-1000"], sessions: ["a"])
         let files = host.hostFiles()
@@ -52,6 +52,6 @@ struct ClaudeTaskRootsTests {
         _ = try await roots.folder(transcriptPath: Self.transcript("a"), files: files)
         let none = try await roots.folder(transcriptPath: Self.transcript("c"), files: files)
         #expect(none == nil)
-        #expect(await host.listings.count == 2)
+        #expect(await host.listings.count == 1)
     }
 }

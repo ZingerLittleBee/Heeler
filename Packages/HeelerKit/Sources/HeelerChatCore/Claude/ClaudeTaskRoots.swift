@@ -8,8 +8,11 @@ package actor ClaudeTaskRoots {
 
     package func folder(transcriptPath: String, files: ChatHostFiles) async throws -> String? {
         let cached = names
-        if let cached, let folder = try await existingFolder(in: cached, transcriptPath: transcriptPath, files: files) {
-            return folder
+        if let cached {
+            if let folder = try await existingFolder(in: cached, transcriptPath: transcriptPath, files: files) {
+                return folder
+            }
+            if try await stillThere(cached, files: files) { return nil }
         }
         guard
             let listing = try await files.list(
@@ -18,8 +21,20 @@ package actor ClaudeTaskRoots {
         else { return nil }
         let listed = listing.entries.map(\.name)
         names = listed
-        if listed == cached { return nil }
         return try await existingFolder(in: listed, transcriptPath: transcriptPath, files: files)
+    }
+
+    private func stillThere(_ names: [String], files: ChatHostFiles) async throws -> Bool {
+        for name in names {
+            do {
+                if let status = try await files.status(RemoteFilePath.join("/tmp", name)), status.kind == .directory {
+                    return true
+                }
+            } catch TransportError.hostFileUnreadable(_) {
+                continue
+            }
+        }
+        return false
     }
 
     private func existingFolder(in names: [String], transcriptPath: String, files: ChatHostFiles) async throws -> String? {
