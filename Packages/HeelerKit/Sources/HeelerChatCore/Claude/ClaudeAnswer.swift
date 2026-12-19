@@ -90,10 +90,11 @@ package enum ClaudeAnswer {
             guard request.toolName == "ExitPlanMode" else { return nil }
             switch action {
             case .choose(let ordinal):
-                guard let option = dialog.option(ordinal) else { return nil }
-                if option.role == .approve { return .approvePlan(mode: "default") }
-                guard option.role == .approveModeSwitch, option.label.contains("auto-accept edits") else { return nil }
-                return .approvePlan(mode: "acceptEdits")
+                switch dialog.option(ordinal)?.label {
+                case "Yes, manually approve edits": return .approvePlan(mode: "default")
+                case "Yes, auto-accept edits": return .approvePlan(mode: "acceptEdits")
+                default: return nil
+                }
             case .respond(let ordinal, let text):
                 let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard dialog.option(ordinal)?.role == .otherText, !text.isEmpty else { return nil }
