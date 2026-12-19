@@ -8515,6 +8515,28 @@
         }
       }
     },
+    "Active Side Questions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進行中の脇質問"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "进行中的附带问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進行中的附帶問題"
+          }
+        }
+      }
+    },
     "Activity recorded" : {
       "localizations" : {
         "ja" : {
@@ -15767,6 +15789,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法顯示此對話"
+          }
+        }
+      }
+    },
+    "Can't Show This Side Question" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この脇質問は表示できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法显示此附带问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法顯示此附帶問題"
           }
         }
       }
@@ -37054,6 +37098,29 @@
         }
       }
     },
+    "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again." : {
+      "comment" : "Chat notice when a Codex answer is unconfirmed",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を送信しましたが、Codexはまだ確認していません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Codex 尚未确认。再次发送前请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Codex 尚未確認。再次傳送前請檢查終端機。"
+          }
+        }
+      }
+    },
     "Heeler sent the answers and can't read Oh My Pi's review. Finish here or in the terminal." : {
       "localizations" : {
         "zh-Hans" : {
@@ -45713,6 +45780,28 @@
         }
       }
     },
+    "Loading side question…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脇質問を読み込み中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载附带问题…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入附帶問題…"
+          }
+        }
+      }
+    },
     "Loading skills failed: %@" : {
       "localizations" : {
         "ja" : {
@@ -52405,6 +52494,28 @@
         }
       }
     },
+    "Nothing has been written to this side question yet." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この脇質問にはまだ何も書き込まれていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此附带问题尚未写入任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此附帶問題尚未寫入任何內容。"
+          }
+        }
+      }
+    },
     "Nothing has been written to this transcript yet." : {
       "localizations" : {
         "ja" : {
@@ -56123,6 +56234,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在你的預設瀏覽器中開啟"
+          }
+        }
+      }
+    },
+    "Opens side questions." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脇質問を開きます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开附带问题。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟附帶問題。"
           }
         }
       }
@@ -61642,6 +61775,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只读对话"
+          }
+        }
+      }
+    },
+    "Read-only /btw side question. Reply in the terminal to continue." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み取り専用の /btw 脇質問です。続けるにはターミナルで返信してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只读 /btw 附带问题。请在终端中回复以继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "唯讀 /btw 附帶問題。請在終端機中回覆以繼續。"
           }
         }
       }
@@ -71406,6 +71561,72 @@
         }
       }
     },
+    "Side Question" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脇質問"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題"
+          }
+        }
+      }
+    },
+    "Side Question Dismissed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脇質問は閉じられました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题已关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題已關閉"
+          }
+        }
+      }
+    },
+    "Side Questions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脇質問"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題"
+          }
+        }
+      }
+    },
     "Side by Side" : {
       "localizations" : {
         "ja" : {
@@ -71424,6 +71645,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "並排"
+          }
+        }
+      }
+    },
+    "Side question: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脇質問: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題：%@"
           }
         }
       }
@@ -90622,6 +90865,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法使用此工作階段名稱"
+          }
+        }
+      }
+    },
+    "This side question is no longer active." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この脇質問はすでに終了しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此附带问题已不再活跃。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此附帶問題已不再活躍。"
           }
         }
       }

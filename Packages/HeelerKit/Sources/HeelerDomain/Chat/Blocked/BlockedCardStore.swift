@@ -122,6 +122,12 @@ package final class BlockedCardStore {
     package func keepTypedAnswer(_ text: String, field: Int, on card: BlockedCard) {
         unsentAnswers?.keepAnswer(text, to: card.dialog.fingerprint.value, field: field)
     }
+    @ObservationIgnored private var terminalPreamble: String?
+    @ObservationIgnored private var recentProse: [String] = []
+    @ObservationIgnored private var lastEntryID: ChatEntryID?
+    @ObservationIgnored private var preambleAnchor: ChatEntryID?
+    @ObservationIgnored private var preambleGeneration: Int?
+    @ObservationIgnored package private(set) var preambleRead: Task<Void, Never>?
     package private(set) var droidStartupStep: String?
     package private(set) var droidHooksDisabled = false
     package private(set) var progress: Progress = .ready
@@ -376,6 +382,19 @@ package final class BlockedCardStore {
     package func update(transcript: ChatTranscript, recordEnd: UInt64? = nil) {
         let waiting = Set(pendingRequests.compactMap(\.callID))
         pendingRequests = transcript.pendingRequests
+        let prose = transcript.entries.suffix(20).compactMap { entry -> String? in
+            switch entry.content {
+            case .assistant(let message): message.text
+            case .reasoning(let reasoning): reasoning.text
+            default: nil
+            }
+        }
+        recentProse = prose
+        lastEntryID = transcript.entries.last?.id
+        if terminalPreamble != nil, !showsQuestionCard, lastEntryID != preambleAnchor {
+            terminalPreamble = nil
+        }
+        publishPreamble()
         rexRecordEnd = recordEnd
         let openCalls = Set(pendingRequests.compactMap(\.callID))
         if openCalls != waiting { consecutiveCleanIdleReads = 0 }
@@ -552,6 +571,10 @@ package final class BlockedCardStore {
         }
         if let saved = shownCard?.conversationGeneration, saved != inputConversationGeneration {
             notice = Self.changedMessage
+            return
+        }
+        if shownCard == nil || shownCard == shown, let choice = CodexAnswer.choice(action, on: shown.dialog),
+           await answeredCodex(choice, on: shown, action: action) {
             return
         }
         guard beginRexAnswer(shown, from: shownCard) else { return }
@@ -894,6 +917,58 @@ package final class BlockedCardStore {
         case .unknown:
             finish(notice: String(localized: "Heeler sent the answers but Pi hasn't confirmed them yet. Check the terminal before sending again."))
         }
+    }
+
+    private func answeredCodex(
+        _ choice: CodexAnswer.Choice, on shown: BlockedCard, action: DialogAction
+    ) async -> Bool {
+        guard let deliver = io.answerCodex else { return false }
+        progress = .acting
+        notice = nil
+        closedPromptNotice = nil
+        let fingerprint = shown.dialog.fingerprint
+        guard let current = await observeBeforeActing(), current.result.fingerprint == fingerprint else {
+            progress = .ready
+            return false
+        }
+        let outcome: CodexAnswer.Outcome
+        do {
+            outcome = try await deliver(choice)
+        } catch {
+            progress = .ready
+            return false
+        }
+        switch outcome {
+        case .absent:
+            progress = .ready
+            return false
+        case .unknown:
+            unconfirmedFingerprint = fingerprint
+            finish(notice: String(localized: "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again."))
+        case .delivered:
+            let isDecline = choice.reply == .cancel || choice.reply == .decline
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
+            await io.recordAnswer?(isDecline ? .decline : .answer)
+            let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
+            if closed.isMet, let last = closed.last {
+                progress = .ready
+                unconfirmedFingerprint = nil
+                quietSince = clock.now()
+                record(action, on: shown)
+                present(last)
+                if isDecline {
+                    if content == .none { answerHandedTurnBack = true }
+                    composerFocusRequest += 1
+                }
+            } else {
+                unconfirmedFingerprint = fingerprint
+                if let last = closed.last?.result.fingerprint, last.matches(fingerprint) {
+                    unconfirmedFingerprint = fingerprint.merging(last)
+                }
+                finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
+            }
+        }
+        return true
     }
 
     /// The generic card's option button.
@@ -1843,6 +1918,7 @@ package final class BlockedCardStore {
         if note != unreadableNote { unreadableNote = note }
         if next != .none, answerHandedTurnBack { answerHandedTurnBack = false }
         if next != content { content = next }
+        readPreambleIfNeeded()
         switch content {
         case .card(let card):
             recoverUnsentAnswers(excluding: card.dialog.fingerprint.value)
@@ -1851,6 +1927,47 @@ package final class BlockedCardStore {
         case .none, .generic, .unreadable:
             break
         }
+    }
+
+    private var showsQuestionCard: Bool {
+        if case .card(let card) = content { card.dialog.kind == .claudeQuestion } else { false }
+    }
+
+    private func readPreambleIfNeeded() {
+        guard case .card(let card) = content, card.dialog.kind == .claudeQuestion,
+              let readHistory = io.readHistory
+        else {
+            preambleRead?.cancel()
+            preambleRead = nil
+            return
+        }
+        let generation = dialogGeneration
+        guard preambleGeneration != generation else { return }
+        preambleRead?.cancel()
+        preambleGeneration = generation
+        terminalPreamble = nil
+        publishPreamble()
+        preambleRead = Task { [weak self] in
+            let screen = try? await readHistory()
+            guard !Task.isCancelled, let self,
+                  self.dialogGeneration == generation,
+                  self.preambleGeneration == generation,
+                  self.showsQuestionCard,
+                  let screen,
+                  let dialog = ClaudeDialogParser.parse(screen).dialog, dialog.title == card.dialog.title
+            else { return }
+            self.terminalPreamble = ClaudeQuestionPreamble.text(above: dialog.rows.lowerBound, in: screen)
+            self.preambleAnchor = self.lastEntryID
+            self.publishPreamble()
+        }
+    }
+
+    private func publishPreamble() {
+        let shown = terminalPreamble.flatMap { text -> BlockedHistory.TerminalReply? in
+            guard !ClaudeQuestionPreamble.isShown(text, in: recentProse) else { return nil }
+            return .init(id: ChatEntryID("terminal-reply-\(preambleGeneration ?? 0)"), text: text)
+        }
+        if history.terminalReply != shown { history.terminalReply = shown }
     }
 
     /// Why the Agent is Blocked, said in place of the key pad, for a
