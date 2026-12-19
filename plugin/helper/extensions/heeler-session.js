@@ -440,22 +440,28 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
         return writeResult({ ok: false, code: "invalid_payload", reason: "unreadable request" });
       }
       if (context?.isIdle?.() === false) return writeResult({ ok: false, code: "busy" });
+      let nextModel;
       if (typeof request.provider === "string" && typeof request.modelId === "string") {
         const models = await availableModels(program, context);
-        const model = models.find((candidate) => candidate.provider === request.provider && candidate.id === request.modelId);
-        if (!model) return writeResult({ ok: false, code: "not_found" });
-        if ((await program.setModel(model)) === false) {
-          return writeResult({ ok: false, code: "no_credentials", reason: "no API key for this model" });
+        nextModel = models.find((candidate) => candidate.provider === request.provider && candidate.id === request.modelId);
+        if (!nextModel) {
+          await publish();
+          return writeResult({ ok: false, code: "not_found" });
         }
       }
       if (typeof request.thinking === "string") {
         if (typeof program.setThinkingLevel !== "function") return writeResult({ ok: false, code: "unsupported_thinking" });
-        const current = context?.model ?? context?.models?.current?.();
-        const levels = supportedThinkingLevels(current);
+        const target = nextModel ?? context?.model ?? context?.models?.current?.();
+        const levels = supportedThinkingLevels(target);
         if (levels.length > 0 && !levels.includes(request.thinking)) {
           await publish();
           return writeResult({ ok: false, code: "unsupported_level" });
         }
+      }
+      if (nextModel && (await program.setModel(nextModel)) === false) {
+        return writeResult({ ok: false, code: "no_credentials", reason: "no API key for this model" });
+      }
+      if (typeof request.thinking === "string") {
         program.setThinkingLevel(request.thinking);
         if (typeof program.getThinkingLevel === "function" && program.getThinkingLevel() !== request.thinking) {
           await publish();

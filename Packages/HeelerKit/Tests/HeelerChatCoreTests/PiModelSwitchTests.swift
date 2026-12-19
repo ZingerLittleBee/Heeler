@@ -43,7 +43,7 @@ struct PiModelSwitchTests {
         }
         #expect(result(#"{"ok":true}"#) == .delivered)
         #expect(result(#"{"ok":false,"code":"busy"}"#) == .busy)
-        #expect(result(#"{"ok":false,"code":"not_found"}"#) == .absent)
+        #expect(result(#"{"ok":false,"code":"not_found"}"#) == .refused(code: "not_found", reason: nil))
         #expect(result(#"{"ok":false,"code":"no_credentials","reason":"no key"}"#)
             == .refused(code: "no_credentials", reason: "no key"))
         #expect(PiModelSwitch.outcome(stdout: "HEELER_PIM_ABSENT\n") == .absent)

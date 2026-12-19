@@ -80,6 +80,7 @@ package final class PiModelSwitcher {
         isApplying = true
         defer { isApplying = false }
         var current: PiModelSwitch.Request? = initialRequest
+        var unresolvedFailure: (request: PiModelSwitch.Request, message: String)?
         while let request = current {
             current = nil
             do {
@@ -87,9 +88,22 @@ package final class PiModelSwitcher {
                 switch PiModelSwitch.outcome(stdout: output) {
                 case .delivered:
                     await refresh()
-                    if let queued = pending {
+                    if phase == .needsUpdate {
                         pending = nil
-                        current = queued
+                        unresolvedFailure = nil
+                    } else {
+                        if let failure = unresolvedFailure,
+                            (failure.request.model != nil && request.model == nil)
+                                || (failure.request.thinking != nil && request.thinking == nil)
+                        {
+                            phase = .failed(failure.message)
+                        } else {
+                            unresolvedFailure = nil
+                        }
+                        if let queued = pending {
+                            pending = nil
+                            current = queued
+                        }
                     }
                 case .busy:
                     var merged = request
@@ -101,18 +115,35 @@ package final class PiModelSwitcher {
                     state = nil
                     phase = .needsUpdate
                 case .refused(let code, let reason):
-                    pending = nil
                     await refresh()
-                    if phase != .needsUpdate {
-                        phase = .failed(Self.message(code: code, reason: reason))
+                    if phase == .needsUpdate {
+                        pending = nil
+                    } else {
+                        let message = Self.message(code: code, reason: reason)
+                        phase = .failed(message)
+                        if let queued = pending {
+                            pending = nil
+                            unresolvedFailure = (request, message)
+                            current = queued
+                        }
                     }
                 case .unknown:
-                    pending = nil
-                    phase = .failed(String(localized: "The Agent did not confirm the change."))
+                    let message = String(localized: "The Agent did not confirm the change.")
+                    phase = .failed(message)
+                    if let queued = pending {
+                        pending = nil
+                        unresolvedFailure = (request, message)
+                        current = queued
+                    }
                 }
             } catch {
-                pending = nil
-                phase = .failed(Self.describe(error))
+                let message = Self.describe(error)
+                phase = .failed(message)
+                if let queued = pending {
+                    pending = nil
+                    unresolvedFailure = (request, message)
+                    current = queued
+                }
             }
         }
     }
@@ -124,6 +155,7 @@ package final class PiModelSwitcher {
     package static func message(code: String, reason: String?) -> String {
         switch code {
         case "no_credentials": String(localized: "That model has no API key on this Host.")
+        case "not_found": String(localized: "That model is no longer available on this Host.")
         case "unsupported_thinking": String(localized: "This version can't change the thinking level.")
         default: reason ?? String(localized: "The Agent refused the change.")
         }

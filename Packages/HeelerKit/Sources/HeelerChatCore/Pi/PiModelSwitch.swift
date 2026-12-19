@@ -117,10 +117,7 @@ package enum PiModelSwitch {
         else { return .unknown }
         if object["ok"] as? Bool == true { return .delivered }
         let code = object["code"] as? String ?? "refused"
-        switch code {
-        case "busy": return .busy
-        case "not_found": return .absent
-        default: return .refused(code: code, reason: object["reason"] as? String)
-        }
+        if code == "busy" { return .busy }
+        return .refused(code: code, reason: object["reason"] as? String)
     }
 }

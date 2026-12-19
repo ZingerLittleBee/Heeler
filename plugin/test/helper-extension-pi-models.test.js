@@ -251,4 +251,17 @@ suite("model switching for Pi and Oh My Pi", () => {
     assert.deepEqual(read("sess-1.result.json"), { ok: false, code: "unsupported_level" });
     assert.equal(read("sess-1.json").thinking, "low");
   });
+
+  test("a combined model and thinking request refuses without changing the model when thinking is unsupported", async () => {
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    request({ provider: "openai", modelId: "gpt", thinking: "high" });
+    await until(() => existsSync(join(folder, "sess-1.result.json")), "combined unsupported result");
+    assert.deepEqual(read("sess-1.result.json"), { ok: false, code: "unsupported_level" });
+    assert.deepEqual(pi.state.calls, []);
+    assert.deepEqual(pi.state.model, MODELS[0]);
+    assert.equal(pi.state.level, "medium");
+    assert.deepEqual(read("sess-1.json").current, { provider: "anthropic", id: "sonnet" });
+  });
 });

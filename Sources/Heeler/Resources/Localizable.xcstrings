@@ -77924,6 +77924,28 @@
         }
       }
     },
+    "That model is no longer available on this Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルはこのホストで利用できなくなりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该模型在此主机上已不可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該模型在此主機上已不可用。"
+          }
+        }
+      }
+    },
     "That option isn't on the screen any more." : {
       "localizations" : {
         "ja" : {
