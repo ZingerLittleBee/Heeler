@@ -10,6 +10,7 @@ struct AgentCloseUndoOverlay: View {
             if let pending = console.pendingAgentClose {
                 AgentCloseUndoBar(
                     pending: pending,
+                    detailRows: pending.detailRows(layout: console.rowLayout(for: pending.agent.hostID)),
                     onToggleDone: {
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
                             console.toggleDeferredCloseMarkedDone()
@@ -35,6 +36,7 @@ struct AgentCloseUndoOverlay: View {
 
 private struct AgentCloseUndoBar: View {
     let pending: PendingAgentClose
+    let detailRows: [[RenderedToken]]
     let onToggleDone: () -> Void
     let onUndo: () -> Void
     let onDismiss: () -> Void
@@ -56,6 +58,12 @@ private struct AgentCloseUndoBar: View {
                     .foregroundStyle(.tint)
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("console.closeUndoBar.undo")
+            }
+            ForEach(Array(detailRows.enumerated()), id: \.offset) { _, row in
+                AgentRowText(tokens: row, isSecondary: true)
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             if pending.canMarkDone {
                 HStack(spacing: 8) {
