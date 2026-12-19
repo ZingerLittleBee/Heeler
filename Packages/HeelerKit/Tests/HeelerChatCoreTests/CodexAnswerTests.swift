@@ -82,17 +82,37 @@ struct CodexAnswerTests {
 
         #expect(await Self.deliver(Self.run, socket) == .unknown)
     }
+
+    @Test func streamingNotificationsDoNotStallSettling() async throws {
+        let socket = ScriptedWebSocket(
+            [Self.initialized, Self.loaded, Self.resumed, Self.command, Self.refused],
+            after: Self.resolved,
+            backgroundNotification: #"{"method":"item/agentMessage/delta","params":{"delta":"x"}}"#)
+
+        #expect(await Self.deliver(Self.run, socket) == .delivered)
+        #expect(try await Self.replies(socket).first?["decision"] as? String == "accept")
+    }
+
+    @Test func streamingNotificationsDoNotStallUnconfirmedReply() async {
+        let socket = ScriptedWebSocket(
+            [Self.initialized, Self.loaded, Self.resumed, Self.command, Self.refused],
+            backgroundNotification: #"{"method":"item/agentMessage/delta","params":{"delta":"x"}}"#)
+
+        #expect(await Self.deliver(Self.run, socket) == .unknown)
+    }
 }
 
 private actor ScriptedWebSocket: HostWebSocket {
     private var incoming: [String]
     private let confirmation: String?
+    private let backgroundNotification: String?
     private(set) var sent: [String] = []
     private(set) var closed = false
 
-    init(_ incoming: [String], after confirmation: String? = nil) {
+    init(_ incoming: [String], after confirmation: String? = nil, backgroundNotification: String? = nil) {
         self.incoming = incoming
         self.confirmation = confirmation
+        self.backgroundNotification = backgroundNotification
     }
 
     func send(_ text: String) {
@@ -102,7 +122,10 @@ private actor ScriptedWebSocket: HostWebSocket {
 
     func receive() async throws -> String {
         while incoming.isEmpty {
-            try await Task.sleep(for: .milliseconds(5))
+            try await Task.sleep(for: .milliseconds(10))
+            if incoming.isEmpty, let backgroundNotification {
+                return backgroundNotification
+            }
         }
         return incoming.removeFirst()
     }
