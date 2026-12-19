@@ -244,6 +244,8 @@ struct ConsoleWorkspaceCardHeader: View {
     let subtitle: String
     let checkouts: [ConsoleCheckoutSummary]
     let onToggle: () -> Void
+    var stashCount = 0
+    var onStash: (() -> Void)?
     var iconColumn = CardIconWidth()
 
     var body: some View {
@@ -280,6 +282,12 @@ struct ConsoleWorkspaceCardHeader: View {
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
+        .overlay(alignment: .topTrailing) {
+            if stashCount > 0, let onStash {
+                StashPill(count: stashCount, action: onStash)
+                    .padding(.trailing, 76)
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(title), \(subtitle)"))
         .accessibilityValue(accessibilityValue)

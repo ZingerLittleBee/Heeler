@@ -1458,6 +1458,10 @@ package final class ResumeConversationStore {
         return ids.first
     }
 
+    package func resetResumeState() {
+        resumeState = .idle
+    }
+
     package func cancelDirectoryRecreation() {
         guard case .confirmingDirectory = resumeState else { return }
         resumeState = .idle

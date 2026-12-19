@@ -444,7 +444,9 @@ extension ConsoleView {
                 card: card, title: title,
                 subtitle: [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · "),
                 checkouts: key.collapsedSummaries,
-                onToggle: { toggleWorkspaceSection(primary.id) }
+                onToggle: { toggleWorkspaceSection(primary.id) },
+                stashCount: StashPlan.make(agents: card.agents).goes.count,
+                onStash: { stashRequest = StashRequest(title: title, agents: card.agents) }
             )
             .modifier(ConsoleWorkspaceCardRow(placed: placed, indent: .icon, top: 8, bottom: 4))
             .selectionDisabled()
@@ -1138,7 +1140,9 @@ extension ConsoleView {
                 card: card, title: title,
                 subtitle: [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · "),
                 checkouts: key.collapsedSummaries,
-                onToggle: { toggleWorkspaceSection(primary.id) }
+                onToggle: { toggleWorkspaceSection(primary.id) },
+                stashCount: StashPlan.make(agents: card.agents).goes.count,
+                onStash: { stashRequest = StashRequest(title: title, agents: card.agents) }
             )
             .modifier(ConsoleWorkspaceGridRow(placed: placed, indent: .icon, top: 8, bottom: 4))
         case .summary:

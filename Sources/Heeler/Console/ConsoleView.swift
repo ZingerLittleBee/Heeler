@@ -65,6 +65,8 @@ final class ConsoleViewState {
     var settingsTabGeneration = 0
     var startAgentRequest: StartAgentRequest? = nil
     var isResumingConversation = false
+    var isShowingStashes = false
+    var stashRequest: StashRequest? = nil
     var tabRename: TabRenameRequest? = nil
     var movePaneRequest: MovePaneRequest? = nil
     var handOffRequest: HandOffRequest? = nil
@@ -349,6 +351,14 @@ struct ConsoleView: View {
     var isResumingConversation: Bool {
         get { ui.isResumingConversation }
         nonmutating set { ui.isResumingConversation = newValue }
+    }
+    var isShowingStashes: Bool {
+        get { ui.isShowingStashes }
+        nonmutating set { ui.isShowingStashes = newValue }
+    }
+    var stashRequest: StashRequest? {
+        get { ui.stashRequest }
+        nonmutating set { ui.stashRequest = newValue }
     }
     var tabRename: TabRenameRequest? {
         get { ui.tabRename }
@@ -802,6 +812,7 @@ struct ConsoleView: View {
 
     func bringAgentForward(parking parked: ParkedSelection?) {
         let ownsPresentation = startAgentRequest != nil || isResumingConversation || isStartingTerminal
+            || isShowingStashes || stashRequest != nil
             || connectionDetailRequest != nil || isShowingHostIssues
             || isShowingHostsSheet || isShowingSettingsSheet
         if isPresentingOverConsole, !ownsPresentation {
@@ -819,6 +830,8 @@ struct ConsoleView: View {
         isGitHubTabSelected = false
         startAgentRequest = nil
         isResumingConversation = false
+        isShowingStashes = false
+        stashRequest = nil
         isStartingTerminal = false
         connectionDetailRequest = nil
         isShowingHostIssues = false
@@ -1018,6 +1031,7 @@ struct ConsoleView: View {
                     agents: visibleAgentIDs,
                     isSearchFocused: focusedSearch != nil,
                     isCovered: startAgentRequest != nil || isResumingConversation || isStartingTerminal
+                        || isShowingStashes || stashRequest != nil
                         || connectionDetailRequest != nil || isShowingHostIssues
                         || isShowingHostsSheet || isShowingSettingsSheet
                         || isPresentingOverConsole,

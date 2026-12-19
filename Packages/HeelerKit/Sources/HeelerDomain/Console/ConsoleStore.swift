@@ -61,6 +61,8 @@ package final class ConsoleStore {
     @ObservationIgnored private var endedScenes: Set<UUID> = []
     @ObservationIgnored private var closingAgentIDs: Set<ConsoleAgent.ID> = []
     package private(set) var pendingAgentClose: PendingAgentClose?
+    package private(set) var pendingStash: PendingStash?
+    @ObservationIgnored private var stashTask: Task<Void, Never>?
     @ObservationIgnored private var deferredCloseTask: Task<Void, Never>?
     @ObservationIgnored private var deferredCloseSessionEnrichTask: Task<Void, Never>?
     @ObservationIgnored private var deferredClosePreviouslyDoneIDs: Set<ResumableConversation.ID> = []
@@ -600,6 +602,7 @@ package final class ConsoleStore {
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
     package let bookmarks: BookmarkedConversationStore
+    package let stashes: StashStore
     package let rowLayouts: AgentRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
     @ObservationIgnored package let followRecords: ChatFollowRecordStore
@@ -769,6 +772,7 @@ package final class ConsoleStore {
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
+        stashes: StashStore = StashStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
         followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
@@ -864,6 +868,7 @@ package final class ConsoleStore {
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
         self.bookmarks = bookmarks
+        self.stashes = stashes
         self.rowLayouts = rowLayouts
         self.composerButtons = composerButtons
         self.followRecords = followRecords
@@ -3462,6 +3467,9 @@ package final class ConsoleStore {
         if let pending = pendingAgentClose {
             result.append(pending.agent)
         }
+        if let stash = pendingStash {
+            result.append(contentsOf: stash.closes.map(\.agent))
+        }
         return result
     }
 
@@ -3470,6 +3478,9 @@ package final class ConsoleStore {
         ids.formUnion(deferredCloseAwaitingRecovery.keys)
         if let pending = pendingAgentClose {
             ids.insert(pending.agent.id)
+        }
+        if let stash = pendingStash {
+            ids.formUnion(stash.closes.map(\.agent.id))
         }
         return ids
     }
@@ -3484,6 +3495,7 @@ package final class ConsoleStore {
             return
         }
         guard closeRequest(for: live) == .closeAgent(losing: []) else { return }
+        commitPendingStashNow()
         if pendingAgentClose != nil {
             commitPendingAgentCloseNow()
         }
@@ -3546,12 +3558,13 @@ package final class ConsoleStore {
     }
 
     package func flushPendingAgentCloseForBackground() {
-        guard pendingAgentClose != nil || !committingDeferredCloseInFlight.isEmpty else { return }
+        guard pendingAgentClose != nil || pendingStash != nil || !committingDeferredCloseInFlight.isEmpty else { return }
         if deferredCloseBackgroundToken == nil {
             deferredCloseBackgroundToken = backgroundGranter.begin { [weak self] in
                 self?.releaseDeferredCloseBackgroundToken()
             }
         }
+        commitPendingStashNow()
         commitPendingAgentCloseNow()
         if committingDeferredCloseInFlight.isEmpty {
             releaseDeferredCloseBackgroundToken()
@@ -8305,5 +8318,78 @@ private actor UsageConnectionSession {
         for transport in cores { try? await transport.close() }
         for transport in tmuxes { try? await transport.close() }
         for entry in rexes { try? await entry.transport.close() }
+    }
+}
+
+extension ConsoleStore {
+    package func stashPlan(for agents: [ConsoleAgent]) async -> StashPlan {
+        var conversations: [ConsoleAgent.ID: ResumableConversation] = [:]
+        for hostID in Set(agents.map(\.hostID)) {
+            await resolveHostPlatform(hostID)
+            let holders = await conversationHolders(on: hostID)
+            for (id, holder) in holders {
+                guard let agent = agents.first(where: { $0.id == holder.id }), listsConversationsInResume(of: agent),
+                    let separator = id.firstIndex(of: ":"),
+                    let program = ResumableProgram(rawValue: String(id[..<separator]))
+                else { continue }
+                conversations[agent.id] = ResumableConversation(
+                    program: program, sessionID: String(id[id.index(after: separator)...]), directory: agent.directory)
+            }
+        }
+        return StashPlan.make(agents: agents.compactMap { rawLiveAgent(for: $0.id) }, conversations: conversations)
+    }
+
+    package func beginStash(_ plan: StashPlan, title: String) {
+        let goes = plan.goes.filter { rawLiveAgent(for: $0.agent.id) != nil && $0.conversation != nil }
+        guard let first = goes.first,
+            let host = hostStates[first.agent.hostID]?.projection.host
+        else { return }
+        commitPendingStashNow()
+        if pendingAgentClose != nil { commitPendingAgentCloseNow() }
+        let connection = HostMachine.Connection(host)
+        let saved = goes.compactMap { item in
+            item.conversation.map { StashedAgent($0, title: item.agent.agent.displayName) }
+        }
+        let closes = goes.map { item in
+            PendingAgentClose(
+                agent: item.agent, title: item.agent.agent.displayName, hostConnection: connection,
+                conversationIDs: item.conversation.map { [$0.id] } ?? [])
+        }
+        let stash = Stash(
+            hostConnection: connection, title: title, directory: first.agent.directory, createdAt: Date(),
+            agents: saved)
+        let pending = PendingStash(id: stash.id, stash: stash, closes: closes, stayingCount: plan.stays.count)
+        pendingStash = pending
+        stashTask?.cancel()
+        stashTask = Task { [weak self, deferredCloseSleep, deferredCloseDelay] in
+            do {
+                try await deferredCloseSleep(deferredCloseDelay)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self, self.pendingStash?.id == pending.id else { return }
+            self.commitPendingStashNow()
+        }
+        rebuild()
+    }
+
+    package func undoStash() {
+        guard pendingStash != nil else { return }
+        stashTask?.cancel()
+        stashTask = nil
+        pendingStash = nil
+        rebuild()
+    }
+
+    package func commitPendingStashNow() {
+        guard let pending = pendingStash else { return }
+        stashTask?.cancel()
+        stashTask = nil
+        pendingStash = nil
+        stashes.add(pending.stash)
+        for close in pending.closes {
+            commitDeferredClose(close, previouslyDone: [], shouldRebuild: false)
+        }
+        rebuild()
     }
 }

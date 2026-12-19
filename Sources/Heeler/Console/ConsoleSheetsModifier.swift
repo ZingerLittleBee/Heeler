@@ -29,6 +29,8 @@ enum ConsoleActiveSheet: Identifiable {
         case gitHubWrite
         case startAgent
         case resumeConversation
+        case stashes
+        case stash
         case newTerminal
         case connectionDetail
         case hostIssues
@@ -44,6 +46,8 @@ enum ConsoleActiveSheet: Identifiable {
     case gitHubWrite(GitHubWriteSheetRequest)
     case startAgent(StartAgentRequest)
     case resumeConversation
+    case stashes
+    case stash(StashRequest)
     case newTerminal
     case connectionDetail(ConsoleConnectionDetailRequest)
     case hostIssues
@@ -60,6 +64,8 @@ enum ConsoleActiveSheet: Identifiable {
         case .gitHubWrite: .gitHubWrite
         case .startAgent: .startAgent
         case .resumeConversation: .resumeConversation
+        case .stashes: .stashes
+        case .stash: .stash
         case .newTerminal: .newTerminal
         case .connectionDetail: .connectionDetail
         case .hostIssues: .hostIssues
@@ -78,6 +84,8 @@ enum ConsoleActiveSheet: Identifiable {
         case .gitHubWrite(let request): "gitHubWrite-\(request.id.uuidString)"
         case .startAgent(let request): "startAgent-\(request.id.uuidString)"
         case .resumeConversation: "resumeConversation"
+        case .stashes: "stashes"
+        case .stash(let request): "stash-\(request.id.uuidString)"
         case .newTerminal: "newTerminal"
         case .connectionDetail(let request): "connectionDetail-\(request.id.uuidString)"
         case .hostIssues: "hostIssues"
@@ -313,6 +321,8 @@ private struct ConsoleSheetHost: View {
         if let request = ui.gitHubWriteRequest { return .gitHubWrite(request) }
         if let request = ui.startAgentRequest { return .startAgent(request) }
         if ui.isResumingConversation { return .resumeConversation }
+        if ui.isShowingStashes { return .stashes }
+        if let request = ui.stashRequest { return .stash(request) }
         if ui.isStartingTerminal { return .newTerminal }
         if let request = ui.connectionDetailRequest { return .connectionDetail(request) }
         if ui.isShowingHostIssues { return .hostIssues }
@@ -364,6 +374,8 @@ private struct ConsoleSheetHost: View {
         case .gitHubWrite: ui.gitHubWriteRequest = nil
         case .startAgent: ui.startAgentRequest = nil
         case .resumeConversation: ui.isResumingConversation = false
+        case .stashes: ui.isShowingStashes = false
+        case .stash: ui.stashRequest = nil
         case .newTerminal: ui.isStartingTerminal = false
         case .connectionDetail: ui.connectionDetailRequest = nil
         case .hostIssues: ui.isShowingHostIssues = false
@@ -519,6 +531,18 @@ private struct ConsoleSheetDestinationView: View {
                     onOpen: onOpenStartedAgent
                 )
                 .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        case .stashes:
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                StashesView(
+                    hosts: deps.hosts.consoleHosts.newAgentDestinations { deps.console.capabilities(for: $0) },
+                    console: deps.console)
+                .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        case .stash(let request):
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                StashConfirmSheet(request: request, console: deps.console)
+                    .modifier(ConsoleSheetPresentationModifier(presentation: presentation, fitsContent: true))
             }
         case .newTerminal:
             let offered = deps.hosts.consoleHosts.offeringNewItem(
@@ -957,6 +981,7 @@ extension ConsoleViewState {
     var isConsoleSheetUp: Bool {
         titleRename != nil || movePaneRequest != nil || handOffRequest != nil || gitHubSendRequest != nil
             || startAgentRequest != nil || isResumingConversation || isStartingTerminal
+            || isShowingStashes || stashRequest != nil
             || connectionDetailRequest != nil
             || isShowingHostIssues || isShowingHostsSheet || isShowingSettingsSheet
     }

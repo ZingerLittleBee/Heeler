@@ -28,9 +28,17 @@ struct AgentCloseUndoOverlay: View {
                     }
                 )
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            } else if let stash = console.pendingStash {
+                StashUndoBar(pending: stash) {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+                        console.undoStash()
+                    }
+                }
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: console.pendingAgentClose?.id)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: console.pendingStash?.id)
     }
 }
 

@@ -75,6 +75,7 @@ final class HeelerAppModel {
         hostStore: HostStore = HostStore(),
         console: ConsoleStore = ConsoleStore(
             bookmarks: BookmarkedConversationStore(defaults: .standard),
+            stashes: StashStore(defaults: .standard),
             followRecords: ChatFollowRecordStore(defaults: .standard),
             chatCache: FileChatTranscriptCache(), hostFileCache: HostFileCache(),
             usageWidgets: AgentUsageWidgetPublisher(),

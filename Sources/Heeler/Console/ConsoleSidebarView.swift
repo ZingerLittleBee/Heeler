@@ -1067,6 +1067,9 @@ extension ConsoleView {
                         Button("Resume", systemImage: "clock.arrow.circlepath") {
                             isResumingConversation = true
                         }
+                        Button("Stashes", systemImage: "tray.full") {
+                            isShowingStashes = true
+                        }
                         if offersNewItem(on: .terminals) {
                             Button("New Terminal", systemImage: "terminal") { isStartingTerminal = true }
                         }
