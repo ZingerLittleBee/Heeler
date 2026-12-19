@@ -35,6 +35,7 @@ package enum QuestionFormAnswer: Hashable, Sendable {
 package struct QuestionForm: Equatable, Sendable {
     package let program: ChatProgram
     package let questions: [ChatQuestion]
+    package let takesData: Bool
 
     /// The form for a card on the first page of an ask the transcript shows
     /// in full. A single question, or any later page, is answered as the
@@ -45,7 +46,7 @@ package struct QuestionForm: Equatable, Sendable {
                 Set(request.questions.compactMap(\.id)).count == request.questions.count,
                 request.questions.allSatisfy(Self.takesData)
             else { return nil }
-            self.init(program: card.dialog.program, questions: request.questions)
+            self.init(program: card.dialog.program, questions: request.questions, takesData: true)
             return
         }
         guard let request = card.request, request.questions.count > (card.dialog.kind == .piQuestion ? 0 : 1),
@@ -60,9 +61,20 @@ package struct QuestionForm: Equatable, Sendable {
         }
     }
 
-    package init(program: ChatProgram, questions: [ChatQuestion]) {
+    package init(program: ChatProgram, questions: [ChatQuestion], takesData: Bool = false) {
         self.program = program
         self.questions = questions
+        self.takesData = takesData
+    }
+
+    package func allowsFreeText(for question: ChatQuestion) -> Bool {
+        if question.hasPreviews { return false }
+        if question.fieldKind == .select || question.fieldKind == .selectMultiple { return false }
+        if takesData, question.fieldKind == .radio || question.fieldKind == .checkbox, question.options.count < 2 {
+            return false
+        }
+        if question.fieldKind == .text { return true }
+        return !question.isMultiSelect || writesInWithSelection
     }
 
     /// Whether a page can be skipped on its own. Antigravity CLI's Esc
@@ -379,13 +391,28 @@ package struct QuestionFormDraft: Equatable {
         return answers.count == form.questions.count ? answers : nil
     }
 
+    package func validationError(at index: Int) -> String? {
+        guard form.takesData else { return nil }
+        return PiQuestionAnswer.validationError(for: form.questions[index], text: texts[index])
+    }
+
     package func answer(at index: Int) -> QuestionFormAnswer? {
+        let question = form.questions[index]
         let text = texts[index].trimmingCharacters(in: .whitespaces)
-        if form.questions[index].isMultiSelect {
-            let written = form.writesInWithSelection && !text.isEmpty ? text : nil
+        if question.isMultiSelect {
+            let written = form.allowsFreeText(for: question) && !text.isEmpty ? text : nil
             if !selections[index].isEmpty || written != nil { return .options(selections[index], text: written) }
+            if form.takesData && !question.isRequired { return .options([]) }
+        } else if question.fieldKind == .text {
+            if !text.isEmpty {
+                if form.takesData && PiQuestionAnswer.validationError(for: question, text: texts[index]) != nil {
+                    return nil
+                }
+                return .text(text)
+            }
+            if form.takesData && !question.isRequired { return .text("") }
         } else {
-            if !text.isEmpty { return .text(text) }
+            if form.allowsFreeText(for: question), !text.isEmpty { return .text(text) }
             if let choice = choices[index] { return .option(choice) }
         }
         return skipped.contains(index) ? .skipped : nil

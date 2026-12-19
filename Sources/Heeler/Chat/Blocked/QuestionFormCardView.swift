@@ -96,6 +96,11 @@ struct QuestionFormCard: View {
             BlockedPathText(question.text)
                 .font(.body.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
+            if let rangeHint = PiQuestionAnswer.rangeHint(for: question) {
+                Text(verbatim: rangeHint)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -138,13 +143,30 @@ struct QuestionFormCard: View {
         card.dialog.options.first { $0.role == .chat }
     }
 
+    private var textFieldPlaceholder: String {
+        if question.isNumeric { return String(localized: "Enter a number") }
+        if question.options.isEmpty { return String(localized: "Type your answer") }
+        return String(localized: "Type your own answer")
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !question.hasPreviews, question.fieldKind != .select,
-                !question.isMultiSelect || form.writesInWithSelection {
+            if form.allowsFreeText(for: question) {
                 BlockedTextField(
-                    placeholder: String(localized: "Type your own answer"),
-                    text: Binding(get: { draft.text }, set: { draft.type($0) }), isFocused: $isTextFocused)
+                    placeholder: textFieldPlaceholder,
+                    text: Binding(get: { draft.text }, set: { draft.type($0) }), isFocused: $isTextFocused,
+                    keyboardType: question.isNumeric ? .numbersAndPunctuation : .default)
+                if let error = draft.validationError(at: page) {
+                    Label {
+                        Text(error)
+                            .foregroundStyle(.secondary)
+                    } icon: {
+                        Image(systemName: "exclamationmark.circle")
+                            .foregroundStyle(BlockedCardStyle.caution)
+                    }
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
             HStack(spacing: 8) {
                 if page > 0 {

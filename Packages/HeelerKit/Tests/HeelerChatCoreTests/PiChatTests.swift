@@ -804,7 +804,7 @@ struct PiChatTests {
                     ChatQuestion(
                         id: "ttl_days", header: nil, text: "TTL (days)",
                         options: [], isMultiSelect: false, fieldKind: .text, recommendedIndex: nil,
-                        answer: "30"),
+                        answer: "30", isNumeric: true),
                     ChatQuestion(
                         id: "notes", header: nil, text: "Extra \"notes\"",
                         options: [], isMultiSelect: false, fieldKind: .text, recommendedIndex: nil,
