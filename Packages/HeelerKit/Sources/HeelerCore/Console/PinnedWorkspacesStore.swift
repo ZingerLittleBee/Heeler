@@ -30,8 +30,10 @@ package final class PinnedWorkspacesStore {
     package private(set) var isAwaitingProtectedData = false
     @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
 
+    package nonisolated static let repositoryKeyPrefix = "repository:"
+
     package nonisolated static func repositoryKey(_ repoKey: String) -> String {
-        "repository:\(repoKey)"
+        "\(repositoryKeyPrefix)\(repoKey)"
     }
 
     package init(
@@ -112,6 +114,17 @@ package final class PinnedWorkspacesStore {
 
     package func removePins(hostID: Host.ID) {
         let kept = entries.filter { $0.hostID != hostID }
+        guard kept.count != entries.count else { return }
+        entries = kept
+        rebuildRanks()
+        persist()
+        revision += 1
+    }
+
+    package func removeWorkspaceIDPins(hostID: Host.ID) {
+        let kept = entries.filter {
+            $0.hostID != hostID || $0.workspaceKey.hasPrefix(Self.repositoryKeyPrefix)
+        }
         guard kept.count != entries.count else { return }
         entries = kept
         rebuildRanks()

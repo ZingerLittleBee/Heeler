@@ -85,6 +85,32 @@ struct PinnedWorkspacesStoreTests {
         #expect(PinnedWorkspacesStore(defaults: defaults).ranksSnapshot()[hostB] == ["w1": 0])
     }
 
+    @Test func removeWorkspaceIDPinsClearsOnlyTransientKeysForTargetHost() {
+        let defaults = InMemoryUserDefaults()
+        let hostA = UUID()
+        let hostB = UUID()
+        let repoKey = PinnedWorkspacesStore.repositoryKey("/src/heeler/.git")
+        let store = PinnedWorkspacesStore(defaults: defaults)
+
+        store.togglePin(hostID: hostA, primaryKey: "$0")
+        store.togglePin(hostID: hostA, primaryKey: repoKey)
+        store.togglePin(hostID: hostA, primaryKey: "$1")
+        store.togglePin(hostID: hostB, primaryKey: "$0")
+        let revision = store.revision
+
+        store.removeWorkspaceIDPins(hostID: hostA)
+        store.removeWorkspaceIDPins(hostID: hostA)
+
+        #expect(store.ranksSnapshot()[hostA] == [repoKey: 1])
+        #expect(store.ranksSnapshot()[hostB] == ["$0": 0])
+        #expect(store.revision == revision + 1)
+
+        let reloaded = PinnedWorkspacesStore(defaults: defaults)
+        #expect(reloaded.isPinned(hostID: hostA, workspaceKeys: [repoKey]))
+        #expect(!reloaded.isPinned(hostID: hostA, workspaceKeys: ["$0", "$1"]))
+        #expect(reloaded.isPinned(hostID: hostB, workspaceKeys: ["$0"]))
+    }
+
     @Test func malformedDataUnknownVersionAndEmptyKeysAreSafe() throws {
         let defaults = InMemoryUserDefaults()
         defaults.set(Data("bad json".utf8), forKey: "pinned-workspaces")

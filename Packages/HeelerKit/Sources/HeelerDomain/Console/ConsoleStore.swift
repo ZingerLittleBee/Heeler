@@ -4085,6 +4085,7 @@ package final class ConsoleStore {
                 case .herdrCore:
                     HerdrCoreConsoleProjection(
                         host: host, session: makeCoreSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate, herdrAppRename: herdrAppRename,
                         chatTypingClock: coreSendClock,
                         isNativeWindows: { [weak self] in
@@ -4099,6 +4100,7 @@ package final class ConsoleStore {
                 case .tmux:
                     TmuxConsoleProjection(
                         host: host, session: makeTmuxSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate,
                         sendClock: coreSendClock,
                         onPathsResolved: { [weak self, id = host.id] paths in
@@ -4112,6 +4114,7 @@ package final class ConsoleStore {
                 case .rex:
                     RexConsoleProjection(
                         host: host, session: makeRexSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate,
                         onSeenMarksChanged: { [weak self, id = host.id] core, marks in
                             self?.onCoreSeenMarksChanged?(id, core, marks)

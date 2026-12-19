@@ -449,6 +449,108 @@ struct ConsoleListPresentationStoreTests {
         #expect(afterUnpin.allSatisfy { !$0.isPinned })
     }
 
+    @Test func twoMainCheckoutsChooseSameRepositoryOwnerAcrossAgentsAndTerminals() throws {
+        let host = Host.fixture(name: "studio")
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let mainCheckout = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/src/heeler", isLinkedWorktree: false)
+        let linkedCheckout = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/src/heeler-wt", isLinkedWorktree: true)
+        let repoKey = PinnedWorkspacesStore.repositoryKey("/src/heeler/.git")
+        let workspaces = [
+            ConsoleWorkspace(id: "shells", label: "shells", order: 0, checkout: mainCheckout),
+            ConsoleWorkspace(id: "wt", label: "wt", order: 1, checkout: linkedCheckout),
+            ConsoleWorkspace(id: "agents", label: "agents", order: 2, checkout: mainCheckout),
+        ]
+        let agents = [
+            makeAgent(host: host, workspaceID: "agents", paneID: "agents:p1", status: .blocked, checkout: mainCheckout),
+            makeAgent(host: host, workspaceID: "wt", paneID: "wt:p1", status: .idle, checkout: linkedCheckout),
+        ]
+        let terminals = [
+            ConsoleTerminal(
+                hostID: host.id,
+                hostName: host.displayName,
+                pane: PaneInfo(
+                    agentStatus: .unknown,
+                    focused: false,
+                    paneID: "shells:p1",
+                    revision: 1,
+                    tabID: "shells:t1",
+                    terminalID: "term-shells:p1",
+                    workspaceID: "shells",
+                    cwd: "/src/heeler"),
+                workspaceLabel: "shells",
+                tabLabel: "shell",
+                workspaceOrder: 0,
+                tabPosition: 0,
+                snapshotOrder: 0,
+                snapshotAgentKind: nil),
+            ConsoleTerminal(
+                hostID: host.id,
+                hostName: host.displayName,
+                pane: PaneInfo(
+                    agentStatus: .unknown,
+                    focused: false,
+                    paneID: "agents:p2",
+                    revision: 1,
+                    tabID: "agents:t2",
+                    terminalID: "term-agents:p2",
+                    workspaceID: "agents",
+                    cwd: "/src/heeler"),
+                workspaceLabel: "agents",
+                tabLabel: "shell",
+                workspaceOrder: 2,
+                tabPosition: 0,
+                snapshotOrder: 1,
+                snapshotAgentKind: nil),
+        ]
+
+        func agentCards() -> [ConsoleWorkspaceCard] {
+            ConsoleWorkspaceCard.cards(
+                presentation.workspaceSections(
+                    hosts: [host], agents: agents, workspaces: [host.id: workspaces], workspacePins: workspacePins))
+        }
+
+        func terminalGroups() -> [TerminalWorkspaceGroup] {
+            TerminalListProjection(
+                hosts: [host],
+                terminals: terminals,
+                workspacesByHost: [host.id: workspaces],
+                agents: agents,
+                hostStatuses: [host.id: .connected],
+                hostStandingFailures: [:],
+                hostsAwaitingSnapshot: [],
+                hostSyncErrors: [:],
+                pinnedWorkspaceRanks: workspacePins.ranksSnapshot()
+            ).workspaces()
+        }
+
+        let initialAgents = agentCards()
+        let repoCard = try #require(initialAgents.first { $0.primary.id.workspaceID == "shells" })
+        let agentsCard = try #require(initialAgents.first { $0.primary.id.workspaceID == "agents" })
+        #expect(repoCard.isRepository)
+        #expect(repoCard.nested.map(\.id.workspaceID) == ["wt"])
+        #expect(repoCard.primaryPinKey == repoKey)
+        #expect(!agentsCard.isRepository)
+        #expect(agentsCard.primaryPinKey == "agents")
+
+        workspacePins.togglePin(hostID: host.id, primaryKey: agentsCard.primaryPinKey, aliasKeys: agentsCard.aliasPinKeys)
+        let terminalsAfterPinningAgents = terminalGroups()
+        #expect(terminalsAfterPinningAgents.first?.workspaceID == "agents")
+        #expect(terminalsAfterPinningAgents.first { $0.workspaceID == "agents" }?.isPinned == true)
+        #expect(terminalsAfterPinningAgents.first { $0.workspaceID == "shells" }?.isPinned == false)
+        #expect(terminalsAfterPinningAgents.first { $0.workspaceID == "wt" }?.isPinned == false)
+
+        workspacePins.togglePin(hostID: host.id, primaryKey: repoCard.primaryPinKey, aliasKeys: repoCard.aliasPinKeys)
+        let terminalsAfterPinningRepo = terminalGroups()
+        #expect(terminalsAfterPinningRepo.first { $0.workspaceID == "shells" }?.isPinned == true)
+        #expect(terminalsAfterPinningRepo.first { $0.workspaceID == "wt" }?.isPinned == true)
+        #expect(terminalsAfterPinningRepo.first { $0.workspaceID == "agents" }?.isPinned == true)
+    }
+
     private func waitUntil(
         _ comment: Comment, timeout: Duration = .seconds(15),
         sourceLocation: SourceLocation = #_sourceLocation,

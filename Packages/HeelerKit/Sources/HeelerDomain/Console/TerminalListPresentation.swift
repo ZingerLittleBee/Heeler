@@ -421,13 +421,19 @@ package struct TerminalListProjection {
         for shell in shells where seenWorkspaceIDs.insert(shell.workspaceID).inserted {
             ordered.append((shell.workspaceID, nil))
         }
+        var agentCheckoutByWorkspace: [String: RepositoryCheckout] = [:]
+        var agentCheckouts: [(workspaceID: String, checkout: RepositoryCheckout)] = []
+        for agent in agents where agent.hostID == host.id {
+            guard let checkout = agent.repositoryCheckout else { continue }
+            agentCheckouts.append((workspaceID: agent.agent.workspaceID, checkout: checkout))
+            if agentCheckoutByWorkspace[agent.agent.workspaceID] == nil {
+                agentCheckoutByWorkspace[agent.agent.workspaceID] = checkout
+            }
+        }
         let pinScope = RepositoryPinScope(
             checkouts: known.compactMap { workspace in
                 workspace.checkout.map { (workspaceID: workspace.id, checkout: $0) }
-            } + agents.compactMap { agent in
-                guard agent.hostID == host.id, let checkout = agent.repositoryCheckout else { return nil }
-                return (workspaceID: agent.agent.workspaceID, checkout: checkout)
-            })
+            } + agentCheckouts)
         let offersNewTerminal = host.capabilities.startsTerminals
         return ordered.compactMap { id, workspace in
             let all = shellsByWorkspace[id] ?? []
@@ -437,7 +443,8 @@ package struct TerminalListProjection {
             let label = (workspace?.label ?? all.first?.workspaceLabel)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let groupID = TerminalWorkspaceGroup.ID(hostID: host.id, workspaceID: id)
-            let repoKey: String? = if let checkout = workspace?.checkout,
+            let checkout = workspace?.checkout ?? agentCheckoutByWorkspace[id]
+            let repoKey: String? = if let checkout,
                 pinScope.usesRepositoryKey(workspaceID: id, checkout: checkout)
             {
                 PinnedWorkspacesStore.repositoryKey(checkout.repoKey)
