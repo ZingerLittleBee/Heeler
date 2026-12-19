@@ -1387,6 +1387,9 @@ private struct AgentComposerMentionSuggestions: View {
     let targets: [SendToTarget]
     let onSelect: (SendToTarget) -> Void
     let onDismiss: () -> Void
+    @State private var listHeight: CGFloat = Self.maximumListHeight
+
+    private static let maximumListHeight: CGFloat = 176
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1428,8 +1431,13 @@ private struct AgentComposerMentionSuggestions: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { height in
+                    listHeight = height
+                }
             }
-            .frame(maxHeight: 176)
+            .frame(height: min(listHeight, Self.maximumListHeight))
             .scrollBounceBehavior(.basedOnSize)
             Divider()
         }
