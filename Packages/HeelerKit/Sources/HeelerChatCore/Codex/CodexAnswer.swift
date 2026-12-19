@@ -13,6 +13,7 @@ package enum CodexAnswer {
             case accept
             case acceptForSession
             case acceptAlways
+            case decline
             case cancel
             case option(String)
             case note(String)
@@ -74,7 +75,8 @@ package enum CodexAnswer {
         case (.approve, _): .accept
         case (.approvePersistent, "a"): .acceptForSession
         case (.approvePersistent, "p"): .acceptAlways
-        case (.decline, _): .cancel
+        case (.decline, "d"): .decline
+        case (.decline, "esc"): .cancel
         default: nil
         }
     }
@@ -210,6 +212,9 @@ package enum CodexAnswer {
             let offered = params["availableDecisions"] as? [Any] ?? []
             switch choice.reply {
             case .accept: return ["decision": "accept"]
+            case .decline:
+                guard offered.contains(where: { $0 as? String == "decline" }) else { return nil }
+                return ["decision": "decline"]
             case .cancel: return ["decision": "cancel"]
             case .acceptForSession:
                 guard offered.contains(where: { $0 as? String == "acceptForSession" }) else { return nil }
@@ -229,6 +234,7 @@ package enum CodexAnswer {
             switch choice.reply {
             case .accept: return ["decision": "accept"]
             case .acceptForSession: return ["decision": "acceptForSession"]
+            case .decline: return ["decision": "decline"]
             case .cancel: return ["decision": "cancel"]
             case .acceptAlways, .option, .note: return nil
             }
@@ -248,7 +254,7 @@ package enum CodexAnswer {
             case .note(let note):
                 guard question["isOther"] as? Bool == true else { return nil }
                 answers = [otherLabel, "user_note: \(note)"]
-            case .accept, .acceptForSession, .acceptAlways, .cancel:
+            case .accept, .acceptForSession, .acceptAlways, .decline, .cancel:
                 return nil
             }
             return ["answers": [id: ["answers": answers]]]

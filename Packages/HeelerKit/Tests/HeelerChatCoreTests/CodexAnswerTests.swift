@@ -3,6 +3,7 @@ import Testing
 
 @testable import HeelerCore
 @testable import HeelerChatCore
+import HeelerChatCoreTestSupport
 
 @Suite("Codex answers")
 struct CodexAnswerTests {
@@ -125,6 +126,76 @@ struct CodexAnswerTests {
             backgroundNotification: #"{"method":"item/agentMessage/delta","params":{"delta":"x"}}"#)
 
         #expect(await Self.deliver(Self.run, socket) == .unknown)
+    }
+
+    @Test func declineOptionsAreDistinguishedByShortcut() throws {
+        let screen = ScreenFixture.synthetic([
+            "  " + SGR.bold + "Would you like to run the following command?" + SGR.reset,
+            "",
+            "  $ touch /tmp/probe",
+            "",
+            SGR.bold + SGR.reverse + "› 1. Yes, proceed (y)" + String(repeating: " ", count: 30) + SGR.reset,
+            "  2. No, continue without running it (d)",
+            "  3. No, and tell Codex what to do differently (" + SGR.bold + "esc" + SGR.reset + ")",
+            "",
+            CodexRows.approvalFooter,
+        ])
+        let dialog = try #require(CodexDialogParser.parse(screen).dialog)
+
+        #expect(CodexAnswer.choice(.choose(ordinal: 1), on: dialog)?.reply == .accept)
+        #expect(CodexAnswer.choice(.choose(ordinal: 2), on: dialog)?.reply == .decline)
+        #expect(CodexAnswer.choice(.choose(ordinal: 3), on: dialog)?.reply == .cancel)
+
+        let unknownShortcutScreen = ScreenFixture.synthetic([
+            "  " + SGR.bold + "Would you like to run the following command?" + SGR.reset,
+            "",
+            "  $ touch /tmp/probe",
+            "",
+            SGR.bold + SGR.reverse + "› 1. Yes, proceed (y)" + String(repeating: " ", count: 30) + SGR.reset,
+            "  2. No, continue without running it",
+            "",
+            CodexRows.approvalFooter,
+        ])
+        let unknownShortcutDialog = try #require(CodexDialogParser.parse(unknownShortcutScreen).dialog)
+
+        #expect(CodexAnswer.choice(.choose(ordinal: 2), on: unknownShortcutDialog) == nil)
+    }
+
+    @Test func aDeclineSendsDeclineWhenOffered() async throws {
+        let request =
+            #"{"id":0,"method":"item/commandExecution/requestApproval","params":{"command":"touch /tmp/probe","availableDecisions":["accept","decline","cancel"]}}"#
+        let socket = ScriptedWebSocket(
+            [Self.initialized, Self.loaded, Self.resumed, request, Self.refused], after: Self.resolved)
+        let choice = CodexAnswer.Choice(prompt: .command("touch /tmp/probe"), reply: .decline)
+
+        #expect(await Self.deliver(choice, socket) == .delivered)
+        #expect(try await Self.replies(socket).first?["decision"] as? String == "decline")
+    }
+
+    @Test(arguments: [
+        #"{"id":0,"method":"item/commandExecution/requestApproval","params":{"command":"touch /tmp/probe","availableDecisions":["accept","cancel"]}}"#,
+        #"{"id":0,"method":"item/commandExecution/requestApproval","params":{"command":"touch /tmp/probe"}}"#,
+    ])
+    func aDeclineIsLeftToTheKeysWhenNotOffered(request: String) async throws {
+        let socket = ScriptedWebSocket(
+            [Self.initialized, Self.loaded, Self.resumed, request, Self.refused], after: Self.resolved)
+        let choice = CodexAnswer.Choice(prompt: .command("touch /tmp/probe"), reply: .decline)
+
+        #expect(await Self.deliver(choice, socket) == .absent)
+        #expect(try await Self.replies(socket).isEmpty)
+    }
+
+    @Test func aFileChangeCanBeDeclined() async throws {
+        let resumed =
+            #"{"id":3,"result":{"initialTurnsPage":{"data":[{"items":[{"type":"fileChange","id":"call_1","changes":[{"path":"/work/notes.md"}]}]}]}}}"#
+        let request =
+            #"{"id":0,"method":"item/fileChange/requestApproval","params":{"threadId":"one","itemId":"call_1"}}"#
+        let socket = ScriptedWebSocket(
+            [Self.initialized, Self.loaded, resumed, request, Self.refused], after: Self.resolved)
+        let choice = CodexAnswer.Choice(prompt: .edit(["notes.md"]), reply: .decline)
+
+        #expect(await Self.deliver(choice, socket) == .delivered)
+        #expect(try await Self.replies(socket).first?["decision"] as? String == "decline")
     }
 }
 

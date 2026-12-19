@@ -11,20 +11,23 @@ import HeelerDomainTestSupport
 private actor CodexApprovalHost {
     private let outcome: CodexAnswer.Outcome
     private let closesAfterAnswer: Bool
+    private let screen: ANSIScreen?
     private var cleared = false
     private(set) var choices: [CodexAnswer.Choice] = []
     private(set) var keys = 0
+    private(set) var recordedAnswers: [BlockedAnswerKind] = []
 
-    init(outcome: CodexAnswer.Outcome, closesAfterAnswer: Bool = true) {
+    init(outcome: CodexAnswer.Outcome, closesAfterAnswer: Bool = true, screen: ANSIScreen? = nil) {
         self.outcome = outcome
         self.closesAfterAnswer = closesAfterAnswer
+        self.screen = screen
     }
 
     func read() throws -> ANSIScreen {
         if cleared || (closesAfterAnswer && outcome == .delivered && !choices.isEmpty) {
             return ANSIScreen(rows: [])
         }
-        return try ScreenFixture.screen("codex-01-x1-exec")
+        return try screen ?? ScreenFixture.screen("codex-01-x1-exec")
     }
 
     func clearScreen() {
@@ -33,6 +36,10 @@ private actor CodexApprovalHost {
 
     func typed() {
         keys += 1
+    }
+
+    func record(_ kind: BlockedAnswerKind) {
+        recordedAnswers.append(kind)
     }
 
     func deliver(_ choice: CodexAnswer.Choice) -> CodexAnswer.Outcome {
@@ -119,6 +126,40 @@ struct CodexAnswerCardTests {
         await host.clearScreen()
         await store.refresh()
         #expect(store.progress == .ready)
+    }
+
+    @Test func aContinueWithoutRunningDeclineRecordsAsDecline() async throws {
+        let screen = ScreenFixture.synthetic([
+            "  " + SGR.bold + "Would you like to run the following command?" + SGR.reset,
+            "",
+            "  $ touch /tmp/probe",
+            "",
+            SGR.bold + SGR.reverse + "› 1. Yes, proceed (y)" + String(repeating: " ", count: 30) + SGR.reset,
+            "  2. No, continue without running it (d)",
+            "  3. No, and tell Codex what to do differently (" + SGR.bold + "esc" + SGR.reset + ")",
+            "",
+            "  " + SGR.dim + "Press " + SGR.reset + SGR.bold + "enter" + SGR.reset + SGR.dim + " to confirm or "
+                + SGR.reset + SGR.bold + "esc" + SGR.reset + SGR.dim + " to cancel" + SGR.reset,
+        ])
+        let host = CodexApprovalHost(outcome: .delivered, screen: screen)
+        var io = BlockedScreenIO(
+            readScreen: { try await host.read() },
+            sendKeys: { _ in await host.typed() },
+            paste: { _ in await host.typed() })
+        io.answerCodex = { choice in await host.deliver(choice) }
+        io.recordAnswer = { kind in await host.record(kind) }
+        let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("No card")
+            return
+        }
+        await store.perform(.choose(ordinal: 2), shownCard: card)
+
+        #expect(await host.choices.map(\.reply) == [.decline])
+        #expect(await host.keys == 0)
+        #expect(await host.recordedAnswers == [.decline])
     }
 }
 
