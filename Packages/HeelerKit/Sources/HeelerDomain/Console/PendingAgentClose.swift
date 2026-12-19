@@ -13,9 +13,6 @@ package struct PendingAgentClose: Identifiable, Equatable, Sendable {
         hostConnection != nil && !conversationIDs.isEmpty
     }
 
-    /// The rows after the first that the user's list fields give this Agent, as
-    /// any Agent row shows them, so the bar tells apart Agents of one Workspace.
-    /// The first row is `title`.
     package func detailRows(layout: AgentRowLayout) -> [[RenderedToken]] {
         let rows = AgentCardPresentation(agent: agent, layout: layout).rows
         return Array(rows.dropFirst().filter { !$0.isEmpty }.prefix(Self.maximumDetailRows))
