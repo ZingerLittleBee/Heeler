@@ -924,8 +924,8 @@ package actor EventsSession {
             try? await transport.close()
             throw TransportError.cancelled
         }
-        publishLatency(latency)
         routeIDBox.withLock { $0 = transport.routeID }
+        publishLatency(latency)
         noteConnectionActivity()
         currentTransport = transport
         transportGenerationBox.withLock { $0 = installedGeneration }

@@ -30040,24 +30040,24 @@
         }
       }
     },
-    "Exports a single redacted JSON report containing app version details, recent SSH failure diagnostics, and saved MetricKit reports." : {
+    "Exports a single redacted JSON report containing app version details, recent SSH failure diagnostics, Host latency samples, and saved MetricKit reports." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アプリのバージョン詳細、最近の SSH 失敗診断、保存済みの MetricKit レポートを含む、秘匿化済みの単一 JSON レポートを書き出します。"
+            "value" : "アプリのバージョン詳細、最近の SSH 失敗診断、Host のレイテンシのサンプル、保存済みの MetricKit レポートを含む、秘匿化済みの単一 JSON レポートを書き出します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "导出单份已脱敏的 JSON 报告，包含 App 版本详情、最近的 SSH 故障诊断以及已保存的 MetricKit 报告。"
+            "value" : "导出单份已脱敏的 JSON 报告，包含 App 版本详情、最近的 SSH 故障诊断、Host 延迟样本以及已保存的 MetricKit 报告。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "匯出單一已遮蔽的 JSON 報告，包含 App 版本詳細資訊、近期的 SSH 失敗診斷與已儲存的 MetricKit 報告。"
+            "value" : "匯出單一已遮蔽的 JSON 報告，包含 App 版本詳細資訊、近期的 SSH 失敗診斷、Host 延遲樣本與已儲存的 MetricKit 報告。"
           }
         }
       }
@@ -44439,6 +44439,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上次工作階段 · 截至 %@（%@）"
+          }
+        }
+      }
+    },
+    "Latency Samples" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レイテンシのサンプル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延迟样本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延遲樣本"
           }
         }
       }
@@ -63626,24 +63648,24 @@
         }
       }
     },
-    "Removes captured SSH events and local MetricKit reports from this device." : {
+    "Removes captured SSH events, latency samples, and local MetricKit reports from this device." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "収集済みの SSH イベントとローカルの MetricKit レポートをこのデバイスから削除します。"
+            "value" : "収集済みの SSH イベント、レイテンシのサンプル、ローカルの MetricKit レポートをこのデバイスから削除します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从此设备移除已采集的 SSH 事件和本地 MetricKit 报告。"
+            "value" : "从此设备移除已采集的 SSH 事件、延迟样本和本地 MetricKit 报告。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "從此裝置移除已擷取的 SSH 事件與本機 MetricKit 報告。"
+            "value" : "從此裝置移除已擷取的 SSH 事件、延遲樣本與本機 MetricKit 報告。"
           }
         }
       }
