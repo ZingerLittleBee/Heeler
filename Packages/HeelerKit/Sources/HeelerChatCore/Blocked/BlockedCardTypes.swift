@@ -18,6 +18,7 @@ package struct BlockedScreenIO: Sendable {
     package var holdsDialogsWhileUnknown = false
     package var checksTrustWithStaleWorkingReport = false
     package var readScreen: @Sendable () async throws -> ANSIScreen
+    package var readHistory: (@Sendable () async throws -> ANSIScreen)? = nil
     package var readOpensAttach = false
     package var sendKeys: @Sendable ([String]) async throws -> Void
     package var paste: @Sendable (String) async throws -> Void

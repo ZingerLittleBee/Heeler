@@ -93,6 +93,7 @@ final class AgentChatSurfacePresentationModel {
     var isShowingBackgroundWork = false
     var backgroundWorkFocus: String?
     var isShowingSwarm = false
+    var isShowingSideQuestions = false
     var isShowingSteps = false
     var isShowingArtifacts = false
     var isChoosingConversation = false
@@ -136,6 +137,7 @@ final class AgentChatSurfacePresentationModel {
             || isConfirmingClose
             || isShowingBackgroundWork
             || isShowingSwarm
+            || isShowingSideQuestions
             || isShowingSteps
             || isShowingArtifacts
             || switchQuestion != nil
