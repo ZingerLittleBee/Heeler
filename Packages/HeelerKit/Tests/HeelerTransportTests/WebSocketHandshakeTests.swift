@@ -148,4 +148,13 @@ import HeelerTransportTestSupport
             return
         }
     }
+
+    @Test func aHandshakeCanOfferNoSubprotocol() throws {
+        let handshake = try WebSocketHandshake(path: "/", host: "localhost", subprotocol: nil, nonce: Self.sampleNonce)
+        #expect(!String(decoding: handshake.request, as: UTF8.self).contains("Sec-WebSocket-Protocol"))
+        let answer = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            + "Sec-WebSocket-Accept: \(WebSocketHandshake.acceptValue(forKey: handshake.key))\r\n\r\n"
+        #expect(try handshake.response(from: Data(answer.utf8)) == Data())
+    }
+
 }
