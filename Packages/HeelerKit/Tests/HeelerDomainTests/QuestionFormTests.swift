@@ -250,6 +250,29 @@ struct QuestionFormTests {
         #expect(first.answers == [.option(0), .option(1)])
     }
 
+    @Test func picksOutliveTheFoldedCardButNotItsDialog() async throws {
+        let tui = FakeQuestionTUI(.codex, Self.codexQuestions)
+        let store = try await Self.store(tui, request: Self.codexRequest)
+        let form = QuestionForm(program: .codex, questions: try #require(Self.codexRequest.questions))
+        var draft = QuestionFormDraft(form: form)
+        draft.choose(0)
+        store.keepFormDraft(draft)
+        store.keepCheckedSelection([2])
+
+        store.isCollapsed = true
+        store.isCollapsed = false
+        await store.refresh()
+
+        #expect(store.formDraft(for: form) == draft)
+        #expect(store.checkedSelection() == [2])
+
+        await tui.send(["1"])
+        await store.refresh()
+
+        #expect(store.formDraft(for: form) == nil)
+        #expect(store.checkedSelection() == nil)
+    }
+
     @Test func theReviewMustListTheAnswersGiven() throws {
         let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
         let review = try Self.dialog("claude-14-c4-review")
