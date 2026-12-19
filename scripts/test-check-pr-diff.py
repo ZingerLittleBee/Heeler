@@ -32,11 +32,35 @@ class CommentLinesTests(unittest.TestCase):
         text = 'let url = "https://example.com"\nlet s = """\n// not a comment\n"""\nlet t = "a\\"//b"\n'
         self.assertEqual(CHECKER.comment_lines("A.swift", text), set())
 
+    def test_swift_extended_strings_and_interpolations_are_not_comments(self) -> None:
+        text = (
+            'let json = #"{"url":"https://example.com","path":"**/*.txt"}"#\n'
+            'let nextLine = 1\n'
+            'let raw = ##"inner "# // still string"##\n'
+            'let multi = #"""\n// inside raw multiline\n"""#\n'
+            'let interp = "prefix \\(dict["k"] ?? "https://example.com") suffix"\n'
+            'let rawInterp = #"{"cwd":\\#(encode("file://" + dir))}"#\n'
+            'let regex = #/^https:\\/\\/example\\.com/#\n'
+        )
+        self.assertEqual(CHECKER.comment_lines("A.swift", text), set())
+
     def test_trailing_comment_counts(self) -> None:
         self.assertEqual(CHECKER.comment_lines("a.js", "run(); // why\n"), {1})
 
     def test_js_template_literal_is_not_a_comment(self) -> None:
         self.assertEqual(CHECKER.comment_lines("a.ts", "const u = `http://x/${a}`;\n"), set())
+
+    def test_js_template_interpolation_comment_is_flagged(self) -> None:
+        self.assertEqual(CHECKER.comment_lines("a.ts", "const u = `a ${/* note */ x}`;\n"), {1})
+
+    def test_js_regex_literal_and_non_nested_block_comment(self) -> None:
+        text = (
+            "const en = route === '/zh' ? '/' : route.replace(/^\\/zh\\//, '/');\n"
+            "const ratio = a / b; // comment\n"
+            "/* outer /* not nested */\n"
+            "const after = 1;\n"
+        )
+        self.assertEqual(CHECKER.comment_lines("a.mjs", text), {2, 3})
 
     def test_shebang_and_swift_tools_version_pass(self) -> None:
         self.assertEqual(CHECKER.comment_lines("a.py", "#!/usr/bin/env python3\nx = 1\n"), set())
@@ -48,7 +72,7 @@ class CommentLinesTests(unittest.TestCase):
         self.assertEqual(CHECKER.comment_lines("a.py", text), {2})
 
     def test_shell_comments_not_hashes_in_expansions(self) -> None:
-        text = 'echo "${#arr[@]}" "$#"\nls # list\necho \'# quoted\'\n'
+        text = 'echo "${#arr[@]}" "$#"\nls # list\necho \'# quoted\'\necho "a \\" # still quoted"\n'
         self.assertEqual(CHECKER.comment_lines("a.sh", text), {2})
 
     def test_other_file_types_are_ignored(self) -> None:
@@ -105,6 +129,13 @@ class DiffTests(unittest.TestCase):
 
     def test_changelog_edit_is_flagged(self) -> None:
         self.write("CHANGELOG.md", "# Changelog\n- entry\n")
+        self.assertEqual(
+            self.commit(),
+            ["CHANGELOG.md: leave it to the maintainer, who writes it at release time"],
+        )
+
+    def test_changelog_deletion_is_flagged(self) -> None:
+        (self.root / "CHANGELOG.md").unlink()
         self.assertEqual(
             self.commit(),
             ["CHANGELOG.md: leave it to the maintainer, who writes it at release time"],
