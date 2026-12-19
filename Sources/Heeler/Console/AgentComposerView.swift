@@ -2258,8 +2258,11 @@ final class AgentComposerUITextView: UITextView {
             return
         }
         needsInputViewReload = false
-        UIView.performWithoutAnimation {
-            reloadInputViews()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, isFirstResponder else { return }
+            UIView.performWithoutAnimation {
+                self.reloadInputViews()
+            }
         }
     }
 }

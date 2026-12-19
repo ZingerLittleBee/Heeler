@@ -1,0 +1,19 @@
+                                                                                                              [48;2;38;38;38m
+[49m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[48;2;38;38;38m [1m1 file[0m[48;2;38;38;38m changed [38;2;78;186;101m+1[39m [38;2;255;107;128m-1[39m                                                                   [38;2;168;168;168m✕[39m
+[49m  [1mAsk[0m[38;2;168;168;168m · [39mPick one                                                                                              [48;2;38;38;38m
+[49m                                                                                                              [48;2;38;38;38m [38;2;168;168;168mnotes.txt[39m                                                                          [38;2;78;186;101m+1[39m [38;2;255;107;128m-1[39m
+[49m  [2m│[0m Which option do you pick from this list? The edit to notes.txt is already done, so this question only     [48;2;38;38;38m
+[49m  [2m│[0m records your choice. Option One is the first choice on the list and covers the first possibility. Option  [48;2;38;38;38m [38;2;168;168;168m────────────────────────────────────────────────────────────────────────────────────────[39m
+[49m  [2m│[0m Two, Three and Four cover the other choices in the same way. Choose the option that matches what you      [48;2;38;38;38m [1mnotes.txt[0m[48;2;38;38;38m
+[49m  [2m│[0m want to do next.                                                                                          [48;2;38;38;38m [38;2;168;168;168m────────────────────────────────────────────────────────────────────────────────────────[39m
+[49m  [38;2;177;185;249m❯[39m [38;2;168;168;168m1.[39m [38;2;177;185;249mOne[39m                                                                                                    [48;2;38;38;38m [2m[38;2;248;248;242m 1 [0m[38;2;248;248;242m[48;2;38;38;38m alpha[39m
+[49m       [38;2;168;168;168mTake the first option on the list as your answer.[39m                                                      [48;2;38;38;38m [38;2;225;115;115m[48;2;61;1;0m 2 -[38;2;248;248;242mbeta                                                                                [39m[48;2;38;38;38m
+[49m    [38;2;168;168;168m2.[39m Two                                                                                                    [48;2;38;38;38m [38;2;120;225;120m[48;2;2;40;0m 2 +[38;2;248;248;242mBETA-changed-line                                                                   [39m[48;2;38;38;38m
+[49m       [38;2;168;168;168mTake the second option on the list as your answer.[39m                                                     [48;2;38;38;38m [2m[38;2;248;248;242m 3 [0m[38;2;248;248;242m[48;2;38;38;38m gamma[39m
+[49m    [38;2;168;168;168m3.[39m Three                                                                                                  [48;2;38;38;38m
+[49m       [38;2;168;168;168mTake the third option on the list as your answer.[39m                                                      [48;2;38;38;38m
+[49m    [38;2;168;168;168m4.[39m Four                                                                                                   [48;2;38;38;38m
+[49m       [38;2;168;168;168mTake the fourth option on the list as your answer.[39m                                                     [48;2;38;38;38m
+[49m    [38;2;168;168;168m5. Type something else[39m                                                                                    [48;2;38;38;38m
+[49m                                                                                                              [48;2;38;38;38m
+[49m  [38;2;168;168;168m↑/↓ to navigate · enter to select · esc to cancel[39m                                                           [48;2;38;38;38m

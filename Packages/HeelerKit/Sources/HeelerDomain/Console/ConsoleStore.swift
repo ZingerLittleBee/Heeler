@@ -2244,6 +2244,16 @@ package final class ConsoleStore {
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
         }
+        if program == .codex, hostProjection is HostConsoleProjection {
+            source.screen.answerCodex = { [weak self] choice in
+                guard let self,
+                    let tui = try await self.projection(for: hostID) as? HostConsoleProjection,
+                    let path = try await tui.codexSharedServerSocketPath(paneID: paneID)
+                else { return .absent }
+                let socket = try await tui.withHostServices { try await $0.openWebSocket(socketPath: path) }
+                return await CodexAnswer.deliver(choice, over: socket)
+            }
+        }
         if program == .pi, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
             source.screen.answerPiQuestion = { callID, payload in
