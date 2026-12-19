@@ -330,16 +330,10 @@ struct AgentComposerView: View {
             if isFocused { keyboardHandoff.keyboardCameUp() }
         }
         .onChange(of: store.draft) { _, _ in
-            if commandMenu != nil {
-                if commandSuggestions == nil { isSuggestionsDismissed = false }
-                return
-            }
-            guard let skills else { return }
-            if suggestionTrigger == nil {
+            if commandSuggestions == nil, mentionTrigger == nil, suggestionTrigger == nil {
                 isSuggestionsDismissed = false
-            } else if !isSuggestionsDismissed {
-                // Typing the prefix is the pane-selection moment: load once,
-                // then reuse (the ConsoleStore caches underneath).
+            }
+            if commandMenu == nil, mentionTrigger == nil, let skills, suggestionTrigger != nil, !isSuggestionsDismissed {
                 Task { await skills.loadIfNeeded() }
             }
         }
@@ -485,8 +479,7 @@ struct AgentComposerView: View {
                     }
                 },
                 onDismiss: { isSuggestionsDismissed = true })
-        } else if let sendTo, sendTo.offersMentions, !store.isCommandMode, isInputFocused, !isSuggestionsDismissed,
-            let mention = AgentMentionTrigger.detect(draft: store.draft),
+        } else if let sendTo, let mention = mentionTrigger, isInputFocused, !isSuggestionsDismissed,
             case let matches = mention.matches(in: sendTo.targets), !matches.isEmpty
         {
             AgentComposerMentionSuggestions(
@@ -1130,6 +1123,11 @@ struct AgentComposerView: View {
         guard !store.isCommandMode, let skills else { return nil }
         return SkillSuggestionTrigger.detect(
             draft: store.draft, prefixes: skills.triggerPrefixes)
+    }
+
+    private var mentionTrigger: AgentMentionTrigger? {
+        guard let sendTo, sendTo.offersMentions, !store.isCommandMode else { return nil }
+        return AgentMentionTrigger.detect(draft: store.draft)
     }
 
     private var isKeyboardPresented: Bool {

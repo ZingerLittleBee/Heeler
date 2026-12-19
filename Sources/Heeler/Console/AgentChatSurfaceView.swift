@@ -1606,7 +1606,11 @@ struct AgentChatSurfaceView: View {
             keyboardDismissRequest: presentationModel.composerKeyboardDismissRequest,
             keyboardIsLeaving: keyboardIsLeaving,
             supportsCommandMode: supportsCommandMode,
-            composerButtons: console.composerButtons.layout(for: agent.hostID))
+            composerButtons: console.composerButtons.layout(for: agent.hostID),
+            sendToTargets: console.capabilities(for: agent.hostID).composerSend
+                ? console.sendToTargets(for: agent)
+                : [],
+            offersMentions: chat?.agySwarm == nil)
     }
 
     private var composerStatus: AgentStatus {
@@ -3436,6 +3440,8 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var keyboardIsLeaving: Bool
     var supportsCommandMode: Bool
     var composerButtons: ComposerButtonLayout
+    var sendToTargets: [SendToTarget]
+    var offersMentions: Bool
 }
 
 private struct ChatFloatingTimelineControlsOverlay: View {
