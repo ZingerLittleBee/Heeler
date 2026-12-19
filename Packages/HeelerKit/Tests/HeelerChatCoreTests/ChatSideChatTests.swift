@@ -216,6 +216,25 @@ import Testing
         #expect(thread.entry(id)?.sourceID == "side-1")
     }
 
+    @Test func aCancelledQuestionDoesNotHideATerminalOneThatWasThereBeforeIt() {
+        var thread = ChatSideChat()
+        thread.observe([.init(id: "side-0", question: nil, phase: .answering)], at: Self.at(1))
+        let id = thread.ask("Why?", at: Self.at(2)).id
+        thread.sent(id, messageID: UUID())
+        thread.cancel(id)
+
+        thread.observe([.init(id: "side-0", question: "Why?", phase: .answered("Earlier."))], at: Self.at(3))
+        thread.observe(
+            [
+                .init(id: "side-0", question: "Why?", phase: .answered("Earlier.")),
+                .init(id: "side-1", question: "Why?", phase: .answered("Cancelled.")),
+            ],
+            at: Self.at(4))
+
+        #expect(thread.entries.map(\.origin) == [.chat, .terminal])
+        #expect(thread.entries.last?.sourceID == "side-0")
+    }
+
     @Test func aNewQuestionDoesNotTakeASideQuestionThatWasThereBeforeIt() {
         var thread = ChatSideChat()
         thread.observe([.init(id: "side-1", question: nil, phase: .answering)], at: Self.at(1))
@@ -322,6 +341,14 @@ import Testing
             ChatSideQuestionCard.read(compact, program: .agy)
                 == ChatSideQuestionCard(question: "what is 2+2?", phase: .answering))
         #expect(await ChatSideQuestionControl.stop(question: "what is 2+2?", program: .agy, io: Self.io(terminal)) == .sent)
+    }
+
+    @Test func stopFindsACardWhoseQuestionHasEmojiJoinersAndVariationSelectors() async {
+        let question = "is \u{2764}\u{FE0F} or \u{1F469}\u{200D}\u{1F4BB} faster?"
+        let terminal = Terminal([Self.agyScreen([" ┃ /btw \(question)", " ┃", " ┃ ⣽  Working... (Enter/Esc to cancel)"])])
+
+        #expect(await ChatSideQuestionControl.stop(question: question, program: .agy, io: Self.io(terminal)) == .sent)
+        #expect(await terminal.keys == [["esc"]])
     }
 
     @Test func aCardThatGoesAwayBeforeTheKeyIsReportedAsNotShowing() async {

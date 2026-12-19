@@ -48,7 +48,7 @@ package enum ChatSideQuestionRules {
     }
 
     package static func showsQuestion(_ shown: String, asked: String) -> Bool {
-        let shownText = shown.filter { !$0.isWhitespace }
+        let shownText = ChatSendRules.removingInvisibles(shown).filter { !$0.isWhitespace }
         let askedText = ChatSendRules.removingInvisibles(asked).filter { !$0.isWhitespace }
         guard !shownText.isEmpty, !askedText.isEmpty else { return false }
         if shownText.hasSuffix("…") {

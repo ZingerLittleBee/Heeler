@@ -227,7 +227,8 @@ package struct ChatSideChat: Equatable, Sendable {
         where !claimed.contains(observation.id) && !forgottenSourceIDs.contains(observation.id) {
             guard let question = observation.question else { continue }
             if let forgotten = forgottenQuestions.firstIndex(where: { forgotten in
-                ChatSideQuestionRules.matches(forgotten.question, question)
+                firstSeenEpochs[observation.id, default: 0] >= forgotten.askEpoch
+                    && ChatSideQuestionRules.matches(forgotten.question, question)
             }) {
                 forgottenQuestions.remove(at: forgotten)
                 forgottenSourceIDs.insert(observation.id)
