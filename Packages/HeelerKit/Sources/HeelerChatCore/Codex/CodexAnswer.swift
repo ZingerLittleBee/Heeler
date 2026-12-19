@@ -127,8 +127,10 @@ package enum CodexAnswer {
             var unanswered = Set(3..<3 + threads.count)
             var requests: [[String: Any]] = []
             var changed: [String: [String]] = [:]
+            let resumeDeadline = ContinuousClock.now + wait
+            var settleDeadline: ContinuousClock.Instant?
             while true {
-                guard let message = await next(from: inbox, within: unanswered.isEmpty ? settle : wait) else {
+                guard let message = await next(from: inbox, until: settleDeadline ?? resumeDeadline) else {
                     guard unanswered.isEmpty else { return .absent }
                     break
                 }
@@ -136,6 +138,9 @@ package enum CodexAnswer {
                 if message["method"] == nil {
                     guard let number = id as? Int else { continue }
                     unanswered.remove(number)
+                    if unanswered.isEmpty, settleDeadline == nil {
+                        settleDeadline = ContinuousClock.now + settle
+                    }
                     if threads.indices.contains(number - 3) {
                         changed.merge(changedPaths(in: message, thread: threads[number - 3])) { _, new in new }
                     }
@@ -160,7 +165,8 @@ package enum CodexAnswer {
         } catch {
             return .unknown
         }
-        while let message = await next(from: inbox, within: wait) {
+        let resolvedDeadline = ContinuousClock.now + wait
+        while let message = await next(from: inbox, until: resolvedDeadline) {
             guard message["method"] as? String == "serverRequest/resolved",
                 let resolved = (message["params"] as? [String: Any])?["requestId"]
             else { continue }
@@ -259,7 +265,8 @@ package enum CodexAnswer {
     }
 
     private static func response(_ id: Int, from inbox: Inbox, within wait: Duration) async throws -> [String: Any] {
-        while let message = await next(from: inbox, within: wait) {
+        let deadline = ContinuousClock.now + wait
+        while let message = await next(from: inbox, until: deadline) {
             guard message["method"] == nil, message["id"] as? Int == id else { continue }
             guard message["error"] == nil else { break }
             return message
@@ -267,13 +274,13 @@ package enum CodexAnswer {
         throw CancellationError()
     }
 
-    private static func next(from inbox: Inbox, within wait: Duration) async -> [String: Any]? {
-        let deadline = ContinuousClock.now + wait
+    private static func next(from inbox: Inbox, until deadline: ContinuousClock.Instant) async -> [String: Any]? {
         while true {
+            if ContinuousClock.now >= deadline { return nil }
             if let line = await inbox.pop() {
                 return (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] ?? [:]
             }
-            if await inbox.ended || ContinuousClock.now >= deadline { return nil }
+            if await inbox.ended { return nil }
             guard (try? await Task.sleep(for: .milliseconds(10))) != nil else { return nil }
         }
     }
