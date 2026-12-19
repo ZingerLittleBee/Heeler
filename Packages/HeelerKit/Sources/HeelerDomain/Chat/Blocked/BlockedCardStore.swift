@@ -157,6 +157,13 @@ package final class BlockedCardStore {
         keptDraft = (dialogGeneration, draft)
     }
 
+    package func keepFormDraft(_ draft: QuestionFormDraft, on card: BlockedCard) {
+        keptDraft = (dialogGeneration, draft)
+        for index in draft.form.questions.indices {
+            keepTypedAnswer(draft.persistedText(at: index), field: index, on: card)
+        }
+    }
+
     package func checkedSelection() -> Set<Int>? {
         keptSelection?.generation == dialogGeneration ? keptSelection?.ordinals : nil
     }
@@ -619,7 +626,9 @@ package final class BlockedCardStore {
             onSent: { [self] in
                 switch action {
                 case .focus, .openNote, .expandQuestions: break
-                default: unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
+                default:
+                    keptDraft = nil
+                    unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
                 }
                 if answerKind != .unknown { holdAnsweredRexCall() }
                 await io.recordAnswer?(answerKind)
@@ -817,6 +826,7 @@ package final class BlockedCardStore {
                     else {
                         return
                     }
+                    keptDraft = nil
                     unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
                     current = turned
                     page = review
@@ -885,7 +895,10 @@ package final class BlockedCardStore {
             else {
                 return
             }
-            if index == 0 { unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value) }
+            if index == 0 {
+                keptDraft = nil
+                unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
+            }
             // Codex and Antigravity CLI submit every answer with the last
             // one.
             if index == form.questions.count - 1, program == .codex || program == .agy {
@@ -930,6 +943,7 @@ package final class BlockedCardStore {
         }
         switch outcome {
         case .delivered:
+            keptDraft = nil
             unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
             piCallsWithoutCard.insert(callID)
             await io.recordAnswer?(.answer)
@@ -1063,6 +1077,7 @@ package final class BlockedCardStore {
         case .unknown:
             finish(notice: String(localized: "Heeler sent the answers but Oh My Pi hasn't confirmed them yet. Check the terminal before sending again."))
         case .delivered:
+            keptDraft = nil
             unsentAnswers?.forgetAnswers(to: fingerprint.value)
             await io.recordAnswer?(.answer)
             let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
@@ -2045,6 +2060,7 @@ package final class BlockedCardStore {
             firstSeen = fingerprint.map { ($0, clock.now()) }
             shownSessionCheck = fingerprint == nil ? nil : captureSessionCheck?()
             dialogGeneration += 1
+            keptDraft = nil
             if let degraded, fingerprint.map(degraded.fingerprint.matches) != true { self.degraded = nil }
             if fingerprint != nil {
                 isCollapsed = false
@@ -2196,6 +2212,7 @@ package final class BlockedCardStore {
         shownSessionCheck = nil
         displayedRexKey = nil
         degraded = nil
+        keptDraft = nil
         if recoveringUnsentAnswers, !replacesComposer {
             recoverUnsentAnswers(excluding: nil)
         }
