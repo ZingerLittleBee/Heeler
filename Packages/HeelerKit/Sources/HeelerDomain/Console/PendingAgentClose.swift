@@ -13,6 +13,13 @@ package struct PendingAgentClose: Identifiable, Equatable, Sendable {
         hostConnection != nil && !conversationIDs.isEmpty
     }
 
+    package func detailRows(layout: AgentRowLayout) -> [[RenderedToken]] {
+        let rows = AgentCardPresentation(agent: agent, layout: layout).rows
+        return Array(rows.dropFirst().filter { !$0.isEmpty }.prefix(Self.maximumDetailRows))
+    }
+
+    package static let maximumDetailRows = 2
+
     package init(
         id: UUID = UUID(),
         agent: ConsoleAgent,
