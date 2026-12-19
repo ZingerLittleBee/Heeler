@@ -933,12 +933,13 @@ package final class BlockedCardStore {
         progress = .acting
         notice = nil
         closedPromptNotice = nil
+        let fingerprint = shown.dialog.fingerprint
         guard let fresh = await observeBeforeActing() else {
             finish(notice: Self.unreadMessage)
             return true
         }
         present(fresh)
-        guard fresh.result.fingerprint == shown.dialog.fingerprint, fresh.result.dialog != nil else {
+        guard fresh.result.fingerprint == fingerprint, fresh.result.dialog != nil else {
             if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
                 closedPromptNotice = Self.closedMessage
             }
@@ -951,32 +952,51 @@ package final class BlockedCardStore {
         } catch TransportError.hostFeatureUnavailable {
             progress = .ready
             return false
+        } catch TransportError.hostFileTimedOut {
+            outcome = .unknown
         } catch {
             finish(notice: Self.sendFailure(error))
             return true
         }
         switch outcome {
         case .delivered:
-            unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
             let declines: Bool
             switch request {
             case .questions:
                 declines = false
             case .command(_, let allow), .file(_, let allow):
                 declines = !allow
-                if let id = shown.request?.callID {
-                    answeredCalls.insert(id)
-                    if allow { history.record(.allowed, forCall: id) }
-                }
             }
             await io.recordAnswer?(declines ? .decline : .answer)
-            quietSince = clock.now()
-            clear()
-            if declines {
-                answerHandedTurnBack = true
-                composerFocusRequest += 1
+            let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint?.matches(fingerprint) != true }
+            if closed.isMet, let last = closed.last {
+                progress = .ready
+                unconfirmedFingerprint = nil
+                quietSince = clock.now()
+                switch request {
+                case .questions:
+                    break
+                case .command(_, let allow), .file(_, let allow):
+                    if let id = shown.request?.callID {
+                        answeredCalls.insert(id)
+                        if allow { history.record(.allowed, forCall: id) }
+                    }
+                }
+                present(last)
+                if declines {
+                    if content == .none { answerHandedTurnBack = true }
+                    composerFocusRequest += 1
+                }
+            } else {
+                unconfirmedFingerprint = fingerprint
+                if let last = closed.last?.result.fingerprint, last.matches(fingerprint) {
+                    unconfirmedFingerprint = fingerprint.merging(last)
+                }
+                finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
             }
         case .unknown:
+            unconfirmedFingerprint = fingerprint
             finish(notice: String(localized: "Heeler sent the answers but Antigravity hasn't confirmed them yet. Check the terminal before sending again."))
         case .absent:
             progress = .ready

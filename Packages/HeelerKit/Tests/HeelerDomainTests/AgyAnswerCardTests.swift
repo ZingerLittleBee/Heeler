@@ -18,14 +18,19 @@ struct AgyAnswerCardTests {
         var screen: ANSIScreen
         var outcome: AgyAnswer.Outcome
         var failure: (any Error)?
+        var closesAfterDelivery: Bool
         var requests: [AgyAnswer.Request] = []
         var keys: [[String]] = []
         var recordedAnswers: [BlockedAnswerKind] = []
 
-        init(screen: ANSIScreen, outcome: AgyAnswer.Outcome, failure: (any Error)? = nil) {
+        init(
+            screen: ANSIScreen, outcome: AgyAnswer.Outcome, failure: (any Error)? = nil,
+            closesAfterDelivery: Bool = true
+        ) {
             self.screen = screen
             self.outcome = outcome
             self.failure = failure
+            self.closesAfterDelivery = closesAfterDelivery
         }
 
         func read() -> ANSIScreen { screen }
@@ -34,9 +39,17 @@ struct AgyAnswerCardTests {
             screen = next
         }
 
+        func setOutcome(_ next: AgyAnswer.Outcome, failure: (any Error)? = nil) {
+            outcome = next
+            self.failure = failure
+        }
+
         func deliver(_ request: AgyAnswer.Request) throws -> AgyAnswer.Outcome {
             requests.append(request)
             if let failure { throw failure }
+            if outcome == .delivered, closesAfterDelivery {
+                screen = ANSIScreen(rows: [])
+            }
             return outcome
         }
 
@@ -127,7 +140,7 @@ struct AgyAnswerCardTests {
         #expect(store.content == .none)
     }
 
-    @Test func unknownOutcomeShowsNoticeWithoutTypingKeys() async throws {
+    @Test func unknownOutcomeBlocksASecondTapFromResending() async throws {
         let screen = try ScreenFixture.screen("agy-30-perm-run-command-default-120x40")
         let host = Host(screen: screen, outcome: .unknown)
         let store = Self.makeStore(host)
@@ -137,8 +150,72 @@ struct AgyAnswerCardTests {
 
         #expect(await host.requests == [.command("sleep 40; echo probe-done", allow: true)])
         #expect(await host.keys.isEmpty)
+        #expect(store.progress == .unconfirmed)
         #expect(store.notice?.contains("Antigravity") == true)
         #expect(store.content == .card(card))
+
+        await host.setOutcome(.absent)
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await host.requests.count == 1)
+        #expect(await host.keys.isEmpty)
+
+        await host.setScreen(ANSIScreen(rows: []))
+        await store.refresh()
+        #expect(store.progress == .ready)
+    }
+
+    @Test func timedOutDeliveryBlocksASecondTapFromResending() async throws {
+        let screen = try ScreenFixture.screen("agy-30-perm-run-command-default-120x40")
+        let host = Host(screen: screen, outcome: .delivered, failure: TransportError.hostFileTimedOut)
+        let store = Self.makeStore(host)
+        let card = try await Self.commandCard(store)
+
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await host.requests == [.command("sleep 40; echo probe-done", allow: true)])
+        #expect(await host.keys.isEmpty)
+        #expect(store.progress == .unconfirmed)
+        #expect(store.notice?.contains("Antigravity") == true)
+        #expect(store.content == .card(card))
+
+        await host.setOutcome(.absent, failure: nil)
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await host.requests.count == 1)
+        #expect(await host.keys.isEmpty)
+
+        await host.setScreen(ANSIScreen(rows: []))
+        await store.refresh()
+        #expect(store.progress == .ready)
+    }
+
+    @Test func deliveredAnswerIsNotTypedAgainWhileTheDialogStillShows() async throws {
+        let screen = try ScreenFixture.screen("agy-30-perm-run-command-default-120x40")
+        let host = Host(screen: screen, outcome: .delivered, closesAfterDelivery: false)
+        let store = Self.makeStore(host)
+        let card = try await Self.commandCard(store)
+
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await host.requests == [.command("sleep 40; echo probe-done", allow: true)])
+        #expect(await host.keys.isEmpty)
+        #expect(store.progress == .unconfirmed)
+        #expect(store.content == .card(card))
+        #expect(store.notice != nil)
+
+        await store.refresh()
+        #expect(store.progress == .unconfirmed)
+
+        await host.setOutcome(.absent)
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await host.requests.count == 1)
+        #expect(await host.keys.isEmpty)
+
+        await host.setScreen(ANSIScreen(rows: []))
+        await store.refresh()
+        #expect(store.progress == .ready)
     }
 
     @Test func hostFeatureUnavailableFallsBackToTypingKeys() async throws {
