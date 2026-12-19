@@ -529,12 +529,12 @@ package final class BlockedCardStore {
             }
             return
         }
-        if shownCard == nil || shownCard == shown, let request = AgyAnswer.request(action, on: shown.dialog),
-           await answeredAgy(request, on: shown) {
-            return
-        }
         if let saved = shownCard?.conversationGeneration, saved != inputConversationGeneration {
             notice = Self.changedMessage
+            return
+        }
+        if shownCard == nil || shownCard == shown, let request = AgyAnswer.request(action, on: shown.dialog),
+           await answeredAgy(request, on: shown) {
             return
         }
         guard beginRexAnswer(shown, from: shownCard) else { return }
@@ -891,6 +891,9 @@ package final class BlockedCardStore {
         let outcome: AgyAnswer.Outcome
         do {
             outcome = try await deliver(request)
+        } catch TransportError.hostFeatureUnavailable {
+            progress = .ready
+            return false
         } catch {
             finish(notice: Self.sendFailure(error))
             return true
@@ -898,8 +901,24 @@ package final class BlockedCardStore {
         switch outcome {
         case .delivered:
             unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
-            await io.recordAnswer?(.answer)
+            let declines: Bool
+            switch request {
+            case .questions:
+                declines = false
+            case .command(_, let allow), .file(_, let allow):
+                declines = !allow
+                if let id = shown.request?.callID {
+                    answeredCalls.insert(id)
+                    if allow { history.record(.allowed, forCall: id) }
+                }
+            }
+            await io.recordAnswer?(declines ? .decline : .answer)
+            quietSince = clock.now()
             clear()
+            if declines {
+                answerHandedTurnBack = true
+                composerFocusRequest += 1
+            }
         case .unknown:
             finish(notice: String(localized: "Heeler sent the answers but Antigravity hasn't confirmed them yet. Check the terminal before sending again."))
         case .absent:

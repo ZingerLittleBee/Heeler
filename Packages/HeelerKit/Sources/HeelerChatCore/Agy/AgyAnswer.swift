@@ -51,13 +51,12 @@ package enum AgyAnswer {
         case .agyQuestion where dialog.progress == "Question 1/1":
             return answer(action, on: dialog).map { .questions([$0]) }
         case .agyCommand, .agyFileEdit, .agyFileCreate:
-            guard case .choose(let ordinal) = action, let role = dialog.option(ordinal)?.role,
-                role == .approve || role == .decline
+            guard case .choose(let ordinal) = action, !dialog.subject.isRequestCut,
+                let role = dialog.option(ordinal)?.role, role == .approve || role == .decline
             else { return nil }
             if dialog.kind == .agyCommand {
                 return dialog.subject.command.map { .command($0, allow: role == .approve) }
             }
-            guard !dialog.subject.isRequestCut else { return nil }
             return dialog.subject.filePath.map { .file($0, allow: role == .approve) }
         default:
             return nil
@@ -118,7 +117,8 @@ package enum AgyAnswer {
         let lines = stdout.split(whereSeparator: \.isNewline)
         if lines.contains("HEELER_AGY_DELIVERED") { return .delivered }
         if lines.contains("HEELER_AGY_ABSENT") { return .absent }
-        return .unknown
+        if lines.contains("HEELER_AGY_UNKNOWN") || lines.contains("HEELER_AGY_SENDING") { return .unknown }
+        return .absent
     }
 
     private static let python = #"""
@@ -205,6 +205,7 @@ package enum AgyAnswer {
                 done("ABSENT")
         except Exception:
             done("ABSENT")
+        print("HEELER_AGY_SENDING", flush=True)
         try:
             call(matches[0][0], "HandleCascadeUserInteraction", matches[0][1])
         except urllib.error.HTTPError:

@@ -2248,11 +2248,17 @@ package final class ConsoleStore {
             let projection = hostProjection
             source.screen.answerAgy = { [weak self] request in
                 guard let self else { throw TransportError.cancelled }
+                if await self.hostPlatforms[hostID] == .nativeWindows { return .absent }
                 let info = try? await self.projection(for: hostID).processInfo(paneID: paneID)
                 let pids = info?.foregroundProcesses?.map(\.pid) ?? []
                 guard !pids.isEmpty else { return .absent }
                 let script = AgyAnswer.deliveryScript(processIDs: pids, request: request)
-                let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                let output: String
+                do {
+                    output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                } catch TransportError.hostFeatureUnavailable {
+                    return .absent
+                }
                 return AgyAnswer.outcome(stdout: output)
             }
         }
