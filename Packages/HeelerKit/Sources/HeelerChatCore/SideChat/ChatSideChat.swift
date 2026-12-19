@@ -109,6 +109,7 @@ package struct ChatSideChat: Equatable, Sendable {
 
     package private(set) var entries: [Entry] = []
     private var forgottenSourceIDs: Set<String> = []
+    private var forgottenQuestions: [String] = []
 
     package init(entries: [Entry] = []) {
         self.entries = entries
@@ -165,6 +166,7 @@ package struct ChatSideChat: Equatable, Sendable {
 
     package mutating func cancel(_ id: Entry.ID) {
         guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].state.isActive else { return }
+        if entries[index].awaitsSource { forgottenQuestions.append(entries[index].question) }
         entries[index].state = .cancelled
         if let source = entries[index].sourceID { forgottenSourceIDs.insert(source) }
     }
@@ -178,6 +180,7 @@ package struct ChatSideChat: Equatable, Sendable {
     package mutating func clear() {
         for entry in entries {
             if let source = entry.sourceID { forgottenSourceIDs.insert(source) }
+            if entry.awaitsSource { forgottenQuestions.append(entry.question) }
         }
         entries = []
     }
@@ -210,6 +213,11 @@ package struct ChatSideChat: Equatable, Sendable {
         for observation in observations
         where !claimed.contains(observation.id) && !forgottenSourceIDs.contains(observation.id) {
             guard let question = observation.question else { continue }
+            if let forgotten = forgottenQuestions.firstIndex(where: { ChatSideQuestionRules.matches($0, question) }) {
+                forgottenQuestions.remove(at: forgotten)
+                forgottenSourceIDs.insert(observation.id)
+                continue
+            }
             if entries.contains(where: { $0.awaitsSource && ChatSideQuestionRules.matches($0.question, question) }) {
                 continue
             }

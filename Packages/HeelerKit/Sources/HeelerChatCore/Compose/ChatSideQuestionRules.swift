@@ -3,6 +3,7 @@ import HeelerCore
 
 package enum ChatSideQuestionRules {
     package static let command = "/btw"
+    package static let recordedQuestionCap = 4000
 
     package static func supports(_ program: ChatProgram) -> Bool {
         switch program {
@@ -40,7 +41,10 @@ package enum ChatSideQuestionRules {
     package static func matches(_ asked: String, _ recorded: String) -> Bool {
         let lhs = normalized(ChatSendRules.removingInvisibles(asked))
         let rhs = normalized(ChatSendRules.removingInvisibles(recorded))
-        return !lhs.isEmpty && lhs == rhs
+        guard !lhs.isEmpty else { return false }
+        if lhs == rhs { return true }
+        guard lhs.count > recordedQuestionCap else { return false }
+        return normalized(String(lhs.prefix(recordedQuestionCap - 1)) + "…") == rhs
     }
 
     package static func showsQuestion(_ shown: String, asked: String) -> Bool {

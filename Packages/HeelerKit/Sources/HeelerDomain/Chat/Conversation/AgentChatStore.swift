@@ -1284,7 +1284,7 @@ package final class AgentChatStore {
         agySwarm = nil
         rawAgySideQuestions = nil
         agySideQuestions = nil
-        if !sideChat.isEmpty { sideChat.clear() }
+        if sideChat != ChatSideChat() { sideChat = ChatSideChat() }
         artifactRefreshTask?.cancel()
         artifactRefreshTask = nil
         artifactSideScan = ChatArtifactSideScanResult()
@@ -1588,7 +1588,7 @@ package final class AgentChatStore {
     }
 
     package func syncSideQuestionDelivery(_ states: [UUID: AgentComposerStore.DeliveryState]) {
-        for entry in sideChat.entries where entry.state.isActive {
+        for entry in sideChat.entries where entry.state.isActive && entry.sourceID == nil {
             guard let messageID = entry.messageID, let state = states[messageID] else { continue }
             switch state {
             case .failed(let detail):
@@ -1601,6 +1601,14 @@ package final class AgentChatStore {
                 break
             }
         }
+    }
+
+    package func isSideQuestionObserved(_ messageID: UUID) -> Bool {
+        sideChat.entries.contains { $0.messageID == messageID && $0.sourceID != nil }
+    }
+
+    package var observedSideQuestionMessages: Set<UUID> {
+        Set(sideChat.entries.filter { $0.sourceID != nil }.compactMap(\.messageID))
     }
 
     package func stopSideQuestion(_ id: UUID) async -> ChatSideQuestionControl.Outcome {
@@ -3508,7 +3516,7 @@ package final class AgentChatStore {
         let unfollowedGeneration =
             (previousFollowed == nil || (sameSession && !hasReadLive)) ? conversationGeneration : nil
         followed = target
-        if !sameSession, !sideChat.isEmpty { sideChat.clear() }
+        if !sameSession, sideChat != ChatSideChat() { sideChat = ChatSideChat() }
         let seed = target.flatMap(activeSessionSeed(for:))
         let startsAwaitingFirstMessage =
             seed?.isNewLaunch == true

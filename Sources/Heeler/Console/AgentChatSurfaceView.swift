@@ -408,6 +408,10 @@ struct AgentChatSurfaceView: View {
             guard let statuses else { return }
             composer.settleUnknownOutcomes(recorded: Set(statuses.filter { $0.value == .recorded }.keys))
         }
+        .onChange(of: chat?.observedSideQuestionMessages) { _, observed in
+            guard let observed, !observed.isEmpty else { return }
+            composer.settleUnknownOutcomes(recorded: observed)
+        }
         .onChange(of: presentationModel.conversationSwitch != nil) { _, isSwitching in
             if isSwitching { whatsNew?.chatResumeTipDidFinish() }
         }
@@ -519,7 +523,7 @@ struct AgentChatSurfaceView: View {
                 isAgentWorking: agent.agent.status == .working,
                 heldReason: sideChatHeldReason,
                 isSending: presentationModel.isSendingSideQuestion,
-                draft: $presentationModel.sideChatDraft,
+                draft: sideChatDraft,
                 notice: presentationModel.sideChatNotice,
                 focusesOnAppear: presentationModel.focusesSideChatOnOpen,
                 send: { question in Task { await askSideQuestion(question) } },
@@ -538,6 +542,15 @@ struct AgentChatSurfaceView: View {
                 if count > 0 { chat.markSideChatRead() }
             }
         }
+    }
+
+    private var sideChatDraft: Binding<String> {
+        Binding(
+            get: { presentationModel.sideChatDraft },
+            set: { draft in
+                if presentationModel.sideChatNotice != nil { presentationModel.sideChatNotice = nil }
+                presentationModel.sideChatDraft = draft
+            })
     }
 
     private var sideChatHeldReason: String? {
@@ -620,9 +633,6 @@ struct AgentChatSurfaceView: View {
         }
         .onChange(of: sideQuestionDeliveries) { _, states in
             chat?.syncSideQuestionDelivery(states)
-        }
-        .onChange(of: presentationModel.sideChatDraft) { _, _ in
-            if presentationModel.sideChatNotice != nil { presentationModel.sideChatNotice = nil }
         }
         .onChange(of: supportsSideChat) { _, supported in
             if !supported, presentationModel.isShowingSideChat { presentationModel.isShowingSideChat = false }
@@ -1377,6 +1387,7 @@ struct AgentChatSurfaceView: View {
             isAlreadyConfirmed: { [chatStore, composerStore] in
                 guard let id = ComposerDeliveryVerificationContext.messageID else { return false }
                 return composerStore.isMessageConfirmed(id) || chatStore?.isSendRecorded(id) == true
+                    || chatStore?.isSideQuestionObserved(id) == true
             },
             confirmNotDeliveredDelay: DeliveryCheck.confirmNotDeliveredDelay,
             pressKeys: { [chatStore] keys, stillShows in

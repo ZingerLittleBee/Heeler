@@ -1099,7 +1099,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
                 break
             }
         }
-        if settledUnknown, !messages.contains(where: { $0.state == .outcomeUnknown }) {
+        if settledUnknown, !messages.contains(where: { $0.state == .outcomeUnknown && !$0.isSideQuestion }) {
             checkedSend?.clearUnknownOutcomeLock()
         }
     }

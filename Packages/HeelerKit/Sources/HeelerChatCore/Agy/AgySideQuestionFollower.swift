@@ -149,9 +149,7 @@ package struct AgySideQuestionFollower: Sendable {
                         if let content = step.content, let preview = Self.oneLine(content, maxLength: 140) {
                             latestPreview = preview
                         }
-                        if let content = Self.reply(step.content) {
-                            latestReply = content
-                        }
+                        latestReply = step.calls.isEmpty ? Self.reply(step.content) : nil
                     }
                 case .errorMessage:
                     isTurnEnded = true
@@ -169,7 +167,7 @@ package struct AgySideQuestionFollower: Sendable {
             }
         }
 
-        private static let questionCap = 4000
+        private static let questionCap = ChatSideQuestionRules.recordedQuestionCap
         private static let replyCap = 32000
 
         private static func reply(_ content: String?) -> String? {
