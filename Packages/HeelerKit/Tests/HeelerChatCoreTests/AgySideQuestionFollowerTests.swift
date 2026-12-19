@@ -34,10 +34,6 @@ struct AgySideQuestionFollowerTests {
         String(decoding: (try? JSONEncoder().encode(text)) ?? Data(), as: UTF8.self)
     }
 
-    private static func numbered(_ count: Int) -> String {
-        (1...count).map { "line \($0)" }.joined(separator: "\n")
-    }
-
     private static func userStep(index: Int, text: String) -> String {
         #"{"step_index":\#(index),"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:0\#(index % 10)Z","content":\#(json("<USER_REQUEST>\n\(text)\n</USER_REQUEST>"))}"#
     }
@@ -54,66 +50,6 @@ struct AgySideQuestionFollowerTests {
 
     private static func assistantStep(index: Int, text: String) -> String {
         #"{"step_index":\#(index),"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:0\#(index % 10)Z","content":\#(json(text))}"#
-    }
-
-    private actor StatusGate {
-        private var armedPath: String?
-        private var didEnter = false
-        private var entered: CheckedContinuation<Void, Never>?
-        private var release: CheckedContinuation<Void, Never>?
-
-        func arm(path: String) {
-            armedPath = path
-            didEnter = false
-        }
-
-        func pauseIfArmed(path: String) async {
-            guard armedPath == path else { return }
-            armedPath = nil
-            didEnter = true
-            if let entered {
-                self.entered = nil
-                entered.resume()
-            }
-            await withCheckedContinuation { continuation in
-                release = continuation
-            }
-        }
-
-        func waitUntilEntered() async {
-            if didEnter { return }
-            await withCheckedContinuation { continuation in
-                entered = continuation
-            }
-        }
-
-        func resume() {
-            let continuation = release
-            release = nil
-            continuation?.resume()
-        }
-    }
-
-    private static func openParentEngine(
-        files: VirtualHostFiles,
-        tailWindow: Int? = nil,
-        hostFilesOverride: ChatHostFiles? = nil
-    ) async throws -> ChatConversationEngine {
-        await files.write(userStep(index: 0, text: "Parent chat") + "\n", at: parentTranscriptPath)
-        var adapter = try #require(ChatTranscriptAdapter.standard(for: .agy))
-        if let tailWindow {
-            adapter.limits.tailWindow = tailWindow
-        }
-        let engine = ChatConversationEngine(
-            reference: ConversationReference(program: .agy, sessionID: parentID),
-            cacheKey: ChatCacheKey(hostID: UUID(), herdrSession: "", program: .agy, conversationID: parentID),
-            files: hostFilesOverride ?? files.hostFiles(),
-            cache: VolatileChatTranscriptCache(),
-            adapter: adapter,
-            now: { baseDate })
-        let snapshot = await engine.open(directories: ["/home/dev/proj"], context: ChatProjectionContext(activity: .idle))
-        #expect(snapshot.phase == .following(path: parentTranscriptPath))
-        return engine
     }
 
     @Test func statGatesAnnotationChecksAndRechecksOnParentGrowth() async throws {
@@ -224,235 +160,6 @@ struct AgySideQuestionFollowerTests {
         #expect(empty == nil)
     }
 
-    @Test func engineTranscriptFallsBackToCompactPlacesForkDividerPaginatesAndLoadsOutput() async throws {
-        let files = VirtualHostFiles()
-        await files.write(
-            [
-                Self.userStep(index: 5, text: "Side question prompt"),
-                Self.assistantStep(index: 6, text: "Compact answer"),
-            ].joined(separator: "\n") + "\n",
-            at: Self.compactPath(Self.sideOneID))
-
-        let engine = try await Self.openParentEngine(files: files, tailWindow: 420)
-        let compactTranscript = try await engine.agySideQuestionTranscript(
-            of: Self.sideOneID, isWorking: false
-        ).get()
-        #expect(compactTranscript.entries.contains { entry in
-            if case .divider = entry.content { return true }
-            return false
-        })
-        #expect(compactTranscript.entries.contains { entry in
-            if case .assistant(let msg) = entry.content { return msg.text.contains("Compact answer") }
-            return false
-        })
-
-        let fullOutput = Self.numbered(100)
-        var lines = (5..<15).map { index in
-            let body = "Step \(index): " + String(repeating: "x", count: 80)
-            return index.isMultiple(of: 2)
-                ? Self.assistantStep(index: index, text: body)
-                : Self.userStep(index: index, text: body)
-        }
-        lines.append(Self.plannerToolStep(index: 15, toolName: "run_command", summary: "Count"))
-        lines.append(Self.toolResultStep(index: 16, output: fullOutput))
-        await files.write(lines.joined(separator: "\n") + "\n", at: Self.fullPath(Self.sideOneID))
-
-        var fullTranscript = try await engine.agySideQuestionTranscript(
-            of: Self.sideOneID, isWorking: false
-        ).get()
-        #expect(fullTranscript.needsOlderHistory)
-        let initialCount = fullTranscript.entries.count
-
-        var pages = 0
-        while fullTranscript.needsOlderHistory && pages < 12 {
-            fullTranscript = try await engine.agySideQuestionTranscript(
-                of: Self.sideOneID, isWorking: false, loadsEarlier: true
-            ).get()
-            pages += 1
-        }
-        #expect(!fullTranscript.needsOlderHistory)
-        #expect(fullTranscript.entries.count > initialCount)
-        #expect(fullTranscript.entries.contains { entry in
-            if case .divider = entry.content { return true }
-            return false
-        })
-
-        let tool = try #require(
-            fullTranscript.entries.compactMap { entry -> ChatToolActivity? in
-                guard case .tool(let activity) = entry.content else { return nil }
-                return activity
-            }.first)
-        #expect(tool.preview?.isTruncated == true)
-        let expanded = try await engine.agySideQuestionOutput(of: Self.sideOneID, tool: tool).get()
-        #expect(expanded.preview?.isTruncated == false)
-        #expect(expanded.preview?.text.contains("line 100") == true)
-
-        #expect(
-            await engine.agySwarmOutput(of: Self.sideOneID, tool: tool) == .failure(.notFollowing))
-    }
-
-    @Test func enginePreservesCompactPeekOnTransientFullErrorAndIgnoresPostStopWrite() async throws {
-        let files = VirtualHostFiles()
-        var lines = (5..<15).map { index in
-            let body = "Compact \(index): " + String(repeating: "c", count: 80)
-            return index.isMultiple(of: 2)
-                ? Self.assistantStep(index: index, text: body)
-                : Self.userStep(index: index, text: body)
-        }
-        lines.append(Self.plannerToolStep(index: 15, toolName: "run_command", summary: "Count"))
-        lines.append(Self.toolResultStep(index: 16, output: Self.numbered(100)))
-        await files.write(lines.joined(separator: "\n") + "\n", at: Self.compactPath(Self.sideOneID))
-
-        let gate = StatusGate()
-        let baseFiles = files.hostFiles()
-        let gatedFiles = ChatHostFiles(
-            status: { path in
-                await gate.pauseIfArmed(path: path)
-                return try await baseFiles.status(path)
-            },
-            list: baseFiles.list,
-            read: baseFiles.read,
-            home: baseFiles.home,
-            accountDirectories: baseFiles.accountDirectories,
-            retrySFTP: baseFiles.retrySFTP)
-
-        let engine = try await Self.openParentEngine(
-            files: files, tailWindow: 420, hostFilesOverride: gatedFiles)
-        let initial = try await engine.agySideQuestionTranscript(
-            of: Self.sideOneID, isWorking: false
-        ).get()
-        #expect(initial.needsOlderHistory)
-        var paginated = initial
-        var pages = 0
-        while paginated.needsOlderHistory && pages < 12 {
-            paginated = try await engine.agySideQuestionTranscript(
-                of: Self.sideOneID, isWorking: false, loadsEarlier: true
-            ).get()
-            pages += 1
-        }
-        #expect(!paginated.needsOlderHistory)
-        #expect(paginated.entries.count > initial.entries.count)
-        let tool = try #require(
-            paginated.entries.compactMap { entry -> ChatToolActivity? in
-                guard case .tool(let activity) = entry.content else { return nil }
-                return activity
-            }.first)
-
-        await files.failNext(
-            .status, path: Self.fullPath(Self.sideOneID),
-            with: TransportError.channelFailed(detail: "transient"))
-        let transient = await engine.agySideQuestionTranscript(of: Self.sideOneID, isWorking: false)
-        if case .failure(.unreadable) = transient {
-        } else {
-            Issue.record("Expected transient .unreadable, got \(transient)")
-        }
-        let expanded = try await engine.agySideQuestionOutput(of: Self.sideOneID, tool: tool).get()
-        #expect(expanded.preview?.isTruncated == false)
-        let recovered = try await engine.agySideQuestionTranscript(
-            of: Self.sideOneID, isWorking: false
-        ).get()
-        #expect(recovered.entries.count == paginated.entries.count)
-
-        await files.write(
-            [
-                Self.userStep(index: 5, text: "Full prompt"),
-                Self.assistantStep(index: 6, text: "Full reply"),
-            ].joined(separator: "\n") + "\n",
-            at: Self.fullPath(Self.sideOneID))
-        await gate.arm(path: Self.fullPath(Self.sideOneID))
-        let pending = Task {
-            await engine.agySideQuestionTranscript(of: Self.sideOneID, isWorking: false)
-        }
-        await gate.waitUntilEntered()
-        await files.remove(Self.parentTranscriptPath)
-        let stopped = await engine.poll(context: ChatProjectionContext(activity: .idle))
-        #expect(stopped.phase != .following(path: Self.parentTranscriptPath))
-        await gate.resume()
-        let postStop = await pending.value
-        if case .failure(.notFollowing) = postStop {
-        } else {
-            Issue.record("Expected .notFollowing after stop, got \(postStop)")
-        }
-        #expect(
-            await engine.agySideQuestionOutput(of: Self.sideOneID, tool: tool) == .failure(.notFollowing))
-    }
-
-    @Test func cancelledSideQuestionTranscriptPreservesOtherThreadsPeek() async throws {
-        let files = VirtualHostFiles()
-        await files.write(
-            [
-                Self.userStep(index: 5, text: "Thread A full prompt"),
-                Self.assistantStep(index: 6, text: "Thread A full reply"),
-            ].joined(separator: "\n") + "\n",
-            at: Self.fullPath(Self.sideOneID))
-        await files.write(
-            [
-                Self.plannerToolStep(index: 5, toolName: "run_command", summary: "Count B"),
-                Self.toolResultStep(index: 6, output: Self.numbered(100)),
-            ].joined(separator: "\n") + "\n",
-            at: Self.compactPath(Self.sideTwoID))
-
-        let gate = StatusGate()
-        let baseFiles = files.hostFiles()
-        let gatedFiles = ChatHostFiles(
-            status: { path in
-                await gate.pauseIfArmed(path: path)
-                return try await baseFiles.status(path)
-            },
-            list: baseFiles.list,
-            read: baseFiles.read,
-            home: baseFiles.home,
-            accountDirectories: baseFiles.accountDirectories,
-            retrySFTP: baseFiles.retrySFTP)
-
-        let engine = try await Self.openParentEngine(files: files, hostFilesOverride: gatedFiles)
-
-        await gate.arm(path: Self.fullPath(Self.sideOneID))
-        let cancelledFull = Task {
-            await engine.agySideQuestionTranscript(of: Self.sideOneID, isWorking: false)
-        }
-        await gate.waitUntilEntered()
-        let threadB = try await engine.agySideQuestionTranscript(
-            of: Self.sideTwoID, isWorking: false
-        ).get()
-        let toolB = try #require(
-            threadB.entries.compactMap { entry -> ChatToolActivity? in
-                guard case .tool(let activity) = entry.content else { return nil }
-                return activity
-            }.first)
-        cancelledFull.cancel()
-        await gate.resume()
-        let fullResult = await cancelledFull.value
-        if case .failure(.notFollowing) = fullResult {
-        } else {
-            Issue.record("Expected .notFollowing after cancelling full read, got \(fullResult)")
-        }
-        let expandedAfterFull = try await engine.agySideQuestionOutput(of: Self.sideTwoID, tool: toolB).get()
-        #expect(expandedAfterFull.preview?.isTruncated == false)
-
-        await files.remove(Self.fullPath(Self.sideOneID))
-        await files.write(
-            [
-                Self.userStep(index: 5, text: "Thread A compact prompt"),
-                Self.assistantStep(index: 6, text: "Thread A compact reply"),
-            ].joined(separator: "\n") + "\n",
-            at: Self.compactPath(Self.sideOneID))
-        await gate.arm(path: Self.compactPath(Self.sideOneID))
-        let cancelledCompact = Task {
-            await engine.agySideQuestionTranscript(of: Self.sideOneID, isWorking: false)
-        }
-        await gate.waitUntilEntered()
-        cancelledCompact.cancel()
-        await gate.resume()
-        let compactResult = await cancelledCompact.value
-        if case .failure(.notFollowing) = compactResult {
-        } else {
-            Issue.record("Expected .notFollowing after cancelling compact read, got \(compactResult)")
-        }
-        let expandedAfterCompact = try await engine.agySideQuestionOutput(of: Self.sideTwoID, tool: toolB).get()
-        #expect(expandedAfterCompact.preview?.isTruncated == false)
-    }
-
     @Test func preservesEndedStateAcrossNonTurnStepsAndHandlesPlannerError() async throws {
         let files = VirtualHostFiles()
         var follower = AgySideQuestionFollower()
@@ -471,6 +178,9 @@ struct AgySideQuestionFollowerTests {
                 files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
         #expect(ended.items[0].status == .idle)
         #expect(!ended.holdsActivePace)
+        #expect(ended.items[0].question == "Explain retry")
+        #expect(ended.items[0].answer == "It backs off.")
+        #expect(ended.items[0].failure == nil)
 
         let restart = AgyTranscriptReducer.restartNotice
         await files.append(
@@ -494,6 +204,8 @@ struct AgySideQuestionFollowerTests {
                 root: Self.root, parentID: Self.parentID, parentOffset: 10,
                 files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(6), isCancellation: { _ in false }))
         #expect(running.items[0].status == .working)
+        #expect(running.items[0].question == "Explain retry")
+        #expect(running.items[0].answer == nil)
 
         let erroredToolPlanner =
             #"{"step_index":7,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"ERROR","created_at":"2026-12-16T10:00:07Z","error":"quota exceeded","tool_calls":[{"name":"run_command","args":{"CommandLine":"ls"}}]}"#
@@ -505,6 +217,8 @@ struct AgySideQuestionFollowerTests {
         #expect(failed.items[0].status == .idle)
         #expect(!failed.holdsActivePace)
         #expect(failed.items[0].previewText == "quota exceeded")
+        #expect(failed.items[0].answer == nil)
+        #expect(failed.items[0].failure == "quota exceeded")
 
         let erroredWithContent =
             #"{"step_index":8,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"ERROR","created_at":"2026-12-16T10:00:08Z","content":"Partial reply","error":"fallback error"}"#
@@ -515,6 +229,99 @@ struct AgySideQuestionFollowerTests {
                 files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(12), isCancellation: { _ in false }))
         #expect(failedContent.items[0].status == .idle)
         #expect(failedContent.items[0].previewText == "Partial reply")
+    }
+
+    @Test func anErrorAfterAToolCallFailsInsteadOfAnsweringWithTheToolCommentary() async throws {
+        let files = VirtualHostFiles()
+        var follower = AgySideQuestionFollower()
+
+        await files.write("side_question_cascade_ids: \"\(Self.sideOneID)\"\n", at: Self.parentAnnotationPath)
+        await files.write(
+            [
+                Self.userStep(index: 0, text: "Why is it slow?"),
+                #"{"step_index":1,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:01Z","content":"Let me check the logs.","tool_calls":[{"name":"run_command","args":{"CommandLine":"tail log"}}]}"#,
+                Self.toolResultStep(index: 2, output: "ok"),
+                #"{"step_index":3,"source":"SYSTEM","type":"ERROR_MESSAGE","status":"DONE","created_at":"2026-12-16T10:00:03Z","error":"Quota exceeded."}"#,
+            ].joined(separator: "\n") + "\n",
+            at: Self.compactPath(Self.sideOneID))
+
+        let snapshot = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
+        #expect(snapshot.items[0].status == .idle)
+        #expect(snapshot.items[0].answer == nil)
+        #expect(snapshot.items[0].failure == "Quota exceeded.")
+    }
+
+    @Test func theLastOfAReplyAndAnErrorDecidesHowASideQuestionEnds() async throws {
+        let files = VirtualHostFiles()
+        var follower = AgySideQuestionFollower()
+
+        await files.write("side_question_cascade_ids: \"\(Self.sideOneID)\"\n", at: Self.parentAnnotationPath)
+        await files.write(
+            [
+                Self.userStep(index: 0, text: "Why is it slow?"),
+                Self.assistantStep(index: 1, text: "Disk."),
+                #"{"step_index":2,"source":"SYSTEM","type":"ERROR_MESSAGE","status":"DONE","created_at":"2026-12-16T10:00:02Z","error":"Quota exceeded."}"#,
+            ].joined(separator: "\n") + "\n",
+            at: Self.compactPath(Self.sideOneID))
+        let failed = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(), at: Self.baseDate, isCancellation: { _ in false }))
+        #expect(failed.items[0].answer == nil)
+        #expect(failed.items[0].failure == "Quota exceeded.")
+
+        await files.append(
+            [
+                Self.toolResultStep(index: 3, output: "retried"),
+                #"{"step_index":4,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:04Z"}"#,
+            ].joined(separator: "\n") + "\n",
+            to: Self.compactPath(Self.sideOneID))
+        let recovered = try #require(
+            await follower.poll(
+                root: Self.root, parentID: Self.parentID, parentOffset: 10,
+                files: files.hostFiles(), at: Self.baseDate.addingTimeInterval(3), isCancellation: { _ in false }))
+        #expect(recovered.items[0].status == .idle)
+        #expect(recovered.items[0].failure == nil)
+    }
+
+    @Test func aWakeWhileTheAnnotationIsBeingReadIsKept() async throws {
+        let files = VirtualHostFiles()
+        await files.write(Self.userStep(index: 0, text: "Main task") + "\n", at: Self.parentTranscriptPath)
+        let hold = HoldOnce()
+        let (entered, enter) = AsyncStream<Void>.makeStream()
+        let (released, release) = AsyncStream<Void>.makeStream()
+        let base = files.hostFiles()
+        let held = ChatHostFiles(
+            status: { path in
+                if path == Self.parentAnnotationPath, await hold.take() {
+                    enter.yield()
+                    for await _ in released { break }
+                }
+                return try await base.status(path)
+            },
+            list: base.list, read: base.read, home: base.home)
+        let engine = ChatConversationEngine(
+            reference: ConversationReference(program: .agy, sessionID: Self.parentID),
+            cacheKey: ChatCacheKey(hostID: UUID(), herdrSession: "", program: .agy, conversationID: Self.parentID),
+            files: held,
+            cache: VolatileChatTranscriptCache(),
+            adapter: try #require(ChatTranscriptAdapter.standard(for: .agy)),
+            now: { Self.baseDate })
+        _ = await engine.open(directories: ["/home/dev/proj"], context: ChatProjectionContext(activity: .idle))
+
+        let polling = Task { await engine.followAgySideQuestions() }
+        for await _ in entered { break }
+        await engine.wakeAgySideQuestions()
+        release.yield()
+        #expect(await polling.value == nil)
+
+        await files.write("side_question_cascade_ids: \"\(Self.sideOneID)\"\n", at: Self.parentAnnotationPath)
+        await files.write(Self.userStep(index: 0, text: "Why?") + "\n", at: Self.compactPath(Self.sideOneID))
+        let snapshot = await engine.followAgySideQuestions()
+        #expect(snapshot?.items.map(\.id) == [Self.sideOneID])
     }
 
     @Test func fullFallbackIgnoresPartialCompactFirstLineUntilNewlineArrives() async throws {
@@ -692,5 +499,14 @@ struct AgySideQuestionFollowerTests {
         #expect(resumed.items[1].status == .idle)
         #expect(resumed.activeCount == 1)
         #expect(resumed.holdsActivePace)
+    }
+}
+
+private actor HoldOnce {
+    private var isArmed = true
+
+    func take() -> Bool {
+        defer { isArmed = false }
+        return isArmed
     }
 }

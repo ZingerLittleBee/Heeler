@@ -11,7 +11,7 @@ package enum ChatComposerEchoes {
         _ messages: [AgentComposerStore.Message], rules: ChatSendRules
     ) -> [AgentChatStore.SentMessage] {
         messages.compactMap { message in
-            guard message.route == .chat else { return nil }
+            guard message.route == .chat, !message.isSideQuestion else { return nil }
             if message.isCommandMode, rules.program != .claude, rules.program != .grok { return nil }
             let isDelivered =
                 switch message.state {
@@ -58,7 +58,7 @@ package enum ChatComposerEchoes {
     package static func pending(
         _ messages: [AgentComposerStore.Message], statuses: [UUID: AgentChatStore.SendStatus]
     ) -> [ChatPendingEcho] {
-        let chatMessages = messages.filter { $0.route == .chat }
+        let chatMessages = messages.filter { $0.route == .chat && !$0.isSideQuestion }
         let latest = chatMessages.last?.id
         return chatMessages.compactMap { message in
             let status = statuses[message.id]
