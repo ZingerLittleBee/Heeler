@@ -529,8 +529,7 @@ package final class BlockedCardStore {
             }
             return
         }
-        if case .choose(let ordinal) = action, shownCard == nil || shownCard == shown,
-           let request = AgyAnswer.request(choosing: ordinal, on: shown.dialog),
+        if shownCard == nil || shownCard == shown, let request = AgyAnswer.request(action, on: shown.dialog),
            await answeredAgy(request, on: shown) {
             return
         }
@@ -885,8 +884,6 @@ package final class BlockedCardStore {
         }
     }
 
-    /// Whether the answer is dealt with. False sends nothing, and the caller
-    /// types the keys over a fresh read of the screen.
     private func answeredAgy(_ request: AgyAnswer.Request, on shown: BlockedCard) async -> Bool {
         guard let deliver = io.answerAgy else { return false }
         progress = .acting

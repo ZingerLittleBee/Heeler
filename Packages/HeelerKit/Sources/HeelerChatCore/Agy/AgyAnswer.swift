@@ -1,20 +1,21 @@
 import Foundation
 
-/// Answers Antigravity CLI through the local server its terminal runs. Anything
-/// but `.delivered` or `.unknown` sends nothing, so the card types the keys.
 package enum AgyAnswer {
     package enum Request: Equatable, Sendable {
         case questions([Question])
         case command(String, allow: Bool)
+        case file(String, allow: Bool)
     }
 
     package struct Question: Equatable, Sendable {
         package let text: String
         package let selected: [Int]
+        package let typed: String?
 
-        package init(text: String, selected: [Int]) {
+        package init(text: String, selected: [Int], typed: String? = nil) {
             self.text = text
             self.selected = selected
+            self.typed = typed
         }
     }
 
@@ -24,7 +25,6 @@ package enum AgyAnswer {
         case unknown
     }
 
-    /// Nil when an answer is typed or skipped, which only the keys can send.
     package static func request(questions: [String], answers: [QuestionFormAnswer]) -> Request? {
         guard questions.count == answers.count, !answers.isEmpty else { return nil }
         var result: [Question] = []
@@ -32,35 +32,75 @@ package enum AgyAnswer {
             switch answer {
             case .option(let option):
                 result.append(Question(text: text, selected: [option]))
-            case .options(let options, let typed) where (typed ?? "").isEmpty && !options.isEmpty:
-                result.append(Question(text: text, selected: options.sorted()))
-            default:
+            case .options(let options, let typed):
+                let typed = written(typed)
+                guard !options.isEmpty || typed != nil else { return nil }
+                result.append(Question(text: text, selected: options.sorted(), typed: typed))
+            case .text(let typed):
+                guard let typed = written(typed) else { return nil }
+                result.append(Question(text: text, selected: [], typed: typed))
+            case .skipped:
                 return nil
             }
         }
         return .questions(result)
     }
 
-    /// One tap on a single-choice question, or a command's Yes or No.
-    package static func request(choosing ordinal: Int, on dialog: BlockedDialog) -> Request? {
-        guard let option = dialog.option(ordinal) else { return nil }
+    package static func request(_ action: DialogAction, on dialog: BlockedDialog) -> Request? {
         switch dialog.kind {
-        case .agyQuestion where option.role == .answer && option.isChecked == nil && dialog.progress == "Question 1/1":
-            return .questions([Question(text: dialog.title, selected: [ordinal - 1])])
-        case .agyCommand where option.role == .approve || option.role == .decline:
-            return dialog.subject.command.map { .command($0, allow: option.role == .approve) }
+        case .agyQuestion where dialog.progress == "Question 1/1":
+            return answer(action, on: dialog).map { .questions([$0]) }
+        case .agyCommand, .agyFileEdit, .agyFileCreate:
+            guard case .choose(let ordinal) = action, let role = dialog.option(ordinal)?.role,
+                role == .approve || role == .decline
+            else { return nil }
+            if dialog.kind == .agyCommand {
+                return dialog.subject.command.map { .command($0, allow: role == .approve) }
+            }
+            guard !dialog.subject.isRequestCut else { return nil }
+            return dialog.subject.filePath.map { .file($0, allow: role == .approve) }
         default:
             return nil
         }
+    }
+
+    private static func answer(_ action: DialogAction, on dialog: BlockedDialog) -> Question? {
+        switch action {
+        case .choose(let ordinal):
+            guard let option = dialog.option(ordinal), option.role == .answer, option.isChecked == nil else { return nil }
+            return Question(text: dialog.title, selected: [ordinal - 1])
+        case .respond(let ordinal, let text):
+            guard dialog.option(ordinal)?.role == .otherText, let typed = written(text) else { return nil }
+            return Question(text: dialog.title, selected: [], typed: typed)
+        case .submitSelection(let ordinals, let text):
+            guard ordinals.allSatisfy({ dialog.option($0)?.role == .answer }) else { return nil }
+            let typed = written(text)
+            guard !ordinals.isEmpty || typed != nil else { return nil }
+            return Question(text: dialog.title, selected: ordinals.map { $0 - 1 }.sorted(), typed: typed)
+        default:
+            return nil
+        }
+    }
+
+    private static func written(_ text: String?) -> String? {
+        let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
     }
 
     package static func deliveryScript(processIDs: [Int], request: Request) -> Data {
         var object: [String: Any] = ["pids": processIDs]
         switch request {
         case .questions(let questions):
-            object["questions"] = questions.map { ["text": $0.text, "selected": $0.selected] as [String: Any] }
+            object["questions"] = questions.map { question in
+                var entry: [String: Any] = ["text": question.text, "selected": question.selected]
+                entry["typed"] = question.typed
+                return entry
+            }
         case .command(let command, let allow):
             object["command"] = command
+            object["allow"] = allow
+        case .file(let path, let allow):
+            object["file"] = path
             object["allow"] = allow
         }
         let json = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
@@ -81,9 +121,6 @@ package enum AgyAnswer {
         return .unknown
     }
 
-    // The port and token are in a file only the Host user can read: one per
-    // session on macOS, or the shared server's, for a pane attached to it. A step is
-    // answered only when exactly one waits and it asks what the card shows.
     private static let python = #"""
         import base64, json, os, subprocess, sys, urllib.request
 
@@ -109,9 +146,16 @@ package enum AgyAnswer {
                 return json.load(response)
 
         def interaction(wanted, asked):
-            if "command" in wanted:
+            if "allow" in wanted:
                 resource = asked.get("permission", {}).get("resource", {})
-                if resource.get("action") != "command" or squash(resource.get("target")) != squash(wanted["command"]):
+                target = squash(resource.get("target"))
+                if "command" in wanted:
+                    same = resource.get("action") == "command" and target == squash(wanted["command"])
+                else:
+                    shown = squash(wanted["file"])
+                    shown = shown[2:] if shown.startswith("~/") else shown
+                    same = resource.get("action") == "write_file" and (target == shown or target.endswith("/" + shown))
+                if not same:
                     return None
                 return {"permission": {"allow": wanted["allow"], "scope": "PERMISSION_SCOPE_ONCE"}}
             questions = asked.get("askQuestion", {}).get("questions", [])
@@ -122,8 +166,11 @@ package enum AgyAnswer {
                 options = question.get("options", [])
                 if not all(0 <= index < len(options) for index in answer["selected"]):
                     return None
-                responses.append({"question": question["question"],
-                                  "selectedOptionIds": [options[index]["id"] for index in answer["selected"]]})
+                response = {"question": question["question"],
+                            "selectedOptionIds": [options[index]["id"] for index in answer["selected"]]}
+                if answer.get("typed"):
+                    response["writeInResponse"] = answer["typed"]
+                responses.append(response)
             return {"askQuestion": {"responses": responses}}
 
         try:
