@@ -25,6 +25,7 @@ enum ConsoleActiveSheet: Identifiable {
         case tabRename
         case movePane
         case handOff
+        case workspaceGroups
         case gitHubSend
         case gitHubWrite
         case startAgent
@@ -40,6 +41,7 @@ enum ConsoleActiveSheet: Identifiable {
     case tabRename(TabRenameRequest)
     case movePane(MovePaneRequest)
     case handOff(HandOffRequest)
+    case workspaceGroups(ConsoleWorkspaceGroupsSheetRequest)
     case gitHubSend(GitHubSendRequest)
     case gitHubWrite(GitHubWriteSheetRequest)
     case startAgent(StartAgentRequest)
@@ -56,6 +58,7 @@ enum ConsoleActiveSheet: Identifiable {
         case .tabRename: .tabRename
         case .movePane: .movePane
         case .handOff: .handOff
+        case .workspaceGroups: .workspaceGroups
         case .gitHubSend: .gitHubSend
         case .gitHubWrite: .gitHubWrite
         case .startAgent: .startAgent
@@ -74,6 +77,7 @@ enum ConsoleActiveSheet: Identifiable {
         case .tabRename(let request): "tabRename-\(request.hostID.uuidString)-\(request.tabID)"
         case .movePane(let request): "movePane-\(request.hostID.uuidString)-\(request.paneID)"
         case .handOff(let request): "handOff-\(request.source.hostID.uuidString)-\(request.source.agent.paneID)"
+        case .workspaceGroups(let request): "workspaceGroups-\(request.id.uuidString)"
         case .gitHubSend(let request): "gitHubSend-\(request.id.uuidString)"
         case .gitHubWrite(let request): "gitHubWrite-\(request.id.uuidString)"
         case .startAgent(let request): "startAgent-\(request.id.uuidString)"
@@ -309,6 +313,7 @@ private struct ConsoleSheetHost: View {
         if let request = ui.tabRename { return .tabRename(request) }
         if let request = ui.movePaneRequest { return .movePane(request) }
         if let request = ui.handOffRequest { return .handOff(request) }
+        if let request = ui.workspaceGroupsSheet { return .workspaceGroups(request) }
         if let request = ui.gitHubSendRequest { return .gitHubSend(request) }
         if let request = ui.gitHubWriteRequest { return .gitHubWrite(request) }
         if let request = ui.startAgentRequest { return .startAgent(request) }
@@ -360,6 +365,7 @@ private struct ConsoleSheetHost: View {
         case .tabRename: ui.tabRename = nil
         case .movePane: ui.movePaneRequest = nil
         case .handOff: ui.handOffRequest = nil
+        case .workspaceGroups: ui.workspaceGroupsSheet = nil
         case .gitHubSend: ui.gitHubSendRequest = nil
         case .gitHubWrite: ui.gitHubWriteRequest = nil
         case .startAgent: ui.startAgentRequest = nil
@@ -476,6 +482,15 @@ private struct ConsoleSheetDestinationView: View {
                         }),
                     console: deps.console, hosts: newAgentHosts, onHandedOff: onSelectAgent
                 )
+                .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        case .workspaceGroups(let request):
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                ConsoleWorkspaceGroupsSheet(
+                    request: request,
+                    hosts: ConsoleView.hostFilterChoices(in: deps.hosts),
+                    console: deps.console,
+                    store: ui.listPresentation.workspaceGroups)
                 .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
             }
         case .gitHubSend(let request):
@@ -955,7 +970,8 @@ private struct ConsoleWhatsNewHost: View {
 
 extension ConsoleViewState {
     var isConsoleSheetUp: Bool {
-        titleRename != nil || movePaneRequest != nil || handOffRequest != nil || gitHubSendRequest != nil
+        titleRename != nil || movePaneRequest != nil || handOffRequest != nil
+            || workspaceGroupsSheet != nil || gitHubSendRequest != nil
             || startAgentRequest != nil || isResumingConversation || isStartingTerminal
             || connectionDetailRequest != nil
             || isShowingHostIssues || isShowingHostsSheet || isShowingSettingsSheet

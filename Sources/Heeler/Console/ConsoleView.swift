@@ -68,6 +68,7 @@ final class ConsoleViewState {
     var tabRename: TabRenameRequest? = nil
     var movePaneRequest: MovePaneRequest? = nil
     var handOffRequest: HandOffRequest? = nil
+    var workspaceGroupsSheet: ConsoleWorkspaceGroupsSheetRequest? = nil
     var connectionDetailRequest: ConsoleConnectionDetailRequest? = nil
     var isShowingHostIssues = false
     var hostIssuesLastFailures: [Host.ID: TransportError] = [:]
@@ -361,6 +362,10 @@ struct ConsoleView: View {
     var handOffRequest: HandOffRequest? {
         get { ui.handOffRequest }
         nonmutating set { ui.handOffRequest = newValue }
+    }
+    var workspaceGroupsSheet: ConsoleWorkspaceGroupsSheetRequest? {
+        get { ui.workspaceGroupsSheet }
+        nonmutating set { ui.workspaceGroupsSheet = newValue }
     }
     var connectionDetailRequest: ConsoleConnectionDetailRequest? {
         get { ui.connectionDetailRequest }
