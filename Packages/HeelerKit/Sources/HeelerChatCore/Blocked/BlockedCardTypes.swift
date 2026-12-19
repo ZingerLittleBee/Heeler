@@ -27,6 +27,8 @@ package struct BlockedScreenIO: Sendable {
     package var answerPiQuestion: (@Sendable (_ callID: String, _ payload: Data) async throws -> PiQuestionAnswer.Outcome)? = nil
     package var answerCodex: (@Sendable (CodexAnswer.Choice) async throws -> CodexAnswer.Outcome)? = nil
 
+    package var piQuestionWaiting: (@Sendable (_ callID: String) async -> Bool)? = nil
+
     package init(
         droidTarget: (@Sendable () async throws -> DroidDialogTarget?)? = nil,
         hostName: String? = nil,
@@ -92,6 +94,7 @@ package struct BlockedCard: Equatable, Sendable {
     package let dialog: BlockedDialog
     package let request: ChatPendingRequest?
     package var rexRecordEnd: UInt64? = nil
+    package var takesData = false
 
     package init(
         conversationGeneration: Int? = nil,

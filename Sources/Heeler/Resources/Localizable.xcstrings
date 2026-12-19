@@ -12222,6 +12222,28 @@
         }
       }
     },
+    "Answer does not match the required format." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答が必要な形式と一致しません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答不符合要求的格式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答不符合要求的格式。"
+          }
+        }
+      }
+    },
     "Answer this dialog in the Agent terminal." : {
       "localizations" : {
         "ja" : {
@@ -29086,6 +29108,78 @@
         }
       }
     },
+    "Enter a number at least %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@以上の数値を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入不小于 %@ 的数字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入不小於 %@ 的數字。"
+          }
+        }
+      }
+    },
+    "Enter a number at most %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@以下の数値を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入不大于 %@ 的数字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入不大於 %@ 的數字。"
+          }
+        }
+      }
+    },
+    "Enter a number between %@ and %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Enter a number between %1$@ and %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@から%2$@の間の数値を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入 %1$@ 到 %2$@ 之间的数字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入 %1$@ 到 %2$@ 之間的數字。"
+          }
+        }
+      }
+    },
     "Enter a shell command to run." : {
       "localizations" : {
         "ja" : {
@@ -29214,6 +29308,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請輸入有效的 HTTPS CA URL（例如 https://ca.example.com）。"
+          }
+        }
+      }
+    },
+    "Enter a valid number." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効な数値を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入有效数字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入有效數字。"
           }
         }
       }
@@ -37761,6 +37877,29 @@
         }
       }
     },
+    "Heeler sent the answers but Oh My Pi hasn't confirmed them yet. Check the terminal before sending again." : {
+      "comment" : "Chat notice when an Oh My Pi answer is unconfirmed",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を送信しましたが、Oh My Piはまだ確認していません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Oh My Pi 尚未确认。再次发送前请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Oh My Pi 尚未確認。再次傳送前請檢查終端機。"
+          }
+        }
+      }
+    },
     "Heeler sent your choice and got no answer, so it may or may not be saved. Chat shows this conversation if it was. To choose again, reopen this list." : {
       "localizations" : {
         "ja" : {
@@ -38027,6 +38166,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 會把這段對話寫入 %@ 上的一個檔案，並在對方 Agent 的輸入框裡放入一則關於該檔案的訊息。在你傳送之前不會傳送任何內容。"
+          }
+        }
+      }
+    },
+    "Heeler's extension can't reach this question. Answer it in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heelerの拡張機能はこの質問に接続できません。ターミナルで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 扩展无法连接到此问题。请在终端中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 擴充功能無法連線到此問題。請在終端機中回答。"
           }
         }
       }
