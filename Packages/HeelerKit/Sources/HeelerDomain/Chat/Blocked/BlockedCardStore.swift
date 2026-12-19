@@ -141,6 +141,27 @@ package final class BlockedCardStore {
     package private(set) var history = BlockedHistory()
     /// Folded to a bar; a new dialog unfolds it.
     package var isCollapsed = false
+    @ObservationIgnored private var keptDraft: (generation: Int, draft: QuestionFormDraft)?
+    @ObservationIgnored private var keptSelection: (generation: Int, ordinals: Set<Int>)?
+
+    package func formDraft(for form: QuestionForm) -> QuestionFormDraft? {
+        guard let keptDraft, keptDraft.generation == dialogGeneration, keptDraft.draft.form == form else {
+            return nil
+        }
+        return keptDraft.draft
+    }
+
+    package func keepFormDraft(_ draft: QuestionFormDraft) {
+        keptDraft = (dialogGeneration, draft)
+    }
+
+    package func checkedSelection() -> Set<Int>? {
+        keptSelection?.generation == dialogGeneration ? keptSelection?.ordinals : nil
+    }
+
+    package func keepCheckedSelection(_ ordinals: Set<Int>) {
+        keptSelection = (dialogGeneration, ordinals)
+    }
     /// Bumped when another dialog shows, and not when the same one's focus
     /// moves, which on OpenCode swaps a permission's lines for its rule's.
     /// The card's identity, so a note or choice made on one dialog's card
