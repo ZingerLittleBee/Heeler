@@ -5556,7 +5556,7 @@ struct AgentChatStoreTests {
         #expect(reopened.store.artifacts.items.contains { $0.displayPath == "implementation_plan.md" })
     }
 
-    @Test func agySideQuestionsPublishUpdateActivePaceAndClearOnDismissal() async throws {
+    @Test func agySideQuestionsAskedInTheTerminalJoinSideChatAndKeepTheirAnswers() async throws {
         let parentID = Self.first
         let sideID = Self.second
         let root = "/home/dev/.gemini/antigravity-cli"
@@ -5583,15 +5583,15 @@ struct AgentChatStoreTests {
 
         await fixture.store.step()
         try await Self.waitUntil {
-            fixture.store.agySideQuestions?.items.count == 1
+            fixture.store.sideChat.entries.count == 1
         }
-        let working = try #require(fixture.store.agySideQuestions)
-        #expect(working.items[0].id == sideID)
-        #expect(working.items[0].title == "Quick /btw")
-        #expect(working.items[0].status == .working)
-        #expect(working.holdsActivePace)
-        #expect(fixture.store.hasRunningBackgroundWork)
-        #expect(runningChanges.last == true)
+        let asked = try #require(fixture.store.sideChat.entries.first)
+        #expect(asked.question == "Why is this slow?")
+        #expect(asked.origin == .terminal)
+        #expect(asked.state == .answering)
+        #expect(fixture.store.agySideQuestions?.holdsActivePace == true)
+        #expect(!fixture.store.hasRunningBackgroundWork)
+        #expect(runningChanges.last != true)
 
         await fixture.files.append(
             #"{"step_index":3,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:03Z","content":"It waits on disk."}"# + "\n",
@@ -5599,12 +5599,9 @@ struct AgentChatStoreTests {
         fixture.advance(5)
         await fixture.store.step()
         try await Self.waitUntil {
-            fixture.store.agySideQuestions?.items.first?.status == .idle
+            fixture.store.sideChat.entries.first?.answer == "It waits on disk."
         }
-        #expect(fixture.store.agySideQuestions?.items.first?.previewText == "It waits on disk.")
-        #expect(fixture.store.agySideQuestions?.holdsActivePace == false)
-        #expect(!fixture.store.hasRunningBackgroundWork)
-        #expect(runningChanges.last == false)
+        #expect(fixture.store.sideChat.unreadCount == 0)
 
         await fixture.files.write(
             "side_question_titles: { key: \"\(sideID)\" value: \"Quick /btw\" }\n",
@@ -5614,6 +5611,270 @@ struct AgentChatStoreTests {
         try await Self.waitUntil {
             fixture.store.agySideQuestions == nil
         }
+        #expect(fixture.store.sideChat.entries.map(\.answer) == ["It waits on disk."])
+    }
+
+    @Test func aSideQuestionAskedInChatClaimsItsAnswerAndCountsAsUnread() async throws {
+        let parentID = Self.first
+        let sideID = Self.second
+        let root = "/home/dev/.gemini/antigravity-cli"
+        let transcriptPath = "\(root)/brain/\(parentID)/.system_generated/logs/transcript_full.jsonl"
+        let annotationPath = "\(root)/annotations/\(parentID).pbtxt"
+        let sideCompactPath = "\(root)/brain/\(sideID)/.system_generated/logs/transcript.jsonl"
+
+        let fixture = Fixture(session: parentID, program: .agy)
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: transcriptPath)
+        await fixture.store.step()
+        #expect(fixture.store.supportsSideChat)
+
+        let id = fixture.store.beginSideQuestion("Why  is this slow?")
+        fixture.store.sideQuestionDidSend(id, messageID: UUID())
+        #expect(fixture.store.sideChat.entry(id)?.state == .answering)
+
+        await fixture.files.write("side_question_cascade_ids: \"\(sideID)\"\n", at: annotationPath)
+        await fixture.files.write(
+            #"{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:02Z","content":"<USER_REQUEST>\nWhy is this slow?\n</USER_REQUEST>"}"# + "\n"
+                + #"{"step_index":3,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:03Z","content":"It waits on disk."}"# + "\n",
+            at: sideCompactPath)
+        fixture.advance(5)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.sideChat.entry(id)?.answer == "It waits on disk."
+        }
+        #expect(fixture.store.sideChat.entries.count == 1)
+        #expect(fixture.store.sideChat.entry(id)?.sourceID == sideID)
+        #expect(fixture.store.sideChat.unreadCount == 1)
+        #expect(fixture.store.sideChat.lastAnswer == "It waits on disk.")
+
+        fixture.store.markSideChatRead()
+        #expect(fixture.store.sideChat.unreadCount == 0)
+    }
+
+    @Test func aLateDeliveryCheckDoesNotFailASideQuestionAgyIsAnswering() async throws {
+        let parentID = Self.first
+        let sideID = Self.second
+        let root = "/home/dev/.gemini/antigravity-cli"
+        let transcriptPath = "\(root)/brain/\(parentID)/.system_generated/logs/transcript_full.jsonl"
+        let annotationPath = "\(root)/annotations/\(parentID).pbtxt"
+        let sideCompactPath = "\(root)/brain/\(sideID)/.system_generated/logs/transcript.jsonl"
+
+        let fixture = Fixture(session: parentID, program: .agy)
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: transcriptPath)
+        await fixture.store.step()
+
+        let messageID = UUID()
+        let id = fixture.store.beginSideQuestion("Why is this slow?")
+        fixture.store.sideQuestionDidSend(id, messageID: messageID)
+        await fixture.files.write("side_question_cascade_ids: \"\(sideID)\"\n", at: annotationPath)
+        await fixture.files.write(
+            #"{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:02Z","content":"<USER_REQUEST>\nWhy is this slow?\n</USER_REQUEST>"}"# + "\n",
+            at: sideCompactPath)
+        fixture.advance(5)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.sideChat.entry(id)?.sourceID == sideID
+        }
+
+        fixture.store.syncSideQuestionDelivery([messageID: .undelivered])
+
+        #expect(fixture.store.sideChat.entry(id)?.state == .answering)
+    }
+
+    @Test func aSideQuestionAskedFromChatIsFoundWithoutTheIdleAnnotationWait() async throws {
+        let parentID = Self.first
+        let sideID = Self.second
+        let root = "/home/dev/.gemini/antigravity-cli"
+        let transcriptPath = "\(root)/brain/\(parentID)/.system_generated/logs/transcript_full.jsonl"
+        let annotationPath = "\(root)/annotations/\(parentID).pbtxt"
+        let sideCompactPath = "\(root)/brain/\(sideID)/.system_generated/logs/transcript.jsonl"
+
+        let fixture = Fixture(session: parentID, program: .agy)
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: transcriptPath)
+        await fixture.store.step()
+
+        let id = fixture.store.beginSideQuestion("Why is this slow?")
+        fixture.store.sideQuestionDidSend(id, messageID: UUID())
+        fixture.advance(1)
+        await fixture.store.step()
+
+        await fixture.files.write("side_question_cascade_ids: \"\(sideID)\"\n", at: annotationPath)
+        await fixture.files.write(
+            #"{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:02Z","content":"<USER_REQUEST>\nWhy is this slow?\n</USER_REQUEST>"}"# + "\n",
+            at: sideCompactPath)
+        fixture.advance(3)
+        await fixture.store.step()
+
+        #expect(fixture.store.sideChat.entry(id)?.sourceID == sideID)
+    }
+
+    @Test func stopWaitsUntilTheSideQuestionHasBeenSent() async {
+        let idle = ANSIScreenDecoder.decode(">")
+        let fixture = Fixture(
+            session: Self.first, program: .agy,
+            screen: BlockedScreenIO(readScreen: { idle }, sendKeys: { _ in }, paste: { _ in }))
+        defer { fixture.store.end() }
+        let id = fixture.store.beginSideQuestion("Why?")
+
+        #expect(await fixture.store.stopSideQuestion(id) == .notShowing)
+        #expect(fixture.store.sideChat.entry(id)?.state == .asking)
+    }
+
+    @Test func stoppingTwiceAtOncePressesEscapeOnce() async {
+        let card = ANSIScreenDecoder.decode(
+            [" ┃ /btw Why?", " ┃", " ┃ ⣽  Working... (Enter/Esc to cancel)", "────", ">", "────"].joined(separator: "\r\n"))
+        let keys = KeyLog()
+        let fixture = Fixture(
+            session: Self.first, program: .agy,
+            screen: BlockedScreenIO(readScreen: { card }, sendKeys: { await keys.append($0) }, paste: { _ in }))
+        defer { fixture.store.end() }
+        let id = fixture.store.beginSideQuestion("Why?")
+        fixture.store.sideQuestionDidSend(id, messageID: UUID())
+
+        async let first = fixture.store.stopSideQuestion(id)
+        async let second = fixture.store.stopSideQuestion(id)
+        _ = await (first, second)
+
+        #expect(await keys.keys == [["esc"]])
+    }
+
+    @Test func clearingDuringAStopThatFailsKeepsTheSideQuestion() async throws {
+        let card = ANSIScreenDecoder.decode(
+            [" ┃ /btw Why?", " ┃", " ┃ ⣽  Working... (Enter/Esc to cancel)", "────", ">", "────"].joined(separator: "\r\n"))
+        let gate = HistoryGate()
+        let fixture = Fixture(
+            session: Self.first, program: .agy,
+            screen: BlockedScreenIO(
+                readScreen: { card },
+                sendKeys: { _ in
+                    await gate.pass()
+                    throw TerminalGone()
+                },
+                paste: { _ in }))
+        defer { fixture.store.end() }
+        let id = fixture.store.beginSideQuestion("Why?")
+        fixture.store.sideQuestionDidSend(id, messageID: UUID())
+
+        let stop = Task { await fixture.store.stopSideQuestion(id) }
+        try await Self.waitUntil { await gate.held == 1 }
+        let clear = Task { await fixture.store.clearSideChat() }
+        for _ in 0..<10 { await Task.yield() }
+        await gate.open()
+
+        #expect(await stop.value != .sent)
+        #expect(await clear.value != nil)
+        #expect(fixture.store.sideChat.entry(id)?.state == .answering)
+    }
+
+    @Test func clearingKeepsAQuestionAskedWhileItsStopWasUnderway() async throws {
+        let card = ANSIScreenDecoder.decode(
+            [" ┃ /btw Why?", " ┃", " ┃ ⣽  Working... (Enter/Esc to cancel)", "────", ">", "────"].joined(separator: "\r\n"))
+        let gate = HistoryGate()
+        let fixture = Fixture(
+            session: Self.first, program: .agy,
+            screen: BlockedScreenIO(readScreen: { card }, sendKeys: { _ in await gate.pass() }, paste: { _ in }))
+        defer { fixture.store.end() }
+        let first = fixture.store.beginSideQuestion("Why?")
+        fixture.store.sideQuestionDidSend(first, messageID: UUID())
+
+        let clear = Task { await fixture.store.clearSideChat() }
+        try await Self.waitUntil { await gate.held == 1 }
+        let next = fixture.store.beginSideQuestion("Next?")
+        await gate.open()
+
+        #expect(await clear.value == nil)
+        #expect(fixture.store.sideChat.entry(first) == nil)
+        #expect(fixture.store.sideChat.entry(next)?.state == .asking)
+    }
+
+    @Test func stopKeepsASideQuestionWhoseCardAlreadyShowsTheAnswer() async throws {
+        let parentID = Self.first
+        let sideID = Self.second
+        let root = "/home/dev/.gemini/antigravity-cli"
+        let transcriptPath = "\(root)/brain/\(parentID)/.system_generated/logs/transcript_full.jsonl"
+        let annotationPath = "\(root)/annotations/\(parentID).pbtxt"
+        let sideCompactPath = "\(root)/brain/\(sideID)/.system_generated/logs/transcript.jsonl"
+        let answered = ANSIScreenDecoder.decode(
+            [" ┃ /btw Why is this slow?", " ┃", " ┃   It waits on disk.", " ┃ Tab to expand · Enter/Esc to dismiss",
+             "────", ">", "────"].joined(separator: "\r\n"))
+        let fixture = Fixture(
+            session: parentID, program: .agy,
+            screen: BlockedScreenIO(readScreen: { answered }, sendKeys: { _ in }, paste: { _ in }))
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: transcriptPath)
+        await fixture.store.step()
+        let id = fixture.store.beginSideQuestion("Why is this slow?")
+        fixture.store.sideQuestionDidSend(id, messageID: UUID())
+
+        #expect(await fixture.store.stopSideQuestion(id) == .notShowing)
+        #expect(fixture.store.sideChat.entry(id)?.state == .answering)
+
+        await fixture.files.write("side_question_cascade_ids: \"\(sideID)\"\n", at: annotationPath)
+        await fixture.files.write(
+            #"{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:02Z","content":"<USER_REQUEST>\nWhy is this slow?\n</USER_REQUEST>"}"# + "\n"
+                + #"{"step_index":3,"source":"ASSISTANT","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-16T10:00:03Z","content":"It waits on disk."}"# + "\n",
+            at: sideCompactPath)
+        fixture.advance(3)
+        await fixture.store.step()
+
+        #expect(fixture.store.sideChat.entry(id)?.answer == "It waits on disk.")
+    }
+
+    @Test func clearingKeepsTheSideQuestionWhenStopCannotReachTheTerminal() async {
+        let fixture = Fixture(session: Self.first, program: .agy)
+        defer { fixture.store.end() }
+        let id = fixture.store.beginSideQuestion("Why?")
+        fixture.store.sideQuestionDidSend(id, messageID: UUID())
+
+        let reason = await fixture.store.clearSideChat()
+
+        #expect(reason != nil)
+        #expect(fixture.store.sideChat.entry(id)?.state == .answering)
+    }
+
+    @Test func switchingToAnotherAgySessionAndBackShowsItsSideQuestionsAgain() async throws {
+        let parentID = Self.first
+        let otherID = Self.second
+        let sideID = "0c3b2f7e-8d41-4f6a-9b1e-5a7d2c9e4f60"
+        let root = "/home/dev/.gemini/antigravity-cli"
+        let annotationPath = "\(root)/annotations/\(parentID).pbtxt"
+        let sideCompactPath = "\(root)/brain/\(sideID)/.system_generated/logs/transcript.jsonl"
+        func transcriptPath(_ id: String) -> String {
+            "\(root)/brain/\(id)/.system_generated/logs/transcript_full.jsonl"
+        }
+
+        let fixture = Fixture(session: parentID, program: .agy)
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: transcriptPath(parentID))
+        await fixture.files.write(NumberedChatReducer.lines(10..<12), at: transcriptPath(otherID))
+        await fixture.files.write("side_question_cascade_ids: \"\(sideID)\"\n", at: annotationPath)
+        await fixture.files.write(
+            #"{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-16T10:00:02Z","content":"<USER_REQUEST>\nWhy is this slow?\n</USER_REQUEST>"}"# + "\n",
+            at: sideCompactPath)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.sideChat.entries.first?.sourceID == sideID
+        }
+
+        await fixture.server.set(Self.agent(session: otherID, program: .agy))
+        fixture.store.agentDidChange(Self.agent(session: otherID, program: .agy))
+        fixture.advance(5)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.conversation.phase == .following(path: transcriptPath(otherID))
+        }
+        #expect(fixture.store.sideChat.isEmpty)
+
+        await fixture.server.set(Self.agent(session: parentID, program: .agy))
+        fixture.store.agentDidChange(Self.agent(session: parentID, program: .agy))
+        fixture.advance(5)
+        await fixture.store.step()
+        try await Self.waitUntil {
+            fixture.store.sideChat.entries.first?.sourceID == sideID
+        }
+        #expect(fixture.store.sideChat.entries.count == 1)
     }
 
     private static func savedIDs(_ cache: VolatileChatTranscriptCache, _ key: ChatCacheKey) async -> [String] {
@@ -5669,5 +5930,15 @@ struct ChatStageExitTests {
         onStage = false
         try await Task.sleep(for: .milliseconds(20))
         #expect(hides == 0)
+    }
+}
+
+private struct TerminalGone: Error {}
+
+private actor KeyLog {
+    private(set) var keys: [[String]] = []
+
+    func append(_ keys: [String]) {
+        self.keys.append(keys)
     }
 }
