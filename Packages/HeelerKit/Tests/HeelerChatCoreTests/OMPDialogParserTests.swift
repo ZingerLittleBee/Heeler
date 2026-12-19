@@ -516,6 +516,15 @@ struct OMPDialogParserTests {
                 == .select(currentLabel: "US East", total: 2, isRequired: false, error: nil))
     }
 
+    @Test func htmlFormFieldWithoutItsOwnLabelTakesTheLegend() throws {
+        let select = try dialog("omp-60-html-form-select-unlabeled")
+        #expect(select.title == "Which size range?")
+        #expect(select.body == ["Which size range?"])
+        #expect(select.progress == "Question 1/3")
+        #expect(select.subject.questionHeaders == ["Which size range?", "Which colors?", "Anything else?"])
+        #expect(select.subject.ompFieldKind == .select(currentLabel: "Small", total: 2, isRequired: false, error: nil))
+    }
+
     @Test func htmlFormSelectMultipleParsesAsCheckboxMultiSelect() throws {
         let initial = try dialog("omp-44-html-form-select-multi-a-dialog")
         #expect(initial.kind == .ompQuestion)

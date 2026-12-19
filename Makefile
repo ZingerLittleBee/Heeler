@@ -48,7 +48,7 @@ DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
 DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
 RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,$(if $(shell command -v uvx 2>/dev/null),uvx ruff,ruff))
 
-.PHONY: help generate source-packages resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-changelog testflight-notes testflight-beta
+.PHONY: help generate source-packages resolve build test test-app test-overlay-unit test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-ci-overlay-unit test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants check-pr-diff check-lint simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-changelog testflight-notes testflight-beta
 
 # Command-line DERIVED overrides remain supported for either platform.
 test-app test-directory-browser-ui sim build-sim sim-id: DERIVED = $(DERIVED_SIMULATOR)
@@ -177,6 +177,9 @@ check-test-membership: ## Check that the committed project compiles every app te
 
 check-invariants: ## Check Swift safety, layer boundaries, exact pins, and target membership
 	python3 scripts/check-swift-invariants.py
+
+check-pr-diff: ## Check the branch adds no comments and leaves CHANGELOG.md alone (BASE=origin/main)
+	python3 scripts/check-pr-diff.py --base '$(or $(BASE),origin/main)'
 
 check-lint: ## Check Python scripts with ruff and JS/TS packages with oxlint and tsc
 	$(RUFF) check scripts/

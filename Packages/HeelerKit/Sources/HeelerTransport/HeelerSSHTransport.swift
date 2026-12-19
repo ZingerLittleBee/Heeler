@@ -5952,6 +5952,16 @@ extension HeelerSSHTransport: RexHostConnection, RexHostProjects {
         return found
     }
 
+    package func openWebSocket(socketPath: String) async throws -> any HostWebSocket {
+        let channel = try await openRexDataChannel(socketPath: socketPath)
+        var options = WebSocketLink.Options()
+        options.maximumMessageBytes = 16 * 1024 * 1024
+        options.readAheadBytes = 16 * 1024 * 1024
+        options.handshakeDeadline = .seconds(5)
+        let link = try await WebSocketLink.connect(over: channel, path: "/", subprotocol: nil, options: options)
+        return HostWebSocketLink(link: link)
+    }
+
     /// The control link holds the events slot, as a core link does.
     package func openRexControlChannel(socketPath: String) async throws -> any HeelerSSHAPIChannel {
         try await openCoreLinkChannel(socketPath: socketPath)

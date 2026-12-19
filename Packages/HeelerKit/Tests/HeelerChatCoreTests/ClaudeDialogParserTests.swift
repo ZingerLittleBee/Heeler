@@ -207,6 +207,20 @@ struct ClaudeDialogParserTests {
         #expect(onOption.numbered == [1: "Small", 2: "Medium", 3: "Large"])
     }
 
+    @Test("A question beside the diff panel reads at the dialog's own width")
+    func questionBesideTheDiffPanel() throws {
+        let dialog = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-56-diff-panel-question")).dialog)
+        #expect(dialog.kind == .claudeQuestion)
+        #expect(dialog.options.map(\.label).prefix(2) == ["Keep", "Revert"])
+        let divided = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-57-diff-panel-divider-question")).dialog)
+        #expect(divided.options.map(\.label).prefix(2) == ["Keep", "Revert"])
+        let short = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-58-diff-panel-short-pane-question")).dialog)
+        #expect(short.options.map(\.label).prefix(2) == ["One", "Two"])
+    }
+
     @Test("Any other colored row over the footer is not a live question")
     func questionOverAStrayRow() throws {
         let screen = try questionScreen(overFooter: "3 more lines to go")

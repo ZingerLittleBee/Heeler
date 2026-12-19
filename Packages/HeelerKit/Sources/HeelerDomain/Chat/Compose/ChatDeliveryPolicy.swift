@@ -175,3 +175,19 @@ extension ComposerDeliveryPolicy {
         return String(localized: "Heeler couldn't check the Agent's input box. \(error.presentation.explanation)")
     }
 }
+
+extension ComposerDeliveryPolicy {
+    package func sideQuestion(program: ChatProgram, io: BlockedScreenIO) -> ComposerDeliveryPolicy {
+        var policy = self
+        policy.validate = { ChatSideQuestionRules.validate($0) }
+        policy.outgoingText = { ChatSideQuestionRules.outgoingText($0) }
+        policy.opensPicker = nil
+        policy.submitChat = nil
+        policy.typesAsKey = nil
+        policy.sendAnywayPreflight = nil
+        policy.prependingPreflight { _ in
+            await ChatSideQuestionControl.preflight(program: program, io: io)
+        }
+        return policy
+    }
+}

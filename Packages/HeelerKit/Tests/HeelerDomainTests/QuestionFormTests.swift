@@ -250,6 +250,133 @@ struct QuestionFormTests {
         #expect(first.answers == [.option(0), .option(1)])
     }
 
+    @Test func picksOutliveTheFoldedCardButNotItsDialog() async throws {
+        let tui = FakeQuestionTUI(.codex, Self.codexQuestions)
+        let store = try await Self.store(tui, request: Self.codexRequest)
+        let form = QuestionForm(program: .codex, questions: try #require(Self.codexRequest.questions))
+        var draft = QuestionFormDraft(form: form)
+        draft.choose(0)
+        store.keepFormDraft(draft)
+        store.keepCheckedSelection([2])
+
+        store.isCollapsed = true
+        store.isCollapsed = false
+        await store.refresh()
+
+        #expect(store.formDraft(for: form) == draft)
+        #expect(store.checkedSelection() == [2])
+
+        await tui.send(["1"])
+        await store.refresh()
+
+        #expect(store.formDraft(for: form) == nil)
+        #expect(store.checkedSelection() == nil)
+    }
+
+    @Test func pickingAnOptionKeepsTheTypedAnswerToGoBackTo() throws {
+        let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
+        var draft = QuestionFormDraft(form: form)
+        draft.go(to: 1)
+        draft.type("Huge")
+        #expect(draft.answer(at: 1) == .text("Huge"))
+        #expect(draft.persistedText(at: 1) == "Huge")
+        draft.choose(0)
+        #expect(draft.text == "Huge")
+        #expect(draft.isChosen(0))
+        #expect(draft.answer(at: 1) == .option(0))
+        #expect(draft.persistedText(at: 1) == "")
+        draft.selectText()
+        #expect(!draft.isChosen(0))
+        #expect(draft.answer(at: 1) == .text("Huge"))
+        #expect(draft.persistedText(at: 1) == "Huge")
+        draft.type("")
+        #expect(draft.answer(at: 1) == .option(0))
+        #expect(draft.persistedText(at: 1) == "")
+    }
+
+    @Test func questionFormDraftSurvivesCardRebuildWithoutResurrectingOverriddenText() async throws {
+        let unsent = UnsentTextStore(file: nil)
+        let agentID = ConsoleAgent.ID(hostID: UUID(), paneID: "w1:p1")
+        let tui = FakeQuestionTUI(.codex, Self.codexQuestions)
+        let store = try await Self.store(tui, request: Self.codexRequest)
+        store.unsentAnswers = unsent.text(of: agentID)
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        let form = try #require(QuestionForm(card: card))
+        func restoredDraft(from target: BlockedCardStore) -> QuestionFormDraft {
+            let typed = form.questions.indices.map { target.typedAnswer(field: $0, on: card) }
+            return target.formDraft(for: form) ?? QuestionFormDraft(form: form, checked: [], typed: typed)
+        }
+
+        var draft = restoredDraft(from: store)
+        draft.type("Purple")
+        store.keepFormDraft(draft, on: card)
+        #expect(store.typedAnswer(field: 0, on: card) == "Purple")
+
+        draft.choose(0)
+        draft.go(to: 0)
+        store.keepFormDraft(draft, on: card)
+        #expect(store.typedAnswer(field: 0, on: card) == "")
+
+        let rebuilt = restoredDraft(from: store)
+        #expect(rebuilt.page == 0)
+        #expect(rebuilt.isChosen(0))
+        #expect(!rebuilt.usesText(at: 0))
+        #expect(rebuilt.text == "Purple")
+        #expect(rebuilt.answer(at: 0) == .option(0))
+
+        let relaunched = try await Self.store(tui, request: Self.codexRequest)
+        relaunched.unsentAnswers = unsent.text(of: agentID)
+        let afterRelaunch = restoredDraft(from: relaunched)
+        #expect(afterRelaunch.answer(at: 0) == nil)
+        #expect(afterRelaunch.text == "")
+
+        var switchedBack = rebuilt
+        switchedBack.selectText()
+        store.keepFormDraft(switchedBack, on: card)
+        #expect(store.typedAnswer(field: 0, on: card) == "Purple")
+
+        let afterSelectTextRelaunch = restoredDraft(from: relaunched)
+        #expect(afterSelectTextRelaunch.answer(at: 0) == .text("Purple"))
+        #expect(afterSelectTextRelaunch.text == "Purple")
+
+        await store.submit([.option(0), .option(0)])
+        let afterSubmit = restoredDraft(from: store)
+        #expect(afterSubmit.answer(at: 0) == nil)
+        #expect(afterSubmit.text == "")
+    }
+
+    @Test func multiSelectDraftKeepsPersistedTextWithCheckedOptions() async throws {
+        let unsent = UnsentTextStore(file: nil)
+        let agentID = ConsoleAgent.ID(hostID: UUID(), paneID: "w1:p2")
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+        store.unsentAnswers = unsent.text(of: agentID)
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        let form = try #require(QuestionForm(card: card))
+        func restoredDraft(from target: BlockedCardStore) -> QuestionFormDraft {
+            let typed = form.questions.indices.map { target.typedAnswer(field: $0, on: card) }
+            return target.formDraft(for: form) ?? QuestionFormDraft(form: form, checked: [], typed: typed)
+        }
+
+        var draft = restoredDraft(from: store)
+        draft.type("Teal")
+        draft.toggle(0)
+        store.keepFormDraft(draft, on: card)
+        #expect(draft.persistedText(at: 0) == "Teal")
+        #expect(store.typedAnswer(field: 0, on: card) == "Teal")
+
+        let rebuilt = restoredDraft(from: store)
+        #expect(rebuilt.isChecked(0))
+        #expect(rebuilt.text == "Teal")
+        #expect(rebuilt.answer(at: 0) == .options([0], text: "Teal"))
+    }
+
     @Test func theReviewMustListTheAnswersGiven() throws {
         let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
         let review = try Self.dialog("claude-14-c4-review")
@@ -306,6 +433,160 @@ struct QuestionFormTests {
         let review = try #require(ClaudeDialogParser.parse(screen).dialog)
         #expect(review.kind == .claudeQuestionReview)
         #expect(review.subject.reviewAnswers.map(\.answer) == ["Red", answer])
+    }
+
+    @Test func ompFormDataIsKeyedByControlName() throws {
+        let request = ChatPendingRequest(
+            entryID: ChatEntryID("omp:ask"), callID: "call_1", kind: .question, toolName: "ask", summary: "Size?",
+            questions: [
+                ChatQuestion(
+                    id: "size", text: "Size?", options: [ChatQuestion.Option(label: "Large", value: "l")],
+                    fieldKind: .radio),
+                ChatQuestion(
+                    id: "color", text: "Color?",
+                    options: [ChatQuestion.Option(label: "Red", value: "r"), ChatQuestion.Option(label: "Blue", value: "b")],
+                    isMultiSelect: true, fieldKind: .checkbox),
+                ChatQuestion(id: "note", text: "Note?", fieldKind: .text),
+            ])
+
+        let payload = try #require(
+            PiQuestionAnswer.formPayload(for: request, [.option(0), .options([0], text: "teal"), .text("hi")]))
+
+        #expect(String(decoding: payload, as: UTF8.self) == #"{"data":{"color":["r","teal"],"note":"hi","size":"l"}}"#)
+        #expect(PiQuestionAnswer.formPayload(for: request, [.skipped, .options([0]), .text("hi")]) == nil)
+    }
+
+    @Test func ompOptionalFieldsAllowBlankAndRequiredFieldsBlock() throws {
+        let html = """
+            <form>
+              <fieldset><legend>Size</legend><select name="size"><option value="s">Small</option><option value="l">Large</option></select></fieldset>
+              <fieldset><legend>Colors</legend><label><input type="checkbox" name="colors" value="r"> Red</label><label><input type="checkbox" name="colors" value="b"> Blue</label></fieldset>
+              <fieldset><legend>Notes</legend><textarea name="notes"></textarea></fieldset>
+            </form>
+            """
+        let request = try Self.ompRequestFromHTML(html)
+        let form = QuestionForm(program: .omp, questions: request.questions, takesData: true)
+        var draft = QuestionFormDraft(form: form)
+        draft.choose(0)
+        let answers = try #require(draft.answers)
+        #expect(answers == [.option(0), .options([]), .text("")])
+        let payload = try #require(PiQuestionAnswer.formPayload(for: request, answers))
+        #expect(String(decoding: payload, as: UTF8.self) == #"{"data":{"colors":[],"notes":"","size":"s"}}"#)
+
+        let requiredHTML = """
+            <form>
+              <fieldset><legend>Colors</legend><label><input type="checkbox" name="colors" value="r" required> Red</label><label><input type="checkbox" name="colors" value="b"> Blue</label></fieldset>
+              <fieldset><legend>Notes</legend><textarea name="notes" required></textarea></fieldset>
+            </form>
+            """
+        let requiredRequest = try Self.ompRequestFromHTML(requiredHTML)
+        let requiredForm = QuestionForm(program: .omp, questions: requiredRequest.questions, takesData: true)
+        let requiredDraft = QuestionFormDraft(form: requiredForm)
+        #expect(requiredDraft.answer(at: 0) == nil)
+        #expect(requiredDraft.answer(at: 1) == nil)
+        #expect(requiredDraft.answers == nil)
+        #expect(PiQuestionAnswer.formPayload(for: requiredRequest, [.options([]), .text("")]) == nil)
+    }
+
+    @Test func ompSelectMultipleAndSingleOptionGroupsDisallowFreeText() throws {
+        let html = """
+            <form>
+              <label for="tags">Tags</label>
+              <select id="tags" name="tags" multiple>
+                <option value="api">API</option>
+                <option value="cli">CLI</option>
+              </select>
+              <label><input type="checkbox" name="agree" value="yes"> Agree</label>
+              <label><input type="radio" name="only" value="one"> Only</label>
+              <textarea name="note"></textarea>
+            </form>
+            """
+        let request = try Self.ompRequestFromHTML(html)
+        let form = QuestionForm(program: .omp, questions: request.questions, takesData: true)
+        #expect(!form.allowsFreeText(for: request.questions[0]))
+        #expect(!form.allowsFreeText(for: request.questions[1]))
+        #expect(!form.allowsFreeText(for: request.questions[2]))
+        #expect(form.allowsFreeText(for: request.questions[3]))
+
+        #expect(
+            PiQuestionAnswer.formPayload(
+                for: request, [.options([0], text: "made-up"), .options([]), .option(0), .text("x")]) == nil)
+        #expect(
+            PiQuestionAnswer.formPayload(
+                for: request, [.options([0]), .options([], text: "extra"), .option(0), .text("x")]) == nil)
+        #expect(
+            PiQuestionAnswer.formPayload(
+                for: request, [.options([0]), .options([]), .text("extra"), .text("x")]) == nil)
+        let valid = try #require(
+            PiQuestionAnswer.formPayload(for: request, [.options([0]), .options([]), .option(0), .text("x")]))
+        #expect(String(decoding: valid, as: UTF8.self) == #"{"data":{"note":"x","only":"one","tags":["api"]}}"#)
+    }
+
+    @Test func ompNumberFieldsSerializeAsNumbersAndEnforceBounds() throws {
+        let html = """
+            <form>
+              <label>TTL <input type="number" name="ttl_days" min="1" max="90" required></label>
+              <label>Ratio <input type="number" name="ratio"></label>
+            </form>
+            """
+        let request = try Self.ompRequestFromHTML(html)
+        let form = QuestionForm(program: .omp, questions: request.questions, takesData: true)
+        var draft = QuestionFormDraft(form: form)
+
+        draft.type("abc")
+        #expect(draft.validationError(at: 0) != nil)
+        #expect(draft.answer(at: 0) == nil)
+        #expect(PiQuestionAnswer.formPayload(for: request, [.text("abc"), .text("")]) == nil)
+
+        draft.type("0")
+        #expect(draft.validationError(at: 0) != nil)
+        #expect(draft.answer(at: 0) == nil)
+        #expect(PiQuestionAnswer.formPayload(for: request, [.text("0"), .text("")]) == nil)
+
+        draft.type("91")
+        #expect(draft.validationError(at: 0) != nil)
+        #expect(PiQuestionAnswer.formPayload(for: request, [.text("91"), .text("")]) == nil)
+
+        draft.type("30")
+        #expect(draft.validationError(at: 0) == nil)
+        let answers = try #require(draft.answers)
+        let payload = try #require(PiQuestionAnswer.formPayload(for: request, answers))
+        #expect(String(decoding: payload, as: UTF8.self) == #"{"data":{"ttl_days":30}}"#)
+
+        let withDecimal = try #require(PiQuestionAnswer.formPayload(for: request, [.text("30"), .text("1.5")]))
+        #expect(String(decoding: withDecimal, as: UTF8.self) == #"{"data":{"ratio":1.5,"ttl_days":30}}"#)
+    }
+
+    @Test func ompLoneCheckboxSubmitsScalarOrOmitsWhenUnchecked() throws {
+        let html = """
+            <form>
+              <label><input type="checkbox" name="agree"> I agree</label>
+              <textarea name="note"></textarea>
+            </form>
+            """
+        let request = try Self.ompRequestFromHTML(html)
+        let checked = try #require(PiQuestionAnswer.formPayload(for: request, [.options([0]), .text("ok")]))
+        #expect(String(decoding: checked, as: UTF8.self) == #"{"data":{"agree":"on","note":"ok"}}"#)
+
+        let unchecked = try #require(PiQuestionAnswer.formPayload(for: request, [.options([]), .text("ok")]))
+        #expect(String(decoding: unchecked, as: UTF8.self) == #"{"data":{"note":"ok"}}"#)
+    }
+
+    private static func ompRequestFromHTML(_ html: String) throws -> ChatPendingRequest {
+        let callJSON = try JSONSerialization.data(
+            withJSONObject: [
+                "type": "message", "id": "a", "parentId": NSNull(),
+                "message": [
+                    "role": "assistant",
+                    "content": [["type": "toolCall", "id": "call_1", "name": "ask", "arguments": ["html": html]]],
+                    "stopReason": "toolUse",
+                ],
+            ])
+        let header = #"{"type":"session","version":3,"id":"s1","timestamp":"2026-10-15T00:00:00.000Z","cwd":"/tmp"}"#
+        let raw = Data(([header, String(decoding: callJSON, as: UTF8.self)].joined(separator: "\n") + "\n").utf8)
+        var reducer = PiTranscriptReducer(program: .omp)
+        reducer.append(JSONLLineFramer.lines(in: raw))
+        return try #require(reducer.transcript(.init(activity: .blocked)).pendingRequests.first)
     }
 
     // MARK: Driving
@@ -598,6 +879,53 @@ struct QuestionFormTests {
             ChatQuestion(text: "Pick a fruit", options: ["apple", "pear"].map { .init(label: $0) }, fieldKind: .radio),
             ChatQuestion(text: "Pick a size", options: ["small", "large"].map { .init(label: $0) }, fieldKind: .radio),
         ])
+
+    @Test func aWaitingExtensionGivesEveryOmpFieldKindAFormOnAnyPage() throws {
+        var request = Self.ompRequest
+        request.questions = [
+            ChatQuestion(id: "size", text: "Pick a size", options: ["small", "large"], fieldKind: .select),
+            ChatQuestion(id: "note", text: "Note?", fieldKind: .text),
+        ]
+        var card = try Self.card("omp-39-html-form-multiq-b-q2", request)
+        #expect(QuestionForm(card: card) == nil)
+        card.takesData = true
+        #expect(QuestionForm(card: card)?.questions.count == 2)
+    }
+
+    @Test(arguments: [PiQuestionAnswer.Outcome.delivered, .absent])
+    func aWaitingExtensionTakesTheWholeFormAsDataWithoutKeys(_ outcome: PiQuestionAnswer.Outcome) async throws {
+        var request = Self.ompRequest
+        request.questions = [
+            ChatQuestion(id: "size", text: "Pick a size", options: [.init(label: "small", value: "s")], fieldKind: .select),
+            ChatQuestion(id: "note", text: "Note?", fieldKind: .text),
+        ]
+        let screen = try ScreenFixture.screen("omp-39-html-form-multiq-b-q2")
+        let sent = FakeOMPForm(outcome: outcome)
+        var io = BlockedScreenIO(
+            readScreen: { await sent.delivered == nil ? screen : ANSIScreen(rows: []) },
+            sendKeys: { await sent.press($0) },
+            paste: { _ in })
+        io.piQuestionWaiting = { _ in true }
+        io.answerPiQuestion = { _, payload in await sent.deliver(payload) }
+        let store = BlockedCardStore(program: .omp, io: io, clock: ManualClock().clock)
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card, got \(store.content)")
+            return
+        }
+        #expect(card.takesData)
+
+        await store.submit([.option(0), .text("hi")], shownCard: card)
+
+        #expect(await sent.keys.isEmpty)
+        if outcome == .delivered {
+            #expect(await sent.delivered == #"{"data":{"note":"hi","size":"s"}}"#)
+        } else {
+            #expect(store.notice?.contains("terminal") == true)
+        }
+    }
 
     @Test func ompFormStartsOnTheFirstFieldOfAChoiceOnlyForm() throws {
         let form = try #require(QuestionForm(card: try Self.card("omp-39-html-form-multiq-a-q1", Self.ompRequest)))
@@ -1415,4 +1743,19 @@ struct QuestionFormTests {
             pasted.append(text)
         }
     }
+}
+
+private actor FakeOMPForm {
+    private let outcome: PiQuestionAnswer.Outcome
+    private(set) var delivered: String?
+    private(set) var keys: [[String]] = []
+
+    init(outcome: PiQuestionAnswer.Outcome) { self.outcome = outcome }
+
+    func deliver(_ payload: Data) -> PiQuestionAnswer.Outcome {
+        delivered = String(decoding: payload, as: UTF8.self)
+        return outcome
+    }
+
+    func press(_ pressed: [String]) { keys.append(pressed) }
 }

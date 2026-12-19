@@ -1022,47 +1022,16 @@ struct AgentTerminalView: View {
     }
 
     private func makeWorktreeStore(checkout: RepositoryCheckout) -> WorktreeDetailStore {
-        let hostID = agent.hostID
-        let host = hosts.first(where: { $0.id == hostID })
-        let workspaceID = agent.agent.workspaceID
-        let request = WorktreeRemovalRequest(
-            identity: WorktreeIdentity(
-                hostID: hostID, workspaceID: workspaceID, checkout: checkout))
         let handoff = worktreeChangesHandoff
         let openWorktreeChanges: ((String) -> Void)? = showWorktreeChanges.map { _ in
             { directory in
                 isShowingWorktree = handoff.stage(directory)
             }
         }
-        return WorktreeDetailStore(
-            request: request,
-            workspaceLabel: agent.workspaceLabel ?? checkout.repoName,
-            checkout: checkout,
-            sessionName: host?.sessionName ?? "",
-            endpoint: host?.herdrEndpoint,
-            list: { [console] workspaceID in
-                try await console.listWorktrees(
-                    forWorkspaceID: workspaceID, on: hostID)
-            },
-            remove: { [console, corePin = session.corePin] request in
-                try await console.removeWorktree(request, on: hostID, keepingTo: corePin)
-            },
-            hasWorkingAgent: { [console] in
-                console.agents.contains {
-                    $0.hostID == hostID
-                        && $0.agent.workspaceID == workspaceID
-                        && $0.agent.status == .working
-                }
-            },
-            showChanges: openWorktreeChanges,
-            readRemovalRisk: host?.serverKind == .herdrCore || host?.serverKind == .tmux
-                ? { [console] request in
-                    try await console.worktreeRemovalRisk(request, on: hostID)
-                }
-                : nil,
-            otherWorkspaces: host?.serverKind == .herdrCore
-                ? { [console] in console.workspaceLabels(sharingCheckoutOf: request.identity) }
-                : nil)
+        return .forWorkspace(
+            agent.agent.workspaceID, label: agent.workspaceLabel, checkout: checkout,
+            on: agent.hostID, host: hosts.first(where: { $0.id == agent.hostID }), console: console,
+            corePin: session.corePin, showChanges: openWorktreeChanges)
     }
 
     private var terminalSurface: some View {
@@ -1267,7 +1236,7 @@ struct AgentTerminalView: View {
         var actions: [AgentDetailHeaderAction] = []
         if workspaceDrawer != nil {
             actions.append(AgentDetailHeaderAction(
-                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
+                id: "terminals", title: "Overview", systemImage: "square.grid.2x2",
                 showsInRow: true
             ) {
                 openTerminalOverview()
@@ -1328,7 +1297,8 @@ struct AgentTerminalView: View {
         }
         if offers.copyPaneID, let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) {
             actions.append(AgentDetailHeaderAction(
-                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol, subtitle: paneID
+                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol,
+                subtitle: PaneIDCopy.menuSubtitle(paneID)
             ) {
                 PaneIDCopy.copy(paneID)
             })
@@ -1462,7 +1432,8 @@ struct AgentTerminalView: View {
             keyboardDismissRequest: composerKeyboardDismissRequest,
             collapsesWithoutKeyboard: false,
             interrupt: stopInterrupt,
-            offersSend: console.capabilities(for: agent.hostID).composerSend)
+            offersSend: console.capabilities(for: agent.hostID).composerSend,
+            buttonLayout: console.composerButtons.layout(for: agent.hostID))
     }
 
     /// The Composer's Stop: one Esc over the Attach PTY, or on a core Host the

@@ -8,13 +8,21 @@ import Testing
 struct ShellTerminalHeaderActionsTests {
     @Test func everyOfferedActionIsListedInMenuOrder() {
         let actions = ShellTerminalView.headerActions(
-            showTerminals: {}, showPorts: {}, renameTab: {}, movePane: {},
+            showTerminals: {}, showPorts: {}, showChanges: {}, showFiles: {},
+            showWorktreeDetails: {}, renameWorkspace: {}, renameTab: {}, movePane: {},
             copyablePaneID: "w1:p2", closeConfirmation: confirmation(Asked()),
             isCloseDisabled: false)
 
         #expect(
             actions.map(\.id)
-                == ["terminals", "ports", "rename-tab", "move-pane", "copy-pane-id", "close-terminal"])
+                == [
+                    "terminals", "changes", "files", "ports", "rename-tab", "move-pane",
+                    "copy-pane-id", "worktree-details", "rename-workspace", "close-terminal",
+                ])
+        #expect(actions.filter(\.showsInRow).map(\.id) == ["terminals", "changes", "files"])
+        #expect(
+            actions.filter(\.isInTerminalMenu).map(\.id)
+                == ["worktree-details", "rename-workspace", "close-terminal"])
         #expect(actions.first { $0.id == "copy-pane-id" }?.subtitle == "w1:p2")
         #expect(actions.filter { $0.role == .destructive }.map(\.id) == ["close-terminal"])
     }

@@ -40,6 +40,10 @@ struct ShellTerminalView: View {
     var copyablePaneID: String? = nil
     var onRenameTab: (@MainActor () -> Void)? = nil
     var onMovePane: (@MainActor () -> Void)? = nil
+    var onShowChanges: (@MainActor () -> Void)? = nil
+    var onShowFiles: (@MainActor () -> Void)? = nil
+    var onShowWorktreeDetails: (@MainActor () -> Void)? = nil
+    var onRenameWorkspace: (@MainActor () -> Void)? = nil
     /// Edge-docked Workspace navigation; nil on surfaces with nowhere to route.
     var workspaceDrawer: WorkspaceTerminalDrawer?
     /// Carries the keyboard state in from the screen that opened this
@@ -634,6 +638,30 @@ struct ShellTerminalView: View {
                         preview.showPorts()
                     } : nil
             },
+            showChanges: onShowChanges.map { show in
+                {
+                    hideKeyboard()
+                    show()
+                }
+            },
+            showFiles: onShowFiles.map { show in
+                {
+                    hideKeyboard()
+                    show()
+                }
+            },
+            showWorktreeDetails: onShowWorktreeDetails.map { show in
+                {
+                    hideKeyboard()
+                    show()
+                }
+            },
+            renameWorkspace: onRenameWorkspace.map { rename in
+                {
+                    hideKeyboard()
+                    rename()
+                }
+            },
             renameTab: onRenameTab.map { rename in
                 {
                     hideKeyboard()
@@ -659,6 +687,10 @@ struct ShellTerminalView: View {
     static func headerActions(
         showTerminals: (() -> Void)?,
         showPorts: (() -> Void)?,
+        showChanges: (() -> Void)? = nil,
+        showFiles: (() -> Void)? = nil,
+        showWorktreeDetails: (() -> Void)? = nil,
+        renameWorkspace: (() -> Void)? = nil,
         renameTab: (() -> Void)?,
         movePane: (() -> Void)?,
         copyablePaneID: String?,
@@ -668,8 +700,18 @@ struct ShellTerminalView: View {
         var actions: [AgentDetailHeaderAction] = []
         if let showTerminals {
             actions.append(AgentDetailHeaderAction(
-                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
-                perform: showTerminals))
+                id: "terminals", title: "Overview", systemImage: "square.grid.2x2",
+                showsInRow: true, perform: showTerminals))
+        }
+        if let showChanges {
+            actions.append(AgentDetailHeaderAction(
+                id: "changes", title: "Changes", systemImage: "arrow.triangle.branch",
+                showsInRow: true, perform: showChanges))
+        }
+        if let showFiles {
+            actions.append(AgentDetailHeaderAction(
+                id: "files", title: "Files", systemImage: "folder",
+                showsInRow: true, perform: showFiles))
         }
         if let showPorts {
             actions.append(AgentDetailHeaderAction(
@@ -693,10 +735,20 @@ struct ShellTerminalView: View {
                 PaneIDCopy.copy(copyablePaneID)
             })
         }
+        if let showWorktreeDetails {
+            actions.append(AgentDetailHeaderAction(
+                id: "worktree-details", title: "Worktree Details", systemImage: "arrow.triangle.branch",
+                isInTerminalMenu: true, perform: showWorktreeDetails))
+        }
+        if let renameWorkspace {
+            actions.append(AgentDetailHeaderAction(
+                id: "rename-workspace", title: "Rename Workspace", systemImage: "pencil.line",
+                isInTerminalMenu: true, perform: renameWorkspace))
+        }
         if let closeConfirmation {
             actions.append(AgentDetailHeaderAction(
                 id: "close-terminal", title: "Close Terminal", systemImage: "trash",
-                role: .destructive, isDisabled: isCloseDisabled, confirmation: closeConfirmation
+                isInTerminalMenu: true, role: .destructive, isDisabled: isCloseDisabled, confirmation: closeConfirmation
             ) {
                 closeConfirmation.isPresented.wrappedValue = true
             })

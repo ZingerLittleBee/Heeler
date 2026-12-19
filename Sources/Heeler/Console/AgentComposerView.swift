@@ -160,6 +160,7 @@ struct AgentComposerView: View {
     /// Return and ⌘↩ send nothing.
     var offersSend = true
     var supportsCommandMode = false
+    var buttonLayout = ComposerButtonLayout.standard
     /// The app's microphone owner; absent in previews and tests, which
     /// leaves the mic out.
     @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
@@ -478,9 +479,8 @@ struct AgentComposerView: View {
     /// would drop the focus and any keyboard handoff in flight.
     private var editorRow: some View {
         HStack(spacing: 8) {
-            if isCollapsed, offersAddMenu {
-                addMenu
-                    .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
+            if isCollapsed {
+                ForEach(buttonLayout.left.filter(\.showsWhenFolded), id: \.self) { foldedButton($0) }
             }
             HStack(alignment: .top, spacing: 6) {
                 if store.isCommandMode {
@@ -543,8 +543,7 @@ struct AgentComposerView: View {
             .accessibilityElement(children: .contain)
             .modifier(ComposerVoiceCover(isCovered: coversEditorRow))
             if isCollapsed {
-                voiceButton
-                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
+                ForEach(buttonLayout.right.filter(\.showsWhenFolded), id: \.self) { foldedButton($0) }
                 primaryButton
                     .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown || showsLiveVoiceRecorder))
             }
@@ -553,10 +552,31 @@ struct AgentComposerView: View {
             if coversEditorRow {
                 HStack(spacing: 8) {
                     voiceBar
-                    Color.clear.frame(width: offersSend ? 44 + 8 + 44 : 44, height: 1)
+                    Color.clear.frame(width: foldedRightWidth, height: 1)
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func foldedButton(_ button: ComposerButton) -> some View {
+        switch button {
+        case .add:
+            if offersAddMenu {
+                addMenu
+                    .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
+            }
+        case .voice:
+            voiceButton
+                .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
+        case .commandMode, .links:
+            EmptyView()
+        }
+    }
+
+    private var foldedRightWidth: CGFloat {
+        let count = buttonLayout.right.filter(\.showsWhenFolded).count + (offersSend ? 1 : 0)
+        return CGFloat(max(count, 1)) * 44 + CGFloat(max(count - 1, 0)) * 8
     }
 
     private var commandPrefixChip: some View {
@@ -687,7 +707,14 @@ struct AgentComposerView: View {
                         voiceBar
                     }
                 }
-            voiceButton
+            ForEach(buttonLayout.right, id: \.self) { button in
+                if button == .voice {
+                    voiceButton
+                } else {
+                    composerButton(button)
+                        .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
+                }
+            }
             primaryButton
                 .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
         }
@@ -695,30 +722,46 @@ struct AgentComposerView: View {
 
     private var leadingActions: some View {
         HStack(spacing: 8) {
-            if offersAddMenu { addMenu }
-            if supportsCommandMode { commandModeButton }
-
-            if let links = linkPresentation {
-                Button {
-                    actions.showAttachLinks()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "link")
-                        Text("\(links.count)")
-                            .monospacedDigit()
-                    }
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(secondaryActionTint)
-                .font(.footnote.weight(.semibold))
-                .frame(minHeight: 44)
-                .accessibilityLabel("Attach Links")
-                .accessibilityValue(links.accessibilityValue)
-                .modifier(attachLinksPopover)
-            }
+            ForEach(buttonLayout.left, id: \.self) { composerButton($0) }
 
             Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private func composerButton(_ button: ComposerButton) -> some View {
+        switch button {
+        case .add:
+            if offersAddMenu { addMenu }
+        case .commandMode:
+            if supportsCommandMode { commandModeButton }
+        case .links:
+            linksButton
+        case .voice:
+            voiceButton
+        }
+    }
+
+    @ViewBuilder
+    private var linksButton: some View {
+        if let links = linkPresentation {
+            Button {
+                actions.showAttachLinks()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "link")
+                    Text("\(links.count)")
+                        .monospacedDigit()
+                }
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(secondaryActionTint)
+            .font(.footnote.weight(.semibold))
+            .frame(minHeight: 44)
+            .accessibilityLabel("Attach Links")
+            .accessibilityValue(links.accessibilityValue)
+            .modifier(attachLinksPopover)
         }
     }
 
@@ -1072,7 +1115,7 @@ struct AgentComposerView: View {
     /// Only this surface's own messages: a failure from the other one is
     /// retried there, the way it was sent.
     private var latestFailure: (id: AgentComposerStore.Message.ID, detail: String)? {
-        guard let message = store.messages.last(where: { $0.route == sendPolicy.route }),
+        guard let message = store.messages.last(where: { $0.route == sendPolicy.route && !$0.isSideQuestion }),
               case .failed(let detail) = message.state
         else { return nil }
         return (message.id, detail)
@@ -1086,7 +1129,7 @@ struct AgentComposerView: View {
     }
 
     private var latestOutcomeUnknown: AgentComposerStore.Message.ID? {
-        guard let message = store.messages.last(where: { $0.route == sendPolicy.route }),
+        guard let message = store.messages.last(where: { $0.route == sendPolicy.route && !$0.isSideQuestion }),
               message.state == .outcomeUnknown
         else { return nil }
         return message.id
@@ -2258,8 +2301,11 @@ final class AgentComposerUITextView: UITextView {
             return
         }
         needsInputViewReload = false
-        UIView.performWithoutAnimation {
-            reloadInputViews()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, isFirstResponder else { return }
+            UIView.performWithoutAnimation {
+                self.reloadInputViews()
+            }
         }
     }
 }
