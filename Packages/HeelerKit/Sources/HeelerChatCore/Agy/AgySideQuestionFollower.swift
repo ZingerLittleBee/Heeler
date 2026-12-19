@@ -73,6 +73,9 @@ package struct AgySideQuestionFollower: Sendable {
         private(set) var isTurnEnded = false
         private(set) var firstPromptTitle: String?
         private(set) var latestPreview: String?
+        private(set) var question: String?
+        private(set) var latestReply: String?
+        private(set) var latestError: String?
         private(set) var lastStepDate: Date?
         var modificationDate: Date?
 
@@ -98,9 +101,12 @@ package struct AgySideQuestionFollower: Sendable {
                         highestStepIndex = index
                         isTurnEnded = false
                         latestPreview = nil
+                        latestReply = nil
+                        latestError = nil
                         if let firstPromptStepIndex, firstPromptStepIndex >= index {
                             self.firstPromptStepIndex = nil
                             firstPromptTitle = nil
+                            question = nil
                         }
                     }
                     guard seenSteps.insert(index).inserted else { continue }
@@ -113,10 +119,13 @@ package struct AgySideQuestionFollower: Sendable {
                 switch step.kind {
                 case .userInput:
                     isTurnEnded = false
+                    latestReply = nil
+                    latestError = nil
                     if let text = step.request?.text {
                         if firstPromptTitle == nil, let title = Self.firstLine(text, maxLength: 80) {
                             firstPromptTitle = title
                             firstPromptStepIndex = step.stepIndex
+                            question = Self.capped(text, maxLength: Self.questionCap)
                         }
                         if latestPreview == nil, let preview = Self.oneLine(text, maxLength: 140) {
                             latestPreview = preview
@@ -125,28 +134,57 @@ package struct AgySideQuestionFollower: Sendable {
                 case .plannerResponse:
                     if step.isPlannerError {
                         isTurnEnded = true
+                        latestReply = nil
                         if let content = step.content, let preview = Self.oneLine(content, maxLength: 140) {
                             latestPreview = preview
                         } else if let err = step.trimmedError, let preview = Self.oneLine(err, maxLength: 140) {
                             latestPreview = preview
+                        }
+                        if let content = Self.reply(step.content) {
+                            latestReply = content
+                        } else if let err = step.trimmedError {
+                            latestError = Self.capped(err, maxLength: Self.questionCap)
                         }
                     } else {
                         isTurnEnded = step.calls.isEmpty
                         if let content = step.content, let preview = Self.oneLine(content, maxLength: 140) {
                             latestPreview = preview
                         }
+                        latestReply = step.calls.isEmpty ? Self.reply(step.content) : nil
+                        latestError = nil
                     }
                 case .errorMessage:
                     isTurnEnded = true
+                    latestReply = nil
                     if let err = step.trimmedError, let preview = Self.oneLine(err, maxLength: 140) {
                         latestPreview = preview
                     }
+                    if let err = step.trimmedError {
+                        latestError = Self.capped(err, maxLength: Self.questionCap)
+                    }
                 case .toolResult:
                     isTurnEnded = false
+                    latestError = nil
                 case .systemMessage, .checkpoint, .ephemeral, .unknown:
                     break
                 }
             }
+        }
+
+        private static let questionCap = ChatSideQuestionRules.recordedQuestionCap
+        private static let replyCap = 32000
+
+        private static func reply(_ content: String?) -> String? {
+            guard let content else { return nil }
+            let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            return capped(trimmed, maxLength: replyCap)
+        }
+
+        private static func capped(_ text: String, maxLength: Int) -> String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count > maxLength else { return trimmed }
+            return String(trimmed.prefix(maxLength - 1)) + "…"
         }
 
         private static func firstLine(_ text: String, maxLength: Int) -> String? {
@@ -193,6 +231,16 @@ package struct AgySideQuestionFollower: Sendable {
 
     package init() {}
 
+    package mutating func wake() {
+        if annotationFailures == 0 {
+            nextAnnotationLook = nil
+        }
+        settledAnnotationStat = nil
+        for id in threads.keys where threads[id]?.failures == 0 {
+            threads[id]?.nextLook = nil
+        }
+    }
+
     package mutating func reset() {
         trackedRoot = nil
         trackedParentID = nil
@@ -212,9 +260,15 @@ package struct AgySideQuestionFollower: Sendable {
         parentOffset: UInt64,
         files: ChatHostFiles,
         limits: Limits = Limits(),
+        expectingActivity: Bool = false,
         at date: Date,
         isCancellation: (any Error) -> Bool
     ) async -> AgySideQuestionSnapshot? {
+        var limits = limits
+        if expectingActivity {
+            limits.inactiveAnnotationInterval = min(
+                limits.inactiveAnnotationInterval, limits.unchangedAnnotationInterval)
+        }
         guard let parentID = ConversationReference.canonicalUUID(rawParentID) else {
             reset()
             return nil
@@ -440,12 +494,17 @@ package struct AgySideQuestionFollower: Sendable {
             {
                 status = .idle
             }
+            let summary = followed?.summary
+            let isEnded = summary?.isTurnEnded == true
             return AgySideQuestionSnapshot.Item(
                 id: id,
                 title: title,
                 status: status,
-                previewText: followed?.summary.latestPreview,
-                lastActivityAt: followed?.summary.lastActivityAt)
+                previewText: summary?.latestPreview,
+                lastActivityAt: summary?.lastActivityAt,
+                question: summary?.question,
+                answer: isEnded ? summary?.latestReply : nil,
+                failure: isEnded && summary?.latestReply == nil ? summary?.latestError : nil)
         }
         return AgySideQuestionSnapshot(items: items, isLive: isLive)
     }

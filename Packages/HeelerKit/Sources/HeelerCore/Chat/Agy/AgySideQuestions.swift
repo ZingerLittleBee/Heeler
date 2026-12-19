@@ -12,19 +12,28 @@ package struct AgySideQuestionSnapshot: Equatable, Sendable {
         package var status: Status
         package var previewText: String?
         package var lastActivityAt: Date?
+        package var question: String?
+        package var answer: String?
+        package var failure: String?
 
         package init(
             id: String,
             title: String,
             status: Status,
             previewText: String? = nil,
-            lastActivityAt: Date? = nil
+            lastActivityAt: Date? = nil,
+            question: String? = nil,
+            answer: String? = nil,
+            failure: String? = nil
         ) {
             self.id = id
             self.title = title
             self.status = status
             self.previewText = previewText
             self.lastActivityAt = lastActivityAt
+            self.question = question
+            self.answer = answer
+            self.failure = failure
         }
     }
 
