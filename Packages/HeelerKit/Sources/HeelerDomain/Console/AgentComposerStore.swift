@@ -80,6 +80,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         package let route: ComposerRoute
         package let stagedImagePaths: [String]
         package var isCommandMode: Bool = false
+        package var isSideQuestion: Bool = false
         fileprivate var droidSessionID: String? = nil
         fileprivate var shownOwnerAtSend: String? = nil
         fileprivate let draftText: String
@@ -876,6 +877,50 @@ package final class AgentComposerStore: ComposerDraftOperations {
         return result
     }
 
+    @discardableResult
+    package func sendSideQuestion(
+        _ question: String, id: UUID = UUID(), policy: ComposerDeliveryPolicy
+    ) async -> SendResult {
+        await SSHOperationContext.withInteractive {
+            await HerdrCoreSendLeaseContext.withLease {
+                await deliverSideQuestion(question, id: id, policy: policy)
+            }
+        }
+    }
+
+    private func deliverSideQuestion(_ question: String, id: UUID, policy: ComposerDeliveryPolicy) async -> SendResult {
+        guard acceptsDelivery else { return .ignored }
+        guard agentStatus != .blocked else { return .refused(.agentBlocked) }
+        if let refused = draftRefusal(owner: draftOwner, policy: policy) { return refused }
+        if let refusal = policy.validate(question) { return .refused(refusal) }
+        let message = Message(
+            id: id,
+            text: question,
+            route: policy.route,
+            stagedImagePaths: [],
+            isSideQuestion: true,
+            droidSessionID: draftOwner,
+            shownOwnerAtSend: policy.shownDraftOwner?(),
+            draftText: "",
+            stagedImages: [],
+            agentWasWorkingAtSend: agentStatus == .working,
+            statusRevisionAtSend: statusRevision,
+            observedWorkingAfterSend: false,
+            tracksAgentProgress: false,
+            state: .sending)
+        messages.append(message)
+        var policy = policy
+        if let refusal = await policy.prepare(message.text, for: message.droidSessionID) {
+            messages.removeAll { $0.id == id }
+            return .refused(refusal)
+        }
+        return await deliver(id, policy: policy)
+    }
+
+    package func sideQuestionState(_ id: Message.ID) -> DeliveryState? {
+        messages.first { $0.id == id && $0.isSideQuestion }?.state
+    }
+
     /// Sends a failed message again. The policy should be the one for the
     /// message's own route. A refusal leaves the message's failure as it
     /// was and becomes the notice.
@@ -1004,6 +1049,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private func returnToDraft(_ id: Message.ID) {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
         let removed = messages.remove(at: index)
+        if removed.isSideQuestion { return }
         if removed.isCommandMode {
             let text = removed.draftText
             if !text.isEmpty {
@@ -1053,7 +1099,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
                 break
             }
         }
-        if settledUnknown, !messages.contains(where: { $0.state == .outcomeUnknown }) {
+        if settledUnknown, !messages.contains(where: { $0.state == .outcomeUnknown && !$0.isSideQuestion }) {
             checkedSend?.clearUnknownOutcomeLock()
         }
     }
@@ -1330,6 +1376,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     }
 
     private func progressAfterAcknowledgment(for message: Message) -> AgentProgress {
+        guard message.tracksAgentProgress else { return .acknowledged }
         if message.observedWorkingAfterSend {
             switch agentStatus {
             case .working:

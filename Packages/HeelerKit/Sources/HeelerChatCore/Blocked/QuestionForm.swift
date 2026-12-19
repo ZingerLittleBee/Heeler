@@ -35,11 +35,20 @@ package enum QuestionFormAnswer: Hashable, Sendable {
 package struct QuestionForm: Equatable, Sendable {
     package let program: ChatProgram
     package let questions: [ChatQuestion]
+    package let takesData: Bool
 
     /// The form for a card on the first page of an ask the transcript shows
     /// in full. A single question, or any later page, is answered as the
     /// card shows it.
     package init?(card: BlockedCard) {
+        if card.takesData {
+            guard let request = card.request, request.questions.count > 1,
+                Set(request.questions.compactMap(\.id)).count == request.questions.count,
+                request.questions.allSatisfy(Self.takesData)
+            else { return nil }
+            self.init(program: card.dialog.program, questions: request.questions, takesData: true)
+            return
+        }
         guard let request = card.request, request.questions.count > (card.dialog.kind == .piQuestion ? 0 : 1),
             request.questions.allSatisfy({ !$0.options.isEmpty })
         else { return nil }
@@ -52,9 +61,20 @@ package struct QuestionForm: Equatable, Sendable {
         }
     }
 
-    package init(program: ChatProgram, questions: [ChatQuestion]) {
+    package init(program: ChatProgram, questions: [ChatQuestion], takesData: Bool = false) {
         self.program = program
         self.questions = questions
+        self.takesData = takesData
+    }
+
+    package func allowsFreeText(for question: ChatQuestion) -> Bool {
+        if question.hasPreviews { return false }
+        if question.fieldKind == .select || question.fieldKind == .selectMultiple { return false }
+        if takesData, question.fieldKind == .radio || question.fieldKind == .checkbox, question.options.count < 2 {
+            return false
+        }
+        if question.fieldKind == .text { return true }
+        return !question.isMultiSelect || writesInWithSelection
     }
 
     /// Whether a page can be skipped on its own. Antigravity CLI's Esc
@@ -77,6 +97,14 @@ package struct QuestionForm: Equatable, Sendable {
             && dialog.focus.notesText == nil
             && !dialog.hasTypedText
             && !dialog.answersHeld
+    }
+
+    private static func takesData(_ question: ChatQuestion) -> Bool {
+        switch question.fieldKind {
+        case .radio, .checkbox, .select, .selectMultiple: !question.options.isEmpty
+        case .text: true
+        case .boolDeck, nil: false
+        }
     }
 
     private static func supportsOmpBatch(_ question: ChatQuestion) -> Bool {
@@ -362,11 +390,26 @@ package struct QuestionFormDraft: Equatable {
         return answers.count == form.questions.count ? answers : nil
     }
 
+    package func validationError(at index: Int) -> String? {
+        guard form.takesData else { return nil }
+        return PiQuestionAnswer.validationError(for: form.questions[index], text: texts[index])
+    }
+
     package func answer(at index: Int) -> QuestionFormAnswer? {
+        let question = form.questions[index]
         let text = texts[index].trimmingCharacters(in: .whitespaces)
-        if form.questions[index].isMultiSelect {
-            let written = form.writesInWithSelection && !text.isEmpty ? text : nil
+        if question.isMultiSelect {
+            let written = form.allowsFreeText(for: question) && !text.isEmpty ? text : nil
             if !selections[index].isEmpty || written != nil { return .options(selections[index], text: written) }
+            if form.takesData && !question.isRequired { return .options([]) }
+        } else if question.fieldKind == .text {
+            if !text.isEmpty {
+                if form.takesData && PiQuestionAnswer.validationError(for: question, text: texts[index]) != nil {
+                    return nil
+                }
+                return .text(text)
+            }
+            if form.takesData && !question.isRequired { return .text("") }
         } else {
             if usesText(at: index) { return .text(text) }
             if let choice = choices[index] { return .option(choice) }
@@ -379,12 +422,17 @@ package struct QuestionFormDraft: Equatable {
     }
 
     package func usesText(at index: Int) -> Bool {
-        !optionsOverText.contains(index) && !texts[index].trimmingCharacters(in: .whitespaces).isEmpty
+        form.questions.indices.contains(index)
+            && form.allowsFreeText(for: form.questions[index])
+            && !optionsOverText.contains(index)
+            && !texts[index].trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     package func persistedText(at index: Int) -> String {
         guard form.questions.indices.contains(index), texts.indices.contains(index) else { return "" }
-        if form.questions[index].isMultiSelect || usesText(at: index) {
+        let question = form.questions[index]
+        guard form.allowsFreeText(for: question) else { return "" }
+        if question.isMultiSelect || usesText(at: index) {
             return texts[index]
         }
         return ""

@@ -24,7 +24,8 @@ struct QuestionFormCard: View {
         self.maxHeight = maxHeight
         // Options already checked in the terminal stay checked.
         let shown = card.dialog.options.filter { $0.role == .answer }
-        let checked = Set(shown.indices.filter { card.dialog.focus.checked.contains(shown[$0].ordinal) })
+        let checked = card.takesData
+            ? [] : Set(shown.indices.filter { card.dialog.focus.checked.contains(shown[$0].ordinal) })
         let typed = form.questions.indices.map { store.typedAnswer(field: $0, on: card) }
         _draft = State(
             initialValue: store.formDraft(for: form)
@@ -51,7 +52,9 @@ struct QuestionFormCard: View {
             BlockedScrollingContent(maxHeight: maxHeight) {
                 VStack(alignment: .leading, spacing: 10) {
                     prompt
-                    options
+                    if !question.options.isEmpty {
+                        options
+                    }
                     if let preview {
                         BlockedOptionPreview(text: preview)
                     }
@@ -90,6 +93,11 @@ struct QuestionFormCard: View {
             BlockedPathText(question.text)
                 .font(.body.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
+            if let rangeHint = PiQuestionAnswer.rangeHint(for: question) {
+                Text(verbatim: rangeHint)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -132,19 +140,37 @@ struct QuestionFormCard: View {
         card.dialog.options.first { $0.role == .chat }
     }
 
+    private var textFieldPlaceholder: String {
+        if question.isNumeric { return String(localized: "Enter a number") }
+        if question.options.isEmpty { return String(localized: "Type your answer") }
+        return String(localized: "Type your own answer")
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !question.hasPreviews, !question.isMultiSelect || form.writesInWithSelection {
+            if form.allowsFreeText(for: question) {
                 BlockedTextField(
-                    placeholder: String(localized: "Type your own answer"),
+                    placeholder: textFieldPlaceholder,
                     text: Binding(get: { draft.text }, set: { if $0 != draft.text { draft.type($0) } }),
-                    isFocused: $isTextFocused)
+                    isFocused: $isTextFocused,
+                    keyboardType: question.isNumeric ? .numbersAndPunctuation : .default)
                     .opacity(
                         question.isMultiSelect || draft.usesText(at: page)
                             || draft.text.trimmingCharacters(in: .whitespaces).isEmpty ? 1 : 0.5)
                     .onChange(of: isTextFocused) { _, focused in
                         if focused { draft.selectText() }
                     }
+                if let error = draft.validationError(at: page) {
+                    Label {
+                        Text(error)
+                            .foregroundStyle(.secondary)
+                    } icon: {
+                        Image(systemName: "exclamationmark.circle")
+                            .foregroundStyle(BlockedCardStyle.caution)
+                    }
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
             HStack(spacing: 8) {
                 if page > 0 {

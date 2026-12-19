@@ -776,7 +776,7 @@ package struct AgyScreen: Sendable {
 
     /// The first row of agy's exit message, at column 0, where neither a
     /// reply (column 2) nor a past prompt (`> `) starts.
-    private static func isExitLine(_ row: ScreenRow) -> Bool {
+    static func isExitLine(_ row: ScreenRow) -> Bool {
         row.indent == 0 && row.trimmedText.hasPrefix(exitLine)
     }
 
