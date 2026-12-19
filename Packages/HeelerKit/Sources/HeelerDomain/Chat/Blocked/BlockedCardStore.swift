@@ -903,17 +903,22 @@ package final class BlockedCardStore {
             progress = .ready
             return false
         case .unknown:
+            unconfirmedFingerprint = fingerprint
             finish(notice: String(localized: "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again."))
         case .delivered:
             unsentAnswers?.forgetAnswers(to: fingerprint.value)
             await io.recordAnswer?(choice.reply == .cancel ? .decline : .answer)
             let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
-            progress = .ready
-            unconfirmedFingerprint = nil
             if closed.isMet, let last = closed.last {
+                progress = .ready
+                unconfirmedFingerprint = nil
                 record(action, on: shown)
                 present(last)
             } else {
+                unconfirmedFingerprint = fingerprint
+                if let last = closed.last?.result.fingerprint, last.matches(fingerprint) {
+                    unconfirmedFingerprint = fingerprint.merging(last)
+                }
                 finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
             }
         }
