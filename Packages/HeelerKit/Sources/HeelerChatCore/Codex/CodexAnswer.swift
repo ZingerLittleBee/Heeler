@@ -5,11 +5,14 @@ package enum CodexAnswer {
     package struct Choice: Equatable, Sendable {
         package enum Prompt: Equatable, Sendable {
             case command(String)
+            case edit([String])
             case question(String)
         }
 
         package enum Reply: Equatable, Sendable {
             case accept
+            case acceptForSession
+            case acceptAlways
             case cancel
             case option(String)
             case note(String)
@@ -32,7 +35,9 @@ package enum CodexAnswer {
 
     private static let otherLabel = "None of the above"
     private static let commandMethod = "item/commandExecution/requestApproval"
+    private static let editMethod = "item/fileChange/requestApproval"
     private static let questionMethod = "item/tool/requestUserInput"
+    private static let amendment = "acceptWithExecpolicyAmendment"
 
     package static func choice(_ action: DialogAction, on dialog: BlockedDialog) -> Choice? {
         switch dialog.kind {
@@ -50,14 +55,27 @@ package enum CodexAnswer {
                 return nil
             }
         case .codexExec:
-            guard case .choose(let ordinal) = action, let command = dialog.subject.command else { return nil }
-            switch dialog.option(ordinal)?.role {
-            case .approve: return Choice(prompt: .command(command), reply: .accept)
-            case .decline: return Choice(prompt: .command(command), reply: .cancel)
-            default: return nil
-            }
+            guard case .choose(let ordinal) = action, let command = dialog.subject.command,
+                let option = dialog.option(ordinal), let reply = decision(on: option)
+            else { return nil }
+            return Choice(prompt: .command(command), reply: reply)
+        case .codexPatch:
+            guard case .choose(let ordinal) = action, !dialog.subject.destinations.isEmpty,
+                let option = dialog.option(ordinal), let reply = decision(on: option), reply != .acceptAlways
+            else { return nil }
+            return Choice(prompt: .edit(dialog.subject.destinations), reply: reply)
         default:
             return nil
+        }
+    }
+
+    private static func decision(on option: DialogOption) -> Choice.Reply? {
+        switch (option.role, option.shortcut) {
+        case (.approve, _): .accept
+        case (.approvePersistent, "a"): .acceptForSession
+        case (.approvePersistent, "p"): .acceptAlways
+        case (.decline, _): .cancel
+        default: nil
         }
     }
 
@@ -100,11 +118,15 @@ package enum CodexAnswer {
             let threads = loaded?["data"] as? [String] ?? []
             guard !threads.isEmpty, loaded?["nextCursor"] as? String == nil else { return .absent }
             for (index, thread) in threads.enumerated() {
-                try await socket.send(
-                    text(["id": 3 + index, "method": "thread/resume", "params": ["threadId": thread, "excludeTurns": true]]))
+                var params: [String: Any] = ["threadId": thread, "excludeTurns": true]
+                if case .edit = choice.prompt {
+                    params["initialTurnsPage"] = ["limit": 1, "sortDirection": "desc", "itemsView": "full"]
+                }
+                try await socket.send(text(["id": 3 + index, "method": "thread/resume", "params": params]))
             }
             var unanswered = Set(3..<3 + threads.count)
-            var matches: [(id: Any, result: [String: Any])] = []
+            var requests: [[String: Any]] = []
+            var changed: [String: [String]] = [:]
             while true {
                 guard let message = await next(from: inbox, within: unanswered.isEmpty ? settle : wait) else {
                     guard unanswered.isEmpty else { return .absent }
@@ -112,10 +134,20 @@ package enum CodexAnswer {
                 }
                 guard let id = message["id"] else { continue }
                 if message["method"] == nil {
-                    if let number = id as? Int { unanswered.remove(number) }
-                } else if let result = result(choice, for: message) {
-                    matches.append((id, result))
+                    guard let number = id as? Int else { continue }
+                    unanswered.remove(number)
+                    if threads.indices.contains(number - 3) {
+                        changed.merge(changedPaths(in: message, thread: threads[number - 3])) { _, new in new }
+                    }
+                } else {
+                    requests.append(message)
                 }
+            }
+            let matches: [(id: Any, result: [String: Any])] = requests.compactMap { request in
+                guard let id = request["id"], let result = result(choice, for: request, changed: changed) else {
+                    return nil
+                }
+                return (id, result)
             }
             guard matches.count == 1, let match = matches.first else { return .absent }
             requestID = String(describing: match.id)
@@ -137,16 +169,63 @@ package enum CodexAnswer {
         return .unknown
     }
 
-    private static func result(_ choice: Choice, for message: [String: Any]) -> [String: Any]? {
+    private static func changedPaths(in response: [String: Any], thread: String) -> [String: [String]] {
+        let result = response["result"] as? [String: Any]
+        let turns = (result?["initialTurnsPage"] as? [String: Any])?["data"] as? [[String: Any]] ?? []
+        var paths: [String: [String]] = [:]
+        for item in turns.flatMap({ $0["items"] as? [[String: Any]] ?? [] }) where item["type"] as? String == "fileChange" {
+            guard let id = item["id"] as? String else { continue }
+            let changes = item["changes"] as? [[String: Any]] ?? []
+            paths["\(thread) \(id)"] = changes.compactMap { $0["path"] as? String }
+        }
+        return paths
+    }
+
+    private static func isShown(_ paths: [String], as destinations: [String]) -> Bool {
+        guard paths.count == destinations.count else { return false }
+        return destinations.allSatisfy { destination in
+            var shown = squeezed(destination)
+            if shown.hasPrefix("~/") { shown.removeFirst(2) }
+            return paths.map(squeezed).count { $0 == shown || $0.hasSuffix("/" + shown) } == 1
+        }
+    }
+
+    private static func result(
+        _ choice: Choice, for message: [String: Any], changed: [String: [String]]
+    ) -> [String: Any]? {
         let method = message["method"] as? String
         let params = message["params"] as? [String: Any] ?? [:]
         switch (choice.prompt, choice.reply) {
-        case (.command(let command), .accept), (.command(let command), .cancel):
+        case (.command(let command), _):
             guard method == commandMethod, params["networkApprovalContext"] as? [String: Any] == nil else { return nil }
             let actions = params["commandActions"] as? [[String: Any]] ?? []
             let shown = [params["command"] as? String] + actions.map { $0["command"] as? String }
             guard shown.contains(where: { $0.map(squeezed) == squeezed(command) }) else { return nil }
-            return ["decision": choice.reply == .accept ? "accept" : "cancel"]
+            let offered = params["availableDecisions"] as? [Any] ?? []
+            switch choice.reply {
+            case .accept: return ["decision": "accept"]
+            case .cancel: return ["decision": "cancel"]
+            case .acceptForSession:
+                guard offered.contains(where: { $0 as? String == "acceptForSession" }) else { return nil }
+                return ["decision": "acceptForSession"]
+            case .acceptAlways:
+                let rules = offered.compactMap { $0 as? [String: Any] }.filter { $0[amendment] != nil }
+                guard rules.count == 1, let rule = rules.first else { return nil }
+                return ["decision": rule]
+            case .option, .note:
+                return nil
+            }
+        case (.edit(let destinations), _):
+            guard method == editMethod, let thread = params["threadId"] as? String,
+                let item = params["itemId"] as? String, let paths = changed["\(thread) \(item)"],
+                isShown(paths, as: destinations)
+            else { return nil }
+            switch choice.reply {
+            case .accept: return ["decision": "accept"]
+            case .acceptForSession: return ["decision": "acceptForSession"]
+            case .cancel: return ["decision": "cancel"]
+            case .acceptAlways, .option, .note: return nil
+            }
         case (.question(let text), _):
             guard method == questionMethod,
                 let questions = params["questions"] as? [[String: Any]], questions.count == 1,
@@ -163,12 +242,10 @@ package enum CodexAnswer {
             case .note(let note):
                 guard question["isOther"] as? Bool == true else { return nil }
                 answers = [otherLabel, "user_note: \(note)"]
-            case .accept, .cancel:
+            case .accept, .acceptForSession, .acceptAlways, .cancel:
                 return nil
             }
             return ["answers": [id: ["answers": answers]]]
-        default:
-            return nil
         }
     }
 

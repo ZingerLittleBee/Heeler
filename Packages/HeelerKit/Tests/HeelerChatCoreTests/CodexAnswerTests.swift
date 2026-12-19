@@ -62,6 +62,32 @@ struct CodexAnswerTests {
         #expect(try await Self.replies(socket).first?["decision"] as? String == "accept")
     }
 
+    @Test func dontAskAgainSendsTheRuleTheServerOffers() async throws {
+        let request =
+            #"{"id":0,"method":"item/commandExecution/requestApproval","params":{"command":"touch /tmp/probe","availableDecisions":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["touch"]}},"cancel"]}}"#
+        let socket = ScriptedWebSocket(
+            [Self.initialized, Self.loaded, Self.resumed, request, Self.refused], after: Self.resolved)
+        let choice = CodexAnswer.Choice(prompt: .command("touch /tmp/probe"), reply: .acceptAlways)
+
+        #expect(await Self.deliver(choice, socket) == .delivered)
+        let decision = try #require(try await Self.replies(socket).first?["decision"] as? [String: [String: [String]]])
+        #expect(decision == ["acceptWithExecpolicyAmendment": ["execpolicy_amendment": ["touch"]]])
+    }
+
+    @Test(arguments: [(["notes.md"], true), (["/work/notes.md"], true), (["other.md"], false)])
+    func aFileChangeIsMatchedByItsPaths(destinations: [String], matches: Bool) async throws {
+        let resumed =
+            #"{"id":3,"result":{"initialTurnsPage":{"data":[{"items":[{"type":"fileChange","id":"call_1","changes":[{"path":"/work/notes.md"}]}]}]}}}"#
+        let request =
+            #"{"id":0,"method":"item/fileChange/requestApproval","params":{"threadId":"one","itemId":"call_1"}}"#
+        let socket = ScriptedWebSocket(
+            [Self.initialized, Self.loaded, resumed, request, Self.refused], after: Self.resolved)
+        let choice = CodexAnswer.Choice(prompt: .edit(destinations), reply: .acceptForSession)
+
+        #expect(await Self.deliver(choice, socket) == (matches ? .delivered : .absent))
+        #expect(try await Self.replies(socket).count == (matches ? 1 : 0))
+    }
+
     @Test func twoRequestsThatReadTheSameAreLeftToTheKeys() async throws {
         let socket = ScriptedWebSocket(
             [Self.initialized, Self.loaded, Self.resumed, Self.command, Self.refused, Self.twin])
