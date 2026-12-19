@@ -139,7 +139,7 @@ package enum ClaudeAnswer {
             for p in \(processIDs.map(String.init).joined(separator: " ")); do
               for f in "$d/$p".*.open; do
                 [ -e "$f" ] || continue
-                n=${f##*/}
+                n=${f#"$d/"}
                 n=${n%.open}
                 kill -0 "${n#*.}" 2>/dev/null || continue
                 echo "\(openMarker) $n"
