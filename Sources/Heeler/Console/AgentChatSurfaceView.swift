@@ -503,6 +503,10 @@ struct AgentChatSurfaceView: View {
         presentationModel.isShowingSideChat && supportsSideChat && presentation == .timeline
     }
 
+    private var showsSideChatButton: Bool {
+        supportsSideChat && !showsSideChatPanel
+    }
+
     private var sideChatFloatsOverComposer: Bool {
         horizontalSizeClass != .regular
     }
@@ -799,7 +803,7 @@ struct AgentChatSurfaceView: View {
             onArtifactHeightChange: { height in
                 if artifactControlHeight != height { artifactControlHeight = height }
             },
-            showsSideChat: supportsSideChat && !showsSideChatPanel,
+            showsSideChat: showsSideChatButton,
             openSideChat: { setSideChatOpen(true) },
             collapse: { presentationModel.collapseRequest += 1 },
             openArtifacts: {
@@ -846,7 +850,8 @@ struct AgentChatSurfaceView: View {
                 bottomEdge: bottomEdge,
                 collapseControlClearance: collapseControlHeight,
                 jumpControlClearance: AgentDetailHeader.controlSize,
-                artifactControlClearance: artifactControlHeight,
+                artifactControlClearance: max(
+                    artifactControlHeight, showsSideChatButton ? AgentDetailHeader.controlSize : 0),
                 entryJumpRequest: presentationModel.entryJumpRequest,
                 pinnedPromptHeight: pinnedPromptHeight,
                 trailingReserve: edgeHandleReserve,
