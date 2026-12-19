@@ -247,6 +247,7 @@
 		826DE556C7F81007F58F36F5 /* OverlayNetworkFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C89BC31B4F07D5241B092FA /* OverlayNetworkFormView.swift */; };
 		82D2E1E1417F79DDFD5A3BFF /* ComposerVoiceControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 974D58E1400071FFEC11333C /* ComposerVoiceControls.swift */; };
 		83497518A9793BBE646A2752 /* FakeVoiceWebSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85420152121CEBD15302222C /* FakeVoiceWebSocket.swift */; };
+		83AA4760017DE94BFFA989C3 /* ShellTerminalWorkspaceTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 519731DD14295D75D41BFDE5 /* ShellTerminalWorkspaceTools.swift */; };
 		84107CE13DF5FB29C1D05AA0 /* TerminalScrollControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A5AC4A835B6FCE7731E251E /* TerminalScrollControl.swift */; };
 		845B6E45C06C55CCC011D6F0 /* TerminalGridReportPhaseRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 747773ABBBA6ECEDAD7786DE /* TerminalGridReportPhaseRecorder.swift */; };
 		84B28C811DDAC7AD116DEA66 /* AgentSurfaceSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5F34EC973A2A5DF252383FB /* AgentSurfaceSheets.swift */; };
@@ -655,6 +656,7 @@
 		50C35405DA6BC65FF0B922B4 /* VoiceInputSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceInputSettingsView.swift; sourceTree = "<group>"; };
 		5100F5DD911C674B737B0C3C /* ChangesBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesBadge.swift; sourceTree = "<group>"; };
 		518B30C9CD529B24F1787858 /* AgentUsageStyle+Report.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentUsageStyle+Report.swift"; sourceTree = "<group>"; };
+		519731DD14295D75D41BFDE5 /* ShellTerminalWorkspaceTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellTerminalWorkspaceTools.swift; sourceTree = "<group>"; };
 		51EE6515A20AFA09762788C5 /* SnippetsKeyboardPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetsKeyboardPane.swift; sourceTree = "<group>"; };
 		5251BDACB3DD7424C74AA697 /* PiHostEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiHostEvidence.swift; sourceTree = "<group>"; };
 		527A0944EDF47AC0D14E3B71 /* AgentActionMenuContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentActionMenuContent.swift; sourceTree = "<group>"; };
@@ -1498,6 +1500,7 @@
 				07A6A8381CE83D1F110DE1EA /* SearchDrawerTuck.swift */,
 				8BB54B93940C297518A3440B /* ShellTerminalPasswordFill.swift */,
 				819E36D9E9AE398B986ECACC /* ShellTerminalView.swift */,
+				519731DD14295D75D41BFDE5 /* ShellTerminalWorkspaceTools.swift */,
 				B671CE47EB462C3933AF4283 /* SidebarSearchDrawer.swift */,
 				6137F891C34AE9E7951804F7 /* SolvingOrbView.swift */,
 				CC2E07D2395573D9EF9DE8B9 /* StartAgentView.swift */,
@@ -2498,6 +2501,7 @@
 				D8FA3A3189491AC2A765C6BC /* SettingsView.swift in Sources */,
 				418F5008370E903A74222B60 /* ShellTerminalPasswordFill.swift in Sources */,
 				0CA75907397EA525E9E7D742 /* ShellTerminalView.swift in Sources */,
+				83AA4760017DE94BFFA989C3 /* ShellTerminalWorkspaceTools.swift in Sources */,
 				AFD913B37F96751C95666974 /* SidebarSearchDrawer.swift in Sources */,
 				AEE3EAD6534D2D9774BBDB1E /* SkillContentSheet.swift in Sources */,
 				299786029A482075003F78B9 /* SkillsKeyboardPane.swift in Sources */,

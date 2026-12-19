@@ -1022,47 +1022,16 @@ struct AgentTerminalView: View {
     }
 
     private func makeWorktreeStore(checkout: RepositoryCheckout) -> WorktreeDetailStore {
-        let hostID = agent.hostID
-        let host = hosts.first(where: { $0.id == hostID })
-        let workspaceID = agent.agent.workspaceID
-        let request = WorktreeRemovalRequest(
-            identity: WorktreeIdentity(
-                hostID: hostID, workspaceID: workspaceID, checkout: checkout))
         let handoff = worktreeChangesHandoff
         let openWorktreeChanges: ((String) -> Void)? = showWorktreeChanges.map { _ in
             { directory in
                 isShowingWorktree = handoff.stage(directory)
             }
         }
-        return WorktreeDetailStore(
-            request: request,
-            workspaceLabel: agent.workspaceLabel ?? checkout.repoName,
-            checkout: checkout,
-            sessionName: host?.sessionName ?? "",
-            endpoint: host?.herdrEndpoint,
-            list: { [console] workspaceID in
-                try await console.listWorktrees(
-                    forWorkspaceID: workspaceID, on: hostID)
-            },
-            remove: { [console, corePin = session.corePin] request in
-                try await console.removeWorktree(request, on: hostID, keepingTo: corePin)
-            },
-            hasWorkingAgent: { [console] in
-                console.agents.contains {
-                    $0.hostID == hostID
-                        && $0.agent.workspaceID == workspaceID
-                        && $0.agent.status == .working
-                }
-            },
-            showChanges: openWorktreeChanges,
-            readRemovalRisk: host?.serverKind == .herdrCore || host?.serverKind == .tmux
-                ? { [console] request in
-                    try await console.worktreeRemovalRisk(request, on: hostID)
-                }
-                : nil,
-            otherWorkspaces: host?.serverKind == .herdrCore
-                ? { [console] in console.workspaceLabels(sharingCheckoutOf: request.identity) }
-                : nil)
+        return .forWorkspace(
+            agent.agent.workspaceID, label: agent.workspaceLabel, checkout: checkout,
+            on: agent.hostID, host: hosts.first(where: { $0.id == agent.hostID }), console: console,
+            corePin: session.corePin, showChanges: openWorktreeChanges)
     }
 
     private var terminalSurface: some View {
