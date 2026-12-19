@@ -3188,7 +3188,7 @@ struct AgentChatSurfaceView: View {
         var actions: [AgentDetailHeaderAction] = []
         if workspaceDrawer != nil {
             actions.append(AgentDetailHeaderAction(
-                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
+                id: "terminals", title: "Overview", systemImage: "square.grid.2x2",
                 showsInRow: true
             ) {
                 openTerminalOverview()
