@@ -1,0 +1,179 @@
+import Foundation
+import Testing
+
+@testable import HeelerChatCore
+import HeelerChatCoreTestSupport
+
+struct AgyAnswerTests {
+    @Test func picksAndTypedAnswersAreSentAndSkipsAreLeftToTheKeys() {
+        let request = AgyAnswer.request(questions: ["Colors?", "Size?"], answers: [.options([1, 0]), .option(1)])
+        #expect(request == .questions([.init(text: "Colors?", selected: [0, 1]), .init(text: "Size?", selected: [1])]))
+        #expect(
+            AgyAnswer.request(questions: ["Size?"], answers: [.text(" Medium ")])
+                == .questions([.init(text: "Size?", selected: [], typed: "Medium")]))
+        #expect(
+            AgyAnswer.request(questions: ["Colors?"], answers: [.options([0], text: "Teal")])
+                == .questions([.init(text: "Colors?", selected: [0], typed: "Teal")]))
+        #expect(AgyAnswer.request(questions: ["Size?"], answers: [.skipped]) == nil)
+    }
+
+    @Test func choosingOnCommandDialogMatchesApproveDeclineAndSkipsPersistentOrCut() throws {
+        let screen = try ScreenFixture.screen("agy-30-perm-run-command-default-120x40")
+        let dialog = try #require(AgyDialogParser.parse(screen).dialog)
+        #expect(AgyAnswer.request(.choose(ordinal: 1), on: dialog) == .command("sleep 40; echo probe-done", allow: true))
+        #expect(AgyAnswer.request(.choose(ordinal: 2), on: dialog) == nil)
+        #expect(AgyAnswer.request(.choose(ordinal: 4), on: dialog) == .command("sleep 40; echo probe-done", allow: false))
+
+        var cutSubject = dialog.subject
+        cutSubject.isRequestCut = true
+        let cutDialog = BlockedDialog(
+            kind: dialog.kind, title: dialog.title, sourceSuffix: dialog.sourceSuffix,
+            positionLabel: dialog.positionLabel, body: dialog.body, progress: dialog.progress,
+            options: dialog.options, rows: dialog.rows, fingerprint: dialog.fingerprint,
+            focus: dialog.focus, subject: cutSubject)
+        #expect(AgyAnswer.request(.choose(ordinal: 1), on: cutDialog) == nil)
+    }
+
+    @Test func onlyAConfirmedSendCountsAsDelivered() {
+        #expect(AgyAnswer.outcome(stdout: "HEELER_AGY_DELIVERED\n") == .delivered)
+        #expect(AgyAnswer.outcome(stdout: "HEELER_AGY_SENDING\nHEELER_AGY_DELIVERED\n") == .delivered)
+        #expect(AgyAnswer.outcome(stdout: "HEELER_AGY_ABSENT\n") == .absent)
+        #expect(AgyAnswer.outcome(stdout: "HEELER_AGY_SENDING\nHEELER_AGY_ABSENT\n") == .absent)
+        #expect(AgyAnswer.outcome(stdout: "HEELER_AGY_UNKNOWN\n") == .unknown)
+        #expect(AgyAnswer.outcome(stdout: "HEELER_AGY_SENDING\n") == .unknown)
+        #expect(AgyAnswer.outcome(stdout: "") == .absent)
+    }
+
+    #if os(macOS)
+    @Test func brokenPythonStubReturnsAbsentInsteadOfUnknown() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-stub-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stub = dir.appendingPathComponent("python3")
+        try "#!/bin/sh\necho 'xcode-select: note: No developer tools were found' >&2\nexit 1\n".write(
+            to: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+
+        let script = AgyAnswer.deliveryScript(processIDs: [1], request: .command("echo hi", allow: true))
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-s"]
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = "\(dir.path):\(env["PATH"] ?? "/usr/bin:/bin")"
+        process.environment = env
+        let input = Pipe()
+        let output = Pipe()
+        let error = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = error
+        try process.run()
+        input.fileHandleForWriting.write(script)
+        input.fileHandleForWriting.closeFile()
+        process.waitUntilExit()
+        let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(stdout.isEmpty)
+        #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
+    }
+
+    @Test func sharedServerFileReturnsAbsentInsteadOfAnsweringAnotherPane() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-shared-\(UUID().uuidString)")
+        let daemonDir = home.appendingPathComponent(".gemini/antigravity-cli/daemon")
+        try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let handledFile = home.appendingPathComponent("handled.log")
+        let readyFile = home.appendingPathComponent("port.txt")
+        let serverScript = #"""
+            import http.server, json, sys
+            handled_path, ready_path = sys.argv[1], sys.argv[2]
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *args): pass
+                def do_POST(self):
+                    length = int(self.headers.get("content-length", "0"))
+                    body = json.loads(self.rfile.read(length).decode() or "{}")
+                    method = self.path.rsplit("/", 1)[-1]
+                    if method == "GetAllCascadeTrajectories":
+                        resp = {"trajectorySummaries": {
+                            "cascade-pane-A": {"trajectoryId": "traj-A", "stepCount": 1},
+                            "cascade-pane-B": {"trajectoryId": "traj-B", "stepCount": 1},
+                        }}
+                    elif method == "GetCascadeTrajectorySteps":
+                        if body.get("cascadeId") == "cascade-pane-B":
+                            resp = {"steps": [{"status": "CORTEX_STEP_STATUS_WAITING",
+                                               "requestedInteraction": {"permission": {"resource": {"action": "command", "target": "npm test"}}}}]}
+                        else:
+                            resp = {"steps": [{"status": "CORTEX_STEP_STATUS_DONE"}]}
+                    elif method == "HandleCascadeUserInteraction":
+                        with open(handled_path, "a") as out:
+                            out.write(json.dumps(body) + "\n")
+                        resp = {}
+                    else:
+                        self.send_response(404); self.end_headers(); return
+                    data = json.dumps(resp).encode()
+                    self.send_response(200)
+                    self.send_header("content-type", "application/json")
+                    self.send_header("content-length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+            srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+            with open(ready_path, "w") as out:
+                out.write(str(srv.server_address[1]))
+            srv.serve_forever()
+            """#
+
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        server.arguments = ["python3", "-c", serverScript, handledFile.path, readyFile.path]
+        try server.run()
+        defer {
+            server.terminate()
+            server.waitUntilExit()
+        }
+
+        var port: Int?
+        for _ in 0..<100 {
+            if let text = try? String(contentsOf: readyFile, encoding: .utf8), let parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                port = parsed
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        let serverPort = try #require(port)
+
+        let dummyClient = Process()
+        dummyClient.executableURL = URL(fileURLWithPath: "/bin/sh")
+        dummyClient.arguments = ["-c", "sleep 30; true", "agy", "--server"]
+        try dummyClient.run()
+        defer {
+            dummyClient.terminate()
+            dummyClient.waitUntilExit()
+        }
+
+        let sharedConfig = #"{"port": \#(serverPort), "csrfToken": "tok"}"#
+        try sharedConfig.write(to: daemonDir.appendingPathComponent("cli-server.json"), atomically: true, encoding: .utf8)
+
+        let script = AgyAnswer.deliveryScript(processIDs: [Int(dummyClient.processIdentifier)], request: .command("npm test", allow: true))
+        let runner = Process()
+        runner.executableURL = URL(fileURLWithPath: "/bin/sh")
+        runner.arguments = ["-s"]
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home.path
+        runner.environment = env
+        let input = Pipe()
+        let output = Pipe()
+        let error = Pipe()
+        runner.standardInput = input
+        runner.standardOutput = output
+        runner.standardError = error
+        try runner.run()
+        input.fileHandleForWriting.write(script)
+        input.fileHandleForWriting.closeFile()
+        runner.waitUntilExit()
+
+        let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
+        #expect(!FileManager.default.fileExists(atPath: handledFile.path))
+    }
+    #endif
+}

@@ -37108,6 +37108,29 @@
         }
       }
     },
+    "Heeler sent the answers but Antigravity hasn't confirmed them yet. Check the terminal before sending again." : {
+      "comment" : "Notice on a Chat card when an answer sent to Antigravity CLI got no reply.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heelerは回答を送信しましたが、Antigravityからの確認がまだありません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Antigravity 尚未确认。再次发送前请先查看终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Antigravity 尚未確認。再次傳送前請先查看終端機。"
+          }
+        }
+      }
+    },
     "Heeler sent your choice and got no answer, so it may or may not be saved. Chat shows this conversation if it was. To choose again, reopen this list." : {
       "localizations" : {
         "ja" : {
