@@ -29,14 +29,8 @@ package enum ClaudeDialogParser {
     }
 }
 
-/// Claude Code draws its diff panel down the right side of a wide terminal
-/// and the dialog, its rules included, only to the left of it (2.1.352). The
-/// panel is cut off so the dialog reads at its own width.
 private enum ClaudeSidePanel {
     static func removed(from screen: ANSIScreen) -> ANSIScreen {
-        // The lowest rule from column 0 that stops short of the screen's
-        // width, beside a column that is blank (or the panel's `│` divider,
-        // 2.1.353 on) on every row and the panel's close button.
         for rule in screen.rows.reversed() {
             let width = rule.text.prefix { $0 == "─" }.count
             guard width >= 20, width < screen.columns - 4,
@@ -53,6 +47,7 @@ private enum ClaudeSidePanel {
     private static func cut(_ row: ScreenRow, to width: Int) -> ScreenRow {
         let runs = row.runs.compactMap { run -> ScreenRun? in
             if run.endColumn <= width { return run }
+            if run.column >= width { return nil }
             var text = ""
             var cells = 0
             for character in run.text {
