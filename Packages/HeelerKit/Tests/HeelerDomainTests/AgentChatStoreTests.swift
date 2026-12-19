@@ -5768,6 +5768,27 @@ struct AgentChatStoreTests {
         #expect(fixture.store.sideChat.entry(id)?.state == .answering)
     }
 
+    @Test func clearingKeepsAQuestionAskedWhileItsStopWasUnderway() async throws {
+        let card = ANSIScreenDecoder.decode(
+            [" ┃ /btw Why?", " ┃", " ┃ ⣽  Working... (Enter/Esc to cancel)", "────", ">", "────"].joined(separator: "\r\n"))
+        let gate = HistoryGate()
+        let fixture = Fixture(
+            session: Self.first, program: .agy,
+            screen: BlockedScreenIO(readScreen: { card }, sendKeys: { _ in await gate.pass() }, paste: { _ in }))
+        defer { fixture.store.end() }
+        let first = fixture.store.beginSideQuestion("Why?")
+        fixture.store.sideQuestionDidSend(first, messageID: UUID())
+
+        let clear = Task { await fixture.store.clearSideChat() }
+        try await Self.waitUntil { await gate.held == 1 }
+        let next = fixture.store.beginSideQuestion("Next?")
+        await gate.open()
+
+        #expect(await clear.value == nil)
+        #expect(fixture.store.sideChat.entry(first) == nil)
+        #expect(fixture.store.sideChat.entry(next)?.state == .asking)
+    }
+
     @Test func stopKeepsASideQuestionWhoseCardAlreadyShowsTheAnswer() async throws {
         let parentID = Self.first
         let sideID = Self.second

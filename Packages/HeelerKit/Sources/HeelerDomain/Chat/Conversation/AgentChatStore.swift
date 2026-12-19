@@ -1636,12 +1636,13 @@ package final class AgentChatStore {
     }
 
     package func clearSideChat() async -> String? {
+        let cleared = Set(sideChat.entries.map(\.id))
         if let active = sideChat.activeEntry,
             case .failed(let reason) = await stopSideQuestion(active.id)
         {
             return reason
         }
-        sideChat.clear()
+        sideChat.clear(cleared)
         return nil
     }
 

@@ -110,7 +110,7 @@ import Testing
 
         thread.observe([.init(id: "side-2", question: "Other?", phase: .answered("Yes."))], at: Self.at(3))
         #expect(thread.entries.count == 2)
-        thread.clear()
+        thread.clear(Set(thread.entries.map(\.id)))
         thread.observe([.init(id: "side-2", question: "Other?", phase: .answered("Yes."))], at: Self.at(4))
 
         #expect(thread.isEmpty)
@@ -124,7 +124,7 @@ import Testing
         #expect(cancelled.entry(id)?.state == .cancelled)
 
         var (cleared, _) = Self.asked("Why?")
-        cleared.clear()
+        cleared.clear(Set(cleared.entries.map(\.id)))
         cleared.observe([.init(id: "side-1", question: "Why?", phase: .answered("Late."))], at: Self.at(1))
         #expect(cleared.isEmpty)
 
@@ -178,6 +178,42 @@ import Testing
 
         #expect(thread.entries.map(\.origin) == [.chat, .chat, .terminal])
         #expect(thread.entries.last?.sourceID == "side-3")
+    }
+
+    @Test func aCancelledQuestionAgyHasNotNamedYetDoesNotReturnAfterTheNextOne() {
+        var (thread, first) = Self.asked("Why?")
+        thread.observe([.init(id: "side-1", question: nil, phase: .answering)], at: Self.at(1))
+        thread.cancel(first)
+        let second = thread.ask("Next?", at: Self.at(2)).id
+        thread.sent(second, messageID: UUID())
+        thread.observe(
+            [
+                .init(id: "side-1", question: nil, phase: .answering),
+                .init(id: "side-2", question: "Next?", phase: .answering),
+            ],
+            at: Self.at(3))
+
+        thread.observe(
+            [
+                .init(id: "side-1", question: "Why?", phase: .answered("Old.")),
+                .init(id: "side-2", question: "Next?", phase: .answering),
+            ],
+            at: Self.at(4))
+
+        #expect(thread.entries.map(\.origin) == [.chat, .chat])
+        #expect(thread.entry(second)?.sourceID == "side-2")
+    }
+
+    @Test func aLateSendFailureLeavesASideQuestionAgyIsAnswering() {
+        var thread = ChatSideChat()
+        let id = thread.ask("Why?", at: Self.start).id
+        thread.observe([.init(id: "side-1", question: "Why?", phase: .answering)], at: Self.at(1))
+
+        thread.fail(id, reason: "Timed out.")
+        thread.markUnconfirmed(id)
+
+        #expect(thread.entry(id)?.state == .answering)
+        #expect(thread.entry(id)?.sourceID == "side-1")
     }
 
     @Test func aNewQuestionDoesNotTakeASideQuestionThatWasThereBeforeIt() {

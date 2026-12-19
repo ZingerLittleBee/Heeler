@@ -1376,6 +1376,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     }
 
     private func progressAfterAcknowledgment(for message: Message) -> AgentProgress {
+        guard message.tracksAgentProgress else { return .acknowledged }
         if message.observedWorkingAfterSend {
             switch agentStatus {
             case .working:

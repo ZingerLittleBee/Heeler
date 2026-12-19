@@ -160,12 +160,16 @@ package struct ChatSideChat: Equatable, Sendable {
     }
 
     package mutating func fail(_ id: Entry.ID, reason: String) {
-        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].state.isActive else { return }
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].state.isActive,
+            entries[index].sourceID == nil
+        else { return }
         entries[index].state = .failed(reason)
     }
 
     package mutating func markUnconfirmed(_ id: Entry.ID) {
-        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].state.isActive else { return }
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].state.isActive,
+            entries[index].sourceID == nil
+        else { return }
         entries[index].state = .unconfirmed
     }
 
@@ -182,12 +186,12 @@ package struct ChatSideChat: Equatable, Sendable {
         }
     }
 
-    package mutating func clear() {
-        for entry in entries {
+    package mutating func clear(_ ids: Set<Entry.ID>) {
+        for entry in entries where ids.contains(entry.id) {
             if let source = entry.sourceID { forgottenSourceIDs.insert(source) }
             if entry.awaitsSource { forgottenQuestions.append(.init(entry)) }
         }
-        entries = []
+        entries.removeAll { ids.contains($0.id) }
     }
 
     package mutating func observe(
@@ -243,7 +247,14 @@ package struct ChatSideChat: Equatable, Sendable {
             apply(observation, to: entries.count - 1, at: date, markUnread: false)
         }
         let recorded = entries.filter { $0.origin == .chat && $0.sourceID != nil }.map(\.askEpoch).max() ?? 0
-        forgottenQuestions.removeAll { $0.askEpoch < recorded }
+        let unread = observations.filter { observation in
+            observation.question == nil && !claimed.contains(observation.id)
+                && !forgottenSourceIDs.contains(observation.id)
+        }
+        forgottenQuestions.removeAll { forgotten in
+            forgotten.askEpoch < recorded
+                && !unread.contains { firstSeenEpochs[$0.id, default: 0] >= forgotten.askEpoch }
+        }
     }
 
     private struct ForgottenQuestion: Equatable, Sendable {

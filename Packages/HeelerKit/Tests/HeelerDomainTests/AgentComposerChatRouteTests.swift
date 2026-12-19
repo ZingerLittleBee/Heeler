@@ -77,6 +77,21 @@ struct AgentComposerChatRouteTests {
         #expect(checkedSend.clearedLocks == 1)
     }
 
+    @Test func theMainAgentFinishingWhileASideQuestionIsSentDoesNotConfirmIt() async throws {
+        let transport = ScriptedTransport()
+        let store = Self.store(transport)
+        let idle = try ScreenFixture.screen("agy-02-idle-empty-120x40")
+        let io = BlockedScreenIO(readScreen: { idle }, sendKeys: { _ in }, paste: { _ in })
+        let policy = Self.chatPolicy(preflight: { _ in
+            store.agentStatusDidChange(.done)
+            return nil
+        }).sideQuestion(program: .agy, io: io)
+        let id = UUID()
+
+        #expect(await store.sendSideQuestion("why?", id: id, policy: policy) == .deliveredViaPrompt)
+        #expect(!store.isMessageConfirmed(id))
+    }
+
     @Test func aSideQuestionWaitsForTheOneAgyIsAnswering() async throws {
         let transport = ScriptedTransport()
         let store = Self.store(transport, status: .working)
