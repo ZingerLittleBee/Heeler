@@ -264,4 +264,49 @@ suite("model switching for Pi and Oh My Pi", () => {
     assert.equal(pi.state.level, "medium");
     assert.deepEqual(read("sess-1.json").current, { provider: "anthropic", id: "sonnet" });
   });
+
+  test("published thinking levels follow Oh My Pi thinking.efforts", async () => {
+    const pi = fakePi();
+    const ompModels = [
+      {
+        provider: "openai-codex",
+        id: "gpt-6-luna",
+        name: "GPT 6 Luna",
+        reasoning: true,
+        thinking: { mode: "effort", efforts: ["low", "medium", "high", "xhigh", "max"] },
+      },
+      {
+        provider: "devin",
+        id: "swe-2-flash",
+        name: "SWE 2 Flash",
+        reasoning: true,
+        thinking: { mode: "effort", efforts: ["medium"], unverified: true },
+      },
+    ];
+    pi.context.models = { list: async () => ompModels };
+    pi.state.model = ompModels[0];
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    assert.deepEqual(read("sess-1.json").levels, ["off", "low", "medium", "high", "xhigh", "max"]);
+
+    pi.state.model = ompModels[1];
+    await pi.fire("turn_start");
+    assert.deepEqual(read("sess-1.json").levels, ["off", "medium"]);
+  });
+
+  test("model and thinking changes without select events republish on poll", async () => {
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    assert.deepEqual(read("sess-1.json").current, { provider: "anthropic", id: "sonnet" });
+    assert.equal(read("sess-1.json").thinking, "medium");
+
+    pi.state.model = MODELS[1];
+    pi.state.level = "off";
+    await until(
+      () => read("sess-1.json").current?.id === "gpt" && read("sess-1.json").thinking === "off",
+      "poll republished state",
+    );
+    assert.deepEqual(read("sess-1.json").levels, ["off"]);
+  });
 });

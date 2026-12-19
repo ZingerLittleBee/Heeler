@@ -77902,6 +77902,28 @@
         }
       }
     },
+    "That model doesn't support this thinking level." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルはこの思考レベルに対応していません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该模型不支持此推理强度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該模型不支援此推理強度。"
+          }
+        }
+      }
+    },
     "That model has no API key on this Host." : {
       "localizations" : {
         "ja" : {

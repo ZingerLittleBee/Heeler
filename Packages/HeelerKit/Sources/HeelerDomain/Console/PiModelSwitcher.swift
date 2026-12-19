@@ -156,6 +156,7 @@ package final class PiModelSwitcher {
         switch code {
         case "no_credentials": String(localized: "That model has no API key on this Host.")
         case "not_found": String(localized: "That model is no longer available on this Host.")
+        case "unsupported_level": String(localized: "That model doesn't support this thinking level.")
         case "unsupported_thinking": String(localized: "This version can't change the thinking level.")
         default: reason ?? String(localized: "The Agent refused the change.")
         }

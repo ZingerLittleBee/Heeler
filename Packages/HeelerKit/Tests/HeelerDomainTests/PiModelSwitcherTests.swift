@@ -110,6 +110,9 @@ struct PiModelSwitcherTests {
         #expect(switcher.state?.thinking == "medium")
         #expect(switcher.state?.levels == ["off", "low", "medium", "high"])
         #expect(switcher.phase == .failed(PiModelSwitcher.message(code: "unsupported_level", reason: nil)))
+        #expect(
+            PiModelSwitcher.message(code: "unsupported_level", reason: nil)
+                != PiModelSwitcher.message(code: "refused", reason: nil))
         #expect(host.scripts.count == 3)
         switcher.dismissFailure()
         #expect(switcher.phase == .ready)
@@ -265,5 +268,18 @@ struct PiModelSwitcherTests {
         #expect(switcher.state?.thinking == "high")
         #expect(switcher.phase == .failed(PiModelSwitcher.message(code: "no_credentials", reason: nil)))
         #expect(host.scripts.contains { $0.contains(#""thinking":"high""#) })
+    }
+
+    @Test func aPendingChoiceDispatchesWhenLoadedIdle() async {
+        let (switcher, host) = switcher([Self.ok, Self.stateAfter])
+        await switcher.choose(model: y, isIdle: false)
+        #expect(switcher.pending?.model == y)
+        #expect(host.scripts.isEmpty)
+
+        await switcher.agentBecameIdle()
+        #expect(switcher.pending == nil)
+        #expect(switcher.state?.current?.key == "b/y")
+        #expect(host.scripts.count == 2)
+        #expect(host.scripts[0].contains(#""modelId":"y""#))
     }
 }

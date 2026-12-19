@@ -3250,7 +3250,14 @@ struct AgentChatSurfaceView: View {
         if case .failed(let message) = switcher.phase, state != nil { failure = message }
         return AgentComposerModelButtons(
             model: model, effort: effort, taskID: sessionID,
-            load: { await switcher.refresh() }, becameIdle: { await switcher.agentBecameIdle() },
+            load: {
+                if isIdle {
+                    await switcher.agentBecameIdle()
+                } else {
+                    await switcher.refresh()
+                }
+            },
+            becameIdle: { await switcher.agentBecameIdle() },
             failure: failure, dismissFailure: { switcher.dismissFailure() })
     }
 

@@ -350,6 +350,9 @@ const EXTENDED_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xh
 function supportedThinkingLevels(model) {
   if (!model) return [];
   if (Array.isArray(model.thinkingLevels)) return model.thinkingLevels;
+  if (Array.isArray(model.thinking?.efforts)) {
+    return [...new Set(["off", ...model.thinking.efforts])];
+  }
   if (!model.reasoning) return ["off"];
   return EXTENDED_THINKING_LEVELS.filter((level) => {
     const mapped = model.thinkingLevelMap?.[level];
@@ -387,6 +390,15 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
     let swept = false;
     let writeSeq = 0;
     let publishChain = Promise.resolve();
+    let lastSnapshot = "";
+    let polling = false;
+
+    const currentSnapshot = () => {
+      if (!context) return "";
+      const current = context.model ?? context.models?.current?.();
+      const thinking = program.getThinkingLevel?.() ?? null;
+      return JSON.stringify([current?.provider ?? null, current?.id ?? null, thinking]);
+    };
 
     const atomicWrite = async (path, value) => {
       const tmp = `${path}.${process.pid}.${++writeSeq}.tmp`;
@@ -415,6 +427,7 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
         canSetThinking: typeof program.setThinkingLevel === "function",
         pid: process.pid,
       };
+      lastSnapshot = JSON.stringify([current?.provider ?? null, current?.id ?? null, thinking]);
       await atomicWrite(join(folder, `${stem}.json`), state);
     };
 
@@ -505,7 +518,17 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
         await publish();
         if (!timer) {
           timer = setInterval(() => {
-            take().catch(() => writeResult({ ok: false, code: "failed" }).catch(() => {}));
+            if (polling) return;
+            polling = true;
+            take()
+              .catch(() => writeResult({ ok: false, code: "failed" }).catch(() => {}))
+              .then(() => {
+                const nextSnapshot = currentSnapshot();
+                if (nextSnapshot && nextSnapshot !== lastSnapshot) return publish().catch(() => {});
+              })
+              .finally(() => {
+                polling = false;
+              });
           }, MODEL_POLL_MS);
           timer.unref();
         }
@@ -513,7 +536,15 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       }
     };
 
-    for (const event of ["session_start", "session_switch", "session_branch", "model_select", "thinking_level_select"]) {
+    for (const event of [
+      "session_start",
+      "session_switch",
+      "session_branch",
+      "model_select",
+      "thinking_level_select",
+      "turn_start",
+      "agent_end",
+    ]) {
       program.on?.(event, start);
     }
     program.on?.("session_shutdown", () => {
