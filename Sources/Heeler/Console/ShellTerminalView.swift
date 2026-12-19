@@ -38,6 +38,8 @@ struct ShellTerminalView: View {
     var backTitle = String(localized: "Back to Agent")
     /// The Pane's id for the More menu's Copy Pane ID. Nil hides the entry.
     var copyablePaneID: String? = nil
+    var onRenameTab: (@MainActor () -> Void)? = nil
+    var onMovePane: (@MainActor () -> Void)? = nil
     /// Edge-docked Workspace navigation; nil on surfaces with nowhere to route.
     var workspaceDrawer: WorkspaceTerminalDrawer?
     /// Carries the keyboard state in from the screen that opened this
@@ -84,6 +86,7 @@ struct ShellTerminalView: View {
     @State private var ownKeyboardInset = TerminalKeyboardInset()
     private var keyboardInset: TerminalKeyboardInset { keyboardInsetOverride ?? ownKeyboardInset }
     @State private var isConfirmingClose = false
+    @State private var isConfirmingHeaderClose = false
     @State private var passwordPrompts = ShellTerminalPasswordPrompts()
     /// Where the size notice sits, away from where the output ends.
     @State private var sizeNoticeEdge: VerticalEdge = .top
@@ -504,7 +507,7 @@ struct ShellTerminalView: View {
             }
             .modifier(ConsoleDetailPresentationRegistration(
                 agentID: agentID,
-                isPresenting: isConfirmingClose || store.pendingPaste != nil
+                isPresenting: isConfirmingClose || isConfirmingHeaderClose || store.pendingPaste != nil
                     || store.pasteErrorMessage != nil || passwordRequest != nil
                     || isShowingTerminalOverview || certRenewal.pendingManualPaste != nil))
             .sshCertificateRenewalSheets(controller: certRenewal)
@@ -622,19 +625,87 @@ struct ShellTerminalView: View {
     }
 
     private var backHeaderActions: [AgentDetailHeaderAction] {
+        Self.headerActions(
+            showTerminals: workspaceDrawer == nil ? nil : { openTerminalOverview() },
+            showPorts: portPreview.flatMap { preview in
+                preview.isOffered
+                    ? {
+                        hideKeyboard()
+                        preview.showPorts()
+                    } : nil
+            },
+            renameTab: onRenameTab.map { rename in
+                {
+                    hideKeyboard()
+                    rename()
+                }
+            },
+            movePane: onMovePane.map { move in
+                {
+                    hideKeyboard()
+                    move()
+                }
+            },
+            copyablePaneID: copyablePaneID,
+            closeConfirmation: onCloseTerminal == nil ? nil : AgentDetailHeaderConfirmation(
+                title: "Close Terminal?",
+                confirmLabel: "Close Terminal",
+                message: Self.closeConfirmationMessage,
+                isPresented: $isConfirmingHeaderClose,
+                confirm: { closeTerminal() }),
+            isCloseDisabled: isClosingTerminal || isReturning)
+    }
+
+    static func headerActions(
+        showTerminals: (() -> Void)?,
+        showPorts: (() -> Void)?,
+        renameTab: (() -> Void)?,
+        movePane: (() -> Void)?,
+        copyablePaneID: String?,
+        closeConfirmation: AgentDetailHeaderConfirmation?,
+        isCloseDisabled: Bool
+    ) -> [AgentDetailHeaderAction] {
         var actions: [AgentDetailHeaderAction] = []
-        if workspaceDrawer != nil {
-            actions.append(AgentDetailHeaderAction(id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle") {
-                openTerminalOverview()
+        if let showTerminals {
+            actions.append(AgentDetailHeaderAction(
+                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
+                perform: showTerminals))
+        }
+        if let showPorts {
+            actions.append(AgentDetailHeaderAction(
+                id: "ports", title: "Ports", systemImage: PortPreviewCopy.symbol, perform: showPorts))
+        }
+        if let renameTab {
+            actions.append(AgentDetailHeaderAction(
+                id: "rename-tab", title: "Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis",
+                perform: renameTab))
+        }
+        if let movePane {
+            actions.append(AgentDetailHeaderAction(
+                id: "move-pane", title: "Move to Workspace", systemImage: MovePaneCopy.symbol,
+                perform: movePane))
+        }
+        if let copyablePaneID {
+            actions.append(AgentDetailHeaderAction(
+                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol,
+                subtitle: copyablePaneID
+            ) {
+                PaneIDCopy.copy(copyablePaneID)
             })
         }
-        if let portPreview, portPreview.isOffered {
-            actions.append(AgentDetailHeaderAction(id: "ports", title: "Ports", systemImage: PortPreviewCopy.symbol) {
-                hideKeyboard()
-                portPreview.showPorts()
+        if let closeConfirmation {
+            actions.append(AgentDetailHeaderAction(
+                id: "close-terminal", title: "Close Terminal", systemImage: "trash",
+                role: .destructive, isDisabled: isCloseDisabled, confirmation: closeConfirmation
+            ) {
+                closeConfirmation.isPresented.wrappedValue = true
             })
         }
         return actions
+    }
+
+    static var closeConfirmationMessage: String {
+        String(localized: "This closes the pane on the Host, ending anything running in it. Going Back instead leaves it for desktop handoff.")
     }
 
     /// `restoresSystemKeyboard` is false when Text follows a fresh surface
@@ -1032,8 +1103,7 @@ struct ShellTerminalMoreMenu: View {
             Button("Close Terminal", role: .destructive) { onCloseTerminal?() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(
-                String(localized: "This closes the pane on the Host, ending anything running in it. Going Back instead leaves it for desktop handoff."))
+            Text(ShellTerminalView.closeConfirmationMessage)
         }
     }
 }
