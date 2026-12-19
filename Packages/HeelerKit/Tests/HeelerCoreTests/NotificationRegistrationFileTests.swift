@@ -55,6 +55,16 @@ struct NotificationRegistrationFileTests {
         }
     }
 
+    @Test func theLaunchPresetFieldRegistersAsACustomToken() throws {
+        let original = try NotificationRegistrationFile().registering(entry).settingLiveActivity(
+            token: "abcd", startedAt: Date(timeIntervalSince1970: 0), for: owner, pinnedPaneIDs: [])
+        let layout = AgentRowLayout(rows: [[.init(.launchPreset)]])
+        let updated = try original.settingLiveActivityRowLayout(layout, hostName: "Studio Mac", for: owner)
+        let reloaded = try NotificationRegistrationFile.decode(updated.encoded())
+        #expect(reloaded.devices.first?["live_activity"]?["row_layout"]?["rows"]
+            == .array([.array([.object(["token": .string("$launch_preset")])])]))
+    }
+
     @Test func absentFileDecodesAsEmpty() throws {
         let file = try NotificationRegistrationFile.decode(nil)
 

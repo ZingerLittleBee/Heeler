@@ -218,6 +218,14 @@ struct AgentChatSurfaceView: View {
                 }
             }
         }
+        .sheet(isPresented: $presentationModel.isShowingSideQuestions) {
+            if let chat {
+                ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) {
+                    ChatSideQuestionsSheet(
+                        chat: chat, isHostConnected: isHostConnected, sheetPresentation: $0)
+                }
+            }
+        }
         .sheet(isPresented: $presentationModel.isShowingSteps) {
             if let chat {
                 ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) {
@@ -1597,7 +1605,8 @@ struct AgentChatSurfaceView: View {
             focusRequest: chat?.blocked.composerFocusRequest ?? 0,
             keyboardDismissRequest: presentationModel.composerKeyboardDismissRequest,
             keyboardIsLeaving: keyboardIsLeaving,
-            supportsCommandMode: supportsCommandMode)
+            supportsCommandMode: supportsCommandMode,
+            composerButtons: console.composerButtons.layout(for: agent.hostID))
     }
 
     private var composerStatus: AgentStatus {
@@ -1650,7 +1659,8 @@ struct AgentChatSurfaceView: View {
             keyboardIsLeaving: keyboardIsLeaving,
             floatsOverConversation: true,
             interrupt: stopInterrupt,
-            supportsCommandMode: supportsCommandMode)
+            supportsCommandMode: supportsCommandMode,
+            buttonLayout: console.composerButtons.layout(for: hostID))
         .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
         .frame(maxWidth: .infinity)
     }
@@ -2966,6 +2976,7 @@ struct AgentChatSurfaceView: View {
                     isFolded: foldsBackgroundWork,
                     toggleFold: { foldsBackgroundWork.toggle() },
                     openSwarm: { presentationModel.isShowingSwarm = true },
+                    openSideQuestions: { presentationModel.isShowingSideQuestions = true },
                     isStepsFolded: foldsSteps,
                     toggleStepsFold: { foldsSteps.toggle() },
                     openSteps: { presentationModel.isShowingSteps = true },
@@ -3335,7 +3346,8 @@ private final class ChatTimelineEntriesMemo {
         let key = Key(
             generation: generation, revision: revision, history: history,
             outputs: outputs, shellCommands: shellCommands)
-        if lastKey == key, lastEntries.count == rawEntries.count + shellCommands.records.count {
+        let added = shellCommands.records.count + (history.terminalReply == nil ? 0 : 1)
+        if lastKey == key, lastEntries.count == rawEntries.count + added {
             return (lastEntries, lastTurns, entriesRevision)
         }
         entriesRevision &+= 1
@@ -3412,6 +3424,7 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var keyboardDismissRequest: Int
     var keyboardIsLeaving: Bool
     var supportsCommandMode: Bool
+    var composerButtons: ComposerButtonLayout
 }
 
 private struct ChatFloatingTimelineControlsOverlay: View {
@@ -3510,6 +3523,7 @@ private struct BackgroundWorkInset: View {
     let isFolded: Bool
     let toggleFold: () -> Void
     let openSwarm: () -> Void
+    let openSideQuestions: () -> Void
     let isStepsFolded: Bool
     let toggleStepsFold: () -> Void
     let openSteps: () -> Void
@@ -3547,6 +3561,8 @@ private struct BackgroundWorkInset: View {
             open: open,
             swarm: chat.agySwarm,
             openSwarm: openSwarm,
+            sideQuestions: chat.agySideQuestions,
+            openSideQuestions: openSideQuestions,
             steps: visibleSteps,
             isStepsRunning: isStepsRunning,
             isStepsFolded: isStepsFolded,

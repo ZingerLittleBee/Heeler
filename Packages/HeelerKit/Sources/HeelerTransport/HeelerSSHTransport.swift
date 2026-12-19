@@ -2128,6 +2128,13 @@ package actor HeelerSSHTransport: Transport {
             decoding: WorkspaceInfoResponse.self)
     }
 
+    package func reportPaneMetadata(_ params: PaneReportMetadataParams) async throws {
+        _ = try await request(
+            method: "pane.report_metadata",
+            params: params,
+            decoding: OkResponse.self)
+    }
+
     // MARK: Notification plugin files
 
     package static let notificationRegistrationFileName = "notifications.json"
@@ -5943,6 +5950,16 @@ extension HeelerSSHTransport: RexHostConnection, RexHostProjects {
             throw TransportError.malformedResponse(String(localized: "The Host's shell did not finish looking for Agents."))
         }
         return found
+    }
+
+    package func openWebSocket(socketPath: String) async throws -> any HostWebSocket {
+        let channel = try await openRexDataChannel(socketPath: socketPath)
+        var options = WebSocketLink.Options()
+        options.maximumMessageBytes = 16 * 1024 * 1024
+        options.readAheadBytes = 16 * 1024 * 1024
+        options.handshakeDeadline = .seconds(5)
+        let link = try await WebSocketLink.connect(over: channel, path: "/", subprotocol: nil, options: options)
+        return HostWebSocketLink(link: link)
     }
 
     /// The control link holds the events slot, as a core link does.

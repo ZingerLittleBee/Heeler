@@ -211,6 +211,8 @@ package enum AgentLayoutTokensEditing {
             String(localized: "Working directory name")
         case .path:
             String(localized: "Working directory path")
+        case .launchPreset:
+            String(localized: "Launch Preset the Agent was started with")
         case .statusBadge:
             String(localized: "Agent Status in its colored capsule")
         case .changes:

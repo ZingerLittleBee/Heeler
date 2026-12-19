@@ -274,6 +274,10 @@ package final class AgentAttachStore {
         linkIndex.links
     }
 
+    package var attachFilePaths: [String] {
+        linkIndex.filePaths
+    }
+
     package var pendingPaste: TerminalInputController.PasteReview? {
         input.pendingPaste
     }
@@ -330,7 +334,7 @@ package final class AgentAttachStore {
     package func viewportTextDidChange(_ text: String, from surface: TerminalSurfaceID? = nil) {
         guard lifecycleState == .active, surface.map({ $0 == terminal.surfaceID }) ?? true else { return }
         terminal.recordViewportText(text)
-        linkIndex.receiveViewportText(text)
+        linkIndex.receiveViewportText(text, columns: terminal.gridColumns)
         // The replacement's surface shows something: from here on it is
         // newer than the picture, whatever becomes of it (#446).
         if terminalRecoveryOwner == nil { lastFrames.viewportDidChange(on: terminal) }

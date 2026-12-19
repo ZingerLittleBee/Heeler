@@ -805,7 +805,7 @@ package struct HerdrCoreSessionBinder: Sendable {
 
     /// Node takes the title `claude`, and the native installer's binary is
     /// `claude`, or its version when run from `versions/` directly.
-    private static func isClaudeCode(_ process: HostProcessReader.Facts?) -> Bool {
+    static func isClaudeCode(_ process: HostProcessReader.Facts?) -> Bool {
         guard let name = process?.name else { return false }
         return name == "claude" || name.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil
     }
@@ -845,7 +845,7 @@ package struct HerdrCoreSessionBinder: Sendable {
         let cwd: String?
     }
 
-    private func readEntry(
+    func readEntry(
         under configRoot: String, pid: String, start: String
     ) async throws -> (sessionID: String, directory: String?)? {
         let path = RemoteFilePath.join(configRoot, "sessions", "\(pid).json")
