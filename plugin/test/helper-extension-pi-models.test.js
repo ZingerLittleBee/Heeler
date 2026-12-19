@@ -46,13 +46,14 @@ function fakePi({ idle = true, credentials = true, listing = "models", thinking 
     },
     getThinkingLevel: () => state.level,
   };
+  const fire = (name) => Promise.all((handlers.get(name) ?? []).map((handler) => handler({}, context)));
   if (thinking) {
     program.setThinkingLevel = (level) => {
       state.calls.push(["setThinkingLevel", level]);
       state.level = level;
+      void fire("thinking_level_select");
     };
   }
-  const fire = (name) => Promise.all((handlers.get(name) ?? []).map((handler) => handler({}, context)));
   return { program, fire, state, context, setIdle: (value) => (idle = value) };
 }
 
@@ -188,5 +189,20 @@ suite("model switching for Pi and Oh My Pi", () => {
     pi.state.level = "xhigh";
     await pi.fire("thinking_level_select");
     assert.equal(read("sess-1.json").thinking, "xhigh");
+  });
+
+  test("repeated thinking switches do not collide with async thinking_level_select", async () => {
+    const pi = fakePi();
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    const levels = ["low", "medium", "high", "xhigh"];
+    for (let i = 0; i < 20; i++) {
+      const target = levels[i % levels.length];
+      rmSync(join(folder, "sess-1.result.json"), { force: true });
+      request({ thinking: target });
+      await until(() => existsSync(join(folder, "sess-1.result.json")), `result ${i}`);
+      assert.deepEqual(read("sess-1.result.json"), { ok: true });
+      assert.equal(read("sess-1.json").thinking, target);
+    }
   });
 });

@@ -292,8 +292,21 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
     let timer;
     let stem;
     let swept = false;
+    let writeSeq = 0;
+    let publishChain = Promise.resolve();
 
-    const publish = async () => {
+    const atomicWrite = async (path, value) => {
+      const tmp = `${path}.${process.pid}.${++writeSeq}.tmp`;
+      try {
+        await writeFile(tmp, JSON.stringify(value), { mode: 0o600 });
+        await rename(tmp, path);
+      } catch (error) {
+        rmSync(tmp, { force: true });
+        throw error;
+      }
+    };
+
+    const writeState = async () => {
       if (!context || !stem) return;
       const models = await availableModels(program, context);
       const current = context.model ?? context.models?.current?.();
@@ -313,16 +326,16 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
         canSetThinking: typeof program.setThinkingLevel === "function",
         pid: process.pid,
       };
-      const path = join(folder, `${stem}.json`);
-      await writeFile(`${path}.tmp`, JSON.stringify(state), { mode: 0o600 });
-      await rename(`${path}.tmp`, path);
+      await atomicWrite(join(folder, `${stem}.json`), state);
     };
 
-    const writeResult = async (verdict) => {
-      const path = join(folder, `${stem}.result.json`);
-      await writeFile(`${path}.tmp`, JSON.stringify(verdict), { mode: 0o600 });
-      await rename(`${path}.tmp`, path);
+    const publish = () => {
+      const next = publishChain.catch(() => {}).then(writeState);
+      publishChain = next;
+      return next;
     };
+
+    const writeResult = (verdict) => atomicWrite(join(folder, `${stem}.result.json`), verdict);
 
     const take = async () => {
       const path = join(folder, `${stem}.switch.json`);
@@ -387,7 +400,7 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
         await publish();
         if (!timer) {
           timer = setInterval(() => {
-            take().catch((error) => writeResult({ ok: false, code: "failed", reason: String(error?.message ?? error) }).catch(() => {}));
+            take().catch(() => writeResult({ ok: false, code: "failed" }).catch(() => {}));
           }, MODEL_POLL_MS);
           timer.unref();
         }
