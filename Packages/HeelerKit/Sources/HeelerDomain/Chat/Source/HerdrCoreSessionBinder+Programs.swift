@@ -172,7 +172,7 @@ extension HerdrCoreSessionBinder {
             || (arguments.contains("app-server") && arguments.contains("pid-update-loop"))
     }
 
-    private static func holdsAThreadLock(_ process: HostProcessReader.Facts) -> Bool {
+    package static func holdsAThreadLock(_ process: HostProcessReader.Facts) -> Bool {
         guard case .value(let files) = process.openFiles else { return false }
         return files.contains { $0.contains("/thread-writer-locks/") }
     }
