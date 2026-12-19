@@ -1749,7 +1749,8 @@ struct AgentChatSurfaceView: View {
             focusRequest: chat?.blocked.composerFocusRequest ?? 0,
             keyboardDismissRequest: presentationModel.composerKeyboardDismissRequest,
             keyboardIsLeaving: keyboardIsLeaving,
-            supportsCommandMode: supportsCommandMode)
+            supportsCommandMode: supportsCommandMode,
+            composerButtons: console.composerButtons.layout(for: agent.hostID))
     }
 
     private var composerStatus: AgentStatus {
@@ -1802,7 +1803,8 @@ struct AgentChatSurfaceView: View {
             keyboardIsLeaving: keyboardIsLeaving,
             floatsOverConversation: true,
             interrupt: stopInterrupt,
-            supportsCommandMode: supportsCommandMode)
+            supportsCommandMode: supportsCommandMode,
+            buttonLayout: console.composerButtons.layout(for: hostID))
         .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
         .frame(maxWidth: .infinity)
     }
@@ -3385,14 +3387,16 @@ struct AgentChatSurfaceView: View {
         }
         if offers.copyPaneID, let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) {
             actions.append(AgentDetailHeaderAction(
-                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol, subtitle: paneID
+                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol,
+                subtitle: PaneIDCopy.menuSubtitle(paneID)
             ) {
                 PaneIDCopy.copy(paneID)
             })
         }
         if let sessionID = chatSessionID {
             actions.append(AgentDetailHeaderAction(
-                id: "copy-session-id", title: "Copy Session ID", systemImage: PaneIDCopy.symbol, subtitle: sessionID
+                id: "copy-session-id", title: "Copy Session ID", systemImage: PaneIDCopy.symbol,
+                subtitle: PaneIDCopy.menuSubtitle(sessionID)
             ) {
                 UIPasteboard.general.string = sessionID
             })
@@ -3485,7 +3489,8 @@ private final class ChatTimelineEntriesMemo {
         let key = Key(
             generation: generation, revision: revision, history: history,
             outputs: outputs, shellCommands: shellCommands)
-        if lastKey == key, lastEntries.count == rawEntries.count + shellCommands.records.count {
+        let added = shellCommands.records.count + (history.terminalReply == nil ? 0 : 1)
+        if lastKey == key, lastEntries.count == rawEntries.count + added {
             return (lastEntries, lastTurns, entriesRevision)
         }
         entriesRevision &+= 1
@@ -3562,6 +3567,7 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var keyboardDismissRequest: Int
     var keyboardIsLeaving: Bool
     var supportsCommandMode: Bool
+    var composerButtons: ComposerButtonLayout
 }
 
 private struct ChatFloatingTimelineControlsOverlay: View {

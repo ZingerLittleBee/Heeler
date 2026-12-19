@@ -12,7 +12,19 @@ package struct BlockedHistory: Equatable, Sendable {
     /// Codex's asynchronous answers by question id.
     package private(set) var queuedAnswers: [String: String] = [:]
 
-    package var isEmpty: Bool { calls.isEmpty && queuedAnswers.isEmpty }
+    package var terminalReply: TerminalReply?
+
+    package struct TerminalReply: Equatable, Sendable {
+        package var id: ChatEntryID
+        package var text: String
+
+        package init(id: ChatEntryID, text: String) {
+            self.id = id
+            self.text = text
+        }
+    }
+
+    package var isEmpty: Bool { calls.isEmpty && queuedAnswers.isEmpty && terminalReply == nil }
 
     package mutating func record(_ answer: ChatToolActivity.CardAnswer, forCall id: String) {
         calls[id] = answer
@@ -27,7 +39,7 @@ package struct BlockedHistory: Equatable, Sendable {
     /// to a question the transcript still shows open.
     package func marking(_ entries: [ChatEntry]) -> [ChatEntry] {
         guard !isEmpty else { return entries }
-        return entries.map { entry in
+        let marked = entries.map { entry in
             var entry = entry
             switch entry.content {
             case .tool(var tool):
@@ -55,6 +67,12 @@ package struct BlockedHistory: Equatable, Sendable {
             }
             return entry
         }
+        guard let terminalReply else { return marked }
+        return marked + [
+            ChatEntry(
+                id: terminalReply.id, sourceOffset: entries.last?.sourceOffset ?? 0,
+                content: .assistant(ChatAssistantMessage(text: terminalReply.text)))
+        ]
     }
 
     private static func agrees(_ answer: ChatToolActivity.CardAnswer, with status: ChatToolActivity.Status) -> Bool {

@@ -1582,23 +1582,7 @@ package actor ChatConversationEngine {
             guard let outputPath = item.outputPath, let slash = outputPath.lastIndex(of: "/") else { continue }
             return String(outputPath[..<slash])
         }
-        guard
-            let listing = try await files.list(
-                RemoteFileListingRequest(directory: "/tmp", kinds: [.directory], namePrefix: "claude-", maximumEntries: 32)
-            )
-        else { return nil }
-        for entry in listing.entries {
-            guard
-                let folder = ClaudeTranscriptLocation.taskOutputDirectory(
-                    temporaryDirectory: RemoteFilePath.join("/tmp", entry.name), transcriptPath: transcriptPath)
-            else { continue }
-            do {
-                if let status = try await files.status(folder), status.kind == .directory { return folder }
-            } catch TransportError.hostFileUnreadable(_) {
-                continue
-            }
-        }
-        return nil
+        return try await (files.claudeTaskRoots ?? ClaudeTaskRoots()).folder(transcriptPath: transcriptPath, files: files)
     }
 
     private func openCommandOutputs(in folder: String) async throws -> [String: String] {
