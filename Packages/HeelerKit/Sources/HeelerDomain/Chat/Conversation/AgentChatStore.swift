@@ -302,7 +302,7 @@ package final class AgentChatStore {
         package init(
             activeInterval: Duration = .seconds(1),
             idleInterval: Duration = .seconds(4),
-            visibleIdleInterval: Duration = .seconds(2),
+            visibleIdleInterval: Duration? = nil,
             queryActiveInterval: Duration = .seconds(2),
             timeoutBackoff: [TimeInterval] = [5, 10, 20, 30],
             activeLinger: TimeInterval = 15,
@@ -324,7 +324,7 @@ package final class AgentChatStore {
         ) {
             self.activeInterval = activeInterval
             self.idleInterval = idleInterval
-            self.visibleIdleInterval = visibleIdleInterval
+            self.visibleIdleInterval = visibleIdleInterval ?? min(idleInterval, .seconds(2))
             self.queryActiveInterval = queryActiveInterval
             self.timeoutBackoff = timeoutBackoff
             self.activeLinger = activeLinger
