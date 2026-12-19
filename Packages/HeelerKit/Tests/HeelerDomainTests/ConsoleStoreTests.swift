@@ -3010,9 +3010,6 @@ struct ConsoleStoreTests {
                 try await Task.sleep(for: .milliseconds(10))
             }
             await store.resolveHostPlatform(host.id)
-            // resolveHostPlatform returns at once when the store's own resolution is
-            // still in flight, so wait for the answer: without a platform no Agent
-            // lists its conversations in Resume and a deferred close never starts.
             while store.hostPlatforms[host.id] != .posix {
                 guard ContinuousClock.now < deadline else { throw CancellationError() }
                 try await Task.sleep(for: .milliseconds(10))
