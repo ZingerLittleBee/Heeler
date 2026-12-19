@@ -30,6 +30,10 @@ struct AgyAnswerCardTests {
 
         func read() -> ANSIScreen { screen }
 
+        func setScreen(_ next: ANSIScreen) {
+            screen = next
+        }
+
         func deliver(_ request: AgyAnswer.Request) throws -> AgyAnswer.Outcome {
             requests.append(request)
             if let failure { throw failure }
@@ -151,6 +155,43 @@ struct AgyAnswerCardTests {
         #expect(await host.keys == [["1"]])
         #expect(store.notice == nil)
         #expect(store.content == .none)
+    }
+
+    @Test func closedDialogReReadsScreenAndSkipsDelivery() async throws {
+        let screen = try ScreenFixture.screen("agy-30-perm-run-command-default-120x40")
+        let host = Host(screen: screen, outcome: .delivered)
+        let store = Self.makeStore(host)
+        let card = try await Self.commandCard(store)
+
+        await host.setScreen(ANSIScreen(rows: []))
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await host.requests.isEmpty)
+        #expect(await host.keys.isEmpty)
+        #expect(store.content == .none)
+        #expect(store.closedPromptNotice != nil)
+        #expect(store.notice != nil)
+    }
+
+    @Test func changedDialogReReadsScreenAndSkipsDelivery() async throws {
+        let screen = try ScreenFixture.screen("agy-30-perm-run-command-default-120x40")
+        let other = try ScreenFixture.screen("agy-47-perm-file-edit-default-120x40")
+        let host = Host(screen: screen, outcome: .delivered)
+        let store = Self.makeStore(host)
+        let card = try await Self.commandCard(store)
+
+        await host.setScreen(other)
+        await store.perform(.choose(ordinal: 1), shownCard: card)
+
+        #expect(await host.requests.isEmpty)
+        #expect(await host.keys.isEmpty)
+        #expect(store.closedPromptNotice == nil)
+        #expect(store.notice != nil)
+        guard case .card(let refreshed) = store.content else {
+            Issue.record("Expected refreshed card")
+            return
+        }
+        #expect(refreshed.dialog.kind == .agyFileEdit)
     }
 
     @Test func nonPOSIXHerdrTUIHostReturnsAbsentFromConsoleAnswerAgy() async throws {

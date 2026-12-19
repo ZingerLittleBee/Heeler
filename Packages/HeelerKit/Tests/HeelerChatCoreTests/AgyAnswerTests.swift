@@ -75,5 +75,105 @@ struct AgyAnswerTests {
         #expect(stdout.isEmpty)
         #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
     }
+
+    @Test func sharedServerFileReturnsAbsentInsteadOfAnsweringAnotherPane() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-agy-shared-\(UUID().uuidString)")
+        let daemonDir = home.appendingPathComponent(".gemini/antigravity-cli/daemon")
+        try FileManager.default.createDirectory(at: daemonDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let handledFile = home.appendingPathComponent("handled.log")
+        let readyFile = home.appendingPathComponent("port.txt")
+        let serverScript = #"""
+            import http.server, json, sys
+            handled_path, ready_path = sys.argv[1], sys.argv[2]
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *args): pass
+                def do_POST(self):
+                    length = int(self.headers.get("content-length", "0"))
+                    body = json.loads(self.rfile.read(length).decode() or "{}")
+                    method = self.path.rsplit("/", 1)[-1]
+                    if method == "GetAllCascadeTrajectories":
+                        resp = {"trajectorySummaries": {
+                            "cascade-pane-A": {"trajectoryId": "traj-A", "stepCount": 1},
+                            "cascade-pane-B": {"trajectoryId": "traj-B", "stepCount": 1},
+                        }}
+                    elif method == "GetCascadeTrajectorySteps":
+                        if body.get("cascadeId") == "cascade-pane-B":
+                            resp = {"steps": [{"status": "CORTEX_STEP_STATUS_WAITING",
+                                               "requestedInteraction": {"permission": {"resource": {"action": "command", "target": "npm test"}}}}]}
+                        else:
+                            resp = {"steps": [{"status": "CORTEX_STEP_STATUS_DONE"}]}
+                    elif method == "HandleCascadeUserInteraction":
+                        with open(handled_path, "a") as out:
+                            out.write(json.dumps(body) + "\n")
+                        resp = {}
+                    else:
+                        self.send_response(404); self.end_headers(); return
+                    data = json.dumps(resp).encode()
+                    self.send_response(200)
+                    self.send_header("content-type", "application/json")
+                    self.send_header("content-length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+            srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+            with open(ready_path, "w") as out:
+                out.write(str(srv.server_address[1]))
+            srv.serve_forever()
+            """#
+
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        server.arguments = ["python3", "-c", serverScript, handledFile.path, readyFile.path]
+        try server.run()
+        defer {
+            server.terminate()
+            server.waitUntilExit()
+        }
+
+        var port: Int?
+        for _ in 0..<100 {
+            if let text = try? String(contentsOf: readyFile, encoding: .utf8), let parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                port = parsed
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        let serverPort = try #require(port)
+
+        let dummyClient = Process()
+        dummyClient.executableURL = URL(fileURLWithPath: "/bin/sh")
+        dummyClient.arguments = ["-c", "sleep 30; true", "agy", "--server"]
+        try dummyClient.run()
+        defer {
+            dummyClient.terminate()
+            dummyClient.waitUntilExit()
+        }
+
+        let sharedConfig = #"{"port": \#(serverPort), "csrfToken": "tok"}"#
+        try sharedConfig.write(to: daemonDir.appendingPathComponent("cli-server.json"), atomically: true, encoding: .utf8)
+
+        let script = AgyAnswer.deliveryScript(processIDs: [Int(dummyClient.processIdentifier)], request: .command("npm test", allow: true))
+        let runner = Process()
+        runner.executableURL = URL(fileURLWithPath: "/bin/sh")
+        runner.arguments = ["-s"]
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home.path
+        runner.environment = env
+        let input = Pipe()
+        let output = Pipe()
+        let error = Pipe()
+        runner.standardInput = input
+        runner.standardOutput = output
+        runner.standardError = error
+        try runner.run()
+        input.fileHandleForWriting.write(script)
+        input.fileHandleForWriting.closeFile()
+        runner.waitUntilExit()
+
+        let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(AgyAnswer.outcome(stdout: stdout) == .absent)
+        #expect(!FileManager.default.fileExists(atPath: handledFile.path))
+    }
     #endif
 }

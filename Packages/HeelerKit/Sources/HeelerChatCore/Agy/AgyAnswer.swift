@@ -122,7 +122,7 @@ package enum AgyAnswer {
     }
 
     private static let python = #"""
-        import base64, json, os, subprocess, sys, urllib.request
+        import base64, json, os, sys, urllib.error, urllib.request
 
         def done(word):
             print("HEELER_AGY_" + word)
@@ -130,10 +130,6 @@ package enum AgyAnswer {
 
         def squash(text):
             return "".join(str(text).split())
-
-        def attached(pid):
-            args = subprocess.run(["ps", "-o", "args=", "-p", str(int(pid))], capture_output=True, text=True).stdout.split()
-            return "--server" in args or "agentview" in args
 
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -178,14 +174,12 @@ package enum AgyAnswer {
             folder = os.path.expanduser("~/.gemini/antigravity-cli/daemon")
             matches = []
             for name in os.listdir(folder):
-                shared = name == "cli-server.json"
-                if not (shared or name.startswith("cli_") and name.endswith(".json")):
+                if not (name.startswith("cli_") and name.endswith(".json")):
                     continue
                 try:
                     with open(os.path.join(folder, name)) as handle:
                         daemon = json.load(handle)
-                    mine = any(map(attached, wanted["pids"])) if shared else daemon.get("pid") in wanted["pids"]
-                    if not mine:
+                    if type(daemon.get("pid")) is not int or daemon["pid"] not in wanted["pids"]:
                         continue
                     summaries = call(daemon, "GetAllCascadeTrajectories", {}).get("trajectorySummaries", {})
                     for cascade, summary in summaries.items():

@@ -888,6 +888,19 @@ package final class BlockedCardStore {
         guard let deliver = io.answerAgy else { return false }
         progress = .acting
         notice = nil
+        closedPromptNotice = nil
+        guard let fresh = await observeBeforeActing() else {
+            finish(notice: Self.unreadMessage)
+            return true
+        }
+        present(fresh)
+        guard fresh.result.fingerprint == shown.dialog.fingerprint, fresh.result.dialog != nil else {
+            if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
+                closedPromptNotice = Self.closedMessage
+            }
+            finish(notice: Self.changedMessage)
+            return true
+        }
         let outcome: AgyAnswer.Outcome
         do {
             outcome = try await deliver(request)
