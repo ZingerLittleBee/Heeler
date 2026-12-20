@@ -58,6 +58,7 @@ final class TerminalRepeatingBackspaceButton: UIButton {
             return result
         }
         configuration.contentInsets = .zero
+        configuration.cornerStyle = .fixed
         configuration.background.cornerRadius = 7
         configuration.background.backgroundInsets = isToolbar
             ? NSDirectionalEdgeInsets(top: 7, leading: 0, bottom: 7, trailing: 0) : .zero
