@@ -26545,6 +26545,28 @@
         }
       }
     },
+    "Delete removes only this Stash, not the original sessions. Each session can still be resumed on its own." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除されるのはこのスタッシュだけで、元のセッションは残ります。各セッションは個別に再開できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除只会移除这个暂存，不会删除原来的会话。每个会话仍可单独恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除只會移除這個暫存，不會刪除原本的工作階段。每個工作階段仍可單獨恢復。"
+          }
+        }
+      }
+    },
     "Delete “%@”" : {
       "localizations" : {
         "ja" : {

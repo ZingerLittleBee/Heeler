@@ -258,6 +258,8 @@ private struct StashCard: View {
             }
             .font(.subheadline)
             .textCase(nil)
+        } footer: {
+            Text("Delete removes only this Stash, not the original sessions. Each session can still be resumed on its own.")
         }
     }
 
