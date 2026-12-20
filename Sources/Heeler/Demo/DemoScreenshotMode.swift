@@ -602,7 +602,19 @@ import HeelerDomain
             SessionSnapshot(
                 agents: agents,
                 layouts: [],
-                panes: shells.map(\.pane),
+                panes: agents.map { agent in
+                    PaneInfo(
+                        agentStatus: agent.agentStatus,
+                        focused: false,
+                        paneID: agent.paneID,
+                        revision: 1,
+                        tabID: agent.tabID,
+                        terminalID: agent.terminalID,
+                        workspaceID: agent.workspaceID,
+                        agent: agent.agent,
+                        cwd: agent.cwd,
+                        terminalTitleStripped: agent.terminalTitleStripped)
+                } + shells.map(\.pane),
                 protocolVersion: 17,
                 tabs: shells.map(\.tab),
                 version: "0.7.5-demo",
