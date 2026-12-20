@@ -582,6 +582,10 @@ package final class BlockedCardStore {
             notice = Self.changedMessage
             return
         }
+        if shownCard == nil || shownCard == shown, let request = AgyAnswer.request(action, on: shown.dialog),
+           await answeredAgy(request, on: shown) {
+            return
+        }
         if shownCard == nil || shownCard == shown, let request = shown.request,
            let choice = ClaudeAnswer.choice(action, on: shown.dialog, request: request),
            await answeredClaude(choice, request, on: shown, action: action) {
@@ -733,6 +737,11 @@ package final class BlockedCardStore {
         if shown.dialog.kind == .piQuestion {
             guard let payload = PiQuestionAnswer.payload(for: answers) else { return }
             await answerPi(payload, on: shown)
+            return
+        }
+        if shown.dialog.kind == .agyQuestion, shownCard == nil || shownCard == shown,
+           let request = AgyAnswer.request(questions: form.questions.map(\.text), answers: answers),
+           await answeredAgy(request, on: shown) {
             return
         }
         if shown.dialog.kind == .claudeQuestion, shownCard == nil || shownCard == shown, let request = shown.request,
@@ -958,6 +967,84 @@ package final class BlockedCardStore {
         case .unknown:
             finish(notice: String(localized: "Heeler sent the answers but Pi hasn't confirmed them yet. Check the terminal before sending again."))
         }
+    }
+
+    private func answeredAgy(_ request: AgyAnswer.Request, on shown: BlockedCard) async -> Bool {
+        guard let deliver = io.answerAgy else { return false }
+        progress = .acting
+        notice = nil
+        closedPromptNotice = nil
+        let fingerprint = shown.dialog.fingerprint
+        guard let fresh = await observeBeforeActing() else {
+            finish(notice: Self.unreadMessage)
+            return true
+        }
+        present(fresh)
+        guard fresh.result.fingerprint == fingerprint, fresh.result.dialog != nil else {
+            if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
+                closedPromptNotice = Self.closedMessage
+            }
+            finish(notice: Self.changedMessage)
+            return true
+        }
+        let outcome: AgyAnswer.Outcome
+        do {
+            outcome = try await deliver(request)
+        } catch TransportError.hostFeatureUnavailable {
+            progress = .ready
+            return false
+        } catch TransportError.hostFileTimedOut {
+            outcome = .unknown
+        } catch {
+            finish(notice: Self.sendFailure(error))
+            return true
+        }
+        switch outcome {
+        case .delivered:
+            keptDraft = nil
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
+            let declines: Bool
+            switch request {
+            case .questions:
+                declines = false
+            case .command(_, let allow), .file(_, let allow):
+                declines = !allow
+            }
+            await io.recordAnswer?(declines ? .decline : .answer)
+            let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint?.matches(fingerprint) != true }
+            if closed.isMet, let last = closed.last {
+                progress = .ready
+                unconfirmedFingerprint = nil
+                quietSince = clock.now()
+                switch request {
+                case .questions:
+                    break
+                case .command(_, let allow), .file(_, let allow):
+                    if let id = shown.request?.callID {
+                        answeredCalls.insert(id)
+                        if allow { history.record(.allowed, forCall: id) }
+                    }
+                }
+                present(last)
+                if declines {
+                    if content == .none { answerHandedTurnBack = true }
+                    composerFocusRequest += 1
+                }
+            } else {
+                unconfirmedFingerprint = fingerprint
+                if let last = closed.last?.result.fingerprint, last.matches(fingerprint) {
+                    unconfirmedFingerprint = fingerprint.merging(last)
+                }
+                finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
+            }
+        case .unknown:
+            unconfirmedFingerprint = fingerprint
+            finish(notice: String(localized: "Heeler sent the answers but Antigravity hasn't confirmed them yet. Check the terminal before sending again."))
+        case .absent:
+            progress = .ready
+            return false
+        }
+        return true
     }
 
     private func answeredClaude(
