@@ -257,6 +257,7 @@
 		880200872357FE82FCF8BC53 /* LocalSSHTestEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF040C59DE303388318514C2 /* LocalSSHTestEnvironment.swift */; };
 		8852391AB553C278DECC94AB /* AppearanceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710F0F2EAD8E14489F3454CA /* AppearanceSettingsView.swift */; };
 		88B077F195BA4B6B46FD330C /* notification-session-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = CC9851A5A6E65C7F52290A20 /* notification-session-v1.json */; };
+		88F7D44C4351D3EB679D3F08 /* HostMergeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 950EF6ABDEE391801368E78E /* HostMergeView.swift */; };
 		892798579337495684742415 /* NumberedChatReducer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674FB0D5D3C4D57BF2BB65FE /* NumberedChatReducer.swift */; };
 		89EA474AE0FEE5DC02DAF8D1 /* AgentTitleRenameSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD26755B5799E12A724CEEB9 /* AgentTitleRenameSheet.swift */; };
 		8A6D7C15B01D4D34E8FEEAD3 /* ChatTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 772B52761FEDCED5A3F0E633 /* ChatTimelineView.swift */; };
@@ -787,6 +788,7 @@
 		9394E039D63A2FEE9BAB1D25 /* HeelerNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HeelerNotificationService.entitlements; sourceTree = "<group>"; };
 		93D2E4A140AF701961448C94 /* ASWebAuthSessionProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ASWebAuthSessionProvider.swift; sourceTree = "<group>"; };
 		9469465EF16322DDC174CD5E /* TerminalThemePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalThemePickerView.swift; sourceTree = "<group>"; };
+		950EF6ABDEE391801368E78E /* HostMergeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostMergeView.swift; sourceTree = "<group>"; };
 		95E3DFAF306DA35CB2C079E2 /* ComposerStagingStatusBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerStagingStatusBar.swift; sourceTree = "<group>"; };
 		95EEB8A9845A6DE36DD3D9D1 /* Heeler.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Heeler.entitlements; sourceTree = "<group>"; };
 		965D2BD911C994A8503B85C7 /* FakeRexDataEndpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeRexDataEndpoint.swift; sourceTree = "<group>"; };
@@ -1347,6 +1349,7 @@
 				79662827F6A91D8EFBF112F7 /* HostListView.swift */,
 				610D3C30643561689E21A5FC /* HostMachineDetailView.swift */,
 				C283B58175B5CB435729E6D5 /* HostMachineRow.swift */,
+				950EF6ABDEE391801368E78E /* HostMergeView.swift */,
 				7FC1C5701C464ADBBAE0525D /* HostOnboardingView.swift */,
 				874CB6551E1492159AB0AF9D /* HostRouteFields.swift */,
 				029DD6F155E7032450746C1F /* HostRoutesSection.swift */,
@@ -2455,6 +2458,7 @@
 				A2DE15E21439EDC3B04F5DFA /* HostListView.swift in Sources */,
 				A7A367F921FF3EA4D9EEDF48 /* HostMachineDetailView.swift in Sources */,
 				76C0D508FDA3A12F0AAA7782 /* HostMachineRow.swift in Sources */,
+				88F7D44C4351D3EB679D3F08 /* HostMergeView.swift in Sources */,
 				D868123FC703E505D48AFD85 /* HostOnboardingView.swift in Sources */,
 				C3F2EF900B3E9BFFBB418957 /* HostRouteFields.swift in Sources */,
 				047906B70B546BC3D88022A4 /* HostRoutesSection.swift in Sources */,
