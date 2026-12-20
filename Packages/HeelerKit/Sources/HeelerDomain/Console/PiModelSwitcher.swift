@@ -46,13 +46,21 @@ package final class PiModelSwitcher {
 
     package func choose(model: PiModelSwitch.Model, isIdle: Bool) async {
         var request = pending ?? PiModelSwitch.Request()
-        request.model = model
+        if !isApplying, pending?.model != nil, state?.current == model {
+            request.model = nil
+        } else {
+            request.model = model
+        }
         await submit(request, isIdle: isIdle)
     }
 
     package func choose(thinking: String, isIdle: Bool) async {
         var request = pending ?? PiModelSwitch.Request()
-        request.thinking = thinking
+        if !isApplying, pending?.thinking != nil, request.model == nil, state?.thinking == thinking {
+            request.thinking = nil
+        } else {
+            request.thinking = thinking
+        }
         await submit(request, isIdle: isIdle)
     }
 
@@ -67,6 +75,10 @@ package final class PiModelSwitcher {
     }
 
     private func submit(_ request: PiModelSwitch.Request, isIdle: Bool) async {
+        guard request.model != nil || request.thinking != nil else {
+            pending = nil
+            return
+        }
         guard isIdle, !isApplying else {
             pending = request
             return

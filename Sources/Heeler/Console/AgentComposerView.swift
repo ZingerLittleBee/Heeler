@@ -17,6 +17,7 @@ struct AgentComposerPicker {
     var selectedID: String?
     var pendingTitle: String?
     var disabledReason: String?
+    var isInteractive = true
     var select: (String) -> Void
 }
 
@@ -758,9 +759,8 @@ struct AgentComposerView: View {
     private var leadingActions: some View {
         HStack(spacing: 8) {
             ForEach(buttonLayout.left, id: \.self) { composerButton($0) }
-
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -816,7 +816,8 @@ struct AgentComposerView: View {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .opacity(isDisabled || picker.pendingTitle != nil ? 0.5 : 1)
+        .disabled(!isDisabled && !picker.isInteractive)
+        .opacity(isDisabled || !picker.isInteractive || picker.pendingTitle != nil ? 0.5 : 1)
         .accessibilityIdentifier(identifier)
     }
 

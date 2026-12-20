@@ -1748,6 +1748,9 @@ struct AgentChatSurfaceView: View {
             capabilities: console.capabilities(for: agent.hostID),
             sessionSettings: sessionSettings,
             isSessionControlsEnabled: isSessionControlsEnabled,
+            isModelControlsEnabled: isModelControlsEnabled,
+            pendingModel: session.settingOverrides.pendingModel,
+            pendingEffort: session.settingOverrides.pendingEffort,
             switchingSettingRaw: switchingSetting?.rawValue,
             allowsBypassPermissions: session.settingOverrides.allowsBypassPermissions,
             agyModelsCount: presentationModel.agyModels.count,
@@ -3199,19 +3202,30 @@ struct AgentChatSurfaceView: View {
     }
 
     private var sessionModelButtons: AgentComposerModelButtons? {
-        guard let controls = sessionControls else { return nil }
+        guard let controls = sessionControls, !controls.modelChoices.isEmpty else { return nil }
         let settings = sessionSettings
+        let confirmed = confirmedSessionSettings
+        let overrides = session.settingOverrides
+        let pendingModel = !isSwitchingSetting ? overrides.pendingModel : nil
+        let pendingEffort = !isSwitchingSetting ? overrides.pendingEffort : nil
+        let pendingModelTitle = pendingModel
+            .map(displayTitle(forModelChoiceID:))
+            .map(AgentSessionSettings.modelTitle)
+        let currentModelTitle = (confirmed?.model ?? settings?.model)
+            .map(AgentSessionSettings.modelTitle) ?? String(localized: "Model")
         let selected = controls.modelChoices.first { controls.modelMatches(settings?.model, $0.id) }?.id
         let model = AgentComposerPicker(
-            title: settings?.model ?? String(localized: "Model"), choices: controls.modelChoices, selectedID: selected,
-            pendingTitle: nil, disabledReason: nil, select: { controls.setModel($0) })
+            title: currentModelTitle, choices: controls.modelChoices, selectedID: selected,
+            pendingTitle: pendingModelTitle, disabledReason: nil,
+            isInteractive: controls.isModelControlsEnabled, select: { controls.setModel($0) })
         let effort: AgentComposerPicker? =
             controls.effortChoices.isEmpty
             ? nil
             : AgentComposerPicker(
-                title: settings?.effort ?? String(localized: "Effort"),
+                title: confirmed?.effort ?? settings?.effort ?? String(localized: "Effort"),
                 choices: controls.effortChoices.map { (id: $0, title: $0) }, selectedID: settings?.effort,
-                pendingTitle: nil, disabledReason: nil, select: { controls.setEffort($0) })
+                pendingTitle: pendingEffort, disabledReason: nil,
+                isInteractive: controls.isModelControlsEnabled, select: { controls.setEffort($0) })
         return AgentComposerModelButtons(
             model: model, effort: effort, taskID: "session", load: {}, becameIdle: {}, failure: nil,
             dismissFailure: {})
@@ -3232,7 +3246,8 @@ struct AgentChatSurfaceView: View {
         let model = AgentComposerPicker(
             title: state?.current?.name ?? String(localized: "Model"),
             choices: (state?.models ?? []).map { (id: $0.key, title: "\($0.name) · \($0.provider)") },
-            selectedID: state?.current?.key, pendingTitle: switcher.pending?.model?.name, disabledReason: reason,
+            selectedID: switcher.pending?.model?.key ?? state?.current?.key,
+            pendingTitle: switcher.pending?.model?.name, disabledReason: reason,
             select: { key in
                 guard let chosen = state?.models.first(where: { $0.key == key }) else { return }
                 Task { await switcher.choose(model: chosen, isIdle: isIdle) }
@@ -3242,7 +3257,8 @@ struct AgentChatSurfaceView: View {
                 guard state.canSetThinking, state.levels.count > 1 else { return nil }
                 return AgentComposerPicker(
                     title: state.thinking ?? String(localized: "Effort"),
-                    choices: state.levels.map { (id: $0, title: $0) }, selectedID: state.thinking,
+                    choices: state.levels.map { (id: $0, title: $0) },
+                    selectedID: switcher.pending?.thinking ?? state.thinking,
                     pendingTitle: switcher.pending?.thinking, disabledReason: nil,
                     select: { level in Task { await switcher.choose(thinking: level, isIdle: isIdle) } })
             }
@@ -3652,6 +3668,9 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var capabilities: HostCapabilities
     var sessionSettings: AgentSessionSettings?
     var isSessionControlsEnabled: Bool
+    var isModelControlsEnabled: Bool
+    var pendingModel: String?
+    var pendingEffort: String?
     var switchingSettingRaw: Int?
     var allowsBypassPermissions: Bool
     var agyModelsCount: Int
