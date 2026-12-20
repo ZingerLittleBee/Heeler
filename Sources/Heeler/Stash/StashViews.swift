@@ -239,6 +239,7 @@ private struct StashCard: View {
                 model.delete(stash)
             } label: {
                 Label("Delete", systemImage: "trash")
+                    .foregroundStyle(.red)
             }
             .disabled(model.restoringID != nil)
         } header: {
