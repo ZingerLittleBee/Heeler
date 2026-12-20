@@ -47,11 +47,6 @@ package final class BookmarkedConversationStore {
         let entries: [BookmarkedConversation]
     }
 
-    private struct EntryKey: Hashable {
-        let hostConnection: HostMachine.Connection
-        let conversationID: ResumableConversation.ID
-    }
-
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var isLoaded = false

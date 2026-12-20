@@ -641,6 +641,26 @@ import HeelerDomainTestSupport
         #expect(store.bookmarkedRows.first?.isMissing == true)
     }
 
+    @Test func missingBookmarkCheckStillRunsWhileFilteredOut() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let scan = rig.scan(rig.host)
+        await scan.setRows([.init(session: Self.first, title: "One")])
+        let store = rig.open()
+        await store.load()
+        await store.loadDetails()
+        let machine = try #require(connection(rig.host))
+        rig.console.bookmarks.add(
+            ResumableConversation(program: .claude, sessionID: Self.third, title: "Gone", directory: "/home/dev/app"),
+            on: machine)
+        store.searchText = "unrelated"
+
+        await store.checkBookmarkedTranscripts()
+
+        store.searchText = ""
+        #expect(store.bookmarkedRows.map(\.transcript) == [.missing])
+    }
+
     private static func listedRows(_ store: ResumeConversationStore) -> [ListedConversation] {
         guard case .listed(let rows) = store.listings[.claude] else { return [] }
         return rows

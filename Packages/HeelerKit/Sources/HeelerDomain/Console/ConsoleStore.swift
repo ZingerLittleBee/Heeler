@@ -7444,10 +7444,10 @@ extension ConsoleStore: GitHubHostAccess {
 
 extension ConsoleStore {
     package func bookmarkableConversation(of agent: ConsoleAgent) async -> ResumableConversation? {
-        guard let id = await conversationHolders(on: agent.hostID).first(where: { $0.value.id == agent.id })?.key
+        guard let id = await conversationHolders(on: agent.hostID).first(where: { $0.value.id == agent.id })?.key,
+            let separator = id.firstIndex(of: ":"),
+            let program = ResumableProgram(rawValue: String(id[..<separator]))
         else { return nil }
-        let separator = id.firstIndex(of: ":") ?? id.endIndex
-        guard let program = ResumableProgram(rawValue: String(id[..<separator])) else { return nil }
         return ResumableConversation(
             program: program, sessionID: String(id[id.index(after: separator)...]), directory: agent.directory)
     }

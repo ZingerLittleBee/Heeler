@@ -124,8 +124,8 @@ struct ResumeConversationView: View {
                 }
             }
             .listRowBackground(Color.clear)
-        } else if groups.isEmpty, store.failures.isEmpty {
-            if store.hasConversations {
+        } else if groups.isEmpty, store.bookmarkedRows.isEmpty, store.failures.isEmpty {
+            if store.hasConversations || (store.isSearching && store.hasBookmarks) {
                 Section {
                     ContentUnavailableView.search(text: store.searchText)
                 }
