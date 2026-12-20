@@ -370,18 +370,18 @@ package struct TranscriptFollower: Sendable {
         let anchorLength = tailAnchor.count
         let anchorStart = readOffset - UInt64(anchorLength)
         let end = status.size ?? (readOffset + UInt64(limits.pollBudget))
-        // Read the tail anchor and the newly appended bytes in a single SFTP
-        // open/read/close round trip, requesting one extra byte past `end` so
-        // the server reports EOF in the same RTT and avoids an extra FSTAT.
-        let desired = end > anchorStart ? (end - anchorStart) + 1 : UInt64(anchorLength + 1)
+        let desired = end > anchorStart ? end - anchorStart : UInt64(anchorLength)
         let firstMaxBytes = Int(
             min(
                 UInt64(limits.readChunk),
                 UInt64(anchorLength + limits.pollBudget),
                 desired))
         let firstSlice = try await files.read(
-            RemoteFileRange(path: path, offset: anchorStart, maxBytes: firstMaxBytes))
-        guard let reported = firstSlice.length else { return .missing }
+            RemoteFileRange(
+                path: path, offset: anchorStart, maxBytes: firstMaxBytes,
+                skipFileSize: status.size != nil))
+        guard let reportedLength = firstSlice.length else { return .missing }
+        let reported = status.size.map { max($0, reportedLength) } ?? reportedLength
         knownSize = reported
         var initialNew = Data()
         if firstSlice.data.count >= anchorLength {
