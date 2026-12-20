@@ -23,6 +23,23 @@ struct ChatFolderLinkTests {
         #expect(shown(in: text) == ["/home/dev/drafts/"])
     }
 
+    @Test func aFolderFollowedByAColonInProseLinksWithoutThem() {
+        let text = "Files are in /home/dev/drafts/:"
+        #expect(filePaths(in: text) == ["/home/dev/drafts"])
+        #expect(shown(in: text) == ["/home/dev/drafts/"])
+    }
+
+    @Test func aFolderFollowedByOtherSentencePunctuationLinks() {
+        for ending in [":", ".", ";", "!", "?", ",", ")"] {
+            #expect(filePaths(in: "See /home/dev/drafts/\(ending) Then go.") == ["/home/dev/drafts"], "ending \(ending)")
+        }
+    }
+
+    @Test func aBareNameUnderAnAnnouncedFolderStaysText() {
+        let text = "Files are in /home/dev/drafts/:\n- note.md\n- variants/"
+        #expect(filePaths(in: text) == ["/home/dev/drafts"])
+    }
+
     @Test func aFolderWithoutASlashStillLinks() {
         #expect(filePaths(in: "/home/dev/drafts") == ["/home/dev/drafts"])
     }
