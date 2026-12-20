@@ -59,6 +59,7 @@ package final class ConsoleStore {
     package private(set) var terminals: [ConsoleTerminal] = []
     /// See `sceneDidEnd`.
     @ObservationIgnored private var endedScenes: Set<UUID> = []
+    @ObservationIgnored private var piModelSwitchers: [ConsoleAgent.ID: PiModelSwitcher] = [:]
     @ObservationIgnored private var closingAgentIDs: Set<ConsoleAgent.ID> = []
     private struct AgentViewer {
         let agent: ConsoleAgent.ID
@@ -588,6 +589,7 @@ package final class ConsoleStore {
     /// Shared with the Console list: a pin toggle must re-sort `agents` in
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
+    package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
     @ObservationIgnored package let followRecords: ChatFollowRecordStore
@@ -751,6 +753,7 @@ package final class ConsoleStore {
         chatPrefetchRetryDelay: Duration = .seconds(5),
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
+        bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
         followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
@@ -835,6 +838,7 @@ package final class ConsoleStore {
         self.chatPrefetchRetryDelay = chatPrefetchRetryDelay
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
+        self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
         self.composerButtons = composerButtons
         self.followRecords = followRecords
@@ -1629,6 +1633,21 @@ package final class ConsoleStore {
             await rex.verifyBannerRecipient(captured, for: id.paneID)
         else { return false }
         return hostStates[id.hostID]?.projection === rex
+    }
+
+    package func piModelSwitcher(for agent: ConsoleAgent, sessionID: String) -> PiModelSwitcher {
+        if let existing = piModelSwitchers[agent.id], existing.sessionID == sessionID { return existing }
+        let hostID = agent.hostID
+        let switcher = PiModelSwitcher(sessionID: sessionID) { [weak self] script in
+            guard let self else { throw CancellationError() }
+            return try await self.runPiModelBridge(script, on: hostID)
+        }
+        piModelSwitchers[agent.id] = switcher
+        return switcher
+    }
+
+    package func runPiModelBridge(_ script: Data, on hostID: Host.ID) async throws -> String {
+        try await projection(for: hostID).withHostServices { try await $0.runPiModelBridge(script) }
     }
 
     private func projection(for hostID: Host.ID) throws -> any ConsoleHostProjection {
@@ -2756,7 +2775,8 @@ package final class ConsoleStore {
                     boundedRange = RemoteFileRange(
                         path: range.path,
                         offset: range.offset,
-                        maxBytes: Self.backgroundPrefetchReadChunk)
+                        maxBytes: Self.backgroundPrefetchReadChunk,
+                        skipFileSize: range.skipFileSize)
                 }
                 return try await liveChatHostFiles(for: hostID).read(boundedRange)
             },
@@ -7482,6 +7502,31 @@ extension ConsoleStore: GitHubHostAccess {
 }
 
 extension ConsoleStore {
+    package func bookmarkableConversation(of agent: ConsoleAgent) async -> ResumableConversation? {
+        guard let id = await conversationHolders(on: agent.hostID).first(where: { $0.value.id == agent.id })?.key,
+            let separator = id.firstIndex(of: ":"),
+            let program = ResumableProgram(rawValue: String(id[..<separator]))
+        else { return nil }
+        return ResumableConversation(
+            program: program, sessionID: String(id[id.index(after: separator)...]), directory: agent.directory)
+    }
+
+    @discardableResult
+    package func bookmarkConversation(of agent: ConsoleAgent) async -> Bool {
+        guard let host = hostStates[agent.hostID]?.projection.host,
+            let conversation = await bookmarkableConversation(of: agent)
+        else {
+            outcomeNotices.append(
+                ConsoleOutcomeNotice(
+                    title: String(localized: "Couldn't Bookmark"),
+                    message: String(
+                        localized: "Heeler can't tell which conversation this Agent is in yet. Try again once it has answered.")))
+            return false
+        }
+        bookmarks.add(conversation, on: HostMachine.Connection(host))
+        return true
+    }
+
     package func chatTranscriptAdapter(for program: ChatProgram) -> ChatTranscriptAdapter? {
         chatAdapter(program)
     }
