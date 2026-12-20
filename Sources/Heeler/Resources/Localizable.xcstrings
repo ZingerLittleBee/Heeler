@@ -42841,6 +42841,28 @@
         }
       }
     },
+    "In-App Banner Sound" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ内バナーの効果音"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用内横幅提示音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 內橫幅提示音"
+          }
+        }
+      }
+    },
     "Includes unpriced tokens" : {
       "localizations" : {
         "ja" : {

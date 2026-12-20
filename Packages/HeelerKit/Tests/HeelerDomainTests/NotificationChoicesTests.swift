@@ -34,6 +34,17 @@ struct NotificationChoicesTests {
         #expect(defaults.data(forKey: "notifications.choices") == data)
     }
 
+    @Test func bannerSoundDefaultsOnAndPersists() throws {
+        let defaults = InMemoryUserDefaults()
+        let choices = NotificationChoices(defaults: defaults)
+        choices.settle(hosts: [], legacy: .init())
+        #expect(choices.bannerSound)
+
+        choices.setBannerSound(false)
+        #expect(!choices.bannerSound)
+        #expect(!NotificationChoices(defaults: defaults).bannerSound)
+    }
+
     @Test func launchBeforeFirstUnlockKeepsEnabledLiveActivities() {
         let defaults = InMemoryUserDefaults()
         let first = UUID(), second = UUID()
