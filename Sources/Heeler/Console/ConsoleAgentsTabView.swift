@@ -1230,6 +1230,12 @@ extension ConsoleView {
             console.togglePin(
                 hostID: agent.hostID, paneID: agent.agent.paneID)
         }
+        if !isSaved, ChatProgram(rawValue: agent.agent.kind) != nil {
+            Button("Bookmark Conversation", systemImage: "bookmark") {
+                let latest = currentAgent(agent)
+                Task { await console.bookmarkConversation(of: latest) }
+            }
+        }
         if renamesTitle {
             Button("Rename", systemImage: "pencil") {
                 titleRename = console.titleRenameStore(for: currentAgent(agent))
