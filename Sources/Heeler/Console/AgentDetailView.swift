@@ -228,7 +228,7 @@ struct AgentDetailView: View {
             && !(inputMode.isDirect && effectiveSurface == .terminal)
     }
 
-    private func showFiles() {
+    private func showFiles(at folder: String? = nil) {
         guard files == nil, let directory = agent.directory else { return }
         let normalized =
             console.capabilities(for: agent.hostID).offersWindowsFiles
@@ -238,6 +238,7 @@ struct AgentDetailView: View {
             files: console.chatHostFiles(for: agent.hostID), hostID: agent.hostID,
             openedBy: agent.agent.terminalID, cache: console.hostFileCache, agentDirectory: normalized,
             isHostConnected: console.hostStatuses[agent.hostID] == .connected)
+        if let folder { files?.go(to: folder) }
     }
 
     /// Files closed, by its button, a swipe or a path sent to the message.
@@ -553,6 +554,7 @@ struct AgentDetailView: View {
                             onClosed: onClosed,
                             showChanges: offersChanges ? { changes.open() } : nil,
                             showFiles: offersFiles ? { showFiles() } : nil,
+                            showFolder: offersFiles ? { showFiles(at: $0) } : nil,
                             workspaceDrawer: drawer,
                             selectSurface: { selectSurface($0) })
                     }
