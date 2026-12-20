@@ -228,10 +228,14 @@ private struct ChatMarkdownBlockView: View {
             }
         case .code(let language):
             VStack(alignment: .leading, spacing: 4) {
-                if let language, !language.isEmpty {
-                    Text(language)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .center, spacing: 0) {
+                    if let language, !language.isEmpty {
+                        Text(language)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    ChatCodeCopyButton(source: block.codeSource ?? block.text)
                 }
                 let baseContent = fileOpener != nil && block.hasFileLinks
                     ? block.styledContentWithFileLinks : block.content
@@ -450,6 +454,34 @@ struct ChatMarkdownTableLayout: Layout {
         return stride(from: 0, to: subviews.count, by: columns).map { start in
             subviews[start..<min(start + columns, subviews.count)]
                 .map { $0.sizeThatFits(cellProposal).height }.max() ?? 0
+        }
+    }
+}
+
+private struct ChatCodeCopyButton: View {
+    let source: String
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = source
+            copied = true
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .padding(.vertical, -10)
+        .padding(.trailing, -10)
+        .accessibilityLabel(copied ? "Copied" : "Copy Code")
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
         }
     }
 }
