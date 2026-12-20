@@ -382,7 +382,7 @@ package final class ConsoleWorkspaceGroupStore {
     package private(set) var collapsedGroupIDs: Set<ConsoleWorkspaceGroup.ID>
     package private(set) var revision: UInt64 = 0
 
-    @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults
 
     package init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
