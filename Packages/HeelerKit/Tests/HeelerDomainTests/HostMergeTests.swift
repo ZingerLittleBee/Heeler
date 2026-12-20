@@ -109,7 +109,7 @@ struct HostMergeTests {
         for host in [first, second] {
             await knownHosts.replaceTrust(ofHost: host.id, with: [key])
         }
-        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let defaults = InMemoryUserDefaults()
         let merge = HostMergeStore(store: store, defaults: defaults)
         var moved: [(Host.ID, Host.ID)] = []
         let dependencies = HostMergeDependencies(
@@ -132,7 +132,7 @@ struct HostMergeTests {
         let store = HostStore(volatileHosts: [first, second])
         let knownHosts = InMemoryKnownHostsStore()
         for host in [first, second] { await knownHosts.replaceTrust(ofHost: host.id, with: [key]) }
-        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let defaults = InMemoryUserDefaults()
         let dependencies = HostMergeDependencies(knownHosts: knownHosts)
         let merge = HostMergeStore(store: store, defaults: defaults)
         await merge.refresh(dependencies: dependencies)
@@ -151,7 +151,7 @@ struct HostMergeTests {
     @Test func pinsLayoutsAndDraftsMoveToTheKeptHost() throws {
         let from = UUID()
         let into = UUID()
-        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let defaults = InMemoryUserDefaults()
         let pins = PinnedAgentsStore(defaults: defaults, isProtectedDataAvailable: { true })
         pins.togglePin(hostID: from, paneID: "w1:p1")
         pins.togglePin(hostID: into, paneID: "w1:p2")
@@ -169,7 +169,7 @@ struct HostMergeTests {
     @Test func pinnedWorkspacesMoveToTheKeptHost() {
         let from = UUID()
         let into = UUID()
-        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let defaults = InMemoryUserDefaults()
         let pins = PinnedWorkspacesStore(defaults: defaults, isProtectedDataAvailable: { true })
         pins.togglePin(hostID: from, primaryKey: "w1")
         pins.togglePin(hostID: from, primaryKey: "w2")
@@ -256,7 +256,7 @@ struct HostMergeTests {
         let from = UUID()
         let into = UUID()
         let other = UUID()
-        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let defaults = InMemoryUserDefaults()
         let store = AgentRowLayoutStore(defaults: defaults, isProtectedDataAvailable: { true })
         let custom = AgentRowLayout(rows: [[.init(.pane)]])
         try store.setLayout(custom, for: from)
@@ -272,7 +272,7 @@ struct HostMergeTests {
     }
 
     @Test func recentLaunchChoicesAndDirectoriesFollowTheMerge() {
-        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let defaults = InMemoryUserDefaults()
         let store = RecentLaunchStore(defaults: defaults)
         let from = UUID()
         let into = UUID()
@@ -294,7 +294,7 @@ struct HostMergeTests {
     }
 
     @Test func usageChoicesMoveUnlessTheKeptHostHasOne() {
-        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let defaults = InMemoryUserDefaults()
         let from = UUID()
         let into = UUID()
         let field = AgentUsageSettings.Field.readsUsage
