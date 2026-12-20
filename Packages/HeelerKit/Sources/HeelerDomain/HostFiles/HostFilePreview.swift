@@ -84,6 +84,7 @@ package final class HostFilePreview: Identifiable {
     /// Chat resolves the written path on open, so home lookup failures use
     /// the same failure view and retry action as the file read itself.
     @ObservationIgnored private var resolvePath: (() async throws -> String)?
+    @ObservationIgnored private let openFolder: (@MainActor (String) -> Void)?
     package let name: String
     /// Optional short display title (such as `Video #1` when opened from a Chat
     /// staged video link) shown in the navigation bar while keeping `name` for
@@ -137,10 +138,12 @@ package final class HostFilePreview: Identifiable {
     package init(
         path: String, name: String, displayTitle: String? = nil, size: UInt64?, modified: Date?,
         files: ChatHostFiles, hostID: Host.ID, openedBy opener: String, cache: HostFileCache,
-        pace: HostFilePace, resolvePath: (() async throws -> String)? = nil
+        pace: HostFilePace, resolvePath: (() async throws -> String)? = nil,
+        openFolder: (@MainActor (String) -> Void)? = nil
     ) {
         self.path = path
         self.resolvePath = resolvePath
+        self.openFolder = openFolder
         self.name = name
         self.displayTitle = displayTitle
         self.size = size
@@ -313,6 +316,10 @@ package final class HostFilePreview: Identifiable {
             }
             pace.roundTrip(took: asked.duration(to: .now))
             guard isCurrentLoad(generation) else { return }
+            if status.kind == .directory, let openFolder {
+                openFolder(path)
+                return
+            }
             guard status.kind == .regular, let size = status.size else {
                 phase = .failed(String(localized: "This is not a file Files can open."))
                 return
