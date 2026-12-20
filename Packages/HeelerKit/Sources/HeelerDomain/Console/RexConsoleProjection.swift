@@ -2285,7 +2285,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     private nonisolated static func sftpFileRange(_ range: RemoteFileRange) -> RemoteFileRange {
         let path = RemoteFilePath.windowsForSFTP(range.path)
         guard path != range.path else { return range }
-        return RemoteFileRange(path: path, offset: range.offset, maxBytes: range.maxBytes)
+        return RemoteFileRange(
+            path: path, offset: range.offset, maxBytes: range.maxBytes, skipFileSize: range.skipFileSize)
     }
 
     /// New Terminal starts in the account's home directory and browses with
