@@ -525,6 +525,28 @@
         }
       }
     },
+    "%@ can't switch models here. Change it in the terminal and Heeler shows the new one." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ではここでモデルを切り替えられません。ターミナルで変更すると、Heeler に新しいモデルが表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 无法在此切换模型。请在终端中更改，Heeler 会显示新的模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 無法在此切換模型。請在終端機中變更，Heeler 會顯示新的模型。"
+          }
+        }
+      }
+    },
     "%@ certificate" : {
       "localizations" : {
         "ja" : {
@@ -18787,6 +18809,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "由 Heeler 启动的 Claude Code Agent 已会自动报告状态。添加 Hook 后，你自己启动的 Agent 也能如此。"
+          }
+        }
+      }
+    },
+    "Claude Code Answers" : {
+      "comment" : "Host detail section header",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Codeへの回答"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 回答"
           }
         }
       }
@@ -37950,6 +37995,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 透過 %@ 上的 gh 搜尋 GitHub。在它連線之前，只能顯示先前讀取的列表。"
+          }
+        }
+      }
+    },
+    "Heeler sent the answer but Claude Code hasn't confirmed it yet. Check the terminal before sending again." : {
+      "comment" : "Chat notice when a Claude Code answer is unconfirmed",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を送信しましたが、Claude Codeはまだ確認していません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Claude Code 尚未确认。再次发送前请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Claude Code 尚未確認。再次傳送前請檢查終端機。"
           }
         }
       }
@@ -63117,6 +63185,28 @@
         }
       }
     },
+    "Reading the models from the Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストからモデルを読み込んでいます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在从主机读取模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在從主機讀取模型。"
+          }
+        }
+      }
+    },
     "Reading…" : {
       "localizations" : {
         "ja" : {
@@ -76385,6 +76475,28 @@
         }
       }
     },
+    "Switching to %@ when the Agent is idle" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントがアイドルになったら %@ に切り替えます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 空闲时切换到 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理閒置時切換到 %@"
+          }
+        }
+      }
+    },
     "Switching…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -77990,6 +78102,72 @@
         }
       }
     },
+    "That model doesn't support this thinking level." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルはこの思考レベルに対応していません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该模型不支持此推理强度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該模型不支援此推理強度。"
+          }
+        }
+      }
+    },
+    "That model has no API key on this Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルのAPIキーがこのホストにありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机上没有该模型的 API 密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主機上沒有該模型的 API 金鑰。"
+          }
+        }
+      }
+    },
+    "That model is no longer available on this Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルはこのホストで利用できなくなりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该模型在此主机上已不可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該模型在此主機上已不可用。"
+          }
+        }
+      }
+    },
     "That option isn't on the screen any more." : {
       "localizations" : {
         "ja" : {
@@ -78052,6 +78230,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agent 無法產生或儲存標題。"
+          }
+        }
+      }
+    },
+    "The Agent did not confirm the change." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが変更を確認しませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 未确认此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理未確認此變更。"
           }
         }
       }
@@ -78610,6 +78810,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法识别该 Agent 进程。"
+          }
+        }
+      }
+    },
+    "The Agent refused the change." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが変更を拒否しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 拒绝了此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理拒絕了此變更。"
           }
         }
       }
@@ -92342,6 +92564,28 @@
         }
       }
     },
+    "This version can't change the thinking level." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このバージョンでは思考レベルを変更できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本无法更改推理强度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本無法變更推理強度。"
+          }
+        }
+      }
+    },
     "This version of Rex is not supported" : {
       "localizations" : {
         "zh-Hans" : {
@@ -95180,6 +95424,28 @@
         }
       }
     },
+    "Update Heeler's extension on this Host to switch models here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここでモデルを切り替えるには、このホストの Heeler 拡張機能を更新してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请更新此主机上的 Heeler 扩展，以便在此切换模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請更新此主機上的 Heeler 擴充功能，以便在此切換模型。"
+          }
+        }
+      }
+    },
     "Update Heeler, then reconnect." : {
       "localizations" : {
         "ja" : {
@@ -95436,6 +95702,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新步驟（%1$lld/%2$lld）"
+          }
+        }
+      }
+    },
+    "Update the Heeler plugin on this Host, then try again. Nothing was written." : {
+      "comment" : "Shown when the plugin has not placed the Claude Code answer script",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このHostのHeelerプラグインを更新してから、もう一度お試しください。何も書き込まれていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先更新此主机上的 Heeler 插件，然后重试。未写入任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先更新此主機上的 Heeler 外掛程式，然後再試一次。未寫入任何內容。"
           }
         }
       }
@@ -99124,6 +99413,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Windows 設定指南"
+          }
+        }
+      }
+    },
+    "With these hooks, Chat hands your answers to Claude Code instead of typing them. Needs the Heeler plugin on this Host." : {
+      "comment" : "Host detail footer for Claude Code answer hooks",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのフックを追加すると、Chatは回答を入力する代わりにClaude Codeへ直接渡します。このHostにHeelerプラグインが必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加这些钩子后，Chat 会把你的回答直接交给 Claude Code，而不是逐键输入。需要在此主机上安装 Heeler 插件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入這些掛鉤後，Chat 會把你的回答直接交給 Claude Code，而不是逐鍵輸入。需要在此主機上安裝 Heeler 外掛程式。"
           }
         }
       }
