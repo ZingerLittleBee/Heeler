@@ -8,6 +8,8 @@ extension ComposerButton {
         case .add: String(localized: "Add")
         case .commandMode: String(localized: "Command Mode")
         case .links: String(localized: "Attach Links")
+        case .model: String(localized: "Model")
+        case .effort: String(localized: "Effort")
         case .voice: String(localized: "Voice Input")
         }
     }
@@ -17,6 +19,8 @@ extension ComposerButton {
         case .add: "plus"
         case .commandMode: "exclamationmark"
         case .links: "link"
+        case .model: "cpu"
+        case .effort: "brain"
         case .voice: "mic"
         }
     }

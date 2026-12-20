@@ -435,6 +435,67 @@ struct QuestionFormTests {
         #expect(review.subject.reviewAnswers.map(\.answer) == ["Red", answer])
     }
 
+    @Test func aWaitingHookTakesClaudesAnswersWithoutKeys() async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let hook = FakeClaudeHook(outcome: .delivered)
+        let store = try await Self.store(tui, request: Self.claudeRequest, hook: hook)
+
+        await store.submit([.options([0, 2]), .text("Medium\nplease")])
+
+        #expect(await hook.choices == [.answers(["Red, Blue", "Medium\nplease"])])
+        #expect(await tui.keys.isEmpty)
+        #expect(store.content == .none)
+    }
+
+    @Test(arguments: [nil, ClaudeAnswer.Outcome.absent])
+    func claudeGetsKeysWithoutAWaitingHook(_ outcome: ClaudeAnswer.Outcome?) async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let store = try await Self.store(tui, request: Self.claudeRequest, hook: FakeClaudeHook(outcome: outcome))
+
+        await store.submit([.options([0, 2]), .text("Medium")])
+
+        #expect(await !tui.keys.isEmpty)
+    }
+
+    @Test(arguments: [ClaudeAnswer.Outcome.delivered, ClaudeAnswer.Outcome.unknown])
+    func claudeHookDeclineWithNoteDoesNotRecoverNoteIntoComposer(_ outcome: ClaudeAnswer.Outcome) async throws {
+        let screen = try ScreenFixture.screen("claude-03-bash-touch-permission")
+        let request = ChatPendingRequest(
+            entryID: ChatEntryID("tool:bash"), callID: "toolu_bash", kind: .command, toolName: "Bash",
+            summary: "touch heeler-probe.txt")
+        let hook = FakeClaudeHook(outcome: outcome)
+        let box = ScreenBox(screen: screen)
+        var io = BlockedScreenIO(
+            readScreen: { await box.read() },
+            sendKeys: { _ in },
+            paste: { _ in })
+        io.prepareClaudeAnswer = { choice, _ in await hook.prepare(choice) }
+        let store = BlockedCardStore(program: .claude, io: io, clock: ManualClock().clock)
+        let unsent = UnsentTextStore()
+        var recovered: [String] = []
+        store.unsentAnswers = unsent.text(of: ConsoleAgent.ID(hostID: UUID(), paneID: "pane-1"))
+        store.onRecoverUnsentAnswer = { recovered.append($0) }
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .card(let card) = store.content,
+              let decline = card.dialog.options.first(where: { $0.role == .decline })
+        else {
+            Issue.record("Expected Claude Bash permission card with decline option, got \(store.content)")
+            return
+        }
+
+        store.keepTypedAnswer("Use marker c instead", field: 0, on: card)
+        await box.closeAfterRead()
+        await store.perform(.amend(ordinal: decline.ordinal, note: "Use marker c instead"), shownCard: card)
+        store.update(activity: .idle)
+        await store.refresh()
+
+        #expect(await hook.choices == [.denyWithNote("Use marker c instead")])
+        #expect(recovered.isEmpty)
+    }
+
     @Test func ompFormDataIsKeyedByControlName() throws {
         let request = ChatPendingRequest(
             entryID: ChatEntryID("omp:ask"), callID: "call_1", kind: .question, toolName: "ask", summary: "Size?",
@@ -853,14 +914,20 @@ struct QuestionFormTests {
     }
 
     /// A store showing the drawn program's first page as a form.
-    private static func store(_ tui: FakeQuestionTUI, request: ChatPendingRequest) async throws -> BlockedCardStore {
-        let store = BlockedCardStore(
-            program: await tui.program,
-            io: BlockedScreenIO(
-                readScreen: { await tui.read() },
-                sendKeys: { await tui.send($0) },
-                paste: { await tui.paste($0) }),
-            clock: ManualClock().clock)
+    private static func store(
+        _ tui: FakeQuestionTUI, request: ChatPendingRequest, hook: FakeClaudeHook? = nil
+    ) async throws -> BlockedCardStore {
+        var io = BlockedScreenIO(
+            readScreen: {
+                if let hook, await hook.answered { return ANSIScreen(rows: []) }
+                return await tui.read()
+            },
+            sendKeys: { await tui.send($0) },
+            paste: { await tui.paste($0) })
+        if let hook {
+            io.prepareClaudeAnswer = { choice, _ in await hook.prepare(choice) }
+        }
+        let store = BlockedCardStore(program: await tui.program, io: io, clock: ManualClock().clock)
         store.update(transcript: ChatTranscript(entries: [], pendingRequests: [request]))
         store.update(activity: .blocked)
         await store.refresh()
@@ -1742,6 +1809,51 @@ struct QuestionFormTests {
         func paste(_ text: String) {
             pasted.append(text)
         }
+    }
+}
+
+private actor ScreenBox {
+    private var screen: ANSIScreen
+    private var closesOnNextRead = false
+
+    init(screen: ANSIScreen) {
+        self.screen = screen
+    }
+
+    func closeAfterRead() {
+        closesOnNextRead = true
+    }
+
+    func read() -> ANSIScreen {
+        let current = screen
+        if closesOnNextRead {
+            closesOnNextRead = false
+            screen = ANSIScreen(rows: [])
+        }
+        return current
+    }
+}
+
+private actor FakeClaudeHook {
+    private let outcome: ClaudeAnswer.Outcome?
+    private(set) var choices: [ClaudeAnswer.Choice] = []
+    private(set) var answered = false
+
+    init(outcome: ClaudeAnswer.Outcome?) {
+        self.outcome = outcome
+    }
+
+    func prepare(_ choice: ClaudeAnswer.Choice) -> ClaudeAnswer.Delivery? {
+        choices.append(choice)
+        guard let outcome else { return nil }
+        return {
+            await self.deliver(outcome)
+        }
+    }
+
+    private func deliver(_ outcome: ClaudeAnswer.Outcome) -> ClaudeAnswer.Outcome {
+        answered = outcome == .delivered
+        return outcome
     }
 }
 

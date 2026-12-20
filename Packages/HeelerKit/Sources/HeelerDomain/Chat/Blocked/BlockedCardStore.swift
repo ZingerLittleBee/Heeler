@@ -586,6 +586,11 @@ package final class BlockedCardStore {
            await answeredAgy(request, on: shown) {
             return
         }
+        if shownCard == nil || shownCard == shown, let request = shown.request,
+           let choice = ClaudeAnswer.choice(action, on: shown.dialog, request: request),
+           await answeredClaude(choice, request, on: shown, action: action) {
+            return
+        }
         if program == .omp, shown.dialog.kind == .ompQuestion, shownCard == nil || shownCard == shown,
            let request = shown.request, request.questions.count == 1,
            let answer = Self.formAnswer(action, on: shown.dialog),
@@ -737,6 +742,11 @@ package final class BlockedCardStore {
         if shown.dialog.kind == .agyQuestion, shownCard == nil || shownCard == shown,
            let request = AgyAnswer.request(questions: form.questions.map(\.text), answers: answers),
            await answeredAgy(request, on: shown) {
+            return
+        }
+        if shown.dialog.kind == .claudeQuestion, shownCard == nil || shownCard == shown, let request = shown.request,
+           let choice = ClaudeAnswer.answers(for: request, answers),
+           await answeredClaude(choice, request, on: shown) {
             return
         }
         if program == .omp, shown.takesData || shown.dialog.kind == .ompQuestion,
@@ -1033,6 +1043,57 @@ package final class BlockedCardStore {
         case .absent:
             progress = .ready
             return false
+        }
+        return true
+    }
+
+    private func answeredClaude(
+        _ choice: ClaudeAnswer.Choice, _ request: ChatPendingRequest, on shown: BlockedCard,
+        action: DialogAction? = nil
+    ) async -> Bool {
+        guard let prepare = io.prepareClaudeAnswer else { return false }
+        progress = .acting
+        notice = nil
+        closedPromptNotice = nil
+        let fingerprint = shown.dialog.fingerprint
+        guard let deliver = try? await prepare(choice, request),
+              let current = await observeBeforeActing(), current.result.fingerprint == fingerprint
+        else {
+            progress = .ready
+            return false
+        }
+        let outcome: ClaudeAnswer.Outcome
+        do {
+            outcome = try await deliver()
+        } catch {
+            finish(notice: Self.sendFailure(error))
+            return true
+        }
+        switch outcome {
+        case .absent:
+            progress = .ready
+            return false
+        case .unknown:
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
+            unconfirmedFingerprint = fingerprint
+            finish(notice: String(localized: "Heeler sent the answer but Claude Code hasn't confirmed it yet. Check the terminal before sending again."))
+        case .delivered:
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
+            await io.recordAnswer?(choice.declines ? .decline : .answer)
+            let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
+            if closed.isMet, let last = closed.last {
+                progress = .ready
+                unconfirmedFingerprint = nil
+                quietSince = clock.now()
+                if let action { record(action, on: shown) }
+                present(last)
+            } else {
+                unconfirmedFingerprint = fingerprint
+                if let last = closed.last?.result.fingerprint, last.matches(fingerprint) {
+                    unconfirmedFingerprint = fingerprint.merging(last)
+                }
+                finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
+            }
         }
         return true
     }
