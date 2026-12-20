@@ -5,6 +5,7 @@ package struct ChatSideQuestionObservation: Equatable, Sendable {
     package enum Phase: Equatable, Sendable {
         case answering
         case answered(String)
+        case cancelled
         case failed(String)
         case ended
     }
@@ -39,6 +40,30 @@ package struct ChatSideQuestionObservation: Equatable, Sendable {
             return ChatSideQuestionObservation(
                 id: item.id, question: item.question, phase: phase, finishedAt: item.lastActivityAt)
         }
+    }
+}
+
+package struct ChatSideQuestionPoll: Equatable, Sendable {
+    package var observations: [ChatSideQuestionObservation]
+    package var isLive: Bool
+    package var agySnapshot: AgySideQuestionSnapshot?
+
+    package init(
+        observations: [ChatSideQuestionObservation] = [],
+        isLive: Bool = true,
+        agySnapshot: AgySideQuestionSnapshot? = nil
+    ) {
+        self.observations = observations
+        self.isLive = isLive
+        self.agySnapshot = agySnapshot
+    }
+
+    package var hasWorking: Bool {
+        observations.contains { $0.phase == .answering }
+    }
+
+    package var holdsActivePace: Bool {
+        isLive && hasWorking
     }
 }
 
@@ -247,13 +272,17 @@ package struct ChatSideChat: Equatable, Sendable {
                     sourceID: observation.id))
             apply(observation, to: entries.count - 1, at: date, markUnread: false)
         }
-        let recorded = entries.filter { $0.origin == .chat && $0.sourceID != nil }.map(\.askEpoch).max() ?? 0
+        let recordedEntries = entries.filter { $0.origin == .chat && $0.sourceID != nil }
         let unread = observations.filter { observation in
             observation.question == nil && !claimed.contains(observation.id)
                 && !forgottenSourceIDs.contains(observation.id)
         }
         forgottenQuestions.removeAll { forgotten in
-            forgotten.askEpoch < recorded
+            let overtaken = recordedEntries.contains { entry in
+                entry.askEpoch > forgotten.askEpoch
+                    && ChatSideQuestionRules.matches(entry.question, forgotten.question)
+            }
+            return overtaken
                 && !unread.contains { firstSeenEpochs[$0.id, default: 0] >= forgotten.askEpoch }
         }
     }
@@ -296,6 +325,10 @@ package struct ChatSideChat: Equatable, Sendable {
                     entries[index].answeredAt = observation.finishedAt.map { max($0, entries[index].askedAt) } ?? date
                     if markUnread, entries[index].origin == .chat { entries[index].isUnread = true }
                 }
+            }
+        case .cancelled:
+            if entries[index].state.isActive || entries[index].state == .unconfirmed {
+                entries[index].state = .cancelled
             }
         case .failed(let reason):
             if entries[index].state.isActive || entries[index].state == .unconfirmed {

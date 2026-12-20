@@ -19,7 +19,7 @@ import HeelerCore
 /// ended, so turns record when they started only, and Chat shows no time
 /// worked rather than one that leaves out the reply.
 package struct AgyTranscriptReducer: ChatTranscriptReducer {
-    package static let revision = 12
+    package static let revision = 13
 
     private var steps: [UInt64: AgyStep] = [:]
     private var orderedSteps: [AgyStep] = []
@@ -421,13 +421,22 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
             let request = step.request
             let text = request?.text ?? ""
             let images = step.media.filter { $0.mimeType?.hasPrefix("image/") == true }.count
+            let isPromptCut = (step.isTruncated || step.isContentShortened) && request?.isComplete != true
             open = OpenTurn(turn: nil, isAboveWindow: false, startedAt: step.createdAt, isCompact: text == "/compact")
             let id = Self.id(step)
-            let content: ChatEntry.Content =
-                text.isEmpty && images == 0
-                ? .notice(ChatNotice(kind: .system, title: String(localized: "Message exceeds the preview limit")))
-                : .user(ChatUserMessage(text: text, imageCount: images))
-            place(content, id: id, step)
+            if text.isEmpty && images == 0 {
+                place(
+                    .notice(ChatNotice(kind: .system, title: String(localized: "Message exceeds the preview limit"))),
+                    id: id, step)
+            } else {
+                let shownText = isPromptCut && !text.hasSuffix("…") ? text + "…" : text
+                place(.user(ChatUserMessage(text: shownText, imageCount: images)), id: id, step)
+                if isPromptCut {
+                    place(
+                        .notice(ChatNotice(kind: .system, title: String(localized: "Message exceeds the preview limit"))),
+                        id: Self.id(step, "truncated"), step)
+                }
+            }
             transcript.latestPromptOffset = step.offset
             if let request, request.isComplete, !request.text.isEmpty {
                 transcript.recordedPrompts.append(ChatRecordedPrompt(offset: step.offset, text: request.text, entryID: id))
@@ -486,11 +495,26 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
                 calls[index].turnEnd = .movedOn
             }
             pending.removeAll()
+            let isContentCut = step.isTruncated || step.isContentShortened
             if let thinking = step.thinking, !thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                place(.reasoning(ChatReasoning(text: thinking)), id: Self.id(step, "thinking"), step)
+                let shownThinking =
+                    (step.isTruncated || step.isThinkingShortened)
+                    ? Self.truncatedMarkdown(thinking)
+                    : thinking
+                place(.reasoning(ChatReasoning(text: shownThinking)), id: Self.id(step, "thinking"), step)
             }
             if let text = step.content, !text.isEmpty {
-                place(.assistant(ChatAssistantMessage(text: text)), id: Self.id(step, "text"), step)
+                let shownText = isContentCut ? Self.truncatedMarkdown(text) : text
+                place(.assistant(ChatAssistantMessage(text: shownText)), id: Self.id(step, "text"), step)
+                if isContentCut {
+                    place(
+                        .notice(ChatNotice(kind: .system, title: String(localized: "Message exceeds the preview limit"))),
+                        id: Self.id(step, "truncated"), step)
+                }
+            } else if isContentCut, !step.isPlannerError, step.calls.isEmpty {
+                place(
+                    .notice(ChatNotice(kind: .system, title: String(localized: "Message exceeds the preview limit"))),
+                    id: Self.id(step, "truncated"), step)
             }
             if step.isPlannerError {
                 let entryID = Self.id(step, "error")
@@ -1163,6 +1187,33 @@ package struct AgyTranscriptReducer: ChatTranscriptReducer {
         private static func notice(kind: ChatNotice.Kind, title: String, text: String?) -> ChatNotice {
             let detail = text.map { ChatToolPreview(capping: $0).text }
             return ChatNotice(kind: kind, title: title, detail: detail, rawDetail: detail == text ? nil : text)
+        }
+
+        private static func truncatedMarkdown(_ text: String) -> String {
+            var openFence: String?
+            for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+                let trimmed = line.drop { $0 == " " || $0 == "\t" }
+                if let active = openFence {
+                    if trimmed.hasPrefix(active),
+                        trimmed.drop(while: { $0 == active.first }).allSatisfy(\.isWhitespace)
+                    {
+                        openFence = nil
+                    }
+                } else if trimmed.hasPrefix("```") {
+                    openFence = String(trimmed.prefix { $0 == "`" })
+                } else if trimmed.hasPrefix("~~~") {
+                    openFence = String(trimmed.prefix { $0 == "~" })
+                }
+            }
+            var result = text
+            if let openFence {
+                if !result.hasSuffix("\n") { result += "\n" }
+                result += openFence
+            }
+            if !result.hasSuffix("…") {
+                result += "\n\n…"
+            }
+            return result
         }
 
         /// The `<summary>` a checkpoint holds, without the instructions agy
