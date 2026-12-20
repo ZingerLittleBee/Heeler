@@ -2269,6 +2269,26 @@ package final class ConsoleStore {
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
         }
+        if program == .claude, hostProjection is HostConsoleProjection {
+            let projection = hostProjection
+            let availability = ClaudeAnswer.Availability()
+            source.screen.prepareClaudeAnswer = { [weak self] choice, request in
+                guard let self, await !availability.skips else { return nil }
+                let info = try await self.projection(for: hostID).processInfo(paneID: paneID)
+                let pids = info.foregroundProcesses?.map(\.pid) ?? []
+                guard !pids.isEmpty else { return nil }
+                let listing = ClaudeAnswer.listScript(processIDs: pids)
+                let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(listing) }
+                if ClaudeAnswer.isOff(stdout: output) { await availability.noteOff() }
+                guard let decision = ClaudeAnswer.decision(choice, for: request, among: ClaudeAnswer.waiting(stdout: output))
+                else { return nil }
+                let script = ClaudeAnswer.deliveryScript(name: decision.name, payload: decision.payload)
+                return {
+                    ClaudeAnswer.outcome(
+                        stdout: try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) })
+                }
+            }
+        }
         if program == .codex, hostProjection is HostConsoleProjection {
             source.screen.answerCodex = { [weak self] choice in
                 guard let self,
@@ -6138,6 +6158,29 @@ package final class ConsoleStore {
             place: { [weak self] in
                 guard let self else { throw TransportError.cancelled }
                 _ = try await tmux(of: self).placeClaudeCodeHooks()
+            })
+    }
+
+    package func claudeAnswerHooksFlow(on hostID: Host.ID) -> ClaudeCodeHooksFlow {
+        let services: @MainActor @Sendable () async throws -> any HostServices = { [weak self] in
+            guard let self else { throw TransportError.cancelled }
+            return try await self.harnessEditServices(on: hostID)
+        }
+        return ClaudeCodeHooksFlow(
+            purpose: .answers,
+            services: services,
+            locate: {
+                let output = try await services().runPiQuestionAnswer(Data("printf '%s' \"$HOME\"\n".utf8))
+                guard output.hasPrefix("/") else {
+                    throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                }
+                return HostHelperProbe.Locations(home: output, dataHome: output, configHome: output)
+            },
+            place: {
+                let check = "[ -r \"$HOME/\(ClaudeAnswer.folder)/hook.sh\" ] && echo yes\n"
+                guard try await services().runPiQuestionAnswer(Data(check.utf8)).hasPrefix("yes") else {
+                    throw ClaudeAnswerHooks.ScriptMissing()
+                }
             })
     }
 

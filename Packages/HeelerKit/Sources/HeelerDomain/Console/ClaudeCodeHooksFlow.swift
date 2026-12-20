@@ -45,6 +45,12 @@ package final class ClaudeCodeHooksFlow {
         case failed(String)
     }
 
+    package enum Purpose: Sendable {
+        case status
+        case answers
+    }
+
+    package let purpose: Purpose
     package private(set) var phase: Phase = .loading
     package private(set) var roots: [Root] = []
     package private(set) var states: [Root.ID: RootState] = [:]
@@ -56,7 +62,9 @@ package final class ClaudeCodeHooksFlow {
 
     /// Heeler's own folder, which an addition places the script and the
     /// settings a launch passes in. Nil until the Host says where.
-    package var scriptFolder: String? { locations.map { ClaudeCodeHooks.folder(dataHome: $0.dataHome) } }
+    package var scriptFolder: String? {
+        purpose == .status ? locations.map { ClaudeCodeHooks.folder(dataHome: $0.dataHome) } : nil
+    }
     private let services: @MainActor @Sendable () async throws -> any HostServices
     private let locate: @MainActor @Sendable () async throws -> HostHelperProbe.Locations
     private let place: @MainActor @Sendable () async throws -> Void
@@ -64,10 +72,12 @@ package final class ClaudeCodeHooksFlow {
     /// `locate` finds the Host's home and data home; `place` puts Heeler's script
     /// and the stored tmux paths it runs on the Host.
     package init(
+        purpose: Purpose = .status,
         services: @escaping @MainActor @Sendable () async throws -> any HostServices,
         locate: @escaping @MainActor @Sendable () async throws -> HostHelperProbe.Locations,
         place: @escaping @MainActor @Sendable () async throws -> Void
     ) {
+        self.purpose = purpose
         self.services = services
         self.locate = locate
         self.place = place
@@ -116,7 +126,12 @@ package final class ClaudeCodeHooksFlow {
             var roots = [Root(accountName: nil, path: RemoteFilePath.join(locations.home, ".claude"))]
             let unreadable: Bool
             do {
-                let file = try UsageAccountFile.decode(try await editor.read(Self.accountFile(dataHome: locations.dataHome)))
+                let data =
+                    switch purpose {
+                    case .status: try await editor.read(Self.accountFile(dataHome: locations.dataHome))
+                    case .answers: try await Self.accounts(try await services())
+                    }
+                let file = try UsageAccountFile.decode(data)
                 for account in file.accounts(for: .claude) where !roots.contains(where: { $0.path == account.directory }) {
                     roots.append(Root(accountName: account.name, path: account.directory))
                 }
@@ -148,10 +163,14 @@ package final class ClaudeCodeHooksFlow {
         guard let locations else { return }
         let previous = states[root.id]
         states[root.id] = .reading
+        let script = script(in: locations)
         let edit =
-            adding
-            ? ClaudeCodeHooks.addition(root: root.path, script: ClaudeCodeHooks.scriptPath(dataHome: locations.dataHome))
-            : ClaudeCodeHooks.removal(root: root.path)
+            switch purpose {
+            case .status:
+                adding ? ClaudeCodeHooks.addition(root: root.path, script: script) : ClaudeCodeHooks.removal(root: root.path)
+            case .answers:
+                adding ? ClaudeAnswerHooks.addition(root: root.path, script: script) : ClaudeAnswerHooks.removal(root: root.path)
+            }
         do {
             switch try await HarnessConfigEditor(files: try await services()).propose(edit) {
             case .change(let change): states[root.id] = .review(change, adding: adding)
@@ -185,6 +204,20 @@ package final class ClaudeCodeHooksFlow {
         await read(root)
     }
 
+    private static func accounts(_ services: any HostServices) async throws -> Data? {
+        guard let files = services as? any HostNotificationFiles else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        return try await files.readUsageAccountFile()
+    }
+
+    private func script(in locations: HostHelperProbe.Locations) -> String {
+        switch purpose {
+        case .status: ClaudeCodeHooks.scriptPath(dataHome: locations.dataHome)
+        case .answers: ClaudeAnswerHooks.scriptPath(home: locations.home)
+        }
+    }
+
     private func read(_ root: Root) async {
         guard let locations else { return }
         let previous = states[root.id]
@@ -199,8 +232,11 @@ package final class ClaudeCodeHooksFlow {
     private func readState(of root: Root, locations: HostHelperProbe.Locations) async throws -> RootState {
         do {
             let current = try await HarnessConfigEditor(files: try await services()).read(root.settingsPath)
-            let script = ClaudeCodeHooks.scriptPath(dataHome: locations.dataHome)
-            return .read(ClaudeCodeHooks.presence(in: current, script: script))
+            let script = script(in: locations)
+            return .read(
+                purpose == .status
+                    ? ClaudeCodeHooks.presence(in: current, script: script)
+                    : ClaudeAnswerHooks.presence(in: current, script: script))
         } catch where HarnessConfigEditMessage.isCancellation(error) {
             throw error
         } catch let error as HarnessConfigEditError {
