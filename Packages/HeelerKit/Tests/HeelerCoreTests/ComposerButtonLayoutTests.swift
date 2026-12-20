@@ -10,7 +10,7 @@ struct ComposerButtonLayoutTests {
         let layout = ComposerButtonLayout.standard
         #expect(layout.left == [.add, .commandMode, .links])
         #expect(layout.right == [.voice])
-        #expect(layout.hidden.isEmpty)
+        #expect(layout.hidden == [.model, .effort])
         #expect(layout.isValid)
     }
 
@@ -35,7 +35,7 @@ struct ComposerButtonLayoutTests {
         let layout = ComposerButtonLayout.standard
         #expect(layout.movedAcross(.voice) == layout)
         let hidden = layout.hiding(.voice)
-        #expect(hidden.hidden == [.voice])
+        #expect(hidden.hidden == [.model, .effort, .voice])
         #expect(hidden.showing(.voice, on: .left).right == [.voice])
         #expect(!ComposerButtonLayout(left: [.voice], right: []).isValid)
     }
@@ -43,7 +43,7 @@ struct ComposerButtonLayoutTests {
     @Test func hidingAndShowingRoundTrip() {
         let layout = ComposerButtonLayout.standard.hiding(.links)
         #expect(layout.left == [.add, .commandMode])
-        #expect(layout.hidden == [.links])
+        #expect(layout.hidden == [.links, .model, .effort])
         #expect(layout.showing(.links, on: .right).right == [.voice, .links])
         #expect(layout.showing(.links, on: .left) == ComposerButtonLayout.standard)
         #expect(layout.showing(.add, on: .right) == layout)

@@ -213,7 +213,7 @@ extension ConsoleStore {
             transcriptRoot: transcriptRoot)
     }
 
-    private static func resumeTranscriptRoot(for program: ChatProgram, accountDirectory: String?) -> String? {
+    package nonisolated static func resumeTranscriptRoot(for program: ChatProgram, accountDirectory: String?) -> String? {
         guard let root = normalizedTranscriptRoot(accountDirectory) else { return nil }
         switch program {
         case .claude, .codex, .grok, .agy:

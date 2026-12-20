@@ -31,6 +31,7 @@ struct AgentChatSurfaceView: View {
     private let showChanges: (() -> Void)?
     /// Opens Files over this screen; nil hides the menu entry.
     private let showFiles: (() -> Void)?
+    private let showFolder: ((String) -> Void)?
     private let workspaceDrawer: WorkspaceTerminalDrawer?
     /// Swaps the detail back to the Agent terminal.
     private let selectSurface: (AgentDetailSurface) -> Void
@@ -100,6 +101,7 @@ struct AgentChatSurfaceView: View {
         onClosed: @escaping () -> Void,
         showChanges: (() -> Void)?,
         showFiles: (() -> Void)? = nil,
+        showFolder: ((String) -> Void)? = nil,
         workspaceDrawer: WorkspaceTerminalDrawer?,
         selectSurface: @escaping (AgentDetailSurface) -> Void
     ) {
@@ -116,6 +118,7 @@ struct AgentChatSurfaceView: View {
         self.onClosed = onClosed
         self.showChanges = showChanges
         self.showFiles = showFiles
+        self.showFolder = showFolder
         self.workspaceDrawer = workspaceDrawer
         self.selectSurface = selectSurface
         // Chat lists only the skills its `/` menu sends, in the menu, the
@@ -1269,7 +1272,12 @@ struct AgentChatSurfaceView: View {
                     path: path, name: name, displayTitle: title, size: nil, modified: nil,
                     files: files, hostID: agent.hostID, openedBy: agent.agent.terminalID,
                     cache: console.hostFileCache, pace: presentationModel.previewPace,
-                    resolvePath: { try await chat.resolveHostPath(written, files: files) })
+                    resolvePath: { try await chat.resolveHostPath(written, files: files) },
+                    openFolder: { folder in
+                        presentationModel.previewedFile?.discard()
+                        presentationModel.previewedFile = nil
+                        showFolder?(folder)
+                    })
             },
             offersFiles: showFiles != nil,
             thumbnails: chat?.thumbnails,
@@ -1632,6 +1640,15 @@ struct AgentChatSurfaceView: View {
         }
     }
 
+    private var settingsActivity: @MainActor () -> ChatAgentActivity {
+        let activity = agentActivity
+        let isAgy = program == .agy
+        return {
+            let current = activity()
+            return isAgy && current == .unknown ? .idle : current
+        }
+    }
+
     private var readRawAgentScreen: @MainActor () async throws -> ANSIScreen {
         let paneID = agent.agent.paneID
         let hostID = agent.hostID
@@ -1739,6 +1756,9 @@ struct AgentChatSurfaceView: View {
             capabilities: console.capabilities(for: agent.hostID),
             sessionSettings: sessionSettings,
             isSessionControlsEnabled: isSessionControlsEnabled,
+            isModelControlsEnabled: isModelControlsEnabled,
+            pendingModel: session.settingOverrides.pendingModel,
+            pendingEffort: session.settingOverrides.pendingEffort,
             switchingSettingRaw: switchingSetting?.rawValue,
             allowsBypassPermissions: session.settingOverrides.allowsBypassPermissions,
             agyModelsCount: presentationModel.agyModels.count,
@@ -1804,7 +1824,8 @@ struct AgentChatSurfaceView: View {
             floatsOverConversation: true,
             interrupt: stopInterrupt,
             supportsCommandMode: supportsCommandMode,
-            buttonLayout: console.composerButtons.layout(for: hostID))
+            buttonLayout: console.composerButtons.layout(for: hostID),
+            modelButtons: composerModelButtons)
         .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
         .frame(maxWidth: .infinity)
     }
@@ -2066,7 +2087,7 @@ struct AgentChatSurfaceView: View {
             && !isSwitchingSetting
             && !isComposerSending
             && !session.agentKeys.isRunningQueuedWork
-            && agentActivity() == .idle
+            && settingsActivity() == .idle
     }
 
     private enum PendingSettingsReadiness {
@@ -2090,7 +2111,7 @@ struct AgentChatSurfaceView: View {
             !isSwitchingSetting,
             !isComposerSending,
             !session.agentKeys.isRunningQueuedWork,
-            agentActivity() == .idle
+            settingsActivity() == .idle
         else { return .waiting }
         return .ready
     }
@@ -2262,7 +2283,7 @@ struct AgentChatSurfaceView: View {
                     !overrides.isSwitchingConversation,
                     !isComposerSending,
                     !session.agentKeys.isRunningQueuedWork,
-                    agentActivity() == .idle
+                    settingsActivity() == .idle
                 else {
                     shouldRetryWhenIdle = true
                     return
@@ -2670,7 +2691,7 @@ struct AgentChatSurfaceView: View {
         generation: Int,
         chat: AgentChatStore
     ) async -> InputBoxReadiness {
-        let activity = agentActivity
+        let activity = settingsActivity
         for attempt in 0..<4 {
             guard !Task.isCancelled, isOnStage(), chat.conversationGeneration == generation,
                 console.isHostReadyForInput(agent.hostID)
@@ -2684,6 +2705,10 @@ struct AgentChatSurfaceView: View {
             guard currentActivity == .idle, !isComposerSending, !session.agentKeys.isRunningQueuedWork,
                 !session.settingOverrides.isSwitchingConversation
             else { return .retryWhenIdle }
+            if program == .agy, AgyScreen(screen).showsRunningTurn {
+                try? await Task.sleep(for: .seconds(1))
+                return .retryWhenIdle
+            }
             switch PreSendGate.check(screen, program: program, activity: currentActivity) {
             case .send:
                 return .ready(screen)
@@ -2773,7 +2798,7 @@ struct AgentChatSurfaceView: View {
         _ command: String, kind: AgyScreen.SettingCommand
     ) async -> SettingCommandOutcome<(label: String, footer: AgyScreen.FooterModel?)> {
         guard let chat else { return .failed }
-        let activity = agentActivity
+        let activity = settingsActivity
         guard activity() == .idle, !isComposerSending, !session.agentKeys.isRunningQueuedWork else {
             return .retryWhenIdle
         }
@@ -3163,6 +3188,101 @@ struct AgentChatSurfaceView: View {
 
     private var isHostConnected: Bool {
         console.hostStatuses[agent.hostID] == .connected
+    }
+
+    private var composerModelButtons: AgentComposerModelButtons? {
+        switch program {
+        case .pi, .omp: piModelButtons
+        case .claude, .codex, .agy: sessionModelButtons
+        default: unsupportedModelButtons
+        }
+    }
+
+    private var unsupportedModelButtons: AgentComposerModelButtons {
+        let reason = String(
+            localized: "\(agent.agent.displayName) can't switch models here. Change it in the terminal and Heeler shows the new one.")
+        let picker = AgentComposerPicker(
+            title: String(localized: "Model"), choices: [], selectedID: nil, pendingTitle: nil,
+            disabledReason: reason, select: { _ in })
+        return AgentComposerModelButtons(
+            model: picker, effort: nil, taskID: "unsupported", load: {}, becameIdle: {}, failure: nil,
+            dismissFailure: {})
+    }
+
+    private var sessionModelButtons: AgentComposerModelButtons? {
+        guard let controls = sessionControls, !controls.modelChoices.isEmpty else { return nil }
+        let settings = sessionSettings
+        let confirmed = confirmedSessionSettings
+        let overrides = session.settingOverrides
+        let pendingModel = !isSwitchingSetting ? overrides.pendingModel : nil
+        let pendingEffort = !isSwitchingSetting ? overrides.pendingEffort : nil
+        let pendingModelTitle = pendingModel
+            .map(displayTitle(forModelChoiceID:))
+            .map(AgentSessionSettings.modelTitle)
+        let currentModelTitle = (confirmed?.model ?? settings?.model)
+            .map(AgentSessionSettings.modelTitle) ?? String(localized: "Model")
+        let selected = controls.modelChoices.first { controls.modelMatches(settings?.model, $0.id) }?.id
+        let model = AgentComposerPicker(
+            title: currentModelTitle, choices: controls.modelChoices, selectedID: selected,
+            pendingTitle: pendingModelTitle, disabledReason: nil,
+            isInteractive: controls.isModelControlsEnabled, select: { controls.setModel($0) })
+        let effort: AgentComposerPicker? =
+            controls.effortChoices.isEmpty
+            ? nil
+            : AgentComposerPicker(
+                title: confirmed?.effort ?? settings?.effort ?? String(localized: "Effort"),
+                choices: controls.effortChoices.map { (id: $0, title: $0) }, selectedID: settings?.effort,
+                pendingTitle: pendingEffort, disabledReason: nil,
+                isInteractive: controls.isModelControlsEnabled, select: { controls.setEffort($0) })
+        return AgentComposerModelButtons(
+            model: model, effort: effort, taskID: "session", load: {}, becameIdle: {}, failure: nil,
+            dismissFailure: {})
+    }
+
+    private var piModelButtons: AgentComposerModelButtons? {
+        guard let sessionID = chat?.followedConversation?.draftSessionID else { return nil }
+        let switcher = console.piModelSwitcher(for: agent, sessionID: sessionID)
+        let isIdle = isSessionControlsEnabled
+        let state = switcher.state
+        let reason: String? =
+            switch switcher.phase {
+            case .needsUpdate: String(localized: "Update Heeler's extension on this Host to switch models here.")
+            case .loading where state == nil: String(localized: "Reading the models from the Host.")
+            case .failed(let message) where state == nil: message
+            default: nil
+            }
+        let model = AgentComposerPicker(
+            title: state?.current?.name ?? String(localized: "Model"),
+            choices: (state?.models ?? []).map { (id: $0.key, title: "\($0.name) · \($0.provider)") },
+            selectedID: switcher.pending?.model?.key ?? state?.current?.key,
+            pendingTitle: switcher.pending?.model?.name, disabledReason: reason,
+            select: { key in
+                guard let chosen = state?.models.first(where: { $0.key == key }) else { return }
+                Task { await switcher.choose(model: chosen, isIdle: isIdle) }
+            })
+        let effort: AgentComposerPicker? =
+            state.flatMap { state in
+                guard state.canSetThinking, state.levels.count > 1 else { return nil }
+                return AgentComposerPicker(
+                    title: state.thinking ?? String(localized: "Effort"),
+                    choices: state.levels.map { (id: $0, title: $0) },
+                    selectedID: switcher.pending?.thinking ?? state.thinking,
+                    pendingTitle: switcher.pending?.thinking, disabledReason: nil,
+                    select: { level in Task { await switcher.choose(thinking: level, isIdle: isIdle) } })
+            }
+        var failure: String?
+        if case .failed(let message) = switcher.phase, state != nil { failure = message }
+        return AgentComposerModelButtons(
+            model: model, effort: effort, taskID: sessionID,
+            load: {
+                if isIdle {
+                    await switcher.agentBecameIdle()
+                } else {
+                    await switcher.refresh()
+                }
+            },
+            becameIdle: { await switcher.agentBecameIdle() },
+            failure: failure, dismissFailure: { switcher.dismissFailure() })
     }
 
     private var composerActions: AgentComposerActions {
@@ -3556,6 +3676,9 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var capabilities: HostCapabilities
     var sessionSettings: AgentSessionSettings?
     var isSessionControlsEnabled: Bool
+    var isModelControlsEnabled: Bool
+    var pendingModel: String?
+    var pendingEffort: String?
     var switchingSettingRaw: Int?
     var allowsBypassPermissions: Bool
     var agyModelsCount: Int
