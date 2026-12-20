@@ -308,6 +308,7 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
             subtitle: String,
             agentCount: Int,
             isCollapsed: Bool,
+            isPinned: Bool,
             accessibilityValue: String,
             checkouts: [CheckoutSummarySlice])
         case summary(

@@ -333,6 +333,8 @@ package enum HarnessConfigEditMessage {
             error.errorDescription ?? String(localized: "Nothing was written.")
         case let error as TransportError:
             error.presentation.message
+        case is ClaudeAnswerHooks.ScriptMissing:
+            String(localized: "Update the Heeler plugin on this Host, then try again. Nothing was written.")
         default:
             String(localized: "Heeler couldn't reach the file, so nothing was written.")
         }

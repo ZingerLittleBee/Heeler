@@ -18813,6 +18813,29 @@
         }
       }
     },
+    "Claude Code Answers" : {
+      "comment" : "Host detail section header",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Codeへの回答"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 回答"
+          }
+        }
+      }
+    },
     "Claude Code Hooks" : {
       "localizations" : {
         "zh-Hans" : {
@@ -37994,6 +38017,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 透過 %@ 上的 gh 搜尋 GitHub。在它連線之前，只能顯示先前讀取的列表。"
+          }
+        }
+      }
+    },
+    "Heeler sent the answer but Claude Code hasn't confirmed it yet. Check the terminal before sending again." : {
+      "comment" : "Chat notice when a Claude Code answer is unconfirmed",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を送信しましたが、Claude Codeはまだ確認していません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Claude Code 尚未确认。再次发送前请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Claude Code 尚未確認。再次傳送前請檢查終端機。"
           }
         }
       }
@@ -59882,6 +59928,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "釘選"
+          }
+        }
+      }
+    },
+    "Pin Workspace" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースをピン留め"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置顶工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "釘選工作區"
           }
         }
       }
@@ -94981,6 +95049,28 @@
         }
       }
     },
+    "Unpin Workspace" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースのピン留めを解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消置顶工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消釘選工作區"
+          }
+        }
+      }
+    },
     "Unpriced" : {
       "localizations" : {
         "ja" : {
@@ -95634,6 +95724,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新步驟（%1$lld/%2$lld）"
+          }
+        }
+      }
+    },
+    "Update the Heeler plugin on this Host, then try again. Nothing was written." : {
+      "comment" : "Shown when the plugin has not placed the Claude Code answer script",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このHostのHeelerプラグインを更新してから、もう一度お試しください。何も書き込まれていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先更新此主机上的 Heeler 插件，然后重试。未写入任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先更新此主機上的 Heeler 外掛程式，然後再試一次。未寫入任何內容。"
           }
         }
       }
@@ -99322,6 +99435,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Windows 設定指南"
+          }
+        }
+      }
+    },
+    "With these hooks, Chat hands your answers to Claude Code instead of typing them. Needs the Heeler plugin on this Host." : {
+      "comment" : "Host detail footer for Claude Code answer hooks",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのフックを追加すると、Chatは回答を入力する代わりにClaude Codeへ直接渡します。このHostにHeelerプラグインが必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加这些钩子后，Chat 会把你的回答直接交给 Claude Code，而不是逐键输入。需要在此主机上安装 Heeler 插件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入這些掛鉤後，Chat 會把你的回答直接交給 Claude Code，而不是逐鍵輸入。需要在此主機上安裝 Heeler 外掛程式。"
           }
         }
       }

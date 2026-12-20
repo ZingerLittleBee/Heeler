@@ -35,9 +35,17 @@ struct ClaudeCodeHooksSection: View {
                 }
             }
         } header: {
-            Text("Claude Code Hooks")
+            if flow.purpose == .status {
+                Text("Claude Code Hooks")
+            } else {
+                Text("Claude Code Answers")
+            }
         } footer: {
-            Text("Claude Code Agents Heeler starts report their status already. Adding the hooks does the same for ones you start yourself.")
+            if flow.purpose == .status {
+                Text("Claude Code Agents Heeler starts report their status already. Adding the hooks does the same for ones you start yourself.")
+            } else {
+                Text("With these hooks, Chat hands your answers to Claude Code instead of typing them. Needs the Heeler plugin on this Host.")
+            }
         }
         .task { await flow.loadIfNeeded() }
     }
