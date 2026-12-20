@@ -225,7 +225,13 @@ struct TerminalListView: View {
                                         .listRowBackground(Color.clear)
                                         .selectionDisabled()
                                         .contextMenu {
-                                            workspaceGroupHeaderContextMenu(customGroup)
+                                            if let workspaceGroups, let onOpenWorkspaceGroups {
+                                                ConsoleWorkspaceGroupHeaderContextMenu(
+                                                    groupID: customGroup.id,
+                                                    hostIDs: customGroup.hostIDs,
+                                                    store: workspaceGroups,
+                                                    onOpenSheet: onOpenWorkspaceGroups)
+                                            }
                                         }
                                         if !customGroup.isCollapsed {
                                             ForEach(customGroup.workspaces) { @Sendable workspace in
@@ -236,6 +242,10 @@ struct TerminalListView: View {
                                 }
                                 if !group.workspaceGroups.isEmpty && !group.ungroupedWorkspaces.isEmpty {
                                     ConsoleWorkspaceUngroupedHeaderView()
+                                        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 2, trailing: 20))
+                                        .listRowSeparator(.hidden)
+                                        .listRowBackground(Color.clear)
+                                        .selectionDisabled()
                                 }
                                 ForEach(group.ungroupedWorkspaces) { @Sendable workspace in
                                     MainActorContent { workspaceRows(workspace, hostIDs: group.hostIDs) }
@@ -534,23 +544,6 @@ struct TerminalListView: View {
             alignment: .top)]
     }
 
-    @ViewBuilder
-    private func workspaceGroupHeaderContextMenu(_ customGroup: TerminalWorkspaceCustomGroup) -> some View {
-        if let workspaceGroups, let onOpenWorkspaceGroups {
-            Button("Edit Group…", systemImage: "pencil") {
-                onOpenWorkspaceGroups(
-                    .edit(groupID: customGroup.id, hostIDs: customGroup.hostIDs))
-            }
-            Button("Manage Groups…", systemImage: "slider.horizontal.3") {
-                onOpenWorkspaceGroups(.manage(hostIDs: customGroup.hostIDs))
-            }
-            Divider()
-            Button("Delete Group", systemImage: "trash", role: .destructive) {
-                workspaceGroups.deleteGroup(customGroup.id)
-            }
-        }
-    }
-
     private func byWorkspaceGrid(workspaces: [TerminalWorkspaceGroup]) -> some View {
         ScrollView {
             terminalCardGrid(workspaces, showsHost: true, hostIDs: nil)
@@ -590,7 +583,13 @@ struct TerminalListView: View {
                                                 toggleWorkspaceGroup(customGroup.id)
                                             }
                                             .contextMenu {
-                                                workspaceGroupHeaderContextMenu(customGroup)
+                                                if let workspaceGroups, let onOpenWorkspaceGroups {
+                                                    ConsoleWorkspaceGroupHeaderContextMenu(
+                                                        groupID: customGroup.id,
+                                                        hostIDs: customGroup.hostIDs,
+                                                        store: workspaceGroups,
+                                                        onOpenSheet: onOpenWorkspaceGroups)
+                                                }
                                             }
                                             if !customGroup.isCollapsed {
                                                 terminalCardGrid(

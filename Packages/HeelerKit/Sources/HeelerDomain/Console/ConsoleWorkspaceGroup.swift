@@ -381,6 +381,7 @@ package final class ConsoleWorkspaceGroupStore {
     package private(set) var groups: [ConsoleWorkspaceGroup]
     package private(set) var collapsedGroupIDs: Set<ConsoleWorkspaceGroup.ID>
     package private(set) var revision: UInt64 = 0
+    package private(set) var membershipRevision: UInt64 = 0
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -614,6 +615,7 @@ package final class ConsoleWorkspaceGroupStore {
     }
 
     private func persistGroups() {
+        membershipRevision &+= 1
         revision &+= 1
         if groups.isEmpty {
             defaults.removeObject(forKey: Self.groupsDefaultsKey)

@@ -614,11 +614,27 @@ struct ConsoleWorkspaceUngroupedHeaderView: View {
             .foregroundStyle(.tertiary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 4)
-            .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 2, trailing: 20))
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-            .selectionDisabled()
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct ConsoleWorkspaceGroupHeaderContextMenu: View {
+    let groupID: ConsoleWorkspaceGroup.ID
+    let hostIDs: [Host.ID]
+    let store: ConsoleWorkspaceGroupStore
+    let onOpenSheet: (ConsoleWorkspaceGroupsSheetRequest) -> Void
+
+    var body: some View {
+        Button("Edit Group…", systemImage: "pencil") {
+            onOpenSheet(.edit(groupID: groupID, hostIDs: hostIDs))
+        }
+        Button("Manage Groups…", systemImage: "slider.horizontal.3") {
+            onOpenSheet(.manage(hostIDs: hostIDs))
+        }
+        Divider()
+        Button("Delete Group", systemImage: "trash", role: .destructive) {
+            store.deleteGroup(groupID)
+        }
     }
 }
 
@@ -771,6 +787,11 @@ struct ConsoleWorkspaceGroupsSheet: View {
     }
 }
 
+private func activeWorkspaceGroupServerIDs(of host: HostMachine) -> [Host.ID] {
+    let active = host.servers.map(\.id)
+    return active.isEmpty ? host.members.map(\.id) : active
+}
+
 private struct ManageWorkspaceGroupsView: View {
     let hosts: [HostMachine]
     let console: ConsoleStore
@@ -778,11 +799,6 @@ private struct ManageWorkspaceGroupsView: View {
     let onDone: () -> Void
 
     @State private var creatingForHost: HostMachine?
-
-    private func serverIDs(of host: HostMachine) -> [Host.ID] {
-        let active = host.servers.map(\.id)
-        return active.isEmpty ? host.members.map(\.id) : active
-    }
 
     var body: some View {
         List {
@@ -794,8 +810,11 @@ private struct ManageWorkspaceGroupsView: View {
             } else {
                 ForEach(hosts) { @Sendable host in
                     MainActorContent {
-                        let hostIDs = serverIDs(of: host)
+                        let hostIDs = activeWorkspaceGroupServerIDs(of: host)
                         let hostGroups = store.groups(for: hostIDs)
+                        let hostChoices = hostGroups.isEmpty
+                            ? []
+                            : ConsoleWorkspaceGroupChoice.choices(for: hostIDs, console: console)
                         Section {
                             if hostGroups.isEmpty {
                                 Text("No Workspace groups yet.")
@@ -819,7 +838,8 @@ private struct ManageWorkspaceGroupsView: View {
                                                 Text(verbatim: group.name)
                                                     .lineLimit(1)
                                                 Spacer(minLength: 8)
-                                                let assignedCount = assignedChoiceCount(for: group, on: hostIDs)
+                                                let assignedCount = assignedChoiceCount(
+                                                    for: group, on: hostIDs, choices: hostChoices)
                                                 if assignedCount > 0 {
                                                     Text("\(assignedCount)")
                                                         .font(.subheadline)
@@ -872,7 +892,7 @@ private struct ManageWorkspaceGroupsView: View {
             NavigationStack {
                 CreateWorkspaceGroupView(
                     hosts: [host],
-                    initialHostIDs: serverIDs(of: host),
+                    initialHostIDs: activeWorkspaceGroupServerIDs(of: host),
                     preselectedWorkspace: nil,
                     console: console,
                     store: store,
@@ -881,8 +901,11 @@ private struct ManageWorkspaceGroupsView: View {
         }
     }
 
-    private func assignedChoiceCount(for group: ConsoleWorkspaceGroup, on hostIDs: [Host.ID]) -> Int {
-        let choices = ConsoleWorkspaceGroupChoice.choices(for: hostIDs, console: console)
+    private func assignedChoiceCount(
+        for group: ConsoleWorkspaceGroup,
+        on hostIDs: [Host.ID],
+        choices: [ConsoleWorkspaceGroupChoice]
+    ) -> Int {
         let coveredIDs = Set(choices.flatMap(\.memberIDs))
         let liveMatched = choices.count { choice in
             store.group(containing: choice.memberIDs, on: hostIDs)?.id == group.id
@@ -949,15 +972,13 @@ private struct CreateWorkspaceGroupView: View {
         if let connection = selectedHostConnection,
             let host = hosts.first(where: { $0.id == connection })
         {
-            let active = host.servers.map(\.id)
-            return active.isEmpty ? host.members.map(\.id) : active
+            return activeWorkspaceGroupServerIDs(of: host)
         }
         if !initialHostIDs.isEmpty {
             return initialHostIDs
         }
         if let first = hosts.first {
-            let active = first.servers.map(\.id)
-            return active.isEmpty ? first.members.map(\.id) : active
+            return activeWorkspaceGroupServerIDs(of: first)
         }
         return []
     }
@@ -1115,25 +1136,13 @@ private struct EditWorkspaceGroupView: View {
         _name = State(initialValue: group.name)
     }
 
-    private var currentGroup: ConsoleWorkspaceGroup {
-        store.group(with: group.id) ?? group
-    }
-
     var body: some View {
         let choices = ConsoleWorkspaceGroupChoice.choices(for: hostIDs, console: console)
-        let activeGroup = currentGroup
         Form {
             Section {
                 TextField("Group name", text: $name)
                     .submitLabel(.done)
                     .onSubmit(commitRename)
-                    .onChange(of: name) { _, newValue in
-                        if let normalized = ConsoleWorkspaceGroup.normalizedName(newValue),
-                            normalized != activeGroup.name
-                        {
-                            store.renameGroup(group.id, to: normalized)
-                        }
-                    }
             } header: {
                 Text(verbatim: hostName)
                     .textCase(nil)

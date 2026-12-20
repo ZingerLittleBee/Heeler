@@ -299,7 +299,11 @@ extension ConsoleView {
                                 .listRowBackground(Color.clear)
                                 .selectionDisabled()
                                 .contextMenu {
-                                    workspaceGroupHeaderContextMenu(groupID: group.id, hostIDs: group.hostIDs)
+                                    ConsoleWorkspaceGroupHeaderContextMenu(
+                                        groupID: group.id,
+                                        hostIDs: group.hostIDs,
+                                        store: listPresentation.workspaceGroups,
+                                        onOpenSheet: { workspaceGroupsSheet = $0 })
                                 }
                                 if !group.isCollapsed {
                                     ForEach(group.cards) { @Sendable card in
@@ -320,6 +324,10 @@ extension ConsoleView {
                         }
                         if !section.workspaceGroups.isEmpty && !section.ungroupedCards.isEmpty {
                             ConsoleWorkspaceUngroupedHeaderView()
+                                .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 2, trailing: 20))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                                .selectionDisabled()
                         }
                         ForEach(section.ungroupedCards) { @Sendable card in
                             MainActorContent {
@@ -357,7 +365,8 @@ extension ConsoleView {
         qualifiers: [ConsoleAgent.ID: String], saved: [ConsoleAgent.ID: HostReadiness],
         drawsOwnCard: Bool = false, showsHost: Bool = true, hostIDs: [Host.ID] = []
     ) -> [ConsoleWorkspaceRowKey] {
-        let groupRevision = listPresentation.workspaceGroups.revision
+        let groupMembershipRevision = listPresentation.workspaceGroups.membershipRevision
+        let groupMemberIDs = card.groupMemberIDs
         var layouts: [Host.ID: AgentRowLayout] = [:]
         var capabilitiesByHost: [Host.ID: HostCapabilities] = [:]
         var pinnedByHost: [Host.ID: Set<String>] = [:]
@@ -412,7 +421,8 @@ extension ConsoleView {
                     drawsOwnCard: drawsOwnCard,
                     showsHost: showsHost,
                     hostIDs: hostIDs,
-                    workspaceGroupRevision: groupRevision,
+                    workspaceGroupMembershipRevision: groupMembershipRevision,
+                    workspaceGroupMemberIDs: groupMemberIDs,
                     collapsedSummaries: summariesForCollapsed ?? [],
                     isPinned: isPinned)
             case .summary:
@@ -439,7 +449,6 @@ extension ConsoleView {
                     drawsOwnCard: drawsOwnCard,
                     showsHost: showsHost,
                     hostIDs: hostIDs,
-                    workspaceGroupRevision: groupRevision,
                     collapsedSummaries: summaries)
             case .checkout(let section):
                 let title = checkoutTitle(section)
@@ -463,7 +472,6 @@ extension ConsoleView {
                     drawsOwnCard: drawsOwnCard,
                     showsHost: showsHost,
                     hostIDs: hostIDs,
-                    workspaceGroupRevision: groupRevision,
                     resolvedCheckoutTitle: title)
             case .agent(let agent, let section, let standsAlone):
                 let layout = layouts[agent.hostID] ?? {
@@ -525,7 +533,8 @@ extension ConsoleView {
                     drawsOwnCard: drawsOwnCard,
                     showsHost: showsHost,
                     hostIDs: hostIDs,
-                    workspaceGroupRevision: groupRevision,
+                    workspaceGroupMembershipRevision: groupMembershipRevision,
+                    workspaceGroupMemberIDs: groupMemberIDs,
                     resolvedCheckoutTitle: headingTitle,
                     agentPresentation: presentation,
                     qualifier: qualifiers[agent.id],
@@ -1046,23 +1055,6 @@ extension ConsoleView {
             onOpenSheet: { workspaceGroupsSheet = $0 })
     }
 
-    @ViewBuilder
-    func workspaceGroupHeaderContextMenu(
-        groupID: ConsoleWorkspaceGroup.ID,
-        hostIDs: [Host.ID]
-    ) -> some View {
-        Button("Edit Group…", systemImage: "pencil") {
-            workspaceGroupsSheet = .edit(groupID: groupID, hostIDs: hostIDs)
-        }
-        Button("Manage Groups…", systemImage: "slider.horizontal.3") {
-            workspaceGroupsSheet = .manage(hostIDs: hostIDs)
-        }
-        Divider()
-        Button("Delete Group", systemImage: "trash", role: .destructive) {
-            listPresentation.workspaceGroups.deleteGroup(groupID)
-        }
-    }
-
     var presentationModeBinding: Binding<ConsoleListPresentationMode> {
         Binding(
             get: { listPresentation.mode },
@@ -1296,8 +1288,11 @@ extension ConsoleView {
                                                         toggleWorkspaceGroup(group.id)
                                                     }
                                                     .contextMenu {
-                                                        workspaceGroupHeaderContextMenu(
-                                                            groupID: group.id, hostIDs: group.hostIDs)
+                                                        ConsoleWorkspaceGroupHeaderContextMenu(
+                                                            groupID: group.id,
+                                                            hostIDs: group.hostIDs,
+                                                            store: listPresentation.workspaceGroups,
+                                                            onOpenSheet: { workspaceGroupsSheet = $0 })
                                                     }
                                                     if !group.isCollapsed {
                                                         workspaceCardGrid(

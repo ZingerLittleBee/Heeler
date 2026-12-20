@@ -103,8 +103,12 @@ struct ConsoleWorkspaceGroupsTests {
         #expect(store.groups(for: [hostA.id]).map(\.name) == ["Infra", "Services"])
         #expect(store.groups(for: [hostB.id]).map(\.name) == ["Personal"])
 
+        let membershipBeforeCollapse = store.membershipRevision
+        let revisionBeforeCollapse = store.revision
         store.toggleCollapsed(infra.id)
         #expect(store.isCollapsed(infra.id))
+        #expect(store.membershipRevision == membershipBeforeCollapse)
+        #expect(store.revision > revisionBeforeCollapse)
 
         let reloaded = ConsoleWorkspaceGroupStore(defaults: defaults)
         #expect(reloaded.groups(for: [hostA.id]).map(\.name) == ["Infra", "Services"])
@@ -348,6 +352,21 @@ struct ConsoleWorkspaceGroupsTests {
         #expect(searchedStudio.workspaceGroups.first?.isCollapsed == false)
         #expect(searchedStudio.workspaceGroups.first?.workspaces.map(\.workspaceID) == ["ws-1"])
         #expect(searchedStudio.ungroupedWorkspaces.isEmpty)
+
+        let agentCheckoutProjection = TerminalListProjection(
+            hosts: [host],
+            terminals: [makeTerminal(host: host, workspaceID: "ws-agent-wt", paneID: "p3", workspaceLabel: "wt")],
+            workspacesByHost: [host.id: [ConsoleWorkspace(id: "ws-agent-wt", label: "wt", order: 0)]],
+            agents: [makeAgent(host: host, workspaceID: "ws-agent-wt", paneID: "p4", checkout: repoCheckout)],
+            hostStatuses: [host.id: .connected],
+            hostStandingFailures: [:],
+            hostsAwaitingSnapshot: [],
+            hostSyncErrors: [:],
+            workspaceGroups: groupStore.groups,
+            collapsedWorkspaceGroups: [])
+        let agentGroupedStudio = try #require(agentCheckoutProjection.hostGroups().first)
+        #expect(agentGroupedStudio.workspaceGroups.first?.workspaces.map(\.workspaceID) == ["ws-agent-wt"])
+        #expect(agentGroupedStudio.ungroupedWorkspaces.isEmpty)
     }
 
     @Test func resolvingAvailableChoicesDeduplicatesTerminalsWorktreeAndClosedMainAgentCard() throws {

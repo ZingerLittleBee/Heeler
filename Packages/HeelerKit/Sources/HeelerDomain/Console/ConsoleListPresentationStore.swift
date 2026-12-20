@@ -1091,12 +1091,7 @@ package final class ConsoleListPresentationStore {
         let groups = ConsoleHostSectionGroup.grouping(
             hosts.filter { filteredHostIDs.isEmpty || filteredHostIDs.contains($0.id) })
         let freezeSections = isOrderFrozen && !isSearching
-        if freezeSections, frozenWorkspaceRanks.isEmpty, !lastDisplayedWorkspaceIDs.isEmpty {
-            frozenWorkspaceRanks = Dictionary(
-                lastDisplayedWorkspaceIDs.enumerated().map { ($0.element, $0.offset) },
-                uniquingKeysWith: { first, _ in first })
-            nextFrozenWorkspaceRank = lastDisplayedWorkspaceIDs.count
-        }
+        seedFrozenWorkspaceRanksIfNeeded(freezeSections: freezeSections)
 
         let groupTrees = groups.flatMap { group in
             workspaceTrees(
@@ -1116,14 +1111,7 @@ package final class ConsoleListPresentationStore {
         let orderedTrees = applyFrozenTreeOrder(canonicalTrees, freezeSections: freezeSections)
 
         let projected = orderedTrees.flatMap { $0 }
-
-        if freezeSections {
-            lastDisplayedWorkspaceIDs = projected.map(\.id)
-        } else if !isSearching {
-            lastDisplayedWorkspaceIDs = projected.map(\.id)
-            frozenWorkspaceRanks.removeAll(keepingCapacity: true)
-            nextFrozenWorkspaceRank = 0
-        }
+        commitDisplayedWorkspaceIDs(projected.map(\.id), freezeSections: freezeSections, isNarrowed: isSearching)
         return projected
     }
 
@@ -1158,42 +1146,21 @@ package final class ConsoleListPresentationStore {
         let visible = hosts.filter { filteredHostIDs.isEmpty || filteredHostIDs.contains($0.id) }
         let groups = ConsoleHostSectionGroup.grouping(visible)
         let freezeSections = isOrderFrozen && !isNarrowed
-        if freezeSections, frozenWorkspaceRanks.isEmpty, !lastDisplayedWorkspaceIDs.isEmpty {
-            frozenWorkspaceRanks = Dictionary(
-                lastDisplayedWorkspaceIDs.enumerated().map { ($0.element, $0.offset) },
-                uniquingKeysWith: { first, _ in first })
-            nextFrozenWorkspaceRank = lastDisplayedWorkspaceIDs.count
-        }
+        seedFrozenWorkspaceRanksIfNeeded(freezeSections: freezeSections)
 
         let customGroups = workspaceGroups.groups
         var displayedWorkspaceIDs: [ConsoleWorkspaceSection.ID] = []
 
-        let sections: [ConsoleHostWorkspaceSection] = groups.compactMap { group in
+        let sections: [ConsoleHostWorkspaceSection] = groups.compactMap { group -> ConsoleHostWorkspaceSection? in
             guard let first = group.servers.first else { return nil }
-            let servers = group.servers.map { host in
-                let isAwaitingSnapshot = hostsAwaitingSnapshot.contains(host.id)
-                let issue: ConsoleHostStatusPresentation? =
-                    if let statusPresentations {
-                        statusPresentations[host.id]
-                    } else {
-                        ConsoleHostStatusPresentation(
-                            host: host,
-                            status: hostStatuses[host.id],
-                            standingFailure: hostStandingFailures[host.id],
-                            isAwaitingSnapshot: isAwaitingSnapshot,
-                            syncError: hostSyncErrors[host.id])
-                    }
-                return ConsoleHostServerState(
-                    hostID: host.id, connectionStatus: hostStatuses[host.id],
-                    isAwaitingSnapshot: isAwaitingSnapshot, issue: issue)
-            }
-            let hostAgents: [ConsoleAgent]
-            if group.servers.count == 1 {
-                hostAgents = agentsByHost[first.id] ?? []
-            } else {
-                let serverIDs = Set(group.servers.map(\.id))
-                hostAgents = searched.filter { serverIDs.contains($0.hostID) }
-            }
+            let servers = hostServerStates(
+                for: group,
+                hostStatuses: hostStatuses,
+                hostStandingFailures: hostStandingFailures,
+                hostsAwaitingSnapshot: hostsAwaitingSnapshot,
+                hostSyncErrors: hostSyncErrors,
+                statusPresentations: statusPresentations)
+            let hostAgents = groupAgents(in: group, agentsByHost: agentsByHost, searched: searched)
             let rawTrees = workspaceTrees(
                 for: group,
                 agentsByHost: agentsByHost,
@@ -1245,14 +1212,71 @@ package final class ConsoleListPresentationStore {
                 ungroupedCards: partitioned.ungrouped)
         }
 
+        commitDisplayedWorkspaceIDs(displayedWorkspaceIDs, freezeSections: freezeSections, isNarrowed: isNarrowed)
+        return sections
+    }
+
+    private func seedFrozenWorkspaceRanksIfNeeded(freezeSections: Bool) {
+        if freezeSections, frozenWorkspaceRanks.isEmpty, !lastDisplayedWorkspaceIDs.isEmpty {
+            frozenWorkspaceRanks = Dictionary(
+                lastDisplayedWorkspaceIDs.enumerated().map { ($0.element, $0.offset) },
+                uniquingKeysWith: { first, _ in first })
+            nextFrozenWorkspaceRank = lastDisplayedWorkspaceIDs.count
+        }
+    }
+
+    private func commitDisplayedWorkspaceIDs(
+        _ ids: [ConsoleWorkspaceSection.ID],
+        freezeSections: Bool,
+        isNarrowed: Bool
+    ) {
         if freezeSections {
-            lastDisplayedWorkspaceIDs = displayedWorkspaceIDs
+            lastDisplayedWorkspaceIDs = ids
         } else if !isNarrowed {
-            lastDisplayedWorkspaceIDs = displayedWorkspaceIDs
+            lastDisplayedWorkspaceIDs = ids
             frozenWorkspaceRanks.removeAll(keepingCapacity: true)
             nextFrozenWorkspaceRank = 0
         }
-        return sections
+    }
+
+    private func hostServerStates(
+        for group: ConsoleHostSectionGroup,
+        hostStatuses: [Host.ID: EventsSessionStatus],
+        hostStandingFailures: [Host.ID: TransportError],
+        hostsAwaitingSnapshot: Set<Host.ID>,
+        hostSyncErrors: [Host.ID: String],
+        statusPresentations: [Host.ID: ConsoleHostStatusPresentation]?
+    ) -> [ConsoleHostServerState] {
+        group.servers.map { host in
+            let isAwaitingSnapshot = hostsAwaitingSnapshot.contains(host.id)
+            let issue: ConsoleHostStatusPresentation? =
+                if let statusPresentations {
+                    statusPresentations[host.id]
+                } else {
+                    ConsoleHostStatusPresentation(
+                        host: host,
+                        status: hostStatuses[host.id],
+                        standingFailure: hostStandingFailures[host.id],
+                        isAwaitingSnapshot: isAwaitingSnapshot,
+                        syncError: hostSyncErrors[host.id])
+                }
+            return ConsoleHostServerState(
+                hostID: host.id, connectionStatus: hostStatuses[host.id],
+                isAwaitingSnapshot: isAwaitingSnapshot, issue: issue)
+        }
+    }
+
+    private func groupAgents(
+        in group: ConsoleHostSectionGroup,
+        agentsByHost: [Host.ID: [ConsoleAgent]],
+        searched: [ConsoleAgent]
+    ) -> [ConsoleAgent] {
+        guard let first = group.servers.first else { return [] }
+        if group.servers.count == 1 {
+            return agentsByHost[first.id] ?? []
+        }
+        let serverIDs = Set(group.servers.map(\.id))
+        return searched.filter { serverIDs.contains($0.hostID) }
     }
 
     private func workspaceTrees(
@@ -1873,32 +1897,16 @@ package final class ConsoleListPresentationStore {
         let agentsByHost = Dictionary(grouping: searched, by: \.hostID)
         let visible = hosts.filter { filteredHostIDs.isEmpty || filteredHostIDs.contains($0.id) }
 
-        return ConsoleHostSectionGroup.grouping(visible).compactMap { group in
+        return ConsoleHostSectionGroup.grouping(visible).compactMap { group -> ConsoleHostSection? in
             guard let first = group.servers.first else { return nil }
-            let servers = group.servers.map { host in
-                let isAwaitingSnapshot = hostsAwaitingSnapshot.contains(host.id)
-                let issue: ConsoleHostStatusPresentation? =
-                    if let statusPresentations {
-                        statusPresentations[host.id]
-                    } else {
-                        ConsoleHostStatusPresentation(
-                            host: host,
-                            status: hostStatuses[host.id],
-                            standingFailure: hostStandingFailures[host.id],
-                            isAwaitingSnapshot: isAwaitingSnapshot,
-                            syncError: hostSyncErrors[host.id])
-                    }
-                return ConsoleHostServerState(
-                    hostID: host.id, connectionStatus: hostStatuses[host.id],
-                    isAwaitingSnapshot: isAwaitingSnapshot, issue: issue)
-            }
-            let hostAgents: [ConsoleAgent]
-            if group.servers.count == 1 {
-                hostAgents = agentsByHost[first.id] ?? []
-            } else {
-                let serverIDs = Set(group.servers.map(\.id))
-                hostAgents = searched.filter { serverIDs.contains($0.hostID) }
-            }
+            let servers = hostServerStates(
+                for: group,
+                hostStatuses: hostStatuses,
+                hostStandingFailures: hostStandingFailures,
+                hostsAwaitingSnapshot: hostsAwaitingSnapshot,
+                hostSyncErrors: hostSyncErrors,
+                statusPresentations: statusPresentations)
+            let hostAgents = groupAgents(in: group, agentsByHost: agentsByHost, searched: searched)
             // While searching, a section without a match leaves the list
             // whatever its Host's state (#292, #316): a query asks for Agents,
             // and Hosts that cannot answer only bury the matches. Without a
