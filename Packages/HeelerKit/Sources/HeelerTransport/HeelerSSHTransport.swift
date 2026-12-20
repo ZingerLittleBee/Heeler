@@ -1318,6 +1318,7 @@ package actor HeelerSSHTransport: Transport {
                 at: path,
                 offset: range.offset,
                 maxBytes: range.maxBytes,
+                skipFileSize: range.skipFileSize,
                 timeout: requestTimeout)
             await finishSessionFileRead(id: id, retiresChannel: false)
             return RemoteFileSlice(data: slice.data, length: slice.length)
@@ -1550,6 +1551,7 @@ package actor HeelerSSHTransport: Transport {
                 at: path,
                 offset: range.offset,
                 maxBytes: range.maxBytes,
+                skipFileSize: range.skipFileSize,
                 timeout: timeout)
             return RemoteFileSlice(data: slice.data, length: slice.length)
         }
