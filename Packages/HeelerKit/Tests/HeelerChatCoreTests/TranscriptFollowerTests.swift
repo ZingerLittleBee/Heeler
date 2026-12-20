@@ -131,6 +131,47 @@ struct TranscriptFollowerTests {
         #expect(reads.map(\.maxBytes) == [8])
     }
 
+    @Test func aChangedPollAsksForExactlyTheNewBytesWithoutTheSize() async throws {
+        var (follower, files, _) = try await Self.makeFollower(Self.lines(0..<30))
+        await files.clearRecords()
+        await files.append(Self.lines(30..<33), to: Self.path)
+        let oldEnd = UInt64(Self.lines(0..<30).utf8.count)
+        let end = UInt64(Self.lines(0..<33).utf8.count)
+
+        _ = try await follower.poll(files.hostFiles())
+        let reads = await files.reads
+        #expect(!reads.isEmpty)
+        #expect(reads.allSatisfy { $0.maxBytes <= 16 })
+        #expect(reads.first?.skipFileSize == true)
+        #expect(reads.first?.offset == oldEnd - 8)
+        var position = oldEnd - 8
+        for read in reads {
+            #expect(read.offset == position)
+            position += UInt64(read.maxBytes)
+        }
+        #expect(position == end)
+    }
+
+    @Test func aChangedPollReportsMissingDirectlyWhenTheFileVanishesBeforeRead() async throws {
+        var (follower, virtualFiles, _) = try await Self.makeFollower(Self.lines(0..<4))
+        let files = virtualFiles
+        await files.clearRecords()
+        await files.append(Self.lines(4..<6), to: Self.path)
+        let baseFiles = files.hostFiles()
+        let wrapped = ChatHostFiles(
+            status: baseFiles.status,
+            list: baseFiles.list,
+            read: { range in
+                await files.remove(Self.path)
+                return try await baseFiles.read(range)
+            },
+            home: baseFiles.home,
+            accountDirectories: baseFiles.accountDirectories)
+
+        #expect(try await follower.poll(wrapped) == .missing)
+        #expect(await files.statuses.count == 1)
+    }
+
     @Test func headsAgreeOnlyOverSharedBytes() {
         #expect(TranscriptFollower.sameStart(Data("abcd".utf8), Data("ab".utf8)))
         #expect(!TranscriptFollower.sameStart(Data("abcd".utf8), Data("abx".utf8)))

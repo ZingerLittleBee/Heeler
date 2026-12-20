@@ -589,6 +589,7 @@ package final class ConsoleStore {
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
     package let workspacePins: PinnedWorkspacesStore
+    package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
     @ObservationIgnored package let followRecords: ChatFollowRecordStore
@@ -753,6 +754,7 @@ package final class ConsoleStore {
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
+        bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
         followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
@@ -838,6 +840,7 @@ package final class ConsoleStore {
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
         self.workspacePins = workspacePins
+        self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
         self.composerButtons = composerButtons
         self.followRecords = followRecords
@@ -2745,7 +2748,8 @@ package final class ConsoleStore {
                     boundedRange = RemoteFileRange(
                         path: range.path,
                         offset: range.offset,
-                        maxBytes: Self.backgroundPrefetchReadChunk)
+                        maxBytes: Self.backgroundPrefetchReadChunk,
+                        skipFileSize: range.skipFileSize)
                 }
                 return try await liveChatHostFiles(for: hostID).read(boundedRange)
             },
@@ -7451,6 +7455,31 @@ extension ConsoleStore: GitHubHostAccess {
 }
 
 extension ConsoleStore {
+    package func bookmarkableConversation(of agent: ConsoleAgent) async -> ResumableConversation? {
+        guard let id = await conversationHolders(on: agent.hostID).first(where: { $0.value.id == agent.id })?.key,
+            let separator = id.firstIndex(of: ":"),
+            let program = ResumableProgram(rawValue: String(id[..<separator]))
+        else { return nil }
+        return ResumableConversation(
+            program: program, sessionID: String(id[id.index(after: separator)...]), directory: agent.directory)
+    }
+
+    @discardableResult
+    package func bookmarkConversation(of agent: ConsoleAgent) async -> Bool {
+        guard let host = hostStates[agent.hostID]?.projection.host,
+            let conversation = await bookmarkableConversation(of: agent)
+        else {
+            outcomeNotices.append(
+                ConsoleOutcomeNotice(
+                    title: String(localized: "Couldn't Bookmark"),
+                    message: String(
+                        localized: "Heeler can't tell which conversation this Agent is in yet. Try again once it has answered.")))
+            return false
+        }
+        bookmarks.add(conversation, on: HostMachine.Connection(host))
+        return true
+    }
+
     package func chatTranscriptAdapter(for program: ChatProgram) -> ChatTranscriptAdapter? {
         chatAdapter(program)
     }
