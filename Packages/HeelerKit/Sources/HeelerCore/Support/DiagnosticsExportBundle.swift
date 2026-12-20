@@ -91,6 +91,13 @@ package struct DiagnosticsExportBundle: Codable, Sendable, Equatable {
         }
     }
 
+    package struct LatencySection: Codable, Sendable, Equatable {
+        package let capacity: Int
+        package let retainedCount: Int
+        package let summaries: [HostLatencySummary]
+        package let samples: [HostLatencySample]
+    }
+
     package static let currentSchemaVersion = 1
 
     package let schemaVersion: Int
@@ -98,30 +105,35 @@ package struct DiagnosticsExportBundle: Codable, Sendable, Equatable {
     package let app: AppMetadata
     package let sshDiagnostics: SSHSection
     package let metricKit: MetricKitSection
+    package let latency: LatencySection?
 
     package init(
         schemaVersion: Int = DiagnosticsExportBundle.currentSchemaVersion,
         exportedAt: Date,
         app: AppMetadata,
         sshDiagnostics: SSHSection,
-        metricKit: MetricKitSection
+        metricKit: MetricKitSection,
+        latency: LatencySection? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.exportedAt = exportedAt
         self.app = app
         self.sshDiagnostics = sshDiagnostics
         self.metricKit = metricKit
+        self.latency = latency
     }
 
     package static func capture(
         ringBuffer: DiagnosticsRingBuffer = .shared,
         metricStore: MetricKitPayloadStore = .shared,
+        latencyStore: HostLatencySampleStore = .shared,
         app: AppMetadata,
         exportedAt: Date = Date()
     ) -> DiagnosticsExportBundle {
         let events = ringBuffer.snapshot()
         let stats = metricStore.stats()
         let payloads = metricStore.loadAll()
+        let samples = latencyStore.snapshot()
         return DiagnosticsExportBundle(
             exportedAt: exportedAt,
             app: app,
@@ -135,7 +147,12 @@ package struct DiagnosticsExportBundle: Codable, Sendable, Equatable {
                 maxPayloads: metricStore.maxPayloads,
                 retainedCount: payloads.count,
                 totalBytes: stats.totalBytes,
-                payloads: payloads))
+                payloads: payloads),
+            latency: LatencySection(
+                capacity: latencyStore.capacity,
+                retainedCount: samples.count,
+                summaries: HostLatencySummary.summarize(samples),
+                samples: samples))
     }
 
     package func encodeJSON(prettyPrinted: Bool = true) throws -> Data {
@@ -168,6 +185,15 @@ package struct DiagnosticsExportBundle: Codable, Sendable, Equatable {
             "SSH Events: \(sshDiagnostics.retainedCount) retained (total \(sshDiagnostics.totalRecorded), dropped \(sshDiagnostics.droppedCount))",
             "MetricKit Payloads: \(metricKit.retainedCount) retained (\(metricKit.totalBytes) bytes)",
         ]
+        if let latency {
+            lines.append("Latency Samples: \(latency.retainedCount) retained")
+            for summary in latency.summaries {
+                lines.append(
+                    "\(summary.link.rawValue) \(summary.appState.rawValue): count \(summary.count), "
+                        + "median \(summary.medianMilliseconds) ms, p95 \(summary.p95Milliseconds) ms, "
+                        + "max \(summary.maxMilliseconds) ms")
+            }
+        }
         if !sshDiagnostics.events.isEmpty {
             lines.append("")
             lines.append("SSH Diagnostics:")

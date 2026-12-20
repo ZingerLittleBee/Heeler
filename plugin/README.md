@@ -802,6 +802,15 @@ the app's update notice installs from that branch. See
 - The bundled price table is dated 2026-12-13 (also in Host Helper 0.5.25)
   and prices `gpt-6.3-astra`.
 
+### Updating to 0.16.0
+
+- Plugin 0.16.0 keeps `~/.heeler/claude-answers/hook.sh` in place, which
+  **Claude Code Answers** on the Host's page in Heeler needs. See
+  [Claude Code answers](#claude-code-answers). Older plugins leave it out,
+  and the switch asks for the update.
+- The startup and event hooks place the script, so right after the update
+  the switch can still ask for it until an Agent's status changes once.
+
 ## Usage
 
 Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts,

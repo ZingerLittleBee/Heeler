@@ -418,8 +418,8 @@ package actor HerdrCoreHostSession {
                         break
                     }
                     latencyBox.withLock { $0 = latency }
-                    latencyContinuation.yield()
                     routeIDBox.withLock { $0 = transport.routeID }
+                    latencyContinuation.yield()
                     if shouldAnnounce {
                         yieldUpdate(.status(.connected))
                     }
