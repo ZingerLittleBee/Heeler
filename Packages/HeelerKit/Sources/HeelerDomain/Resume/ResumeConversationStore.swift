@@ -1223,7 +1223,8 @@ package final class ResumeConversationStore {
         // A title read for a row that changed meanwhile is that row's no more.
         let isListed: Bool
         if case .listed(let rows) = readListings[listed.conversation.program] { isListed = rows.contains(listed) } else { isListed = false }
-        guard isListed || bookmarkedRows.contains(where: { $0.listed == listed }) else { return }
+        let isBookmarked = selectedHostConnection.map { console.bookmarks.isBookmarked(listed.id, on: $0) } ?? false
+        guard isListed || isBookmarked else { return }
         readTitles[listed.id] = title ?? ""
         if let title, !title.isEmpty { console.resumeLists.keep(title: title, of: listed, on: hostID, epoch: epoch) }
     }
@@ -1318,6 +1319,11 @@ package final class ResumeConversationStore {
 
     package var bookmarkedStore: BookmarkedConversationStore { console.bookmarks }
 
+    package var hasBookmarks: Bool {
+        guard let connection = selectedHostConnection else { return false }
+        return !console.bookmarks.bookmarks(on: connection).isEmpty
+    }
+
     package var bookmarkedRows: [BookmarkedRow] {
         guard let connection = selectedHostConnection else { return [] }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1332,7 +1338,7 @@ package final class ResumeConversationStore {
                 row = live
                 transcript = .present
             } else {
-                row = ListedConversation(conversation: saved, root: saved.accountDirectory ?? "")
+                row = Self.unlistedBookmarkRow(saved)
                 transcript = bookmarkTranscripts[bookmark.id] ?? .unchecked
             }
             guard query.isEmpty || matches(row, query) else { return nil }
@@ -1384,14 +1390,18 @@ package final class ResumeConversationStore {
     }
 
     package func checkBookmarkedTranscripts() async {
-        guard let key = bookmarkCheckKey else { return }
-        let rows = bookmarkedRows.filter { key.unlisted.contains($0.id) }
-        for row in rows where bookmarkTranscripts[row.id] != .present {
-            let result = await preview(row.listed)
+        guard let key = bookmarkCheckKey, let connection = selectedHostConnection else { return }
+        let unlisted = Set(key.unlisted)
+        let rows = console.bookmarks.bookmarks(on: connection).compactMap { bookmark -> ListedConversation? in
+            guard unlisted.contains(bookmark.id), let saved = bookmark.conversation else { return nil }
+            return Self.unlistedBookmarkRow(saved)
+        }
+        for listed in rows where bookmarkTranscripts[listed.id] != .present {
+            let result = await preview(listed)
             guard !Task.isCancelled, isCurrent(key.hostID, key.epoch) else { return }
             switch result {
-            case .missing: bookmarkTranscripts[row.id] = .missing
-            case .conversation: bookmarkTranscripts[row.id] = .present
+            case .missing: bookmarkTranscripts[listed.id] = .missing
+            case .conversation: bookmarkTranscripts[listed.id] = .present
             case .unreadable: break
             }
         }
@@ -1400,6 +1410,12 @@ package final class ResumeConversationStore {
     package func readBookmarkTitle(of row: BookmarkedRow) async {
         guard row.listed.conversation.title?.isEmpty != false, !row.isMissing else { return }
         await readTitle(of: row.listed)
+    }
+
+    private static func unlistedBookmarkRow(_ saved: ResumableConversation) -> ListedConversation {
+        let root = ConsoleStore.resumeTranscriptRoot(
+            for: saved.program.chatProgram, accountDirectory: saved.accountDirectory) ?? ""
+        return ListedConversation(conversation: saved, root: root)
     }
 
     package func preview(_ listed: ListedConversation) async -> ChatCandidatePreview {

@@ -59,6 +59,7 @@ package final class ConsoleStore {
     package private(set) var terminals: [ConsoleTerminal] = []
     /// See `sceneDidEnd`.
     @ObservationIgnored private var endedScenes: Set<UUID> = []
+    @ObservationIgnored private var piModelSwitchers: [ConsoleAgent.ID: PiModelSwitcher] = [:]
     @ObservationIgnored private var closingAgentIDs: Set<ConsoleAgent.ID> = []
     package private(set) var pendingAgentClose: PendingAgentClose?
     package private(set) var pendingStash: PendingStash?
@@ -1666,6 +1667,21 @@ package final class ConsoleStore {
             await rex.verifyBannerRecipient(captured, for: id.paneID)
         else { return false }
         return hostStates[id.hostID]?.projection === rex
+    }
+
+    package func piModelSwitcher(for agent: ConsoleAgent, sessionID: String) -> PiModelSwitcher {
+        if let existing = piModelSwitchers[agent.id], existing.sessionID == sessionID { return existing }
+        let hostID = agent.hostID
+        let switcher = PiModelSwitcher(sessionID: sessionID) { [weak self] script in
+            guard let self else { throw CancellationError() }
+            return try await self.runPiModelBridge(script, on: hostID)
+        }
+        piModelSwitchers[agent.id] = switcher
+        return switcher
+    }
+
+    package func runPiModelBridge(_ script: Data, on hostID: Host.ID) async throws -> String {
+        try await projection(for: hostID).withHostServices { try await $0.runPiModelBridge(script) }
     }
 
     private func projection(for hostID: Host.ID) throws -> any ConsoleHostProjection {
@@ -7937,10 +7953,10 @@ extension ConsoleStore: GitHubHostAccess {
 
 extension ConsoleStore {
     package func bookmarkableConversation(of agent: ConsoleAgent) async -> ResumableConversation? {
-        guard let id = await conversationHolders(on: agent.hostID).first(where: { $0.value.id == agent.id })?.key
+        guard let id = await conversationHolders(on: agent.hostID).first(where: { $0.value.id == agent.id })?.key,
+            let separator = id.firstIndex(of: ":"),
+            let program = ResumableProgram(rawValue: String(id[..<separator]))
         else { return nil }
-        let separator = id.firstIndex(of: ":") ?? id.endIndex
-        guard let program = ResumableProgram(rawValue: String(id[..<separator])) else { return nil }
         return ResumableConversation(
             program: program, sessionID: String(id[id.index(after: separator)...]), directory: agent.directory)
     }

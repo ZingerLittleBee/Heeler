@@ -123,7 +123,7 @@ struct ResumeConversationView: View {
                 }
             }
             .listRowBackground(Color.clear)
-        } else if groups.isEmpty, store.failures.isEmpty {
+        } else if groups.isEmpty, store.bookmarkedRows.isEmpty, store.failures.isEmpty {
             if !store.isSearching, store.hasHiddenDoneConversations {
                 Section {
                     ContentUnavailableView {
@@ -140,7 +140,7 @@ struct ResumeConversationView: View {
                     }
                 }
                 .listRowBackground(Color.clear)
-            } else if store.hasConversations {
+            } else if store.hasConversations || (store.isSearching && store.hasBookmarks) {
                 Section {
                     if store.hasHiddenDoneConversations {
                         ContentUnavailableView {

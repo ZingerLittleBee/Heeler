@@ -525,6 +525,28 @@
         }
       }
     },
+    "%@ can't switch models here. Change it in the terminal and Heeler shows the new one." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ではここでモデルを切り替えられません。ターミナルで変更すると、Heeler に新しいモデルが表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 无法在此切换模型。请在终端中更改，Heeler 会显示新的模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 無法在此切換模型。請在終端機中變更，Heeler 會顯示新的模型。"
+          }
+        }
+      }
+    },
     "%@ certificate" : {
       "localizations" : {
         "ja" : {
@@ -31617,24 +31639,24 @@
         }
       }
     },
-    "File path inserted, but couldn't be copied." : {
+    "File path inserted." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファイルのパスを挿入しましたが、コピーできませんでした。"
+            "value" : "ファイルのパスを挿入しました。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入文件路径，但无法拷贝。"
+            "value" : "已插入文件路径。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入檔案路徑，但無法複製。"
+            "value" : "已插入檔案路徑。"
           }
         }
       }
@@ -42814,24 +42836,24 @@
         }
       }
     },
-    "Image path inserted, but couldn't be copied." : {
+    "Image path inserted." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "画像のパスを挿入しましたが、コピーできませんでした。"
+            "value" : "画像のパスを挿入しました。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入图片路径，但无法拷贝。"
+            "value" : "已插入图片路径。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入圖片路徑，但無法複製。"
+            "value" : "已插入圖片路徑。"
           }
         }
       }
@@ -63623,6 +63645,28 @@
         }
       }
     },
+    "Reading the models from the Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストからモデルを読み込んでいます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在从主机读取模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在從主機讀取模型。"
+          }
+        }
+      }
+    },
     "Reading…" : {
       "localizations" : {
         "ja" : {
@@ -77265,6 +77309,28 @@
         }
       }
     },
+    "Switching to %@ when the Agent is idle" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントがアイドルになったら %@ に切り替えます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 空闲时切换到 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理閒置時切換到 %@"
+          }
+        }
+      }
+    },
     "Switching…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -78870,6 +78936,72 @@
         }
       }
     },
+    "That model doesn't support this thinking level." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルはこの思考レベルに対応していません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该模型不支持此推理强度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該模型不支援此推理強度。"
+          }
+        }
+      }
+    },
+    "That model has no API key on this Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルのAPIキーがこのホストにありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机上没有该模型的 API 密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主機上沒有該模型的 API 金鑰。"
+          }
+        }
+      }
+    },
+    "That model is no longer available on this Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルはこのホストで利用できなくなりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该模型在此主机上已不可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該模型在此主機上已不可用。"
+          }
+        }
+      }
+    },
     "That option isn't on the screen any more." : {
       "localizations" : {
         "ja" : {
@@ -78932,6 +79064,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agent 無法產生或儲存標題。"
+          }
+        }
+      }
+    },
+    "The Agent did not confirm the change." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが変更を確認しませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 未确认此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理未確認此變更。"
           }
         }
       }
@@ -79490,6 +79644,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法识别该 Agent 进程。"
+          }
+        }
+      }
+    },
+    "The Agent refused the change." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが変更を拒否しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 拒绝了此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理拒絕了此變更。"
           }
         }
       }
@@ -93266,6 +93442,28 @@
         }
       }
     },
+    "This version can't change the thinking level." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このバージョンでは思考レベルを変更できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本无法更改推理强度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本無法變更推理強度。"
+          }
+        }
+      }
+    },
     "This version of Rex is not supported" : {
       "localizations" : {
         "zh-Hans" : {
@@ -96100,6 +96298,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請更新 Heeler，以讀取此主機的用量格式。"
+          }
+        }
+      }
+    },
+    "Update Heeler's extension on this Host to switch models here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここでモデルを切り替えるには、このホストの Heeler 拡張機能を更新してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请更新此主机上的 Heeler 扩展，以便在此切换模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請更新此主機上的 Heeler 擴充功能，以便在此切換模型。"
           }
         }
       }
