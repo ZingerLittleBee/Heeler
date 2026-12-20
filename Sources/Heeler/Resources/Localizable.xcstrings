@@ -72794,6 +72794,50 @@
         }
       }
     },
+    "Side Chat isn't available right now. Ask in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットは現在利用できません。ターミナルで質問してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问答当前不可用。请在终端中提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問答目前無法使用。請在終端機中提問。"
+          }
+        }
+      }
+    },
+    "Side Chat opens after the first message. Send one first, or ask in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットは最初のメッセージの後に利用できます。まずメッセージを送るか、ターミナルで質問してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送第一条消息后即可使用附带问答。请先发一条消息，或在终端中提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送第一則訊息後即可使用附帶問答。請先傳送一則訊息，或在終端機中提問。"
+          }
+        }
+      }
+    },
     "Side Question" : {
       "localizations" : {
         "ja" : {
@@ -87666,6 +87710,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shell 指令已取消。"
+          }
+        }
+      }
+    },
+    "The side question failed." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイド質問に失敗しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题失败了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題失敗了。"
           }
         }
       }

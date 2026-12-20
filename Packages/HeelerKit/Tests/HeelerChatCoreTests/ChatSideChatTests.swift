@@ -303,8 +303,8 @@ import Testing
         #expect(ChatSideQuestionRules.validate("why?") == nil)
     }
 
-    @Test func onlyAgyOffersSideChat() {
-        #expect(ChatProgram.allCases.filter(ChatSideQuestionRules.supports) == [.agy])
+    @Test func supportedProgramsOfferSideChat() {
+        #expect(ChatProgram.allCases.filter(ChatSideQuestionRules.supports) == [.omp, .grok, .agy])
     }
 
     private static func agyScreen(_ card: [String]) -> ANSIScreen {
