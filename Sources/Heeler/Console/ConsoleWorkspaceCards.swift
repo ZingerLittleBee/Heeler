@@ -249,10 +249,24 @@ struct ConsoleWorkspaceCardHeader: View {
     var onStash: (() -> Void)?
     var iconColumn = CardIconWidth()
     @State private var foldWidth: CGFloat = 52
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        if dynamicTypeSize.isAccessibilitySize, stashCount > 0, let onStash {
+            VStack(alignment: .leading, spacing: 0) {
+                header(stashOverlaid: false)
+                StashPill(count: stashCount, action: onStash)
+                    .padding(.leading, iconColumn.value + iconColumn.spacing)
+                    .padding(.bottom, 4)
+            }
+        } else {
+            header(stashOverlaid: true)
+        }
+    }
+
+    private func header(stashOverlaid: Bool) -> some View {
         let compactSubtitle = Self.abbreviatedSubtitle(subtitle)
-        Button(action: onToggle) {
+        return Button(action: onToggle) {
             HStack(alignment: .firstTextBaseline, spacing: iconColumn.spacing) {
                 ConsoleWorkspaceCardIcon(systemName: ConsoleWorkspaceCardIcon.folder)
                 VStack(alignment: .leading, spacing: 3) {
@@ -295,7 +309,7 @@ struct ConsoleWorkspaceCardHeader: View {
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
         .overlay(alignment: .topTrailing) {
-            if stashCount > 0, let onStash {
+            if stashOverlaid, stashCount > 0, let onStash {
                 StashPill(count: stashCount, action: onStash)
                     .padding(.trailing, foldWidth + 8)
             }
