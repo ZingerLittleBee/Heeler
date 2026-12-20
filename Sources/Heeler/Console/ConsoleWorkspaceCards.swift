@@ -248,77 +248,81 @@ struct ConsoleWorkspaceCardHeader: View {
     var stashCount = 0
     var onStash: (() -> Void)?
     var iconColumn = CardIconWidth()
-    @State private var foldWidth: CGFloat = 52
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize, stashCount > 0, let onStash {
             VStack(alignment: .leading, spacing: 0) {
-                header(stashOverlaid: false)
+                headerRow(showsInlineStash: false)
                 StashPill(count: stashCount, action: onStash)
                     .padding(.leading, iconColumn.value + iconColumn.spacing)
                     .padding(.bottom, 4)
             }
         } else {
-            header(stashOverlaid: true)
+            headerRow(showsInlineStash: stashCount > 0 && onStash != nil)
         }
     }
 
-    private func header(stashOverlaid: Bool) -> some View {
+    private func headerRow(showsInlineStash: Bool) -> some View {
         let compactSubtitle = Self.abbreviatedSubtitle(subtitle)
-        return Button(action: onToggle) {
-            HStack(alignment: .firstTextBaseline, spacing: iconColumn.spacing) {
-                ConsoleWorkspaceCardIcon(systemName: ConsoleWorkspaceCardIcon.folder)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 4) {
-                        Text(verbatim: title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.primary)
-                        if isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                                .layoutPriority(1)
-                                .accessibilityHidden(true)
+        return HStack(alignment: .top, spacing: 8) {
+            Button(action: onToggle) {
+                HStack(alignment: .firstTextBaseline, spacing: iconColumn.spacing) {
+                    ConsoleWorkspaceCardIcon(systemName: ConsoleWorkspaceCardIcon.folder)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 4) {
+                            Text(verbatim: title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.primary)
+                            if isPinned {
+                                Image(systemName: "pin.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                    .layoutPriority(1)
+                                    .accessibilityHidden(true)
+                            }
                         }
-                    }
-                    if compactSubtitle != subtitle {
-                        ViewThatFits(in: .horizontal) {
-                            Text(verbatim: subtitle)
-                                .fixedSize()
-                            Text(verbatim: compactSubtitle)
-                                .truncationMode(.middle)
-                        }
-                        .font(.caption)
-                        .foregroundStyle(Color.secondary)
-                    } else {
-                        Text(verbatim: subtitle)
+                        if compactSubtitle != subtitle {
+                            ViewThatFits(in: .horizontal) {
+                                Text(verbatim: subtitle)
+                                    .fixedSize()
+                                Text(verbatim: compactSubtitle)
+                                    .truncationMode(.middle)
+                            }
                             .font(.caption)
                             .foregroundStyle(Color.secondary)
-                            .truncationMode(.middle)
+                        } else {
+                            Text(verbatim: subtitle)
+                                .font(.caption)
+                                .foregroundStyle(Color.secondary)
+                                .truncationMode(.middle)
+                        }
                     }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-                ConsoleCardFoldButton(count: card.agents.count, isCollapsed: card.isCollapsed)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { foldWidth = $0 }
+                .lineLimit(1)
+                .frame(minHeight: 44, alignment: .top)
+                .contentShape(Rectangle())
             }
-            .lineLimit(1)
-            .frame(minHeight: 44, alignment: .top)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .hoverEffect(.highlight)
-        .overlay(alignment: .topTrailing) {
-            if stashOverlaid, stashCount > 0, let onStash {
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "\(title), \(subtitle)"))
+            .accessibilityValue(accessibilityValue)
+            .accessibilityHint(
+                card.isCollapsed
+                    ? String(localized: "Expands this Workspace.")
+                    : String(localized: "Collapses this Workspace."))
+            .accessibilityAddTraits(.isHeader)
+            if showsInlineStash, let onStash {
                 StashPill(count: stashCount, action: onStash)
-                    .padding(.trailing, foldWidth + 8)
             }
+            Button(action: onToggle) {
+                ConsoleCardFoldButton(count: card.agents.count, isCollapsed: card.isCollapsed)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(title), \(subtitle)"))
-        .accessibilityValue(accessibilityValue)
-        .accessibilityHint(card.isCollapsed ? String(localized: "Expands this Workspace.") : String(localized: "Collapses this Workspace."))
-        .accessibilityAddTraits(.isHeader)
         .textCase(nil)
     }
 
