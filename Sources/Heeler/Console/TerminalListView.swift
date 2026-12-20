@@ -208,12 +208,7 @@ struct TerminalListView: View {
                 workspace: workspace, showsHost: showsHost, isNested: nested, onToggle: { toggle(workspace.id) }
             )
             .contextMenu {
-                Button(
-                    workspace.isPinned ? "Unpin Workspace" : "Pin Workspace",
-                    systemImage: workspace.isPinned ? "pin.slash" : "pin"
-                ) {
-                    toggleWorkspacePin(workspace)
-                }
+                workspacePinMenuButton(workspace)
             }
             if hosts.first(where: { $0.id == workspace.hostID })?.serverKind == .rex,
                 console.capabilities(for: workspace.hostID).renameWorkspace(id: workspace.workspaceID) {
@@ -257,7 +252,7 @@ struct TerminalListView: View {
                 toggleWorkspacePinAfterSwipe(workspace)
             } label: {
                 Label(
-                    workspace.isPinned ? "Unpin" : "Pin",
+                    PinMenuCopy.workspace(isPinned: workspace.isPinned),
                     systemImage: workspace.isPinned ? "pin.slash.fill" : "pin.fill")
             }
             .tint(.orange)
@@ -268,11 +263,13 @@ struct TerminalListView: View {
             // closes the card.
             let endsInNewTerminal = console.capabilities(for: workspace.id.hostID).startsTerminals
             let keys = makeTerminalRowKeys(
-                terminals, showsTab: terminals.count > 1,
+                terminals, in: workspace, showsTab: terminals.count > 1,
                 liftsCard: true, endsInNewTerminal: endsInNewTerminal)
             ForEach(keys, id: \.terminal.id) { @Sendable key in
                 KeyedContent(key: key) {
-                    terminalRow(key.terminal, showsTab: key.showsTab, liftsCard: true)
+                    terminalRow(
+                        key.terminal, in: workspace, isPinned: key.isPinned,
+                        showsTab: key.showsTab, liftsCard: true)
                         .modifier(
                             TerminalCardRow(
                                 isFirst: key.isFirst, isLast: key.isLast,
@@ -314,7 +311,8 @@ struct TerminalListView: View {
     }
 
     private func makeTerminalRowKeys(
-        _ terminals: [ConsoleTerminal], showsTab: Bool, liftsCard: Bool, endsInNewTerminal: Bool
+        _ terminals: [ConsoleTerminal], in workspace: TerminalWorkspaceGroup,
+        showsTab: Bool, liftsCard: Bool, endsInNewTerminal: Bool
     ) -> [TerminalRowKey] {
         var capabilitiesByHost: [Host.ID: HostCapabilities] = [:]
         return terminals.enumerated().map { index, terminal in
@@ -346,7 +344,9 @@ struct TerminalListView: View {
                 isSelected: isShownSelected(terminal),
                 isSidebarColumn: isSidebarColumn,
                 capabilities: capabilities,
-                closeActionTitle: closeLabel(for: terminal))
+                closeActionTitle: closeLabel(for: terminal),
+                isPinned: workspace.pinnedPaneIDs.contains(terminal.paneID),
+                isWorkspacePinned: workspace.isPinned)
         }
     }
 
@@ -366,15 +366,16 @@ struct TerminalListView: View {
     /// `liftsCard`: a By Host row, whose card is a slice drawn inside a
     /// wider plain-list cell, lifts that card, not the whole cell.
     private func terminalRow(
-        _ terminal: ConsoleTerminal, showsTab: Bool, liftsCard: Bool = false
+        _ terminal: ConsoleTerminal, in workspace: TerminalWorkspaceGroup, isPinned: Bool,
+        showsTab: Bool, liftsCard: Bool = false
     ) -> some View {
-        terminalRowContent(terminal, showsTab: showsTab)
+        terminalRowContent(terminal, isPinned: isPinned, showsTab: showsTab)
         .hoverEffect(.highlight)
         .modifier(
             ConsoleRowContextMenu(liftsCard: liftsCard) {
-                terminalContextMenuItems(terminal)
+                terminalContextMenuItems(terminal, in: workspace, isPinned: isPinned)
             } preview: {
-                TerminalRowView(terminal: terminal, showsTab: showsTab)
+                TerminalRowView(terminal: terminal, showsTab: showsTab, isPinned: isPinned)
             })
         // Every close asks first. No `.destructive` role: List would animate
         // the row out while the confirmation is still up.
@@ -461,7 +462,7 @@ struct TerminalListView: View {
         let terminals = workspace.terminals
         let endsInNewTerminal = console.capabilities(for: workspace.id.hostID).startsTerminals
         let keys = makeTerminalRowKeys(
-            terminals, showsTab: terminals.count > 1,
+            terminals, in: workspace, showsTab: terminals.count > 1,
             liftsCard: false, endsInNewTerminal: endsInNewTerminal)
         let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
@@ -477,7 +478,9 @@ struct TerminalListView: View {
                                 Divider()
                                     .padding(.leading, 58)
                             }
-                            terminalGridRow(key.terminal, showsTab: key.showsTab)
+                            terminalGridRow(
+                                key.terminal, in: workspace, isPinned: key.isPinned,
+                                showsTab: key.showsTab)
                         }
                     }
                 }
@@ -493,11 +496,14 @@ struct TerminalListView: View {
         .clipShape(cardShape)
     }
 
-    private func terminalGridRow(_ terminal: ConsoleTerminal, showsTab: Bool) -> some View {
+    private func terminalGridRow(
+        _ terminal: ConsoleTerminal, in workspace: TerminalWorkspaceGroup, isPinned: Bool,
+        showsTab: Bool
+    ) -> some View {
         Button {
             selection = .terminal(terminal.id)
         } label: {
-            TerminalRowView(terminal: terminal, showsTab: showsTab)
+            TerminalRowView(terminal: terminal, showsTab: showsTab, isPinned: isPinned)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -506,21 +512,27 @@ struct TerminalListView: View {
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
         .contextMenu {
-            terminalContextMenuItems(terminal)
+            terminalContextMenuItems(terminal, in: workspace, isPinned: isPinned)
         }
     }
 
     @ViewBuilder
-    private func terminalContextMenuItems(_ terminal: ConsoleTerminal) -> some View {
+    private func terminalContextMenuItems(
+        _ terminal: ConsoleTerminal, in workspace: TerminalWorkspaceGroup, isPinned: Bool
+    ) -> some View {
         Section(
             "\(terminal.displayTabTitle) · \(terminal.workspaceLabel ?? String(localized: "Workspace")) · \(terminal.hostName)"
         ) {
-            if capabilities(of: terminal).startsIn(terminal.cwd) {
-                if capabilities(of: terminal).startsTerminals {
-                    Button("New Terminal Here", systemImage: "plus.rectangle") {
-                        create(beside: currentTerminal(terminal))
-                    }
+            Button(
+                PinMenuCopy.terminal(isPinned: isPinned),
+                systemImage: PinMenuCopy.symbol(isPinned: isPinned)
+            ) {
+                withAnimation(reduceMotion ? nil : .snappy) {
+                    console.togglePin(hostID: terminal.hostID, paneID: terminal.paneID)
                 }
+            }
+            workspacePinMenuButton(workspace)
+            if capabilities(of: terminal).startsIn(terminal.cwd) {
                 Button("Copy Path", systemImage: "doc.on.doc") {
                     UIPasteboard.general.string = currentTerminal(terminal).cwd
                 }
@@ -550,9 +562,11 @@ struct TerminalListView: View {
     }
 
     /// A link to the Terminal's detail.
-    private func terminalRowContent(_ terminal: ConsoleTerminal, showsTab: Bool) -> some View {
+    private func terminalRowContent(
+        _ terminal: ConsoleTerminal, isPinned: Bool, showsTab: Bool
+    ) -> some View {
         NavigationLink(value: ConsoleSelection.terminal(terminal.id)) {
-            TerminalRowView(terminal: terminal, showsTab: showsTab)
+            TerminalRowView(terminal: terminal, showsTab: showsTab, isPinned: isPinned)
                 // Across the row, as an Agent's card is: the context menu
                 // lifts a card as wide as the row it measures.
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -631,6 +645,15 @@ struct TerminalListView: View {
         withAnimation(reduceMotion ? nil : .snappy) { presentation.toggleCollapsed(hostIDs) }
     }
 
+    private func workspacePinMenuButton(_ workspace: TerminalWorkspaceGroup) -> some View {
+        Button(
+            PinMenuCopy.workspace(isPinned: workspace.isPinned),
+            systemImage: PinMenuCopy.symbol(isPinned: workspace.isPinned)
+        ) {
+            toggleWorkspacePin(workspace)
+        }
+    }
+
     private func toggleWorkspacePin(_ workspace: TerminalWorkspaceGroup) {
         withAnimation(reduceMotion ? nil : .snappy) {
             console.toggleWorkspacePin(
@@ -648,15 +671,6 @@ struct TerminalListView: View {
     }
 
     // MARK: Creating
-
-    private func create(beside terminal: ConsoleTerminal) {
-        let id = TerminalWorkspaceGroup.ID(
-            hostID: terminal.hostID, workspaceID: terminal.workspaceID)
-        create(
-            id: id,
-            request: ShellTerminalCreationRequest(
-                workspaceID: terminal.workspaceID, cwd: terminal.cwd))
-    }
 
     private func create(in workspace: TerminalWorkspaceGroup, cwd: String) {
         create(
@@ -730,6 +744,7 @@ struct TerminalRowView: View {
     var showsWorkspace = false
     /// Set when the row shares its card with other shells.
     var showsTab = false
+    var isPinned = false
 
     private var presentation: TerminalRowPresentation {
         TerminalRowPresentation(
@@ -744,7 +759,7 @@ struct TerminalRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let command = terminal.runningCommand {
                     HStack(spacing: 8) {
-                        title(presentation.title)
+                        titleLine(presentation.title)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         CappedWidth(maxWidth: 140) {
                             TerminalRunningBadge(text: command)
@@ -752,7 +767,7 @@ struct TerminalRowView: View {
                         .layoutPriority(1)
                     }
                 } else {
-                    title(presentation.title)
+                    titleLine(presentation.title)
                 }
                 Text(presentation.subtitle)
                     .font(.footnote)
@@ -764,7 +779,20 @@ struct TerminalRowView: View {
         .padding(.vertical, 2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(presentation.title)
-        .accessibilityValue(spokenValue)
+        .accessibilityValue(
+            isPinned ? "\(String(localized: "Pinned")), \(spokenValue)" : spokenValue)
+    }
+
+    private func titleLine(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            title(text)
+            if isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .layoutPriority(1)
+            }
+        }
     }
 
     private func title(_ text: String) -> some View {
@@ -1087,6 +1115,8 @@ private struct TerminalRowKey: Equatable, Sendable {
     let isSidebarColumn: Bool
     let capabilities: HostCapabilities
     let closeActionTitle: String
+    let isPinned: Bool
+    let isWorkspacePinned: Bool
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.terminal.id == rhs.terminal.id
@@ -1109,5 +1139,7 @@ private struct TerminalRowKey: Equatable, Sendable {
             && lhs.isSidebarColumn == rhs.isSidebarColumn
             && lhs.capabilities == rhs.capabilities
             && lhs.closeActionTitle == rhs.closeActionTitle
+            && lhs.isPinned == rhs.isPinned
+            && lhs.isWorkspacePinned == rhs.isWorkspacePinned
     }
 }

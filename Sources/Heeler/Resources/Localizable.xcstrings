@@ -49512,28 +49512,6 @@
         }
       }
     },
-    "New Terminal Here" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ここに新規ターミナル"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在此新建终端"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在此新增終端機"
-          }
-        }
-      }
-    },
     "New Workspace" : {
       "localizations" : {
         "ja" : {
@@ -59910,24 +59888,46 @@
         }
       }
     },
-    "Pin" : {
+    "Pin Agent" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ピン留め"
+            "value" : "エージェントをピン留め"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "置顶"
+            "value" : "置顶 Agent"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "釘選"
+            "value" : "釘選 Agent"
+          }
+        }
+      }
+    },
+    "Pin Terminal" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルをピン留め"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置顶终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "釘選終端機"
           }
         }
       }
@@ -95027,24 +95027,46 @@
         }
       }
     },
-    "Unpin" : {
+    "Unpin Agent" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ピン留めを解除"
+            "value" : "エージェントのピン留めを解除"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消置顶"
+            "value" : "取消置顶 Agent"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消釘選"
+            "value" : "取消釘選 Agent"
+          }
+        }
+      }
+    },
+    "Unpin Terminal" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルのピン留めを解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消置顶终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消釘選終端機"
           }
         }
       }

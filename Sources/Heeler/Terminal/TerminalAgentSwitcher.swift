@@ -737,7 +737,7 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
 
     /// The chip long-press: one item, Pin or Unpin, matching the Console row.
     func pinMenu(for item: TerminalAgentSwitcherItem) -> UIMenu {
-        let title = item.isPinned ? String(localized: "Unpin") : String(localized: "Pin")
+        let title = PinMenuCopy.agent(isPinned: item.isPinned)
         let image = UIImage(systemName: item.isPinned ? "pin.slash" : "pin")
         return UIMenu(children: [
             UIAction(title: title, image: image) { [weak self] _ in
