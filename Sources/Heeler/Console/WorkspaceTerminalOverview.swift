@@ -24,6 +24,8 @@ final class TerminalPreviewStore {
 
     private var slots: [String: Slot] = [:]
     private var visiblePaneIDs: Set<String> = []
+    private var sleepTask: Task<Void, Never>?
+    private var needsRefresh = false
 
     private static let normalConcurrentReads = 3
     private static let weakConcurrentReads = 1
@@ -45,6 +47,10 @@ final class TerminalPreviewStore {
 
     func cardDidAppear(_ paneID: String) {
         visiblePaneIDs.insert(paneID)
+        if case .loading = slot(for: paneID).preview {
+            needsRefresh = true
+            sleepTask?.cancel()
+        }
     }
 
     func cardDidDisappear(_ paneID: String) {
@@ -59,6 +65,7 @@ final class TerminalPreviewStore {
         hostLatency: (@MainActor () -> Duration?)? = nil
     ) async {
         while !Task.isCancelled {
+            needsRefresh = false
             let isWeak = Self.isWeakLink(hostLatency?())
             let targets = activeTargets(from: paneIDs)
             await readOnce(
@@ -67,8 +74,20 @@ final class TerminalPreviewStore {
                 localScreen: localScreen,
                 readBatch: readBatch,
                 concurrentReads: isWeak ? Self.weakConcurrentReads : Self.normalConcurrentReads)
+            guard !Task.isCancelled else { break }
+            if needsRefresh {
+                await Task.yield()
+                continue
+            }
             let interval = isWeak ? Self.weakRefreshInterval : Self.normalRefreshInterval
-            try? await Task.sleep(for: interval)
+            let sleep = Task<Void, Never> { _ = try? await Task.sleep(for: interval) }
+            sleepTask = sleep
+            await withTaskCancellationHandler {
+                await sleep.value
+            } onCancel: {
+                sleep.cancel()
+            }
+            if sleepTask == sleep { sleepTask = nil }
         }
     }
 
@@ -78,10 +97,11 @@ final class TerminalPreviewStore {
     }
 
     private func activeTargets(from paneIDs: [String]) -> [String] {
-        guard !visiblePaneIDs.isEmpty else {
+        let visible = paneIDs.filter { visiblePaneIDs.contains($0) }
+        guard !visible.isEmpty else {
             return Array(paneIDs.prefix(Self.initialFallbackLimit))
         }
-        return paneIDs.filter { visiblePaneIDs.contains($0) }
+        return visible
     }
 
     private func readOnce(
