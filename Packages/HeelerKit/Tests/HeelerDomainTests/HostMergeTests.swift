@@ -181,11 +181,115 @@ struct HostMergeTests {
 
         let moved = await cache.load(ChatCacheKey(hostID: into, herdrSession: "", program: .claude, conversationID: "a"))
         let kept = await cache.load(sharedInto)
-        guard case .hit(let movedDocument) = moved, case .hit(let keptDocument) = kept else {
-            Issue.record("expected hits")
+        guard case .hit(let movedDocument) = moved else {
+            Issue.record("moved document: \(moved)")
+            return
+        }
+        guard case .hit(let keptDocument) = kept else {
+            Issue.record("kept document: \(kept)")
             return
         }
         #expect(movedDocument.title == "moved")
         #expect(keptDocument.title == "kept")
+    }
+
+    @Test func theFileChatCacheMovesDocumentsAndKeepsTheKeptHostsOwn() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "HostMergeChatCache-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = FileChatTranscriptCache(root: root, knownHosts: InMemoryKnownHostsStore())
+        let from = UUID()
+        let into = UUID()
+        let movedKey = ChatCacheKey(hostID: from, herdrSession: "", program: .claude, conversationID: "a")
+        let sharedFrom = ChatCacheKey(hostID: from, herdrSession: "", program: .claude, conversationID: "b")
+        let sharedInto = ChatCacheKey(hostID: into, herdrSession: "", program: .claude, conversationID: "b")
+        await cache.save(Self.document(movedKey, title: "moved"))
+        await cache.save(Self.document(sharedFrom, title: "from"))
+        await cache.save(Self.document(sharedInto, title: "kept"))
+
+        await cache.moveHost(from: from, to: into)
+
+        let movedTo = ChatCacheKey(hostID: into, herdrSession: "", program: .claude, conversationID: "a")
+        guard case .hit(let moved) = await cache.load(movedTo), case .hit(let kept) = await cache.load(sharedInto)
+        else {
+            Issue.record("expected the moved and the kept document")
+            return
+        }
+        #expect(moved.title == "moved")
+        #expect(kept.title == "kept")
+    }
+
+    @Test func downloadedFilesMoveToTheKeptHost() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "HostMergeFiles-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = HostFileCache(root: root)
+        let from = UUID()
+        let into = UUID()
+        let source = try #require(HostFileCache.Key(hostID: from, path: "/home/dev/a.txt", size: 4, modificationTime: 100))
+        let target = try #require(HostFileCache.Key(hostID: into, path: "/home/dev/a.txt", size: 4, modificationTime: 100))
+        _ = try #require(await cache.keep(Data("abcd".utf8), named: "a.txt", for: source, openedBy: "agent"))
+
+        await cache.moveHost(from: from, to: into)
+
+        let opened = try #require(await cache.file(for: target, openedBy: "agent"))
+        #expect(try Data(contentsOf: opened) == Data("abcd".utf8))
+    }
+
+    @Test func aRowLayoutMovesUnlessTheKeptHostHasOne() throws {
+        let from = UUID()
+        let into = UUID()
+        let other = UUID()
+        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let store = AgentRowLayoutStore(defaults: defaults, isProtectedDataAvailable: { true })
+        let custom = AgentRowLayout(rows: [[.init(.pane)]])
+        try store.setLayout(custom, for: from)
+        try store.moveLayout(from: from, to: into)
+        #expect(store.hostLayouts[into] == custom)
+        #expect(store.hostLayouts[from] == nil)
+
+        let own = AgentRowLayout(rows: [[.init(.pane), .init(.pane)]])
+        try store.setLayout(custom, for: other)
+        try store.setLayout(own, for: into)
+        try store.moveLayout(from: other, to: into)
+        #expect(store.hostLayouts[into] == own)
+    }
+
+    @Test func recentLaunchChoicesAndDirectoriesFollowTheMerge() {
+        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let store = RecentLaunchStore(defaults: defaults)
+        let from = UUID()
+        let into = UUID()
+        store.rememberWorkspace("w1", for: from)
+        store.rememberHost(from)
+        store.moveHost(from: from, to: into)
+        #expect(store.workspaceID(for: into) == "w1")
+        #expect(store.workspaceID(for: from) == nil)
+
+        let lan = HostMachine.Connection(lan())
+        let tailnet = HostMachine.Connection(tailscale())
+        let merged = HostMachine.Connection(
+            Host(username: "me", routes: [HostRoute(address: "192.168.1.20"), HostRoute(address: "studio.tail1234.ts.net")]))
+        store.useDirectory("/home/me/a", for: lan)
+        store.useDirectory("/home/me/b", for: tailnet)
+        store.mergeDirectories(from: [lan, tailnet], to: merged)
+        #expect(Set(store.directories(for: merged).recent) == ["/home/me/a", "/home/me/b"])
+        #expect(store.directories(for: lan).recent.isEmpty)
+    }
+
+    @Test func usageChoicesMoveUnlessTheKeptHostHasOne() {
+        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let from = UUID()
+        let into = UUID()
+        let field = AgentUsageSettings.Field.readsUsage
+        defaults.set(true, forKey: field.key(for: from))
+        AgentUsageSettings.moveChoice(from: from, to: into, in: defaults)
+        #expect(defaults.object(forKey: field.key(for: into)) as? Bool == true)
+
+        let other = UUID()
+        defaults.set(true, forKey: field.key(for: other))
+        defaults.set(false, forKey: field.key(for: into))
+        AgentUsageSettings.moveChoice(from: other, to: into, in: defaults)
+        #expect(defaults.object(forKey: field.key(for: into)) as? Bool == false)
     }
 }

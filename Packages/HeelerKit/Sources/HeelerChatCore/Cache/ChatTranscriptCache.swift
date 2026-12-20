@@ -304,7 +304,7 @@ package actor VolatileChatTranscriptCache: ChatTranscriptCache {
         agentDirectories = agentDirectories.filter { hostIDs.contains($0.key) }
     }
 
-    package func moveHost(from source: UUID, to destination: UUID) {
+    package func moveHost(from source: UUID, to destination: UUID) async {
         guard source != destination, isAllowed(destination) else { return }
         for (key, document) in documents where key.hostID == source {
             let moved = ChatCacheKey(

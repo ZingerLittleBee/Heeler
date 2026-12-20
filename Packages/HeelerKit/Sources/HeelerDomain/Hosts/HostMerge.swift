@@ -22,6 +22,11 @@ package struct HostMergePlan: Equatable, Sendable {
     package struct Fold: Equatable, Sendable {
         package let from: Host.ID
         package let into: Host.ID
+
+        package init(from: Host.ID, into: Host.ID) {
+            self.from = from
+            self.into = into
+        }
     }
 
     package let name: String

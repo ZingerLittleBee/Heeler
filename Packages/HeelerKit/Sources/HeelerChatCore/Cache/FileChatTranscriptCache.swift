@@ -203,7 +203,7 @@ package actor FileChatTranscriptCache: ChatTranscriptCache {
         scheduleDeferredPrune()
     }
 
-    package func moveHost(from source: UUID, to destination: UUID) {
+    package func moveHost(from source: UUID, to destination: UUID) async {
         guard source != destination, isAllowed(destination) else { return }
         let agentsFile = agentDirectoryURL(source).lastPathComponent
         for url in contents(of: hostDirectory(source)) where url.lastPathComponent != agentsFile {
