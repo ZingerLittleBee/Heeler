@@ -247,6 +247,7 @@ struct ConsoleWorkspaceCardHeader: View {
     var stashCount = 0
     var onStash: (() -> Void)?
     var iconColumn = CardIconWidth()
+    @State private var foldWidth: CGFloat = 52
 
     var body: some View {
         let compactSubtitle = Self.abbreviatedSubtitle(subtitle)
@@ -275,6 +276,7 @@ struct ConsoleWorkspaceCardHeader: View {
                 }
                 Spacer(minLength: 0)
                 ConsoleCardFoldButton(count: card.agents.count, isCollapsed: card.isCollapsed)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { foldWidth = $0 }
             }
             .lineLimit(1)
             .frame(minHeight: 44, alignment: .top)
@@ -285,7 +287,7 @@ struct ConsoleWorkspaceCardHeader: View {
         .overlay(alignment: .topTrailing) {
             if stashCount > 0, let onStash {
                 StashPill(count: stashCount, action: onStash)
-                    .padding(.trailing, 76)
+                    .padding(.trailing, foldWidth + 8)
             }
         }
         .accessibilityElement(children: .ignore)

@@ -20152,6 +20152,50 @@
         }
       }
     },
+    "Closes %lld Agents" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件のAgentを閉じる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭 %lld 个 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉 %lld 個 Agent"
+          }
+        }
+      }
+    },
+    "Closes 1 Agent" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1件のAgentを閉じる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭 1 个 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉 1 個 Agent"
+          }
+        }
+      }
+    },
     "Closes the pane running “%@”. The tab's other panes stay open." : {
       "localizations" : {
         "ja" : {
@@ -20192,28 +20236,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "關閉正在執行「%@」的分頁。"
-          }
-        }
-      }
-    },
-    "Closes these Agents and saves them as one Stash. Restore reopens each conversation." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "これらのAgentを閉じ、1つのスタッシュとして保存します。復元すると各会話が再び開きます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭这些 Agent 并保存为一个暂存。恢复时会重新打开每个对话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關閉這些 Agent 並儲存為一個暫存。還原時會重新開啟每個對話。"
           }
         }
       }
@@ -45719,24 +45741,24 @@
         }
       }
     },
-    "Last tab · stays open" : {
+    "Last tab" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最後のタブ · 開いたまま"
+            "value" : "最後のタブ"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最后一个标签页 · 保持打开"
+            "value" : "最后一个标签页"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最後一個分頁 · 保持開啟"
+            "value" : "最後一個分頁"
           }
         }
       }
@@ -49429,28 +49451,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待处理"
-          }
-        }
-      }
-    },
-    "Needs you · stays open" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "対応待ち · 開いたまま"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要你处理 · 保持打开"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要你處理 · 保持開啟"
           }
         }
       }
@@ -66718,24 +66718,24 @@
         }
       }
     },
-    "Resume can't list it · stays open" : {
+    "Resume can't list it" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resumeで一覧できません · 開いたまま"
+            "value" : "Resumeで一覧できません"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resume 无法列出 · 保持打开"
+            "value" : "Resume 无法列出"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resume 無法列出 · 保持開啟"
+            "value" : "Resume 無法列出"
           }
         }
       }
@@ -75389,6 +75389,28 @@
         }
       }
     },
+    "Stash" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スタッシュ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂存"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫存"
+          }
+        }
+      }
+    },
     "Stash %@" : {
       "localizations" : {
         "ja" : {
@@ -75411,72 +75433,6 @@
         }
       }
     },
-    "Stash %lld Agents" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 件のAgentをスタッシュ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂存 %lld 个 Agent"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫存 %lld 個 Agent"
-          }
-        }
-      }
-    },
-    "Stash (%lld)" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スタッシュ (%lld)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂存 (%lld)"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫存 (%lld)"
-          }
-        }
-      }
-    },
-    "Stash 1 Agent" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1件のAgentをスタッシュ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂存 1 个 Agent"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫存 1 個 Agent"
-          }
-        }
-      }
-    },
     "Stash a Workspace's idle Agents from its card, and they are saved here." : {
       "localizations" : {
         "ja" : {
@@ -75495,6 +75451,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "從 Workspace 卡片暫存閒置的 Agent，它們會儲存在這裡。"
+          }
+        }
+      }
+    },
+    "Stash idle Agents" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイドル状態のAgentをスタッシュ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂存空闲的 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫存閒置的 Agent"
           }
         }
       }
@@ -75672,6 +75650,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "狀態：%@，%@"
+          }
+        }
+      }
+    },
+    "Stay open" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開いたまま"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持開啟"
           }
         }
       }
@@ -89653,6 +89653,28 @@
         }
       }
     },
+    "They are saved as one Stash. Restore reopens each conversation." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1つのスタッシュとして保存されます。復元すると各会話が再び開きます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它们会保存为一个暂存。恢复时会重新打开每个对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它們會儲存為一個暫存。還原時會重新開啟每個對話。"
+          }
+        }
+      }
+    },
     "Thinking" : {
       "localizations" : {
         "ja" : {
@@ -100272,28 +100294,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在 GitHub 上處理"
-          }
-        }
-      }
-    },
-    "Working · stays open" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作業中 · 開いたまま"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作中 · 保持打开"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作中 · 保持開啟"
           }
         }
       }

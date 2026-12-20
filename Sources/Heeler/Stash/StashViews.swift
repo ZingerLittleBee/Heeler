@@ -11,18 +11,27 @@ struct StashRequest: Identifiable {
 struct StashPill: View {
     let count: Int
     let action: () -> Void
+    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 24
 
     var body: some View {
         Button(action: action) {
-            Text("Stash (\(count))")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.orange)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(Color.orange.opacity(0.18), in: Capsule())
-                .contentShape(Capsule())
+            HStack(spacing: 5) {
+                Image(systemName: "archivebox")
+                    .font(.caption.weight(.semibold))
+                Text("\(count)")
+                    .font(.subheadline)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Color.secondary)
+            .padding(.leading, 10)
+            .padding(.trailing, 9)
+            .frame(minHeight: height)
+            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text("Stash idle Agents"))
+        .accessibilityValue(Text("\(count)"))
         .accessibilityIdentifier("console.workspace.stash")
     }
 }
@@ -49,65 +58,66 @@ struct StashConfirmSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Stash") {
+                        if let plan {
+                            console.beginStash(plan, title: request.title)
+                            dismiss()
+                        }
+                    }
+                    .disabled(plan?.goes.isEmpty ?? true)
+                    .accessibilityIdentifier("console.stash.confirm")
+                }
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .task { plan = await console.stashPlan(for: request.agents) }
     }
 
     private func content(_ plan: StashPlan) -> some View {
-        let goes = plan.goes
-        return VStack(spacing: 0) {
-            List {
+        List {
+            if !plan.goes.isEmpty {
                 Section {
-                    ForEach(plan.items) { item in
-                        row(item)
-                    }
+                    ForEach(plan.goes) { row($0) }
                 } header: {
-                    Text("Closes these Agents and saves them as one Stash. Restore reopens each conversation.")
-                        .textCase(nil)
+                    Text(plan.goes.count == 1 ? String(localized: "Closes 1 Agent") : String(localized: "Closes \(plan.goes.count) Agents"))
+                } footer: {
+                    Text("They are saved as one Stash. Restore reopens each conversation.")
                 }
+            }
+            if !plan.stays.isEmpty {
                 Section {
+                    ForEach(plan.stays) { row($0) }
+                } header: {
+                    Text("Stay open")
                 } footer: {
                     Text("Working and blocked Agents, Agents Resume can't list, and a Workspace's last tab stay open.")
                 }
             }
-            Button {
-                console.beginStash(plan, title: request.title)
-                dismiss()
-            } label: {
-                Text(goes.count == 1 ? String(localized: "Stash 1 Agent") : String(localized: "Stash \(goes.count) Agents"))
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(goes.isEmpty)
-            .padding()
-            .accessibilityIdentifier("console.stash.confirm")
         }
     }
 
     private func row(_ item: StashPlan.Item) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: item.stay == nil ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(item.stay == nil ? Color.accentColor : Color.secondary)
             if let kind = SupportedAgentKind(rawValue: item.agent.agent.kind) {
                 AgentKindBadge(kind: kind, size: 28)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(item.agent.agent.displayName)
-                    .foregroundStyle(item.stay == nil ? .primary : .secondary)
                     .lineLimit(1)
-                switch item.stay {
-                case nil: Text("Idle").foregroundStyle(.secondary)
-                case .working: Text("Working · stays open").foregroundStyle(.orange)
-                case .blocked: Text("Needs you · stays open").foregroundStyle(.orange)
-                case .lastTab: Text("Last tab · stays open").foregroundStyle(.orange)
-                case .unsaved: Text("Resume can't list it · stays open").foregroundStyle(.orange)
+                Group {
+                    switch item.stay {
+                    case nil: Text("Idle")
+                    case .working: Text("Working")
+                    case .blocked: Text("Needs you")
+                    case .lastTab: Text("Last tab")
+                    case .unsaved: Text("Resume can't list it")
+                    }
                 }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
-            .font(.subheadline)
         }
     }
 }
@@ -190,12 +200,14 @@ struct StashesView: View {
             .navigationTitle("Stashes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                         .disabled(model.restoringID != nil)
                 }
             }
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(model.restoringID != nil)
         .task { await model.readTitles(of: sections.flatMap(\.1)) }
     }
@@ -212,28 +224,27 @@ private struct StashCard: View {
             ForEach(stash.agents) { agent in
                 agentRow(agent)
             }
-            HStack {
-                Button {
-                    Task { await model.restoreAll(stash) }
-                } label: {
-                    if restoring {
-                        ProgressView()
-                    } else {
-                        Text("Restore All")
-                    }
+            Button {
+                Task { await model.restoreAll(stash) }
+            } label: {
+                HStack {
+                    Label("Restore All", systemImage: "arrow.uturn.backward")
+                    Spacer()
+                    if restoring { ProgressView() }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.restoringID != nil)
-                .accessibilityIdentifier("console.stashes.restoreAll")
-                Spacer()
-                Button("Delete", role: .destructive) { model.delete(stash) }
-                    .buttonStyle(.borderless)
-                    .disabled(model.restoringID != nil)
             }
+            .disabled(model.restoringID != nil)
+            .accessibilityIdentifier("console.stashes.restoreAll")
+            Button(role: .destructive) {
+                model.delete(stash)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .disabled(model.restoringID != nil)
         } header: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(stash.title)
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                 if model.attempted(stash) {
                     Text("\(model.restoredCount(in: stash)) of \(stash.agents.count) restored")
@@ -252,7 +263,7 @@ private struct StashCard: View {
     @ViewBuilder
     private func agentRow(_ agent: StashedAgent) -> some View {
         let outcome = model.outcomes[stash.id]?[agent.id]
-        HStack(alignment: .top, spacing: 12) {
+        HStack(spacing: 12) {
             if let program = ResumableProgram(rawValue: agent.program) {
                 AgentKindBadge(kind: program.agentKind, size: 28)
             }
