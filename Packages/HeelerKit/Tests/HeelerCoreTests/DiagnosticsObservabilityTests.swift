@@ -263,9 +263,12 @@ struct DiagnosticsObservabilityTests {
             deviceModel: "iPhone",
             configuration: "release"
         )
+        let latencyStore = HostLatencySampleStore(now: { fixedDate })
+        latencyStore.record(.milliseconds(1_226), routeID: nil, routes: [])
         let bundle = DiagnosticsExportBundle.capture(
             ringBuffer: ring,
             metricStore: metricStore,
+            latencyStore: latencyStore,
             app: metadata,
             exportedAt: fixedDate
         )
@@ -288,6 +291,7 @@ struct DiagnosticsObservabilityTests {
         #expect(summary.contains("App: 0.1.18 (43) [release]"))
         #expect(summary.contains("SSH Events: 1 retained"))
         #expect(summary.contains("MetricKit Payloads: 1 retained"))
+        #expect(summary.contains("unknown launch: count 1, median 1226 ms"))
         #expect(!summary.contains("secret.host.local"))
 
         let filename = DiagnosticsExportBundle.suggestedFilename(at: fixedDate)
