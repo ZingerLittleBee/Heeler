@@ -161,6 +161,9 @@ struct HostOnboardingView: View {
                 if store.host.serverKind == .tmux, harnessEdits.hostStatuses[store.host.id] == .connected {
                     ClaudeCodeHooksSection(flow: harnessEdits.claudeCodeHooksFlow(on: store.host.id))
                 }
+                if store.host.serverKind == .herdrTUI, harnessEdits.hostStatuses[store.host.id] == .connected {
+                    ClaudeCodeHooksSection(flow: harnessEdits.claudeAnswerHooksFlow(on: store.host.id))
+                }
             }
 
             if let usage, store.host.serverKind.hasHostIntegrations {

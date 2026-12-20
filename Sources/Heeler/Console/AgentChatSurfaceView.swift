@@ -31,6 +31,7 @@ struct AgentChatSurfaceView: View {
     private let showChanges: (() -> Void)?
     /// Opens Files over this screen; nil hides the menu entry.
     private let showFiles: (() -> Void)?
+    private let showFolder: ((String) -> Void)?
     private let workspaceDrawer: WorkspaceTerminalDrawer?
     /// Swaps the detail back to the Agent terminal.
     private let selectSurface: (AgentDetailSurface) -> Void
@@ -100,6 +101,7 @@ struct AgentChatSurfaceView: View {
         onClosed: @escaping () -> Void,
         showChanges: (() -> Void)?,
         showFiles: (() -> Void)? = nil,
+        showFolder: ((String) -> Void)? = nil,
         workspaceDrawer: WorkspaceTerminalDrawer?,
         selectSurface: @escaping (AgentDetailSurface) -> Void
     ) {
@@ -116,6 +118,7 @@ struct AgentChatSurfaceView: View {
         self.onClosed = onClosed
         self.showChanges = showChanges
         self.showFiles = showFiles
+        self.showFolder = showFolder
         self.workspaceDrawer = workspaceDrawer
         self.selectSurface = selectSurface
         // Chat lists only the skills its `/` menu sends, in the menu, the
@@ -1269,7 +1272,12 @@ struct AgentChatSurfaceView: View {
                     path: path, name: name, displayTitle: title, size: nil, modified: nil,
                     files: files, hostID: agent.hostID, openedBy: agent.agent.terminalID,
                     cache: console.hostFileCache, pace: presentationModel.previewPace,
-                    resolvePath: { try await chat.resolveHostPath(written, files: files) })
+                    resolvePath: { try await chat.resolveHostPath(written, files: files) },
+                    openFolder: { folder in
+                        presentationModel.previewedFile?.discard()
+                        presentationModel.previewedFile = nil
+                        showFolder?(folder)
+                    })
             },
             offersFiles: showFiles != nil,
             thumbnails: chat?.thumbnails,

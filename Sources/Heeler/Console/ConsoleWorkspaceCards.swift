@@ -243,6 +243,7 @@ struct ConsoleWorkspaceCardHeader: View {
     let title: String
     let subtitle: String
     let checkouts: [ConsoleCheckoutSummary]
+    var isPinned = false
     let onToggle: () -> Void
     var iconColumn = CardIconWidth()
 
@@ -252,9 +253,18 @@ struct ConsoleWorkspaceCardHeader: View {
             HStack(alignment: .firstTextBaseline, spacing: iconColumn.spacing) {
                 ConsoleWorkspaceCardIcon(systemName: ConsoleWorkspaceCardIcon.folder)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.primary)
+                    HStack(spacing: 4) {
+                        Text(verbatim: title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.primary)
+                        if isPinned {
+                            Image(systemName: "pin.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .layoutPriority(1)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     if compactSubtitle != subtitle {
                         ViewThatFits(in: .horizontal) {
                             Text(verbatim: subtitle)
@@ -320,7 +330,10 @@ struct ConsoleWorkspaceCardHeader: View {
     /// Collapsed, the summary's lines as well, which the eye reads off the
     /// row below.
     private var accessibilityValue: String {
-        ([card.accessibilityValue] + checkouts.map(\.accessibilityText)).joined(separator: "; ")
+        let head = [isPinned ? String(localized: "Pinned") : nil, card.accessibilityValue]
+            .compactMap { $0 }
+            .joined(separator: ", ")
+        return ([head] + checkouts.map(\.accessibilityText)).joined(separator: "; ")
     }
 }
 
