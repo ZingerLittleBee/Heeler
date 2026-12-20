@@ -57,12 +57,31 @@ package enum ChatSideQuestionRules {
         return shownText == askedText || askedText.hasPrefix(shownText)
     }
 
-    package static func typedRefusal(_ trimmed: String, program: ChatProgram) -> ComposerRefusal? {
+    package enum Availability: Equatable, Sendable {
+        case available
+        case awaitingFirstMessage
+        case unavailable
+    }
+
+    package static func typedRefusal(
+        _ trimmed: String,
+        program: ChatProgram,
+        availability: Availability = .available
+    ) -> ComposerRefusal? {
         guard hasCommand(program) else { return nil }
         let name = trimmed.dropFirst().prefix { !$0.isWhitespace }
         guard trimmed.hasPrefix("/"), name.lowercased() == "btw" else { return nil }
         if supports(program) {
-            return .invalidText(String(localized: "Ask this in Side Chat instead."))
+            switch availability {
+            case .available:
+                return .invalidText(String(localized: "Ask this in Side Chat instead."))
+            case .awaitingFirstMessage:
+                return .invalidText(
+                    String(localized: "Side Chat opens after the first message. Send one first, or ask in the terminal.")
+                )
+            case .unavailable:
+                return .invalidText(String(localized: "Side Chat isn't available right now. Ask in the terminal."))
+            }
         }
         return .invalidText(String(localized: "Chat can't follow \(program.chatName) side questions yet. Ask in the terminal."))
     }
