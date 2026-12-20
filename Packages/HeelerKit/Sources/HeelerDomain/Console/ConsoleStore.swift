@@ -2739,7 +2739,8 @@ package final class ConsoleStore {
                     boundedRange = RemoteFileRange(
                         path: range.path,
                         offset: range.offset,
-                        maxBytes: Self.backgroundPrefetchReadChunk)
+                        maxBytes: Self.backgroundPrefetchReadChunk,
+                        skipFileSize: range.skipFileSize)
                 }
                 return try await liveChatHostFiles(for: hostID).read(boundedRange)
             },

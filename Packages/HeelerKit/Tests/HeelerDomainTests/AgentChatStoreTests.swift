@@ -373,6 +373,45 @@ struct AgentChatStoreTests {
         }
     }
 
+    @Test func visibleIdleChatPollsAtVisibleIdleIntervalAndClampsMutatedTiming() async throws {
+        let fixture = Fixture(
+            session: Self.first,
+            timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)))
+        defer { fixture.store.end() }
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        fixture.advance(16)
+        #expect(fixture.store.interval == .seconds(4))
+
+        fixture.store.show()
+        #expect(fixture.store.interval == .seconds(2))
+
+        fixture.store.hide()
+        #expect(fixture.store.interval == .seconds(4))
+
+        var slowTiming = AgentChatStore.Timing()
+        slowTiming.activeInterval = .seconds(60)
+        slowTiming.idleInterval = .seconds(60)
+        let slowFixture = Fixture(session: Self.first, timing: slowTiming)
+        defer { slowFixture.store.end() }
+        await slowFixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await slowFixture.store.step()
+        slowFixture.advance(16)
+        slowFixture.store.show()
+        #expect(slowFixture.store.interval == .seconds(60))
+
+        var fastTiming = AgentChatStore.Timing()
+        fastTiming.activeInterval = .milliseconds(20)
+        fastTiming.idleInterval = .milliseconds(20)
+        let fastFixture = Fixture(session: Self.first, timing: fastTiming)
+        defer { fastFixture.store.end() }
+        await fastFixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fastFixture.store.step()
+        fastFixture.advance(16)
+        fastFixture.store.show()
+        #expect(fastFixture.store.interval == .milliseconds(20))
+    }
+
     private static let openCodeSession = "ses_0a1b2c3d4e5fK2mN8pQ4rT6vX9"
 
     /// An OpenCode Agent's store whose conversation `records` holds, read

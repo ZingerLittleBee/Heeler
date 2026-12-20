@@ -245,6 +245,7 @@ package final class AgentChatStore {
     package struct Timing: Sendable {
         package var activeInterval: Duration = .seconds(1)
         package var idleInterval: Duration = .seconds(4)
+        package var visibleIdleInterval: Duration = .seconds(2)
         /// The active pace of a conversation read by query, each read an
         /// exec on the Host (ADR 0025).
         package var queryActiveInterval: Duration = .seconds(2)
@@ -308,6 +309,7 @@ package final class AgentChatStore {
         package init(
             activeInterval: Duration = .seconds(1),
             idleInterval: Duration = .seconds(4),
+            visibleIdleInterval: Duration? = nil,
             queryActiveInterval: Duration = .seconds(2),
             timeoutBackoff: [TimeInterval] = [5, 10, 20, 30],
             activeLinger: TimeInterval = 15,
@@ -329,6 +331,7 @@ package final class AgentChatStore {
         ) {
             self.activeInterval = activeInterval
             self.idleInterval = idleInterval
+            self.visibleIdleInterval = visibleIdleInterval ?? min(idleInterval, .seconds(2))
             self.queryActiveInterval = queryActiveInterval
             self.timeoutBackoff = timeoutBackoff
             self.activeLinger = activeLinger
@@ -2780,7 +2783,9 @@ package final class AgentChatStore {
             || agySideQuestions?.holdsActivePace == true
             || sideChat.isAnswering
         { return active }
-        return timing.idleInterval
+        return isVisible
+            ? max(active, min(timing.idleInterval, timing.visibleIdleInterval))
+            : timing.idleInterval
     }
 
     private func readTimedOutConversationNow() {
