@@ -50,9 +50,14 @@ struct ConsoleHostsTabView: View {
     var onDone: (@MainActor () -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @AppStorage(ConsoleIPadLayoutMode.defaultsKey) private var iPadLayoutMode = ConsoleIPadLayoutMode.sidebar
 
     private var usesSidebarNavigation: Bool {
-        horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+        ConsoleIPadLayoutPolicy(
+            mode: iPadLayoutMode,
+            isRegularWidth: horizontalSizeClass == .regular,
+            isPad: UIDevice.current.userInterfaceIdiom == .pad
+        ).usesSidebarNavigation
     }
 
     private var isMounted: Bool {
@@ -163,9 +168,14 @@ struct ConsoleGitHubTabView: View {
     let onShowSettings: () -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @AppStorage(ConsoleIPadLayoutMode.defaultsKey) private var iPadLayoutMode = ConsoleIPadLayoutMode.sidebar
 
     private var usesSidebarNavigation: Bool {
-        horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+        ConsoleIPadLayoutPolicy(
+            mode: iPadLayoutMode,
+            isRegularWidth: horizontalSizeClass == .regular,
+            isPad: UIDevice.current.userInterfaceIdiom == .pad
+        ).usesSidebarNavigation
     }
 
     private var shownSelection: GitHubItemLink? {
@@ -286,9 +296,14 @@ struct ConsoleUsageTabView: View {
     let onShowSettings: () -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @AppStorage(ConsoleIPadLayoutMode.defaultsKey) private var iPadLayoutMode = ConsoleIPadLayoutMode.sidebar
 
     private var usesSidebarNavigation: Bool {
-        horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+        ConsoleIPadLayoutPolicy(
+            mode: iPadLayoutMode,
+            isRegularWidth: horizontalSizeClass == .regular,
+            isPad: UIDevice.current.userInterfaceIdiom == .pad
+        ).usesSidebarNavigation
     }
 
     private var entries: [AgentUsageHostEntry] {
@@ -373,6 +388,7 @@ private struct ConsoleTerminalSidebarView: View {
     let console: ConsoleStore
     let ui: ConsoleViewState
     let selection: Binding<ConsoleSelection?>
+    let usesMultiColumnGrid: Bool
     let onOpen: (ConsoleTerminal) -> Void
     let onOpenHost: (Host.ID) -> Void
     let onRetryIssues: ([ConsoleHostStatusPresentation]) -> Void
@@ -395,6 +411,7 @@ private struct ConsoleTerminalSidebarView: View {
             filteredHostIDs: ui.listPresentation.hostFilter,
             searchQuery: ui.terminalSearchText,
             selection: selection,
+            usesMultiColumnGrid: usesMultiColumnGrid,
             onOpen: onOpen,
             onOpenHost: onOpenHost,
             onShowHostIssues: { ui.isShowingHostIssues = true },
@@ -581,7 +598,61 @@ extension ConsoleView {
         isShowingUsageListMenu = false
     }
 
+    @ViewBuilder
     func splitView(for tab: ConsoleTab) -> some View {
+        if usesFullScreenPush {
+            fullScreenStack(for: tab)
+        } else {
+            splitColumnView(for: tab)
+        }
+    }
+
+    private func fullScreenStack(for tab: ConsoleTab) -> some View {
+        NavigationStack {
+            sidebarLists(showing: tab)
+                .environment(\.isSidebarColumn, false)
+                .environment(\.consoleListShowsDisclosure, true)
+                .navigationTitle(tab.title)
+                .navigationBarTitleDisplayMode(.automatic)
+                .toolbar { toolbar(for: tab) }
+                .overlay {
+                    if toolbarHoldsListFilters { filterChoicesAnchor(for: tab) }
+                }
+                .navigationDestination(isPresented: fullScreenDetailPresented(for: tab)) {
+                    if tab == currentTab {
+                        MainActorContent { detail(in: tab) }
+                            .readsVerticalToolbar()
+                            .environment(\.detailTopChromeInset, 0)
+                            .environment(\.detailBarRow, nil)
+                            .environment(\.detailSurfaceEdges, .all)
+                            .environment(\.revealDetailSidebar, nil)
+                            .environment(\.consoleHostFilter, hostFilter)
+                            .environment(\.agentSwitcherScroll, agentSwitcherScroll)
+                            .environment(\.showsDetailBackButton, true)
+                            .environment(\.showsDetailSidebarToggle, false)
+                            .background {
+                                ConsoleDetailDepartureProbe(
+                                    tab: tab,
+                                    request: detailDeparture,
+                                    onLeaveForList: { detailWillLeaveForList(in: tab) }
+                                )
+                                    .frame(width: 0, height: 0)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                            .onDisappear { detailColumnDidDisappear(in: tab) }
+                    }
+                }
+        }
+        .environment(\.detailCrossfade, detailCrossfade)
+        .background {
+            ConsoleTabBarBridge(
+                chromeScheme: tabBarChromeScheme, hidesBar: hidesTabBar, request: tabBarRequest)
+        }
+        .toolbarVisibility(hidesTabBar ? .hidden : .automatic, for: .tabBar)
+    }
+
+    private func splitColumnView(for tab: ConsoleTab) -> some View {
         GeometryReader { geometry in
             let presentation = ConsoleSplitPresentation(
                 horizontalSizeClass: horizontalSizeClass,
@@ -601,6 +672,9 @@ extension ConsoleView {
                         max: presentation.sidebarWidth.maximum)
                     .navigationBarTitleDisplayMode(usesSidebarNavigation ? .inline : .automatic)
                     .toolbar { toolbar(for: tab) }
+                    .overlay {
+                        if toolbarHoldsListFilters { filterChoicesAnchor(for: tab) }
+                    }
                     .toolbar(removing: usesSidebarNavigation ? .title : nil)
                     .bottomBar {
                         if usesSidebarNavigation {
@@ -759,6 +833,7 @@ extension ConsoleView {
                     console: console,
                     ui: ui,
                     selection: selectedItem,
+                    usesMultiColumnGrid: usesFullScreenPush,
                     onOpen: { openTerminal($0, from: .terminals, bySidebar: true) },
                     onOpenHost: { openHostIssue($0) },
                     onRetryIssues: { retryVisibleHostIssues($0) },
@@ -807,10 +882,56 @@ extension ConsoleView {
             .presentationCompactAdaptation(.popover)
     }
 
+    static let listFiltersItemID = "console.list-filters"
+    static let listPresentationItemID = "console.list-presentation"
+
+    var toolbarHoldsListFilters: Bool {
+        !usesSidebarNavigation && !usesSplitColumns
+    }
+
+    func openFilterChoices(for tab: ConsoleTab, from itemID: String) {
+        if toolbarHoldsListFilters {
+            ui.filterAnchorItem = itemID
+            ui.filterAnchorFrame = ui.listBarItems.frame(ofItem: itemID)
+        }
+        filterPopoverTab = tab
+    }
+
+    func relocateFilterChoices() {
+        guard let item = ui.filterAnchorItem else { return }
+        Task { @MainActor in
+            ui.filterAnchorFrame = ui.listBarItems.frame(ofItem: item) ?? ui.filterAnchorFrame
+        }
+    }
+
+    func presentingFilterChoices(
+        _ control: some View, for tab: ConsoleTab, when presents: Bool = true
+    ) -> some View {
+        control.popover(isPresented: presents ? filterIsPresented(for: tab) : .constant(false)) {
+            filterChoices(for: tab)
+        }
+    }
+
+    func filterChoicesAnchor(for tab: ConsoleTab) -> some View {
+        GeometryReader { proxy in
+            Color.clear
+                .frame(width: 1, height: 1)
+                .popover(isPresented: filterIsPresented(for: tab), arrowEdge: .top) {
+                    filterChoices(for: tab)
+                }
+                .position(ConsoleListFilterChoices.anchor(
+                    under: ui.filterAnchorFrame, in: proxy.frame(in: .global)))
+        }
+        .background(BarItemLocatorView(locator: ui.listBarItems))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in relocateFilterChoices() }
+        .ignoresSafeArea(.container, edges: .top)
+        .allowsHitTesting(false)
+    }
+
     func filterButton(for tab: ConsoleTab) -> some View {
         let isFiltered = !hostFilter.isEmpty || (tab == .agents && !listPresentation.statusFilter.isEmpty)
         return Button {
-            filterPopoverTab = tab
+            openFilterChoices(for: tab, from: Self.listFiltersItemID)
         } label: {
             Label(
                 tab == .agents ? "Filter Agents" : "Filter by Host",
@@ -819,9 +940,6 @@ extension ConsoleView {
                     : "line.3.horizontal.decrease.circle")
         }
         .accessibilityValue(isFiltered ? "Filtered" : "All")
-        .popover(isPresented: filterIsPresented(for: tab)) {
-            filterChoices(for: tab)
-        }
     }
 
     @ViewBuilder
@@ -836,7 +954,7 @@ extension ConsoleView {
                 if foldsListFilters, offersFilters(for: tab) {
                     Section {
                         Button("Filter by Host", systemImage: "line.3.horizontal.decrease.circle") {
-                            filterPopoverTab = tab
+                            openFilterChoices(for: tab, from: Self.listPresentationItemID)
                         }
                     }
                 }
@@ -845,9 +963,6 @@ extension ConsoleView {
             }
             .accessibilityLabel("Terminal list presentation")
             .accessibilityValue(terminalPresentation.mode.title)
-            .popover(isPresented: foldsListFilters ? filterIsPresented(for: tab) : .constant(false)) {
-                filterChoices(for: tab)
-            }
         } else {
             Menu {
                 Picker("Presentation", selection: presentationModeBinding) {
@@ -858,7 +973,7 @@ extension ConsoleView {
                 if foldsListFilters, offersFilters(for: tab) {
                     Section {
                         Button("Filter Agents", systemImage: "line.3.horizontal.decrease.circle") {
-                            filterPopoverTab = tab
+                            openFilterChoices(for: tab, from: Self.listPresentationItemID)
                         }
                     }
                 }
@@ -867,9 +982,6 @@ extension ConsoleView {
             }
             .accessibilityLabel("Agent list presentation")
             .accessibilityValue(listPresentation.mode.title)
-            .popover(isPresented: foldsListFilters ? filterIsPresented(for: tab) : .constant(false)) {
-                filterChoices(for: tab)
-            }
         }
     }
 
@@ -883,15 +995,18 @@ extension ConsoleView {
             }
             .toolbarItemBackground(.hidden)
         }
-        if !usesSidebarNavigation, horizontalSizeClass != .regular,
-           offersFilters(for: tab), !foldsListFilters {
-            ToolbarItem(placement: .primaryAction) {
-                filterButton(for: tab).hoverEffect(.highlight)
+        if toolbarHoldsListFilters, offersFilters(for: tab), !foldsListFilters {
+            ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
+                filterButton(for: tab)
+                    .hoverEffect(.highlight)
+                    .accessibilityIdentifier(Self.listFiltersItemID)
             }
         }
-        if !usesSidebarNavigation, horizontalSizeClass != .regular, !hosts.consoleHosts.isEmpty {
-            ToolbarItem(placement: .primaryAction) {
-                presentationMenu(for: tab).hoverEffect(.highlight)
+        if toolbarHoldsListFilters, !hosts.consoleHosts.isEmpty {
+            ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
+                presentationMenu(for: tab)
+                    .hoverEffect(.highlight)
+                    .accessibilityIdentifier(Self.listPresentationItemID)
             }
         }
         if usesSidebarNavigation {
@@ -908,7 +1023,7 @@ extension ConsoleView {
                 .buttonStyle(SidebarIconButtonStyle())
             }
             .toolbarItemBackground(.hidden)
-        } else if horizontalSizeClass != .regular, !hosts.consoleHosts.isEmpty {
+        } else if !usesSplitColumns, !hosts.consoleHosts.isEmpty {
             ToolbarItem(placement: .primaryAction) {
                 newItemButton(for: tab).hoverEffect(.highlight)
             }
@@ -926,10 +1041,11 @@ extension ConsoleView {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
             if offersFilters(for: tab), !foldsListFilters {
-                filterButton(for: tab).roundPointerHighlight()
+                presentingFilterChoices(filterButton(for: tab), for: tab).roundPointerHighlight()
             }
             if !hosts.consoleHosts.isEmpty {
-                presentationMenu(for: tab).roundPointerHighlight()
+                presentingFilterChoices(presentationMenu(for: tab), for: tab, when: foldsListFilters)
+                    .roundPointerHighlight()
                 newItemButton(for: tab)
             }
         }
@@ -975,7 +1091,7 @@ extension ConsoleView {
             Button(ConsoleTab.settings.title, systemImage: "gearshape") { showSettings() }
             Spacer(minLength: 0)
             if offersFilters(for: tab), !foldsListFilters {
-                filterButton(for: tab).roundPointerHighlight()
+                presentingFilterChoices(filterButton(for: tab), for: tab).roundPointerHighlight()
             }
             if !hosts.consoleHosts.isEmpty {
                 presentationMenu(for: tab).roundPointerHighlight()

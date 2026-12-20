@@ -896,8 +896,10 @@ package struct ChatQuestion: Equatable, Codable, Sendable {
         /// Claude's `preview`: what choosing the option gives, as text the
         /// terminal draws in a box beside the options.
         package var preview: String?
+        package var value: String?
 
-        package init(label: String, detail: String? = nil, preview: String? = nil) {
+        package init(label: String, detail: String? = nil, preview: String? = nil, value: String? = nil) {
+            self.value = value
             self.label = label
             self.detail = detail
             self.preview = preview
@@ -908,6 +910,15 @@ package struct ChatQuestion: Equatable, Codable, Sendable {
         }
     }
 
+    package enum FieldKind: String, Equatable, Codable, Sendable {
+        case radio
+        case checkbox
+        case select
+        case selectMultiple
+        case boolDeck
+        case text
+    }
+
     /// The program's id for the question, when it has one.
     package var id: String?
     package var header: String?
@@ -915,6 +926,7 @@ package struct ChatQuestion: Equatable, Codable, Sendable {
     package var options: [Option]
     /// Claude's `multiSelect`: the answer may be several options.
     package var isMultiSelect: Bool
+    package var fieldKind: FieldKind?
     /// The option the Agent recommends, by index, when it names one (Oh
     /// My Pi's `recommended`).
     package var recommendedIndex: Int?
@@ -923,6 +935,11 @@ package struct ChatQuestion: Equatable, Codable, Sendable {
     /// Antigravity CLI records each skip (`User Skipped`), where other
     /// programs leave an unanswered question without one.
     package var isSkipped = false
+    package var isRequired = false
+    package var isNumeric = false
+    package var minValue: Double?
+    package var maxValue: Double?
+    package var pattern: String?
     /// An answer given in Chat that the program holds back: Codex records
     /// an asynchronous answer only once it sends it, after its next tool
     /// call. Held in memory only.
@@ -930,16 +947,25 @@ package struct ChatQuestion: Equatable, Codable, Sendable {
 
     package init(
         id: String? = nil, header: String? = nil, text: String, options: [Option] = [],
-        isMultiSelect: Bool = false, recommendedIndex: Int? = nil, answer: String? = nil, isSkipped: Bool = false
+        isMultiSelect: Bool = false, fieldKind: FieldKind? = nil, recommendedIndex: Int? = nil,
+        answer: String? = nil, isSkipped: Bool = false, isRequired: Bool = false,
+        isNumeric: Bool = false, minValue: Double? = nil, maxValue: Double? = nil,
+        pattern: String? = nil
     ) {
         self.id = id
         self.header = header
         self.text = text
         self.options = options
         self.isMultiSelect = isMultiSelect
+        self.fieldKind = fieldKind
         self.recommendedIndex = recommendedIndex
         self.answer = answer
         self.isSkipped = isSkipped
+        self.isRequired = isRequired
+        self.isNumeric = isNumeric
+        self.minValue = minValue
+        self.maxValue = maxValue
+        self.pattern = pattern
     }
 
     /// Claude draws a single-select question whose options have previews
@@ -949,10 +975,27 @@ package struct ChatQuestion: Equatable, Codable, Sendable {
         !isMultiSelect && options.contains { $0.preview != nil }
     }
 
+    package func isRecommendedOption(at index: Int) -> Bool {
+        recommendedIndex == index && options.indices.contains(index)
+    }
+
+    package func optionDetail(at index: Int) -> String? {
+        guard options.indices.contains(index) else { return nil }
+        let raw = options[index].detail?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = raw?.isEmpty == false ? raw : nil
+        guard isRecommendedOption(at: index) else { return detail }
+        let badge = String(
+            localized: "Recommended",
+            comment: "Under the answer the agent recommends on a question card")
+        guard let detail, detail != badge else { return badge }
+        return "\(badge) · \(detail)"
+    }
+
     // `queuedAnswer` is deliberately absent: decoding leaves it nil. An
     // entry cached before `recommendedIndex` decodes without one.
     private enum CodingKeys: String, CodingKey {
-        case id, header, text, options, isMultiSelect, recommendedIndex, answer, isSkipped
+        case id, header, text, options, isMultiSelect, fieldKind, recommendedIndex, answer, isSkipped
+        case isRequired, isNumeric, minValue, maxValue, pattern
     }
 
     package init(from decoder: any Decoder) throws {
@@ -962,11 +1005,17 @@ package struct ChatQuestion: Equatable, Codable, Sendable {
         text = try container.decode(String.self, forKey: .text)
         options = try container.decode([Option].self, forKey: .options)
         isMultiSelect = try container.decode(Bool.self, forKey: .isMultiSelect)
+        fieldKind = try container.decodeIfPresent(FieldKind.self, forKey: .fieldKind)
         recommendedIndex = try container.decodeIfPresent(Int.self, forKey: .recommendedIndex)
         answer = try container.decodeIfPresent(String.self, forKey: .answer)
         // An entry cached before `isSkipped` decodes as not skipped, rather
         // than failing and dropping every program's cached document.
         isSkipped = try container.decodeIfPresent(Bool.self, forKey: .isSkipped) ?? false
+        isRequired = try container.decodeIfPresent(Bool.self, forKey: .isRequired) ?? false
+        isNumeric = try container.decodeIfPresent(Bool.self, forKey: .isNumeric) ?? false
+        minValue = try container.decodeIfPresent(Double.self, forKey: .minValue)
+        maxValue = try container.decodeIfPresent(Double.self, forKey: .maxValue)
+        pattern = try container.decodeIfPresent(String.self, forKey: .pattern)
     }
 }
 

@@ -151,6 +151,7 @@ package enum AgentRowRenderer {
         case .status: row.agent.status.displayTitle.flatMap(nonempty)
         case .directory: nonempty(row.agent.cwd).map(RemoteHostPath.lastComponent(of:))
         case .path: nonempty(row.displayCwd)
+        case .launchPreset: row.agent.tokens[token.rawValue]
         case .statusBadge, .changes: nil // The card draws these, never as text.
         case .custom(let name), .label(let name): row.agent.tokens[name]
         }

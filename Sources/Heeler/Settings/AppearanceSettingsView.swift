@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import HeelerCore
 import HeelerDomain
 
@@ -15,6 +16,9 @@ struct AppearanceSettingsView: View {
             ThemeSection(terminal: terminal, appearance: appearance)
             TerminalAppearanceSection(terminal: terminal)
             ChatAppearanceSection()
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                IPadAppearanceSection()
+            }
         }
         .readableColumnPage()
         .navigationTitle("Appearance")
@@ -158,5 +162,24 @@ private struct ChatAppearanceSection: View {
 
     private var bodyPoints: Int {
         Int(ChatTextSettings.bodyPointSize(at: textSize).rounded())
+    }
+}
+
+private struct IPadAppearanceSection: View {
+    @AppStorage(ConsoleIPadLayoutMode.defaultsKey) private var layout = ConsoleIPadLayoutMode.sidebar
+
+    var body: some View {
+        Section {
+            Picker("Layout", selection: $layout) {
+                ForEach(ConsoleIPadLayoutMode.allCases) { @Sendable option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .accessibilityIdentifier("settings.ipad.layout")
+        } header: {
+            Text("iPad")
+        } footer: {
+            Text("Sidebar keeps the list beside your Agent or Terminal. Full Screen shows Agents and Terminals in a wide multi-column grid and opens each one full screen.")
+        }
     }
 }

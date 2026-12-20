@@ -104,6 +104,8 @@ package final class BlockedCardStore {
         package var notice: String?
         package init(session: String) { self.session = session }
     }
+    @ObservationIgnored private var waitingForms: Set<String> = []
+    @ObservationIgnored private var unreachableForms: Set<String> = []
     package var droidRevision: DroidRevision?
     @ObservationIgnored package var unsentAnswers: UnsentText?
     @ObservationIgnored package var onRecoverUnsentAnswer: (@MainActor (String) -> Void)?
@@ -122,11 +124,18 @@ package final class BlockedCardStore {
     package func keepTypedAnswer(_ text: String, field: Int, on card: BlockedCard) {
         unsentAnswers?.keepAnswer(text, to: card.dialog.fingerprint.value, field: field)
     }
+    @ObservationIgnored private var terminalPreamble: String?
+    @ObservationIgnored private var recentProse: [String] = []
+    @ObservationIgnored private var lastEntryID: ChatEntryID?
+    @ObservationIgnored private var preambleAnchor: ChatEntryID?
+    @ObservationIgnored private var preambleGeneration: Int?
+    @ObservationIgnored package private(set) var preambleRead: Task<Void, Never>?
     package private(set) var droidStartupStep: String?
     package private(set) var droidHooksDisabled = false
     package private(set) var progress: Progress = .ready
     /// Why the last action sent nothing or stopped part way.
     package private(set) var notice: String?
+    package private(set) var closedPromptNotice: String?
     /// Bumped when an answer hands the turn back to the user (a Codex
     /// decline or interrupt), so Chat focuses its Composer.
     package private(set) var composerFocusRequest = 0
@@ -134,6 +143,34 @@ package final class BlockedCardStore {
     package private(set) var history = BlockedHistory()
     /// Folded to a bar; a new dialog unfolds it.
     package var isCollapsed = false
+    @ObservationIgnored private var keptDraft: (generation: Int, draft: QuestionFormDraft)?
+    @ObservationIgnored private var keptSelection: (generation: Int, ordinals: Set<Int>)?
+
+    package func formDraft(for form: QuestionForm) -> QuestionFormDraft? {
+        guard let keptDraft, keptDraft.generation == dialogGeneration, keptDraft.draft.form == form else {
+            return nil
+        }
+        return keptDraft.draft
+    }
+
+    package func keepFormDraft(_ draft: QuestionFormDraft) {
+        keptDraft = (dialogGeneration, draft)
+    }
+
+    package func keepFormDraft(_ draft: QuestionFormDraft, on card: BlockedCard) {
+        keptDraft = (dialogGeneration, draft)
+        for index in draft.form.questions.indices {
+            keepTypedAnswer(draft.persistedText(at: index), field: index, on: card)
+        }
+    }
+
+    package func checkedSelection() -> Set<Int>? {
+        keptSelection?.generation == dialogGeneration ? keptSelection?.ordinals : nil
+    }
+
+    package func keepCheckedSelection(_ ordinals: Set<Int>) {
+        keptSelection = (dialogGeneration, ordinals)
+    }
     /// Bumped when another dialog shows, and not when the same one's focus
     /// moves, which on OpenCode swaps a permission's lines for its rule's.
     /// The card's identity, so a note or choice made on one dialog's card
@@ -354,6 +391,19 @@ package final class BlockedCardStore {
     package func update(transcript: ChatTranscript, recordEnd: UInt64? = nil) {
         let waiting = Set(pendingRequests.compactMap(\.callID))
         pendingRequests = transcript.pendingRequests
+        let prose = transcript.entries.suffix(20).compactMap { entry -> String? in
+            switch entry.content {
+            case .assistant(let message): message.text
+            case .reasoning(let reasoning): reasoning.text
+            default: nil
+            }
+        }
+        recentProse = prose
+        lastEntryID = transcript.entries.last?.id
+        if terminalPreamble != nil, !showsQuestionCard, lastEntryID != preambleAnchor {
+            terminalPreamble = nil
+        }
+        publishPreamble()
         rexRecordEnd = recordEnd
         let openCalls = Set(pendingRequests.compactMap(\.callID))
         if openCalls != waiting { consecutiveCleanIdleReads = 0 }
@@ -532,6 +582,16 @@ package final class BlockedCardStore {
             notice = Self.changedMessage
             return
         }
+        if program == .omp, shown.dialog.kind == .ompQuestion, shownCard == nil || shownCard == shown,
+           let request = shown.request, request.questions.count == 1,
+           let answer = Self.formAnswer(action, on: shown.dialog),
+           await answeredForm([answer], request, on: shown, action: action) {
+            return
+        }
+        if shownCard == nil || shownCard == shown, let choice = CodexAnswer.choice(action, on: shown.dialog),
+           await answeredCodex(choice, on: shown, action: action) {
+            return
+        }
         guard beginRexAnswer(shown, from: shownCard) else { return }
         defer { actingRexCard = nil }
         if program.pinsComposerToSession, shownCard != shown {
@@ -562,7 +622,9 @@ package final class BlockedCardStore {
             onSent: { [self] in
                 switch action {
                 case .focus, .openNote, .expandQuestions: break
-                default: unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
+                default:
+                    keptDraft = nil
+                    unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
                 }
                 if answerKind != .unknown { holdAnsweredRexCall() }
                 await io.recordAnswer?(answerKind)
@@ -668,6 +730,15 @@ package final class BlockedCardStore {
             await answerPi(payload, on: shown)
             return
         }
+        if program == .omp, shown.takesData || shown.dialog.kind == .ompQuestion,
+           shownCard == nil || shownCard == shown,
+           let request = shown.request, await answeredForm(answers, request, on: shown) {
+            return
+        }
+        if shown.takesData {
+            finish(notice: Self.changedMessage)
+            return
+        }
         guard beginRexAnswer(shown, from: shownCard) else { return }
         actingSessionCheck = shownSessionCheck
         defer {
@@ -676,6 +747,7 @@ package final class BlockedCardStore {
         }
         progress = .acting
         notice = nil
+        closedPromptNotice = nil
         // A text the dialog won't take would stop the answers part way.
         for text in answers.compactMap(\.typedText) {
             do {
@@ -691,6 +763,9 @@ package final class BlockedCardStore {
         }
         present(current)
         guard current.result.fingerprint == shown.dialog.fingerprint, var page = current.result.dialog else {
+            if current.result.dialog == nil, current.result.excerpt?.isQuestion != true {
+                closedPromptNotice = Self.closedMessage
+            }
             finish(notice: Self.changedMessage)
             return
         }
@@ -701,7 +776,89 @@ package final class BlockedCardStore {
         }
         await waitOutGrace(for: page)
         waitingWhenSent = waitingCalls(answering: page)
-        for index in form.questions.indices {
+        if form.sendsAllKeysAtOnce {
+            guard form.batchSteps(for: answers) != nil else {
+                finish(notice: String(localized: "Question \(1) doesn't take that answer."))
+                return
+            }
+            let ompNoTypedAnswer = String(
+                localized: "Heeler doesn't type into Oh My Pi's questions. Write your own answer or a note in the terminal.")
+            if answers[0].typedText != nil, !page.options.contains(where: { $0.role == .otherText && $0.input != nil }) {
+                finish(notice: ompNoTypedAnswer)
+                return
+            }
+            guard QuestionForm.canBatchStart(on: page) else {
+                finish(notice: Self.ompBatchStartNotice(for: page))
+                return
+            }
+            let stopped = String(
+                localized: "Heeler stopped at the review: Oh My Pi's form didn't show the answers as expected. Finish here or in the terminal.")
+            let answered = String(
+                localized: "Heeler sent the answers and can't read Oh My Pi's review. Finish here or in the terminal.")
+            var starts = [0]
+            for index in 1..<answers.count {
+                if answers[index].typedText != nil {
+                    starts.append(index)
+                }
+            }
+            for segmentIndex in starts.indices {
+                let start = starts[segmentIndex]
+                let end = segmentIndex + 1 < starts.count ? starts[segmentIndex + 1] : answers.count
+                guard let batch = form.batchSteps(for: answers, in: start..<end) else {
+                    stopPartWay(on: page.fingerprint, last: current, reason: stopped)
+                    return
+                }
+                if end == answers.count {
+                    guard
+                        case .sent(let turned) = await send(
+                            batch + [.expect(.page(OMPDialogParser.reviewTitle))], to: page.fingerprint,
+                            stopReason: stopped, turnedReason: answered, continuingForm: form),
+                        let turned, let review = turned.result.dialog
+                    else {
+                        return
+                    }
+                    keptDraft = nil
+                    unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
+                    current = turned
+                    page = review
+                } else {
+                    guard case .sent = await send(batch, to: page.fingerprint, stopReason: stopped, continuingForm: form) else {
+                        return
+                    }
+                    let check = await poll(within: timing.expectationWindow) { observation in
+                        guard let nextDialog = observation.result.dialog else { return false }
+                        return form.page(nextDialog, shows: end)
+                    }
+                    guard check.isMet, let nextObs = check.last, let nextDialog = nextObs.result.dialog else {
+                        let reason =
+                            check.last?.result.dialog == nil
+                            ? String(
+                                localized: "Heeler answered question \(end) and can't read question \(end + 1). Finish here or in the terminal.")
+                            : String(
+                                localized: "Heeler stopped at question \(end + 1): the dialog didn't respond the way it expected. Finish here or in the terminal.")
+                        stopPartWay(on: page.fingerprint, last: check.last, reason: reason)
+                        return
+                    }
+                    guard nextDialog.options.contains(where: { $0.role == .otherText && $0.input != nil }) else {
+                        stopPartWay(on: nextDialog.fingerprint, last: nextObs, reason: ompNoTypedAnswer)
+                        return
+                    }
+                    guard QuestionForm.canBatchStart(on: nextDialog) else {
+                        stopPartWay(
+                            on: nextDialog.fingerprint, last: nextObs, reason: Self.ompBatchStartNotice(for: nextDialog))
+                        return
+                    }
+                    current = nextObs
+                    page = nextDialog
+                    if readRexRequests != nil {
+                        expectedStepFocus = nextDialog.focus.focusedOrdinal
+                        expectedStepText = nextDialog.focus.inputText
+                    }
+                    try? await clock.sleep(timing.grace)
+                }
+            }
+        }
+        for index in form.sendsAllKeysAtOnce ? [] : Array(form.questions.indices) {
             let stopped = String(
                 localized: "Heeler stopped at question \(index + 1): the dialog didn't respond the way it expected. Finish here or in the terminal.")
             let answered =
@@ -729,7 +886,10 @@ package final class BlockedCardStore {
             else {
                 return
             }
-            if index == 0 { unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value) }
+            if index == 0 {
+                keptDraft = nil
+                unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
+            }
             // Codex and Antigravity CLI submit every answer with the last
             // one.
             if index == form.questions.count - 1, program == .codex || program == .agy {
@@ -752,7 +912,7 @@ package final class BlockedCardStore {
             let plan = try? DialogActionPlanner.plan(
                 .choose(ordinal: submitOption.ordinal), for: page, toolUseID: toolUseID)
         else {
-            stopPartWay(on: page.fingerprint, last: current, reason: Self.reviewProblem(difference))
+            stopPartWay(on: page.fingerprint, last: current, reason: Self.reviewProblem(difference, program: program))
             return
         }
         guard case .sent = await send(plan.steps, to: page.fingerprint) else { return }
@@ -774,6 +934,7 @@ package final class BlockedCardStore {
         }
         switch outcome {
         case .delivered:
+            keptDraft = nil
             unsentAnswers?.forgetAnswers(to: shown.dialog.fingerprint.value)
             piCallsWithoutCard.insert(callID)
             await io.recordAnswer?(.answer)
@@ -787,6 +948,115 @@ package final class BlockedCardStore {
         case .unknown:
             finish(notice: String(localized: "Heeler sent the answers but Pi hasn't confirmed them yet. Check the terminal before sending again."))
         }
+    }
+
+    private static func formAnswer(_ action: DialogAction, on dialog: BlockedDialog) -> QuestionFormAnswer? {
+        switch action {
+        case .choose(let ordinal) where dialog.option(ordinal)?.role == .answer: .option(ordinal - 1)
+        case .respond(let ordinal, let text) where dialog.option(ordinal)?.role == .otherText: .text(text)
+        default: nil
+        }
+    }
+
+    private func answeredForm(
+        _ answers: [QuestionFormAnswer], _ request: ChatPendingRequest, on shown: BlockedCard,
+        action: DialogAction? = nil
+    ) async -> Bool {
+        guard let deliver = io.answerPiQuestion, let callID = request.callID,
+              let payload = PiQuestionAnswer.formPayload(for: request, answers)
+        else { return false }
+        progress = .acting
+        notice = nil
+        closedPromptNotice = nil
+        let fingerprint = shown.dialog.fingerprint
+        guard let current = await observeBeforeActing(), current.result.fingerprint == fingerprint else {
+            progress = .ready
+            return false
+        }
+        let outcome: PiQuestionAnswer.Outcome
+        do {
+            outcome = try await deliver(callID, payload)
+        } catch {
+            progress = .ready
+            return false
+        }
+        switch outcome {
+        case .absent where shown.takesData:
+            waitingForms.remove(callID)
+            unreachableForms.insert(callID)
+            finish(notice: String(localized: "Heeler's extension can't reach this question. Answer it in the terminal."))
+        case .absent, .refused:
+            progress = .ready
+            return false
+        case .unknown:
+            finish(notice: String(localized: "Heeler sent the answers but Oh My Pi hasn't confirmed them yet. Check the terminal before sending again."))
+        case .delivered:
+            keptDraft = nil
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
+            await io.recordAnswer?(.answer)
+            let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
+            progress = .ready
+            unconfirmedFingerprint = nil
+            if closed.isMet, let last = closed.last {
+                if let action { record(action, on: shown) }
+                present(last)
+            } else {
+                finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
+            }
+        }
+        return true
+    }
+
+    private func answeredCodex(
+        _ choice: CodexAnswer.Choice, on shown: BlockedCard, action: DialogAction
+    ) async -> Bool {
+        guard let deliver = io.answerCodex else { return false }
+        progress = .acting
+        notice = nil
+        closedPromptNotice = nil
+        let fingerprint = shown.dialog.fingerprint
+        guard let current = await observeBeforeActing(), current.result.fingerprint == fingerprint else {
+            progress = .ready
+            return false
+        }
+        let outcome: CodexAnswer.Outcome
+        do {
+            outcome = try await deliver(choice)
+        } catch {
+            progress = .ready
+            return false
+        }
+        switch outcome {
+        case .absent:
+            progress = .ready
+            return false
+        case .unknown:
+            unconfirmedFingerprint = fingerprint
+            finish(notice: String(localized: "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again."))
+        case .delivered:
+            let isDecline = choice.reply == .cancel || choice.reply == .decline
+            unsentAnswers?.forgetAnswers(to: fingerprint.value)
+            await io.recordAnswer?(isDecline ? .decline : .answer)
+            let closed = await poll(within: timing.confirmationWindow) { $0.result.fingerprint != fingerprint }
+            if closed.isMet, let last = closed.last {
+                progress = .ready
+                unconfirmedFingerprint = nil
+                quietSince = clock.now()
+                record(action, on: shown)
+                present(last)
+                if isDecline {
+                    if content == .none { answerHandedTurnBack = true }
+                    composerFocusRequest += 1
+                }
+            } else {
+                unconfirmedFingerprint = fingerprint
+                if let last = closed.last?.result.fingerprint, last.matches(fingerprint) {
+                    unconfirmedFingerprint = fingerprint.merging(last)
+                }
+                finish(notice: String(localized: "The Agent hasn't responded yet. Answer in the terminal if it stays."))
+            }
+        }
+        return true
     }
 
     /// The generic card's option button.
@@ -912,6 +1182,7 @@ package final class BlockedCardStore {
         guard progress != .acting, readsScreen else { return }
         limitFirstUnknownRead()
         let observation = await observe()
+        await noteWaitingForm(observation)
         let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
         let holdsAwaitingRexTrust =
             readRexRequests != nil
@@ -952,6 +1223,16 @@ package final class BlockedCardStore {
         } else {
             consecutiveCleanIdleReads = 0
         }
+    }
+
+    private func noteWaitingForm(_ observation: DialogObservation?) async {
+        guard program == .omp, let isWaiting = io.piQuestionWaiting, let dialog = observation?.result.dialog,
+            [.ompQuestion, .ompQuestionReview].contains(dialog.kind),
+            let callID = matchingRequest(for: dialog)?.callID,
+            !waitingForms.contains(callID), !unreachableForms.contains(callID),
+            await isWaiting(callID)
+        else { return }
+        waitingForms.insert(callID)
     }
 
     /// The idle read found no dialog it names, or failed: it was the one
@@ -1021,12 +1302,16 @@ package final class BlockedCardStore {
         defer { actingSessionCheck = nil }
         progress = .acting
         notice = nil
+        closedPromptNotice = nil
         guard let fresh = await observeBeforeActing() else {
             finish(notice: Self.unreadMessage)
             return false
         }
         present(fresh)
         guard fresh.result.fingerprint == shown else {
+            if fresh.result.dialog == nil, fresh.result.excerpt?.isQuestion != true {
+                closedPromptNotice = Self.closedMessage
+            }
             finish(notice: Self.changedMessage)
             return false
         }
@@ -1233,17 +1518,29 @@ package final class BlockedCardStore {
     private func send(
         _ steps: [DialogStep], to fingerprint: DialogFingerprint,
         stopReason: String = BlockedCardStore.stoppedMessage, turnedReason: String? = nil,
-        pasting typedAnswer: (question: String, field: Int)? = nil
+        pasting typedAnswer: (question: String, field: Int)? = nil,
+        continuingForm: QuestionForm? = nil
     ) async -> StepsOutcome {
         var checked: DialogObservation?
+        var sentAny = false
         for step in steps {
             do {
                 switch step {
                 case .keys(let keys):
-                    try await type(.keys(keys), over: fingerprint)
+                    if sentAny, let continuingForm {
+                        try await type(.keys(keys), in: continuingForm)
+                    } else {
+                        try await type(.keys(keys), over: fingerprint)
+                    }
+                    sentAny = true
                     checked = nil
                 case .paste(let text):
-                    try await type(.paste(text), over: fingerprint)
+                    if sentAny, let continuingForm {
+                        try await type(.paste(text), in: continuingForm)
+                    } else {
+                        try await type(.paste(text), over: fingerprint)
+                    }
+                    sentAny = true
                     if let typedAnswer { unsentAnswers?.forgetAnswer(to: typedAnswer.question, field: typedAnswer.field) }
                     checked = nil
                 case .expect(let expectation):
@@ -1279,6 +1576,29 @@ package final class BlockedCardStore {
         return .sent(checked)
     }
 
+    private func type(_ typing: BlockedScreenIO.Typing, in form: QuestionForm) async throws {
+        let program = program
+        let needsOtherInput: Bool
+        if case .paste = typing {
+            needsOtherInput = true
+        } else {
+            needsOtherInput = false
+        }
+        let check: @Sendable (ANSIScreen) -> Bool = { screen in
+            guard let dialog = DialogObservation(screen: screen, program: program).result.dialog else {
+                return false
+            }
+            guard form.questions.indices.contains(where: { form.page(dialog, shows: $0) }) else {
+                return false
+            }
+            if needsOtherInput {
+                return dialog.options.contains { $0.role == .otherText && $0.input != nil }
+            }
+            return true
+        }
+        try await type(typing, matching: check)
+    }
+
     /// Types over the dialog with `fingerprint`, or over a screen that shows none.
     private func type(_ typing: BlockedScreenIO.Typing, over fingerprint: DialogFingerprint?) async throws {
         let program = program
@@ -1297,6 +1617,14 @@ package final class BlockedCardStore {
             guard let fingerprint else { return now == nil }
             return now?.matches(fingerprint) == true
         }
+        try await type(typing, matching: check)
+    }
+
+    private func type(
+        _ typing: BlockedScreenIO.Typing, matching check: @escaping @Sendable (ANSIScreen) -> Bool
+    ) async throws {
+        let program = program
+        let leavesDialogsToCards = readRexRequests != nil && actingRexCard == nil
         if program.pinsComposerToSession {
             guard let card = actingDroidCard else { throw TransportError.cancelled }
             try await typeDroid(typing, on: card, whileShowing: check)
@@ -1502,6 +1830,10 @@ package final class BlockedCardStore {
         shownDialogs[id] = dialog
     }
 
+    package func dismissClosedPromptNotice() {
+        closedPromptNotice = nil
+    }
+
     private func finish(notice: String) {
         progress = unconfirmedFingerprint == nil ? .ready : .unconfirmed
         self.notice = notice
@@ -1642,8 +1974,12 @@ package final class BlockedCardStore {
             firstSeen = fingerprint.map { ($0, clock.now()) }
             shownSessionCheck = fingerprint == nil ? nil : captureSessionCheck?()
             dialogGeneration += 1
+            keptDraft = nil
             if let degraded, fingerprint.map(degraded.fingerprint.matches) != true { self.degraded = nil }
-            if fingerprint != nil { isCollapsed = false }
+            if fingerprint != nil {
+                isCollapsed = false
+                closedPromptNotice = nil
+            }
             notice = nil
         }
         let awaitingRexSessionCheck = readRexRequests != nil && isAwaitingRexSessionCheck?() == true
@@ -1662,9 +1998,11 @@ package final class BlockedCardStore {
                 next = .generic(Self.excerpt(of: dialog, on: observation.screen, reason: degraded.reason))
             } else {
                 if let id = request?.callID { noteShown(dialog, forCall: id) }
-                next = .card(BlockedCard(conversationGeneration: captureSessionCheck == nil ? nil : inputConversationGeneration,
+                var card = BlockedCard(conversationGeneration: captureSessionCheck == nil ? nil : inputConversationGeneration,
                     target: observedDroidTarget, patch: observedDroidPatch, dialog: dialog, request: request,
-                    rexRecordEnd: recordEnd))
+                    rexRecordEnd: recordEnd)
+                card.takesData = request?.callID.map(waitingForms.contains) ?? false
+                next = .card(card)
             }
         case .unrecognized(let excerpt):
             next = .generic(excerpt)
@@ -1682,6 +2020,7 @@ package final class BlockedCardStore {
         if note != unreadableNote { unreadableNote = note }
         if next != .none, answerHandedTurnBack { answerHandedTurnBack = false }
         if next != content { content = next }
+        readPreambleIfNeeded()
         switch content {
         case .card(let card):
             recoverUnsentAnswers(excluding: card.dialog.fingerprint.value)
@@ -1690,6 +2029,47 @@ package final class BlockedCardStore {
         case .none, .generic, .unreadable:
             break
         }
+    }
+
+    private var showsQuestionCard: Bool {
+        if case .card(let card) = content { card.dialog.kind == .claudeQuestion } else { false }
+    }
+
+    private func readPreambleIfNeeded() {
+        guard case .card(let card) = content, card.dialog.kind == .claudeQuestion,
+              let readHistory = io.readHistory
+        else {
+            preambleRead?.cancel()
+            preambleRead = nil
+            return
+        }
+        let generation = dialogGeneration
+        guard preambleGeneration != generation else { return }
+        preambleRead?.cancel()
+        preambleGeneration = generation
+        terminalPreamble = nil
+        publishPreamble()
+        preambleRead = Task { [weak self] in
+            let screen = try? await readHistory()
+            guard !Task.isCancelled, let self,
+                  self.dialogGeneration == generation,
+                  self.preambleGeneration == generation,
+                  self.showsQuestionCard,
+                  let screen,
+                  let dialog = ClaudeDialogParser.parse(screen).dialog, dialog.title == card.dialog.title
+            else { return }
+            self.terminalPreamble = ClaudeQuestionPreamble.text(above: dialog.rows.lowerBound, in: screen)
+            self.preambleAnchor = self.lastEntryID
+            self.publishPreamble()
+        }
+    }
+
+    private func publishPreamble() {
+        let shown = terminalPreamble.flatMap { text -> BlockedHistory.TerminalReply? in
+            guard !ClaudeQuestionPreamble.isShown(text, in: recentProse) else { return nil }
+            return .init(id: ChatEntryID("terminal-reply-\(preambleGeneration ?? 0)"), text: text)
+        }
+        if history.terminalReply != shown { history.terminalReply = shown }
     }
 
     /// Why the Agent is Blocked, said in place of the key pad, for a
@@ -1746,6 +2126,7 @@ package final class BlockedCardStore {
         shownSessionCheck = nil
         displayedRexKey = nil
         degraded = nil
+        keptDraft = nil
         if recoveringUnsentAnswers, !replacesComposer {
             recoverUnsentAnswers(excluding: nil)
         }
@@ -1802,6 +2183,7 @@ package final class BlockedCardStore {
     }
 
     package static let changedMessage = String(localized: "This prompt changed. Check it before answering.")
+    package static let closedMessage = String(localized: "The prompt had already closed, so your answer wasn't sent.")
     private static let unreadMessage = String(localized: "Heeler couldn't read the Agent's screen, so nothing was sent.")
     private static let stoppedMessage = String(
         localized: "The dialog didn't respond the way Heeler expected, so it stopped. Finish here or in the terminal.")
@@ -1811,7 +2193,15 @@ package final class BlockedCardStore {
         String(localized: "\(reason) Finish here or in the terminal.")
     }
 
-    private static func reviewProblem(_ difference: QuestionForm.ReviewDifference?) -> String {
+    private static func reviewProblem(_ difference: QuestionForm.ReviewDifference?, program: ChatProgram) -> String {
+        if program == .omp {
+            guard case .question(let index) = difference else {
+                return String(
+                    localized: "Oh My Pi's review lists other answers than the card's, so Heeler didn't submit them. Check them here or in the terminal.")
+            }
+            return String(
+                localized: "Oh My Pi's review doesn't match the card at question \(index + 1), so Heeler didn't submit the answers. Check them here or in the terminal.")
+        }
         guard case .question(let index) = difference else {
             return String(
                 localized: "Claude's review lists other answers than the card's, so Heeler didn't submit them. Check them here or in the terminal.")
@@ -1819,6 +2209,22 @@ package final class BlockedCardStore {
         return String(
             localized: "Claude's review doesn't match the card at question \(index + 1), so Heeler didn't submit the answers. Check them here or in the terminal.",
             comment: "Blocked card notice when Claude's review page lists another question or answer; %lld is the question number")
+    }
+
+    private static func ompBatchStartNotice(for page: BlockedDialog) -> String {
+        if page.answersHeldByDraft {
+            return DialogPlanError.composerDraft.message
+        }
+        if page.answersHeld {
+            return String(localized: "Oh My Pi's question doesn't have focus. Answer it in the terminal.")
+        }
+        if page.focus.notesText != nil {
+            return String(localized: "Save or close Oh My Pi's note editor before answering.")
+        }
+        if page.hasTypedText {
+            return DialogPlanError.textFieldNotEmpty.message
+        }
+        return Self.changedMessage
     }
 
     private static func sendFailure(_ error: any Error) -> String {

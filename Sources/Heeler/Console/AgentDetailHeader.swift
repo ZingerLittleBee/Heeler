@@ -131,6 +131,8 @@ struct AgentDetailHeader: View {
         .foregroundStyle(palette.foreground)
         .agentCloseConfirmation(
             controlPlacement == .verticalToolbar ? agentActions?.closeConfirmation : nil)
+        .headerActionConfirmation(
+            controlPlacement == .verticalToolbar ? actions.lazy.compactMap(\.confirmation).first : nil)
     }
 
     @ViewBuilder
@@ -679,6 +681,7 @@ struct AgentDetailHeaderTrailingControls: View {
         }
         .equatable()
         .agentCloseConfirmation(agentActions?.closeConfirmation)
+        .headerActionConfirmation(actions.lazy.compactMap(\.confirmation).first)
     }
 }
 
@@ -694,6 +697,9 @@ private struct AgentDetailHeaderMenuSnapshot: Equatable, Sendable {
         let systemImage: String
         let subtitle: String?
         let showsInRow: Bool
+        let isInTerminalMenu: Bool
+        let role: ButtonRole?
+        let isDisabled: Bool
     }
 
     let backAction: BackAction?
@@ -717,7 +723,10 @@ private struct AgentDetailHeaderMenuSnapshot: Equatable, Sendable {
                 id: item.element.id,
                 systemImage: item.element.systemImage,
                 subtitle: item.element.subtitle,
-                showsInRow: item.element.showsInRow)
+                showsInRow: item.element.showsInRow,
+                isInTerminalMenu: item.element.isInTerminalMenu,
+                role: item.element.role,
+                isDisabled: item.element.isDisabled)
         }
         agent = agentActions.map {
             AgentActionMenuSnapshot(
@@ -828,17 +837,25 @@ private struct AgentDetailHeaderMenuItems: View {
             }
         }
         if let backAction = snapshot.backAction {
-            Section {
-                Button {
-                    performers.performBack()
-                } label: {
-                    Label(backAction.title, systemImage: "chevron.left")
-                }
-                .disabled(backAction.isDisabled)
+            Button {
+                performers.performBack()
+            } label: {
+                Label(backAction.title, systemImage: "chevron.left")
             }
+            .disabled(backAction.isDisabled)
         }
-        ForEach(snapshot.actions.filter { !$0.showsInRow }, id: \.index) { @Sendable entry in
+        ForEach(snapshot.actions.filter { !$0.showsInRow && !$0.isInTerminalMenu }, id: \.index) { @Sendable entry in
             MainActorContent { AgentDetailHeaderMenuButton(entry: entry, performers: performers) }
+        }
+        let terminalActions = snapshot.actions.filter(\.isInTerminalMenu)
+        if !terminalActions.isEmpty {
+            Menu {
+                ForEach(terminalActions, id: \.index) { @Sendable entry in
+                    MainActorContent { AgentDetailHeaderMenuButton(entry: entry, performers: performers) }
+                }
+            } label: {
+                Label("Terminal", systemImage: "ellipsis.circle")
+            }
         }
         if let agent = snapshot.agent, !agent.groups.isEmpty {
             Menu {
@@ -865,7 +882,7 @@ private struct AgentDetailHeaderMenuButton: View {
 
     var body: some View {
         if let title = performers.title(of: entry) {
-            Button {
+            Button(role: entry.role) {
                 performers.perform(entry)
             } label: {
                 Label(title, systemImage: entry.systemImage)
@@ -873,6 +890,7 @@ private struct AgentDetailHeaderMenuButton: View {
                     Text(verbatim: subtitle)
                 }
             }
+            .disabled(entry.isDisabled)
         }
     }
 }
@@ -989,6 +1007,10 @@ struct AgentDetailHeaderAction: Identifiable {
     let systemImage: String
     var subtitle: String?
     let showsInRow: Bool
+    let isInTerminalMenu: Bool
+    let role: ButtonRole?
+    let isDisabled: Bool
+    let confirmation: AgentDetailHeaderConfirmation?
     let perform: () -> Void
 
     init(
@@ -997,6 +1019,10 @@ struct AgentDetailHeaderAction: Identifiable {
         systemImage: String,
         subtitle: String? = nil,
         showsInRow: Bool = false,
+        isInTerminalMenu: Bool = false,
+        role: ButtonRole? = nil,
+        isDisabled: Bool = false,
+        confirmation: AgentDetailHeaderConfirmation? = nil,
         perform: @escaping () -> Void
     ) {
         actionID = id ?? systemImage
@@ -1004,10 +1030,43 @@ struct AgentDetailHeaderAction: Identifiable {
         self.systemImage = systemImage
         self.subtitle = subtitle
         self.showsInRow = showsInRow
+        self.isInTerminalMenu = isInTerminalMenu
+        self.role = role
+        self.isDisabled = isDisabled
+        self.confirmation = confirmation
         self.perform = perform
     }
 
     nonisolated var id: String { actionID }
+}
+
+@MainActor
+struct AgentDetailHeaderConfirmation {
+    let title: LocalizedStringKey
+    let confirmLabel: LocalizedStringKey
+    let message: String
+    let isPresented: Binding<Bool>
+    let confirm: () -> Void
+}
+
+private extension View {
+    @ViewBuilder
+    func headerActionConfirmation(_ confirmation: AgentDetailHeaderConfirmation?) -> some View {
+        if let confirmation {
+            confirmationDialog(
+                confirmation.title,
+                isPresented: confirmation.isPresented,
+                titleVisibility: .visible
+            ) {
+                Button(confirmation.confirmLabel, role: .destructive) { confirmation.confirm() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(confirmation.message)
+            }
+        } else {
+            self
+        }
+    }
 }
 
 /// An icon button inside `AgentDetailHeader`. It has no surface of its own:

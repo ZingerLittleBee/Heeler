@@ -68,6 +68,7 @@ struct StartAgentView: View {
                 awaitAgentVisible: { await console.waitForAgent($0) },
                 isAgentListed: { id in console.agents.contains { $0.id == id } },
                 programExit: { console.programExit(of: $0) },
+                recordLaunchPreset: { console.recordLaunchPreset($0, for: $1) },
                 origin: origin,
                 gitHubLaunch: gitHubLaunch,
                 offersDesktopAppNames: { console.capabilities(for: $0).namesNewWorkspaces },
@@ -935,6 +936,7 @@ struct StartWorkspacePicker: View {
     let onSelectNewWorkspace: () -> Void
     let makeBrowser: () -> RemoteDirectoryBrowser?
     var home: String? = nil
+    var tintsValue = false
 
     @State private var isPresented = false
     @State private var browser: RemoteDirectoryBrowser?
@@ -981,7 +983,7 @@ struct StartWorkspacePicker: View {
                             .font(.footnote.weight(.medium))
                             .accessibilityHidden(true)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tintsValue ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                 }
                 if let selectedDirectory {
                     Text(selectedDirectory)

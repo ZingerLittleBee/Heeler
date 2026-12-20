@@ -147,6 +147,11 @@ struct ConsoleListFilterChoices: View {
     @State private var statusContentHeight: CGFloat = 220
     @State private var hostScrollHint = HostScrollHint.fits
 
+    static func anchor(under control: CGRect?, in column: CGRect) -> CGPoint {
+        guard let control, !control.isEmpty else { return CGPoint(x: column.width - 44, y: 100) }
+        return CGPoint(x: control.midX - column.minX, y: control.maxY - column.minY)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if hosts.count > 1 {
@@ -653,6 +658,49 @@ extension EnvironmentValues {
 struct NavigationBarBand: Equatable {
     var top: CGFloat = 0
     var bottom: CGFloat = 0
+}
+
+@MainActor
+final class BarItemLocator {
+    fileprivate let views = NSHashTable<UIView>.weakObjects()
+
+    func frame(ofItem identifier: String) -> CGRect? {
+        for view in views.allObjects {
+            if let frame = Self.frame(ofItem: identifier, near: view) { return frame }
+        }
+        return nil
+    }
+
+    private static func frame(ofItem identifier: String, near view: UIView) -> CGRect? {
+        guard let window = view.window else { return nil }
+        var responder: UIResponder? = view
+        while let current = responder {
+            if let navigation = (current as? UIViewController)?.navigationController {
+                let item = navigation.navigationBar.topItem
+                let items = (item?.leadingItemGroups.flatMap(\.barButtonItems) ?? [])
+                    + (item?.leftBarButtonItems ?? [])
+                    + (item?.trailingItemGroups.flatMap(\.barButtonItems) ?? [])
+                    + (item?.rightBarButtonItems ?? [])
+                return items.first { $0.accessibilityIdentifier == identifier }?.frame(in: window)
+            }
+            responder = current.next
+        }
+        return nil
+    }
+}
+
+struct BarItemLocatorView: UIViewRepresentable {
+    let locator: BarItemLocator
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        locator.views.add(view)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
 }
 
 struct NavigationBarTopReader: UIViewRepresentable {

@@ -179,6 +179,8 @@ package protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
 
     func renameTab(_ params: TabRenameParams) async throws -> TabInfoResponse
 
+    func reportPaneMetadata(_ params: PaneReportMetadataParams) async throws
+
     /// Renames a workspace (`workspace.rename`): the Console management
     /// action (#98). The server accepts any label — empty, whitespace, and
     /// very long labels all pass (verified live against herdr 0.7.5); the
@@ -614,11 +616,13 @@ package struct RemoteFileRange: Sendable, Equatable {
     package let path: String
     package let offset: UInt64
     package let maxBytes: Int
+    package let skipFileSize: Bool
 
-    package init(path: String, offset: UInt64, maxBytes: Int) {
+    package init(path: String, offset: UInt64, maxBytes: Int, skipFileSize: Bool = false) {
         self.path = path
         self.offset = offset
         self.maxBytes = maxBytes
+        self.skipFileSize = skipFileSize
     }
 }
 
@@ -1086,6 +1090,29 @@ package struct Agent: Sendable, Equatable {
         )
     }
 
+    package func applyingAgentSession(_ agentSession: AgentSessionInfo) -> Agent {
+        Agent(
+            terminalID: terminalID,
+            kind: kind,
+            title: title,
+            status: status,
+            workspaceID: workspaceID,
+            tabID: tabID,
+            paneID: paneID,
+            cwd: cwd,
+            revision: revision,
+            name: name,
+            terminalTitle: terminalTitle,
+            terminalTitleStripped: terminalTitleStripped,
+            paneTitle: paneTitle,
+            agentSession: agentSession,
+            tokens: tokens,
+            stateLabels: stateLabels,
+            stateChangeSeq: stateChangeSeq,
+            foregroundCwd: foregroundCwd
+        )
+    }
+
     /// Returns a copy with untracked terminal-title fields cleared so a confirmed untitled
     /// conversation does not fall back to the shell directory during Rename.
     package func clearingUntrackedConversationTitle() -> Agent {
@@ -1533,8 +1560,29 @@ extension TransportError {
     }
 }
 
+package struct PaneReportMetadataParams: Encodable, Equatable, Sendable {
+    package let paneID: String
+    package let source: String
+    package let tokens: [String: String]
+
+    package init(paneID: String, source: String, tokens: [String: String]) {
+        self.paneID = paneID
+        self.source = source
+        self.tokens = tokens
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case paneID = "pane_id"
+        case source, tokens
+    }
+}
+
 extension Transport {
     package func renameTab(_ params: TabRenameParams) async throws -> TabInfoResponse {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Rename Tab"))
+    }
+
+    package func reportPaneMetadata(_ params: PaneReportMetadataParams) async throws {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Launch Presets"))
     }
 }

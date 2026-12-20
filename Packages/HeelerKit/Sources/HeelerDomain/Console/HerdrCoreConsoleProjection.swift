@@ -2127,7 +2127,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             let normalized = RemoteFileRange(
                 path: RemoteFilePath.windowsForSFTP(range.path),
                 offset: range.offset,
-                maxBytes: range.maxBytes)
+                maxBytes: range.maxBytes,
+                skipFileSize: range.skipFileSize)
             return try await session.withTransport { $0.hostServices }.readFileSlice(normalized)
         }
     }
@@ -2429,7 +2430,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 let normalized = RemoteFileRange(
                     path: RemoteFilePath.windowsForSFTP(range.path),
                     offset: range.offset,
-                    maxBytes: range.maxBytes)
+                    maxBytes: range.maxBytes,
+                    skipFileSize: range.skipFileSize)
                 return try await session.withTransport { $0.hostServices }.readHostFileRange(normalized)
             },
             // Chat reads over SFTP, in the form that opens.

@@ -74,6 +74,7 @@ final class HeelerAppModel {
         sceneDirectory: AgentSceneDirectory,
         hostStore: HostStore = HostStore(),
         console: ConsoleStore = ConsoleStore(
+            bookmarks: BookmarkedConversationStore(defaults: .standard),
             followRecords: ChatFollowRecordStore(defaults: .standard),
             chatCache: FileChatTranscriptCache(), hostFileCache: HostFileCache(),
             usageWidgets: AgentUsageWidgetPublisher(),
@@ -292,6 +293,9 @@ final class HeelerAppModel {
     private func protectedDataDidBecomeAvailable() {
         SSHCertificateProfileStore.shared.reloadIfAwaitingProtectedData()
         whatsNew.reloadIfAwaitingProtectedData()
+        console.reloadIfAwaitingProtectedData()
+        liveActivities.reloadIfAwaitingProtectedData()
+        notificationPreferences.choices?.reloadIfAwaitingProtectedData()
         guard hostStore.reloadIfAwaitingProtectedData() else { return }
         if !hostStore.isCatalogUnavailable {
             liveActivityHosts.publish(hostStore.hosts)
@@ -602,7 +606,9 @@ final class HeelerAppModel {
     }
 
     private func applyNotificationChoices() {
-        guard !hostStore.isCatalogUnavailable, let choices = notificationPreferences.choices else { return }
+        guard !hostStore.isCatalogUnavailable, let choices = notificationPreferences.choices,
+            !choices.isAwaitingProtectedData
+        else { return }
         let hosts = hostStore.hosts
         let detailedAlerts = AgentNotificationDetailPreferences()
         if !choices.isSettled {

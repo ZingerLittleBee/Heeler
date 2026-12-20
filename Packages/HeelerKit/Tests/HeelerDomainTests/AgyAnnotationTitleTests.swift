@@ -108,6 +108,37 @@ struct AgyAnnotationTitleTests {
         let hugeValue = String(repeating: "a", count: AgyAnnotationTitle.maximumAnnotationBytes + 32)
         let huge = Data("title: \"\(hugeValue)\"\n".utf8)
         #expect(AgyAnnotationTitle.parse(huge) == nil)
+
+        let withSideQuestions = """
+            title: "Parent Title"
+            side_question_cascade_ids: "\(Self.secondID)"
+            side_question_titles: { key: "\(Self.secondID)" value: "Quick check" }
+            """
+        #expect(AgyAnnotationTitle.parse(Data(withSideQuestions.utf8)) == "Parent Title")
+
+        let invalidSideQuestionFields: [String] = [
+            "title: \"Parent Chat\"\nside_question_cascade_ids: \"not-a-uuid\"",
+            "side_question_cascade_ids: 123\ntitle: \"Parent Chat\"",
+            "title: \"Parent Chat\"\nside_question_cascade_ids: {}",
+            "title: \"Parent Chat\"\nside_question_cascade_ids {}",
+            "title: \"Parent Chat\"\nside_question_cascade_ids: [\"\(Self.secondID)\", 42]",
+            "title: \"Parent Chat\"\nside_question_titles: \"bad\"",
+            "side_question_titles: { value: \"Missing key\" }\ntitle: \"Parent Chat\"",
+            "title: \"Parent Chat\"\nside_question_titles: { key: \"bad-uuid\" value: \"Hi\" }",
+            "title: \"Parent Chat\"\nside_question_titles: { key: \"\(Self.secondID)\" value: 123 }",
+            "title: \"Parent Chat\"\nside_question_titles { value: \"Missing key\" }",
+        ]
+        for input in invalidSideQuestionFields {
+            #expect(AgyAnnotationTitle.parse(Data(input.utf8)) == "Parent Chat", "Expected title for: \(input)")
+        }
+
+        let truncatedSideQuestionFields: [String] = [
+            "title: \"Parent Chat\"\nside_question_cascade_ids: \"unterminated",
+            "title: \"Parent Chat\"\nside_question_titles: { key: \"\(Self.secondID)\" value: \"Hi\" >",
+        ]
+        for input in truncatedSideQuestionFields {
+            #expect(AgyAnnotationTitle.parse(Data(input.utf8)) == nil, "Expected nil for: \(input)")
+        }
     }
 
     // MARK: - Root Conversation & Multi-Account Resolution

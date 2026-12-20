@@ -396,7 +396,9 @@ package final class NotificationPreferencesStore {
     }
 
     private func reconcile(_ host: Host) async {
-        guard let choices, case .idle(let confirmed) = states[host.id] else { return }
+        guard let choices, !choices.isAwaitingProtectedData, case .idle(let confirmed) = states[host.id] else {
+            return
+        }
         guard choices.wants(host.id) else {
             if confirmed.isRegistered { await setNotificationsEnabled(false, for: host) }
             return

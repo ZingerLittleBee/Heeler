@@ -53,6 +53,7 @@ struct ResumeConversationView: View {
         .task(id: store.selectedHostConnection) { await store.recheckUnavailableServers() }
         .task(id: store.platformKey) { await store.checkPlatform() }
         .task(id: store.untitledSearchKey) { await store.readUntitledTitles() }
+        .task(id: store.bookmarkCheckKey) { await store.checkBookmarkedTranscripts() }
         .onChange(of: store.resumeState) {
             if case .started(let id) = store.resumeState {
                 dismiss()
@@ -99,6 +100,7 @@ struct ResumeConversationView: View {
     @ViewBuilder
     private func listed(programs: [ResumableProgram]) -> some View {
         let groups = store.groups
+        bookmarked
         ForEach(groups) { group in
             if group.kind == .all {
                 Section {
@@ -121,7 +123,7 @@ struct ResumeConversationView: View {
                 }
             }
             .listRowBackground(Color.clear)
-        } else if groups.isEmpty, store.failures.isEmpty {
+        } else if groups.isEmpty, store.bookmarkedRows.isEmpty, store.failures.isEmpty {
             if !store.isSearching, store.hasHiddenDoneConversations {
                 Section {
                     ContentUnavailableView {
@@ -138,7 +140,7 @@ struct ResumeConversationView: View {
                     }
                 }
                 .listRowBackground(Color.clear)
-            } else if store.hasConversations {
+            } else if store.hasConversations || (store.isSearching && store.hasBookmarks) {
                 Section {
                     if store.hasHiddenDoneConversations {
                         ContentUnavailableView {
@@ -179,7 +181,7 @@ struct ResumeConversationView: View {
                 Button("Try Again") { store.retryFailures() }
             }
         }
-        if (!groups.isEmpty || !store.failures.isEmpty), !store.isLoading, !(groups.isEmpty && store.isLoadingMore),
+        if (!groups.isEmpty || !store.bookmarkedRows.isEmpty || !store.failures.isEmpty), !store.isLoading, !(groups.isEmpty && store.isLoadingMore),
             store.hiddenDoneCount > 0
         {
             ResumeHiddenDoneSection(count: store.hiddenDoneCount) {
@@ -240,61 +242,113 @@ struct ResumeConversationView: View {
     }
 
     @ViewBuilder
-    private func row(_ listed: ListedConversation) -> some View {
+    private var bookmarked: some View {
+        let rows = store.bookmarkedRows
+        if !rows.isEmpty {
+            Section {
+                ForEach(rows) { row in
+                    bookmarkedRow(row)
+                        .task(id: row.listed) { await store.readBookmarkTitle(of: row) }
+                }
+            } header: {
+                Label("Bookmarked", systemImage: "bookmark.fill")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
+                    .textCase(nil)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bookmarkedRow(_ row: ResumeConversationStore.BookmarkedRow) -> some View {
+        if row.isMissing {
+            ResumeBookmarkMissingRow(
+                title: store.bookmarkTitle(of: row), program: row.listed.conversation.program,
+                hostName: store.selectedHostChoice?.name
+            ) {
+                store.removeBookmark(row.listed)
+            }
+        } else {
+            self.row(row.listed, in: .bookmarked)
+        }
+    }
+
+    private enum RowPlace {
+        case list
+        case bookmarked
+    }
+
+    @ViewBuilder
+    private func row(_ listed: ListedConversation, in place: RowPlace = .list) -> some View {
         let isDone = store.isDone(listed)
-        let directoryLabel = store.showsDirectoryInRow
+        rowContent(listed, in: place, isDone: isDone)
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        store.toggleDone(listed)
+                    }
+                } label: {
+                    Label(
+                        isDone ? String(localized: "Not Done") : String(localized: "Done"),
+                        systemImage: isDone ? "arrow.uturn.backward.circle" : "checkmark.circle.fill")
+                }
+                .tint(isDone ? .orange : .green)
+                if place == .bookmarked || store.isBookmarked(listed) {
+                    Button(role: .destructive) {
+                        store.removeBookmark(listed)
+                    } label: {
+                        Label("Remove Bookmark", systemImage: "bookmark.slash")
+                    }
+                } else {
+                    Button {
+                        store.toggleBookmark(listed)
+                    } label: {
+                        Label("Bookmark", systemImage: "bookmark.fill")
+                    }
+                    .tint(.orange)
+                }
+            }
+            .contextMenu {
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        store.toggleDone(listed)
+                    }
+                } label: {
+                    Label(
+                        isDone ? String(localized: "Mark Not Done") : String(localized: "Mark Done"),
+                        systemImage: isDone ? "arrow.uturn.backward.circle" : "checkmark.circle")
+                }
+            }
+    }
+
+    private func folder(of listed: ListedConversation, in place: RowPlace) -> String? {
+        guard place == .bookmarked, let directory = listed.conversation.directory else { return nil }
+        return RemoteHostPath.lastComponent(of: directory)
+    }
+
+    @ViewBuilder
+    private func rowContent(_ listed: ListedConversation, in place: RowPlace, isDone: Bool) -> some View {
+        let directoryLabel = place == .list && store.showsDirectoryInRow
             ? listed.conversation.directory.map { RemoteHostPath.lastComponent(of: $0) }
             : nil
-        Group {
-            if let holder = store.holder(of: listed) {
-                Button {
-                    dismiss()
-                    onOpen(holder.id)
-                } label: {
-                    ResumeConversationRow(
-                        title: store.title(of: listed),
-                        listed: listed,
-                        accountName: store.accountName(of: listed),
-                        directoryLabel: directoryLabel,
-                        isDone: isDone,
-                        holderName: holder.agent.displayName,
-                        holderServer: store.serverLabel(of: holder))
-                }
-                .foregroundStyle(.primary)
-            } else {
-                NavigationLink(value: listed) {
-                    ResumeConversationRow(
-                        title: store.title(of: listed),
-                        listed: listed,
-                        accountName: store.accountName(of: listed),
-                        directoryLabel: directoryLabel,
-                        isDone: isDone,
-                        holderName: nil,
-                        holderServer: nil)
-                }
-            }
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        if let holder = store.holder(of: listed) {
             Button {
-                withAnimation(reduceMotion ? nil : .snappy) {
-                    store.toggleDone(listed)
-                }
+                dismiss()
+                onOpen(holder.id)
             } label: {
-                Label(
-                    isDone ? String(localized: "Not Done") : String(localized: "Done"),
-                    systemImage: isDone ? "arrow.uturn.backward.circle" : "checkmark.circle.fill")
+                ResumeConversationRow(
+                    title: store.title(of: listed), listed: listed, accountName: store.accountName(of: listed),
+                    directoryLabel: directoryLabel, isDone: isDone,
+                    holderName: holder.agent.displayName, holderServer: store.serverLabel(of: holder),
+                    folder: folder(of: listed, in: place))
             }
-            .tint(isDone ? .orange : .green)
-        }
-        .contextMenu {
-            Button {
-                withAnimation(reduceMotion ? nil : .snappy) {
-                    store.toggleDone(listed)
-                }
-            } label: {
-                Label(
-                    isDone ? String(localized: "Mark Not Done") : String(localized: "Mark Done"),
-                    systemImage: isDone ? "arrow.uturn.backward.circle" : "checkmark.circle")
+            .foregroundStyle(.primary)
+        } else {
+            NavigationLink(value: listed) {
+                ResumeConversationRow(
+                    title: store.title(of: listed), listed: listed, accountName: store.accountName(of: listed),
+                    directoryLabel: directoryLabel, isDone: isDone,
+                    holderName: nil, holderServer: nil, folder: folder(of: listed, in: place))
             }
         }
     }
@@ -568,6 +622,39 @@ private struct ResumeHostTitle: View {
     }
 }
 
+private struct ResumeBookmarkMissingRow: View {
+    let title: String
+    let program: ResumableProgram
+    let hostName: String?
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AgentKindBadge(kind: program.agentKind, size: 28)
+                .opacity(0.5)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .lineLimit(2)
+                    .foregroundStyle(.secondary)
+                if let hostName {
+                    Text("Transcript is gone from \(hostName)")
+                        .font(.footnote)
+                        .foregroundStyle(.errorInk)
+                } else {
+                    Text("Transcript is gone from this Host")
+                        .font(.footnote)
+                        .foregroundStyle(.errorInk)
+                }
+            }
+            Spacer(minLength: 8)
+            Button("Remove", action: remove)
+                .buttonStyle(.borderless)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: Text("Remove"), remove)
+    }
+}
+
 private struct ResumeConversationRow: View {
     let title: String
     let listed: ListedConversation
@@ -576,6 +663,7 @@ private struct ResumeConversationRow: View {
     let isDone: Bool
     let holderName: String?
     let holderServer: String?
+    var folder: String?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -599,6 +687,10 @@ private struct ResumeConversationRow: View {
                     .foregroundStyle(.green)
                 } else {
                     HStack(spacing: 6) {
+                        if let folder {
+                            Text(folder)
+                                .foregroundStyle(.secondary)
+                        }
                         if let modified = listed.conversation.modified {
                             Text(modified.formatted(.relative(presentation: .named)))
                                 .foregroundStyle(.secondary)

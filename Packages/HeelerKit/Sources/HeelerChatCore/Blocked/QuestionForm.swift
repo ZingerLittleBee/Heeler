@@ -35,21 +35,46 @@ package enum QuestionFormAnswer: Hashable, Sendable {
 package struct QuestionForm: Equatable, Sendable {
     package let program: ChatProgram
     package let questions: [ChatQuestion]
+    package let takesData: Bool
 
     /// The form for a card on the first page of an ask the transcript shows
     /// in full. A single question, or any later page, is answered as the
     /// card shows it.
     package init?(card: BlockedCard) {
+        if card.takesData {
+            guard let request = card.request, request.questions.count > 1,
+                Set(request.questions.compactMap(\.id)).count == request.questions.count,
+                request.questions.allSatisfy(Self.takesData)
+            else { return nil }
+            self.init(program: card.dialog.program, questions: request.questions, takesData: true)
+            return
+        }
         guard let request = card.request, request.questions.count > (card.dialog.kind == .piQuestion ? 0 : 1),
             request.questions.allSatisfy({ !$0.options.isEmpty })
         else { return nil }
         self.init(program: card.dialog.program, questions: request.questions)
         guard page(card.dialog, shows: 0) else { return nil }
+        if sendsAllKeysAtOnce {
+            guard Self.canBatchStart(on: card.dialog),
+                request.questions.allSatisfy(Self.supportsOmpBatch)
+            else { return nil }
+        }
     }
 
-    private init(program: ChatProgram, questions: [ChatQuestion]) {
+    package init(program: ChatProgram, questions: [ChatQuestion], takesData: Bool = false) {
         self.program = program
         self.questions = questions
+        self.takesData = takesData
+    }
+
+    package func allowsFreeText(for question: ChatQuestion) -> Bool {
+        if question.hasPreviews { return false }
+        if question.fieldKind == .select || question.fieldKind == .selectMultiple { return false }
+        if takesData, question.fieldKind == .radio || question.fieldKind == .checkbox, question.options.count < 2 {
+            return false
+        }
+        if question.fieldKind == .text { return true }
+        return !question.isMultiSelect || writesInWithSelection
     }
 
     /// Whether a page can be skipped on its own. Antigravity CLI's Esc
@@ -59,10 +84,96 @@ package struct QuestionForm: Equatable, Sendable {
     /// their form's Stop acts at once.
     package var skipsPageByPage: Bool { program == .agy }
 
-    /// Whether a multi-select page takes a written answer with its checks:
-    /// Enter in Antigravity CLI's `Write-in...` field submits both. Claude
-    /// Code's Other row on such a page stays in the terminal.
-    package var writesInWithSelection: Bool { program == .agy || program == .pi }
+    package var writesInWithSelection: Bool {
+        program == .claude || program == .agy || program == .pi || program == .omp
+    }
+
+    package var sendsAllKeysAtOnce: Bool { program == .omp }
+
+    package static func canBatchStart(on dialog: BlockedDialog) -> Bool {
+        dialog.focus.focusedOrdinal == 1
+            && dialog.focus.checked.isEmpty
+            && !dialog.options.contains { $0.isChecked == true }
+            && dialog.focus.notesText == nil
+            && !dialog.hasTypedText
+            && !dialog.answersHeld
+    }
+
+    private static func takesData(_ question: ChatQuestion) -> Bool {
+        switch question.fieldKind {
+        case .radio, .checkbox, .select, .selectMultiple: !question.options.isEmpty
+        case .text: true
+        case .boolDeck, nil: false
+        }
+    }
+
+    private static func supportsOmpBatch(_ question: ChatQuestion) -> Bool {
+        switch question.fieldKind {
+        case .radio: !question.isMultiSelect
+        case .checkbox: question.isMultiSelect
+        case .select, .selectMultiple, .boolDeck, .text, nil: false
+        }
+    }
+
+    package func batchSteps(for answers: [QuestionFormAnswer]) -> [DialogStep]? {
+        guard answers.count == questions.count else { return nil }
+        return batchSteps(for: answers, in: questions.indices)
+    }
+
+    package func batchSteps(for answers: [QuestionFormAnswer], in range: Range<Int>) -> [DialogStep]? {
+        guard answers.count == questions.count,
+            range.lowerBound >= 0, range.upperBound <= questions.count
+        else { return nil }
+        var steps: [DialogStep] = []
+        var keys: [String] = []
+        func flush() {
+            if !keys.isEmpty { steps.append(.keys(keys)) }
+            keys = []
+        }
+        for index in range {
+            let question = questions[index]
+            let answer = answers[index]
+            switch answer {
+            case .option(let option) where !question.isMultiSelect && question.options.indices.contains(option):
+                keys += Array(repeating: "down", count: option)
+                keys.append("enter")
+            case .text(let text) where !question.isMultiSelect && !question.options.isEmpty:
+                keys += Array(repeating: "down", count: question.options.count)
+                flush()
+                steps.append(.paste(text))
+                keys.append("enter")
+            case .options(let options, let text)
+            where question.isMultiSelect && (!options.isEmpty || text != nil)
+                && options.allSatisfy(question.options.indices.contains):
+                var row = 0
+                for option in options.sorted() {
+                    keys += Array(repeating: "down", count: option - row)
+                    keys.append("space")
+                    row = option
+                }
+                if let text {
+                    keys += Array(repeating: "down", count: question.options.count - row)
+                    flush()
+                    steps.append(.paste(text))
+                }
+                keys.append("enter")
+            default:
+                return nil
+            }
+        }
+        flush()
+        return steps
+    }
+
+    package func batchKeys(for answers: [QuestionFormAnswer]) -> [String]? {
+        guard let steps = batchSteps(for: answers) else { return nil }
+        var keys: [String] = []
+        for step in steps {
+            guard case .keys(let more) = step else { return nil }
+            keys += more
+        }
+        return keys
+    }
 
     /// Whether `dialog` is the page asking question `index`, with the
     /// options the call lists.
@@ -81,6 +192,13 @@ package struct QuestionForm: Equatable, Sendable {
             guard dialog.progress == "Question \(index + 1)/\(questions.count)",
                 dialog.isMultiSelect == question.isMultiSelect
             else { return false }
+        case .ompQuestion:
+            guard dialog.questionPage.map({ $0.index == index + 1 && $0.count == questions.count }) == true,
+                dialog.isMultiSelect == question.isMultiSelect
+            else { return false }
+            if let kind = dialog.subject.ompFieldKind {
+                guard case .choice = kind else { return false }
+            }
         case .piQuestion:
             return true
         default:
@@ -125,19 +243,55 @@ package struct QuestionForm: Equatable, Sendable {
 
     package func reviewDifference(_ dialog: BlockedDialog, from answers: [QuestionFormAnswer]) -> ReviewDifference? {
         let shown = dialog.subject.reviewAnswers
-        guard dialog.kind == .claudeQuestionReview, shown.count == questions.count, answers.count == questions.count
+        guard dialog.kind == .claudeQuestionReview || dialog.kind == .ompQuestionReview,
+            shown.count == questions.count, answers.count == questions.count
         else { return .page }
         return questions.indices.first { index in
             let named = DialogRowScanner.comparable(shown[index].question)
             let question = questions[index]
+            let items =
+                dialog.subject.reviewAnswerItems.indices.contains(index) ? dialog.subject.reviewAnswerItems[index] : nil
             return named != DialogRowScanner.comparable(question.text)
                 && named != question.header.map(DialogRowScanner.comparable)
-                || !review(shown[index].answer, reads: answers[index], for: question)
+                || !review(shown[index].answer, items: items, reads: answers[index], for: question)
         }.map(ReviewDifference.question)
     }
 
-    private func review(_ shown: String, reads answer: QuestionFormAnswer, for question: ChatQuestion) -> Bool {
+    package func reviewMatches(_ shown: String, _ answer: QuestionFormAnswer, for question: ChatQuestion) -> Bool {
+        review(shown, items: nil, reads: answer, for: question)
+    }
+
+    private func review(
+        _ shown: String, items shownItems: [String]?, reads answer: QuestionFormAnswer, for question: ChatQuestion
+    ) -> Bool {
         let expected = text(of: answer, for: question)
+        if program == .omp, case .text = answer {
+            var read = shown.trimmingCharacters(in: .whitespaces)
+            if read.hasPrefix("Other:") { read = String(read.dropFirst("Other:".count)) }
+            read = read.trimmingCharacters(in: .whitespaces)
+            let cut = read.hasSuffix("…")
+            if cut { read = String(read.dropLast()).trimmingCharacters(in: .whitespaces) }
+            let want = DialogRowScanner.comparable(expected)
+            let got = DialogRowScanner.comparable(read)
+            return !got.isEmpty && (cut ? want.hasPrefix(got) : want == got)
+        }
+        if program == .omp, case .options(let indices, let written) = answer {
+            let labels = question.options.map(\.label)
+            let tail = written.map { [$0.trimmingCharacters(in: .whitespaces)] } ?? []
+            let expectedItems = indices.sorted().filter(labels.indices.contains).map { labels[$0] } + tail
+            if let shownItems {
+                var read = shownItems
+                if let written = tail.first, let row = read.lastIndex(where: { $0.hasPrefix("Other:") }),
+                    review(read[row], items: nil, reads: .text(written), for: question)
+                {
+                    read[row] = written
+                }
+                return read.map(DialogRowScanner.comparable).sorted()
+                    == expectedItems.map(DialogRowScanner.comparable).sorted()
+            }
+            return DialogRowScanner.comparable(shown)
+                == DialogRowScanner.comparable(expectedItems.joined(separator: ", "))
+        }
         guard case .options = answer else {
             return DialogRowScanner.comparable(shown) == DialogRowScanner.comparable(expected)
         }
@@ -209,9 +363,8 @@ package struct QuestionFormDraft: Equatable {
     package private(set) var choices: [Int?]
     /// A multi-select question's checked options, by question.
     package private(set) var selections: [Set<Int>]
-    /// A typed answer, by question. It wins over a chosen option, and goes
-    /// with a multi-select question's checks where the form takes that.
     package private(set) var texts: [String]
+    private var optionsOverText: Set<Int> = []
     /// The questions skipped, where a page can be (`QuestionForm.skipsPageByPage`).
     package private(set) var skipped: Set<Int> = []
 
@@ -237,20 +390,52 @@ package struct QuestionFormDraft: Equatable {
         return answers.count == form.questions.count ? answers : nil
     }
 
+    package func validationError(at index: Int) -> String? {
+        guard form.takesData else { return nil }
+        return PiQuestionAnswer.validationError(for: form.questions[index], text: texts[index])
+    }
+
     package func answer(at index: Int) -> QuestionFormAnswer? {
+        let question = form.questions[index]
         let text = texts[index].trimmingCharacters(in: .whitespaces)
-        if form.questions[index].isMultiSelect {
-            let written = form.writesInWithSelection && !text.isEmpty ? text : nil
+        if question.isMultiSelect {
+            let written = form.allowsFreeText(for: question) && !text.isEmpty ? text : nil
             if !selections[index].isEmpty || written != nil { return .options(selections[index], text: written) }
+            if form.takesData && !question.isRequired { return .options([]) }
+        } else if question.fieldKind == .text {
+            if !text.isEmpty {
+                if form.takesData && PiQuestionAnswer.validationError(for: question, text: texts[index]) != nil {
+                    return nil
+                }
+                return .text(text)
+            }
+            if form.takesData && !question.isRequired { return .text("") }
         } else {
-            if !text.isEmpty { return .text(text) }
+            if usesText(at: index) { return .text(text) }
             if let choice = choices[index] { return .option(choice) }
         }
         return skipped.contains(index) ? .skipped : nil
     }
 
     package func isChosen(_ option: Int) -> Bool {
-        choices[page] == option && texts[page].trimmingCharacters(in: .whitespaces).isEmpty
+        choices[page] == option && !usesText(at: page)
+    }
+
+    package func usesText(at index: Int) -> Bool {
+        form.questions.indices.contains(index)
+            && form.allowsFreeText(for: form.questions[index])
+            && !optionsOverText.contains(index)
+            && !texts[index].trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    package func persistedText(at index: Int) -> String {
+        guard form.questions.indices.contains(index), texts.indices.contains(index) else { return "" }
+        let question = form.questions[index]
+        guard form.allowsFreeText(for: question) else { return "" }
+        if question.isMultiSelect || usesText(at: index) {
+            return texts[index]
+        }
+        return ""
     }
 
     package func isChecked(_ option: Int) -> Bool { selections[page].contains(option) }
@@ -262,7 +447,7 @@ package struct QuestionFormDraft: Equatable {
     /// previews a digit only shows the option's, so the page stays.
     package mutating func choose(_ option: Int) {
         choices[page] = option
-        texts[page] = ""
+        optionsOverText.insert(page)
         skipped.remove(page)
         if !isLastPage, !question.hasPreviews { page += 1 }
     }
@@ -274,7 +459,13 @@ package struct QuestionFormDraft: Equatable {
 
     package mutating func type(_ text: String) {
         texts[page] = text
+        optionsOverText.remove(page)
         if !text.trimmingCharacters(in: .whitespaces).isEmpty { skipped.remove(page) }
+    }
+
+    package mutating func selectText() {
+        optionsOverText.remove(page)
+        if !texts[page].trimmingCharacters(in: .whitespaces).isEmpty { skipped.remove(page) }
     }
 
     /// Skips the page shown, not the one on screen, and moves on as a
@@ -285,6 +476,7 @@ package struct QuestionFormDraft: Equatable {
         choices[page] = nil
         selections[page] = []
         texts[page] = ""
+        optionsOverText.remove(page)
         skipped.insert(page)
         if !isLastPage { page += 1 }
     }

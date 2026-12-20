@@ -1,0 +1,55 @@
+name: Retry unplaced jobs
+
+on:
+  workflow_run:
+    workflows: [CI, iOS full verification, Chat dialog screen matrix]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    name: Rerun jobs GitHub never placed on a runner
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Rerun when every failed job lacked a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          tip=$(gh api "repos/$HEAD_REPO/branches/$HEAD_BRANCH" --jq .commit.sha 2>/dev/null || true)
+          if [[ "$tip" != "$HEAD_SHA" ]]; then
+            echo "$HEAD_REPO:$HEAD_BRANCH moved past $HEAD_SHA; a newer run covers it"
+            exit 0
+          fi
+          latest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW_ID/runs" \
+            -f branch="$HEAD_BRANCH" -f event="$EVENT" -f per_page=1 --jq '.workflow_runs[0].id')
+          if [[ "$latest" != "$RUN_ID" ]]; then
+            echo "Run $RUN_ID is superseded by run $latest; a rerun would cancel it"
+            exit 0
+          fi
+          failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .id')
+          if [[ -z "$failed" ]]; then
+            echo "Run $RUN_ID has no failed jobs"
+            exit 0
+          fi
+          for id in $failed; do
+            if ! gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message' |
+              grep -q 'was not acquired by Runner'; then
+              echo "Job $id failed for another reason; leaving run $RUN_ID alone"
+              exit 0
+            fi
+          done
+          echo "Every failed job of run $RUN_ID never reached a runner; rerunning them"
+          gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"

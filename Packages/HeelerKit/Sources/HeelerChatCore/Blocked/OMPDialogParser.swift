@@ -354,6 +354,7 @@ package enum OMPDialogParser {
         // review view.
         guard hasSubmitRow, !blocks.isEmpty else { return unrecognized(panel, on: screen, unsupported) }
         var reviewAnswers: [DialogSubject.ReviewAnswer] = []
+        var reviewAnswerItems: [[String]?] = []
         var headers: [String] = []
         var body: [String] = []
         for block in blocks {
@@ -363,6 +364,7 @@ package enum OMPDialogParser {
             }
             headers.append(folded.question)
             reviewAnswers.append(DialogSubject.ReviewAnswer(question: folded.question, answer: folded.answer))
+            reviewAnswerItems.append(folded.items)
             body.append(folded.answer.isEmpty ? folded.question : "\(folded.question): \(folded.answer)")
         }
         guard !reviewAnswers.isEmpty else { return unrecognized(panel, on: screen, unsupported) }
@@ -370,6 +372,7 @@ package enum OMPDialogParser {
         var subject = DialogSubject()
         subject.questionHeaders = headers
         subject.reviewAnswers = reviewAnswers
+        subject.reviewAnswerItems = reviewAnswerItems
         subject.escReleasesFocus = true
         return .dialog(
             BlockedDialog(
@@ -511,6 +514,19 @@ package enum OMPDialogParser {
         return HTMLFieldLabel(text: text, isFocused: isFocused, isRequired: isRequired, rangeHint: rangeHint)
     }
 
+    private static func parseHTMLBarLabel(
+        _ block: [OMPPanel.Line], firstBar: Int
+    ) -> (label: HTMLFieldLabel, prefix: [OMPPanel.Line])? {
+        let line = block[firstBar - 1]
+        if let label = parseHTMLFieldLabel(line) {
+            return (label, Array(block[..<(firstBar - 1)]))
+        }
+        guard firstBar > 1, line.indent == 1, line.text.count == 1, line.text.first.map(pointers.contains) == true
+        else { return nil }
+        let legend = block[..<(firstBar - 1)].map(\.text).joined(separator: " ")
+        return (HTMLFieldLabel(text: legend, isFocused: true, isRequired: false, rangeHint: nil), [])
+    }
+
     /// Parses an inline option note pair (`Note for <label> · enter save…` +
     /// `<text>▏`) starting at `index` in `lines`.
     private static func parseHTMLInlineNote(
@@ -558,9 +574,8 @@ package enum OMPDialogParser {
         _ block: [OMPPanel.Line], firstBar: Int
     ) -> ParsedHTMLOpenBlock? {
         guard let value = parseHTMLSelectValue(block[firstBar]),
-            let label = parseHTMLFieldLabel(block[firstBar - 1])
+            let (label, prefixLines) = parseHTMLBarLabel(block, firstBar: firstBar)
         else { return nil }
-        let prefixLines = Array(block[..<(firstBar - 1)])
         let body: [String]
         if prefixLines.isEmpty {
             body = [label.text]
@@ -623,8 +638,7 @@ package enum OMPDialogParser {
     private static func parseHTMLTextBlock(
         _ block: [OMPPanel.Line], firstBar: Int, hadScrollbar: Bool
     ) -> ParsedHTMLOpenBlock? {
-        guard let label = parseHTMLFieldLabel(block[firstBar - 1]) else { return nil }
-        let prefixLines = Array(block[..<(firstBar - 1)])
+        guard let (label, prefixLines) = parseHTMLBarLabel(block, firstBar: firstBar) else { return nil }
         let body: [String]
         if prefixLines.isEmpty {
             body = [label.text]
@@ -1060,6 +1074,7 @@ package enum OMPDialogParser {
     private struct FoldedHTMLQuestion {
         let question: String
         let answer: String
+        let items: [String]?
     }
 
     /// A folded question block: optional bold `<legend>` line(s), then
@@ -1125,7 +1140,7 @@ package enum OMPDialogParser {
             let text = summaryLines.map(\.text).joined(separator: " ")
             answer = text == "type your answer" ? "" : text
         }
-        return FoldedHTMLQuestion(question: question, answer: answer)
+        return FoldedHTMLQuestion(question: question, answer: answer, items: sawPills ? chosenPills : nil)
     }
 
     /// `<pointer> <radio> label`, or the radio alone off focus.

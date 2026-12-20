@@ -331,6 +331,7 @@ package struct ChatSendRules: Sendable {
             return .refused(
                 .unsafeText(String(localized: "Sending this would exit \(program.chatName). Open the terminal to exit.")))
         }
+        if let refusal = ChatSideQuestionRules.typedRefusal(trimmed, program: program) { return .refused(refusal) }
         if let refusal = profile.refusal(clean, trimmed) { return .refused(refusal) }
         guard trimmed.hasPrefix("/") else { return .text }
         let afterSlash = trimmed.dropFirst()

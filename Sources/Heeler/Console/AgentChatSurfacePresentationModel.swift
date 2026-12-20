@@ -93,6 +93,11 @@ final class AgentChatSurfacePresentationModel {
     var isShowingBackgroundWork = false
     var backgroundWorkFocus: String?
     var isShowingSwarm = false
+    var isShowingSideChat = false
+    var sideChatDraft = ""
+    var sideChatNotice: String?
+    var isSendingSideQuestion = false
+    var focusesSideChatOnOpen = false
     var isShowingSteps = false
     var isShowingArtifacts = false
     var isChoosingConversation = false
@@ -150,6 +155,16 @@ final class AgentChatSurfacePresentationModel {
             || isShowingTerminalOverview
             || permissionErrorMessage != nil
             || certRenewalPendingManualPaste
+    }
+
+    func editSideChatDraft(_ draft: String) {
+        if sideChatNotice != nil { sideChatNotice = nil }
+        sideChatDraft = draft
+    }
+
+    func restoreSideQuestion(_ question: String, notice: String? = nil) {
+        sideChatDraft = sideChatDraft.isEmpty ? question : "\(question)\n\(sideChatDraft)"
+        if let notice { sideChatNotice = notice }
     }
 
     func requestJumpToEntry(_ entryID: ChatEntryID) {

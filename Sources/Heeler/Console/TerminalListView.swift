@@ -16,6 +16,7 @@ struct TerminalListView: View {
     /// Keeps matching shells only, in either presentation.
     var searchQuery = ""
     @Binding var selection: ConsoleSelection?
+    var usesMultiColumnGrid = false
     /// Opens a terminal the list just created.
     let onOpen: (ConsoleTerminal) -> Void
     let onOpenHost: (Host.ID) -> Void
@@ -106,6 +107,8 @@ struct TerminalListView: View {
                 isRetrying: isRetryingHostIssues)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
+        } else if usesMultiColumnGrid {
+            byWorkspaceGrid(workspaces: workspaces)
         } else {
             List(selection: $selection) {
                 ForEach(workspaces) { @Sendable workspace in
@@ -136,6 +139,8 @@ struct TerminalListView: View {
                 isRetrying: isRetryingHostIssues)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
+        } else if usesMultiColumnGrid {
+            byHostGrid(groups: groups)
         } else {
             // A plain list, as in the Agents tab, so each Host's header pins
             // while its Workspaces scroll under it. Workspaces are rows of the
@@ -395,39 +400,7 @@ struct TerminalListView: View {
         .hoverEffect(.highlight)
         .modifier(
             ConsoleRowContextMenu(liftsCard: liftsCard) {
-                Section(
-                    "\(terminal.displayTabTitle) · \(terminal.workspaceLabel ?? String(localized: "Workspace")) · \(terminal.hostName)"
-                ) {
-                    if capabilities(of: terminal).startsIn(terminal.cwd) {
-                        if capabilities(of: terminal).startsTerminals {
-                            Button("New Terminal Here", systemImage: "plus.rectangle") {
-                                create(beside: currentTerminal(terminal))
-                            }
-                        }
-                        Button("Copy Path", systemImage: "doc.on.doc") {
-                            UIPasteboard.general.string = currentTerminal(terminal).cwd
-                        }
-                    }
-                    if console.capabilities(for: terminal.hostID).renamesExistingTabs {
-                        Button("Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis") {
-                            tabRename = TabRenameRequest(hostID: terminal.hostID, tabID: terminal.tabID,
-                                                         label: terminal.tabLabel ?? "", instance: console.hostCores[terminal.hostID])
-                        }
-                    }
-                    if capabilities(of: terminal).movesPanes {
-                        Button(MovePaneCopy.action, systemImage: MovePaneCopy.symbol) {
-                            movePaneRequest = MovePaneRequest(terminal: currentTerminal(terminal), instance: console.hostCores[terminal.hostID])
-                        }
-                    }
-                    if let paneID = capabilities(of: terminal).copyablePaneID(terminal.paneID) {
-                        CopyPaneIDButton(paneID: paneID)
-                    }
-                }
-                if capabilities(of: terminal).closeTab {
-                    Button(closeLabel(for: terminal), systemImage: "trash", role: .destructive) {
-                        pendingClose = currentTerminal(terminal)
-                    }
-                }
+                terminalContextMenuItems(terminal)
             } preview: {
                 TerminalRowView(terminal: terminal, showsTab: showsTab)
             })
@@ -445,6 +418,165 @@ struct TerminalListView: View {
         }
     }
 
+    private var gridColumns: [GridItem] {
+        [GridItem(
+            .adaptive(minimum: CGFloat(ConsoleIPadLayoutPolicy.gridMinimumCardWidth)),
+            spacing: CGFloat(ConsoleIPadLayoutPolicy.gridColumnSpacing),
+            alignment: .top)]
+    }
+
+    private func byWorkspaceGrid(workspaces: [TerminalWorkspaceGroup]) -> some View {
+        ScrollView {
+            LazyVGrid(
+                columns: gridColumns,
+                spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
+            ) {
+                ForEach(workspaces) { @Sendable workspace in
+                    MainActorContent {
+                        terminalWorkspaceGridCard(workspace, showsHost: true)
+                    }
+                }
+            }
+            .padding(.horizontal, CGFloat(ConsoleIPadLayoutPolicy.gridHorizontalPadding))
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .searchDrawerStartsTucked()
+    }
+
+    private func byHostGrid(groups: [TerminalHostGroup]) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 20) {
+                ForEach(groups) { @Sendable group in
+                    MainActorContent {
+                        VStack(alignment: .leading, spacing: 10) {
+                            TerminalHostHeader(group: group) {
+                                if group.opensConnectionDetail {
+                                    onOpenHost(group.hostID)
+                                } else {
+                                    toggle(group.hostIDs)
+                                }
+                            }
+                            if !isFolded(group) {
+                                LazyVGrid(
+                                    columns: gridColumns,
+                                    spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
+                                ) {
+                                    ForEach(group.workspaces) { @Sendable workspace in
+                                        MainActorContent {
+                                            terminalWorkspaceGridCard(workspace, showsHost: false)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, CGFloat(ConsoleIPadLayoutPolicy.gridHorizontalPadding))
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .searchDrawerStartsTucked()
+    }
+
+    private func terminalWorkspaceGridCard(
+        _ workspace: TerminalWorkspaceGroup,
+        showsHost: Bool
+    ) -> some View {
+        let terminals = workspace.terminals
+        let endsInNewTerminal = console.capabilities(for: workspace.id.hostID).startsTerminals
+        let keys = makeTerminalRowKeys(
+            terminals, showsTab: terminals.count > 1,
+            liftsCard: false, endsInNewTerminal: endsInNewTerminal)
+        let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            workspaceHeader(workspace, showsHost: showsHost, nested: false)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            if !workspace.isCollapsed {
+                Divider()
+                ForEach(keys, id: \.terminal.id) { @Sendable key in
+                    KeyedContent(key: key) {
+                        VStack(spacing: 0) {
+                            if !key.isFirst {
+                                Divider()
+                                    .padding(.leading, 58)
+                            }
+                            terminalGridRow(key.terminal, showsTab: key.showsTab)
+                        }
+                    }
+                }
+                if endsInNewTerminal {
+                    Divider()
+                        .padding(.leading, 58)
+                    newTerminalGridRow(workspace)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ListCard.fill, in: cardShape)
+        .clipShape(cardShape)
+    }
+
+    private func terminalGridRow(_ terminal: ConsoleTerminal, showsTab: Bool) -> some View {
+        Button {
+            selection = .terminal(terminal.id)
+        } label: {
+            TerminalRowView(terminal: terminal, showsTab: showsTab)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .contextMenu {
+            terminalContextMenuItems(terminal)
+        }
+    }
+
+    @ViewBuilder
+    private func terminalContextMenuItems(_ terminal: ConsoleTerminal) -> some View {
+        Section(
+            "\(terminal.displayTabTitle) · \(terminal.workspaceLabel ?? String(localized: "Workspace")) · \(terminal.hostName)"
+        ) {
+            if capabilities(of: terminal).startsIn(terminal.cwd) {
+                if capabilities(of: terminal).startsTerminals {
+                    Button("New Terminal Here", systemImage: "plus.rectangle") {
+                        create(beside: currentTerminal(terminal))
+                    }
+                }
+                Button("Copy Path", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = currentTerminal(terminal).cwd
+                }
+            }
+            if console.capabilities(for: terminal.hostID).renamesExistingTabs {
+                Button("Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis") {
+                    tabRename = TabRenameRequest(
+                        hostID: terminal.hostID, tabID: terminal.tabID,
+                        label: terminal.tabLabel ?? "", instance: console.hostCores[terminal.hostID])
+                }
+            }
+            if capabilities(of: terminal).movesPanes {
+                Button(MovePaneCopy.action, systemImage: MovePaneCopy.symbol) {
+                    movePaneRequest = MovePaneRequest(
+                        terminal: currentTerminal(terminal), instance: console.hostCores[terminal.hostID])
+                }
+            }
+            if let paneID = capabilities(of: terminal).copyablePaneID(terminal.paneID) {
+                CopyPaneIDButton(paneID: paneID)
+            }
+        }
+        if capabilities(of: terminal).closeTab {
+            Button(closeLabel(for: terminal), systemImage: "trash", role: .destructive) {
+                pendingClose = currentTerminal(terminal)
+            }
+        }
+    }
+
     /// A link to the Terminal's detail.
     private func terminalRowContent(_ terminal: ConsoleTerminal, showsTab: Bool) -> some View {
         NavigationLink(value: ConsoleSelection.terminal(terminal.id)) {
@@ -456,6 +588,26 @@ struct TerminalListView: View {
         }
     }
 
+    private func newTerminalGridRow(_ workspace: TerminalWorkspaceGroup) -> some View {
+        Button {
+            if let directory = workspace.directory {
+                create(in: workspace, cwd: directory)
+            } else {
+                onNewTerminal()
+            }
+        } label: {
+            newTerminalRowLabel(workspace)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .disabled(creating.contains(workspace.id))
+        .hoverEffect(.highlight)
+    }
+
     private func newTerminalRow(_ workspace: TerminalWorkspaceGroup) -> some View {
         Button {
             if let directory = workspace.directory {
@@ -464,25 +616,29 @@ struct TerminalListView: View {
                 onNewTerminal()
             }
         } label: {
-            // A quiet secondary action: the card's shells stay the focus.
-            // The plus keeps the tile column so the label lines up with
-            // the rows' titles.
-            HStack(spacing: 12) {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .medium))
-                    .frame(width: 30)
-                    .accessibilityHidden(true)
-                Text("New Terminal")
-                    .font(.subheadline)
-                Spacer(minLength: 0)
-                if creating.contains(workspace.id) {
-                    ProgressView()
-                }
-            }
+            newTerminalRowLabel(workspace)
         }
         .foregroundStyle(.secondary)
         .disabled(creating.contains(workspace.id))
         .hoverEffect(.highlight)
+    }
+
+    private func newTerminalRowLabel(_ workspace: TerminalWorkspaceGroup) -> some View {
+        // A quiet secondary action: the card's shells stay the focus.
+        // The plus keeps the tile column so the label lines up with
+        // the rows' titles.
+        HStack(spacing: 12) {
+            Image(systemName: "plus")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 30)
+                .accessibilityHidden(true)
+            Text("New Terminal")
+                .font(.subheadline)
+            Spacer(minLength: 0)
+            if creating.contains(workspace.id) {
+                ProgressView()
+            }
+        }
     }
 
     /// A search opens every card and Host holding a match, so a toggle

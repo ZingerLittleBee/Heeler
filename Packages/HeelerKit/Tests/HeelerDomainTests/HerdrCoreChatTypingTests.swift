@@ -1178,6 +1178,33 @@ struct HerdrCoreChatTypingTests {
         #expect(await pane.answersOnAnotherDialog == [false, false])
     }
 
+    @Test func anAnswerToAClosedPromptSaysNothingWasSent() async throws {
+        let dialog = try ScreenFixture.screen("claude-30-par-first")
+        let pane = ClosingPane(showing: dialog)
+        let card = BlockedCardStore(
+            program: .claude,
+            io: BlockedScreenIO(
+                readScreen: { await pane.screen },
+                sendKeys: { _ in Issue.record("Keys went to a closed prompt") },
+                paste: { _ in Issue.record("Text went to a closed prompt") }),
+            clock: ManualClock().clock)
+        card.update(activity: .blocked)
+        await card.refresh()
+
+        await pane.show(try ScreenFixture.screen(Self.readyScreen))
+        await card.perform(.choose(ordinal: 1))
+        card.update(activity: .idle)
+        await card.refresh()
+
+        #expect(card.closedPromptNotice == BlockedCardStore.closedMessage)
+
+        await pane.show(dialog)
+        card.update(activity: .blocked)
+        await card.refresh()
+
+        #expect(card.closedPromptNotice == nil)
+    }
+
     @Test func stopPressesNothingOnceTheAgentLeavesWhileItsViewerOpens() async throws {
         let fixture = try await Fixture()
         await fixture.scripted.holdAttachReplies(onlyViewers: true)
@@ -1490,4 +1517,10 @@ extension Array {
     fileprivate subscript(safe index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
     }
+}
+
+private actor ClosingPane {
+    private(set) var screen: ANSIScreen
+    init(showing screen: ANSIScreen) { self.screen = screen }
+    func show(_ next: ANSIScreen) { screen = next }
 }
