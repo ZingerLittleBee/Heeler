@@ -1132,7 +1132,7 @@ package final class ResumeConversationStore {
                 row = live
                 transcript = .present
             } else {
-                row = ListedConversation(conversation: saved, root: saved.accountDirectory ?? "")
+                row = Self.unlistedBookmarkRow(saved)
                 transcript = bookmarkTranscripts[bookmark.id] ?? .unchecked
             }
             guard query.isEmpty || matches(row, query) else { return nil }
@@ -1188,7 +1188,7 @@ package final class ResumeConversationStore {
         let unlisted = Set(key.unlisted)
         let rows = console.bookmarks.bookmarks(on: connection).compactMap { bookmark -> ListedConversation? in
             guard unlisted.contains(bookmark.id), let saved = bookmark.conversation else { return nil }
-            return ListedConversation(conversation: saved, root: saved.accountDirectory ?? "")
+            return Self.unlistedBookmarkRow(saved)
         }
         for listed in rows where bookmarkTranscripts[listed.id] != .present {
             let result = await preview(listed)
@@ -1204,6 +1204,12 @@ package final class ResumeConversationStore {
     package func readBookmarkTitle(of row: BookmarkedRow) async {
         guard row.listed.conversation.title?.isEmpty != false, !row.isMissing else { return }
         await readTitle(of: row.listed)
+    }
+
+    private static func unlistedBookmarkRow(_ saved: ResumableConversation) -> ListedConversation {
+        let root = ConsoleStore.resumeTranscriptRoot(
+            for: saved.program.chatProgram, accountDirectory: saved.accountDirectory) ?? ""
+        return ListedConversation(conversation: saved, root: root)
     }
 
     package func preview(_ listed: ListedConversation) async -> ChatCandidatePreview {
