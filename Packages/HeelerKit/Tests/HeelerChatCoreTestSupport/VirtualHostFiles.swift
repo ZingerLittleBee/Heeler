@@ -198,7 +198,12 @@ package actor VirtualHostFiles {
         }
         let start = Int(range.offset)
         let count = min(range.maxBytes, readLimit ?? .max, data.count - start)
-        return RemoteFileSlice(data: data.subdata(in: start..<(start + count)), length: length)
+        let reportedLength = range.skipFileSize && count == range.maxBytes
+            ? range.offset + UInt64(count)
+            : length
+        return RemoteFileSlice(
+            data: data.subdata(in: start..<(start + count)),
+            length: reportedLength)
     }
 
     package func clearRecords() {
