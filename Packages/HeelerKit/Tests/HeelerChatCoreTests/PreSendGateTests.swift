@@ -49,7 +49,8 @@ struct PreSendGateTests {
     /// The dashboard's view of an agent passes here, and the session check
     /// reads whose agent it shows.
     private static let grokSendable: Set<String> = [
-        "grok-01-idle-empty", "grok-03-working", "grok-05-queued", "grok-06-esc-toast", "grok-17-session-new",
+        "grok-01-idle-empty", "grok-03-working", "grok-05-queued", "grok-06-esc-toast", "grok-10-btw",
+        "grok-17-session-new",
         "grok-18-session-fork", "grok-19-resumed-other", "grok-20-welcome", "grok-26-waiting-subagent",
         "grok-27-compacting", "grok-28-welcome-62", "grok-29-welcome-40", "grok-30-idle-62x20",
         "grok-32-working-62x20", "grok-40-agent-view-other-62", "grok-41-agent-view-this-62",
