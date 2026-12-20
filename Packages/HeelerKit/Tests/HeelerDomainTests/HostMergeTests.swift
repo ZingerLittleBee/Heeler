@@ -166,6 +166,22 @@ struct HostMergeTests {
         #expect(unsent.hostIDs == [into])
     }
 
+    @Test func pinnedWorkspacesMoveToTheKeptHost() {
+        let from = UUID()
+        let into = UUID()
+        let defaults = UserDefaults(suiteName: "host-merge-\(UUID().uuidString)")!
+        let pins = PinnedWorkspacesStore(defaults: defaults, isProtectedDataAvailable: { true })
+        pins.togglePin(hostID: from, primaryKey: "w1")
+        pins.togglePin(hostID: from, primaryKey: "w2")
+        pins.togglePin(hostID: into, primaryKey: "w2")
+        pins.moveHost(from: from, to: into)
+        #expect(!pins.isPinned(hostID: from, workspaceKeys: ["w1", "w2"]))
+        #expect(pins.isPinned(hostID: into, workspaceKeys: ["w1"]))
+        #expect(pins.isPinned(hostID: into, workspaceKeys: ["w2"]))
+        #expect(PinnedWorkspacesStore(defaults: defaults, isProtectedDataAvailable: { true })
+            .isPinned(hostID: into, workspaceKeys: ["w1"]))
+    }
+
     @Test func chatCacheDocumentsMoveWithoutOverwritingTheKeptHosts() async throws {
         let from = UUID()
         let into = UUID()

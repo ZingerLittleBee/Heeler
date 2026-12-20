@@ -1019,6 +1019,7 @@ package final class ConsoleStore {
 
     package func moveHostRecords(from source: Host.ID, to destination: Host.ID) async {
         pins.moveHost(from: source, to: destination)
+        workspacePins.moveHost(from: source, to: destination)
         try? rowLayouts.moveLayout(from: source, to: destination)
         unsentText.moveHost(from: source, to: destination)
         let previous = chatCacheRetention
