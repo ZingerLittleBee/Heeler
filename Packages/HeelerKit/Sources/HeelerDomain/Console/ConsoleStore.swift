@@ -589,6 +589,7 @@ package final class ConsoleStore {
     /// Shared with the Console list: a pin toggle must re-sort `agents` in
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
+    package let workspacePins: PinnedWorkspacesStore
     package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
     package let composerButtons: ComposerButtonLayoutStore
@@ -753,6 +754,7 @@ package final class ConsoleStore {
         chatPrefetchRetryDelay: Duration = .seconds(5),
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
+        workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
         bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
@@ -838,6 +840,7 @@ package final class ConsoleStore {
         self.chatPrefetchRetryDelay = chatPrefetchRetryDelay
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
+        self.workspacePins = workspacePins
         self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
         self.composerButtons = composerButtons
@@ -874,6 +877,10 @@ package final class ConsoleStore {
     package func togglePin(hostID: Host.ID, paneID: String) {
         pins.togglePin(hostID: hostID, paneID: paneID)
         rebuild()
+    }
+
+    package func toggleWorkspacePin(hostID: Host.ID, primaryKey: String, aliasKeys: [String] = []) {
+        workspacePins.togglePin(hostID: hostID, primaryKey: primaryKey, aliasKeys: aliasKeys)
     }
 
     /// Aligns Host projections with the catalog. Editing a Host replaces its
@@ -999,6 +1006,7 @@ package final class ConsoleStore {
     /// Removes on-device caches owned by a Host explicitly removed by the user.
     package func forgetRemovedHost(_ hostID: Host.ID) async {
         followRecords.removeHost(hostID)
+        workspacePins.removePins(hostID: hostID)
         let previous = chatCacheRetention
         let task = Task { [chatCache, hostFileCache] in
             await previous?.value
@@ -1171,6 +1179,7 @@ package final class ConsoleStore {
         rowLayouts.reloadIfAwaitingProtectedData()
         composerButtons.reloadIfAwaitingProtectedData()
         pins.reloadIfAwaitingProtectedData()
+        workspacePins.reloadIfAwaitingProtectedData()
     }
 
     package func saveUnsentText() {
@@ -4150,6 +4159,7 @@ package final class ConsoleStore {
                 case .herdrCore:
                     HerdrCoreConsoleProjection(
                         host: host, session: makeCoreSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate, herdrAppRename: herdrAppRename,
                         chatTypingClock: coreSendClock,
                         isNativeWindows: { [weak self] in
@@ -4164,6 +4174,7 @@ package final class ConsoleStore {
                 case .tmux:
                     TmuxConsoleProjection(
                         host: host, session: makeTmuxSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate,
                         sendClock: coreSendClock,
                         onPathsResolved: { [weak self, id = host.id] paths in
@@ -4177,6 +4188,7 @@ package final class ConsoleStore {
                 case .rex:
                     RexConsoleProjection(
                         host: host, session: makeRexSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate,
                         onSeenMarksChanged: { [weak self, id = host.id] core, marks in
                             self?.onCoreSeenMarksChanged?(id, core, marks)
