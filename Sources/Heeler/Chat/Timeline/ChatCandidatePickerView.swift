@@ -140,7 +140,7 @@ private struct ChatCandidatePreviewView: View {
             case nil:
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .unreadable(let message):
+            case .unreadable(let message), .missing(let message):
                 ContentUnavailableView(
                     "Can't Show This Conversation", systemImage: "exclamationmark.bubble",
                     description: Text(message))

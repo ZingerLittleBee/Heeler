@@ -368,6 +368,32 @@ struct ClaudeDialogParserTests {
             ])
     }
 
+    @Test("A path the quote-bar box cuts mid-word is rejoined without a space")
+    func questionPathCutByTheBox() throws {
+        var rows = try ScreenFixture.text("claude-44-c13-phone-long-q1").components(separatedBy: "\r\n")
+        let first = try #require(rows.lastIndex { $0.contains("Which storage approach") })
+        let bar = SGR.reset + SGR.dim + "\u{2502}" + SGR.reset + " " + SGR.reset + SGR.bold
+        let paths = [
+            "/home/anon/projects/app/data/mockups-1277/shots/A-icon-pill.png",
+            "/home/anon/projects/app/data/mockups-1277/shots/B-long-press-menu.png",
+        ]
+        let gap = SGR.reset + SGR.dim + "\u{2502}" + SGR.reset
+        var drawn = [bar + "Which mockup should the app use? Shots:" + SGR.reset, gap]
+        for path in paths {
+            var rest = Substring(path)
+            while !rest.isEmpty {
+                let cut = rest.prefix(57)
+                drawn.append(bar + cut + SGR.reset)
+                rest = rest.dropFirst(57)
+            }
+            drawn.append(gap)
+        }
+        drawn.removeLast()
+        rows.replaceSubrange(first..<first + 3, with: drawn)
+        let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
+        #expect(dialog.title == "Which mockup should the app use? Shots: \(paths[0]) \(paths[1])")
+    }
+
     @Test("A review listing checked labels that hold a comma or a quote in quotes")
     func reviewQuotesCheckedLabels() throws {
         let dialog = try dialog("claude-47-c13-phone-mixed-review-quoted")
