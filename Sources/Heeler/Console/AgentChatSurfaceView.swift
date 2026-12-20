@@ -285,7 +285,7 @@ struct AgentChatSurfaceView: View {
             filePreview(preview)
         }
         .workspaceTerminalOverview(
-            isPresented: $presentationModel.isShowingTerminalOverview, drawer: workspaceDrawer,
+            isPresented: $presentationModel.isShowingTerminalOverview, scope: .agents, drawer: workspaceDrawer,
             screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
             onPick: pickFromTerminalOverview)
         .alert("Couldn't Change Setting", isPresented: Binding(

@@ -11277,6 +11277,28 @@
         }
       }
     },
+    "All Terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのターミナル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有終端機"
+          }
+        }
+      }
+    },
     "All Up to Date" : {
       "localizations" : {
         "ja" : {

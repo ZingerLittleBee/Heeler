@@ -139,6 +139,9 @@ final class TerminalPreviewStore {
 struct WorkspaceTerminalOverview: View {
     let terminals: [ConsoleTerminal]
     let selectedPaneID: String
+    let initialScope: TerminalOverviewScope
+    var subtitle = ""
+    var previewKey: (ConsoleTerminal) -> String = { $0.paneID }
     let agentStatus: @MainActor (ConsoleTerminal) -> AgentStatus?
     let opensOnChat: @MainActor (ConsoleTerminal) -> Bool
     let screenColors: TerminalScreenColors
@@ -154,6 +157,7 @@ struct WorkspaceTerminalOverview: View {
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var previews = TerminalPreviewStore()
+    @State private var pickedScope: TerminalOverviewScope?
     @ScaledMetric(relativeTo: .footnote) private var compactColumnWidth: CGFloat = 150
     @ScaledMetric(relativeTo: .footnote) private var regularColumnWidth: CGFloat = 220
     @ScaledMetric(relativeTo: .footnote) private var landscapeColumnWidth: CGFloat = 230
@@ -166,24 +170,19 @@ struct WorkspaceTerminalOverview: View {
         horizontalSizeClass == .regular
     }
 
-    private var ordered: [ConsoleTerminal] {
-        WorkspaceTerminalDrawer.ordered(terminals)
-    }
-
-    private var subtitle: String {
-        guard let first = terminals.first else { return "" }
-        var parts: [String] = []
-        if let workspace = first.workspaceLabel, !workspace.isEmpty { parts.append(workspace) }
-        if !first.hostName.isEmpty { parts.append(first.hostName) }
-        return parts.joined(separator: " · ")
-    }
+    private var scope: TerminalOverviewScope { pickedScope ?? initialScope }
 
     var body: some View {
-        let ordered = ordered
+        let shown = scope.shown(terminals)
+        let keys = shown.map(previewKey)
         NavigationStack {
             GeometryReader { geometry in
-                grid(ordered, isLandscape: geometry.size.width > geometry.size.height)
+                grid(shown, isLandscape: geometry.size.width > geometry.size.height)
             }
+            .overlay {
+                if shown.isEmpty { emptyScope }
+            }
+            .safeAreaInset(edge: .top) { scopePicker }
             .background(themeColors.background.ignoresSafeArea())
             .navigationTitle("Overview")
             .navigationBarTitleDisplayMode(.inline)
@@ -191,13 +190,34 @@ struct WorkspaceTerminalOverview: View {
             .toolbar { toolbar }
         }
         .wearsTheme(themeColors)
-        .task(id: ordered.map(\.paneID)) {
+        .task(id: keys) {
             await previews.refresh(
-                ordered.map(\.paneID),
+                keys,
                 read: readScreen,
                 localScreen: localScreen,
                 readBatch: readBatch,
                 hostLatency: hostLatency)
+        }
+    }
+
+    private var scopePicker: some View {
+        Picker("Overview", selection: Binding(get: { scope }, set: { pickedScope = $0 })) {
+            ForEach(TerminalOverviewScope.allCases) { @Sendable scope in
+                Text(scope.title).tag(scope)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .padding(.horizontal, isRegular ? 20 : 16)
+        .padding(.vertical, 8)
+        .background(themeColors.background)
+    }
+
+    @ViewBuilder
+    private var emptyScope: some View {
+        switch scope {
+        case .agents: ContentUnavailableView("No Agents", systemImage: "rectangle.on.rectangle.slash")
+        case .all, .terminals: ContentUnavailableView("No Terminals", systemImage: "terminal")
         }
     }
 
@@ -213,9 +233,9 @@ struct WorkspaceTerminalOverview: View {
                     ForEach(ordered) { @Sendable terminal in
                         MainActorContent {
                             card(terminal, aspectRatio: aspectRatio)
-                                .id(terminal.paneID)
-                                .onAppear { previews.cardDidAppear(terminal.paneID) }
-                                .onDisappear { previews.cardDidDisappear(terminal.paneID) }
+                                .id(previewKey(terminal))
+                                .onAppear { previews.cardDidAppear(previewKey(terminal)) }
+                                .onDisappear { previews.cardDidDisappear(previewKey(terminal)) }
                         }
                     }
                 }
@@ -315,7 +335,7 @@ struct WorkspaceTerminalOverview: View {
 
     private func thumbnail(for terminal: ConsoleTerminal) -> some View {
         TerminalOverviewThumbnailSlotView(
-            slot: previews.slot(for: terminal.paneID),
+            slot: previews.slot(for: previewKey(terminal)),
             colors: screenColors)
     }
 
@@ -421,6 +441,7 @@ private struct TerminalOverviewThumbnailSlotView: View {
 
 struct WorkspaceTerminalOverviewCover: ViewModifier {
     @Binding var isPresented: Bool
+    let scope: TerminalOverviewScope
     let drawer: WorkspaceTerminalDrawer?
     let screenColors: () -> TerminalScreenColors
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
@@ -435,8 +456,10 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
         content.fullScreenCover(isPresented: $isPresented, onDismiss: complete) {
             if let drawer {
                 WorkspaceTerminalOverview(
-                    terminals: drawer.terminals,
+                    terminals: WorkspaceTerminalDrawer.ordered(drawer.terminals),
                     selectedPaneID: drawer.selectedPaneID,
+                    initialScope: scope,
+                    subtitle: Self.subtitle(of: drawer.terminals),
                     agentStatus: drawer.agentStatus,
                     opensOnChat: drawer.opensOnChat,
                     screenColors: screenColors(),
@@ -461,6 +484,12 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
         }
     }
 
+    private static func subtitle(of terminals: [ConsoleTerminal]) -> String {
+        guard let first = terminals.first else { return "" }
+        return [first.workspaceLabel, first.hostName]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     private func complete() {
         guard let pick else { return }
         self.pick = nil
@@ -471,6 +500,7 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
 extension View {
     func workspaceTerminalOverview(
         isPresented: Binding<Bool>,
+        scope: TerminalOverviewScope,
         drawer: WorkspaceTerminalDrawer?,
         screenColors: @escaping () -> TerminalScreenColors,
         localScreen: (@MainActor (String) -> ANSIScreen?)? = nil,
@@ -480,6 +510,7 @@ extension View {
     ) -> some View {
         modifier(WorkspaceTerminalOverviewCover(
             isPresented: isPresented,
+            scope: scope,
             drawer: drawer,
             screenColors: screenColors,
             localScreen: localScreen,
@@ -489,10 +520,71 @@ extension View {
     }
 
     func workspaceTerminalOverview(
-        isPresented: Binding<Bool>, drawer: WorkspaceTerminalDrawer?, screenColors: TerminalScreenColors,
+        isPresented: Binding<Bool>, scope: TerminalOverviewScope, drawer: WorkspaceTerminalDrawer?,
+        screenColors: TerminalScreenColors,
         onPick: @escaping (TerminalOverviewPick) -> Void
     ) -> some View {
         modifier(WorkspaceTerminalOverviewCover(
-            isPresented: isPresented, drawer: drawer, screenColors: { screenColors }, onPick: onPick))
+            isPresented: isPresented, scope: scope, drawer: drawer, screenColors: { screenColors },
+            onPick: onPick))
+    }
+}
+
+extension ConsoleView {
+    func homeOverview(from entry: ConsoleTab) -> some View {
+        let inventory = console.terminals
+        let agentTerminals = Dictionary(
+            inventory.compactMap { pane in pane.agentID.map { ($0, pane) } },
+            uniquingKeysWith: { first, _ in first })
+        let listed = filteredAgents.compactMap { agentTerminals[$0.id] }
+            + terminalPresentation.projection(hosts: hosts.consoleHosts, console: console)
+                .shells(filteredHostIDs: hostFilter, searchQuery: ui.terminalSearchText)
+        let key: (ConsoleTerminal) -> String = { "\($0.hostID.uuidString)/\($0.paneID)" }
+        let byKey = Dictionary(listed.map { (key($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let offersNewTerminal = entry == .terminals && offersNewItem(on: .terminals)
+        return WorkspaceTerminalOverview(
+            terminals: listed,
+            selectedPaneID: "",
+            initialScope: entry == .terminals ? .terminals : .agents,
+            previewKey: key,
+            agentStatus: { [console] in console.agentStatus(of: $0) },
+            opensOnChat: { [console, detailSurface] target in
+                guard let id = target.agentID, let agent = console.detailAgent(for: id) else { return false }
+                return AgentDetailView.openingSurface(
+                    for: agent, console: console, preferred: detailSurface.preferred, keepingTo: nil) == .chat
+            },
+            screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+            themeColors: themeColors,
+            readScreen: { [console] key in
+                guard let pane = byKey[key] else { throw CancellationError() }
+                return try await console.readTerminalScreen(pane.paneID, on: pane.hostID)
+            },
+            localScreen: { [console] key in
+                byKey[key].flatMap { console.localTerminalScreen($0.paneID, on: $0.hostID) }
+            },
+            hostLatency: { [console] in
+                byKey.values.compactMap { console.hostLatencies[$0.hostID] }.max()
+            },
+            onSelect: { target in
+                ui.homeOverviewPick = .terminal(target)
+                ui.homeOverview = nil
+            },
+            onNewTerminal: offersNewTerminal ? {
+                ui.homeOverviewPick = .newTerminal
+                ui.homeOverview = nil
+            } : nil,
+            onClose: { ui.homeOverview = nil })
+    }
+
+    func completeHomeOverview() {
+        guard let pick = ui.homeOverviewPick else { return }
+        ui.homeOverviewPick = nil
+        switch pick {
+        case .terminal(let target):
+            selectTerminal(target)
+            detailDidOpenFromSidebar()
+        case .newTerminal:
+            isStartingTerminal = true
+        }
     }
 }
