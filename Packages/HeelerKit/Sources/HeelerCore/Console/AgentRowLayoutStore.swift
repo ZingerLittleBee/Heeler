@@ -97,6 +97,13 @@ package final class AgentRowLayoutStore {
         hostLayouts = updated
     }
 
+    package func moveLayout(from source: Host.ID, to destination: Host.ID) throws {
+        guard source != destination, let layout = hostLayouts[source] else { return }
+        var changes: [Host.ID: AgentRowLayout?] = [source: nil]
+        if hostLayouts[destination] == nil { changes[destination] = layout }
+        try setLayouts(changes)
+    }
+
     package func resolvedLayout(
         for hostID: Host.ID, pluginSnapshot: AgentRowLayoutSnapshot?, followsPlugin: Bool = true,
         withoutPlugin: AgentRowLayout = .hostWithoutPluginDefault

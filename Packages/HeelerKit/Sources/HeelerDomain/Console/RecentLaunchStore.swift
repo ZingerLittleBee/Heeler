@@ -205,6 +205,47 @@ package struct RecentLaunchStore {
         }
     }
 
+    package func moveHost(from source: Host.ID, to destination: Host.ID) {
+        guard source != destination else { return }
+        let sourceKey = source.uuidString
+        let destinationKey = destination.uuidString
+        if rawHostIDs.contains(sourceKey) {
+            var updated = rawHostIDs
+            if let index = updated.firstIndex(of: sourceKey) {
+                updated[index] = destinationKey
+                var seen = Set<String>()
+                updated = updated.filter { seen.insert($0).inserted }
+            }
+            defaults.set(updated, forKey: Self.hostIDsKey)
+        }
+        var workspaces = workspacesByHost
+        if let workspace = workspaces.removeValue(forKey: sourceKey) {
+            if workspaces[destinationKey] == nil { workspaces[destinationKey] = workspace }
+            defaults.set(workspaces, forKey: Self.workspaceKey)
+        }
+        var sources = worktreeSourcesByHost
+        if let directory = sources.removeValue(forKey: sourceKey) {
+            if sources[destinationKey] == nil { sources[destinationKey] = directory }
+            defaults.set(sources, forKey: Self.worktreeSourceKey)
+        }
+    }
+
+    package func mergeDirectories(from sources: [HostMachine.Connection], to destination: HostMachine.Connection) {
+        var merged = RememberedDirectories()
+        var all = directoriesByHost
+        for connection in sources + [destination] {
+            guard let remembered = all.first(where: { $0.connection == connection })?.directories else { continue }
+            merged.saved += remembered.saved.filter { !merged.saved.contains($0) }
+            merged.recent += remembered.recent.filter { !merged.recent.contains($0) && !merged.saved.contains($0) }
+        }
+        merged.recent = Array(merged.recent.prefix(RememberedDirectories.recentLimit))
+        all.removeAll { sources.contains($0.connection) || $0.connection == destination }
+        if !merged.saved.isEmpty || !merged.recent.isEmpty {
+            all.append(RememberedDirectory(connection: destination, directories: merged))
+        }
+        saveDirectories(all)
+    }
+
     private var hostIDs: [Host.ID] {
         rawHostIDs.compactMap(UUID.init(uuidString:))
     }

@@ -168,6 +168,18 @@ package final class UnsentTextStore {
         if changed { didChange() }
     }
 
+    package func moveHost(from source: Host.ID, to destination: Host.ID) {
+        guard source != destination, load() else { return }
+        var changed = false
+        for (key, entry) in entries where key.agent.hostID == source {
+            entries[key] = nil
+            let moved = Key(agent: ConsoleAgent.ID(hostID: destination, paneID: key.agent.paneID), place: key.place)
+            if entries[moved] == nil { entries[moved] = entry }
+            changed = true
+        }
+        if changed { didChange() }
+    }
+
     private func removeEntries(where shouldRemove: (Key) -> Bool) {
         guard load() else { return }
         let before = entries.count

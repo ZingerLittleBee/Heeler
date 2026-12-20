@@ -18,7 +18,7 @@ package final class PinnedAgentsStore {
         let entries: [Entry]
     }
 
-    private struct Entry: Codable, Equatable {
+    private struct Entry: Codable, Hashable {
         let hostID: UUID
         let paneID: String
     }
@@ -146,6 +146,18 @@ package final class PinnedAgentsStore {
     /// this: another core's addresses, or another server's pane ids, are not these.
     package func removePins(hostID: Host.ID) {
         drop { $0.hostID == hostID }
+    }
+
+    package func moveHost(from source: Host.ID, to destination: Host.ID) {
+        guard source != destination, entries.contains(where: { $0.hostID == source }) else { return }
+        var seen = Set<Entry>()
+        entries = entries.compactMap { entry in
+            let moved = entry.hostID == source ? Entry(hostID: destination, paneID: entry.paneID) : entry
+            return seen.insert(moved).inserted ? moved : nil
+        }
+        rebuildRanks()
+        persist()
+        revision += 1
     }
 
     private func drop(where shouldDrop: (Entry) -> Bool) {

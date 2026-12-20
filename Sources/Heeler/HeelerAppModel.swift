@@ -50,6 +50,7 @@ final class HeelerAppModel {
     let liveActivities: HostLiveActivityCoordinator
     /// What a confirmed Host removal cleans up beyond the catalog (#414).
     let hostRemoval: HostRemovalDependencies
+    let hostMerge: HostMergeDependencies
     let hostOnboarding: HostOnboardingDependencies
     /// Which Hosts hold an older Plugin or Helper than this app carries, and
     /// the updates that bring them up (ADR 0048).
@@ -247,6 +248,9 @@ final class HeelerAppModel {
             rowLayout: { [weak console] id in console?.liveActivityRowLayout(for: id) })
         self.liveActivities = liveActivities
         hostRemoval = HostRemovalDependencies.app(
+            console: console, notificationPreferences: notificationPreferences,
+            liveActivities: liveActivities)
+        hostMerge = HostMergeDependencies.app(
             console: console, notificationPreferences: notificationPreferences,
             liveActivities: liveActivities)
         // A Live Activity write that found no entry stays dirty; a fresh
