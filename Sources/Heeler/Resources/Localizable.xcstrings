@@ -18990,6 +18990,29 @@
         }
       }
     },
+    "Claude Code's input box holds text that hasn't been sent, so a key would be typed into it. Send or clear that text in the terminal first, then answer here." : {
+      "comment" : "Notice on a Claude Code question card while the input box below it holds unsent text; also the refusal when an answer is tapped",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code の入力欄に未送信のテキストがあるため、キー入力はそこに入ってしまいます。まずターミナルでそのテキストを送信またはクリアしてから、ここで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 的输入框中有尚未发送的文本，按键会被输入到其中。请先在终端中发送或清空该文本，然后在这里回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 的輸入框裡有尚未送出的文字，按鍵會被輸入到其中。請先在終端機中送出或清除該文字，再在這裡作答。"
+          }
+        }
+      }
+    },
     "Claude Code's terminal cuts this preview: %@" : {
       "localizations" : {
         "ja" : {
@@ -79124,12 +79147,25 @@
         }
       }
     },
-    "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it." : {
+    "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway sends that text and your message together, as one message." : {
+      "comment" : "Hold reason for Claude Code when its input box has text",
       "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントの入力欄には既にテキストが入っています（下書きや、停止後に戻されたメッセージなど）。まずターミナルで送信またはクリアしてください。それでも送信すると、そのテキストとあなたのメッセージが1つのメッセージとしてまとめて送られます。"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的输入框中已有文本（例如草稿或停止后退回的消息）。请先在终端中发送或清空。若仍要发送，你的消息会附加在其后。"
+            "value" : "Agent 的输入框中已有文本（例如草稿或停止后退回的消息）。请先在终端中发送或清空。若仍要发送，该文本和你的消息会合并为一条消息发出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 的輸入框已有文字（例如草稿或停止後退回的訊息）。請先在終端機中送出或清除。若仍要送出，該文字和你的訊息會合併為一則訊息送出。"
           }
         }
       }

@@ -257,7 +257,7 @@ package extension InputBoxState {
             case .droid, .devin:
                 String(localized: "The Agent's input box already has text. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .claude:
-                String(localized: "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it.")
+                String(localized: "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway sends that text and your message together, as one message.")
             case .codex:
                 String(localized: "The Agent's input box already has text, such as a draft or a message Stop returned. Send or clear it in the terminal first. Sending anyway adds your message to it.")
             case .pi, .omp:

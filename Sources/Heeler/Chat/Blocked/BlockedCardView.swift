@@ -27,7 +27,7 @@ struct BlockedCardView: View {
                         if let form = QuestionForm(card: card) {
                             QuestionFormCard(card: card, form: form, store: store, maxHeight: maxHeight)
                         } else {
-                            BlockedDialogCard(card: card, store: store, maxHeight: maxHeight)
+                            BlockedDialogCard(card: card, store: store, maxHeight: maxHeight, openTerminal: openTerminal)
                         }
                     }
                     .id(store.dialogGeneration)
@@ -64,6 +64,7 @@ private struct BlockedDialogCard: View {
     let card: BlockedCard
     let store: BlockedCardStore
     let maxHeight: CGFloat
+    let openTerminal: () -> Void
     @State private var text = ""
     @State private var isAddingNote = false
     /// Whether the answers past the decision show (`moreAnswers`).
@@ -76,10 +77,11 @@ private struct BlockedDialogCard: View {
     @FocusState private var isTextFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(card: BlockedCard, store: BlockedCardStore, maxHeight: CGFloat) {
+    init(card: BlockedCard, store: BlockedCardStore, maxHeight: CGFloat, openTerminal: @escaping () -> Void) {
         self.card = card
         self.store = store
         self.maxHeight = maxHeight
+        self.openTerminal = openTerminal
         _selection = State(initialValue: store.checkedSelection() ?? card.dialog.focus.checked)
         let typed = store.typedAnswer(field: 0, on: card)
         _text = State(initialValue: typed)
@@ -151,7 +153,8 @@ private struct BlockedDialogCard: View {
                 asideTitle: chat?.label,
                 aside: {
                     if let chat { perform(.choose(ordinal: chat.ordinal)) }
-                })
+                },
+                openTerminal: dialog.answersHeldByDraft && dialog.program == .claude ? openTerminal : nil)
         }
         .onChange(of: text) { _, text in store.keepTypedAnswer(text, field: 0, on: card) }
         .onChange(of: selection) { _, selection in store.keepCheckedSelection(selection) }
