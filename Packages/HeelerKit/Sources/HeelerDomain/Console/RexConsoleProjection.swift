@@ -114,6 +114,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     private var cachedCommandSchema: (instanceID: String, acceptsAgentCommand: Bool)?
     private var commandSchemaTask: Task<Void, Never>?
     private let pins: PinnedAgentsStore
+    private let workspacePins: PinnedWorkspacesStore?
     private let onSeenMarksChanged: @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
@@ -170,7 +171,8 @@ package final class RexConsoleProjection: ConsoleHostProjection {
 
     package init(
         host: Host, session: RexHostSession, memory: HerdrCoreHostMemory = HerdrCoreHostMemory(),
-        pins: PinnedAgentsStore, gitGate: GitExecGate = GitExecGate(), chatReadDeadline: RexDeliveryDeadline = RexConsoleProjection.chatReadDeadline,
+        pins: PinnedAgentsStore, workspacePins: PinnedWorkspacesStore? = nil,
+        gitGate: GitExecGate = GitExecGate(), chatReadDeadline: RexDeliveryDeadline = RexConsoleProjection.chatReadDeadline,
         sendClock: BlockedCardClock = .live,
         onSeenMarksChanged: @escaping @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void = { _, _ in },
         onLatencyChange: (@MainActor @Sendable () -> Void)? = nil,
@@ -180,6 +182,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         self.session = session
         self.memory = memory
         self.pins = pins
+        self.workspacePins = workspacePins
         self.gitGate = gitGate
         self.chatReadDeadline = chatReadDeadline
         self.sendClock = sendClock
@@ -209,6 +212,10 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             for await _ in session.latencyUpdates {
                 guard !Task.isCancelled, let self, !self.hasEnded else { return }
                 self.latency = session.currentLatency
+                HostLatencySampleStore.shared.record(
+                    session.currentLatency,
+                    routeID: session.currentRouteID,
+                    routes: self.host.routes)
                 if let onLatencyChange = self.onLatencyChange {
                     onLatencyChange()
                 } else {
@@ -340,6 +347,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 invalidateInventory()
                 if inventoryCore != nil {
                     pins.removePins(hostID: host.id)
+                    workspacePins?.removeWorkspaceIDPins(hostID: host.id)
                     lastKnownAgentsByPane = [:]
                     shownAgents = []
                     sessionEventCounts = [:]
@@ -358,6 +366,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 titleRenameTokens = [:]
             }
             if let previous = memory.coreID(for: host.id), previous != server.coreID {
+                workspacePins?.removeWorkspaceIDPins(hostID: host.id)
                 kernelTask?.cancel()
                 kernelTask = nil
                 kernel = nil

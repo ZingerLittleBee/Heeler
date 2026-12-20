@@ -629,10 +629,14 @@ struct ConsoleStoreTests {
         await store.resume()
 
         try await waitUntil("initial prefetch read transcript and sidebar layout loaded") {
+            guard let agentID = store.agents.first?.id,
+                let chat = store.existingChatStore(for: agentID),
+                case .following(path) = chat.conversation.phase,
+                !store.isPrefetchingChat(on: host.id)
+            else { return false }
             let readTranscript = await files.reads.contains { $0.path == path }
             return readTranscript && store.sidebarSnapshots.snapshot(for: host.id) != nil
         }
-        try await Task.sleep(for: .milliseconds(60))
 
         let readsAfterPrefetch = await files.reads.count
         let agentReadsAfterPrefetch = await transport.chatAgentReads.count

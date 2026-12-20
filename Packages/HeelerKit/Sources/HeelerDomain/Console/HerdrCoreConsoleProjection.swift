@@ -81,6 +81,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     private let memory: HerdrCoreHostMemory
     private let pins: PinnedAgentsStore
+    private let workspacePins: PinnedWorkspacesStore?
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
     private var records: [HerdrCoreTerminalRecord] = []
@@ -165,6 +166,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         session: HerdrCoreHostSession,
         memory: HerdrCoreHostMemory,
         pins: PinnedAgentsStore,
+        workspacePins: PinnedWorkspacesStore? = nil,
         gitGate: GitExecGate,
         herdrAppRename: Bool,
         chatTypingClock: BlockedCardClock = .live,
@@ -179,6 +181,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         self.memory = memory
         kernel = memory.kernel(for: host.id)
         self.pins = pins
+        self.workspacePins = workspacePins
         self.gitGate = gitGate
         self.herdrAppRename = herdrAppRename
         self.chatTypingClock = chatTypingClock
@@ -204,6 +207,10 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             for await _ in session.latencyUpdates {
                 guard !Task.isCancelled, let self, !self.hasEnded else { return }
                 self.latency = session.currentLatency
+                HostLatencySampleStore.shared.record(
+                    session.currentLatency,
+                    routeID: session.currentRouteID,
+                    routes: self.host.routes)
                 if let onLatencyChange = self.onLatencyChange {
                     onLatencyChange()
                 } else {
@@ -356,6 +363,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         case .snapshot(let snapshot, let coreID):
             if let known = memory.coreID(for: host.id), known != coreID {
                 pins.removePins(hostID: host.id)
+                workspacePins?.removeWorkspaceIDPins(hostID: host.id)
                 lastKnownAgentsByPane = [:]
                 shownAgents = []
                 droppedPicks = [:]

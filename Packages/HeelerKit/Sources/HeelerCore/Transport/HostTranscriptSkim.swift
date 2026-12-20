@@ -68,7 +68,7 @@ package enum HostTranscriptSkim {
             detailCap: 1 << 10,
             bulkCap: 256,
             wholeLines: #"\A\{[^{]*"type":"(?:USER_INPUT|PLANNER_RESPONSE|ERROR_MESSAGE|CHECKPOINT)""#,
-            detailLines: "",
+            detailLines: #"\A\{[^{]*"type":"(?:GENERIC|SYSTEM_MESSAGE)""#,
             keptLines: "",
             bulkLines: "",
             exemptKeys: ["error", "uri", "mime_type"],
@@ -355,16 +355,86 @@ package enum HostTranscriptSkim {
             $s =~ s/(?<!\\)((?:\\\\)*)\\u[dD][89abAB][0-9a-fA-F]{2}\z/$1/;
             return $s;
         }
+        sub skeleton {
+            my ($line) = @_;
+            return '' unless $line =~ /\A\s*\{/;
+            my ($depth, $top, $pay, $item, $ans) = (0);
+            my (@expect, @key);
+            my ($in_pay, $in_item) = (0, 0);
+            while ($line =~ /("(?:(?:[^"\\]++|\\.){1,30000}+)*+"|[{\[\]}:,])/g) {
+                my $t = $1;
+                if ($t eq '{' || $t eq '[') {
+                    if ($depth == 1 && defined($expect[1]) && $expect[1] eq 'v' && defined($key[1]) && $key[1] eq '"payload"' && $t eq '{') {
+                        $in_pay = 1;
+                    } elsif ($in_pay && $depth == 2 && defined($expect[2]) && $expect[2] eq 'v' && defined($key[2]) && $key[2] eq '"item"' && $t eq '{') {
+                        $in_item = 1;
+                    }
+                    $expect[$depth] = ',' if $depth > 0 && (!defined($expect[$depth]) || $expect[$depth] ne 'a');
+                    $depth++;
+                    $expect[$depth] = ($t eq '{') ? 'k' : 'a';
+                    $key[$depth] = '';
+                } elsif ($t eq '}' || $t eq ']') {
+                    $in_pay = 0 if $depth == 2;
+                    $in_item = 0 if $depth == 3;
+                    $depth--;
+                    last if $depth <= 0;
+                } elsif ($t eq ':') {
+                    $expect[$depth] = 'v' if defined($expect[$depth]) && $expect[$depth] eq ':';
+                } elsif ($t eq ',') {
+                    $expect[$depth] = (defined($expect[$depth]) && $expect[$depth] eq 'a') ? 'a' : 'k';
+                    $key[$depth] = '';
+                } else {
+                    my $st = defined($expect[$depth]) ? $expect[$depth] : '';
+                    if ($st eq 'k') {
+                        $key[$depth] = $t;
+                        $expect[$depth] = ':';
+                    } elsif ($st eq 'v') {
+                        my $k = defined($key[$depth]) ? $key[$depth] : '';
+                        if ($depth == 1 && $k eq '"type"') {
+                            $top = $t unless defined $top;
+                        } elsif ($in_pay && $depth == 2) {
+                            $pay = $t if $k eq '"type"' && !defined $pay;
+                            $ans = 1 if $k eq '"output"' && $t =~ /\A"\{\\"answers\\"/;
+                        } elsif ($in_item && $depth == 3 && $k eq '"type"') {
+                            $item = $t unless defined $item;
+                        }
+                        $expect[$depth] = ',';
+                    }
+                }
+            }
+            my @p;
+            push @p, '"type":' . $top if defined $top;
+            if (defined $pay || defined $item || $ans) {
+                my @pp;
+                push @pp, '"type":' . $pay if defined $pay;
+                push @pp, '"output":"{\\"answers\\""' if $ans;
+                push @pp, '"item":{"type":' . $item . '}' if defined $item;
+                push @p, '"payload":{' . join(',', @pp) . '}';
+            }
+            return '{' . join(',', @p) . '}';
+        }
         sub mode {
+            my ($line) = @_;
             for my $i (0 .. $#patterns) {
-                return $modes[$i] if defined($patterns[$i]) && $_[0] =~ $patterns[$i];
+                next unless defined($patterns[$i]) && $line =~ $patterns[$i];
+                if ($i == 4 && defined($patterns[2]) && $detail =~ /\A\\A\\\{/) {
+                    my $skel = skeleton($line);
+                    return $modes[2] if length($skel) && $skel =~ $patterns[2];
+                }
+                return $modes[$i];
+            }
+            my $skel = skeleton($line);
+            if (length($skel)) {
+                for my $i (1 .. $#patterns) {
+                    return $modes[$i] if defined($patterns[$i]) && $skel =~ $patterns[$i];
+                }
             }
             return 1;
         }
         sub shorten {
             my ($line, $mode) = @_;
             my %cut;
-            $line =~ s{(?:("(?:[^"\\]++|\\.)*+")(\s*:\s*))?"((?:[^"\\]++|\\.)*+)"}{
+            $line =~ s{(?:("(?:(?:[^"\\]++|\\.){1,30000}+)*+")(\s*:\s*))?"((?:(?:[^"\\]++|\\.){1,30000}+)*+)"}{
                 my ($k, $sep, $v) = ($1, $2, $3);
                 my $name = defined($k) ? substr($k, 1, -1) : '[]';
                 my $lead = defined($k) ? $k . $sep : '';

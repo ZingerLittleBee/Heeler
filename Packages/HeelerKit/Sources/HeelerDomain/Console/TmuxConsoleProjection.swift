@@ -61,6 +61,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
     /// What this device keeps of the Host by server instance, and its Pins.
     private let memory: HerdrCoreHostMemory
     private let pins: PinnedAgentsStore
+    private let workspacePins: PinnedWorkspacesStore?
     private let onPathsResolved: @MainActor (TmuxPaths) -> Void
     private let onSeenMarksChanged: @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
@@ -119,6 +120,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         session: TmuxHostSession,
         memory: HerdrCoreHostMemory,
         pins: PinnedAgentsStore,
+        workspacePins: PinnedWorkspacesStore? = nil,
         gitGate: GitExecGate,
         sendClock: BlockedCardClock = .live,
         onPathsResolved: @escaping @MainActor (TmuxPaths) -> Void,
@@ -130,6 +132,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         self.session = session
         self.memory = memory
         self.pins = pins
+        self.workspacePins = workspacePins
         self.gitGate = gitGate
         self.sendClock = sendClock
         self.onPathsResolved = onPathsResolved
@@ -154,6 +157,10 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
             for await _ in session.latencyUpdates {
                 guard !Task.isCancelled, let self, !self.hasEnded else { return }
                 self.latency = session.currentLatency
+                HostLatencySampleStore.shared.record(
+                    session.currentLatency,
+                    routeID: session.currentRouteID,
+                    routes: self.host.routes)
                 if let onLatencyChange = self.onLatencyChange {
                     onLatencyChange()
                 } else {
@@ -382,6 +389,7 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
     private func noteInstance(_ instance: TmuxServerInstance) {
         if let known = memory.coreID(for: host.id), known != instance.id {
             pins.removePins(hostID: host.id)
+            workspacePins?.removeWorkspaceIDPins(hostID: host.id)
             pickRemoval?.cancel()
             pickRemoval = nil
             lastKnownAgentsByPane = [:]

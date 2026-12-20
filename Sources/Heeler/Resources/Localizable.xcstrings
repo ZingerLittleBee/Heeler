@@ -18923,6 +18923,29 @@
         }
       }
     },
+    "Claude Code Answers" : {
+      "comment" : "Host detail section header",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Codeへの回答"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 回答"
+          }
+        }
+      }
+    },
     "Claude Code Hooks" : {
       "localizations" : {
         "zh-Hans" : {
@@ -22867,6 +22890,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拷貝回答"
+          }
+        }
+      }
+    },
+    "Copy Code" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コードをコピー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝代码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製程式碼"
           }
         }
       }
@@ -31116,24 +31161,24 @@
         }
       }
     },
-    "Exports a single redacted JSON report containing app version details, recent SSH failure diagnostics, and saved MetricKit reports." : {
+    "Exports a single redacted JSON report containing app version details, recent SSH failure diagnostics, Host latency samples, and saved MetricKit reports." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アプリのバージョン詳細、最近の SSH 失敗診断、保存済みの MetricKit レポートを含む、秘匿化済みの単一 JSON レポートを書き出します。"
+            "value" : "アプリのバージョン詳細、最近の SSH 失敗診断、Host のレイテンシのサンプル、保存済みの MetricKit レポートを含む、秘匿化済みの単一 JSON レポートを書き出します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "导出单份已脱敏的 JSON 报告，包含 App 版本详情、最近的 SSH 故障诊断以及已保存的 MetricKit 报告。"
+            "value" : "导出单份已脱敏的 JSON 报告，包含 App 版本详情、最近的 SSH 故障诊断、Host 延迟样本以及已保存的 MetricKit 报告。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "匯出單一已遮蔽的 JSON 報告，包含 App 版本詳細資訊、近期的 SSH 失敗診斷與已儲存的 MetricKit 報告。"
+            "value" : "匯出單一已遮蔽的 JSON 報告，包含 App 版本詳細資訊、近期的 SSH 失敗診斷、Host 延遲樣本與已儲存的 MetricKit 報告。"
           }
         }
       }
@@ -38284,6 +38329,29 @@
         }
       }
     },
+    "Heeler sent the answer but Claude Code hasn't confirmed it yet. Check the terminal before sending again." : {
+      "comment" : "Chat notice when a Claude Code answer is unconfirmed",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を送信しましたが、Claude Codeはまだ確認していません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Claude Code 尚未确认。再次发送前请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Claude Code 尚未確認。再次傳送前請檢查終端機。"
+          }
+        }
+      }
+    },
     "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again." : {
       "comment" : "Chat notice when a Codex answer is unconfirmed",
       "localizations" : {
@@ -38313,6 +38381,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 已发送回答，但无法读取 Oh My Pi 的确认页。请在此处或终端中完成。"
+          }
+        }
+      }
+    },
+    "Heeler sent the answers but Antigravity hasn't confirmed them yet. Check the terminal before sending again." : {
+      "comment" : "Notice on a Chat card when an answer sent to Antigravity CLI got no reply.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heelerは回答を送信しましたが、Antigravityからの確認がまだありません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Antigravity 尚未确认。再次发送前请先查看终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Antigravity 尚未確認。再次傳送前請先查看終端機。"
           }
         }
       }
@@ -43171,6 +43262,28 @@
         }
       }
     },
+    "In-App Banner Sound" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ内バナーの効果音"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用内横幅提示音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 內橫幅提示音"
+          }
+        }
+      }
+    },
     "Includes unpriced tokens" : {
       "localizations" : {
         "ja" : {
@@ -45803,6 +45916,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最後一個分頁"
+          }
+        }
+      }
+    },
+    "Latency Samples" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レイテンシのサンプル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延迟样本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延遲樣本"
           }
         }
       }
@@ -60392,6 +60527,28 @@
         }
       }
     },
+    "Pin Workspace" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースをピン留め"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置顶工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "釘選工作區"
+          }
+        }
+      }
+    },
     "Pinching a terminal to zoom changes its text size too, and it sticks." : {
       "localizations" : {
         "ja" : {
@@ -65166,24 +65323,24 @@
         }
       }
     },
-    "Removes captured SSH events and local MetricKit reports from this device." : {
+    "Removes captured SSH events, latency samples, and local MetricKit reports from this device." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "収集済みの SSH イベントとローカルの MetricKit レポートをこのデバイスから削除します。"
+            "value" : "収集済みの SSH イベント、レイテンシのサンプル、ローカルの MetricKit レポートをこのデバイスから削除します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从此设备移除已采集的 SSH 事件和本地 MetricKit 报告。"
+            "value" : "从此设备移除已采集的 SSH 事件、延迟样本和本地 MetricKit 报告。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "從此裝置移除已擷取的 SSH 事件與本機 MetricKit 報告。"
+            "value" : "從此裝置移除已擷取的 SSH 事件、延遲樣本與本機 MetricKit 報告。"
           }
         }
       }
@@ -73404,6 +73561,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "附帶問答"
+          }
+        }
+      }
+    },
+    "Side Chat isn't available right now. Ask in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットは現在利用できません。ターミナルで質問してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问答当前不可用。请在终端中提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問答目前無法使用。請在終端機中提問。"
+          }
+        }
+      }
+    },
+    "Side Chat opens after the first message. Send one first, or ask in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットは最初のメッセージの後に利用できます。まずメッセージを送るか、ターミナルで質問してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送第一条消息后即可使用附带问答。请先发一条消息，或在终端中提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送第一則訊息後即可使用附帶問答。請先傳送一則訊息，或在終端機中提問。"
           }
         }
       }
@@ -88482,6 +88683,28 @@
         }
       }
     },
+    "The side question failed." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイド質問に失敗しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题失败了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題失敗了。"
+          }
+        }
+      }
+    },
     "The skill file is gone or unreadable on the Host." : {
       "localizations" : {
         "ja" : {
@@ -95927,6 +96150,28 @@
         }
       }
     },
+    "Unpin Workspace" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースのピン留めを解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消置顶工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消釘選工作區"
+          }
+        }
+      }
+    },
     "Unpriced" : {
       "localizations" : {
         "ja" : {
@@ -96580,6 +96825,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新步驟（%1$lld/%2$lld）"
+          }
+        }
+      }
+    },
+    "Update the Heeler plugin on this Host, then try again. Nothing was written." : {
+      "comment" : "Shown when the plugin has not placed the Claude Code answer script",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このHostのHeelerプラグインを更新してから、もう一度お試しください。何も書き込まれていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先更新此主机上的 Heeler 插件，然后重试。未写入任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先更新此主機上的 Heeler 外掛程式，然後再試一次。未寫入任何內容。"
           }
         }
       }
@@ -100268,6 +100536,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Windows 設定指南"
+          }
+        }
+      }
+    },
+    "With these hooks, Chat hands your answers to Claude Code instead of typing them. Needs the Heeler plugin on this Host." : {
+      "comment" : "Host detail footer for Claude Code answer hooks",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのフックを追加すると、Chatは回答を入力する代わりにClaude Codeへ直接渡します。このHostにHeelerプラグインが必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加这些钩子后，Chat 会把你的回答直接交给 Claude Code，而不是逐键输入。需要在此主机上安装 Heeler 插件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入這些掛鉤後，Chat 會把你的回答直接交給 Claude Code，而不是逐鍵輸入。需要在此主機上安裝 Heeler 外掛程式。"
           }
         }
       }

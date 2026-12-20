@@ -31,6 +31,7 @@ struct AgentChatSurfaceView: View {
     private let showChanges: (() -> Void)?
     /// Opens Files over this screen; nil hides the menu entry.
     private let showFiles: (() -> Void)?
+    private let showFolder: ((String) -> Void)?
     private let workspaceDrawer: WorkspaceTerminalDrawer?
     /// Swaps the detail back to the Agent terminal.
     private let selectSurface: (AgentDetailSurface) -> Void
@@ -100,6 +101,7 @@ struct AgentChatSurfaceView: View {
         onClosed: @escaping () -> Void,
         showChanges: (() -> Void)?,
         showFiles: (() -> Void)? = nil,
+        showFolder: ((String) -> Void)? = nil,
         workspaceDrawer: WorkspaceTerminalDrawer?,
         selectSurface: @escaping (AgentDetailSurface) -> Void
     ) {
@@ -116,6 +118,7 @@ struct AgentChatSurfaceView: View {
         self.onClosed = onClosed
         self.showChanges = showChanges
         self.showFiles = showFiles
+        self.showFolder = showFolder
         self.workspaceDrawer = workspaceDrawer
         self.selectSurface = selectSurface
         // Chat lists only the skills its `/` menu sends, in the menu, the
@@ -503,8 +506,29 @@ struct AgentChatSurfaceView: View {
         return showsChatInput && !console.isSavedChat(agent.id)
     }
 
+    private var canShowSideChat: Bool {
+        supportsSideChat && presentation == .timeline
+    }
+
+    private var sideChatAvailability: ChatSideQuestionRules.Availability {
+        if canShowSideChat {
+            return .available
+        }
+        guard supportsSideChat else {
+            return .unavailable
+        }
+        switch presentation {
+        case .empty:
+            return .awaitingFirstMessage
+        case .unavailable(let reason) where reason.isAwaitingFirstMessage:
+            return .awaitingFirstMessage
+        default:
+            return .unavailable
+        }
+    }
+
     private var showsSideChatPanel: Bool {
-        presentationModel.isShowingSideChat && supportsSideChat && presentation == .timeline
+        presentationModel.isShowingSideChat && canShowSideChat
     }
 
     private var showsSideChatButton: Bool {
@@ -632,8 +656,11 @@ struct AgentChatSurfaceView: View {
         .onChange(of: sideQuestionDeliveries) { _, states in
             chat?.syncSideQuestionDelivery(states)
         }
-        .onChange(of: supportsSideChat) { _, supported in
-            if !supported, presentationModel.isShowingSideChat { presentationModel.isShowingSideChat = false }
+        .onChange(of: canShowSideChat) { _, canShow in
+            if !canShow, presentationModel.isShowingSideChat || presentationModel.focusesSideChatOnOpen {
+                presentationModel.isShowingSideChat = false
+                presentationModel.focusesSideChatOnOpen = false
+            }
         }
         .overlay(alignment: .bottom) {
             if let whatsNew, offersConversationSwitch, showsChatInput, presentation == .timeline,
@@ -1269,7 +1296,12 @@ struct AgentChatSurfaceView: View {
                     path: path, name: name, displayTitle: title, size: nil, modified: nil,
                     files: files, hostID: agent.hostID, openedBy: agent.agent.terminalID,
                     cache: console.hostFileCache, pace: presentationModel.previewPace,
-                    resolvePath: { try await chat.resolveHostPath(written, files: files) })
+                    resolvePath: { try await chat.resolveHostPath(written, files: files) },
+                    openFolder: { folder in
+                        presentationModel.previewedFile?.discard()
+                        presentationModel.previewedFile = nil
+                        showFolder?(folder)
+                    })
             },
             offersFiles: showFiles != nil,
             thumbnails: chat?.thumbnails,
@@ -1330,7 +1362,7 @@ struct AgentChatSurfaceView: View {
     }
 
     private var sendRules: ChatSendRules {
-        ChatSendRules(program: program, commands: commands)
+        ChatSendRules(program: program, commands: commands, sideChatAvailability: sideChatAvailability)
     }
 
     private var sendPolicy: ComposerDeliveryPolicy {
@@ -1762,6 +1794,7 @@ struct AgentChatSurfaceView: View {
             keyboardDismissRequest: presentationModel.composerKeyboardDismissRequest,
             keyboardIsLeaving: keyboardIsLeaving,
             supportsCommandMode: supportsCommandMode,
+            sideChatAvailability: sideChatAvailability,
             composerButtons: console.composerButtons.layout(for: agent.hostID))
     }
 
@@ -3683,6 +3716,7 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var keyboardDismissRequest: Int
     var keyboardIsLeaving: Bool
     var supportsCommandMode: Bool
+    var sideChatAvailability: ChatSideQuestionRules.Availability
     var composerButtons: ComposerButtonLayout
 }
 
