@@ -31265,24 +31265,24 @@
         }
       }
     },
-    "File path inserted, but couldn't be copied." : {
+    "File path inserted." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファイルのパスを挿入しましたが、コピーできませんでした。"
+            "value" : "ファイルのパスを挿入しました。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入文件路径，但无法拷贝。"
+            "value" : "已插入文件路径。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入檔案路徑，但無法複製。"
+            "value" : "已插入檔案路徑。"
           }
         }
       }
@@ -42374,24 +42374,24 @@
         }
       }
     },
-    "Image path inserted, but couldn't be copied." : {
+    "Image path inserted." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "画像のパスを挿入しましたが、コピーできませんでした。"
+            "value" : "画像のパスを挿入しました。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入图片路径，但无法拷贝。"
+            "value" : "已插入图片路径。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入圖片路徑，但無法複製。"
+            "value" : "已插入圖片路徑。"
           }
         }
       }
