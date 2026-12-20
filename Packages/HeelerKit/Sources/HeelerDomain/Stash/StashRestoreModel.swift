@@ -101,7 +101,18 @@ package final class StashRestoreModel {
             var found: [ResumableConversation.ID: String] = [:]
             for agent in untitled {
                 guard let conversation = agent.conversation else { continue }
-                let listed = ListedConversation(conversation: conversation, root: conversation.accountDirectory ?? "")
+                let listed: ListedConversation
+                if case .listed(let rows) = store.listings[conversation.program],
+                    let matched = rows.first(where: { $0.id == agent.id })
+                {
+                    if let title = matched.conversation.title, !title.isEmpty {
+                        found[agent.id] = title
+                        continue
+                    }
+                    listed = matched
+                } else {
+                    listed = ListedConversation(conversation: conversation, root: conversation.accountDirectory ?? "")
+                }
                 await store.readTitle(of: listed)
                 if let title = store.readTitles[listed.id], !title.isEmpty { found[agent.id] = title }
             }

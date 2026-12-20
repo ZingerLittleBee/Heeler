@@ -1224,7 +1224,8 @@ package final class ResumeConversationStore {
         let isListed: Bool
         if case .listed(let rows) = readListings[listed.conversation.program] { isListed = rows.contains(listed) } else { isListed = false }
         let isBookmarked = selectedHostConnection.map { console.bookmarks.isBookmarked(listed.id, on: $0) } ?? false
-        guard isListed || isBookmarked else { return }
+        let isStashed = selectedHostConnection.map { console.stashes.contains(listed.id, on: $0) } ?? false
+        guard isListed || isBookmarked || isStashed else { return }
         readTitles[listed.id] = title ?? ""
         if let title, !title.isEmpty { console.resumeLists.keep(title: title, of: listed, on: hostID, epoch: epoch) }
     }

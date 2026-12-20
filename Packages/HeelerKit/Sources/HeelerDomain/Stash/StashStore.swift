@@ -96,6 +96,14 @@ package final class StashStore {
         return entries.first { $0.id == id }
     }
 
+    package func contains(_ agentID: ResumableConversation.ID, on hostConnection: HostMachine.Connection) -> Bool {
+        _ = revision
+        ensureLoaded()
+        return entries.contains {
+            $0.hostConnection == hostConnection && $0.agents.contains { $0.id == agentID }
+        }
+    }
+
     package func add(_ stash: Stash) {
         ensureLoaded()
         guard !stash.agents.isEmpty else { return }

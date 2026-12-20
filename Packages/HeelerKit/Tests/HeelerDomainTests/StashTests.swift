@@ -124,4 +124,19 @@ struct StashTests {
         store.setTitles([agent.id: "Release notes draft"], in: stash.id)
         #expect(store.stash(stash.id)?.agents.first?.displayTitle == "Release notes draft")
     }
+
+    @Test func containsMatchesStashedAgentsOnTheirHost() {
+        let store = StashStore(defaults: InMemoryUserDefaults())
+        let hostA = HostMachine.Connection(.fixture(address: "a.local"))
+        let hostB = HostMachine.Connection(.fixture(address: "b.local"))
+        let agent = StashedAgent(ResumableConversation(program: .claude, sessionID: "a"), name: "claude")
+        let stash = Stash(
+            hostConnection: hostA, title: "Docs", directory: nil,
+            createdAt: Date(timeIntervalSince1970: 1), agents: [agent])
+        store.add(stash)
+        #expect(store.contains(agent.id, on: hostA))
+        #expect(!store.contains(agent.id, on: hostB))
+        store.remove(stash.id)
+        #expect(!store.contains(agent.id, on: hostA))
+    }
 }
