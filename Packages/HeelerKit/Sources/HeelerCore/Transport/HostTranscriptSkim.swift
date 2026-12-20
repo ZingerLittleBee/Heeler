@@ -434,7 +434,7 @@ package enum HostTranscriptSkim {
         sub shorten {
             my ($line, $mode) = @_;
             my %cut;
-            $line =~ s{(?:("(?:[^"\\]++|\\.)*+")(\s*:\s*))?"((?:[^"\\]++|\\.)*+)"}{
+            $line =~ s{(?:("(?:(?:[^"\\]++|\\.){1,30000}+)*+")(\s*:\s*))?"((?:(?:[^"\\]++|\\.){1,30000}+)*+)"}{
                 my ($k, $sep, $v) = ($1, $2, $3);
                 my $name = defined($k) ? substr($k, 1, -1) : '[]';
                 my $lead = defined($k) ? $k . $sep : '';

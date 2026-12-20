@@ -262,4 +262,36 @@ struct HostTranscriptSkimTests {
         #expect(window.lines[0].shortenedKeys == nil)
         #expect(window.lines[0].data == Data(line.utf8))
     }
+
+    @Test func agyProfileTrimsHeavilyEscapedGenericToolResult() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("transcript_full.jsonl")
+
+        let heavilyEscaped = String(repeating: "x\n", count: 33_000)
+        let data = try JSONSerialization.data(
+            withJSONObject: [
+                "content": heavilyEscaped,
+                "step_index": 2,
+                "type": "GENERIC",
+            ],
+            options: [.sortedKeys])
+        let line = String(decoding: data, as: UTF8.self)
+        let payload = Data((line + "\n").utf8)
+        try payload.write(to: file)
+
+        let request = HostTranscriptSkim.Request(
+            path: file.path, start: 0, end: UInt64(payload.count), profile: .agy)
+        guard case .lines(let window) = try Self.page(request) else {
+            Issue.record("expected skimmed agy line")
+            return
+        }
+        try #require(window.lines.count == 1)
+        #expect(window.lines[0].shortenedKeys == ["content"])
+        let step = try #require(AgyStep.decode(window.lines[0]))
+        #expect(step.kind == .toolResult)
+        #expect(step.isContentShortened)
+        #expect((step.content?.utf8.count ?? 0) <= HostTranscriptSkim.Profile.agy.detailCap)
+    }
 }
