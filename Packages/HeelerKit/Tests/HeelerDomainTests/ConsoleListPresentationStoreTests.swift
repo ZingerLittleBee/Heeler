@@ -40,6 +40,86 @@ struct ConsoleListPresentationStoreTests {
             repositoryCheckout: checkout)
     }
 
+    @Test func helperWorkspacesStayAfterTheirLeadAndRankWithItsMostUrgentMember() {
+        let host = Host.fixture(name: "studio")
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let workspaces = [
+            ConsoleWorkspace(id: "idle", label: "notes", order: 0),
+            ConsoleWorkspace(id: "lead", label: "lead", order: 1),
+            ConsoleWorkspace(id: "h1", label: "└ first", order: 2),
+            ConsoleWorkspace(id: "h2", label: "└ second", order: 3),
+        ]
+        let agents = [
+            makeAgent(host: host, workspaceID: "h2", paneID: "h2:p1", label: "└ second", status: .blocked),
+            makeAgent(host: host, workspaceID: "h1", paneID: "h1:p1", label: "└ first", status: .working),
+            makeAgent(host: host, workspaceID: "idle", paneID: "idle:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "lead", paneID: "lead:p1", status: .idle),
+        ]
+
+        let cards = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspaces: [host.id: workspaces]))
+        #expect(cards.map(\.primary.id.workspaceID) == ["lead", "h1", "h2", "idle"])
+
+        let calm = ["idle", "lead", "h1", "h2"].map { id in
+            makeAgent(host: host, workspaceID: id, paneID: "\(id):p1", status: .idle)
+        }
+        let calmCards = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: calm, workspaces: [host.id: workspaces]))
+        #expect(calmCards.map(\.primary.id.workspaceID) == ["idle", "lead", "h1", "h2"])
+    }
+
+    @Test func workspacesWithoutHelperLabelsKeepStatusOrder() {
+        let host = Host.fixture(name: "studio")
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let workspaces = [
+            ConsoleWorkspace(id: "lead", label: "lead", order: 0),
+            ConsoleWorkspace(id: "next", label: "next", order: 1),
+        ]
+        let agents = [
+            makeAgent(host: host, workspaceID: "next", paneID: "next:p1", status: .blocked),
+            makeAgent(host: host, workspaceID: "lead", paneID: "lead:p1", status: .idle),
+        ]
+        let cards = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: agents, workspaces: [host.id: workspaces]))
+        #expect(cards.map(\.primary.id.workspaceID) == ["next", "lead"])
+    }
+
+    @Test func helperThatIsALinkedWorktreeStaysUnderItsRepositoryCard() {
+        let host = Host.fixture(name: "studio")
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let main = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/src/heeler", isLinkedWorktree: false)
+        let worktree = RepositoryCheckout(
+            repoKey: "/src/heeler/.git", repoName: "heeler", repoRoot: "/src/heeler",
+            checkoutPath: "/wt/one", isLinkedWorktree: true)
+        let workspaces = [
+            ConsoleWorkspace(id: "lead", label: "lead", order: 0),
+            ConsoleWorkspace(id: "wM", label: "heeler", order: 1, checkout: main),
+            ConsoleWorkspace(id: "h1", label: "└ one", order: 2, checkout: worktree),
+        ]
+        let agents = [
+            makeAgent(host: host, workspaceID: "h1", paneID: "h1:p1", label: "└ one", status: .blocked, checkout: worktree),
+            makeAgent(host: host, workspaceID: "lead", paneID: "lead:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "wM", paneID: "wM:p1", status: .idle, checkout: main),
+        ]
+        let sections = presentation.workspaceSections(
+            hosts: [host], agents: agents, workspaces: [host.id: workspaces])
+        let child = sections.first { $0.id.workspaceID == "h1" }
+        #expect(child?.parentID?.workspaceID == "wM")
+        #expect(ConsoleWorkspaceCard.cards(sections).map(\.primary.id.workspaceID) == ["wM", "lead"])
+    }
+
+    @Test func helperGroupingKeepsLeadFirstAndHelpersInHerdrOrder() {
+        let leads = WorkspaceHelperGrouping.leads(in: [
+            (id: "a", label: "a"), (id: "b", label: "└ b"), (id: "c", label: "c"), (id: "d", label: "└ d"),
+        ])
+        #expect(leads == ["b": "a", "d": "c"])
+        let arranged = WorkspaceHelperGrouping.arrange(
+            ["d", "x", "b", "c", "a"], leadOf: leads, herdrOrder: ["a": 0, "b": 1, "c": 2, "d": 3])
+        #expect(arranged.map(\.id) == ["c", "d", "x", "a", "b"])
+    }
+
     @Test func pinnedMultiSessionWorkspaceFloatsAboveUnpinnedAndSurvivesSessionChurn() {
         let host = Host.fixture(name: "studio")
         let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
