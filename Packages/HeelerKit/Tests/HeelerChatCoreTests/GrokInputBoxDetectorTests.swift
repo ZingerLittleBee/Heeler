@@ -258,13 +258,13 @@ struct GrokInputBoxDetectorTests {
     }
 
     @Test(arguments: [
-        "grok-07-slash-popup", "grok-08-at-popup", "grok-09-model-picker", "grok-10-btw", "grok-21-resume-picker",
+        "grok-07-slash-popup", "grok-08-at-popup", "grok-09-model-picker", "grok-21-resume-picker",
         "grok-22-rewind-picker",
     ])
     func menusAndPickersHoldTheSend(stem: String) throws {
         let shown = [
             "grok-07-slash-popup": "❯ /memory", "grok-08-at-popup": "❯ README.md",
-            "grok-09-model-picker": "❯ 256k Default", "grok-10-btw": "╭─ /btw Quick aside",
+            "grok-09-model-picker": "❯ 256k Default",
             "grok-21-resume-picker": "┌─ Resume session", "grok-22-rewind-picker": "Rewind to which turn?",
         ]
 

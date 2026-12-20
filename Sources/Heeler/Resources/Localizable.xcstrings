@@ -87692,6 +87692,28 @@
         }
       }
     },
+    "The side question failed." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイド質問に失敗しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题失败了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題失敗了。"
+          }
+        }
+      }
+    },
     "The skill file is gone or unreadable on the Host." : {
       "localizations" : {
         "ja" : {

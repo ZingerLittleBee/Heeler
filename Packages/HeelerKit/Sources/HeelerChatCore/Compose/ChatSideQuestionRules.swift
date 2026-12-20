@@ -4,11 +4,19 @@ import HeelerCore
 package enum ChatSideQuestionRules {
     package static let command = "/btw"
     package static let recordedQuestionCap = 4000
+    package static let genericFailure = String(localized: "The side question failed.")
 
     package static func supports(_ program: ChatProgram) -> Bool {
         switch program {
-        case .agy: true
-        case .grok, .claude, .codex, .pi, .omp, .opencode, .droid, .devin, .amp: false
+        case .agy, .grok, .omp: true
+        case .claude, .codex, .pi, .opencode, .droid, .devin, .amp: false
+        }
+    }
+
+    package static func dismissesFinishedOverlay(_ program: ChatProgram) -> Bool {
+        switch program {
+        case .omp: true
+        case .agy, .grok, .claude, .codex, .pi, .opencode, .droid, .devin, .amp: false
         }
     }
 
@@ -53,6 +61,9 @@ package enum ChatSideQuestionRules {
         guard !shownText.isEmpty, !askedText.isEmpty else { return false }
         if shownText.hasSuffix("…") {
             return askedText.hasPrefix(String(shownText.dropLast()))
+        }
+        if shownText.hasSuffix("...") {
+            return askedText.hasPrefix(String(shownText.dropLast(3)))
         }
         return shownText == askedText || askedText.hasPrefix(shownText)
     }
