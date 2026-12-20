@@ -309,4 +309,27 @@ suite("model switching for Pi and Oh My Pi", () => {
     );
     assert.deepEqual(read("sess-1.json").levels, ["off"]);
   });
+
+  test("session switch and shutdown remove stale session files", async () => {
+    const pi = fakePi();
+    let sessionId = "sess-1";
+    pi.context.sessionManager.getSessionId = () => sessionId;
+    bridgeModelSwitch(pi.program, folder);
+    await pi.fire("session_start");
+    assert.equal(existsSync(join(folder, "sess-1.json")), true);
+    writeFileSync(join(folder, "sess-1.switch.json"), "{}");
+    writeFileSync(join(folder, "sess-1.result.json"), "{}");
+
+    sessionId = "sess-2";
+    await pi.fire("session_switch");
+    assert.equal(existsSync(join(folder, "sess-1.json")), false);
+    assert.equal(existsSync(join(folder, "sess-1.switch.json")), false);
+    assert.equal(existsSync(join(folder, "sess-1.result.json")), false);
+    assert.equal(existsSync(join(folder, "sess-2.json")), true);
+
+    await pi.fire("session_shutdown");
+    assert.equal(existsSync(join(folder, "sess-2.json")), false);
+    assert.equal(existsSync(join(folder, "sess-2.switch.json")), false);
+    assert.equal(existsSync(join(folder, "sess-2.result.json")), false);
+  });
 });

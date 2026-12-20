@@ -411,9 +411,18 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       }
     };
 
+    const removeFiles = (target) => {
+      if (!target) return;
+      for (const suffix of [".json", ".switch.json", ".result.json"]) {
+        rmSync(join(folder, `${target}${suffix}`), { force: true });
+      }
+    };
+
     const writeState = async () => {
-      if (!context || !stem) return;
+      const target = stem;
+      if (!context || !target) return;
       const models = await availableModels(program, context);
+      if (target !== stem) return;
       const current = context.model ?? context.models?.current?.();
       const thinking = program.getThinkingLevel?.() ?? null;
       const levels = supportedThinkingLevels(current);
@@ -428,7 +437,7 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
         pid: process.pid,
       };
       lastSnapshot = JSON.stringify([current?.provider ?? null, current?.id ?? null, thinking]);
-      await atomicWrite(join(folder, `${stem}.json`), state);
+      await atomicWrite(join(folder, `${target}.json`), state);
     };
 
     const publish = () => {
@@ -437,10 +446,15 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       return next;
     };
 
-    const writeResult = (verdict) => atomicWrite(join(folder, `${stem}.result.json`), verdict);
+    const writeResult = (verdict, target = stem) => {
+      if (!target || target !== stem) return Promise.resolve();
+      return atomicWrite(join(folder, `${target}.result.json`), verdict);
+    };
 
     const take = async () => {
-      const path = join(folder, `${stem}.switch.json`);
+      const activeStem = stem;
+      if (!activeStem) return;
+      const path = join(folder, `${activeStem}.switch.json`);
       let request;
       try {
         request = JSON.parse(readFileSync(path, "utf8"));
@@ -450,39 +464,42 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
       }
       rmSync(path, { force: true });
       if (request === null || typeof request !== "object") {
-        return writeResult({ ok: false, code: "invalid_payload", reason: "unreadable request" });
+        return writeResult({ ok: false, code: "invalid_payload", reason: "unreadable request" }, activeStem);
       }
-      if (context?.isIdle?.() === false) return writeResult({ ok: false, code: "busy" });
+      if (context?.isIdle?.() === false) return writeResult({ ok: false, code: "busy" }, activeStem);
       let nextModel;
       if (typeof request.provider === "string" && typeof request.modelId === "string") {
         const models = await availableModels(program, context);
+        if (activeStem !== stem) return;
         nextModel = models.find((candidate) => candidate.provider === request.provider && candidate.id === request.modelId);
         if (!nextModel) {
           await publish();
-          return writeResult({ ok: false, code: "not_found" });
+          return writeResult({ ok: false, code: "not_found" }, activeStem);
         }
       }
       if (typeof request.thinking === "string") {
-        if (typeof program.setThinkingLevel !== "function") return writeResult({ ok: false, code: "unsupported_thinking" });
+        if (typeof program.setThinkingLevel !== "function") {
+          return writeResult({ ok: false, code: "unsupported_thinking" }, activeStem);
+        }
         const target = nextModel ?? context?.model ?? context?.models?.current?.();
         const levels = supportedThinkingLevels(target);
         if (levels.length > 0 && !levels.includes(request.thinking)) {
           await publish();
-          return writeResult({ ok: false, code: "unsupported_level" });
+          return writeResult({ ok: false, code: "unsupported_level" }, activeStem);
         }
       }
       if (nextModel && (await program.setModel(nextModel)) === false) {
-        return writeResult({ ok: false, code: "no_credentials", reason: "no API key for this model" });
+        return writeResult({ ok: false, code: "no_credentials", reason: "no API key for this model" }, activeStem);
       }
       if (typeof request.thinking === "string") {
         program.setThinkingLevel(request.thinking);
         if (typeof program.getThinkingLevel === "function" && program.getThinkingLevel() !== request.thinking) {
           await publish();
-          return writeResult({ ok: false, code: "unsupported_level" });
+          return writeResult({ ok: false, code: "unsupported_level" }, activeStem);
         }
       }
       await publish();
-      return writeResult({ ok: true });
+      return writeResult({ ok: true }, activeStem);
     };
 
     const start = async (_event, next) => {
@@ -492,7 +509,14 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
         if (!session) return;
         const mine = answerStem(session);
         if (mine !== stem) {
+          const previous = stem;
           stem = mine;
+          removeFiles(previous);
+          if (previous) {
+            publishChain = publishChain.catch(() => {}).then(() => {
+              if (previous !== stem) removeFiles(previous);
+            });
+          }
           await mkdir(folder, { recursive: true, mode: 0o700 });
           if (!swept) {
             swept = true;
@@ -520,8 +544,9 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
           timer = setInterval(() => {
             if (polling) return;
             polling = true;
+            const activeStem = stem;
             take()
-              .catch(() => writeResult({ ok: false, code: "failed" }).catch(() => {}))
+              .catch(() => writeResult({ ok: false, code: "failed" }, activeStem).catch(() => {}))
               .then(() => {
                 const nextSnapshot = currentSnapshot();
                 if (nextSnapshot && nextSnapshot !== lastSnapshot) return publish().catch(() => {});
@@ -550,6 +575,14 @@ export function bridgeModelSwitch(program, folder = modelsFolder()) {
     program.on?.("session_shutdown", () => {
       clearInterval(timer);
       timer = undefined;
+      const previous = stem;
+      stem = undefined;
+      removeFiles(previous);
+      if (previous) {
+        publishChain = publishChain.catch(() => {}).then(() => {
+          if (previous !== stem) removeFiles(previous);
+        });
+      }
     });
   } catch {
   }

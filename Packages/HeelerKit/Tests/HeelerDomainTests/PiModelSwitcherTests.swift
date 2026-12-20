@@ -283,10 +283,15 @@ struct PiModelSwitcherTests {
         #expect(host.scripts[0].contains(#""modelId":"y""#))
     }
 
-    @Test func pickingTheCurrentValueClearsAPendingChoice() async {
+    @Test func pickingTheCurrentValueLeavesNoSpuriousPendingChoice() async {
         let (switcher, host) = switcher([Self.state])
         await switcher.refresh()
         let x = PiModelSwitch.Model(provider: "a", id: "x", name: "X")
+
+        await switcher.choose(model: x, isIdle: false)
+        #expect(switcher.pending == nil)
+        await switcher.choose(thinking: "low", isIdle: false)
+        #expect(switcher.pending == nil)
 
         await switcher.choose(model: y, isIdle: false)
         await switcher.choose(thinking: "high", isIdle: false)
@@ -296,6 +301,12 @@ struct PiModelSwitcherTests {
         #expect(switcher.pending == PiModelSwitch.Request(model: nil, thinking: "high"))
 
         await switcher.choose(thinking: "low", isIdle: false)
+        #expect(switcher.pending == nil)
+
+        await switcher.choose(model: y, isIdle: false)
+        await switcher.choose(thinking: "low", isIdle: false)
+        #expect(switcher.pending == PiModelSwitch.Request(model: y, thinking: "low"))
+        await switcher.choose(model: x, isIdle: false)
         #expect(switcher.pending == nil)
         #expect(host.scripts.count == 1)
     }
