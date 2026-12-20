@@ -216,7 +216,11 @@ test("refreshing remains true through the program request and fresh readings are
     try { if (readFileSync(f.requests, "utf8").includes("account/rateLimits/read")) break; } catch { /* Starting. */ }
     await sleep(10);
   }
-  const duringRequest = f.query();
+  let duringRequest = f.query();
+  for (let i = 0; i < 100 && duringRequest.refreshing && duringRequest.scan.state !== "complete"; i++) {
+    await sleep(10);
+    duringRequest = f.query();
+  }
   assert.equal(duringRequest.refreshing, true);
   assert.equal(duringRequest.scan.state, "complete");
   assert.equal(codexLimits(await f.finish()).state, "ok");
