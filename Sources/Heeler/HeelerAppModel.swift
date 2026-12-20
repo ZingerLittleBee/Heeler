@@ -74,6 +74,7 @@ final class HeelerAppModel {
         sceneDirectory: AgentSceneDirectory,
         hostStore: HostStore = HostStore(),
         console: ConsoleStore = ConsoleStore(
+            bookmarks: BookmarkedConversationStore(defaults: .standard),
             followRecords: ChatFollowRecordStore(defaults: .standard),
             chatCache: FileChatTranscriptCache(), hostFileCache: HostFileCache(),
             usageWidgets: AgentUsageWidgetPublisher(),

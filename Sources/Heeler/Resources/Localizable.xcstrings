@@ -15212,6 +15212,72 @@
         }
       }
     },
+    "Bookmark" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマーク"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入書籤"
+          }
+        }
+      }
+    },
+    "Bookmark Conversation" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話をブックマーク"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收藏对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將對話加入書籤"
+          }
+        }
+      }
+    },
+    "Bookmarked" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマーク済み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加入書籤"
+          }
+        }
+      }
+    },
     "Bot" : {
       "comment" : "Marks a GitHub comment that an app's bot wrote.",
       "localizations" : {
@@ -24155,6 +24221,28 @@
         }
       }
     },
+    "Couldn't Bookmark" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマークできません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法加入書籤"
+          }
+        }
+      }
+    },
     "Couldn't Change Setting" : {
       "comment" : "Alert title when an Agent setting (model, effort, permission mode) could not be changed.",
       "localizations" : {
@@ -31265,24 +31353,24 @@
         }
       }
     },
-    "File path inserted, but couldn't be copied." : {
+    "File path inserted." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファイルのパスを挿入しましたが、コピーできませんでした。"
+            "value" : "ファイルのパスを挿入しました。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入文件路径，但无法拷贝。"
+            "value" : "已插入文件路径。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入檔案路徑，但無法複製。"
+            "value" : "已插入檔案路徑。"
           }
         }
       }
@@ -35724,6 +35812,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 無法判斷 %@ 顯示的是哪個對話，因此沒有送出任何內容。"
+          }
+        }
+      }
+    },
+    "Heeler can't tell which conversation this Agent is in yet. Try again once it has answered." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このエージェントがどの会話にいるか、まだ判別できません。返答があってからもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 暂时无法判断此 Agent 处于哪个对话。待其回复后再试一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 暫時無法判斷此 Agent 處於哪個對話。待其回覆後再試一次。"
           }
         }
       }
@@ -42374,24 +42484,24 @@
         }
       }
     },
-    "Image path inserted, but couldn't be copied." : {
+    "Image path inserted." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "画像のパスを挿入しましたが、コピーできませんでした。"
+            "value" : "画像のパスを挿入しました。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入图片路径，但无法拷贝。"
+            "value" : "已插入图片路径。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入圖片路徑，但無法複製。"
+            "value" : "已插入圖片路徑。"
           }
         }
       }
@@ -63983,6 +64093,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除帳號"
+          }
+        }
+      }
+    },
+    "Remove Bookmark" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマークを削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除書籤"
           }
         }
       }
@@ -93266,6 +93398,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "對話記錄儲存已關閉"
+          }
+        }
+      }
+    },
+    "Transcript is gone from %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記録は %@ から削除されました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记录已从 %@ 中删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記錄已從 %@ 中刪除"
+          }
+        }
+      }
+    },
+    "Transcript is gone from this Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記録はこのホストから削除されました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记录已从此主机中删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記錄已從此主機中刪除"
           }
         }
       }
