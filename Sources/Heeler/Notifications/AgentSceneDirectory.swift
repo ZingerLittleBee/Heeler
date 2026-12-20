@@ -310,7 +310,9 @@ final class AgentSceneDirectory {
     private func reconcileTerminalOwnership() {
         let claims = order.compactMap { id -> HostTerminalClaim? in
             guard let entry = liveEntry(id), let agent = entry.router.path.last,
-                entry.router.isKnownAgent(agent),
+                entry.router.isKnownAgent(agent)
+                    || (entry.router.awaitsHostReport(agent)
+                        && terminalClaims.contains { $0.sceneID == id && $0.hostID == agent.hostID }),
                 entry.chatAgent != agent || entry.shellTerminalAgent == agent
             else { return nil }
             return HostTerminalClaim(
