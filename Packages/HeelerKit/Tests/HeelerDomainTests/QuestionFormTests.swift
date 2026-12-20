@@ -273,6 +273,110 @@ struct QuestionFormTests {
         #expect(store.checkedSelection() == nil)
     }
 
+    @Test func pickingAnOptionKeepsTheTypedAnswerToGoBackTo() throws {
+        let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
+        var draft = QuestionFormDraft(form: form)
+        draft.go(to: 1)
+        draft.type("Huge")
+        #expect(draft.answer(at: 1) == .text("Huge"))
+        #expect(draft.persistedText(at: 1) == "Huge")
+        draft.choose(0)
+        #expect(draft.text == "Huge")
+        #expect(draft.isChosen(0))
+        #expect(draft.answer(at: 1) == .option(0))
+        #expect(draft.persistedText(at: 1) == "")
+        draft.selectText()
+        #expect(!draft.isChosen(0))
+        #expect(draft.answer(at: 1) == .text("Huge"))
+        #expect(draft.persistedText(at: 1) == "Huge")
+        draft.type("")
+        #expect(draft.answer(at: 1) == .option(0))
+        #expect(draft.persistedText(at: 1) == "")
+    }
+
+    @Test func questionFormDraftSurvivesCardRebuildWithoutResurrectingOverriddenText() async throws {
+        let unsent = UnsentTextStore(file: nil)
+        let agentID = ConsoleAgent.ID(hostID: UUID(), paneID: "w1:p1")
+        let tui = FakeQuestionTUI(.codex, Self.codexQuestions)
+        let store = try await Self.store(tui, request: Self.codexRequest)
+        store.unsentAnswers = unsent.text(of: agentID)
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        let form = try #require(QuestionForm(card: card))
+        func restoredDraft(from target: BlockedCardStore) -> QuestionFormDraft {
+            let typed = form.questions.indices.map { target.typedAnswer(field: $0, on: card) }
+            return target.formDraft(for: form) ?? QuestionFormDraft(form: form, checked: [], typed: typed)
+        }
+
+        var draft = restoredDraft(from: store)
+        draft.type("Purple")
+        store.keepFormDraft(draft, on: card)
+        #expect(store.typedAnswer(field: 0, on: card) == "Purple")
+
+        draft.choose(0)
+        draft.go(to: 0)
+        store.keepFormDraft(draft, on: card)
+        #expect(store.typedAnswer(field: 0, on: card) == "")
+
+        let rebuilt = restoredDraft(from: store)
+        #expect(rebuilt.page == 0)
+        #expect(rebuilt.isChosen(0))
+        #expect(!rebuilt.usesText(at: 0))
+        #expect(rebuilt.text == "Purple")
+        #expect(rebuilt.answer(at: 0) == .option(0))
+
+        let relaunched = try await Self.store(tui, request: Self.codexRequest)
+        relaunched.unsentAnswers = unsent.text(of: agentID)
+        let afterRelaunch = restoredDraft(from: relaunched)
+        #expect(afterRelaunch.answer(at: 0) == nil)
+        #expect(afterRelaunch.text == "")
+
+        var switchedBack = rebuilt
+        switchedBack.selectText()
+        store.keepFormDraft(switchedBack, on: card)
+        #expect(store.typedAnswer(field: 0, on: card) == "Purple")
+
+        let afterSelectTextRelaunch = restoredDraft(from: relaunched)
+        #expect(afterSelectTextRelaunch.answer(at: 0) == .text("Purple"))
+        #expect(afterSelectTextRelaunch.text == "Purple")
+
+        await store.submit([.option(0), .option(0)])
+        let afterSubmit = restoredDraft(from: store)
+        #expect(afterSubmit.answer(at: 0) == nil)
+        #expect(afterSubmit.text == "")
+    }
+
+    @Test func multiSelectDraftKeepsPersistedTextWithCheckedOptions() async throws {
+        let unsent = UnsentTextStore(file: nil)
+        let agentID = ConsoleAgent.ID(hostID: UUID(), paneID: "w1:p2")
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let store = try await Self.store(tui, request: Self.claudeRequest)
+        store.unsentAnswers = unsent.text(of: agentID)
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected a card")
+            return
+        }
+        let form = try #require(QuestionForm(card: card))
+        func restoredDraft(from target: BlockedCardStore) -> QuestionFormDraft {
+            let typed = form.questions.indices.map { target.typedAnswer(field: $0, on: card) }
+            return target.formDraft(for: form) ?? QuestionFormDraft(form: form, checked: [], typed: typed)
+        }
+
+        var draft = restoredDraft(from: store)
+        draft.type("Teal")
+        draft.toggle(0)
+        store.keepFormDraft(draft, on: card)
+        #expect(draft.persistedText(at: 0) == "Teal")
+        #expect(store.typedAnswer(field: 0, on: card) == "Teal")
+
+        let rebuilt = restoredDraft(from: store)
+        #expect(rebuilt.isChecked(0))
+        #expect(rebuilt.text == "Teal")
+        #expect(rebuilt.answer(at: 0) == .options([0], text: "Teal"))
+    }
+
     @Test func theReviewMustListTheAnswersGiven() throws {
         let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
         let review = try Self.dialog("claude-14-c4-review")
@@ -329,6 +433,67 @@ struct QuestionFormTests {
         let review = try #require(ClaudeDialogParser.parse(screen).dialog)
         #expect(review.kind == .claudeQuestionReview)
         #expect(review.subject.reviewAnswers.map(\.answer) == ["Red", answer])
+    }
+
+    @Test func aWaitingHookTakesClaudesAnswersWithoutKeys() async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let hook = FakeClaudeHook(outcome: .delivered)
+        let store = try await Self.store(tui, request: Self.claudeRequest, hook: hook)
+
+        await store.submit([.options([0, 2]), .text("Medium\nplease")])
+
+        #expect(await hook.choices == [.answers(["Red, Blue", "Medium\nplease"])])
+        #expect(await tui.keys.isEmpty)
+        #expect(store.content == .none)
+    }
+
+    @Test(arguments: [nil, ClaudeAnswer.Outcome.absent])
+    func claudeGetsKeysWithoutAWaitingHook(_ outcome: ClaudeAnswer.Outcome?) async throws {
+        let tui = FakeQuestionTUI(.claude, Self.claudeQuestions)
+        let store = try await Self.store(tui, request: Self.claudeRequest, hook: FakeClaudeHook(outcome: outcome))
+
+        await store.submit([.options([0, 2]), .text("Medium")])
+
+        #expect(await !tui.keys.isEmpty)
+    }
+
+    @Test(arguments: [ClaudeAnswer.Outcome.delivered, ClaudeAnswer.Outcome.unknown])
+    func claudeHookDeclineWithNoteDoesNotRecoverNoteIntoComposer(_ outcome: ClaudeAnswer.Outcome) async throws {
+        let screen = try ScreenFixture.screen("claude-03-bash-touch-permission")
+        let request = ChatPendingRequest(
+            entryID: ChatEntryID("tool:bash"), callID: "toolu_bash", kind: .command, toolName: "Bash",
+            summary: "touch heeler-probe.txt")
+        let hook = FakeClaudeHook(outcome: outcome)
+        let box = ScreenBox(screen: screen)
+        var io = BlockedScreenIO(
+            readScreen: { await box.read() },
+            sendKeys: { _ in },
+            paste: { _ in })
+        io.prepareClaudeAnswer = { choice, _ in await hook.prepare(choice) }
+        let store = BlockedCardStore(program: .claude, io: io, clock: ManualClock().clock)
+        let unsent = UnsentTextStore()
+        var recovered: [String] = []
+        store.unsentAnswers = unsent.text(of: ConsoleAgent.ID(hostID: UUID(), paneID: "pane-1"))
+        store.onRecoverUnsentAnswer = { recovered.append($0) }
+        store.update(transcript: ChatTranscript(entries: [], pendingRequests: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+
+        guard case .card(let card) = store.content,
+              let decline = card.dialog.options.first(where: { $0.role == .decline })
+        else {
+            Issue.record("Expected Claude Bash permission card with decline option, got \(store.content)")
+            return
+        }
+
+        store.keepTypedAnswer("Use marker c instead", field: 0, on: card)
+        await box.closeAfterRead()
+        await store.perform(.amend(ordinal: decline.ordinal, note: "Use marker c instead"), shownCard: card)
+        store.update(activity: .idle)
+        await store.refresh()
+
+        #expect(await hook.choices == [.denyWithNote("Use marker c instead")])
+        #expect(recovered.isEmpty)
     }
 
     @Test func ompFormDataIsKeyedByControlName() throws {
@@ -749,14 +914,20 @@ struct QuestionFormTests {
     }
 
     /// A store showing the drawn program's first page as a form.
-    private static func store(_ tui: FakeQuestionTUI, request: ChatPendingRequest) async throws -> BlockedCardStore {
-        let store = BlockedCardStore(
-            program: await tui.program,
-            io: BlockedScreenIO(
-                readScreen: { await tui.read() },
-                sendKeys: { await tui.send($0) },
-                paste: { await tui.paste($0) }),
-            clock: ManualClock().clock)
+    private static func store(
+        _ tui: FakeQuestionTUI, request: ChatPendingRequest, hook: FakeClaudeHook? = nil
+    ) async throws -> BlockedCardStore {
+        var io = BlockedScreenIO(
+            readScreen: {
+                if let hook, await hook.answered { return ANSIScreen(rows: []) }
+                return await tui.read()
+            },
+            sendKeys: { await tui.send($0) },
+            paste: { await tui.paste($0) })
+        if let hook {
+            io.prepareClaudeAnswer = { choice, _ in await hook.prepare(choice) }
+        }
+        let store = BlockedCardStore(program: await tui.program, io: io, clock: ManualClock().clock)
         store.update(transcript: ChatTranscript(entries: [], pendingRequests: [request]))
         store.update(activity: .blocked)
         await store.refresh()
@@ -1638,6 +1809,51 @@ struct QuestionFormTests {
         func paste(_ text: String) {
             pasted.append(text)
         }
+    }
+}
+
+private actor ScreenBox {
+    private var screen: ANSIScreen
+    private var closesOnNextRead = false
+
+    init(screen: ANSIScreen) {
+        self.screen = screen
+    }
+
+    func closeAfterRead() {
+        closesOnNextRead = true
+    }
+
+    func read() -> ANSIScreen {
+        let current = screen
+        if closesOnNextRead {
+            closesOnNextRead = false
+            screen = ANSIScreen(rows: [])
+        }
+        return current
+    }
+}
+
+private actor FakeClaudeHook {
+    private let outcome: ClaudeAnswer.Outcome?
+    private(set) var choices: [ClaudeAnswer.Choice] = []
+    private(set) var answered = false
+
+    init(outcome: ClaudeAnswer.Outcome?) {
+        self.outcome = outcome
+    }
+
+    func prepare(_ choice: ClaudeAnswer.Choice) -> ClaudeAnswer.Delivery? {
+        choices.append(choice)
+        guard let outcome else { return nil }
+        return {
+            await self.deliver(outcome)
+        }
+    }
+
+    private func deliver(_ outcome: ClaudeAnswer.Outcome) -> ClaudeAnswer.Outcome {
+        answered = outcome == .delivered
+        return outcome
     }
 }
 

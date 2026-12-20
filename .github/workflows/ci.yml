@@ -78,6 +78,10 @@ jobs:
           python3 scripts/check-localizations.py
           python3 scripts/generate-wire-types.py --check --schema scripts/herdr-schema.json
 
+      - name: Check the diff adds no comments and leaves CHANGELOG.md alone
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: python3 scripts/check-pr-diff.py --base "${{ github.event.pull_request.base.sha }}"
+
       - name: Lint Python scripts
         uses: astral-sh/ruff-action@v3
         with:

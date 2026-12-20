@@ -5,12 +5,14 @@ package enum ComposerButton: String, CaseIterable, Codable, Hashable, Sendable {
     case commandMode = "command_mode"
     case links
     case sendTo = "send_to"
+    case model
+    case effort
     case voice
 
     package var showsWhenFolded: Bool {
         switch self {
         case .add, .voice: true
-        case .commandMode, .links, .sendTo: false
+        case .commandMode, .links, .sendTo, .model, .effort: false
         }
     }
 

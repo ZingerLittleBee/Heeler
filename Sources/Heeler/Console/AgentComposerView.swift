@@ -24,6 +24,26 @@ enum AgentComposerSendToNotice: Equatable {
     case failed(String)
 }
 
+struct AgentComposerPicker {
+    var title: String
+    var choices: [(id: String, title: String)]
+    var selectedID: String?
+    var pendingTitle: String?
+    var disabledReason: String?
+    var isInteractive = true
+    var select: (String) -> Void
+}
+
+struct AgentComposerModelButtons {
+    var model: AgentComposerPicker
+    var effort: AgentComposerPicker?
+    var taskID: String
+    var load: () async -> Void
+    var becameIdle: () async -> Void
+    var failure: String?
+    var dismissFailure: () -> Void
+}
+
 struct AgentComposerActions {
     let canBegin: Bool
     let attachLinkCount: Int
@@ -175,6 +195,7 @@ struct AgentComposerView: View {
     var supportsCommandMode = false
     var buttonLayout = ComposerButtonLayout.standard
     var sendTo: AgentComposerSendTo? = nil
+    var modelButtons: AgentComposerModelButtons? = nil
     @State private var sendToTarget: SendToTarget?
     @State private var sendToNotice: AgentComposerSendToNotice?
     @State private var isSendingToAgent = false
@@ -231,6 +252,10 @@ struct AgentComposerView: View {
                         reduceMotion ? nil : .spring(response: 0.266, dampingFraction: 1),
                         value: showsLiveVoiceRecorder)
                     .modifier(ComposerInputReplacement(replacement: inputReplacement))
+                    .task(id: modelButtons?.taskID) { await modelButtons?.load() }
+                    .onChange(of: status) { _, next in
+                        if next != .working { Task { await modelButtons?.becameIdle() } }
+                    }
                     .padding(inputAreaInsets)
 
                     ComposerSwitcherSlot(
@@ -451,6 +476,17 @@ struct AgentComposerView: View {
                     openVoiceInputSettings: { isVoiceSetupPresented = true },
                     dismiss: { store.voice.dismissFailure() })
             }
+            if let failure = modelButtons?.failure {
+                HStack(spacing: 8) {
+                    Label(failure, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.errorInk)
+                    Spacer(minLength: 0)
+                    Button("Dismiss") { modelButtons?.dismissFailure() }
+                }
+                .font(.footnote)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 4)
+            }
             if let notice = store.notice, notice.route == sendPolicy.route {
                 noticeRow(notice)
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
@@ -604,7 +640,7 @@ struct AgentComposerView: View {
         case .voice:
             voiceButton
                 .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
-        case .commandMode, .links, .sendTo:
+        case .commandMode, .links, .sendTo, .model, .effort:
             EmptyView()
         }
     }
@@ -758,9 +794,8 @@ struct AgentComposerView: View {
     private var leadingActions: some View {
         HStack(spacing: 8) {
             ForEach(buttonLayout.left, id: \.self) { composerButton($0) }
-
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -774,6 +809,12 @@ struct AgentComposerView: View {
             linksButton
         case .sendTo:
             sendToButton
+        case .model:
+            if let picker = modelButtons?.model { pickerButton(picker, systemImage: "cpu", identifier: "composer.model") }
+        case .effort:
+            if let picker = modelButtons?.effort {
+                pickerButton(picker, systemImage: "brain", identifier: "composer.effort")
+            }
         case .voice:
             voiceButton
         }
@@ -871,6 +912,44 @@ struct AgentComposerView: View {
             sendToNotice = .failed(
                 (error as? TransportError)?.presentation.message ?? error.localizedDescription)
         }
+    }
+
+    private func pickerButton(_ picker: AgentComposerPicker, systemImage: String, identifier: String) -> some View {
+        let isDisabled = picker.disabledReason != nil
+        return Menu {
+            if let reason = picker.disabledReason {
+                Text(verbatim: reason)
+            } else {
+                Picker(selection: Binding(get: { picker.selectedID ?? "" }, set: { picker.select($0) })) {
+                    ForEach(picker.choices, id: \.id) { choice in
+                        Text(verbatim: choice.title).tag(choice.id)
+                    }
+                } label: {
+                    Text(verbatim: picker.title)
+                }
+                if let pending = picker.pendingTitle {
+                    Text("Switching to \(pending) when the Agent is idle")
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                Text(verbatim: picker.pendingTitle ?? picker.title)
+                    .lineLimit(1)
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(secondaryActionTint)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(secondaryActionTint.opacity(0.14), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(.capsule)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .disabled(!isDisabled && !picker.isInteractive)
+        .opacity(isDisabled || !picker.isInteractive || picker.pendingTitle != nil ? 0.5 : 1)
+        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder
