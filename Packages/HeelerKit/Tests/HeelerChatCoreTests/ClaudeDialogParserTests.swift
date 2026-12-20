@@ -15,6 +15,22 @@ struct ClaudeDialogParserTests {
         return try #require(result.dialog, "\(stem) parsed as \(result)")
     }
 
+    @Test("A multi-select answer typed into the Other row, and its review")
+    func multiSelectTypedAnswer() throws {
+        let focused = try dialog("claude-52-ask-multiselect-typed")
+        #expect(focused.isMultiSelect)
+        #expect(focused.focus.inputText == "Mango, kiwi")
+        #expect(focused.options.first { $0.role == .otherText }?.isChecked == true)
+        for stem in ["claude-53-ask-multiselect-typed-submit", "claude-54-ask-multiselect-typed-next"] {
+            let left = try dialog(stem)
+            #expect(left.options.first { $0.ordinal == left.focus.focusedOrdinal }?.role == .next)
+            #expect(left.options.first { $0.role == .otherText }?.input == .text("Mango, kiwi"))
+        }
+        let review = try dialog("claude-55-ask-multiselect-typed-review")
+        #expect(review.kind == .claudeQuestionReview)
+        #expect(review.subject.reviewAnswers.map(\.answer) == [#"Red, "Mango, kiwi""#, #""extra \"large\"""#])
+    }
+
     @Test("A Bash permission dialog")
     func bash() throws {
         let dialog = try dialog("claude-02-c1-bash-blocked")
@@ -191,6 +207,20 @@ struct ClaudeDialogParserTests {
         #expect(onOption.numbered == [1: "Small", 2: "Medium", 3: "Large"])
     }
 
+    @Test("A question beside the diff panel reads at the dialog's own width")
+    func questionBesideTheDiffPanel() throws {
+        let dialog = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-56-diff-panel-question")).dialog)
+        #expect(dialog.kind == .claudeQuestion)
+        #expect(dialog.options.map(\.label).prefix(2) == ["Keep", "Revert"])
+        let divided = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-57-diff-panel-divider-question")).dialog)
+        #expect(divided.options.map(\.label).prefix(2) == ["Keep", "Revert"])
+        let short = try #require(
+            ClaudeDialogParser.parse(try ScreenFixture.screen("claude-58-diff-panel-short-pane-question")).dialog)
+        #expect(short.options.map(\.label).prefix(2) == ["One", "Two"])
+    }
+
     @Test("Any other colored row over the footer is not a live question")
     func questionOverAStrayRow() throws {
         let screen = try questionScreen(overFooter: "3 more lines to go")
@@ -336,6 +366,32 @@ struct ClaudeDialogParserTests {
                         "When should the app retry uploads that failed, and how long should it keep trying before it gives up and tells the user about the failure?",
                     answer: "Exponential backoff up to an hour, then notify (Recommended)"),
             ])
+    }
+
+    @Test("A path the quote-bar box cuts mid-word is rejoined without a space")
+    func questionPathCutByTheBox() throws {
+        var rows = try ScreenFixture.text("claude-44-c13-phone-long-q1").components(separatedBy: "\r\n")
+        let first = try #require(rows.lastIndex { $0.contains("Which storage approach") })
+        let bar = SGR.reset + SGR.dim + "\u{2502}" + SGR.reset + " " + SGR.reset + SGR.bold
+        let paths = [
+            "/home/anon/projects/app/data/mockups-1277/shots/A-icon-pill.png",
+            "/home/anon/projects/app/data/mockups-1277/shots/B-long-press-menu.png",
+        ]
+        let gap = SGR.reset + SGR.dim + "\u{2502}" + SGR.reset
+        var drawn = [bar + "Which mockup should the app use? Shots:" + SGR.reset, gap]
+        for path in paths {
+            var rest = Substring(path)
+            while !rest.isEmpty {
+                let cut = rest.prefix(57)
+                drawn.append(bar + cut + SGR.reset)
+                rest = rest.dropFirst(57)
+            }
+            drawn.append(gap)
+        }
+        drawn.removeLast()
+        rows.replaceSubrange(first..<first + 3, with: drawn)
+        let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
+        #expect(dialog.title == "Which mockup should the app use? Shots: \(paths[0]) \(paths[1])")
     }
 
     @Test("A review listing checked labels that hold a comma or a quote in quotes")

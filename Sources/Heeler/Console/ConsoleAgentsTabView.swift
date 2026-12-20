@@ -74,6 +74,8 @@ extension ConsoleView {
                     onOpenHost: { openHostIssue($0) },
                     onRetry: { retryVisibleHostIssues(visibleIssues) },
                     isRetrying: isRetryingAnyHost(in: visibleIssues))
+            } else if usesFullScreenPush {
+                agentsGrid(mode: mode, filtered: filtered, groupedSections: groupedSections)
             } else {
                 List(selection: selectedItem) {
                     switch mode {
@@ -297,6 +299,8 @@ extension ConsoleView {
                 let primary = card.primary
                 let title = card.isRepository ? primary.checkout?.repoName ?? primary.title : primary.title
                 let subtitle = [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · ")
+                let isPinned = console.workspacePins.isPinned(
+                    hostID: primary.id.hostID, workspaceKeys: card.pinKeys)
                 return ConsoleWorkspaceRowKey(
                     pass: pass,
                     placed: placed,
@@ -308,9 +312,11 @@ extension ConsoleView {
                         subtitle: subtitle,
                         agentCount: card.agents.count,
                         isCollapsed: card.isCollapsed,
+                        isPinned: isPinned,
                         accessibilityValue: card.accessibilityValue,
                         checkouts: summarySlicesForCollapsed),
-                    collapsedSummaries: summariesForCollapsed ?? [])
+                    collapsedSummaries: summariesForCollapsed ?? [],
+                    isPinned: isPinned)
             case .summary:
                 let summaries = summariesForCollapsed ?? (card.isRepository ? checkoutSummaries(card) : [])
                 let slices = summariesForCollapsed != nil
@@ -442,10 +448,24 @@ extension ConsoleView {
                 card: card, title: title,
                 subtitle: [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · "),
                 checkouts: key.collapsedSummaries,
+                isPinned: key.isPinned,
                 onToggle: { toggleWorkspaceSection(primary.id) }
             )
             .modifier(ConsoleWorkspaceCardRow(placed: placed, indent: .icon, top: 8, bottom: 4))
             .selectionDisabled()
+            .contextMenu {
+                workspacePinMenuButton(card, isPinned: key.isPinned)
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                Button {
+                    toggleWorkspacePinAfterSwipe(card)
+                } label: {
+                    Label(
+                        key.isPinned ? "Unpin" : "Pin",
+                        systemImage: key.isPinned ? "pin.slash.fill" : "pin.fill")
+                }
+                .tint(.orange)
+            }
         case .summary:
             ConsoleWorkspaceCardSummary(
                 card: card,
@@ -712,63 +732,18 @@ extension ConsoleView {
         .hoverEffect(.highlight)
         .modifier(
             ConsoleRowContextMenu {
-                Button(
-                    isPinned ? "Unpin" : "Pin",
-                    systemImage: isPinned ? "pin.slash" : "pin"
-                ) {
-                    console.togglePin(
-                        hostID: agent.hostID, paneID: agent.agent.paneID)
-                }
-                if renamesTitle {
-                    Button("Rename", systemImage: "pencil") {
-                        titleRename = console.titleRenameStore(for: currentAgent(agent))
-                    }
-                }
-                if renamesExistingTabs {
-                    Button("Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis") {
-                        tabRename = TabRenameRequest(hostID: agent.hostID, tabID: agent.agent.tabID,
-                                                     label: agent.tabLabel ?? "", instance: console.hostCores[agent.hostID])
-                    }
-                }
-                if offers.opensInNewWindow, !isShownInWindow {
-                    Button("Open in New Window", systemImage: "plus.rectangle.on.rectangle") {
-                        openInNewWindow(currentAgent(agent))
-                    }
-                }
-                if let newAgentOrigin {
-                    Button("New Agent", systemImage: "plus") {
-                        let latest = currentAgent(agent)
-                        let freshOrigin = StartAgentStore.LaunchOrigin(beside: latest, in: console)
-                        startAgentRequest = StartAgentRequest(origin: freshOrigin ?? newAgentOrigin)
-                    }
-                }
-                if offersHandOff {
-                    Button(HandOffCopy.action, systemImage: HandOffCopy.symbol) {
-                        handOffRequest = HandOffRequest(source: currentAgent(agent))
-                    }
-                }
-                if offers.moves, !isSaved {
-                    Button(MovePaneCopy.action, systemImage: MovePaneCopy.symbol) {
-                        movePaneRequest = MovePaneRequest(agent: currentAgent(agent), instance: console.hostCores[agent.hostID])
-                    }
-                }
-                if let paneID = copyablePaneID {
-                    CopyPaneIDButton(paneID: paneID)
-                }
-                if isSaved {
-                    Divider()
-                    Button(SavedChatRemovalCopy.action, systemImage: "trash", role: .destructive) {
-                        pendingSavedChatRemoval = currentAgent(agent)
-                    }
-                } else if offers.closes {
-                    Divider()
-                    Button(
-                        closeActionTitle, systemImage: "trash",
-                        role: .destructive
-                    ) {
-                        requestTabClose(currentAgent(agent))
-                    }
-                }
+                agentContextMenuItems(
+                    agent,
+                    isSaved: isSaved,
+                    isPinned: isPinned,
+                    isShownInWindow: isShownInWindow,
+                    renamesTitle: renamesTitle,
+                    offers: offers,
+                    offersHandOff: offersHandOff,
+                    renamesExistingTabs: renamesExistingTabs,
+                    copyablePaneID: copyablePaneID,
+                    closeActionTitle: closeActionTitle,
+                    newAgentOrigin: newAgentOrigin)
             } preview: {
                 preview()
             })
@@ -810,6 +785,31 @@ extension ConsoleView {
             withAnimation(reduceMotion ? nil : .snappy) {
                 console.togglePin(hostID: agent.hostID, paneID: agent.agent.paneID)
             }
+        }
+    }
+
+    func workspacePinMenuButton(_ card: ConsoleWorkspaceCard, isPinned: Bool) -> some View {
+        Button(
+            isPinned ? "Unpin Workspace" : "Pin Workspace",
+            systemImage: isPinned ? "pin.slash" : "pin"
+        ) {
+            toggleWorkspacePin(card)
+        }
+    }
+
+    func toggleWorkspacePin(_ card: ConsoleWorkspaceCard) {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            console.toggleWorkspacePin(
+                hostID: card.primary.id.hostID,
+                primaryKey: card.primaryPinKey,
+                aliasKeys: card.aliasPinKeys)
+        }
+    }
+
+    func toggleWorkspacePinAfterSwipe(_ card: ConsoleWorkspaceCard) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(1000))
+            toggleWorkspacePin(card)
         }
     }
 
@@ -987,5 +987,394 @@ extension ConsoleView {
     static func newTerminalHostID(offered: [Host], filteredTo filtered: [HostMachine]) -> Host.ID? {
         guard filtered.count == 1, let host = filtered.first else { return nil }
         return offered.first { host.contains($0.id) }?.id
+    }
+
+    private var agentGridColumns: [GridItem] {
+        [GridItem(
+            .adaptive(minimum: CGFloat(ConsoleIPadLayoutPolicy.gridMinimumCardWidth)),
+            spacing: CGFloat(ConsoleIPadLayoutPolicy.gridColumnSpacing),
+            alignment: .top)]
+    }
+
+    @ViewBuilder
+    private func agentsGrid(
+        mode: ConsoleListPresentationMode,
+        filtered: [ConsoleAgent],
+        groupedSections: [ConsoleHostSection]
+    ) -> some View {
+        ScrollView {
+            Group {
+                switch mode {
+                case .flat:
+                    let keys = makeAgentRowKeys(
+                        for: filtered, pass: rowBuilderPass,
+                        qualifiers: agentTitleQualifiers, saved: console.savedChatEntries)
+                    LazyVGrid(
+                        columns: agentGridColumns,
+                        spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
+                    ) {
+                        ForEach(keys, id: \.agent.id) { @Sendable key in
+                            KeyedContent(key: key) {
+                                agentGridCard(key)
+                            }
+                        }
+                    }
+                case .grouped:
+                    let hasExpandedAgents = groupedSections.contains { !$0.isCollapsed && !$0.agents.isEmpty }
+                    let qualifiers = hasExpandedAgents ? agentTitleQualifiers : [:]
+                    let saved = console.savedChatEntries
+                    let pass = rowBuilderPass
+                    LazyVStack(alignment: .leading, spacing: 20) {
+                        ForEach(groupedSections) { @Sendable section in
+                            MainActorContent {
+                                let opensDetail = section.servers.count == 1 && connectionDetail(for: section.hostID) != nil
+                                VStack(alignment: .leading, spacing: 10) {
+                                    ConsoleHostSectionHeaderView(
+                                        presentation: ConsoleHostSectionHeaderPresentation(
+                                            section: section, opensConnectionDetail: opensDetail)
+                                    ) {
+                                        if opensDetail {
+                                            openHostIssue(section.hostID)
+                                        } else {
+                                            toggleHostSection(section.hostIDs)
+                                        }
+                                    }
+                                    if !section.isCollapsed && !opensDetail {
+                                        let keys = makeAgentRowKeys(
+                                            for: section.agents, pass: pass,
+                                            qualifiers: qualifiers, saved: saved)
+                                        LazyVGrid(
+                                            columns: agentGridColumns,
+                                            spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
+                                        ) {
+                                            ForEach(keys, id: \.agent.id) { @Sendable key in
+                                                KeyedContent(key: key) {
+                                                    agentGridCard(key)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                case .byWorkspace:
+                    let qualifiers = agentTitleQualifiers
+                    let saved = console.savedChatEntries
+                    let pass = rowBuilderPass
+                    let selectedAgentID = notificationRouter.path.last
+                    LazyVGrid(
+                        columns: agentGridColumns,
+                        spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
+                    ) {
+                        ForEach(workspaceCards) { @Sendable card in
+                            MainActorContent {
+                                workspaceGridCard(
+                                    card, pass: pass, selectedAgentID: selectedAgentID,
+                                    qualifiers: qualifiers, saved: saved)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, CGFloat(ConsoleIPadLayoutPolicy.gridHorizontalPadding))
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .modifier(
+            ConsoleAgentListScrollFreeze(
+                presentation: listPresentation,
+                rowChanges: console.rowChanges,
+                mode: mode,
+                scrollActivity: ui.agentListScrollActivity))
+        .searchDrawerStartsTucked()
+    }
+
+    private func agentGridCard(_ key: ConsoleAgentRowKey) -> some View {
+        let _ = PerfTrace.count("ConsoleView.agentGridCard")
+        let agent = key.agent
+        let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Button {
+            pickFromList(.agent(agent.id))
+        } label: {
+            AgentCardView(
+                agent: agent,
+                layout: key.layout,
+                isPinned: key.isPinned,
+                changes: console.rowChanges.store(for: agent),
+                qualifier: key.qualifier,
+                saved: key.saved,
+                precomputedPresentation: key.display.presentation)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(ListCard.fill, in: cardShape)
+        }
+        .buttonStyle(.plain)
+        .contentShape(.hoverEffect, cardShape)
+        .contentShape(.contextMenuPreview, cardShape)
+        .hoverEffect(.highlight)
+        .onAppear { console.rowChanges.rowAppeared(agent) }
+        .onDisappear { console.rowChanges.rowDisappeared(agent.id) }
+        .onChange(of: agent.directory == nil) { _, lacksDirectory in
+            if !lacksDirectory { console.rowChanges.agentReportedDirectory(agent) }
+        }
+        .contextMenu {
+            agentContextMenuItems(
+                agent,
+                isSaved: key.saved != nil,
+                isPinned: key.isPinned,
+                isShownInWindow: key.isShownInWindow,
+                renamesTitle: key.renamesTitle,
+                offers: key.offers,
+                offersHandOff: key.display.offersHandOff,
+                renamesExistingTabs: key.display.renamesExistingTabs,
+                copyablePaneID: key.display.copyablePaneID,
+                closeActionTitle: key.display.closeActionTitle,
+                newAgentOrigin: nil)
+        }
+        .modifier(
+            AgentWindowDrag(
+                route: AgentRoute(agentID: agent.id),
+                title: agent.agent.displayName,
+                isEnabled: key.offers.opensInNewWindow))
+    }
+
+    private func workspaceGridCard(
+        _ card: ConsoleWorkspaceCard,
+        pass: Int,
+        selectedAgentID: ConsoleAgent.ID?,
+        qualifiers: [ConsoleAgent.ID: String],
+        saved: [ConsoleAgent.ID: HostReadiness]
+    ) -> some View {
+        let keys = makeWorkspaceRowKeys(
+            for: card, pass: pass, selectedAgentID: selectedAgentID,
+            qualifiers: qualifiers, saved: saved)
+        let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(keys, id: \.placed.id) { @Sendable key in
+                KeyedContent(key: key) {
+                    workspaceGridRow(key)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ListCard.fill, in: cardShape)
+        .clipShape(cardShape)
+    }
+
+    @ViewBuilder
+    private func workspaceGridRow(_ key: ConsoleWorkspaceRowKey) -> some View {
+        let _ = PerfTrace.count("ConsoleView.workspaceGridRow")
+        let placed = key.placed
+        let card = key.card
+        let reveal = ConsoleFoldReveal(
+            isLeaving: key.foldState.isLeaving,
+            isRevealing: key.foldState.isRevealing,
+            delay: key.foldState.delay)
+        switch placed.row {
+        case .header:
+            let primary = card.primary
+            let title = card.isRepository ? primary.checkout?.repoName ?? primary.title : primary.title
+            ConsoleWorkspaceCardHeader(
+                card: card, title: title,
+                subtitle: [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · "),
+                checkouts: key.collapsedSummaries,
+                isPinned: key.isPinned,
+                onToggle: { toggleWorkspaceSection(primary.id) }
+            )
+            .modifier(ConsoleWorkspaceGridRow(placed: placed, indent: .icon, top: 8, bottom: 4))
+            .contextMenu {
+                workspacePinMenuButton(card, isPinned: key.isPinned)
+            }
+        case .summary:
+            ConsoleWorkspaceCardSummary(
+                card: card,
+                checkouts: key.collapsedSummaries,
+                onToggle: { toggleWorkspaceSection(card.primary.id) }
+            )
+            .modifier(reveal)
+            .modifier(
+                ConsoleWorkspaceGridRow(
+                    placed: placed, indent: .text, top: 0, bottom: 6, fillsShortestRow: false))
+        case .checkout(let section):
+            ConsoleCheckoutHeader(
+                section: section, title: key.resolvedCheckoutTitle ?? checkoutTitle(section),
+                onToggle: section.isNested ? { toggleWorkspaceSection(section.id) } : nil
+            )
+            .modifier(reveal)
+            .modifier(ConsoleWorkspaceGridRow(placed: placed, indent: .icon, top: 0, bottom: 0))
+        case .agent(let agent, let section, let standsAlone):
+            let layout = key.layout ?? .consoleDefault
+            let offers = key.offers ?? ConsoleAgentRowOffers(opensInNewWindow: false, closes: false)
+            let topPadding: CGFloat = standsAlone ? (placed.followsHeader ? 0 : 6) : 2
+            let bottomPadding: CGFloat = standsAlone ? 6 : 4
+            let display = key.slice.agentDisplay
+            Button {
+                pickFromList(.agent(agent.id))
+            } label: {
+                cardAgentLabel(
+                    agent, of: section, standsAlone: standsAlone, in: card,
+                    layout: layout, isPinned: key.isPinned,
+                    qualifier: key.qualifier, saved: key.saved,
+                    headingTitle: key.resolvedCheckoutTitle,
+                    precomputedPresentation: key.agentPresentation,
+                    readsChanges: true)
+                    .padding(.top, topPadding)
+                    .padding(.bottom, bottomPadding)
+                    .modifier(reveal)
+                    .modifier(ConsoleWorkspaceGridRow(placed: placed, indent: .icon, top: 0, bottom: 0))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .onAppear { console.rowChanges.rowAppeared(agent) }
+            .onDisappear { console.rowChanges.rowDisappeared(agent.id) }
+            .onChange(of: agent.directory == nil) { _, lacksDirectory in
+                if !lacksDirectory { console.rowChanges.agentReportedDirectory(agent) }
+            }
+            .contextMenu {
+                agentContextMenuItems(
+                    agent,
+                    isSaved: key.saved != nil,
+                    isPinned: key.isPinned,
+                    isShownInWindow: key.isShownInWindow,
+                    renamesTitle: key.renamesTitle,
+                    offers: offers,
+                    offersHandOff: display?.offersHandOff ?? false,
+                    renamesExistingTabs: display?.renamesExistingTabs ?? false,
+                    copyablePaneID: display?.copyablePaneID,
+                    closeActionTitle: display?.closeActionTitle ?? "",
+                    newAgentOrigin: key.newAgentOrigin)
+            }
+            .modifier(
+                AgentWindowDrag(
+                    route: AgentRoute(agentID: agent.id),
+                    title: agent.agent.displayName,
+                    isEnabled: offers.opensInNewWindow))
+        }
+    }
+
+    @ViewBuilder
+    private func agentContextMenuItems(
+        _ agent: ConsoleAgent,
+        isSaved: Bool,
+        isPinned: Bool,
+        isShownInWindow: Bool,
+        renamesTitle: Bool,
+        offers: ConsoleAgentRowOffers,
+        offersHandOff: Bool,
+        renamesExistingTabs: Bool,
+        copyablePaneID: String?,
+        closeActionTitle: String,
+        newAgentOrigin: StartAgentStore.LaunchOrigin?
+    ) -> some View {
+        Button(
+            isPinned ? "Unpin" : "Pin",
+            systemImage: isPinned ? "pin.slash" : "pin"
+        ) {
+            console.togglePin(
+                hostID: agent.hostID, paneID: agent.agent.paneID)
+        }
+        if !isSaved, ChatProgram(rawValue: agent.agent.kind) != nil {
+            Button("Bookmark Conversation", systemImage: "bookmark") {
+                let latest = currentAgent(agent)
+                Task { await console.bookmarkConversation(of: latest) }
+            }
+        }
+        if renamesTitle {
+            Button("Rename", systemImage: "pencil") {
+                titleRename = console.titleRenameStore(for: currentAgent(agent))
+            }
+        }
+        if renamesExistingTabs {
+            Button("Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis") {
+                tabRename = TabRenameRequest(
+                    hostID: agent.hostID, tabID: agent.agent.tabID,
+                    label: agent.tabLabel ?? "", instance: console.hostCores[agent.hostID])
+            }
+        }
+        if offers.opensInNewWindow, !isShownInWindow {
+            Button("Open in New Window", systemImage: "plus.rectangle.on.rectangle") {
+                openInNewWindow(currentAgent(agent))
+            }
+        }
+        if let newAgentOrigin {
+            Button("New Agent", systemImage: "plus") {
+                let latest = currentAgent(agent)
+                let freshOrigin = StartAgentStore.LaunchOrigin(beside: latest, in: console)
+                startAgentRequest = StartAgentRequest(origin: freshOrigin ?? newAgentOrigin)
+            }
+        }
+        if offersHandOff {
+            Button(HandOffCopy.action, systemImage: HandOffCopy.symbol) {
+                handOffRequest = HandOffRequest(source: currentAgent(agent))
+            }
+        }
+        if offers.moves, !isSaved {
+            Button(MovePaneCopy.action, systemImage: MovePaneCopy.symbol) {
+                movePaneRequest = MovePaneRequest(
+                    agent: currentAgent(agent), instance: console.hostCores[agent.hostID])
+            }
+        }
+        if let paneID = copyablePaneID {
+            CopyPaneIDButton(paneID: paneID)
+        }
+        if isSaved {
+            Divider()
+            Button(SavedChatRemovalCopy.action, systemImage: "trash", role: .destructive) {
+                pendingSavedChatRemoval = currentAgent(agent)
+            }
+        } else if offers.closes {
+            Divider()
+            Button(
+                closeActionTitle, systemImage: "trash",
+                role: .destructive
+            ) {
+                requestTabClose(currentAgent(agent))
+            }
+        }
+    }
+}
+
+private struct ConsoleWorkspaceGridRow: ViewModifier {
+    let placed: ConsoleWorkspaceCard.Placed
+    let indent: ConsoleWorkspaceCardRow.Indent
+    let top: CGFloat
+    let bottom: CGFloat
+    var fillsShortestRow = true
+    private var iconWidth = CardIconWidth()
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.defaultMinListRowHeight) private var minRowHeight
+
+    private typealias Metrics = ConsoleWorkspaceCardMetrics
+
+    func body(content: Content) -> some View {
+        content
+            .frame(
+                maxWidth: .infinity,
+                minHeight: fillsShortestRow ? max(0, max(44, minRowHeight) - top - bottom) : nil,
+                alignment: .leading)
+            .padding(.top, (placed.isFirst ? Metrics.endPadding : 0) + top)
+            .padding(.bottom, (padsBottom ? Metrics.endPadding : 0) + bottom)
+            .padding(.leading, indent == .text ? iconWidth.textInset : Metrics.padding)
+            .padding(.trailing, Metrics.padding)
+            .overlay(alignment: .top) {
+                if placed.rule == .full {
+                    Rectangle()
+                        .fill(Color(uiColor: .separator))
+                        .frame(height: 1 / displayScale)
+                        .padding(.leading, indent == .text ? iconWidth.textInset : Metrics.padding)
+                        .padding(.trailing, Metrics.padding)
+                }
+            }
+    }
+
+    private var padsBottom: Bool {
+        switch placed.row {
+        case .header, .checkout: false
+        case .summary, .agent: placed.isLast
+        }
     }
 }

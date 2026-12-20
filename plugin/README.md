@@ -25,6 +25,16 @@ gates. See [Sidebar layout snapshot (v1)](#sidebar-layout-snapshot-v1).
 The plugin also collects Claude Code and Codex [Usage](#usage) on the Host
 for the app's Usage Limits and Token Usage views.
 
+## Claude Code answers
+
+The startup and event hooks keep a copy of `src/claude-answer-hook.sh` at
+`~/.heeler/claude-answers/hook.sh`. It does nothing until it is turned on in
+Heeler under Host details, which adds `PermissionRequest`, `PostToolUse`,
+`PostToolUseFailure` and `Stop` entries to Claude Code's `settings.json`.
+While Claude Code asks a question or for a permission, the hook writes the
+request to that folder and waits, so Chat can answer it. The terminal dialog
+stays usable. The file goes once the request is answered.
+
 ## Requirements
 
 - Node.js >= 20 on `PATH`

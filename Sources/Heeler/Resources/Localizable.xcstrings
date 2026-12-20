@@ -525,6 +525,28 @@
         }
       }
     },
+    "%@ can't switch models here. Change it in the terminal and Heeler shows the new one." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ではここでモデルを切り替えられません。ターミナルで変更すると、Heeler に新しいモデルが表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 无法在此切换模型。请在终端中更改，Heeler 会显示新的模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 無法在此切換模型。請在終端機中變更，Heeler 會顯示新的模型。"
+          }
+        }
+      }
+    },
     "%@ certificate" : {
       "localizations" : {
         "ja" : {
@@ -5025,6 +5047,64 @@
         }
       }
     },
+    "%lld new answers" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld new answer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld new answers"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "新しい回答%lld件"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 个新回答"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 個新回答"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld not updating" : {
       "comment" : "Background Work bar: items that stopped reporting",
       "localizations" : {
@@ -9269,6 +9349,28 @@
         }
       }
     },
+    "Add a Host to choose its Composer Buttons." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを追加すると、そのコンポーザのボタンを選べます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加主机后即可选择其输入框按钮。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增主機後即可選擇其輸入框按鈕。"
+          }
+        }
+      }
+    },
     "Add a Host to configure its Agent rows." : {
       "localizations" : {
         "ja" : {
@@ -12142,6 +12244,28 @@
         }
       }
     },
+    "Answer does not match the required format." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答が必要な形式と一致しません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答不符合要求的格式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答不符合要求的格式。"
+          }
+        }
+      }
+    },
     "Answer this dialog in the Agent terminal." : {
       "localizations" : {
         "ja" : {
@@ -12182,6 +12306,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已回答"
+          }
+        }
+      }
+    },
+    "Answered in %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答まで%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答用时 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答用時 %@"
           }
         }
       }
@@ -12227,6 +12373,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "回答中"
+          }
+        }
+      }
+    },
+    "Answering…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在回答…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在回答…"
+          }
+        }
+      }
+    },
+    "Answers stay here and never join the conversation." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答はここだけに表示され、会話には加わりません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答只留在这里，不会加入对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答只留在這裡，不會加入對話。"
           }
         }
       }
@@ -12731,6 +12921,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "套用此變更"
+          }
+        }
+      }
+    },
+    "Apply these buttons to all Hosts?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのボタンをすべてのホストに適用しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将这些按钮应用到所有主机？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要將這些按鈕套用到所有主機嗎？"
           }
         }
       }
@@ -13244,6 +13456,94 @@
         }
       }
     },
+    "Ask Side Question" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイド質問を送信"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提附带问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提附帶問題"
+          }
+        }
+      }
+    },
+    "Ask a follow-up…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "続けて質問…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续追问…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續追問…"
+          }
+        }
+      }
+    },
+    "Ask about this task without interrupting the Agent." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agentを中断せずにこのタスクについて質問します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在不打断 Agent 的情况下询问这项任务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在不打斷 Agent 的情況下詢問這項任務。"
+          }
+        }
+      }
+    },
+    "Ask on the side…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドで質問…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问一句…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問一句…"
+          }
+        }
+      }
+    },
     "Ask the Agent To" : {
       "localizations" : {
         "ja" : {
@@ -13288,12 +13588,100 @@
         }
       }
     },
+    "Ask this in Side Chat instead." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットで質問してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请改到附带问答里问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請改到附帶問答裡問。"
+          }
+        }
+      }
+    },
+    "Asked in the terminal" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルで質問"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在终端中提问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在終端機中提問"
+          }
+        }
+      }
+    },
+    "Asking…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在提问…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在提問…"
+          }
+        }
+      }
+    },
     "Asks the Host again to resize the terminal to fit this screen." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "再次请求主机调整终端大小以适应此屏幕。"
+          }
+        }
+      }
+    },
+    "Asks without interrupting the Agent's current work" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agentの現在の作業を中断せずに質問します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提问时不会打断 Agent 当前的工作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提問時不會打斷 Agent 目前的工作"
           }
         }
       }
@@ -14084,6 +14472,28 @@
         }
       }
     },
+    "Available once the current side question finishes." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在のサイド質問が終わると使えます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前附带问题结束后可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前附帶問題結束後可用。"
+          }
+        }
+      }
+    },
     "Back" : {
       "localizations" : {
         "ja" : {
@@ -14624,6 +15034,28 @@
         }
       }
     },
+    "Beside Send" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信の横"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送旁边"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送旁邊"
+          }
+        }
+      }
+    },
     "Binary" : {
       "localizations" : {
         "ja" : {
@@ -14798,6 +15230,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "訊息板"
+          }
+        }
+      }
+    },
+    "Bookmark" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマーク"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入書籤"
+          }
+        }
+      }
+    },
+    "Bookmark Conversation" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話をブックマーク"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收藏对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將對話加入書籤"
+          }
+        }
+      }
+    },
+    "Bookmarked" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマーク済み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加入書籤"
           }
         }
       }
@@ -15771,6 +16269,28 @@
         }
       }
     },
+    "Can't Show This Side Question" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この脇質問は表示できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法显示此附带问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法顯示此附帶問題"
+          }
+        }
+      }
+    },
     "Can't Show Worker Conversation" : {
       "localizations" : {
         "ja" : {
@@ -16612,6 +17132,28 @@
         }
       }
     },
+    "Chat can't follow %@ side questions yet. Ask in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chatはまだ%@のサイド質問を追跡できません。ターミナルで質問してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat 暂时无法跟进 %@ 的附带问题。请在终端中提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat 暫時無法跟進 %@ 的附帶問題。請在終端機中提問。"
+          }
+        }
+      }
+    },
     "Chat can't follow this conversation now." : {
       "comment" : "Chat's row above the message field",
       "localizations" : {
@@ -17325,6 +17867,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请检查终端，确认你的反馈是否已送达。"
+          }
+        }
+      }
+    },
+    "Check the terminal: Chat couldn't confirm the side question started." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルを確認してください：Chatはサイド質問の開始を確認できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请查看终端：Chat 无法确认附带问题已开始。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請查看終端機：Chat 無法確認附帶問題已開始。"
           }
         }
       }
@@ -18249,6 +18813,29 @@
         }
       }
     },
+    "Claude Code Answers" : {
+      "comment" : "Host detail section header",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Codeへの回答"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 回答"
+          }
+        }
+      }
+    },
     "Claude Code Hooks" : {
       "localizations" : {
         "zh-Hans" : {
@@ -18688,6 +19275,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除篩選條件"
+          }
+        }
+      }
+    },
+    "Clear Side Chat" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットを消去"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空附带问答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空附帶問答"
           }
         }
       }
@@ -20216,6 +20825,28 @@
         }
       }
     },
+    "Collapse Side Chat" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットを閉じる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起附带问答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起附帶問答"
+          }
+        }
+      }
+    },
     "Collapsed" : {
       "localizations" : {
         "ja" : {
@@ -20708,6 +21339,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸入框"
+          }
+        }
+      }
+    },
+    "Composer Buttons" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンポーザのボタン"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入框按钮"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入框按鈕"
+          }
+        }
+      }
+    },
+    "Composer Preview" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンポーザのプレビュー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入框预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入框預覽"
           }
         }
       }
@@ -22021,6 +22696,50 @@
         }
       }
     },
+    "Copy Answer" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答をコピー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷貝回答"
+          }
+        }
+      }
+    },
+    "Copy Code" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コードをコピー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝代码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製程式碼"
+          }
+        }
+      }
+    },
     "Copy Command" : {
       "localizations" : {
         "ja" : {
@@ -22103,6 +22822,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製區塊"
+          }
+        }
+      }
+    },
+    "Copy Last Answer" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最後の回答をコピー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝最后一个回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷貝最後一個回答"
           }
         }
       }
@@ -23543,6 +24284,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法驗證外掛版本。用量功能需要外掛 0.7.0 或更新版本。"
+          }
+        }
+      }
+    },
+    "Couldn't Bookmark" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマークできません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法加入書籤"
           }
         }
       }
@@ -27338,6 +28101,28 @@
         }
       }
     },
+    "Each Host decides which buttons sit around the Composer in Chat and where. Open a Host to change them." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各ホストごとに、チャットのコンポーザ周りに置くボタンとその位置を決めます。ホストを開いて変更します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每台主机各自决定聊天输入框周围显示哪些按钮以及放在哪一侧。打开主机即可更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每台主機各自決定聊天輸入框周圍顯示哪些按鈕以及放在哪一側。開啟主機即可變更。"
+          }
+        }
+      }
+    },
     "Each Host decides which fields appear on its Agent rows in Console. Open a Host to change them." : {
       "localizations" : {
         "ja" : {
@@ -28478,6 +29263,78 @@
         }
       }
     },
+    "Enter a number at least %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@以上の数値を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入不小于 %@ 的数字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入不小於 %@ 的數字。"
+          }
+        }
+      }
+    },
+    "Enter a number at most %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@以下の数値を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入不大于 %@ 的数字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入不大於 %@ 的數字。"
+          }
+        }
+      }
+    },
+    "Enter a number between %@ and %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Enter a number between %1$@ and %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@から%2$@の間の数値を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入 %1$@ 到 %2$@ 之间的数字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入 %1$@ 到 %2$@ 之間的數字。"
+          }
+        }
+      }
+    },
     "Enter a shell command to run." : {
       "localizations" : {
         "ja" : {
@@ -28606,6 +29463,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請輸入有效的 HTTPS CA URL（例如 https://ca.example.com）。"
+          }
+        }
+      }
+    },
+    "Enter a valid number." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効な数値を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入有效数字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入有效數字。"
           }
         }
       }
@@ -29363,6 +30242,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這裡的每個項目都以點開頭。"
+          }
+        }
+      }
+    },
+    "Every other Host already uses these buttons." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他のホストはすべてすでにこのボタンを使っています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他所有主机已在使用这些按钮。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他所有主機已在使用這些按鈕。"
           }
         }
       }
@@ -30296,6 +31197,29 @@
         }
       }
     },
+    "File Links" : {
+      "comment" : "Section of the Links sheet listing file paths seen in the Agent's Attach terminal",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルリンク"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案連結"
+          }
+        }
+      }
+    },
     "File and image uploads" : {
       "comment" : "Name of a feature that is unavailable, shown under \"This feature is unavailable on the Host\".",
       "localizations" : {
@@ -30496,24 +31420,24 @@
         }
       }
     },
-    "File path inserted, but couldn't be copied." : {
+    "File path inserted." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファイルのパスを挿入しましたが、コピーできませんでした。"
+            "value" : "ファイルのパスを挿入しました。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入文件路径，但无法拷贝。"
+            "value" : "已插入文件路径。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入檔案路徑，但無法複製。"
+            "value" : "已插入檔案路徑。"
           }
         }
       }
@@ -34959,6 +35883,28 @@
         }
       }
     },
+    "Heeler can't tell which conversation this Agent is in yet. Try again once it has answered." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このエージェントがどの会話にいるか、まだ判別できません。返答があってからもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 暂时无法判断此 Agent 处于哪个对话。待其回复后再试一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 暫時無法判斷此 Agent 處於哪個對話。待其回覆後再試一次。"
+          }
+        }
+      }
+    },
     "Heeler can't tell which option is selected. Answer in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -35757,6 +36703,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 未能及時連線到 Agent 的終端機，因此沒有送出任何內容。請重試。"
+          }
+        }
+      }
+    },
+    "Heeler couldn't reach the Agent's terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HeelerはAgentのターミナルに接続できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 无法连接到 Agent 的终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 無法連線到 Agent 的終端機。"
           }
         }
       }
@@ -36622,6 +37590,28 @@
         }
       }
     },
+    "Heeler kept the saved data untouched. Every Host shows the standard buttons, and editing is paused until you reset." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存データはそのまま残してあります。すべてのホストで標準のボタンを表示し、リセットするまで編集は一時停止します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 保留了已保存的数据，未作改动。所有主机都显示标准按钮，重置之前暂停编辑。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 保留了已儲存的資料，未作更動。所有主機都顯示標準按鈕，重設之前暫停編輯。"
+          }
+        }
+      }
+    },
     "Heeler lists Amp threads by running amp on a macOS or Linux Host, and couldn't run it here." : {
       "localizations" : {
         "zh-Hans" : {
@@ -37031,12 +38021,81 @@
         }
       }
     },
+    "Heeler sent the answer but Claude Code hasn't confirmed it yet. Check the terminal before sending again." : {
+      "comment" : "Chat notice when a Claude Code answer is unconfirmed",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を送信しましたが、Claude Codeはまだ確認していません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Claude Code 尚未确认。再次发送前请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Claude Code 尚未確認。再次傳送前請檢查終端機。"
+          }
+        }
+      }
+    },
+    "Heeler sent the answer but Codex hasn't confirmed it yet. Check the terminal before sending again." : {
+      "comment" : "Chat notice when a Codex answer is unconfirmed",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を送信しましたが、Codexはまだ確認していません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Codex 尚未确认。再次发送前请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Codex 尚未確認。再次傳送前請檢查終端機。"
+          }
+        }
+      }
+    },
     "Heeler sent the answers and can't read Oh My Pi's review. Finish here or in the terminal." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 已发送回答，但无法读取 Oh My Pi 的确认页。请在此处或终端中完成。"
+          }
+        }
+      }
+    },
+    "Heeler sent the answers but Oh My Pi hasn't confirmed them yet. Check the terminal before sending again." : {
+      "comment" : "Chat notice when an Oh My Pi answer is unconfirmed",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を送信しましたが、Oh My Piはまだ確認していません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Oh My Pi 尚未确认。再次发送前请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Oh My Pi 尚未確認。再次傳送前請檢查終端機。"
           }
         }
       }
@@ -37307,6 +38366,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 會把這段對話寫入 %@ 上的一個檔案，並在對方 Agent 的輸入框裡放入一則關於該檔案的訊息。在你傳送之前不會傳送任何內容。"
+          }
+        }
+      }
+    },
+    "Heeler's extension can't reach this question. Answer it in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heelerの拡張機能はこの質問に接続できません。ターミナルで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 扩展无法连接到此问题。请在终端中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 擴充功能無法連線到此問題。請在終端機中回答。"
           }
         }
       }
@@ -39529,6 +40610,28 @@
         }
       }
     },
+    "Hidden" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隐藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隱藏"
+          }
+        }
+      }
+    },
     "Hidden Files Only" : {
       "localizations" : {
         "ja" : {
@@ -41471,24 +42574,24 @@
         }
       }
     },
-    "Image path inserted, but couldn't be copied." : {
+    "Image path inserted." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "画像のパスを挿入しましたが、コピーできませんでした。"
+            "value" : "画像のパスを挿入しました。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入图片路径，但无法拷贝。"
+            "value" : "已插入图片路径。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已插入圖片路徑，但無法複製。"
+            "value" : "已插入圖片路徑。"
           }
         }
       }
@@ -44442,6 +45545,29 @@
         }
       }
     },
+    "Launch Preset the Agent was started with" : {
+      "comment" : "Description of the launch_preset Agent List Field in the field picker.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントの起動に使った起動プリセット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动 Agent 时使用的启动预设"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動 Agent 時使用的啟動預設集"
+          }
+        }
+      }
+    },
     "Launch Presets" : {
       "localizations" : {
         "ja" : {
@@ -44713,6 +45839,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "左方向鍵"
+          }
+        }
+      }
+    },
+    "Left of the Text" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストの左"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文本左侧"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字左側"
           }
         }
       }
@@ -45022,6 +46170,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已連結的工作樹"
+          }
+        }
+      }
+    },
+    "Links" : {
+      "comment" : "Title of the sheet with the web links and file paths seen in the Agent's Attach terminal",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リンク"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結"
           }
         }
       }
@@ -47137,6 +48308,28 @@
         }
       }
     },
+    "Move Beside Send" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信の横へ移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到发送旁边"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到傳送旁邊"
+          }
+        }
+      }
+    },
     "Move Left" : {
       "localizations" : {
         "ja" : {
@@ -47231,6 +48424,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移到左側"
+          }
+        }
+      }
+    },
+    "Move to Left of the Text" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストの左へ移動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到文本左侧"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到文字左側"
           }
         }
       }
@@ -55991,6 +57206,28 @@
         }
       }
     },
+    "Opens button actions" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボタンの操作を開きます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开按钮操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟按鈕操作"
+          }
+        }
+      }
+    },
     "Opens field actions" : {
       "localizations" : {
         "ja" : {
@@ -58713,6 +59950,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "釘選"
+          }
+        }
+      }
+    },
+    "Pin Workspace" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースをピン留め"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置顶工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "釘選工作區"
           }
         }
       }
@@ -61970,6 +63229,28 @@
         }
       }
     },
+    "Reading the models from the Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストからモデルを読み込んでいます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在从主机读取模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在從主機讀取模型。"
+          }
+        }
+      }
+    },
     "Reading…" : {
       "localizations" : {
         "ja" : {
@@ -62968,6 +64249,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除帳號"
+          }
+        }
+      }
+    },
+    "Remove Bookmark" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマークを削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除書籤"
           }
         }
       }
@@ -64527,6 +65830,28 @@
         }
       }
     },
+    "Reset Saved Buttons" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したボタンをリセット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置已保存的按钮"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重設已儲存的按鈕"
+          }
+        }
+      }
+    },
     "Reset Saved Fields" : {
       "localizations" : {
         "ja" : {
@@ -64567,6 +65892,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要重設已儲存的 Agent 清單欄位嗎？"
+          }
+        }
+      }
+    },
+    "Reset saved Composer Buttons?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したコンポーザのボタンをリセットしますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置已保存的输入框按钮？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要重設已儲存的輸入框按鈕嗎？"
           }
         }
       }
@@ -67532,6 +68879,28 @@
         }
       }
     },
+    "Saved buttons can’t be read" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したボタンを読み込めません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取已保存的按钮"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取已儲存的按鈕"
+          }
+        }
+      }
+    },
     "Saved fields can’t be read" : {
       "localizations" : {
         "ja" : {
@@ -69965,6 +71334,28 @@
         }
       }
     },
+    "Show Beside Send" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信の横に表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示在发送旁边"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示在傳送旁邊"
+          }
+        }
+      }
+    },
     "Show Changes" : {
       "localizations" : {
         "ja" : {
@@ -70179,6 +71570,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示主机问题"
+          }
+        }
+      }
+    },
+    "Show Left of the Text" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストの左に表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示在文本左侧"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示在文字左側"
           }
         }
       }
@@ -71355,6 +72768,116 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示此主機無法連線的原因。"
+          }
+        }
+      }
+    },
+    "Side Chat" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問答"
+          }
+        }
+      }
+    },
+    "Side Chat isn't available right now. Ask in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットは現在利用できません。ターミナルで質問してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问答当前不可用。请在终端中提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問答目前無法使用。請在終端機中提問。"
+          }
+        }
+      }
+    },
+    "Side Chat opens after the first message. Send one first, or ask in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットは最初のメッセージの後に利用できます。まずメッセージを送るか、ターミナルで質問してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送第一条消息后即可使用附带问答。请先发一条消息，或在终端中提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送第一則訊息後即可使用附帶問答。請先傳送一則訊息，或在終端機中提問。"
+          }
+        }
+      }
+    },
+    "Side Question" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脇質問"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題"
+          }
+        }
+      }
+    },
+    "Side Question Dismissed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脇質問は閉じられました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题已关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題已關閉"
           }
         }
       }
@@ -73545,6 +75068,28 @@
         }
       }
     },
+    "Stop Answering" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を停止"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止回答"
+          }
+        }
+      }
+    },
     "Stop Connecting" : {
       "localizations" : {
         "ja" : {
@@ -75018,6 +76563,28 @@
         }
       }
     },
+    "Switching to %@ when the Agent is idle" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントがアイドルになったら %@ に切り替えます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 空闲时切换到 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理閒置時切換到 %@"
+          }
+        }
+      }
+    },
     "Switching…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -75586,6 +77153,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "為輸入框拍照需要使用相機。請在「設定」中允許存取相機。"
+          }
+        }
+      }
+    },
+    "Tap a button to move it, hide it or show it. Changes save right away." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボタンをタップすると、移動、非表示、表示ができます。変更はすぐに保存されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按按钮即可移动、隐藏或显示它。更改会立即保存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下按鈕即可移動、隱藏或顯示。變更會立即儲存。"
           }
         }
       }
@@ -76601,6 +78190,72 @@
         }
       }
     },
+    "That model doesn't support this thinking level." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルはこの思考レベルに対応していません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该模型不支持此推理强度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該模型不支援此推理強度。"
+          }
+        }
+      }
+    },
+    "That model has no API key on this Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルのAPIキーがこのホストにありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主机上没有该模型的 API 密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此主機上沒有該模型的 API 金鑰。"
+          }
+        }
+      }
+    },
+    "That model is no longer available on this Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモデルはこのホストで利用できなくなりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该模型在此主机上已不可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該模型在此主機上已不可用。"
+          }
+        }
+      }
+    },
     "That option isn't on the screen any more." : {
       "localizations" : {
         "ja" : {
@@ -76663,6 +78318,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agent 無法產生或儲存標題。"
+          }
+        }
+      }
+    },
+    "The Agent did not confirm the change." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが変更を確認しませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 未确认此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理未確認此變更。"
           }
         }
       }
@@ -77225,6 +78902,28 @@
         }
       }
     },
+    "The Agent refused the change." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが変更を拒否しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 拒绝了此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理拒絕了此變更。"
+          }
+        }
+      }
+    },
     "The Agent runs every tool without asking until you switch back." : {
       "comment" : "Message of the bypass permissions confirmation dialog.",
       "localizations" : {
@@ -77474,6 +79173,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agent 的輸入框已有文字。請先在終端機中送出或清除。若仍要送出，你的訊息會加到這段文字裡。"
+          }
+        }
+      }
+    },
+    "The Agent's input box didn't take the side question." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agentの入力欄がサイド質問を受け付けませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 的输入框没有接收这个附带问题。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 的輸入框沒有接收這個附帶問題。"
           }
         }
       }
@@ -77794,6 +79515,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Herdr Core 主機上的輸入框"
+          }
+        }
+      }
+    },
+    "The Composer shows only Add and Voice Input while its text is folded. A button an Agent's program does not support stays hidden for that Agent." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストを折りたたんでいる間、コンポーザには追加と音声入力だけが表示されます。Agent のプログラムが対応していないボタンは、その Agent では非表示のままです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文本折叠时，输入框只显示“添加”和“语音输入”。Agent 的程序不支持的按钮，对该 Agent 仍保持隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字摺疊時，輸入框只顯示「新增」和「語音輸入」。Agent 的程式不支援的按鈕，對該 Agent 仍保持隱藏。"
           }
         }
       }
@@ -84176,6 +85919,29 @@
         }
       }
     },
+    "The other %lld Hosts' buttons are replaced with %@'s and saved right away. Changes you make here later stay on %@." : {
+      "comment" : "Apply to other Hosts confirmation. %1$lld is the other Host count; %2$@ and %3$@ are this Host's name.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他の %1$lld 台のホストのボタンは %2$@ のボタンに置き換えられ、すぐに保存されます。この後ここで行う変更は %3$@ にだけ反映されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另外 %1$lld 台主机的按钮将替换为 %2$@ 的设置并立即保存。此后在此处所做的更改仅作用于 %3$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他 %1$lld 個主機的按鈕會被取代為 %2$@ 的設定並立即儲存。你之後在此所做的變更只會留在 %3$@。"
+          }
+        }
+      }
+    },
     "The other %lld Hosts' rows, right sides included, are replaced with %@'s and saved right away. Changes you make here later stay on %@." : {
       "comment" : "Apply to other Hosts confirmation. %1$lld is the other Host count; %2$@ and %3$@ are this Host's name.",
       "localizations" : {
@@ -84195,6 +85961,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "其他 %lld 個主機的列（含右側欄位）會被取代為 %@ 的設定並立即儲存。你之後在此所做的變更只會留在 %@。"
+          }
+        }
+      }
+    },
+    "The other Host's buttons are replaced with %@'s and saved right away. Changes you make here later stay on %@." : {
+      "comment" : "Apply to other Hosts confirmation. Both arguments are this Host's name.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他のホストのボタンは %1$@ のボタンに置き換えられ、すぐに保存されます。この後ここで行う変更は %2$@ にだけ反映されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一台主机的按钮将替换为 %1$@ 的设置并立即保存。此后在此处所做的更改仅作用于 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他主機的按鈕會被取代為 %1$@ 的設定並立即儲存。你之後在此所做的變更只會留在 %2$@。"
           }
         }
       }
@@ -84654,6 +86443,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "程式已遺失。新的 Shell 稍後會取而代之。"
+          }
+        }
+      }
+    },
+    "The prompt had already closed, so your answer wasn't sent." : {
+      "comment" : "Chat notice when a card answer found its prompt already gone",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロンプトはすでに閉じていたため、回答は送信されませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该提示已关闭，因此你的回答未发送。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該提示已關閉，因此你的回答未送出。"
           }
         }
       }
@@ -85261,6 +87073,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取已儲存的 Agent 清單欄位。沒有任何變更。請重設已儲存的欄位以重新開始。"
+          }
+        }
+      }
+    },
+    "The saved Composer Buttons could not be read. Nothing was changed. Reset Saved Buttons to start over." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したコンポーザのボタンを読み込めませんでした。何も変更していません。最初からやり直すには「保存したボタンをリセット」を使います。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取已保存的输入框按钮，未作任何更改。请重置已保存的按钮以重新开始。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取已儲存的輸入框按鈕，未作任何變更。請重設已儲存的按鈕以重新開始。"
           }
         }
       }
@@ -85876,6 +87710,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shell 指令已取消。"
+          }
+        }
+      }
+    },
+    "The side question failed." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイド質問に失敗しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题失败了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題失敗了。"
           }
         }
       }
@@ -86961,6 +88817,28 @@
         }
       }
     },
+    "The unreadable saved buttons are deleted. Every Host returns to the standard buttons and can be edited again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込めない保存済みのボタンは削除されます。すべてのホストが標準のボタンに戻り、再び編集できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取的已保存按钮将被删除。所有主机恢复为标准按钮，并可再次编辑。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取的已儲存按鈕將被刪除。所有主機恢復為標準按鈕，並可再次編輯。"
+          }
+        }
+      }
+    },
     "The unreadable saved fields are deleted. Every Host returns to its Herdr fields and can be edited again." : {
       "localizations" : {
         "ja" : {
@@ -87157,6 +89035,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主題"
+          }
+        }
+      }
+    },
+    "These buttons could not be saved." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボタンの配置を保存できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存这些按钮。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存這些按鈕。"
           }
         }
       }
@@ -90774,6 +92674,28 @@
         }
       }
     },
+    "This version can't change the thinking level." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このバージョンでは思考レベルを変更できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本无法更改推理强度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本無法變更推理強度。"
+          }
+        }
+      }
+    },
     "This version of Rex is not supported" : {
       "localizations" : {
         "zh-Hans" : {
@@ -91856,6 +93778,50 @@
         }
       }
     },
+    "Transcript is gone from %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記録は %@ から削除されました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记录已从 %@ 中删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記錄已從 %@ 中刪除"
+          }
+        }
+      }
+    },
+    "Transcript is gone from this Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記録はこのホストから削除されました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记录已从此主机中删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記錄已從此主機中刪除"
+          }
+        }
+      }
+    },
     "Tries again" : {
       "localizations" : {
         "ja" : {
@@ -92618,6 +94584,28 @@
         }
       }
     },
+    "Type a question first." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先に質問を入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先输入问题。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先輸入問題。"
+          }
+        }
+      }
+    },
     "Type an answer for this option first." : {
       "localizations" : {
         "ja" : {
@@ -93149,6 +95137,28 @@
         }
       }
     },
+    "Unpin Workspace" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースのピン留めを解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消置顶工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消釘選工作區"
+          }
+        }
+      }
+    },
     "Unpriced" : {
       "localizations" : {
         "ja" : {
@@ -93524,6 +95534,28 @@
         }
       }
     },
+    "Update Heeler's extension on this Host to switch models here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここでモデルを切り替えるには、このホストの Heeler 拡張機能を更新してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请更新此主机上的 Heeler 扩展，以便在此切换模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請更新此主機上的 Heeler 擴充功能，以便在此切換模型。"
+          }
+        }
+      }
+    },
     "Update Heeler, then reconnect." : {
       "localizations" : {
         "ja" : {
@@ -93780,6 +95812,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新步驟（%1$lld/%2$lld）"
+          }
+        }
+      }
+    },
+    "Update the Heeler plugin on this Host, then try again. Nothing was written." : {
+      "comment" : "Shown when the plugin has not placed the Claude Code answer script",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このHostのHeelerプラグインを更新してから、もう一度お試しください。何も書き込まれていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先更新此主机上的 Heeler 插件，然后重试。未写入任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先更新此主機上的 Heeler 外掛程式，然後再試一次。未寫入任何內容。"
           }
         }
       }
@@ -97069,6 +99124,28 @@
         }
       }
     },
+    "What are you working on right now?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今何に取り組んでいますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你现在在做什么？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你現在在做什麼？"
+          }
+        }
+      }
+    },
     "What gh printed" : {
       "localizations" : {
         "ja" : {
@@ -97087,6 +99164,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "gh 的輸出"
+          }
+        }
+      }
+    },
+    "What has changed so far?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここまでに何が変わりましたか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "到目前为止改了什么？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "到目前為止改了什麼？"
           }
         }
       }
@@ -97428,6 +99527,29 @@
         }
       }
     },
+    "With these hooks, Chat hands your answers to Claude Code instead of typing them. Needs the Heeler plugin on this Host." : {
+      "comment" : "Host detail footer for Claude Code answer hooks",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのフックを追加すると、Chatは回答を入力する代わりにClaude Codeへ直接渡します。このHostにHeelerプラグインが必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加这些钩子后，Chat 会把你的回答直接交给 Claude Code，而不是逐键输入。需要在此主机上安装 Heeler 插件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入這些掛鉤後，Chat 會把你的回答直接交給 Claude Code，而不是逐鍵輸入。需要在此主機上安裝 Heeler 外掛程式。"
+          }
+        }
+      }
+    },
     "Without it, a server that offers no encryption gets the user name and network secret in clear text: anyone on the network path can read them, change the network the server sends, or pose as the server." : {
       "comment" : "EasyTier encryption warning",
       "localizations" : {
@@ -97447,6 +99569,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "若不啟用，不提供加密的伺服器會以明文取得使用者名稱和網路密鑰：網路路徑上的任何人都能讀取它們、更改伺服器所指派的網路，或冒充該伺服器。"
+          }
+        }
+      }
+    },
+    "Won't interrupt the Agent" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agentを中断しません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不会打断 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不會打斷 Agent"
           }
         }
       }

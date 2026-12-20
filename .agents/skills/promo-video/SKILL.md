@@ -13,10 +13,10 @@ recording; it only picks the link in the post.
 
 ## 1. Settle the scenes
 
-Read the feature's `## [Unreleased]` or released entries in `CHANGELOG.md`.
-Propose one scene per way into the feature, each 15 to 40 seconds once cut,
-with its story: the repo, what the Agent is asked, what the viewer sees happen.
-Ask the maintainer to pick.
+Read the feature's `## [Unreleased]` or released entries in `CHANGELOG.md`, or
+its merged PRs when it has no entry yet. Propose one scene per way into the
+feature, each 15 to 40 seconds once cut, with its story: the repo, what the
+Agent is asked, what the viewer sees happen. Ask the maintainer to pick.
 
 Done when the maintainer has picked the scenes.
 
@@ -129,10 +129,10 @@ Done when the maintainer picked a version, or no music was asked for.
 
 Draft it for the platform the maintainer names, in English unless asked: what
 the feature lets someone do, how to reach it, and which clip goes where. Facts
-come from the CHANGELOG entries. The link is the App Store one in `README.md`
-once a released version has the feature (`gh release list`), else the
-TestFlight one beside it. On X, keep each post within 280 characters and a
-thread to three posts.
+come from the CHANGELOG entries or merged PRs of step 1. The link is the App
+Store one in `README.md` once a released version has the feature
+(`gh release list`), else the TestFlight one beside it. On X, keep each post
+within 280 characters and a thread to three posts.
 
 ## 10. Hand off
 

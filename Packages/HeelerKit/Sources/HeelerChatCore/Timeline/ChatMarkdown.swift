@@ -144,6 +144,11 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
         self.blankLineBefore = blankLineBefore
     }
 
+    package var codeSource: String? {
+        guard case .code = kind else { return nil }
+        return text
+    }
+
     package static func == (lhs: ChatMarkdownBlock, rhs: ChatMarkdownBlock) -> Bool {
         lhs.table == rhs.table
             && lhs.kind == rhs.kind

@@ -48,11 +48,15 @@ When no dedicated simulator is already leased for the task, create one (iPhone 1
 
 ### Build, install, and launch
 
-Build from the current checkout using `.ci/source-packages`, boot `<udid>`, install `Heeler.app`, and launch `dev.bybee.heeler`:
+Build every commit, baseline included, through the make targets (`sim-id`, `build-sim`, `build-device`): they reuse the compile cache shared by all checkouts and take the machine-wide build slot. `sim-id` builds the current checkout, boots `<udid>`, installs `Heeler.app`, and launches `dev.bybee.heeler`:
 
 ```sh
 make sim-id SIMULATOR_UDID=<udid> SIM_DESTINATION="platform=iOS Simulator,id=<udid>"
 ```
+
+`build-slot: all 1 build slot(s) busy (...); waiting` means another checkout is building; the build starts on its own when that one ends.
+
+LLDB resolves file-name breakpoints and Swift `expr` on these builds as usual. Debug info roots sources at `/^src` (the app's checkout, or a package's own directory), so before `source list` run `settings set target.source-map /^src <checkout>` for app sources, or `/^src <checkout>/Packages/<Package>` for that package's.
 
 ### Stage the scenario
 

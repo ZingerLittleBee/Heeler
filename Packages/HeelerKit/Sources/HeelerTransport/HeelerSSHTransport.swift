@@ -1264,6 +1264,13 @@ package actor HeelerSSHTransport: Transport {
         return AgyModelCatalog.parse(result.stdout)
     }
 
+    package func runPiModelBridge(_ script: Data) async throws -> String {
+        let result = try await runBoundedScript(
+            script, feature: String(localized: "Chat"), deadline: .seconds(14), remoteSeconds: 12,
+            timeoutMarkerPrefix: "__HEELER_PI_MODEL_TIMEOUT_", timedOut: .hostFileTimedOut, priority: .interactive)
+        return String(decoding: result.stdout, as: UTF8.self)
+    }
+
     package func runPiQuestionAnswer(_ script: Data) async throws -> String {
         let result = try await runBoundedScript(
             script, feature: String(localized: "Chat"), deadline: .seconds(8), remoteSeconds: 6,
@@ -1318,6 +1325,7 @@ package actor HeelerSSHTransport: Transport {
                 at: path,
                 offset: range.offset,
                 maxBytes: range.maxBytes,
+                skipFileSize: range.skipFileSize,
                 timeout: requestTimeout)
             await finishSessionFileRead(id: id, retiresChannel: false)
             return RemoteFileSlice(data: slice.data, length: slice.length)
@@ -1550,6 +1558,7 @@ package actor HeelerSSHTransport: Transport {
                 at: path,
                 offset: range.offset,
                 maxBytes: range.maxBytes,
+                skipFileSize: range.skipFileSize,
                 timeout: timeout)
             return RemoteFileSlice(data: slice.data, length: slice.length)
         }
@@ -2126,6 +2135,13 @@ package actor HeelerSSHTransport: Transport {
             method: "workspace.rename",
             params: params,
             decoding: WorkspaceInfoResponse.self)
+    }
+
+    package func reportPaneMetadata(_ params: PaneReportMetadataParams) async throws {
+        _ = try await request(
+            method: "pane.report_metadata",
+            params: params,
+            decoding: OkResponse.self)
     }
 
     // MARK: Notification plugin files
@@ -5943,6 +5959,16 @@ extension HeelerSSHTransport: RexHostConnection, RexHostProjects {
             throw TransportError.malformedResponse(String(localized: "The Host's shell did not finish looking for Agents."))
         }
         return found
+    }
+
+    package func openWebSocket(socketPath: String) async throws -> any HostWebSocket {
+        let channel = try await openRexDataChannel(socketPath: socketPath)
+        var options = WebSocketLink.Options()
+        options.maximumMessageBytes = 16 * 1024 * 1024
+        options.readAheadBytes = 16 * 1024 * 1024
+        options.handshakeDeadline = .seconds(5)
+        let link = try await WebSocketLink.connect(over: channel, path: "/", subprotocol: nil, options: options)
+        return HostWebSocketLink(link: link)
     }
 
     /// The control link holds the events slot, as a core link does.

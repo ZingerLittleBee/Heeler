@@ -110,6 +110,7 @@ struct ConsoleRowBuilderStamp: Equatable {
     let dynamicTypeSize: DynamicTypeSize
     let supportsMultipleWindows: Bool
     let hasSceneRouting: Bool
+    let usesFullScreenPush: Bool
 }
 
 struct ConsoleDetailBuilderStamp: Equatable {
@@ -307,6 +308,7 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
             subtitle: String,
             agentCount: Int,
             isCollapsed: Bool,
+            isPinned: Bool,
             accessibilityValue: String,
             checkouts: [CheckoutSummarySlice])
         case summary(

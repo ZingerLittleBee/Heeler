@@ -59,6 +59,7 @@ package final class ConsoleStore {
     package private(set) var terminals: [ConsoleTerminal] = []
     /// See `sceneDidEnd`.
     @ObservationIgnored private var endedScenes: Set<UUID> = []
+    @ObservationIgnored private var piModelSwitchers: [ConsoleAgent.ID: PiModelSwitcher] = [:]
     @ObservationIgnored private var closingAgentIDs: Set<ConsoleAgent.ID> = []
     private struct AgentViewer {
         let agent: ConsoleAgent.ID
@@ -588,7 +589,10 @@ package final class ConsoleStore {
     /// Shared with the Console list: a pin toggle must re-sort `agents` in
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
+    package let workspacePins: PinnedWorkspacesStore
+    package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
+    package let composerButtons: ComposerButtonLayoutStore
     @ObservationIgnored package let followRecords: ChatFollowRecordStore
     @ObservationIgnored private var checkedFollowRecords: Set<ConsoleAgent.ID> = []
     @ObservationIgnored private var restoredSwitchHolds: [ConsoleAgent.ID: ChatSwitchHold] = [:]
@@ -680,6 +684,7 @@ package final class ConsoleStore {
     package let cachedChats: ConsoleChatCache
     @ObservationIgnored private var chatPrefetchTasks: [Host.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var chatPrefetchActiveAgent: [Host.ID: ConsoleAgent.ID] = [:]
+    @ObservationIgnored private var claudeTaskRoots: [Host.ID: ClaudeTaskRoots] = [:]
     @ObservationIgnored private var chatPrefetched: [ConsoleAgent.ID: String] = [:]
     /// Prefetches that found no conversation yet, by the key they ran for.
     @ObservationIgnored private var chatPrefetchRetries: [ConsoleAgent.ID: (key: String, count: Int)] = [:]
@@ -749,7 +754,10 @@ package final class ConsoleStore {
         chatPrefetchRetryDelay: Duration = .seconds(5),
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
+        workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
+        bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
+        composerButtons: ComposerButtonLayoutStore = ComposerButtonLayoutStore(),
         followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
         chatCache: any ChatTranscriptCache = VolatileChatTranscriptCache(),
         hostFileCache: HostFileCache = HostFileCache(
@@ -832,7 +840,10 @@ package final class ConsoleStore {
         self.chatPrefetchRetryDelay = chatPrefetchRetryDelay
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
+        self.workspacePins = workspacePins
+        self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
+        self.composerButtons = composerButtons
         self.followRecords = followRecords
         self.makeSession = makeSession
         self.connectCore = connectCore
@@ -866,6 +877,10 @@ package final class ConsoleStore {
     package func togglePin(hostID: Host.ID, paneID: String) {
         pins.togglePin(hostID: hostID, paneID: paneID)
         rebuild()
+    }
+
+    package func toggleWorkspacePin(hostID: Host.ID, primaryKey: String, aliasKeys: [String] = []) {
+        workspacePins.togglePin(hostID: hostID, primaryKey: primaryKey, aliasKeys: aliasKeys)
     }
 
     /// Aligns Host projections with the catalog. Editing a Host replaces its
@@ -927,6 +942,7 @@ package final class ConsoleStore {
             chatPrefetchTasks[id]?.cancel()
             chatPrefetchTasks[id] = nil
             chatPrefetchActiveAgent[id] = nil
+            claudeTaskRoots[id] = nil
             chatPrefetched = chatPrefetched.filter { $0.key.hostID != id }
             chatPrefetchRetries = chatPrefetchRetries.filter { $0.key.hostID != id }
             chatPrefetchAwaitingTurnStatus = chatPrefetchAwaitingTurnStatus.filter {
@@ -990,6 +1006,7 @@ package final class ConsoleStore {
     /// Removes on-device caches owned by a Host explicitly removed by the user.
     package func forgetRemovedHost(_ hostID: Host.ID) async {
         followRecords.removeHost(hostID)
+        workspacePins.removePins(hostID: hostID)
         let previous = chatCacheRetention
         let task = Task { [chatCache, hostFileCache] in
             await previous?.value
@@ -1156,6 +1173,13 @@ package final class ConsoleStore {
 
     package func flushCoreHostMemory() {
         coreHostMemory.flush()
+    }
+
+    package func reloadIfAwaitingProtectedData() {
+        rowLayouts.reloadIfAwaitingProtectedData()
+        composerButtons.reloadIfAwaitingProtectedData()
+        pins.reloadIfAwaitingProtectedData()
+        workspacePins.reloadIfAwaitingProtectedData()
     }
 
     package func saveUnsentText() {
@@ -1618,6 +1642,21 @@ package final class ConsoleStore {
             await rex.verifyBannerRecipient(captured, for: id.paneID)
         else { return false }
         return hostStates[id.hostID]?.projection === rex
+    }
+
+    package func piModelSwitcher(for agent: ConsoleAgent, sessionID: String) -> PiModelSwitcher {
+        if let existing = piModelSwitchers[agent.id], existing.sessionID == sessionID { return existing }
+        let hostID = agent.hostID
+        let switcher = PiModelSwitcher(sessionID: sessionID) { [weak self] script in
+            guard let self else { throw CancellationError() }
+            return try await self.runPiModelBridge(script, on: hostID)
+        }
+        piModelSwitchers[agent.id] = switcher
+        return switcher
+    }
+
+    package func runPiModelBridge(_ script: Data, on hostID: Host.ID) async throws -> String {
+        try await projection(for: hostID).withHostServices { try await $0.runPiModelBridge(script) }
     }
 
     private func projection(for hostID: Host.ID) throws -> any ConsoleHostProjection {
@@ -2218,15 +2257,78 @@ package final class ConsoleStore {
                     try await self.pasteIntoAgent(text, paneID: paneID, on: hostID)
                 }))
         source.requiresIndependentInputSession = hostProjection is RexConsoleProjection
+        if program == .claude, hostProjection is HostConsoleProjection {
+            let live = HerdrTUIClaudeSession(
+                files: files,
+                processInfo: { [weak self] in
+                    guard let self else { throw TransportError.cancelled }
+                    return try await self.projection(for: hostID).processInfo(paneID: paneID)
+                },
+                processes: { [weak self] request in
+                    guard let self else { throw TransportError.cancelled }
+                    return try await self.projection(for: hostID)
+                        .withHostServices { try await $0.readProcesses(request) }
+                })
+            source.agentInfo = { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.liveChatAgentInfo(hostID: hostID, paneID: paneID, following: live)
+            }
+            source.movedTranscriptRoot = { live.configRoot(for: $0) }
+        }
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
         }
-        if program == .pi, !(hostProjection is RexConsoleProjection) {
+        if program == .claude, hostProjection is HostConsoleProjection {
+            let projection = hostProjection
+            let availability = ClaudeAnswer.Availability()
+            source.screen.prepareClaudeAnswer = { [weak self] choice, request in
+                guard let self, await !availability.skips else { return nil }
+                let info = try await self.projection(for: hostID).processInfo(paneID: paneID)
+                let pids = info.foregroundProcesses?.map(\.pid) ?? []
+                guard !pids.isEmpty else { return nil }
+                let listing = ClaudeAnswer.listScript(processIDs: pids)
+                let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(listing) }
+                if ClaudeAnswer.isOff(stdout: output) { await availability.noteOff() }
+                guard let decision = ClaudeAnswer.decision(choice, for: request, among: ClaudeAnswer.waiting(stdout: output))
+                else { return nil }
+                let script = ClaudeAnswer.deliveryScript(name: decision.name, payload: decision.payload)
+                return {
+                    ClaudeAnswer.outcome(
+                        stdout: try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) })
+                }
+            }
+        }
+        if program == .codex, hostProjection is HostConsoleProjection {
+            source.screen.answerCodex = { [weak self] choice in
+                guard let self,
+                    let tui = try await self.projection(for: hostID) as? HostConsoleProjection,
+                    let path = try await tui.codexSharedServerSocketPath(paneID: paneID)
+                else { return .absent }
+                let socket = try await tui.withHostServices { try await $0.openWebSocket(socketPath: path) }
+                return await CodexAnswer.deliver(choice, over: socket)
+            }
+        }
+        if program == .pi || program == .omp, !(hostProjection is RexConsoleProjection) {
             let projection = hostProjection
             source.screen.answerPiQuestion = { callID, payload in
                 let script = PiQuestionAnswer.deliveryScript(callID: callID, payload: payload)
                 let output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
                 return PiQuestionAnswer.outcome(stdout: output)
+            }
+            if program == .omp {
+                source.screen.piQuestionWaiting = { callID in
+                    let script = PiQuestionAnswer.waitingScript(callID: callID)
+                    let output = try? await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                    return output.map(PiQuestionAnswer.isWaiting(stdout:)) ?? false
+                }
+            }
+        }
+        if program == .claude, hostProjection is HostConsoleProjection {
+            source.screen.readHistory = { [weak self] in
+                guard let self, let tui = try await self.projection(for: hostID) as? HostConsoleProjection else {
+                    throw TransportError.cancelled
+                }
+                return try await tui.readAgentHistory(paneID, lines: 200)
             }
         }
         if program.pinsComposerToSession {
@@ -2682,7 +2784,8 @@ package final class ConsoleStore {
                     boundedRange = RemoteFileRange(
                         path: range.path,
                         offset: range.offset,
-                        maxBytes: Self.backgroundPrefetchReadChunk)
+                        maxBytes: Self.backgroundPrefetchReadChunk,
+                        skipFileSize: range.skipFileSize)
                 }
                 return try await liveChatHostFiles(for: hostID).read(boundedRange)
             },
@@ -2732,6 +2835,9 @@ package final class ConsoleStore {
             }
             return try await readHeadAndTail(path, headBytes, tailBytes, expectedSize)
         }
+        let roots = claudeTaskRoots[hostID] ?? ClaudeTaskRoots()
+        claudeTaskRoots[hostID] = roots
+        files.claudeTaskRoots = roots
         return files
     }
 
@@ -2946,11 +3052,16 @@ package final class ConsoleStore {
         }
     }
 
-    private func liveChatAgentInfo(hostID: Host.ID, paneID: String) async throws -> Agent {
+    private func liveChatAgentInfo(
+        hostID: Host.ID, paneID: String, following claude: HerdrTUIClaudeSession? = nil
+    ) async throws -> Agent {
         let origin = try projection(for: hostID)
         let generation = origin.transportGeneration
         let snapshot = origin.agentsByPane[paneID]
-        let fresh = try await origin.agentInfo(paneID: paneID)
+        var fresh = try await origin.agentInfo(paneID: paneID)
+        if let claude, hostPlatforms[hostID] == .posix {
+            fresh = await claude.follow(fresh)
+        }
         guard hostStates[hostID]?.projection === origin, origin.transportGeneration == generation,
             !origin.isAwaitingSnapshot else { throw TransportError.cancelled }
         let agentID = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
@@ -3201,6 +3312,10 @@ package final class ConsoleStore {
         return agent
     }
 
+    package func recordLaunchPreset(_ name: String, for id: ConsoleAgent.ID) {
+        hostStates[id.hostID]?.projection.recordLaunchPreset(name, paneID: id.paneID)
+    }
+
     /// Suspends until `id` is reported by its Host's sync machinery, its program
     /// has ended for good, or the timeout elapses. The new-agent flow (#12) opens the started Agent's
     /// terminal, and the row it navigates to exists only once the post-start
@@ -3224,12 +3339,24 @@ package final class ConsoleStore {
         _ identity: ShellTerminalIdentity, on hostID: Host.ID,
         timeout: Duration = .seconds(5)
     ) async -> ConsoleTerminal? {
+        await waitForTerminal(timeout: timeout) {
+            $0.hostID == hostID && $0.terminalID == identity.terminalID
+        }
+    }
+
+    package func waitForTerminal(
+        paneID: String, on hostID: Host.ID, timeout: Duration = .seconds(5)
+    ) async -> ConsoleTerminal? {
+        await waitForTerminal(timeout: timeout) { $0.hostID == hostID && $0.paneID == paneID }
+    }
+
+    private func waitForTerminal(
+        timeout: Duration, where matches: (ConsoleTerminal) -> Bool
+    ) async -> ConsoleTerminal? {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: timeout)
         while true {
-            if let terminal = terminals.first(where: {
-                $0.hostID == hostID && $0.terminalID == identity.terminalID
-            }) {
+            if let terminal = terminals.first(where: matches) {
                 return terminal
             }
             guard clock.now < deadline else { return nil }
@@ -4032,6 +4159,7 @@ package final class ConsoleStore {
                 case .herdrCore:
                     HerdrCoreConsoleProjection(
                         host: host, session: makeCoreSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate, herdrAppRename: herdrAppRename,
                         chatTypingClock: coreSendClock,
                         isNativeWindows: { [weak self] in
@@ -4046,6 +4174,7 @@ package final class ConsoleStore {
                 case .tmux:
                     TmuxConsoleProjection(
                         host: host, session: makeTmuxSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate,
                         sendClock: coreSendClock,
                         onPathsResolved: { [weak self, id = host.id] paths in
@@ -4059,6 +4188,7 @@ package final class ConsoleStore {
                 case .rex:
                     RexConsoleProjection(
                         host: host, session: makeRexSession(host), memory: coreHostMemory, pins: pins,
+                        workspacePins: workspacePins,
                         gitGate: gitGate,
                         onSeenMarksChanged: { [weak self, id = host.id] core, marks in
                             self?.onCoreSeenMarksChanged?(id, core, marks)
@@ -6043,6 +6173,29 @@ package final class ConsoleStore {
             })
     }
 
+    package func claudeAnswerHooksFlow(on hostID: Host.ID) -> ClaudeCodeHooksFlow {
+        let services: @MainActor @Sendable () async throws -> any HostServices = { [weak self] in
+            guard let self else { throw TransportError.cancelled }
+            return try await self.harnessEditServices(on: hostID)
+        }
+        return ClaudeCodeHooksFlow(
+            purpose: .answers,
+            services: services,
+            locate: {
+                let output = try await services().runPiQuestionAnswer(Data("printf '%s' \"$HOME\"\n".utf8))
+                guard output.hasPrefix("/") else {
+                    throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                }
+                return HostHelperProbe.Locations(home: output, dataHome: output, configHome: output)
+            },
+            place: {
+                let check = "[ -r \"$HOME/\(ClaudeAnswer.folder)/hook.sh\" ] && echo yes\n"
+                guard try await services().runPiQuestionAnswer(Data(check.utf8)).hasPrefix("yes") else {
+                    throw ClaudeAnswerHooks.ScriptMissing()
+                }
+            })
+    }
+
     package func configureDroidChatHook(_ action: DroidChatHook.Action, on hostID: Host.ID, keepingTo pin: TerminalCorePin?) async throws {
         guard capabilities(for: hostID).offersDroidChatHook else {
             throw TransportError.hostFeatureUnavailable(feature: String(localized: "Droid Chat hooks"))
@@ -6818,7 +6971,7 @@ extension ConsoleStore: NotificationTransportProvider {
         return PortPreviewSession(link: link, hostName: host.machineName, directory: directory, target: target)
     }
 
-    private func catalogHost(_ hostID: Host.ID) -> Host? {
+    package func catalogHost(_ hostID: Host.ID) -> Host? {
         catalog.first { $0.id == hostID }
     }
 
@@ -7361,6 +7514,31 @@ extension ConsoleStore: GitHubHostAccess {
 }
 
 extension ConsoleStore {
+    package func bookmarkableConversation(of agent: ConsoleAgent) async -> ResumableConversation? {
+        guard let id = await conversationHolders(on: agent.hostID).first(where: { $0.value.id == agent.id })?.key,
+            let separator = id.firstIndex(of: ":"),
+            let program = ResumableProgram(rawValue: String(id[..<separator]))
+        else { return nil }
+        return ResumableConversation(
+            program: program, sessionID: String(id[id.index(after: separator)...]), directory: agent.directory)
+    }
+
+    @discardableResult
+    package func bookmarkConversation(of agent: ConsoleAgent) async -> Bool {
+        guard let host = hostStates[agent.hostID]?.projection.host,
+            let conversation = await bookmarkableConversation(of: agent)
+        else {
+            outcomeNotices.append(
+                ConsoleOutcomeNotice(
+                    title: String(localized: "Couldn't Bookmark"),
+                    message: String(
+                        localized: "Heeler can't tell which conversation this Agent is in yet. Try again once it has answered.")))
+            return false
+        }
+        bookmarks.add(conversation, on: HostMachine.Connection(host))
+        return true
+    }
+
     package func chatTranscriptAdapter(for program: ChatProgram) -> ChatTranscriptAdapter? {
         chatAdapter(program)
     }

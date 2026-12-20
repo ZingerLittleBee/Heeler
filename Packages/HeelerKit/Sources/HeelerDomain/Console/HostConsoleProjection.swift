@@ -532,6 +532,48 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             threads: threads, launchesOnSharedServer: CodexLaunch.launchesOnSharedServer(info) == true)
     }
 
+    package func codexSharedServerSocketPath(paneID: String) async throws -> String? {
+        let info = try await processInfo(paneID: paneID)
+        guard CodexLaunch.launchesOnSharedServer(info) == true,
+            let group = info.foregroundProcessGroupID
+        else { return nil }
+        let root = String(group)
+        let facts = try await withHostServices {
+            try await $0.readProcesses(
+                .init(
+                    pids: [root],
+                    valuesOf: [HerdrCoreSessionBinder.homeVariable, HerdrCoreSessionBinder.codexHomeVariable],
+                    readsOpenFiles: true,
+                    argumentsAmong: HerdrCoreSessionBinder.codexDaemonArguments,
+                    descendantsOf: root))
+        }
+        return Self.codexSharedServerSocketPath(info: info, root: root, facts: facts)
+    }
+
+    nonisolated package static func codexSharedServerSocketPath(
+        info: PaneProcessInfo, root: String, facts: [String: HostProcessReader.Facts]
+    ) -> String? {
+        guard CodexLaunch.launchesOnSharedServer(info) == true,
+            case .value(let descendants)? = facts[root]?.descendants
+        else { return nil }
+        let codexes = ([root] + descendants).compactMap { facts[$0] }.filter {
+            $0.name == ChatProgram.codex.rawValue && !HerdrCoreSessionBinder.isCodexDaemon($0)
+        }
+        guard !codexes.isEmpty else { return nil }
+        var homes: Set<String> = []
+        for codex in codexes {
+            guard case .value = codex.openFiles,
+                HerdrCoreSessionBinder.rollouts(heldBy: codex).isEmpty,
+                !HerdrCoreSessionBinder.holdsAThreadLock(codex),
+                let codexHome = HerdrCoreSessionBinder.configRoot(
+                    of: codex, variable: HerdrCoreSessionBinder.codexHomeVariable, underHome: ".codex")
+            else { return nil }
+            homes.insert(codexHome)
+        }
+        guard homes.count == 1, let codexHome = homes.first else { return nil }
+        return CodexLaunch.controlSocketPath(codexHome: codexHome)
+    }
+
     package func fileStager(beside _: String, keepingTo _: TerminalCorePin) -> FileStager {
         let session = session
         return { file, reporter in
@@ -612,6 +654,17 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }.value
     }
 
+    package func readAgentHistory(_ paneID: String, lines: Int) async throws -> ANSIScreen {
+        let read = try await session.withTransport { transport in
+            try await transport.readAgent(
+                AgentReadParams(source: .recent, target: paneID, format: .ansi, lines: lines, stripANSI: false))
+        }
+        let text = read.text
+        return await Task.detached(priority: .userInitiated) {
+            ANSIScreenDecoder.decode(text)
+        }.value
+    }
+
     package func readTerminalScreen(_ paneID: String) async throws -> ANSIScreen {
         let read = try await session.withTransport { transport in
             try await transport.readPane(
@@ -666,6 +719,22 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }
         scheduleResync()
         return agent
+    }
+
+    package func recordLaunchPreset(_ name: String, paneID: String) {
+        Task { [weak self, session] in
+            do {
+                try await session.withTransportOnce { transport in
+                    try await transport.reportPaneMetadata(
+                        PaneReportMetadataParams(
+                            paneID: paneID, source: "heeler",
+                            tokens: [AgentRowToken.launchPreset.rawValue: name]))
+                }
+            } catch {
+                return
+            }
+            self?.scheduleResync()
+        }
     }
 
     package func availableAgentKinds() async throws -> [SupportedAgentKind] {

@@ -366,8 +366,10 @@ struct HostListView: View {
                 .accessibilityIdentifier("hosts.sort.reorder")
             }
         } label: {
-            Label("Sort Hosts", systemImage: "arrow.up.arrow.down")
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.system(size: 14, weight: .medium))
         }
+        .accessibilityLabel("Sort Hosts")
         .accessibilityIdentifier("hosts.sort.menu")
         .accessibilityValue(store.sortOrder.title)
     }

@@ -33,6 +33,10 @@ struct WorkspaceTerminalDetailView: View {
     @State private var closeFailure: String?
     @State private var isCreatingTerminal = false
     @State private var createFailure: String?
+    @State private var tabRename: TabRenameRequest?
+    @State private var movePaneRequest: MovePaneRequest?
+    @State private var isFollowingMove = false
+    @State private var tools = ShellTerminalWorkspacePresentation()
     @State private var retryID = 0
     @State private var certProfileStore = SSHCertificateProfileStore.shared
     @State private var certRenewal = SSHCertificateRenewalController()
@@ -78,7 +82,8 @@ struct WorkspaceTerminalDetailView: View {
     }
 
     private var isMissing: Bool {
-        console.hostStatuses[terminal.hostID] == .connected
+        movePaneRequest == nil && !isFollowingMove
+            && console.hostStatuses[terminal.hostID] == .connected
             && !console.hostsAwaitingSnapshot.contains(terminal.hostID)
             && !console.terminals.contains(where: { $0.id == terminal.id && $0.terminalID == terminal.terminalID })
     }
@@ -131,6 +136,12 @@ struct WorkspaceTerminalDetailView: View {
                     let copyablePaneID = capabilities.copyablePaneID(terminal.paneID)
                     let certificateProfileID = console.certificateProfileID(for: terminal.hostID)
                     let isHostConnected = console.hostStatuses[terminal.hostID] == .connected
+                    let checkout = console.workspaces(for: terminal.hostID)
+                        .first { $0.id == terminal.workspaceID }?.checkout
+                    let offers = ShellTerminalWorkspaceOffers(
+                        capabilities: capabilities,
+                        platformIsNativeWindows: console.hostPlatforms[terminal.hostID] == .nativeWindows,
+                        workspaceID: terminal.workspaceID, checkout: checkout, directory: terminal.cwd)
                     KeyedContent(
                         key: WorkspaceShellSurfaceKey(
                             entryID: ObjectIdentifier(entry),
@@ -142,6 +153,11 @@ struct WorkspaceTerminalDetailView: View {
                             finishedMessage: finishedMessage,
                             hostName: hostName,
                             copyablePaneID: copyablePaneID,
+                            offersRenameTab: capabilities.renamesExistingTabs,
+                            offersMovePane: capabilities.movesPanes,
+                            workspaceOffers: offers,
+                            directory: terminal.cwd,
+                            workspaceLabel: terminal.workspaceLabel,
                             certificateProfileID: certificateProfileID,
                             isHostConnected: isHostConnected,
                             drawerTerminals: drawer?.terminals,
@@ -168,6 +184,21 @@ struct WorkspaceTerminalDetailView: View {
                             hostName: hostName,
                             backTitle: backTitle,
                             copyablePaneID: copyablePaneID,
+                            onRenameTab: capabilities.renamesExistingTabs
+                                ? { @MainActor @Sendable in renameTab() } : nil,
+                            onMovePane: capabilities.movesPanes
+                                ? { @MainActor @Sendable in movePane() } : nil,
+                            onShowChanges: offers.changes
+                                ? { @MainActor @Sendable in
+                                    tools.openChanges(in: terminal.cwd, of: terminal, console: console)
+                                } : nil,
+                            onShowFiles: offers.files
+                                ? { @MainActor @Sendable in tools.openFiles(of: terminal, console: console) }
+                                : nil,
+                            onShowWorktreeDetails: offers.worktree
+                                ? { @MainActor @Sendable in if let checkout { showWorktree(checkout) } } : nil,
+                            onRenameWorkspace: offers.renameWorkspace
+                                ? { @MainActor @Sendable in tools.isRenamingWorkspace = true } : nil,
                             workspaceDrawer: drawer,
                             keyboardHandoff: keyboardHandoff,
                             backReturnsToAgent: false,
@@ -316,6 +347,15 @@ struct WorkspaceTerminalDetailView: View {
         } message: {
             Text(createFailure ?? "")
         }
+        .modifier(TabRenameSheetPresenter(request: $tabRename, console: console))
+        .modifier(MovePaneSheetPresenter(request: $movePaneRequest, console: console) { _, paneID in
+            followMove(to: paneID)
+        })
+        .modifier(ShellTerminalWorkspaceSheets(
+            presentation: tools, terminal: terminal, console: console, corePin: corePin))
+        .modifier(ConsoleDetailPresentationRegistration(
+            agentID: .init(hostID: terminal.hostID, paneID: terminal.paneID),
+            isPresenting: tabRename != nil || movePaneRequest != nil || tools.isPresenting))
         .portPreview(console: console, hostID: terminal.hostID, directory: terminal.pane.cwd)
         .sshCertificateRenewalSheets(controller: certRenewal)
         .retryAfterCertificateReconnect(
@@ -335,6 +375,19 @@ struct WorkspaceTerminalDetailView: View {
             guard startedAgentID == id else { return }
             onSelectAgent(id)
         }
+    }
+
+    private func showWorktree(_ checkout: RepositoryCheckout) {
+        let offersChanges = console.capabilities(for: terminal.hostID)
+            .offersChanges(directory: checkout.checkoutPath)
+        tools.worktree = .forWorkspace(
+            terminal.workspaceID, label: terminal.workspaceLabel, checkout: checkout,
+            on: terminal.hostID, host: console.catalogHost(terminal.hostID), console: console,
+            corePin: corePin,
+            showChanges: offersChanges
+                ? { directory in tools.isShowingWorktree = tools.worktreeChanges.stage(directory) }
+                : nil)
+        tools.isShowingWorktree = true
     }
 
     private var workspaceDrawer: WorkspaceTerminalDrawer? {
@@ -478,6 +531,33 @@ struct WorkspaceTerminalDetailView: View {
         }
     }
 
+    private var listedTerminal: ConsoleTerminal {
+        console.terminals.first { $0.id == terminal.id } ?? terminal
+    }
+
+    private func renameTab() {
+        let current = listedTerminal
+        tabRename = TabRenameRequest(
+            hostID: current.hostID, tabID: current.tabID, label: current.tabLabel ?? "",
+            instance: corePin.joined)
+    }
+
+    private func movePane() {
+        movePaneRequest = MovePaneRequest(terminal: listedTerminal, instance: corePin.joined)
+    }
+
+    private func followMove(to paneID: String) {
+        guard paneID != terminal.paneID else { return }
+        isFollowingMove = true
+        Task { @MainActor in
+            defer { isFollowingMove = false }
+            guard let target = await console.waitForTerminal(paneID: paneID, on: terminal.hostID),
+                isSelected()
+            else { return }
+            onSelectTerminal(target)
+        }
+    }
+
     private func closeTerminal() {
         guard !isClosing else { return }
         isClosing = true
@@ -504,6 +584,11 @@ private struct WorkspaceShellSurfaceKey: Equatable, Sendable {
     let finishedMessage: String?
     let hostName: String?
     let copyablePaneID: String?
+    let offersRenameTab: Bool
+    let offersMovePane: Bool
+    let workspaceOffers: ShellTerminalWorkspaceOffers
+    let directory: String
+    let workspaceLabel: String?
     let certificateProfileID: String?
     let isHostConnected: Bool
     let drawerTerminals: [ConsoleTerminal]?

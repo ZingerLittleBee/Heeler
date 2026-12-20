@@ -66,6 +66,27 @@ struct ConsoleTerminalInventoryTests {
         try await waitUntil { store.terminals.map(\.paneID) == ["split"] }
     }
 
+    @Test func aMovedPaneIsFoundByItsNewIDOnceItLists() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(snapshot: snapshot(panes: [pane("shell")]))
+        let store = makeStore([host.id: transport])
+        defer { store.setHosts([]) }
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil { store.terminals.count == 1 }
+        try await transport.waitForLiveSubscription(containing: [.global(.paneCreated)])
+        #expect(await store.waitForTerminal(paneID: "moved", on: host.id, timeout: .zero) == nil)
+
+        let moved = Task { await store.waitForTerminal(paneID: "moved", on: host.id) }
+        await transport.setSnapshot(snapshot(panes: [pane("moved", workspace: "w2", tab: "w2:t1")]))
+        #expect(
+            await transport.emit(
+                HerdrEvent(kind: GlobalEventKind.paneCreated.kind, data: .object([:])))
+                == true)
+
+        #expect(await moved.value?.workspaceID == "w2")
+    }
+
     @Test func frequentPaneUpdatesRefreshMetadataWithoutSnapshotRequests() async throws {
         let host = Host.fixture()
         let transport = ScriptedTransport(snapshot: snapshot(panes: [pane("shell")]))

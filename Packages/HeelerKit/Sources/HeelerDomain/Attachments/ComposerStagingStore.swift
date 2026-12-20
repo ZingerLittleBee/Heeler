@@ -130,9 +130,9 @@ package final class ComposerStagingStore {
         fileprivate func inserted(copied: Bool) -> String {
             switch (self, copied) {
             case (.image, true): String(localized: "Image path inserted and copied.")
-            case (.image, false): String(localized: "Image path inserted, but couldn't be copied.")
+            case (.image, false): String(localized: "Image path inserted.")
             case (.file, true): String(localized: "File path inserted and copied.")
-            case (.file, false): String(localized: "File path inserted, but couldn't be copied.")
+            case (.file, false): String(localized: "File path inserted.")
             }
         }
 
@@ -602,13 +602,8 @@ package final class ComposerStagingStore {
             discardRetainedPreparedSource()
         }
 
-        var copied = false
-        do {
-            try clipboard.copy(staged.path)
-            copied = true
-        } catch {}
         state = .completed(
-            Outcome(medium: staged.medium, path: staged.path, copied: copied))
+            Outcome(medium: staged.medium, path: staged.path, copied: false))
         if isPill {
             composer.imageStagingDidComplete(
                 operationID: operationID,
@@ -617,18 +612,16 @@ package final class ComposerStagingStore {
         } else if insertsPathIntoComposer {
             composer.insertPathIntoDraft(staged.path)
         }
-        // Nothing is left to do with a path that was copied: the line goes by itself.
-        if copied { dismissCompleted(operationID, after: Self.completedLinger) }
+        dismissCompleted(operationID, after: Self.completedLinger)
         publish(.completed(id: operationID, path: staged.path))
     }
 
-    /// How long a copied path's line stays before it goes by itself.
     package static let completedLinger: Duration = .seconds(2)
 
     private func dismissCompleted(_ id: UInt64, after delay: Duration) {
         Task { [weak self] in
             try? await Task.sleep(for: delay)
-            guard let self, id == self.operationID, case .completed(let outcome) = self.state, outcome.copied
+            guard let self, id == self.operationID, case .completed = self.state
             else { return }
             self.dismiss()
         }
@@ -849,7 +842,7 @@ package final class ComposerStagingStore {
         case .completed(let outcome):
             let title = outcome.medium.inserted(copied: outcome.copied)
             return Presentation(
-                icon: outcome.copied ? "checkmark.circle" : "info.circle",
+                icon: "checkmark.circle",
                 title: title,
                 accessibilityLabel: title,
                 commands: outcome.copied ? [.dismiss] : [.copyPath, .dismiss])

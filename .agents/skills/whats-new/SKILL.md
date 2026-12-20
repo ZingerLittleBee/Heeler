@@ -16,8 +16,10 @@ yourself and list them in the report.
 
 ## 1. Pick the features
 
-Read `## [Unreleased]` in `CHANGELOG.md`. A candidate is an Added or Changed
-entry that changes how someone uses the app and that no highlight covers yet.
+Read `## [Unreleased]` in `CHANGELOG.md`, then the PRs merged since the last
+release for features without an entry: the maintainer writes entries only at
+release time. A candidate is an added or changed feature that changes how
+someone uses the app and that no highlight covers yet.
 Fixes, wording, performance, docs, the website and CI are not candidates.
 
 For each candidate settle four things:
@@ -131,8 +133,8 @@ or its still shown, and its action and tip worked.
 
 Commit the catalog, media, project and code as
 `feat(whats-new): highlight <features>`, and the strings as
-`chore(whats-new): add the <version> highlight strings`. The features already
-have changelog entries; highlights add none.
+`chore(whats-new): add the <version> highlight strings`. Leave `CHANGELOG.md`
+alone.
 
 Stop the driver, run `store-shots.py down` and delete the simulator. Report the
 contact sheet, the sheet captures, the commits and the choices made without

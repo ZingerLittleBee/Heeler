@@ -15,7 +15,7 @@ package struct AgentChatSource: Sendable {
     /// Re-reads the Agent's record (`agent.get`). herdr reports a changed
     /// session through no event, so Chat asks after status changes, and
     /// every few seconds while it shows an idle Agent.
-    package let agentInfo: @Sendable () async throws -> Agent
+    package var agentInfo: @Sendable () async throws -> Agent
     package let cache: any ChatTranscriptCache
     package let adapter: ChatTranscriptAdapter
     /// Where images Chat reads whole from the Host are kept, so showing one
@@ -31,6 +31,7 @@ package struct AgentChatSource: Sendable {
     package var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
     package var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
     package var sessionSeed: @MainActor @Sendable () -> AgentSessionSeed? = { nil }
+    package var movedTranscriptRoot: (@MainActor @Sendable (ConversationReference) -> String?)? = nil
     package var onConversationFollowed: (@MainActor @Sendable () -> Void)? = nil
     package var rememberSwitch: (@MainActor @Sendable (_ reported: String?, _ target: String) -> Void)? = nil
     package var forgetSwitch: (@MainActor @Sendable () -> Void)? = nil
@@ -173,19 +174,26 @@ package enum ChatPickConfirmation: Equatable, Sendable {
 package enum ChatCandidatePreview: Equatable, Sendable {
     case conversation(title: String?, entries: [ChatEntry])
     case unreadable(String)
+    case missing(String)
 
     private static let entryLimit = 40
 
     package static func read(
         _ reference: ConversationReference, cacheKey: ChatCacheKey, files: ChatHostFiles,
         adapter: ChatTranscriptAdapter, transcriptRoot: String?, directories: [String],
-        context: ChatProjectionContext, now: @escaping @Sendable () -> Date
+        context: ChatProjectionContext, reportsMissing: Bool = false, now: @escaping @Sendable () -> Date
     ) async -> Self {
         let engine = ChatConversationEngine(
             reference: reference, cacheKey: cacheKey, files: files, cache: VolatileChatTranscriptCache(),
             adapter: adapter, transcriptRoot: transcriptRoot, now: now)
         let snapshot = await engine.open(directories: directories, context: context)
-        if case .unavailable(let reason) = snapshot.phase { return .unreadable(reason.explanation) }
+        if case .unavailable(let reason) = snapshot.phase {
+            switch reason {
+            case .notFound(searchedAll: true), .awaitingFirstMessage:
+                return reportsMissing ? .missing(reason.explanation) : .unreadable(reason.explanation)
+            default: return .unreadable(reason.explanation)
+            }
+        }
         if let failure = snapshot.readFailure { return .unreadable(failure.presentation.message) }
         let entries = snapshot.transcript.entries.filter { entry in
             switch entry.content {
@@ -237,6 +245,7 @@ package final class AgentChatStore {
     package struct Timing: Sendable {
         package var activeInterval: Duration = .seconds(1)
         package var idleInterval: Duration = .seconds(4)
+        package var visibleIdleInterval: Duration = .seconds(2)
         /// The active pace of a conversation read by query, each read an
         /// exec on the Host (ADR 0025).
         package var queryActiveInterval: Duration = .seconds(2)
@@ -300,6 +309,7 @@ package final class AgentChatStore {
         package init(
             activeInterval: Duration = .seconds(1),
             idleInterval: Duration = .seconds(4),
+            visibleIdleInterval: Duration? = nil,
             queryActiveInterval: Duration = .seconds(2),
             timeoutBackoff: [TimeInterval] = [5, 10, 20, 30],
             activeLinger: TimeInterval = 15,
@@ -321,6 +331,7 @@ package final class AgentChatStore {
         ) {
             self.activeInterval = activeInterval
             self.idleInterval = idleInterval
+            self.visibleIdleInterval = visibleIdleInterval ?? min(idleInterval, .seconds(2))
             self.queryActiveInterval = queryActiveInterval
             self.timeoutBackoff = timeoutBackoff
             self.activeLinger = activeLinger
@@ -490,6 +501,12 @@ package final class AgentChatStore {
     /// Antigravity CLI's native Swarm (`members.json`, `board.jsonl`, member
     /// transcripts, and narrator `view.json`), as last read.
     package private(set) var agySwarm: AgySwarmSnapshot?
+    package private(set) var agySideQuestions: AgySideQuestionSnapshot?
+    package private(set) var sideChat = ChatSideChat()
+    @ObservationIgnored private var stoppingSideQuestions: [UUID: Task<ChatSideQuestionControl.Outcome, Never>] = [:]
+    @ObservationIgnored private var dismissingSideQuestionOverlays: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var dismissedSideQuestionOverlays: Set<UUID> = []
+    @ObservationIgnored private var sideQuestionsHoldActivePace = false
     package private(set) var artifacts = ChatArtifactSnapshot()
     /// Isolated boolean for `ChatTurnSignals.isBackgroundWorkRunning` so 1-second
     /// Swarm / Background Work progress updates do not invalidate `AgentChatSurfaceView`.
@@ -1019,6 +1036,7 @@ package final class AgentChatStore {
     @ObservationIgnored private var agyFileEvidence: [String: ChatBackgroundWorkEvidence] = [:]
     @ObservationIgnored private var agyScreenEvidence: [String: ChatBackgroundWorkEvidence] = [:]
     @ObservationIgnored private var rawAgySwarm: AgySwarmSnapshot?
+    @ObservationIgnored private var rawAgySideQuestions: AgySideQuestionSnapshot?
     @ObservationIgnored private var artifactSideScan = ChatArtifactSideScanResult()
     @ObservationIgnored private var artifactRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var needsAgyScreenCheck = true
@@ -1278,6 +1296,11 @@ package final class AgentChatStore {
         retiredStripStepsOffset = nil
         rawAgySwarm = nil
         agySwarm = nil
+        rawAgySideQuestions = nil
+        agySideQuestions = nil
+        sideQuestionsHoldActivePace = false
+        cancelSideQuestionOverlayDismissals()
+        if sideChat != ChatSideChat() { sideChat = ChatSideChat() }
         artifactRefreshTask?.cancel()
         artifactRefreshTask = nil
         artifactSideScan = ChatArtifactSideScanResult()
@@ -1555,6 +1578,149 @@ package final class AgentChatStore {
         }
         return await engine.agySwarmOutput(of: conversationID, tool: tool)
     }
+
+    package var supportsSideChat: Bool {
+        ChatSideQuestionRules.supports(program)
+    }
+
+    @discardableResult
+    package func beginSideQuestion(_ question: String, id: UUID = UUID()) -> UUID {
+        sideChat.ask(question, id: id, at: now())
+        return id
+    }
+
+    package func sideQuestionDidSend(_ id: UUID, messageID: UUID?) {
+        sideChat.sent(id, messageID: messageID)
+        Task { [engine] in await engine?.wakeSideQuestions() }
+        wake()
+    }
+
+    package func sideQuestionWasRefused(_ id: UUID) {
+        sideChat.withdraw(id)
+    }
+
+    package func sideQuestionDidFail(_ id: UUID, reason: String) {
+        sideChat.fail(id, reason: reason)
+    }
+
+    package func syncSideQuestionDelivery(_ states: [UUID: AgentComposerStore.DeliveryState]) {
+        for entry in sideChat.entries where entry.state.isActive && entry.sourceID == nil {
+            guard let messageID = entry.messageID, let state = states[messageID] else { continue }
+            switch state {
+            case .failed(let detail):
+                sideChat.fail(entry.id, reason: detail)
+            case .undelivered:
+                sideChat.fail(entry.id, reason: Self.sideQuestionNotTaken)
+            case .outcomeUnknown:
+                sideChat.markUnconfirmed(entry.id)
+            case .sending, .delivered:
+                break
+            }
+        }
+    }
+
+    package func isSideQuestionObserved(_ messageID: UUID) -> Bool {
+        sideChat.entries.contains { $0.messageID == messageID && $0.sourceID != nil }
+    }
+
+    package var observedSideQuestionMessages: Set<UUID> {
+        Set(sideChat.entries.filter { $0.sourceID != nil }.compactMap(\.messageID))
+    }
+
+    package func stopSideQuestion(_ id: UUID) async -> ChatSideQuestionControl.Outcome {
+        if let stopping = stoppingSideQuestions[id] { return await stopping.value }
+        guard let entry = sideChat.entry(id), entry.state == .answering else { return .notShowing }
+        let stopping = Task { [program, screenIO] in
+            await ChatSideQuestionControl.stop(question: entry.question, program: program, io: screenIO)
+        }
+        stoppingSideQuestions[id] = stopping
+        let outcome = await stopping.value
+        stoppingSideQuestions[id] = nil
+        switch outcome {
+        case .sent:
+            sideChat.cancel(id)
+            if ChatSideQuestionRules.dismissesFinishedOverlay(program) {
+                scheduleSideQuestionOverlayDismissal(id: id, question: entry.question, delayFirst: true)
+            }
+            Task { [engine] in await engine?.wakeSideQuestions() }
+            wake()
+        case .notShowing:
+            Task { [engine] in await engine?.wakeSideQuestions() }
+            wake()
+        case .failed:
+            break
+        }
+        return outcome
+    }
+
+    package func clearSideChat() async -> String? {
+        let cleared = Set(sideChat.entries.map(\.id))
+        if let active = sideChat.activeEntry,
+            case .failed(let reason) = await stopSideQuestion(active.id)
+        {
+            return reason
+        }
+        sideChat.clear(cleared)
+        return nil
+    }
+
+    package func markSideChatRead() {
+        guard sideChat.unreadCount > 0 else { return }
+        sideChat.markRead()
+    }
+
+    private func observeSideQuestions(_ poll: ChatSideQuestionPoll) {
+        guard isHostConnected, poll.isLive else { return }
+        let previous = sideChat
+        var next = sideChat
+        next.observe(poll.observations, at: now())
+        next.expireUnmatched(at: now())
+        if next != sideChat { sideChat = next }
+        guard ChatSideQuestionRules.dismissesFinishedOverlay(program) else { return }
+        for entry in next.entries where entry.origin == .chat && !dismissedSideQuestionOverlays.contains(entry.id) {
+            let settled: Bool
+            switch entry.state {
+            case .answered, .failed, .cancelled:
+                settled = true
+            case .asking, .answering, .unconfirmed:
+                settled = false
+            }
+            guard settled else { continue }
+            let wasPending = previous.entry(entry.id).map { $0.state.isActive || $0.state == .unconfirmed } ?? false
+            guard wasPending else { continue }
+            scheduleSideQuestionOverlayDismissal(id: entry.id, question: entry.question, delayFirst: false)
+        }
+    }
+
+    private func scheduleSideQuestionOverlayDismissal(id: UUID, question: String, delayFirst: Bool) {
+        guard dismissedSideQuestionOverlays.insert(id).inserted else { return }
+        let generation = conversationGeneration
+        let program = program
+        let screenIO = screenIO
+        dismissingSideQuestionOverlays[id]?.cancel()
+        dismissingSideQuestionOverlays[id] = Task { [weak self] in
+            defer { self?.dismissingSideQuestionOverlays[id] = nil }
+            if delayFirst {
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            guard !Task.isCancelled, let self, self.conversationGeneration == generation, !self.hasEnded else { return }
+            let first = await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO)
+            guard delayFirst, first == .notShowing else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, self.conversationGeneration == generation, !self.hasEnded else { return }
+            _ = await ChatSideQuestionControl.dismiss(question: question, program: program, io: screenIO)
+        }
+    }
+
+    private func cancelSideQuestionOverlayDismissals() {
+        for task in dismissingSideQuestionOverlays.values {
+            task.cancel()
+        }
+        dismissingSideQuestionOverlays.removeAll()
+        dismissedSideQuestionOverlays.removeAll()
+    }
+
+    package static let sideQuestionNotTaken = String(localized: "The Agent's input box didn't take the side question.")
 
     package func loadAgentTranscript(
         agentID: String, isWorking: Bool, loadsEarlier: Bool = false
@@ -2303,6 +2469,16 @@ package final class AgentChatStore {
                 }
             }
         }
+        if olderRequest == nil, ChatSideQuestionRules.supports(program), polled || opened,
+            case .following = snapshot.phase, snapshot.readFailure == nil
+        {
+            let poll = await engine.followSideQuestions(expectingActivity: sideChat.isAnswering)
+            if engine === self.engine {
+                rawAgySideQuestions = poll.agySnapshot
+                sideQuestionsHoldActivePace = poll.holdsActivePace
+                observeSideQuestions(poll)
+            }
+        }
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
         if olderRequest == nil, polled || opened,
             case .following = snapshot.phase, snapshot.readFailure == nil,
@@ -2657,8 +2833,15 @@ package final class AgentChatStore {
         }
         // herdr can report the Agent idle while its program still runs
         // work in the background.
-        if backgroundWork.holdsActivePace || agySwarm?.holdsActivePace == true { return active }
-        return timing.idleInterval
+        if backgroundWork.holdsActivePace
+            || agySwarm?.holdsActivePace == true
+            || agySideQuestions?.holdsActivePace == true
+            || sideQuestionsHoldActivePace
+            || sideChat.isAnswering
+        { return active }
+        return isVisible
+            ? max(active, min(timing.idleInterval, timing.visibleIdleInterval))
+            : timing.idleInterval
     }
 
     private func readTimedOutConversationNow() {
@@ -3415,6 +3598,10 @@ package final class AgentChatStore {
         let unfollowedGeneration =
             (previousFollowed == nil || (sameSession && !hasReadLive)) ? conversationGeneration : nil
         followed = target
+        if !sameSession {
+            cancelSideQuestionOverlayDismissals()
+            if sideChat != ChatSideChat() { sideChat = ChatSideChat() }
+        }
         let seed = target.flatMap(activeSessionSeed(for:))
         let startsAwaitingFirstMessage =
             seed?.isNewLaunch == true
@@ -3466,6 +3653,9 @@ package final class AgentChatStore {
         agyScreenEvidence = [:]
         rawAgySwarm = nil
         agySwarm = nil
+        rawAgySideQuestions = nil
+        agySideQuestions = nil
+        sideQuestionsHoldActivePace = false
         artifactRefreshTask?.cancel()
         artifactRefreshTask = nil
         artifactSideScan = ChatArtifactSideScanResult()
@@ -3564,7 +3754,8 @@ package final class AgentChatStore {
                 coreScope: transcriptCacheScope),
             files: source.files, cache: source.cache, adapter: source.adapter,
             agyBackgroundWorkLimits: agyLimits,
-            transcriptRoot: source.sessionEvidence == nil ? resolvedSeed?.transcriptRoot : evidenceRoot,
+            transcriptRoot: source.sessionEvidence == nil
+                ? source.movedTranscriptRoot?(reference) ?? resolvedSeed?.transcriptRoot : evidenceRoot,
             sessionMayPrecedeItsStore: source.sessionEvidence != nil || resolvedSeed?.isNewLaunch == true,
             startsAwaitingFirstMessage: startsAwaitingFirstMessage, now: now)
     }
@@ -4210,6 +4401,14 @@ package final class AgentChatStore {
         if isAwaitingSession { next.phase = .unavailable(awaitingReason) }
         if olderRequest != nil, next.older == .available { next.older = .loading }
         if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
+        if conversation.isFromCache, !next.isFromCache, artifactSideScan.directoryItems.isEmpty,
+            case .following = next.phase, snapshot.readFailure == nil
+        {
+            let cachedDirectory = conversation.transcript.artifacts.filter { $0.source == .sessionDirectory }
+            if !cachedDirectory.isEmpty {
+                artifactSideScan.directoryItems = cachedDirectory
+            }
+        }
         conversation = next
         recomputeArtifacts()
         // A prompt the transcript recorded since: the terminal is back in
@@ -4300,6 +4499,25 @@ package final class AgentChatStore {
         if nextSwarm != agySwarm {
             agySwarm = nextSwarm
             swarmBoard.warm(swarm: nextSwarm)
+        }
+        let nextSideQuestions: AgySideQuestionSnapshot?
+        if hasReadLive, var raw = rawAgySideQuestions, !raw.items.isEmpty {
+            let effectiveLive = isLive && isHostConnected
+            if !effectiveLive {
+                raw.isLive = false
+                for index in raw.items.indices {
+                    raw.items[index].status = .idle
+                }
+            }
+            nextSideQuestions = raw
+        } else {
+            nextSideQuestions = nil
+        }
+        if nextSideQuestions != agySideQuestions {
+            agySideQuestions = nextSideQuestions
+        }
+        if !(isLive && isHostConnected), sideQuestionsHoldActivePace {
+            sideQuestionsHoldActivePace = false
         }
         let nextRunningForTurns =
             next.rows.contains { $0.isRunning && !$0.isStale } || nextSwarm?.holdsActivePace == true

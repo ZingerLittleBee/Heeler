@@ -13,7 +13,7 @@ import Foundation
 package enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
     case stateIcon, stateText, workspace, tab, pane, agent
     case terminalTitle, terminalTitleStripped
-    case host, backend, status, directory, path, statusBadge, changes
+    case host, backend, status, directory, path, launchPreset, statusBadge, changes
     case custom(String)
     case label(String)
 
@@ -24,7 +24,7 @@ package enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
     ]
 
     package static let heelerBuiltins: [Self] = [
-        .host, .backend, .status, .directory, .path,
+        .host, .backend, .status, .directory, .path, .launchPreset,
     ]
 
     package static let builtins: [Self] = herdrBuiltins + heelerBuiltins
@@ -59,6 +59,7 @@ package enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
         case "status": self = .status
         case "directory": self = .directory
         case "path": self = .path
+        case "launch_preset": self = .launchPreset
         case "status_badge": self = .statusBadge
         case "changes": self = .changes
         default:
@@ -94,6 +95,7 @@ package enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
         case .status: "status"
         case .directory: "directory"
         case .path: "path"
+        case .launchPreset: "launch_preset"
         case .statusBadge: "status_badge"
         case .changes: "changes"
         case .custom(let name): "$\(name)"

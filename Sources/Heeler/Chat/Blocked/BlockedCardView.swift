@@ -80,7 +80,7 @@ private struct BlockedDialogCard: View {
         self.card = card
         self.store = store
         self.maxHeight = maxHeight
-        _selection = State(initialValue: card.dialog.focus.checked)
+        _selection = State(initialValue: store.checkedSelection() ?? card.dialog.focus.checked)
         let typed = store.typedAnswer(field: 0, on: card)
         _text = State(initialValue: typed)
         _isAddingNote = State(initialValue: !typed.isEmpty && Self.noteKinds.contains(card.dialog.kind))
@@ -154,6 +154,7 @@ private struct BlockedDialogCard: View {
                 })
         }
         .onChange(of: text) { _, text in store.keepTypedAnswer(text, field: 0, on: card) }
+        .onChange(of: selection) { _, selection in store.keepCheckedSelection(selection) }
     }
 
     /// Claude's `Chat about this`: no answer, a conversation instead. It
@@ -412,12 +413,8 @@ private struct BlockedDialogCard: View {
             : String(localized: "Submit", comment: "Sends the chosen answers on a question's last page")
     }
 
-    /// Antigravity CLI's `Write-in...` or Oh My Pi 19.2.1's `Other:` on a
-    /// multi-select question. Enter in its field submits the checked answers
-    /// with the text, so the field goes with Submit rather than a Send of its
-    /// own.
     private var writeInWithSelection: DialogOption? {
-        guard [.agyQuestion, .ompQuestion].contains(dialog.kind), isMultiSelect else { return nil }
+        guard [.claudeQuestion, .agyQuestion, .ompQuestion].contains(dialog.kind), isMultiSelect else { return nil }
         return dialog.options.first { $0.role == .otherText && $0.input != nil }
     }
 
@@ -867,9 +864,6 @@ private struct BlockedDialogCard: View {
         case .claudeQuestion where dialog.subject.showsPreviews:
             previewAnswer
         case .claudeQuestion, .agyQuestion, .devinQuestion, .droidQuestion, .droidSpecFeedback:
-            // agy's `Write-in...` names a row, not what to type: its fields
-            // say what the form's pages say. Claude's card keeps the row
-            // label Claude draws.
             if writeInWithSelection != nil {
                 VStack(alignment: .leading, spacing: 10) {
                     BlockedTextField(

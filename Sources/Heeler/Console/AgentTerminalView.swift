@@ -279,6 +279,7 @@ struct AgentTerminalView: View {
     @State private var worktreeStore: WorktreeDetailStore?
     @State private var worktreeChangesHandoff = WorktreeChangesHandoff()
     @State private var attachLinksOrigin: AttachLinksOrigin?
+    @State private var previewPace = HostFilePace()
     @State private var certProfileStore = SSHCertificateProfileStore.shared
     @State private var certRenewal = SSHCertificateRenewalController()
     @State private var pendingCertRetry = false
@@ -978,7 +979,7 @@ struct AgentTerminalView: View {
             capabilities: capabilities, workspaceID: agent.agent.workspaceID, removesSavedChat: removesSavedChat)
         return AgentComposerActions(
             canBegin: session.staging.canBegin,
-            attachLinkCount: attach.attachLinks.count,
+            attachLinkCount: linkCount,
             addImage: offers.attachments ? { sharedModals.isSelectingPhoto = true } : nil,
             pasteImage: offers.attachments
                 ? { session.pasteClipboard() } : nil,
@@ -1021,47 +1022,16 @@ struct AgentTerminalView: View {
     }
 
     private func makeWorktreeStore(checkout: RepositoryCheckout) -> WorktreeDetailStore {
-        let hostID = agent.hostID
-        let host = hosts.first(where: { $0.id == hostID })
-        let workspaceID = agent.agent.workspaceID
-        let request = WorktreeRemovalRequest(
-            identity: WorktreeIdentity(
-                hostID: hostID, workspaceID: workspaceID, checkout: checkout))
         let handoff = worktreeChangesHandoff
         let openWorktreeChanges: ((String) -> Void)? = showWorktreeChanges.map { _ in
             { directory in
                 isShowingWorktree = handoff.stage(directory)
             }
         }
-        return WorktreeDetailStore(
-            request: request,
-            workspaceLabel: agent.workspaceLabel ?? checkout.repoName,
-            checkout: checkout,
-            sessionName: host?.sessionName ?? "",
-            endpoint: host?.herdrEndpoint,
-            list: { [console] workspaceID in
-                try await console.listWorktrees(
-                    forWorkspaceID: workspaceID, on: hostID)
-            },
-            remove: { [console, corePin = session.corePin] request in
-                try await console.removeWorktree(request, on: hostID, keepingTo: corePin)
-            },
-            hasWorkingAgent: { [console] in
-                console.agents.contains {
-                    $0.hostID == hostID
-                        && $0.agent.workspaceID == workspaceID
-                        && $0.agent.status == .working
-                }
-            },
-            showChanges: openWorktreeChanges,
-            readRemovalRisk: host?.serverKind == .herdrCore || host?.serverKind == .tmux
-                ? { [console] request in
-                    try await console.worktreeRemovalRisk(request, on: hostID)
-                }
-                : nil,
-            otherWorkspaces: host?.serverKind == .herdrCore
-                ? { [console] in console.workspaceLabels(sharingCheckoutOf: request.identity) }
-                : nil)
+        return .forWorkspace(
+            agent.agent.workspaceID, label: agent.workspaceLabel, checkout: checkout,
+            on: agent.hostID, host: hosts.first(where: { $0.id == agent.hostID }), console: console,
+            corePin: session.corePin, showChanges: openWorktreeChanges)
     }
 
     private var terminalSurface: some View {
@@ -1266,7 +1236,7 @@ struct AgentTerminalView: View {
         var actions: [AgentDetailHeaderAction] = []
         if workspaceDrawer != nil {
             actions.append(AgentDetailHeaderAction(
-                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
+                id: "terminals", title: "Overview", systemImage: "square.grid.2x2",
                 showsInRow: true
             ) {
                 openTerminalOverview()
@@ -1327,7 +1297,8 @@ struct AgentTerminalView: View {
         }
         if offers.copyPaneID, let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) {
             actions.append(AgentDetailHeaderAction(
-                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol, subtitle: paneID
+                id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol,
+                subtitle: PaneIDCopy.menuSubtitle(paneID)
             ) {
                 PaneIDCopy.copy(paneID)
             })
@@ -1461,7 +1432,8 @@ struct AgentTerminalView: View {
             keyboardDismissRequest: composerKeyboardDismissRequest,
             collapsesWithoutKeyboard: false,
             interrupt: stopInterrupt,
-            offersSend: console.capabilities(for: agent.hostID).composerSend)
+            offersSend: console.capabilities(for: agent.hostID).composerSend,
+            buttonLayout: console.composerButtons.layout(for: agent.hostID))
     }
 
     /// The Composer's Stop: one Esc over the Attach PTY, or on a core Host the
@@ -1486,7 +1458,50 @@ struct AgentTerminalView: View {
             links: attach.attachLinks,
             open: { link in openAttachLink(link) },
             copy: { link in UIPasteboard.general.string = link.target },
-            previews: { [portPreview] link in portPreview?.accepts(link.url) ?? false })
+            previews: { [portPreview] link in portPreview?.accepts(link.url) ?? false },
+            filePaths: offeredFilePaths,
+            filePreview: { path in makeFilePreview(path) },
+            insertPath: canInsertFilePath ? { path in insertFilePath(path) } : nil)
+    }
+
+    private var offeredFilePaths: [String] {
+        showFiles != nil ? attach.attachFilePaths : []
+    }
+
+    private var linkCount: Int {
+        attach.attachLinks.count + offeredFilePaths.count
+    }
+
+    private var canInsertFilePath: Bool {
+        !console.isSavedChat(agent.id) && console.capabilities(for: agent.hostID).composerSend
+    }
+
+    private func makeFilePreview(_ path: String) -> HostFilePreview {
+        let files = console.chatHostFiles(for: agent.hostID).finishingEachRequest
+        let written = path.hasPrefix("./") ? String(path.dropFirst(2)) : path
+        let directory = agent.directory
+        return HostFilePreview(
+            path: written, name: RemoteHostPath.lastComponent(of: written), size: nil, modified: nil,
+            files: files, hostID: agent.hostID, openedBy: agent.agent.terminalID,
+            cache: console.hostFileCache, pace: previewPace,
+            resolvePath: {
+                if written.hasPrefix("/") { return RemoteFilePath.windowsForSFTP(written) }
+                let home = written.hasPrefix("~/") ? try await files.home() : nil
+                guard let resolved = ChatImagePath.resolve(written, cwd: directory, home: home) else {
+                    throw ChatImagePreviewError.invalidPath
+                }
+                return RemoteFilePath.windowsForSFTP(resolved)
+            })
+    }
+
+    private func insertFilePath(_ path: String) {
+        let usesWindowsFiles = console.capabilities(for: agent.hostID).offersWindowsFiles
+        let reference = agent.directory.map {
+            HostFilesBrowser.reference(
+                to: path, from: usesWindowsFiles ? RemoteFilePath.windowsForSFTP($0) : $0)
+        } ?? path
+        composer.insertIntoDraft(reference)
+        attachLinksOrigin = nil
     }
 
     /// Chat and this terminal, for an Agent that has Chat. Chat always uses
@@ -2023,7 +2038,7 @@ struct AgentTerminalView: View {
     @ViewBuilder
     private var attachLinksChrome: some View {
         if isDirectInput,
-           let links = AgentComposerLinkPresentation(count: attach.attachLinks.count)
+           let links = AgentComposerLinkPresentation(count: linkCount)
         {
             Button {
                 attachLinksOrigin = .floatingButton
@@ -2056,7 +2071,7 @@ struct AgentTerminalView: View {
             availability: messageJumpAvailability,
             runningDirection: messageJump.runningDirection,
             palette: themePalette,
-            minimumBottomInset: isDirectInput && !attach.attachLinks.isEmpty
+            minimumBottomInset: isDirectInput && linkCount > 0
                 ? MessageJumpControlView.buttonSize + 16 : 0,
             edgeFraction: terminal.edgeDock.fraction(for: .messageJump),
             onOlder: { jumpToOlderMessage() },
@@ -2258,6 +2273,9 @@ struct AttachLinksPopover: ViewModifier {
     let copy: (AttachLink) -> Void
     /// Whether a link opens in the Port Preview: a page on the Host itself.
     var previews: (AttachLink) -> Bool = { _ in false }
+    var filePaths: [String] = []
+    var filePreview: ((String) -> HostFilePreview)?
+    var insertPath: ((String) -> Void)?
 
     func body(content: Content) -> some View {
         content.popover(
@@ -2265,7 +2283,9 @@ struct AttachLinksPopover: ViewModifier {
                 get: { origin.presents(presentedOrigin) },
                 set: { if !$0 { presentedOrigin = origin.dismissing(presentedOrigin) } })
         ) {
-            AttachLinksView(links: links, open: open, copy: copy, previews: previews)
+            AttachLinksView(
+                links: links, open: open, copy: copy, previews: previews,
+                filePaths: filePaths, filePreview: filePreview, insertPath: insertPath)
                 // Regular width keeps the popover; only compact size classes adapt.
                 .presentationCompactAdaptation(.sheet)
         }
@@ -2277,46 +2297,109 @@ private struct AttachLinksView: View {
     let open: (AttachLink) -> Void
     let copy: (AttachLink) -> Void
     let previews: (AttachLink) -> Bool
+    let filePaths: [String]
+    let filePreview: ((String) -> HostFilePreview)?
+    let insertPath: ((String) -> Void)?
+
+    @State private var previewedFile: HostFilePreview?
 
     var body: some View {
         NavigationStack {
-            List(links) { @Sendable link in
-                MainActorContent {
-                    Button {
-                        open(link)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(wrappingAnywhere: link.host)
-                                .font(.headline)
-                                .foregroundStyle(.primary)
-                            Text(wrappingAnywhere: link.target)
-                                .font(.footnote.monospaced())
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
+            List {
+                if !links.isEmpty {
+                    Section("Attach Links") {
+                        ForEach(links) { link in
+                            linkRow(link)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(link.host)
-                    .accessibilityValue(link.target)
-                    .accessibilityHint(
-                        previews(link) ? Text("Opens in a preview") : Text("Opens in your default browser"))
-                    .accessibilityAction(named: "Copy Link") {
-                        copy(link)
-                    }
-                    .contextMenu {
-                        Button("Copy Link", systemImage: "doc.on.doc") {
-                            copy(link)
+                }
+                if !filePaths.isEmpty {
+                    Section("File Links") {
+                        ForEach(filePaths, id: \.self) { path in
+                            fileRow(path)
                         }
                     }
                 }
             }
-            .navigationTitle("Attach Links")
+            .navigationTitle("Links")
             .navigationBarTitleDisplayMode(.inline)
         }
         .frame(idealWidth: 460, idealHeight: 520)
+        .fullScreenCover(item: $previewedFile) { preview in
+            HostFilePreviewView(
+                preview: preview,
+                insertPath: insertPath.map { insert in
+                    {
+                        previewedFile = nil
+                        insert(preview.path)
+                    }
+                }
+            )
+            .onDisappear { preview.discard() }
+        }
+    }
+
+    private func fileRow(_ path: String) -> some View {
+        Button {
+            previewedFile = filePreview?(path)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(wrappingAnywhere: RemoteHostPath.lastComponent(of: path))
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(wrappingAnywhere: path)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(RemoteHostPath.lastComponent(of: path))
+        .accessibilityValue(path)
+        .accessibilityHint(Text("Opens in a preview"))
+        .accessibilityAction(named: "Copy Path") {
+            UIPasteboard.general.string = path
+        }
+        .contextMenu {
+            Button("Copy Path", systemImage: "doc.on.doc") {
+                UIPasteboard.general.string = path
+            }
+        }
+    }
+
+    private func linkRow(_ link: AttachLink) -> some View {
+        Button {
+            open(link)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(wrappingAnywhere: link.host)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(wrappingAnywhere: link.target)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(link.host)
+        .accessibilityValue(link.target)
+        .accessibilityHint(
+            previews(link) ? Text("Opens in a preview") : Text("Opens in your default browser"))
+        .accessibilityAction(named: "Copy Link") {
+            copy(link)
+        }
+        .contextMenu {
+            Button("Copy Link", systemImage: "doc.on.doc") {
+                copy(link)
+            }
+        }
     }
 }
 

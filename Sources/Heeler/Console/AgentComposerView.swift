@@ -11,6 +11,26 @@ extension AgentComposerKeyboardPresentation {
     }
 }
 
+struct AgentComposerPicker {
+    var title: String
+    var choices: [(id: String, title: String)]
+    var selectedID: String?
+    var pendingTitle: String?
+    var disabledReason: String?
+    var isInteractive = true
+    var select: (String) -> Void
+}
+
+struct AgentComposerModelButtons {
+    var model: AgentComposerPicker
+    var effort: AgentComposerPicker?
+    var taskID: String
+    var load: () async -> Void
+    var becameIdle: () async -> Void
+    var failure: String?
+    var dismissFailure: () -> Void
+}
+
 struct AgentComposerActions {
     let canBegin: Bool
     let attachLinkCount: Int
@@ -160,6 +180,8 @@ struct AgentComposerView: View {
     /// Return and ⌘↩ send nothing.
     var offersSend = true
     var supportsCommandMode = false
+    var buttonLayout = ComposerButtonLayout.standard
+    var modelButtons: AgentComposerModelButtons? = nil
     /// The app's microphone owner; absent in previews and tests, which
     /// leaves the mic out.
     @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
@@ -213,6 +235,10 @@ struct AgentComposerView: View {
                         reduceMotion ? nil : .spring(response: 0.266, dampingFraction: 1),
                         value: showsLiveVoiceRecorder)
                     .modifier(ComposerInputReplacement(replacement: inputReplacement))
+                    .task(id: modelButtons?.taskID) { await modelButtons?.load() }
+                    .onChange(of: status) { _, next in
+                        if next != .working { Task { await modelButtons?.becameIdle() } }
+                    }
                     .padding(inputAreaInsets)
 
                     ComposerSwitcherSlot(
@@ -303,6 +329,9 @@ struct AgentComposerView: View {
         }
         .onChange(of: keyboardDismissRequest) { _, _ in
             if isKeyboardPresented { hideKeyboard() }
+        }
+        .onChange(of: sendingMessageID) { _, sending in
+            if sending != nil { hideKeyboardAfterSend() }
         }
         .onChange(of: isInputFocused) { _, isFocused in
             keyboardPresentationFollowsFocus(isFocused)
@@ -421,6 +450,17 @@ struct AgentComposerView: View {
                     openVoiceInputSettings: { isVoiceSetupPresented = true },
                     dismiss: { store.voice.dismissFailure() })
             }
+            if let failure = modelButtons?.failure {
+                HStack(spacing: 8) {
+                    Label(failure, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.errorInk)
+                    Spacer(minLength: 0)
+                    Button("Dismiss") { modelButtons?.dismissFailure() }
+                }
+                .font(.footnote)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 4)
+            }
             if let notice = store.notice, notice.route == sendPolicy.route {
                 noticeRow(notice)
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
@@ -475,9 +515,8 @@ struct AgentComposerView: View {
     /// would drop the focus and any keyboard handoff in flight.
     private var editorRow: some View {
         HStack(spacing: 8) {
-            if isCollapsed, offersAddMenu {
-                addMenu
-                    .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
+            if isCollapsed {
+                ForEach(buttonLayout.left.filter(\.showsWhenFolded), id: \.self) { foldedButton($0) }
             }
             HStack(alignment: .top, spacing: 6) {
                 if store.isCommandMode {
@@ -540,8 +579,7 @@ struct AgentComposerView: View {
             .accessibilityElement(children: .contain)
             .modifier(ComposerVoiceCover(isCovered: coversEditorRow))
             if isCollapsed {
-                voiceButton
-                    .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
+                ForEach(buttonLayout.right.filter(\.showsWhenFolded), id: \.self) { foldedButton($0) }
                 primaryButton
                     .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown || showsLiveVoiceRecorder))
             }
@@ -550,10 +588,31 @@ struct AgentComposerView: View {
             if coversEditorRow {
                 HStack(spacing: 8) {
                     voiceBar
-                    Color.clear.frame(width: offersSend ? 44 + 8 + 44 : 44, height: 1)
+                    Color.clear.frame(width: foldedRightWidth, height: 1)
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func foldedButton(_ button: ComposerButton) -> some View {
+        switch button {
+        case .add:
+            if offersAddMenu {
+                addMenu
+                    .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
+            }
+        case .voice:
+            voiceButton
+                .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
+        case .commandMode, .links, .model, .effort:
+            EmptyView()
+        }
+    }
+
+    private var foldedRightWidth: CGFloat {
+        let count = buttonLayout.right.filter(\.showsWhenFolded).count + (offersSend ? 1 : 0)
+        return CGFloat(max(count, 1)) * 44 + CGFloat(max(count - 1, 0)) * 8
     }
 
     private var commandPrefixChip: some View {
@@ -684,7 +743,14 @@ struct AgentComposerView: View {
                         voiceBar
                     }
                 }
-            voiceButton
+            ForEach(buttonLayout.right, id: \.self) { button in
+                if button == .voice {
+                    voiceButton
+                } else {
+                    composerButton(button)
+                        .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
+                }
+            }
             primaryButton
                 .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown))
         }
@@ -692,30 +758,89 @@ struct AgentComposerView: View {
 
     private var leadingActions: some View {
         HStack(spacing: 8) {
+            ForEach(buttonLayout.left, id: \.self) { composerButton($0) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func composerButton(_ button: ComposerButton) -> some View {
+        switch button {
+        case .add:
             if offersAddMenu { addMenu }
+        case .commandMode:
             if supportsCommandMode { commandModeButton }
-
-            if let links = linkPresentation {
-                Button {
-                    actions.showAttachLinks()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "link")
-                        Text("\(links.count)")
-                            .monospacedDigit()
-                    }
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(secondaryActionTint)
-                .font(.footnote.weight(.semibold))
-                .frame(minHeight: 44)
-                .accessibilityLabel("Attach Links")
-                .accessibilityValue(links.accessibilityValue)
-                .modifier(attachLinksPopover)
+        case .links:
+            linksButton
+        case .model:
+            if let picker = modelButtons?.model { pickerButton(picker, systemImage: "cpu", identifier: "composer.model") }
+        case .effort:
+            if let picker = modelButtons?.effort {
+                pickerButton(picker, systemImage: "brain", identifier: "composer.effort")
             }
+        case .voice:
+            voiceButton
+        }
+    }
 
-            Spacer(minLength: 0)
+    private func pickerButton(_ picker: AgentComposerPicker, systemImage: String, identifier: String) -> some View {
+        let isDisabled = picker.disabledReason != nil
+        return Menu {
+            if let reason = picker.disabledReason {
+                Text(verbatim: reason)
+            } else {
+                Picker(selection: Binding(get: { picker.selectedID ?? "" }, set: { picker.select($0) })) {
+                    ForEach(picker.choices, id: \.id) { choice in
+                        Text(verbatim: choice.title).tag(choice.id)
+                    }
+                } label: {
+                    Text(verbatim: picker.title)
+                }
+                if let pending = picker.pendingTitle {
+                    Text("Switching to \(pending) when the Agent is idle")
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                Text(verbatim: picker.pendingTitle ?? picker.title)
+                    .lineLimit(1)
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(secondaryActionTint)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(secondaryActionTint.opacity(0.14), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(.capsule)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .disabled(!isDisabled && !picker.isInteractive)
+        .opacity(isDisabled || !picker.isInteractive || picker.pendingTitle != nil ? 0.5 : 1)
+        .accessibilityIdentifier(identifier)
+    }
+
+    @ViewBuilder
+    private var linksButton: some View {
+        if let links = linkPresentation {
+            Button {
+                actions.showAttachLinks()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "link")
+                    Text("\(links.count)")
+                        .monospacedDigit()
+                }
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(secondaryActionTint)
+            .font(.footnote.weight(.semibold))
+            .frame(minHeight: 44)
+            .accessibilityLabel("Attach Links")
+            .accessibilityValue(links.accessibilityValue)
+            .modifier(attachLinksPopover)
         }
     }
 
@@ -973,6 +1098,13 @@ struct AgentComposerView: View {
         isInputFocused = false
     }
 
+    private func hideKeyboardAfterSend() {
+        guard isKeyboardPresented, status != .blocked,
+            !keyboardHandoff.isHardwareKeyboardConnected
+        else { return }
+        hideKeyboard()
+    }
+
     /// Once per pull: the finger is often still moving after this.
     private func hideKeyboardFromPull() {
         guard isKeyboardPresented else { return }
@@ -1062,14 +1194,21 @@ struct AgentComposerView: View {
     /// Only this surface's own messages: a failure from the other one is
     /// retried there, the way it was sent.
     private var latestFailure: (id: AgentComposerStore.Message.ID, detail: String)? {
-        guard let message = store.messages.last(where: { $0.route == sendPolicy.route }),
+        guard let message = store.messages.last(where: { $0.route == sendPolicy.route && !$0.isSideQuestion }),
               case .failed(let detail) = message.state
         else { return nil }
         return (message.id, detail)
     }
 
-    private var latestOutcomeUnknown: AgentComposerStore.Message.ID? {
+    private var sendingMessageID: AgentComposerStore.Message.ID? {
         guard let message = store.messages.last(where: { $0.route == sendPolicy.route }),
+              message.state == .sending
+        else { return nil }
+        return message.id
+    }
+
+    private var latestOutcomeUnknown: AgentComposerStore.Message.ID? {
+        guard let message = store.messages.last(where: { $0.route == sendPolicy.route && !$0.isSideQuestion }),
               message.state == .outcomeUnknown
         else { return nil }
         return message.id
@@ -2241,8 +2380,11 @@ final class AgentComposerUITextView: UITextView {
             return
         }
         needsInputViewReload = false
-        UIView.performWithoutAnimation {
-            reloadInputViews()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, isFirstResponder else { return }
+            UIView.performWithoutAnimation {
+                self.reloadInputViews()
+            }
         }
     }
 }

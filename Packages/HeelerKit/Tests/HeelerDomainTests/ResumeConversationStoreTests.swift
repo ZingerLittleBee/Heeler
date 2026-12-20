@@ -558,6 +558,160 @@ import HeelerDomainTestSupport
         #expect(rig.projection(rig.host)?.launches == 0)
     }
 
+
+    @Test func aBookmarkOutlivesTheListAndAListedOneTakesTheListsRow() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let scan = rig.scan(rig.host)
+        await scan.setRows([.init(session: Self.first, title: "One"), .init(session: Self.second, title: "Two")])
+        let store = rig.open()
+        await store.load()
+        let machine = try #require(connection(rig.host))
+        rig.console.bookmarks.add(
+            ResumableConversation(program: .claude, sessionID: Self.third, title: "Old", directory: "/home/dev/app"),
+            on: machine)
+        store.toggleBookmark(try #require(Self.listedRows(store).first { $0.conversation.sessionID == Self.first }))
+
+        let rows = store.bookmarkedRows
+        #expect(rows.map(\.listed.conversation.sessionID) == [Self.first, Self.third])
+        #expect(rows.map(\.transcript) == [.present, .unchecked])
+        #expect(rows.first?.listed.conversation.modified != nil)
+        #expect(rows.last?.listed.conversation.title == "Old")
+        #expect(Self.claudeSessions(store) == [Self.first, Self.second])
+    }
+
+    @Test func bookmarksBelongToTheHostTheyWereSavedOn() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let machine = try #require(connection(rig.host))
+        rig.console.bookmarks.add(ResumableConversation(program: .claude, sessionID: Self.first, title: "One"), on: machine)
+
+        #expect(rig.open().bookmarkedRows.count == 1)
+        #expect(rig.open(rig.otherHost).bookmarkedRows.isEmpty)
+    }
+
+    @Test func removingABookmarkTakesItOutOfTheSection() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let machine = try #require(connection(rig.host))
+        let store = rig.open()
+        let saved = ResumableConversation(program: .claude, sessionID: Self.first, title: "One")
+        rig.console.bookmarks.add(saved, on: machine)
+        let row = try #require(store.bookmarkedRows.first)
+        #expect(store.isBookmarked(row.listed))
+
+        store.removeBookmark(row.listed)
+
+        #expect(store.bookmarkedRows.isEmpty)
+        #expect(!store.isBookmarked(row.listed))
+    }
+
+    @Test func theSearchAndProgramFilterNarrowTheBookmarkedSection() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let machine = try #require(connection(rig.host))
+        let store = rig.open()
+        rig.console.bookmarks.add(ResumableConversation(program: .claude, sessionID: Self.first, title: "Webhook retries"), on: machine)
+        rig.console.bookmarks.add(ResumableConversation(program: .codex, sessionID: Self.second, title: "Audit export"), on: machine)
+
+        store.searchText = "webhook"
+        #expect(store.bookmarkedRows.map(\.listed.conversation.sessionID) == [Self.first])
+        store.searchText = ""
+        store.programFilter = .codex
+        #expect(store.bookmarkedRows.map(\.listed.conversation.sessionID) == [Self.second])
+    }
+
+    @Test func aBookmarkWhoseTranscriptTheHostLacksIsMarkedMissing() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let scan = rig.scan(rig.host)
+        await scan.setRows([.init(session: Self.first, title: "One")])
+        let store = rig.open()
+        await store.load()
+        await store.loadDetails()
+        let machine = try #require(connection(rig.host))
+        rig.console.bookmarks.add(
+            ResumableConversation(program: .claude, sessionID: Self.third, title: "Gone", directory: "/home/dev/app"),
+            on: machine)
+        #expect(store.bookmarkCheckKey?.unlisted == ["claude:" + Self.third])
+
+        await store.checkBookmarkedTranscripts()
+
+        #expect(store.bookmarkedRows.map(\.transcript) == [.missing])
+        #expect(store.bookmarkedRows.first?.isMissing == true)
+    }
+
+    @Test func missingBookmarkCheckStillRunsWhileFilteredOut() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let scan = rig.scan(rig.host)
+        await scan.setRows([.init(session: Self.first, title: "One")])
+        let store = rig.open()
+        await store.load()
+        await store.loadDetails()
+        let machine = try #require(connection(rig.host))
+        rig.console.bookmarks.add(
+            ResumableConversation(program: .claude, sessionID: Self.third, title: "Gone", directory: "/home/dev/app"),
+            on: machine)
+        store.searchText = "unrelated"
+
+        await store.checkBookmarkedTranscripts()
+
+        store.searchText = ""
+        #expect(store.bookmarkedRows.map(\.transcript) == [.missing])
+    }
+
+    @Test(arguments: [ResumableProgram.pi, .omp])
+    func aPiOrOmpBookmarkInAnAdditionalAccountIsFoundWhenUnlisted(program: ResumableProgram) async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let account = program == .omp ? "/home/dev/.omp-work" : "/home/dev/.pi-work"
+        let transcript = "\(account)/sessions/--home-dev-app--/2026-10-15_\(Self.third).jsonl"
+        let lines = [
+            #"{"type":"session","version":3,"id":"\#(Self.third)","cwd":"/home/dev/app"}"#,
+            #"{"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":"From work account"}}"#,
+            #"{"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","content":[{"type":"text","text":"Done"}],"stopReason":"stop"}}"#,
+        ]
+        await rig.files.write(Data((lines.joined(separator: "\n") + "\n").utf8), at: transcript)
+        let store = rig.open()
+        await store.load()
+        await store.loadDetails()
+        let machine = try #require(connection(rig.host))
+        rig.console.bookmarks.add(
+            ResumableConversation(
+                program: program, sessionID: Self.third, directory: "/home/dev/app", accountDirectory: account),
+            on: machine)
+        let row = try #require(store.bookmarkedRows.first)
+        #expect(row.listed.root == "\(account)/sessions")
+
+        await store.checkBookmarkedTranscripts()
+        await store.readBookmarkTitle(of: row)
+
+        #expect(store.bookmarkedRows.map(\.transcript) == [.present])
+        #expect(store.bookmarkedRows.first?.isMissing == false)
+        #expect(store.title(of: row.listed) == "From work account")
+    }
+
+    @Test func aDroidBookmarkInAnAdditionalAccountUsesNoReportedFolder() async throws {
+        let rig = try await Rig()
+        defer { rig.end() }
+        let store = rig.open()
+        let machine = try #require(connection(rig.host))
+        rig.console.bookmarks.add(
+            ResumableConversation(
+                program: .droid, sessionID: Self.third, title: "Droid work", directory: "/home/dev/app",
+                accountDirectory: "/home/dev/.factory-work"),
+            on: machine)
+
+        let row = try #require(store.bookmarkedRows.first)
+        #expect(row.listed.root.isEmpty)
+    }
+
+    private static func listedRows(_ store: ResumeConversationStore) -> [ListedConversation] {
+        guard case .listed(let rows) = store.listings[.claude] else { return [] }
+        return rows
+    }
+
     // MARK: Rig
 
     @MainActor

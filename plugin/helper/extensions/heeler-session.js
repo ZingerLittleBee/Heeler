@@ -6,7 +6,7 @@
 // only Node built-ins, since it runs from that folder.
 
 import { execFile } from "node:child_process";
-import { readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -262,8 +262,336 @@ export function bridgeQuestionAnswers(program, folder = answersFolder()) {
   }
 }
 
+const HIDDEN_INPUT = /type\s*=\s*["']?hidden\b/i;
+
+export function bridgeFormAnswers(program, folder = answersFolder()) {
+  try {
+    if (!program?.typebox || typeof program.on !== "function") return;
+    const wrapped = new WeakSet();
+    const calls = new Map();
+    program.on("tool_call", (event, context) => {
+      try {
+        const html = event?.input?.html;
+        if (event?.toolName !== "ask" || !event.toolCallId || typeof html !== "string" || HIDDEN_INPUT.test(html)) return;
+        let owner = context?.ui;
+        while (owner && !Object.hasOwn(owner, "formDialog")) owner = Object.getPrototypeOf(owner);
+        if (typeof owner?.formDialog !== "function") return;
+        calls.set(html, String(event.toolCallId));
+        if (wrapped.has(owner)) return;
+        wrapped.add(owner);
+        const original = owner.formDialog;
+        owner.formDialog = function (form, options) {
+          const toolCallId = calls.get(form);
+          if (!toolCallId) return original.call(this, form, options);
+          calls.delete(form);
+          return answerForm(original.bind(this), form, options, toolCallId, folder);
+        };
+      } catch {
+      }
+    });
+  } catch {
+  }
+}
+
+async function answerForm(original, html, options, toolCallId, folder) {
+  const stem = answerStem(toolCallId);
+  const path = (suffix) => join(folder, `${stem}${suffix}`);
+  try {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    for (const name of readdirSync(folder)) {
+      try {
+        if (Date.now() - statSync(join(folder, name)).mtimeMs > ANSWER_STALE_MS) {
+          rmSync(join(folder, name), { force: true });
+        }
+      } catch {
+      }
+    }
+    for (const suffix of [".json", ".result.json"]) rmSync(path(suffix), { force: true });
+    writeFileSync(path(".open"), JSON.stringify({ toolCallId, pid: process.pid }), { mode: 0o600 });
+  } catch {
+    return original(html, options);
+  }
+  const close = new AbortController();
+  const signal = options?.signal ? AbortSignal.any([options.signal, close.signal]) : close.signal;
+  let timer;
+  const answered = new Promise((resolve) => {
+    timer = setInterval(() => {
+      try {
+        let data;
+        try {
+          data = JSON.parse(readFileSync(path(".json"), "utf8"))?.data;
+        } catch (error) {
+          if (error?.code === "ENOENT") return;
+        }
+        rmSync(path(".json"), { force: true });
+        const ok = data !== null && typeof data === "object" && !Array.isArray(data);
+        writeFileSync(path(".result.tmp"), JSON.stringify(ok ? { ok } : { ok, code: "invalid_payload" }), { mode: 0o600 });
+        renameSync(path(".result.tmp"), path(".result.json"));
+        if (!ok) return;
+        clearInterval(timer);
+        resolve({ data });
+        close.abort();
+      } catch {
+      }
+    }, ANSWER_POLL_MS);
+  });
+  try {
+    return await Promise.race([answered, original(html, { ...options, signal })]);
+  } finally {
+    clearInterval(timer);
+    for (const suffix of [".open", ".json"]) rmSync(path(suffix), { force: true });
+  }
+}
+
+const MODEL_POLL_MS = 300;
+const MODEL_STALE_MS = 24 * 60 * 60 * 1000;
+const EXTENDED_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+function supportedThinkingLevels(model) {
+  if (!model) return [];
+  if (Array.isArray(model.thinkingLevels)) return model.thinkingLevels;
+  if (Array.isArray(model.thinking?.efforts)) {
+    return [...new Set(["off", ...model.thinking.efforts])];
+  }
+  if (!model.reasoning) return ["off"];
+  return EXTENDED_THINKING_LEVELS.filter((level) => {
+    const mapped = model.thinkingLevelMap?.[level];
+    if (mapped === null) return false;
+    if (level === "xhigh" || level === "max") return mapped !== undefined;
+    return true;
+  });
+}
+
+export function modelsFolder(env = process.env) {
+  return env.HEELER_PI_MODELS_DIR || join(homedir(), ".heeler", "pi-models");
+}
+
+async function availableModels(program, context) {
+  const listed = (await context?.models?.list?.()) ?? context?.modelRegistry?.getAvailable?.() ?? [];
+  return Array.isArray(listed) ? listed.filter((model) => model?.provider && model?.id) : [];
+}
+
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+export function bridgeModelSwitch(program, folder = modelsFolder()) {
+  try {
+    if (typeof program?.setModel !== "function") return;
+    let context;
+    let timer;
+    let stem;
+    let swept = false;
+    let writeSeq = 0;
+    let publishChain = Promise.resolve();
+    let lastSnapshot = "";
+    let polling = false;
+
+    const currentSnapshot = () => {
+      if (!context) return "";
+      const current = context.model ?? context.models?.current?.();
+      const thinking = program.getThinkingLevel?.() ?? null;
+      return JSON.stringify([current?.provider ?? null, current?.id ?? null, thinking]);
+    };
+
+    const atomicWrite = async (path, value) => {
+      const tmp = `${path}.${process.pid}.${++writeSeq}.tmp`;
+      try {
+        await writeFile(tmp, JSON.stringify(value), { mode: 0o600 });
+        await rename(tmp, path);
+      } catch (error) {
+        rmSync(tmp, { force: true });
+        throw error;
+      }
+    };
+
+    const removeFiles = (target) => {
+      if (!target) return;
+      for (const suffix of [".json", ".switch.json", ".result.json"]) {
+        rmSync(join(folder, `${target}${suffix}`), { force: true });
+      }
+    };
+
+    const writeState = async () => {
+      const target = stem;
+      if (!context || !target) return;
+      const models = await availableModels(program, context);
+      if (target !== stem) return;
+      const current = context.model ?? context.models?.current?.();
+      const thinking = program.getThinkingLevel?.() ?? null;
+      const levels = supportedThinkingLevels(current);
+      const state = {
+        models: models.map((model) => ({ provider: model.provider, id: model.id, name: model.name ?? model.id })),
+        current: current && models.some((model) => model.provider === current.provider && model.id === current.id)
+          ? { provider: current.provider, id: current.id }
+          : null,
+        thinking,
+        levels,
+        canSetThinking: typeof program.setThinkingLevel === "function",
+        pid: process.pid,
+      };
+      lastSnapshot = JSON.stringify([current?.provider ?? null, current?.id ?? null, thinking]);
+      await atomicWrite(join(folder, `${target}.json`), state);
+    };
+
+    const publish = () => {
+      const next = publishChain.catch(() => {}).then(writeState);
+      publishChain = next;
+      return next;
+    };
+
+    const writeResult = (verdict, target = stem) => {
+      if (!target || target !== stem) return Promise.resolve();
+      return atomicWrite(join(folder, `${target}.result.json`), verdict);
+    };
+
+    const take = async () => {
+      const activeStem = stem;
+      if (!activeStem) return;
+      const path = join(folder, `${activeStem}.switch.json`);
+      let request;
+      try {
+        request = JSON.parse(readFileSync(path, "utf8"));
+      } catch (error) {
+        if (error?.code === "ENOENT") return;
+        request = null;
+      }
+      rmSync(path, { force: true });
+      if (request === null || typeof request !== "object") {
+        return writeResult({ ok: false, code: "invalid_payload", reason: "unreadable request" }, activeStem);
+      }
+      if (context?.isIdle?.() === false) return writeResult({ ok: false, code: "busy" }, activeStem);
+      let nextModel;
+      if (typeof request.provider === "string" && typeof request.modelId === "string") {
+        const models = await availableModels(program, context);
+        if (activeStem !== stem) return;
+        nextModel = models.find((candidate) => candidate.provider === request.provider && candidate.id === request.modelId);
+        if (!nextModel) {
+          await publish();
+          return writeResult({ ok: false, code: "not_found" }, activeStem);
+        }
+      }
+      if (typeof request.thinking === "string") {
+        if (typeof program.setThinkingLevel !== "function") {
+          return writeResult({ ok: false, code: "unsupported_thinking" }, activeStem);
+        }
+        const target = nextModel ?? context?.model ?? context?.models?.current?.();
+        const levels = supportedThinkingLevels(target);
+        if (levels.length > 0 && !levels.includes(request.thinking)) {
+          await publish();
+          return writeResult({ ok: false, code: "unsupported_level" }, activeStem);
+        }
+      }
+      if (nextModel && (await program.setModel(nextModel)) === false) {
+        return writeResult({ ok: false, code: "no_credentials", reason: "no API key for this model" }, activeStem);
+      }
+      if (typeof request.thinking === "string") {
+        program.setThinkingLevel(request.thinking);
+        if (typeof program.getThinkingLevel === "function" && program.getThinkingLevel() !== request.thinking) {
+          await publish();
+          return writeResult({ ok: false, code: "unsupported_level" }, activeStem);
+        }
+      }
+      await publish();
+      return writeResult({ ok: true }, activeStem);
+    };
+
+    const start = async (_event, next) => {
+      try {
+        context = next ?? context;
+        const session = context?.sessionManager?.getSessionId?.();
+        if (!session) return;
+        const mine = answerStem(session);
+        if (mine !== stem) {
+          const previous = stem;
+          stem = mine;
+          removeFiles(previous);
+          if (previous) {
+            publishChain = publishChain.catch(() => {}).then(() => {
+              if (previous !== stem) removeFiles(previous);
+            });
+          }
+          await mkdir(folder, { recursive: true, mode: 0o700 });
+          if (!swept) {
+            swept = true;
+            for (const name of readdirSync(folder)) {
+              const file = join(folder, name);
+              try {
+                if (Date.now() - statSync(file).mtimeMs <= MODEL_STALE_MS) continue;
+                if (name.endsWith(".json") && !name.endsWith(".switch.json") && !name.endsWith(".result.json")) {
+                  try {
+                    const state = JSON.parse(readFileSync(file, "utf8"));
+                    if (isProcessAlive(state?.pid)) continue;
+                  } catch {
+                  }
+                }
+                rmSync(file, { force: true });
+              } catch {
+              }
+            }
+          }
+          rmSync(join(folder, `${stem}.switch.json`), { force: true });
+          rmSync(join(folder, `${stem}.result.json`), { force: true });
+        }
+        await publish();
+        if (!timer) {
+          timer = setInterval(() => {
+            if (polling) return;
+            polling = true;
+            const activeStem = stem;
+            take()
+              .catch(() => writeResult({ ok: false, code: "failed" }, activeStem).catch(() => {}))
+              .then(() => {
+                const nextSnapshot = currentSnapshot();
+                if (nextSnapshot && nextSnapshot !== lastSnapshot) return publish().catch(() => {});
+              })
+              .finally(() => {
+                polling = false;
+              });
+          }, MODEL_POLL_MS);
+          timer.unref();
+        }
+      } catch {
+      }
+    };
+
+    for (const event of [
+      "session_start",
+      "session_switch",
+      "session_branch",
+      "model_select",
+      "thinking_level_select",
+      "turn_start",
+      "agent_end",
+    ]) {
+      program.on?.(event, start);
+    }
+    program.on?.("session_shutdown", () => {
+      clearInterval(timer);
+      timer = undefined;
+      const previous = stem;
+      stem = undefined;
+      removeFiles(previous);
+      if (previous) {
+        publishChain = publishChain.catch(() => {}).then(() => {
+          if (previous !== stem) removeFiles(previous);
+        });
+      }
+    });
+  } catch {
+  }
+}
+
 export default async function heelerSession(program) {
   bridgeQuestionAnswers(program);
+  bridgeFormAnswers(program);
+  bridgeModelSwitch(program);
   const terminal = process.env.HC_TERMINAL_ID;
   if (!terminal) {
     const pane = tmuxPane(process.env);
