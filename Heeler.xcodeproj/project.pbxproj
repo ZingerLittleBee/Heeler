@@ -623,6 +623,7 @@
 		3C89BC31B4F07D5241B092FA /* OverlayNetworkFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayNetworkFormView.swift; sourceTree = "<group>"; };
 		3CB2268FB48A0927294C6D9F /* HerdrCoreWindowsExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreWindowsExtensions.swift; sourceTree = "<group>"; };
 		3CFB56AD3DF693546C61FC77 /* FakeWebSocketServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeWebSocketServer.swift; sourceTree = "<group>"; };
+		3E02A893086C857B72CFFCC2 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		3E10757F567B36B5BF3D4553 /* AgentUsageStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUsageStyle.swift; sourceTree = "<group>"; };
 		3E85935A60188CC8B08A7DEA /* devin */ = {isa = PBXFileReference; lastKnownFileType = folder; name = devin; path = integrations/devin; sourceTree = SOURCE_ROOT; };
 		3EC9CE7DCD296C9AD913C5E2 /* ConsoleTabBarBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleTabBarBridge.swift; sourceTree = "<group>"; };
@@ -1813,9 +1814,18 @@
 			path = HeelerChatCoreTestSupport;
 			sourceTree = "<group>";
 		};
+		C89BDE094394269DED619E33 /* Configs */ = {
+			isa = PBXGroup;
+			children = (
+				3E02A893086C857B72CFFCC2 /* Signing.xcconfig */,
+			);
+			path = Configs;
+			sourceTree = "<group>";
+		};
 		CA64F2E56275EA06F4C854E0 = {
 			isa = PBXGroup;
 			children = (
+				C89BDE094394269DED619E33 /* Configs */,
 				536756E464FFA81DA6E2D61F /* integrations */,
 				80BAAF0BFB8E96E9532F0F06 /* Packages */,
 				15E63192D8890DAC5DAF9873 /* plugin */,
@@ -2710,7 +2720,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "dev.bybee.heeler.live-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEELER_BUNDLE_ID).live-tests";
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2720,6 +2730,7 @@
 		};
 		34586F556F6917B04E1E50C3 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 3E02A893086C857B72CFFCC2 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -2754,7 +2765,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = 9VM4RM39R3;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -2785,7 +2795,6 @@
 		3DC71A3F1BBEF4D1FC720AE5 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = Sources/HeelerWidgets/HeelerWidgets.entitlements;
 				CURRENT_PROJECT_VERSION = 43;
 				INFOPLIST_FILE = Sources/HeelerWidgets/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2794,7 +2803,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 0.1.18;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bybee.heeler.Widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEELER_BUNDLE_ID).Widgets";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -2805,7 +2814,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_OPTIMIZATION = space;
-				CODE_SIGN_ENTITLEMENTS = Sources/Heeler/Heeler.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 43;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -2826,7 +2834,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.18;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bybee.heeler;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEELER_BUNDLE_ID)";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -2835,7 +2843,6 @@
 		80730AF7989416D314D8E7A3 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = Sources/HeelerWidgets/HeelerWidgets.entitlements;
 				CURRENT_PROJECT_VERSION = 43;
 				INFOPLIST_FILE = Sources/HeelerWidgets/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2844,7 +2851,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 0.1.18;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bybee.heeler.Widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEELER_BUNDLE_ID).Widgets";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -2853,7 +2860,6 @@
 		8900300E3FB57D9D4B23FC47 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = Sources/HeelerNotificationService/HeelerNotificationService.entitlements;
 				CURRENT_PROJECT_VERSION = 43;
 				INFOPLIST_FILE = Sources/HeelerNotificationService/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2862,7 +2868,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 0.1.18;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bybee.heeler.NotificationService;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEELER_BUNDLE_ID).NotificationService";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -2870,6 +2876,7 @@
 		};
 		B6F12EBCC8FF4B5542EC7119 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 3E02A893086C857B72CFFCC2 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -2904,7 +2911,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = 9VM4RM39R3;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -2947,7 +2953,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bybee.heeler.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEELER_BUNDLE_ID).tests";
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2966,7 +2972,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bybee.heeler.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEELER_BUNDLE_ID).tests";
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2985,7 +2991,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "dev.bybee.heeler.live-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEELER_BUNDLE_ID).live-tests";
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2998,7 +3004,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_OPTIMIZATION = space;
-				CODE_SIGN_ENTITLEMENTS = Sources/Heeler/Heeler.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 43;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -3020,7 +3025,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.18;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bybee.heeler;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEELER_BUNDLE_ID)";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -3029,7 +3034,6 @@
 		F90842ED045790BD9600CACF /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = Sources/HeelerNotificationService/HeelerNotificationService.entitlements;
 				CURRENT_PROJECT_VERSION = 43;
 				INFOPLIST_FILE = Sources/HeelerNotificationService/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -3038,7 +3042,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 0.1.18;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bybee.heeler.NotificationService;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEELER_BUNDLE_ID).NotificationService";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

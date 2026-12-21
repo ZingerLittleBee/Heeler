@@ -46,3 +46,6 @@ __pycache__/
 
 # Lefthook per-developer overrides
 lefthook-local.yml
+
+# Per-contributor signing overrides (CONTRIBUTING.md).
+Configs/Local.xcconfig

@@ -44,6 +44,7 @@ COMMANDS: list[tuple[str, list[str]]] = [
     ("test-adhoc-publish", [PY, "scripts/test-adhoc-publish.py"]),
     ("test-source-revision", ["sh", "scripts/test-source-revision.sh"]),
     ("test-adhoc", [PY, "scripts/test-adhoc.py"]),
+    ("test-release-signing", [PY, "scripts/test-release-signing.py"]),
     ("test-check-agent-docs", [PY, "scripts/test-check-agent-docs.py"]),
     ("test-check-swift-invariants", [PY, "scripts/test-check-swift-invariants.py"]),
     ("test-check-pr-diff", [PY, "scripts/test-check-pr-diff.py"]),

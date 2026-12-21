@@ -11,7 +11,7 @@ ARCHIVE := build/Heeler.xcarchive
 DERIVED_DEVICE ?= build/DerivedData-device
 DERIVED_SIMULATOR ?= build/DerivedData-simulator
 DERIVED ?= $(DERIVED_DEVICE)
-APP_ID  := dev.bybee.heeler
+APP_ID  ?= $(strip $(shell awk -F= '/^[[:space:]]*HEELER_BUNDLE_ID[[:space:]]*=/{v=$$2; sub(/\/\/.*/,"",v); gsub(/^[[:space:]]+|[[:space:]]+$$/,"",v); if (v!="") id=v} END{print (id!=""?id:"dev.bybee.heeler")}' /dev/null $(wildcard Configs/Signing.xcconfig) $(wildcard Configs/Local.xcconfig)))
 SIM     ?= iPhone 17
 SIM_IPAD ?= iPad Pro 13-inch (M5)
 SIM_DESTINATION ?= platform=iOS Simulator,name=$(SIM)
