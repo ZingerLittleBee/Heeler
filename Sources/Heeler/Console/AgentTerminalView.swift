@@ -657,7 +657,7 @@ struct AgentTerminalView: View {
             isOnStage: { @MainActor in isCommandOnStage() },
             toggleInputMode: { selectInputMode(inputMode.isDirect ? .composer : .direct) }))
         .workspaceTerminalOverview(
-            isPresented: $isShowingTerminalOverview,
+            isPresented: $isShowingTerminalOverview, scope: .agents,
             drawer: workspaceDrawer,
             screenColors: {
                 terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance)
