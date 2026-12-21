@@ -76,7 +76,6 @@ struct TmuxInventoryLoopTests {
         for word in ["title", "cursor", "activity", "history", "client", "_active", "last"] {
             #expect(!format.contains(word))
         }
-        // Thirteen fixed fields on the row's first line and twelve shell-quoted text fields after it.
         #expect(names.count == 13 + 12)
         #expect(
             TmuxInventoryLoop.format
