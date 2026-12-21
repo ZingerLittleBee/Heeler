@@ -176,6 +176,54 @@ struct TerminalListPresentationTests {
         #expect(groups.map { $0.workspaces.map(\.workspaceID) } == [["a2", "a1"], ["b2", "b1", "b0"]])
     }
 
+    @Test func allTerminalsListsShellsFlatWithPinnedWorkspacesFirst() {
+        let host = Host.fixture(name: "alpha")
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        workspacePins.togglePin(hostID: host.id, primaryKey: "b")
+
+        let projection = makeProjection(
+            hosts: [host],
+            terminals: [
+                makeShell(host: host, workspaceID: "b", paneID: "b:p1", order: 1),
+                makeShell(host: host, workspaceID: "a", paneID: "a:p1", order: 0),
+                makeShell(host: host, workspaceID: "c", paneID: "c:p1", order: 2),
+            ],
+            workspacesByHost: [:],
+            workspacePins: workspacePins)
+
+        #expect(projection.shells().map(\.paneID) == ["b:p1", "a:p1", "c:p1"])
+        #expect(projection.shells(searchQuery: "/work/c").map(\.paneID) == ["c:p1"])
+    }
+
+    @Test func overviewScopeSplitsAgentsFromTerminals() {
+        let host = Host.fixture(name: "alpha")
+        let shell = makeShell(host: host, workspaceID: "a", paneID: "a:p1", order: 0)
+        let agent = ConsoleTerminal(
+            hostID: host.id,
+            hostName: host.displayName,
+            pane: PaneInfo(
+                agentStatus: .idle,
+                focused: false,
+                paneID: "a:p2",
+                revision: 1,
+                tabID: "a:t2",
+                terminalID: "term-a:p2",
+                workspaceID: "a",
+                agent: "claude",
+                cwd: "/work/a"),
+            workspaceLabel: "a",
+            tabLabel: "agent",
+            workspaceOrder: 0,
+            tabPosition: 1,
+            snapshotOrder: 1,
+            snapshotAgentKind: "claude")
+        let panes = [agent, shell]
+
+        #expect(TerminalOverviewScope.all.shown(panes) == panes)
+        #expect(TerminalOverviewScope.agents.shown(panes) == [agent])
+        #expect(TerminalOverviewScope.terminals.shown(panes) == [shell])
+    }
+
     @Test func sharedRepositoryKeyPinsLinkedWorktreesAcrossAgentsAndTerminals() {
         let host = Host.fixture(name: "alpha")
         let repoKey = PinnedWorkspacesStore.repositoryKey("/src/heeler/.git")

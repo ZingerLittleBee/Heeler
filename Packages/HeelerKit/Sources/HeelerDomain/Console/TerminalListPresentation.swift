@@ -35,17 +35,16 @@ package enum ConsoleTab: String, CaseIterable, Identifiable, Sendable {
     package var isList: Bool { self == .agents || self == .terminals }
 }
 
-/// The Terminals tab's two groupings. By Workspace flattens every Host's
-/// Workspaces into one sequence of cards; By Host nests those cards under
-/// collapsible Host sections, as the Agents tab's By Host does.
 package enum TerminalListPresentationMode: String, CaseIterable, Identifiable, Sendable {
-    case byWorkspace
+    case flat
     case byHost
+    case byWorkspace
 
     package var id: Self { self }
 
     package var title: String {
         switch self {
+        case .flat: String(localized: "All Terminals")
         case .byWorkspace: String(localized: "By Workspace")
         case .byHost: String(localized: "By Host")
         }
@@ -55,6 +54,7 @@ package enum TerminalListPresentationMode: String, CaseIterable, Identifiable, S
     /// it shows the current choice.
     package var systemImage: String {
         switch self {
+        case .flat: "list.bullet"
         case .byWorkspace: "rectangle.3.group"
         case .byHost: "list.bullet.indent"
         }
@@ -319,6 +319,12 @@ package struct TerminalListProjection {
         return sortingPinnedFirst(
             visibleGroups(filteredHostIDs).flatMap(\.servers)
                 .flatMap { workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery) })
+    }
+
+    package func shells(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
+        -> [ConsoleTerminal]
+    {
+        workspaces(filteredHostIDs: filteredHostIDs, searchQuery: searchQuery).flatMap(\.terminals)
     }
 
     package func hostGroups(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
@@ -600,6 +606,30 @@ extension TerminalListProjection {
             workspaceFallbackDirectories: console.workspaceFallbackDirectories,
             pinnedWorkspaceRanks: console.workspacePins.ranksSnapshot(),
             pinnedPaneRanks: console.pins.ranksSnapshot())
+    }
+}
+
+package enum TerminalOverviewScope: CaseIterable, Identifiable, Sendable {
+    case all
+    case agents
+    case terminals
+
+    package var id: Self { self }
+
+    package var title: String {
+        switch self {
+        case .all: String(localized: "All")
+        case .agents: String(localized: "Agents")
+        case .terminals: String(localized: "Terminals")
+        }
+    }
+
+    package func shown(_ terminals: [ConsoleTerminal]) -> [ConsoleTerminal] {
+        switch self {
+        case .all: terminals
+        case .agents: terminals.filter(\.isAgent)
+        case .terminals: terminals.filter { !$0.isAgent }
+        }
     }
 }
 

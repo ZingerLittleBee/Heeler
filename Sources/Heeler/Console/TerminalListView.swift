@@ -48,6 +48,7 @@ struct TerminalListView: View {
     var body: some View {
         Group {
             switch presentation.mode {
+            case .flat: flat
             case .byWorkspace: byWorkspace
             case .byHost: byHost
             }
@@ -116,6 +117,69 @@ struct TerminalListView: View {
     }
 
     @ViewBuilder
+    private var flat: some View {
+        let (shells, visibleIssues) = resolvedFlat()
+        if shells.isEmpty && visibleIssues.isEmpty {
+            emptyState
+        } else if shells.isEmpty {
+            ConsoleOfflineHostsEmptyView(
+                issues: visibleIssues,
+                onShowIssues: onShowHostIssues,
+                onOpenHost: onOpenHost,
+                onRetry: onRetryHostIssues,
+                isRetrying: isRetryingHostIssues)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
+        } else if usesMultiColumnGrid {
+            flatGrid(shells: shells)
+        } else {
+            List(selection: $selection) {
+                let keys = makeTerminalRowKeys(
+                    shells, showsTab: false, showsWorkspace: true,
+                    liftsCard: false, endsInNewTerminal: false)
+                ForEach(keys, id: \.terminal.id) { @Sendable key in
+                    KeyedContent(key: key) {
+                        terminalRow(
+                            key.terminal, isPinned: key.isPinned,
+                            showsTab: false, showsWorkspace: true)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
+            .modifier(ConsoleSidebarListTint())
+            .searchDrawerStartsTucked()
+        }
+    }
+
+    private func flatGrid(shells: [ConsoleTerminal]) -> some View {
+        let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return ScrollView {
+            LazyVGrid(
+                columns: gridColumns,
+                spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)
+            ) {
+                ForEach(shells) { @Sendable terminal in
+                    MainActorContent {
+                        let isPinned = console.pins.isPinned(
+                            hostID: terminal.hostID, paneID: terminal.paneID)
+                        terminalGridRow(
+                            terminal, isPinned: isPinned, showsTab: false, showsWorkspace: true)
+                            .background(ListCard.fill, in: cardShape)
+                            .clipShape(cardShape)
+                    }
+                }
+            }
+            .padding(.horizontal, CGFloat(ConsoleIPadLayoutPolicy.gridHorizontalPadding))
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .searchDrawerStartsTucked()
+    }
+
+    @ViewBuilder
     private var byHost: some View {
         let (groups, emptyIssues) = resolvedByHost()
         let hasWorkspaces = groups.contains { !$0.workspaces.isEmpty }
@@ -180,6 +244,21 @@ struct TerminalListView: View {
             : []
         let result = (workspaces, visibleIssues)
         hiddenSidebarCache.byWorkspace = result
+        return result
+    }
+
+    private func resolvedFlat() -> (shells: [ConsoleTerminal], visibleIssues: [ConsoleHostStatusPresentation]) {
+        if !isSidebarListShown, let cached = hiddenSidebarCache.flat {
+            return cached
+        }
+        let current = projection
+        let shells = current.shells(filteredHostIDs: filteredHostIDs, searchQuery: searchQuery)
+        let visibleIssues: [ConsoleHostStatusPresentation] =
+            shells.isEmpty && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? current.emptyStateIssues(filteredHostIDs: filteredHostIDs)
+            : []
+        let result = (shells, visibleIssues)
+        hiddenSidebarCache.flat = result
         return result
     }
 
@@ -311,8 +390,9 @@ struct TerminalListView: View {
     }
 
     private func makeTerminalRowKeys(
-        _ terminals: [ConsoleTerminal], in workspace: TerminalWorkspaceGroup,
-        showsTab: Bool, liftsCard: Bool, endsInNewTerminal: Bool
+        _ terminals: [ConsoleTerminal], in workspace: TerminalWorkspaceGroup? = nil,
+        showsTab: Bool, showsWorkspace: Bool = false,
+        liftsCard: Bool, endsInNewTerminal: Bool
     ) -> [TerminalRowKey] {
         var capabilitiesByHost: [Host.ID: HostCapabilities] = [:]
         return terminals.enumerated().map { index, terminal in
@@ -323,7 +403,10 @@ struct TerminalListView: View {
             }()
             let edges = TerminalCardEdges.shell(
                 at: index, of: terminals.count, endsInNewTerminal: endsInNewTerminal)
-            let rowPresentation = TerminalRowPresentation(terminal: terminal, showsTab: showsTab)
+            let rowPresentation = TerminalRowPresentation(
+                terminal: terminal, showsWorkspace: showsWorkspace, showsTab: showsTab)
+            let isPinned = workspace?.pinnedPaneIDs.contains(terminal.paneID)
+                ?? console.pins.isPinned(hostID: terminal.hostID, paneID: terminal.paneID)
             return TerminalRowKey(
                 terminal: terminal,
                 paneID: terminal.paneID,
@@ -345,8 +428,8 @@ struct TerminalListView: View {
                 isSidebarColumn: isSidebarColumn,
                 capabilities: capabilities,
                 closeActionTitle: closeLabel(for: terminal),
-                isPinned: workspace.pinnedPaneIDs.contains(terminal.paneID),
-                isWorkspacePinned: workspace.isPinned)
+                isPinned: isPinned,
+                isWorkspacePinned: workspace?.isPinned ?? false)
         }
     }
 
@@ -366,16 +449,18 @@ struct TerminalListView: View {
     /// `liftsCard`: a By Host row, whose card is a slice drawn inside a
     /// wider plain-list cell, lifts that card, not the whole cell.
     private func terminalRow(
-        _ terminal: ConsoleTerminal, in workspace: TerminalWorkspaceGroup, isPinned: Bool,
-        showsTab: Bool, liftsCard: Bool = false
+        _ terminal: ConsoleTerminal, in workspace: TerminalWorkspaceGroup? = nil, isPinned: Bool,
+        showsTab: Bool, showsWorkspace: Bool = false, liftsCard: Bool = false
     ) -> some View {
-        terminalRowContent(terminal, isPinned: isPinned, showsTab: showsTab)
+        terminalRowContent(terminal, isPinned: isPinned, showsTab: showsTab, showsWorkspace: showsWorkspace)
         .hoverEffect(.highlight)
         .modifier(
             ConsoleRowContextMenu(liftsCard: liftsCard) {
                 terminalContextMenuItems(terminal, in: workspace, isPinned: isPinned)
             } preview: {
-                TerminalRowView(terminal: terminal, showsTab: showsTab, isPinned: isPinned)
+                TerminalRowView(
+                    terminal: terminal, showsWorkspace: showsWorkspace,
+                    showsTab: showsTab, isPinned: isPinned)
             })
         // Every close asks first. No `.destructive` role: List would animate
         // the row out while the confirmation is still up.
@@ -497,13 +582,15 @@ struct TerminalListView: View {
     }
 
     private func terminalGridRow(
-        _ terminal: ConsoleTerminal, in workspace: TerminalWorkspaceGroup, isPinned: Bool,
-        showsTab: Bool
+        _ terminal: ConsoleTerminal, in workspace: TerminalWorkspaceGroup? = nil, isPinned: Bool,
+        showsTab: Bool, showsWorkspace: Bool = false
     ) -> some View {
         Button {
             selection = .terminal(terminal.id)
         } label: {
-            TerminalRowView(terminal: terminal, showsTab: showsTab, isPinned: isPinned)
+            TerminalRowView(
+                terminal: terminal, showsWorkspace: showsWorkspace,
+                showsTab: showsTab, isPinned: isPinned)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -518,7 +605,7 @@ struct TerminalListView: View {
 
     @ViewBuilder
     private func terminalContextMenuItems(
-        _ terminal: ConsoleTerminal, in workspace: TerminalWorkspaceGroup, isPinned: Bool
+        _ terminal: ConsoleTerminal, in workspace: TerminalWorkspaceGroup?, isPinned: Bool
     ) -> some View {
         Section(
             "\(terminal.displayTabTitle) · \(terminal.workspaceLabel ?? String(localized: "Workspace")) · \(terminal.hostName)"
@@ -531,7 +618,9 @@ struct TerminalListView: View {
                     console.togglePin(hostID: terminal.hostID, paneID: terminal.paneID)
                 }
             }
-            workspacePinMenuButton(workspace)
+            if let workspace {
+                workspacePinMenuButton(workspace)
+            }
             if capabilities(of: terminal).startsIn(terminal.cwd) {
                 Button("Copy Path", systemImage: "doc.on.doc") {
                     UIPasteboard.general.string = currentTerminal(terminal).cwd
@@ -563,10 +652,12 @@ struct TerminalListView: View {
 
     /// A link to the Terminal's detail.
     private func terminalRowContent(
-        _ terminal: ConsoleTerminal, isPinned: Bool, showsTab: Bool
+        _ terminal: ConsoleTerminal, isPinned: Bool, showsTab: Bool, showsWorkspace: Bool
     ) -> some View {
         NavigationLink(value: ConsoleSelection.terminal(terminal.id)) {
-            TerminalRowView(terminal: terminal, showsTab: showsTab, isPinned: isPinned)
+            TerminalRowView(
+                terminal: terminal, showsWorkspace: showsWorkspace,
+                showsTab: showsTab, isPinned: isPinned)
                 // Across the row, as an Agent's card is: the context menu
                 // lifts a card as wide as the row it measures.
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1090,6 +1181,7 @@ private struct TerminalHostHeader: View {
 
 @MainActor
 private final class HiddenTerminalListCache {
+    var flat: (shells: [ConsoleTerminal], visibleIssues: [ConsoleHostStatusPresentation])?
     var byWorkspace: (workspaces: [TerminalWorkspaceGroup], visibleIssues: [ConsoleHostStatusPresentation])?
     var byHost: (groups: [TerminalHostGroup], emptyIssues: [ConsoleHostStatusPresentation])?
 }
