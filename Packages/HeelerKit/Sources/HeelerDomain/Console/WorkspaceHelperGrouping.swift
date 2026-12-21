@@ -17,6 +17,10 @@ package enum WorkspaceHelperGrouping {
                 declared[workspace.id] = lead
                 continue
             }
+            if workspace.isLeadPicked {
+                current = workspace.id
+                continue
+            }
             guard isHelper(label: workspace.label) else {
                 current = workspace.id
                 continue
