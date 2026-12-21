@@ -1,13 +1,27 @@
 import Foundation
+import Synchronization
 import Testing
 
 import HeelerCore
+import HeelerChatCore
 import HeelerTransport
 import HeelerDomain
 import HeelerCoreTestSupport
 import HeelerTransportTestSupport
 import HeelerDomainTestSupport
 import HeelerExtensionCore
+
+private final class ManualLeadClock: Sendable {
+    private let current = Mutex(ContinuousClock.now)
+
+    var clock: BlockedCardClock {
+        BlockedCardClock(now: { self.current.withLock { $0 } }, sleep: { try await Task.sleep(for: $0) })
+    }
+
+    func advance(_ duration: Duration) {
+        current.withLock { $0 = $0 + duration }
+    }
+}
 
 @MainActor
 @Suite("Rex workspace lead", .timeLimit(.minutes(1)))
@@ -53,7 +67,9 @@ struct RexWorkspaceLeadTests {
             environment: ["HOME": "/home/dev"].merging(lead.map { ["HEELER_LEAD": $0] } ?? [:]) { first, _ in first })
     }
 
-    private func rig(_ world: FakeRexWorld, table: ScriptedProcessTable) async -> Rig {
+    private func rig(
+        _ world: FakeRexWorld, table: ScriptedProcessTable, clock: ManualLeadClock = ManualLeadClock()
+    ) async -> Rig {
         let server = FakeRexServer()
         await world.install(on: server)
         let connection = ScriptedRexHost(control: [.server(server)], processes: { try await table.read($0) })
@@ -65,7 +81,8 @@ struct RexWorkspaceLeadTests {
             storedSocket: host.rexSocket, connect: { try await dialer.dial($0, $1) },
             reconnectPolicy: ReconnectPolicy(initialDelay: .milliseconds(10), multiplier: 1, maxDelay: .milliseconds(10)))
         let projection = RexConsoleProjection(
-            host: host, session: session, memory: HerdrCoreHostMemory(), pins: PinnedAgentsStore(), onChange: {})
+            host: host, session: session, memory: HerdrCoreHostMemory(), pins: PinnedAgentsStore(),
+            sendClock: clock.clock, onChange: {})
         projection.start(isActive: true)
         return Rig(projection: projection, connection: connection, server: server)
     }
@@ -165,31 +182,65 @@ struct RexWorkspaceLeadTests {
         #expect(WorkspaceHelperGrouping.leads(in: rig.projection.workspaces.sorted { $0.order < $1.order }).isEmpty)
     }
 
-    @Test func aFailedReadFailsClosedToPositionAndIsRetriedOnlyUpToTheLimit() async throws {
+    private func settleUntilRead(_ rig: Rig, table: ScriptedProcessTable, count: Int) async throws {
+        var round = 0
+        while await table.requests.count < count, round < 20 {
+            round += 1
+            try await settle(rig, title: UUID().uuidString)
+        }
+        try await settle(rig, title: UUID().uuidString)
+        #expect(await table.requests.count == count)
+    }
+
+    @Test func aFailedReadFailsClosedToPositionAndIsRetriedOnlyAfterItsDelayAndUpToTheLimit() async throws {
         let table = ScriptedProcessTable()
         await table.add(Self.process(Self.leadPID, lead: nil))
         await table.add(Self.process(Self.helperPID, lead: Self.leadID))
         await table.setFailure(.timedOut)
-        let rig = await rig(Self.world(helperLabel: "└ task"), table: table)
+        let clock = ManualLeadClock()
+        let rig = await rig(Self.world(helperLabel: "└ task"), table: table, clock: clock)
         defer { rig.projection.end() }
         try await ready(rig)
         try await waitUntil("the first attempt") { await table.requests.count == 1 }
 
         #expect(helperLead(rig) == .listedBefore)
-        var round = 0
-        while await table.requests.count < RexLeadEnvironment.attemptLimit, round < 20 {
-            round += 1
-            try await settle(rig, title: "round \(round)")
+        for _ in 0..<3 { try await settleUntilRead(rig, table: table, count: 1) }
+
+        for (index, delay) in RexLeadEnvironment.retryDelays.enumerated() {
+            clock.advance(delay - .milliseconds(1))
+            try await settleUntilRead(rig, table: table, count: index + 1)
+            clock.advance(.milliseconds(1))
+            try await settleUntilRead(rig, table: table, count: index + 2)
+            #expect(helperLead(rig) == .listedBefore)
         }
-        try await settle(rig, title: "after the limit")
-        try await settle(rig, title: "once more")
-        #expect(await table.requests.count == RexLeadEnvironment.attemptLimit)
+
+        clock.advance(.seconds(3600))
+        try await settleUntilRead(rig, table: table, count: RexLeadEnvironment.attemptLimit)
+        await table.setFailure(nil)
+        try await settleUntilRead(rig, table: table, count: RexLeadEnvironment.attemptLimit)
+        #expect(helperLead(rig) == .listedBefore)
+    }
+
+    @Test func anEmptyAnswerIsAskedOnceAtATimeAndTheLeadIsFoundWhenTheRetryIsDue() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        await table.add(Self.process(Self.helperPID, lead: Self.leadID))
+        await table.setAnswersEmpty(true)
+        let clock = ManualLeadClock()
+        let rig = await rig(Self.world(helperLabel: "└ task"), table: table, clock: clock)
+        defer { rig.projection.end() }
+        try await ready(rig)
+        try await waitUntil("the first attempt") { await table.requests.count == 1 }
+
+        for _ in 0..<3 { try await settleUntilRead(rig, table: table, count: 1) }
         #expect(helperLead(rig) == .listedBefore)
 
-        await table.setFailure(nil)
-        try await settle(rig, title: "still limited")
-        #expect(await table.requests.count == RexLeadEnvironment.attemptLimit)
-        #expect(helperLead(rig) == .listedBefore)
+        await table.setAnswersEmpty(false)
+        try await settleUntilRead(rig, table: table, count: 1)
+        clock.advance(RexLeadEnvironment.retryDelays[0])
+        try await settleUntilRead(rig, table: table, count: 2)
+        try await waitUntil("the declared lead") { helperLead(rig) == .declared(Self.leadID) }
+        try await settleUntilRead(rig, table: table, count: 2)
     }
 
     @Test func aLeadThatIsNotOnTheHostLeavesTheHelperUnlinked() async throws {
@@ -222,6 +273,8 @@ struct RexWorkspaceLeadTests {
 
 @Suite("Rex lead environment")
 struct RexLeadEnvironmentTests {
+    private static let origin = ContinuousClock.now
+
     private static func candidate(_ pane: String, _ pid: Int, session: String = "s") -> RexLeadEnvironment.Candidate {
         .init(paneID: pane, sessionID: session, processID: pid)
     }
@@ -242,14 +295,14 @@ struct RexLeadEnvironmentTests {
     @Test func anAnswerIsKeptPerProcessAndAskedForOnce() {
         var environment = RexLeadEnvironment()
         let candidates = [Self.candidate("p1", 11), Self.candidate("p2", 12)]
-        #expect(environment.pending(candidates) == candidates)
+        #expect(environment.pending(candidates, now: Self.origin) == candidates)
 
         environment.record(
-            candidates, facts: ["11": Self.facts(.value("lead")), "12": Self.facts(.unset)])
+            candidates, facts: ["11": Self.facts(.value("lead")), "12": Self.facts(.unset)], now: Self.origin)
 
-        #expect(environment.pending(candidates).isEmpty)
+        #expect(environment.pending(candidates, now: Self.origin).isEmpty)
         #expect(environment.leads(among: candidates) == ["s": "lead"])
-        #expect(environment.pending([Self.candidate("p1", 99)]).count == 1)
+        #expect(environment.pending([Self.candidate("p1", 99)], now: Self.origin).count == 1)
         #expect(environment.leads(among: [Self.candidate("p1", 99)]).isEmpty)
     }
 
@@ -257,36 +310,60 @@ struct RexLeadEnvironmentTests {
         var environment = RexLeadEnvironment()
         let candidates = [Self.candidate("p1", 11), Self.candidate("p2", 12)]
 
-        environment.record(candidates, facts: ["11": Self.facts(.unavailable), "12": Self.facts(.unavailable)])
+        environment.record(
+            candidates, facts: ["11": Self.facts(.unavailable), "12": Self.facts(.unavailable)], now: Self.origin)
 
-        #expect(environment.pending(candidates).isEmpty)
+        #expect(environment.pending(candidates, now: Self.origin).isEmpty)
         #expect(environment.leads(among: candidates).isEmpty)
     }
 
-    @Test func aProcessTheAnswerLeavesOutCountsAsAFailedReadAndIsAskedAgainUntilTheLimit() {
+    @Test func aProcessTheAnswerLeavesOutCountsAsAFailedReadAndIsAskedAgainWhenItsDelayIsDue() {
         var environment = RexLeadEnvironment()
         let candidates = [Self.candidate("p1", 11), Self.candidate("p2", 12)]
+        let delay = RexLeadEnvironment.retryDelays[0]
 
-        environment.record(candidates, facts: [:])
-        #expect(environment.pending(candidates) == candidates)
+        let firstFailed = environment.record(candidates, facts: [:], now: Self.origin)
+        #expect(firstFailed)
+        #expect(environment.pending(candidates, now: Self.origin).isEmpty)
+        #expect(environment.pending(candidates, now: Self.origin + delay - .milliseconds(1)).isEmpty)
+        #expect(environment.pending(candidates, now: Self.origin + delay) == candidates)
 
-        environment.record(candidates, facts: ["11": Self.facts(.value("lead"))])
-        #expect(environment.pending(candidates) == [candidates[1]])
+        let second = Self.origin + delay
+        let secondFailed = environment.record(candidates, facts: ["11": Self.facts(.value("lead"))], now: second)
+        #expect(secondFailed)
+        #expect(environment.pending(candidates, now: second + RexLeadEnvironment.retryDelays[1]) == [candidates[1]])
         #expect(environment.leads(among: candidates) == ["s": "lead"])
-
-        environment.record([candidates[1]], facts: [:])
-        #expect(environment.pending(candidates).isEmpty)
     }
 
-    @Test func aFailedReadIsAskedAgainUntilTheLimit() {
+    @Test func anAnswerThatNamesEveryProcessIsNotAFailure() {
         var environment = RexLeadEnvironment()
         let candidates = [Self.candidate("p1", 11)]
-        for _ in 0..<RexLeadEnvironment.attemptLimit {
-            #expect(environment.pending(candidates) == candidates)
-            environment.record(candidates, facts: nil)
+
+        let failed = environment.record(candidates, facts: ["11": Self.facts(.unset)], now: Self.origin)
+        #expect(!failed)
+    }
+
+    @Test func aFailedReadWaitsLongerAfterEachFailureAndStopsAtTheLimit() {
+        var environment = RexLeadEnvironment()
+        let candidates = [Self.candidate("p1", 11)]
+        var now = Self.origin
+        for delay in RexLeadEnvironment.retryDelays {
+            #expect(environment.pending(candidates, now: now) == candidates)
+            environment.record(candidates, facts: nil, now: now)
+            #expect(environment.pending(candidates, now: now + delay - .milliseconds(1)).isEmpty)
+            now = now + delay
         }
-        #expect(environment.pending(candidates).isEmpty)
+        #expect(environment.pending(candidates, now: now) == candidates)
+        environment.record(candidates, facts: nil, now: now)
+        #expect(environment.pending(candidates, now: now + .seconds(86_400)).isEmpty)
         #expect(environment.leads(among: candidates).isEmpty)
+    }
+
+    @Test func aNewProcessIsAskedAtOnceEvenWhileTheOldOneWaitsForItsRetry() {
+        var environment = RexLeadEnvironment()
+        environment.record([Self.candidate("p1", 11)], facts: nil, now: Self.origin)
+
+        #expect(environment.pending([Self.candidate("p1", 12)], now: Self.origin).count == 1)
     }
 
     @Test func theFirstLeadInListedOrderWinsPerSession() {
@@ -296,21 +373,21 @@ struct RexLeadEnvironmentTests {
             candidates,
             facts: [
                 "11": Self.facts(.unset), "12": Self.facts(.value("b")), "13": Self.facts(.value("c")),
-            ])
+            ], now: Self.origin)
         #expect(environment.leads(among: candidates) == ["s": "b", "t": "c"])
     }
 
     @Test func aBatchIsBoundedAndAPaneThatLeftIsForgotten() {
         var environment = RexLeadEnvironment()
         let many = (1...(HostProcessReader.processCap + 5)).map { Self.candidate("p\($0)", $0) }
-        #expect(environment.pending(many).count == HostProcessReader.processCap)
+        #expect(environment.pending(many, now: Self.origin).count == HostProcessReader.processCap)
 
         environment.record(
-            [many[0]], facts: [String(many[0].processID): Self.facts(.value("lead"))])
+            [many[0]], facts: [String(many[0].processID): Self.facts(.value("lead"))], now: Self.origin)
         #expect(environment.leads(among: many) == ["s": "lead"])
         environment.retain(Array(many.dropFirst()))
         #expect(environment.leads(among: many).isEmpty)
         environment.forgetAll()
-        #expect(environment.pending(many).count == HostProcessReader.processCap)
+        #expect(environment.pending(many, now: Self.origin).count == HostProcessReader.processCap)
     }
 }

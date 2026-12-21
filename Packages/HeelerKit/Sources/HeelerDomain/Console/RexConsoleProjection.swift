@@ -1672,7 +1672,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     private func refreshLeadReads(in inventory: RexInventory) {
         guard supportsProjectOperations, leadTask == nil else { return }
         let candidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agentsByPane.keys))
-        guard !leadEnvironment.pending(candidates).isEmpty else { return }
+        guard !leadEnvironment.pending(candidates, now: sendClock.now()).isEmpty else { return }
         leadRefresh &+= 1
         let generation = leadRefresh
         let session = session
@@ -1693,15 +1693,15 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         var noted = false
         while !Task.isCancelled, !hasEnded, generation == leadRefresh, let inventory {
             let candidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agentsByPane.keys))
-            let asked = leadEnvironment.pending(candidates)
+            let asked = leadEnvironment.pending(candidates, now: sendClock.now())
             guard !asked.isEmpty else { break }
             let request = HostProcessReader.Request(
                 pids: asked.map { String($0.processID) }, valuesOf: [RexLeadEnvironment.variableName])
             let facts = try? await read(request)
             guard !Task.isCancelled, !hasEnded, generation == leadRefresh else { return }
-            leadEnvironment.record(asked, facts: facts)
+            let failed = leadEnvironment.record(asked, facts: facts, now: sendClock.now())
             noted = true
-            if facts == nil { break }
+            if failed { break }
         }
         guard !hasEnded, generation == leadRefresh else { return }
         leadTask = nil

@@ -4,7 +4,8 @@ import HeelerTransport
 
 package struct RexLeadEnvironment: Equatable, Sendable {
     package static let variableName = "HEELER_LEAD"
-    package static let attemptLimit = 3
+    package static let retryDelays: [Duration] = [.seconds(10), .seconds(30), .seconds(120), .seconds(300)]
+    package static let attemptLimit = retryDelays.count + 1
     package static let valueLimit = 256
 
     package struct Candidate: Equatable, Hashable, Sendable {
@@ -22,7 +23,7 @@ package struct RexLeadEnvironment: Equatable, Sendable {
     private enum Outcome: Equatable, Sendable {
         case lead(String)
         case none
-        case failed(attempts: Int)
+        case failed(attempts: Int, at: ContinuousClock.Instant)
     }
 
     private struct Entry: Equatable, Sendable {
@@ -54,28 +55,36 @@ package struct RexLeadEnvironment: Equatable, Sendable {
         return found
     }
 
-    package func pending(_ candidates: [Candidate]) -> [Candidate] {
+    package func pending(_ candidates: [Candidate], now: ContinuousClock.Instant) -> [Candidate] {
         let unread = candidates.filter { candidate in
             guard let entry = entries[candidate.paneID], entry.processID == candidate.processID else {
                 return true
             }
-            if case .failed(let attempts) = entry.outcome { return attempts < Self.attemptLimit }
+            if case .failed(let attempts, let failedAt) = entry.outcome {
+                return attempts < Self.attemptLimit && now >= failedAt + Self.retryDelays[attempts - 1]
+            }
             return false
         }
         return Array(unread.prefix(HostProcessReader.processCap))
     }
 
-    package mutating func record(_ asked: [Candidate], facts: [String: HostProcessReader.Facts]?) {
+    @discardableResult
+    package mutating func record(
+        _ asked: [Candidate], facts: [String: HostProcessReader.Facts]?, now: ContinuousClock.Instant
+    ) -> Bool {
+        var anyFailed = false
         for candidate in asked {
             let answer = facts?[String(candidate.processID)]
             guard let answer else {
+                anyFailed = true
                 var attempts = 1
                 if let previous = entries[candidate.paneID], previous.processID == candidate.processID,
-                    case .failed(let before) = previous.outcome
+                    case .failed(let before, _) = previous.outcome
                 {
                     attempts = before + 1
                 }
-                entries[candidate.paneID] = Entry(processID: candidate.processID, outcome: .failed(attempts: attempts))
+                entries[candidate.paneID] = Entry(
+                    processID: candidate.processID, outcome: .failed(attempts: attempts, at: now))
                 continue
             }
             var outcome = Outcome.none
@@ -84,6 +93,7 @@ package struct RexLeadEnvironment: Equatable, Sendable {
             }
             entries[candidate.paneID] = Entry(processID: candidate.processID, outcome: outcome)
         }
+        return anyFailed
     }
 
     package mutating func retain(_ candidates: [Candidate]) {
