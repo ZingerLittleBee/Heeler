@@ -43,6 +43,24 @@ alias codex='codex --no-daemon'
 
 在 macOS 和 Linux 上，Amp 的 Chat 通过 Heeler 的 Amp 插件，在 Herdr TUI、Herdr Core、Tmux 和 Rex Host 上阅读该终端中所选的线程，并向它发送消息。附件、命令和审批请使用终端。参见 [Rex 上的 Amp 设置](rex.md#chat)。
 
+### 以其他名称运行的 OpenCode
+
+在 Herdr Host 上，如果某个启动器以自己的名称或自己的数据库（`OPENCODE_DB`）运行未经修改的 OpenCode 2.x，Chat 也可以使用。启动器需要[向 Herdr 报告自己](https://herdr.dev/docs/add-herdr-support/)，并为它的 Pane 添加三个 token：
+
+```sh
+herdr pane report-agent "$HERDR_PANE_ID" --source my-agent --agent my-agent --state idle
+herdr pane report-metadata "$HERDR_PANE_ID" --source my-agent \
+  --token heeler_opencode_agent=my-agent \
+  --token heeler_opencode_session=ses_... \
+  --token 'heeler_opencode_db=~/.local/share/my-agent/opencode.db'
+```
+
+- `heeler_opencode_agent` 是 Herdr 列出的 Agent 名称。对其他 Agent，Heeler 会忽略这些 token，因此启动器退出后它们不会造成影响。
+- `heeler_opencode_session` 是 OpenCode 当前显示的会话。切换会话后请重新发送。
+- `heeler_opencode_db` 是数据库的位置，可以是绝对路径，也可以以 `~/` 开头。使用 OpenCode 的默认数据库时可以省略。Herdr 会把 token 截断为 80 个字符。
+
+Herdr 的服务器重启后会丢失 token，因此启动器每次启动时都要发送。如果是使用 `OPENCODE_DB` 的普通 OpenCode，Agent 名称填 `opencode`，并省略会话。**Resume Conversation** 只列出 OpenCode 默认数据库中的对话。
+
 ## 打开 Chat
 
 1. 在 **Agents** 中打开一个 Agent。

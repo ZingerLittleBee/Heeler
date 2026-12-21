@@ -324,6 +324,8 @@ extension ChatSessionStoreProblem {
         switch self {
         case .noStore(let path):
             String(localized: "Heeler couldn't find OpenCode's database at \(path). Chat reads OpenCode's default database.")
+        case .noDeclaredStore(let path):
+            String(localized: "Heeler couldn't find OpenCode's database at \(path), where this Agent says it keeps it.")
         case .sessionMissing(let otherStores) where otherStores.isEmpty:
             String(localized: "OpenCode's database has no conversation with this id. If this OpenCode uses another database, such as one set with OPENCODE_DB, Chat can't read it.")
         case .sessionMissing(let otherStores):

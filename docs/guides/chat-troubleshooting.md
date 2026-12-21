@@ -43,7 +43,7 @@ On [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat
 ## Conversation Not Found
 
 - If an Agent was started with a custom configuration directory (such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `GROK_HOME`), add that directory as an Account in **Settings > Agents & Accounts** so Chat searches it for Transcripts, then tap **Check Again**.
-- A Rex Host without the [Host Helper](rex.md#host-helper), which includes native Windows Rex, has no Accounts file, so Chat searches only the default directories. An OpenCode Agent using another database (such as `OPENCODE_DB`) is not found—Chat reads only OpenCode's default database.
+- A Rex Host without the [Host Helper](rex.md#host-helper), which includes native Windows Rex, has no Accounts file, so Chat searches only the default directories. An OpenCode Agent using another database (such as `OPENCODE_DB`) is not found unless it [tells Herdr where the database is](chat.md#opencode-under-another-name)—otherwise Chat reads only OpenCode's default database.
 
 ## Chat says the terminal shows another conversation
 
