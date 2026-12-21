@@ -168,7 +168,9 @@ package enum DialogRowScanner {
             return head + tail
         }
         let endsWithBlank = previousRow.text.last.map(ScreenRow.isBlank) ?? false
+        let isOneToken = previousRow.trimmedText.split(whereSeparator: \.isWhitespace).filter { $0 != "│" }.count == 1
         let reachesEdge = previousRow.contentWidth >= columns - 1
+            || (wrap == .claude && isOneToken && previousRow.contentWidth >= columns - 5)
         if wrap == .claude, endsWithBlank {
             return head + " " + tail
         }

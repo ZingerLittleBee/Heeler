@@ -314,6 +314,7 @@ struct ConsoleListPresentationRoutingTests {
         #expect(ConsoleHostIssuePlacement(mode: ConsoleListPresentationMode.byWorkspace) == .floatingCorner)
         #expect(ConsoleHostIssuePlacement(mode: TerminalListPresentationMode.byWorkspace) == .floatingCorner)
         #expect(ConsoleHostIssuePlacement(mode: TerminalListPresentationMode.byHost) == .floatingCorner)
+        #expect(ConsoleHostIssuePlacement(mode: TerminalListPresentationMode.flat) == .floatingCorner)
     }
 
     @Test func presentationModeTitlesAreStableForTheSwitcher() {

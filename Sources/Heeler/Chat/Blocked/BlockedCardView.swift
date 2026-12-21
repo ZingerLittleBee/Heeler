@@ -27,7 +27,7 @@ struct BlockedCardView: View {
                         if let form = QuestionForm(card: card) {
                             QuestionFormCard(card: card, form: form, store: store, maxHeight: maxHeight)
                         } else {
-                            BlockedDialogCard(card: card, store: store, maxHeight: maxHeight)
+                            BlockedDialogCard(card: card, store: store, maxHeight: maxHeight, openTerminal: openTerminal)
                         }
                     }
                     .id(store.dialogGeneration)
@@ -64,6 +64,7 @@ private struct BlockedDialogCard: View {
     let card: BlockedCard
     let store: BlockedCardStore
     let maxHeight: CGFloat
+    let openTerminal: () -> Void
     @State private var text = ""
     @State private var isAddingNote = false
     /// Whether the answers past the decision show (`moreAnswers`).
@@ -76,10 +77,11 @@ private struct BlockedDialogCard: View {
     @FocusState private var isTextFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(card: BlockedCard, store: BlockedCardStore, maxHeight: CGFloat) {
+    init(card: BlockedCard, store: BlockedCardStore, maxHeight: CGFloat, openTerminal: @escaping () -> Void) {
         self.card = card
         self.store = store
         self.maxHeight = maxHeight
+        self.openTerminal = openTerminal
         _selection = State(initialValue: store.checkedSelection() ?? card.dialog.focus.checked)
         let typed = store.typedAnswer(field: 0, on: card)
         _text = State(initialValue: typed)
@@ -138,7 +140,7 @@ private struct BlockedDialogCard: View {
             // Below the scrolling part, so a field stays in view over the
             // keyboard it raises.
             textEntry
-                .disabled(!isReady)
+                .disabled(!isReady || dialog.answersHeld)
             // Above Stop, under any field: what Stop does.
             if [.ompQuestion, .ompQuestionReview].contains(dialog.kind) {
                 Text("Stop cancels the question and ends Oh My Pi's turn.")
@@ -149,9 +151,11 @@ private struct BlockedDialogCard: View {
                 notice: store.notice, stopTitle: stopTitle, isReady: isReady, canStop: store.canStop,
                 stop: { perform(.dismiss) },
                 asideTitle: chat?.label,
+                canAside: isReady && !dialog.answersHeld,
                 aside: {
                     if let chat { perform(.choose(ordinal: chat.ordinal)) }
-                })
+                },
+                openTerminal: dialog.answersHeldByDraft && dialog.program == .claude ? openTerminal : nil)
         }
         .onChange(of: text) { _, text in store.keepTypedAnswer(text, field: 0, on: card) }
         .onChange(of: selection) { _, selection in store.keepCheckedSelection(selection) }
@@ -513,6 +517,7 @@ private struct BlockedDialogCard: View {
     private var choices: some View {
         if dialog.subject.showsPreviews {
             previewChoices
+                .disabled(dialog.answersHeld)
         } else if dialog.kind == .ompQuestion, dialog.focus.notesText != nil {
             EmptyView()
         } else if dialog.kind == .ompQuestion,
@@ -1420,6 +1425,7 @@ struct BlockedCardFooter: View {
     /// A quieter way out than Stop, at the trailing edge: Claude's `Chat
     /// about this` on a question form.
     var asideTitle: String? = nil
+    var canAside: Bool? = nil
     var aside: () -> Void = {}
     /// Shows or hides the key pad, where options cover most answers.
     var keys: Binding<Bool>? = nil
@@ -1460,7 +1466,7 @@ struct BlockedCardFooter: View {
                         Spacer(minLength: 0)
                         if let asideTitle {
                             Button(asideTitle, action: aside)
-                                .disabled(!isReady)
+                                .disabled(!(canAside ?? isReady))
                         }
                         if let openTerminal {
                             Button(action: openTerminal) {
@@ -1685,6 +1691,7 @@ struct BlockedTextField: View {
     var isFocused: FocusState<Bool>.Binding
     var isMultiline = false
     var keyboardType: UIKeyboardType = .default
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         HStack(alignment: isMultiline ? .top : .center, spacing: 10) {
@@ -1719,6 +1726,7 @@ struct BlockedTextField: View {
         // The whole row takes the tap, not only the text's line.
         .contentShape(BlockedCardStyle.shape)
         .onTapGesture { isFocused.wrappedValue = true }
+        .opacity(isEnabled ? 1 : 0.45)
     }
 }
 

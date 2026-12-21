@@ -74,6 +74,7 @@ struct ConsoleTerminalInventoryTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil { store.terminals.count == 1 }
+        try await transport.waitForLiveSubscription(containing: [.global(.paneCreated)])
         #expect(await store.waitForTerminal(paneID: "moved", on: host.id, timeout: .zero) == nil)
 
         let moved = Task { await store.waitForTerminal(paneID: "moved", on: host.id) }

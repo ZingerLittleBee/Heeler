@@ -20,6 +20,7 @@ function fixture(t, mode = "success") {
   mkdirSync(env.CODEX_HOME);
   symlinkSync(process.execPath, join(bin, "node"));
   const requests = join(root, "requests.jsonl");
+  const release = join(root, "release");
   const expires = Math.floor(Date.now() / 1000) + (mode === "expired" ? -60 : mode === "near-reset" ? 2 : 3600);
   const executable = join(bin, "codex");
   if (mode !== "missing") writeFileSync(executable, `#!/usr/bin/env node
@@ -58,7 +59,14 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     const primary = mode === 'legacy' ? {used_percent: 18, window_minutes: 10080, resets_at: reset} : {usedPercent: 18, windowDurationMins: 10080, resetsAt: reset};
     const result = {rateLimits: {primary, secondary: null}, rateLimitsByLimitId: {other: {primary: {usedPercent: 99, windowDurationMins: 1, resetsAt: ${expires}}}}};
     const reply = () => send({id: request.id, result});
-    if (mode === 'slow') setTimeout(reply, 1000); else reply();
+    if (mode === 'slow') {
+      const deadline = Date.now() + 10_000;
+      const wait = () => {
+        if (fs.existsSync(${JSON.stringify(release)}) || Date.now() >= deadline) reply();
+        else setTimeout(wait, 10);
+      };
+      wait();
+    } else reply();
   } else assert.fail('unexpected request');
 });
 `, { mode: 0o755 });
@@ -85,7 +93,9 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     return path;
   };
   t.after(() => {
-    try { const lock = JSON.parse(readFileSync(join(cache(), "worker.lock"))); process.kill(lock.pid, "SIGKILL"); } catch { /* Finished worker. */ }
+    for (const name of ["worker.lock", "limits.lock"]) {
+      try { const lock = JSON.parse(readFileSync(join(cache(), name))); process.kill(lock.pid, "SIGKILL"); } catch {}
+    }
     rmSync(root, { recursive: true, force: true });
   });
   const stale = () => {
@@ -94,7 +104,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     snapshot.generatedAt = new Date(Date.now() - 61_000).toISOString();
     writeFileSync(path, JSON.stringify(snapshot));
   };
-  return { root, env, query, finish, cache, transcript, expires, requests, executable, stale, bin };
+  return { root, env, query, finish, cache, transcript, expires, requests, release, executable, stale, bin };
 }
 
 test("Codex limits use the recorded npm-style executable environment and default weekly group", async t => {
@@ -212,13 +222,26 @@ test("incremental scans retain and replace their newest rollout reading", async 
 test("refreshing remains true through the program request and fresh readings are not requested twice", async t => {
   const f = fixture(t, "slow");
   f.query();
-  for (let i = 0; i < 100; i++) {
-    try { if (readFileSync(f.requests, "utf8").includes("account/rateLimits/read")) break; } catch { /* Starting. */ }
-    await sleep(10);
+  let duringRequest = null;
+  try {
+    for (let i = 0; i < 400; i++) {
+      let requested = false;
+      try { requested = readFileSync(f.requests, "utf8").includes("account/rateLimits/read"); } catch {}
+      if (requested) {
+        const report = f.query();
+        if (report.scan.state === "complete") {
+          duringRequest = report;
+          break;
+        }
+      }
+      await sleep(25);
+    }
+    assert.ok(duringRequest, "transcript scan should complete while account/rateLimits/read is in flight");
+    assert.equal(duringRequest.refreshing, true);
+    assert.equal(duringRequest.scan.state, "complete");
+  } finally {
+    writeFileSync(f.release, "");
   }
-  const duringRequest = f.query();
-  assert.equal(duringRequest.refreshing, true);
-  assert.equal(duringRequest.scan.state, "complete");
   assert.equal(codexLimits(await f.finish()).state, "ok");
   assert.equal(f.query().refreshing, false);
   assert.equal(readFileSync(f.requests, "utf8").trim().split("\n").length, 4);

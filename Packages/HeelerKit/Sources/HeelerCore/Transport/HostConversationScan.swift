@@ -692,9 +692,7 @@ package enum HostConversationScan {
         {
             if ($0 == m) exit
             if ($0 == "") next
-            j = index($0, "\"content\":")
-            d = j ? substr($0, 1, j - 1) : substr($0, 1, 256)
-            if (!index(d, "\"type\":\"SYSTEM_MESSAGE\"") && !index(d, "\"type\": \"SYSTEM_MESSAGE\"")) exit
+            if ($0 !~ /"type"[ \t]*:[ \t]*"SYSTEM_MESSAGE"/ && !index($0, "The following is a <SYSTEM_MESSAGE>") && !index($0, "The following is a \\u003cSYSTEM_MESSAGE\\u003e")) exit
             print "L " substr($0, 1, cap)
         }
         """#

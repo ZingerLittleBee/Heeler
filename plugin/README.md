@@ -25,6 +25,16 @@ gates. See [Sidebar layout snapshot (v1)](#sidebar-layout-snapshot-v1).
 The plugin also collects Claude Code and Codex [Usage](#usage) on the Host
 for the app's Usage Limits and Token Usage views.
 
+## Claude Code answers
+
+The startup and event hooks keep a copy of `src/claude-answer-hook.sh` at
+`~/.heeler/claude-answers/hook.sh`. It does nothing until it is turned on in
+Heeler under Host details, which adds `PermissionRequest`, `PostToolUse`,
+`PostToolUseFailure` and `Stop` entries to Claude Code's `settings.json`.
+While Claude Code asks a question or for a permission, the hook writes the
+request to that folder and waits, so Chat can answer it. The terminal dialog
+stays usable. The file goes once the request is answered.
+
 ## Requirements
 
 - Node.js >= 20 on `PATH`
@@ -791,6 +801,15 @@ the app's update notice installs from that branch. See
   development tools.
 - The bundled price table is dated 2026-12-13 (also in Host Helper 0.5.25)
   and prices `gpt-6.3-astra`.
+
+### Updating to 0.16.0
+
+- Plugin 0.16.0 keeps `~/.heeler/claude-answers/hook.sh` in place, which
+  **Claude Code Answers** on the Host's page in Heeler needs. See
+  [Claude Code answers](#claude-code-answers). Older plugins leave it out,
+  and the switch asks for the update.
+- The startup and event hooks place the script, so right after the update
+  the switch can still ask for it until an Agent's status changes once.
 
 ## Usage
 

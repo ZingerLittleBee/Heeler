@@ -127,6 +127,7 @@ package extension ChatProgram {
 package enum ChatSessionStoreProblem: Equatable, Sendable {
     /// No database where Chat reads it, the path shown with `~` for home.
     case noStore(path: String)
+    case noDeclaredStore(path: String)
     /// The database has no conversation with the reported id.
     /// `otherStores` names the store files beside it, which Chat never reads.
     case sessionMissing(otherStores: [String])
@@ -146,7 +147,7 @@ package enum ChatSessionStoreProblem: Equatable, Sendable {
     /// Whether the user can fix it on the Host, so Chat offers Retry.
     package var isRetryable: Bool {
         switch self {
-        case .noStore, .sessionMissing, .noReader, .readerTooOld, .storeClosed: true
+        case .noStore, .noDeclaredStore, .sessionMissing, .noReader, .readerTooOld, .storeClosed: true
         case .olderOpenCode, .unsupportedLayout, .subagentSession: false
         }
     }
@@ -156,7 +157,7 @@ package enum ChatSessionStoreProblem: Equatable, Sendable {
     /// for Retry, a status change or a send.
     package var reopensByItself: Bool {
         switch self {
-        case .noStore, .sessionMissing, .storeClosed: true
+        case .noStore, .noDeclaredStore, .sessionMissing, .storeClosed: true
         case .noReader, .readerTooOld, .olderOpenCode, .unsupportedLayout, .subagentSession: false
         }
     }
@@ -628,6 +629,9 @@ package actor ChatConversationEngine {
     private let agySideQuestionLimits: AgySideQuestionFollower.Limits
     private var agySideQuestions = AgySideQuestionFollower()
     private var agySideQuestionWakes = 0
+    private var grokSideQuestions = GrokSideQuestionFollower()
+    private var ompSideQuestions = OmpSideQuestionFollower()
+    private var sideQuestionWakes = 0
     private var claudeAgentPeek: PeekedConversation?
     /// Where the Agent's own program keeps Transcripts, from a check of its process
     /// (ADR 0034): Claude Code's config dir, or Pi's or Oh My Pi's sessions folder.
@@ -1736,6 +1740,79 @@ package actor ChatConversationEngine {
     package func wakeAgySideQuestions() {
         agySideQuestionWakes += 1
         agySideQuestions.wake()
+    }
+
+    package func wakeSideQuestions() {
+        switch reference.program {
+        case .agy:
+            wakeAgySideQuestions()
+        case .grok:
+            sideQuestionWakes += 1
+            grokSideQuestions.wake()
+        case .omp:
+            sideQuestionWakes += 1
+            ompSideQuestions.wake()
+        case .claude, .codex, .pi, .opencode, .droid, .devin, .amp:
+            break
+        }
+    }
+
+    package func followSideQuestions(expectingActivity: Bool = false) async -> ChatSideQuestionPoll {
+        switch reference.program {
+        case .agy:
+            let snapshot = await followAgySideQuestions(expectingActivity: expectingActivity)
+            return ChatSideQuestionPoll(
+                observations: snapshot.map(ChatSideQuestionObservation.agy) ?? [],
+                isLive: snapshot?.isLive ?? true,
+                agySnapshot: snapshot)
+        case .grok:
+            let date = now()
+            guard case .following(let path) = snapshot.phase,
+                !snapshot.isFromCache,
+                snapshot.readFailure == nil
+            else {
+                return grokSideQuestions.snapshot(isLive: false)
+            }
+            var follower = grokSideQuestions
+            let wakes = sideQuestionWakes
+            let result = await follower.poll(
+                transcriptPath: path,
+                sessionID: reference.sessionID,
+                files: files,
+                expectingActivity: expectingActivity,
+                at: date,
+                isCancellation: Self.isCancellation)
+            if case .following(let currentPath) = snapshot.phase, currentPath == path {
+                if sideQuestionWakes != wakes { follower.wake() }
+                grokSideQuestions = follower
+                return result
+            }
+            return grokSideQuestions.snapshot(isLive: false)
+        case .omp:
+            let date = now()
+            guard case .following(let path) = snapshot.phase,
+                !snapshot.isFromCache,
+                snapshot.readFailure == nil
+            else {
+                return ompSideQuestions.snapshot(isLive: false)
+            }
+            var follower = ompSideQuestions
+            let wakes = sideQuestionWakes
+            let result = await follower.poll(
+                transcriptPath: path,
+                files: files,
+                expectingActivity: expectingActivity,
+                at: date,
+                isCancellation: Self.isCancellation)
+            if case .following(let currentPath) = snapshot.phase, currentPath == path {
+                if sideQuestionWakes != wakes { follower.wake() }
+                ompSideQuestions = follower
+                return result
+            }
+            return ompSideQuestions.snapshot(isLive: false)
+        case .claude, .codex, .pi, .opencode, .droid, .devin, .amp:
+            return ChatSideQuestionPoll()
+        }
     }
 
     package func followAgySideQuestions(expectingActivity: Bool = false) async -> AgySideQuestionSnapshot? {

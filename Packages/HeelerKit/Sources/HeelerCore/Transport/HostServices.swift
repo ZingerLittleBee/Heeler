@@ -122,6 +122,10 @@ package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReadi
 
     func runPiQuestionAnswer(_ script: Data) async throws -> String
 
+    func runAgentMessage(_ script: Data) async throws -> String
+
+    func runPiModelBridge(_ script: Data) async throws -> String
+
     func openWebSocket(socketPath: String) async throws -> any HostWebSocket
 
     /// Reads one byte range of a Host file. A file that only ever grows — an
@@ -207,6 +211,14 @@ package extension HostServices {
     }
 
     func runPiQuestionAnswer(_ script: Data) async throws -> String {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
+    func runAgentMessage(_ script: Data) async throws -> String {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
+    func runPiModelBridge(_ script: Data) async throws -> String {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 

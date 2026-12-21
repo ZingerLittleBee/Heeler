@@ -74,6 +74,7 @@ final class HeelerAppModel {
         sceneDirectory: AgentSceneDirectory,
         hostStore: HostStore = HostStore(),
         console: ConsoleStore = ConsoleStore(
+            bookmarks: BookmarkedConversationStore(defaults: .standard),
             followRecords: ChatFollowRecordStore(defaults: .standard),
             chatCache: FileChatTranscriptCache(), hostFileCache: HostFileCache(),
             usageWidgets: AgentUsageWidgetPublisher(),
@@ -193,6 +194,9 @@ final class HeelerAppModel {
             presentedAgent: { [weak sceneDirectory] in sceneDirectory?.keyScenePresentedAgent },
             triggers: { [weak notificationPreferences] in
                 notificationPreferences?.confirmedTriggers(for: $0) ?? notificationPreferences?.rexBannerTriggers(for: $0)
+            },
+            isSoundEnabled: { [weak notificationPreferences] in
+                notificationPreferences?.choices?.bannerSound ?? true
             },
             rexRecipient: { [weak console] in console?.rexBannerRecipient(for: $0) },
             verifyRexRecipient: { [weak console] id, captured in
@@ -438,6 +442,7 @@ final class HeelerAppModel {
         bannerStore.setRexForeground(phase == .active, agents: console.agents)
         switch phase {
         case .active:
+            HostLatencySampleStore.shared.didBecomeActive()
             protectedDataDidBecomeAvailable()
             SSHCertificateProfileStore.shared.refreshForForeground()
             console.prepareForForegroundActivation()
@@ -450,6 +455,7 @@ final class HeelerAppModel {
         case .inactive:
             console.saveUnsentText()
         case .background:
+            HostLatencySampleStore.shared.didEnterBackground()
             console.saveUnsentText()
             console.flushCoreHostMemory()
             console.cancelForegroundActivationPreparation()

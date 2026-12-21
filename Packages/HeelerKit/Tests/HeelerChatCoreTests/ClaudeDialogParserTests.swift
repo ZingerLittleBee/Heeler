@@ -221,6 +221,41 @@ struct ClaudeDialogParserTests {
         #expect(short.options.map(\.label).prefix(2) == ["One", "Two"])
     }
 
+    @Test("A question over an input box that holds text reads as a held card")
+    func questionOverDraftInBox() throws {
+        let held = try dialog("claude-59-question-over-draft-in-box")
+        let free = try dialog("claude-60-question-no-draft")
+        #expect(held.kind == .claudeQuestion)
+        #expect(held.title == "Which color do you pick?")
+        #expect(held.options.map(\.label) == free.options.map(\.label))
+        #expect(held.options.map(\.label) == ["Red", "Green", "Blue", "Type something else"])
+        #expect(held.focus.composerDraftGuard)
+        #expect(held.answersHeld)
+        #expect(held.note == DialogPlanError.inputBoxTextNotice)
+        #expect(!free.focus.composerDraftGuard)
+        #expect(!free.answersHeld)
+        #expect(free.note == nil)
+    }
+
+    @Test("The first of two questions over an input box that holds text is held too")
+    func twoQuestionsOverDraftInBox() throws {
+        let held = try dialog("claude-61-two-questions-over-draft-in-box")
+        #expect(held.kind == .claudeQuestion)
+        #expect(held.options.map(\.label) == ["Red", "Green", "Blue", "Type something else"])
+        #expect(held.subject.questionHeaders == ["Pick", "Size"])
+        #expect(held.focus.composerDraftGuard)
+        #expect(held.answersHeld)
+    }
+
+    @Test("An input box under a screen that is not a held question is still no dialog")
+    func boxWithoutQuestionIsNoDialog() throws {
+        #expect(ClaudeDialogParser.parse(try ScreenFixture.screen("claude-01-ready")) == .none)
+        var rows = try ScreenFixture.text("claude-59-question-over-draft-in-box").components(separatedBy: "\r\n")
+        let footer = try #require(rows.firstIndex { $0.contains("Send or clear your message") })
+        rows[footer] = ""
+        #expect(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)) == .none)
+    }
+
     @Test("Any other colored row over the footer is not a live question")
     func questionOverAStrayRow() throws {
         let screen = try questionScreen(overFooter: "3 more lines to go")
@@ -366,6 +401,32 @@ struct ClaudeDialogParserTests {
                         "When should the app retry uploads that failed, and how long should it keep trying before it gives up and tells the user about the failure?",
                     answer: "Exponential backoff up to an hour, then notify (Recommended)"),
             ])
+    }
+
+    @Test("A path the quote-bar box cuts mid-word is rejoined without a space")
+    func questionPathCutByTheBox() throws {
+        var rows = try ScreenFixture.text("claude-44-c13-phone-long-q1").components(separatedBy: "\r\n")
+        let first = try #require(rows.lastIndex { $0.contains("Which storage approach") })
+        let bar = SGR.reset + SGR.dim + "\u{2502}" + SGR.reset + " " + SGR.reset + SGR.bold
+        let paths = [
+            "/home/anon/projects/app/data/mockups-1277/shots/A-icon-pill.png",
+            "/home/anon/projects/app/data/mockups-1277/shots/B-long-press-menu.png",
+        ]
+        let gap = SGR.reset + SGR.dim + "\u{2502}" + SGR.reset
+        var drawn = [bar + "Which mockup should the app use? Shots:" + SGR.reset, gap]
+        for path in paths {
+            var rest = Substring(path)
+            while !rest.isEmpty {
+                let cut = rest.prefix(57)
+                drawn.append(bar + cut + SGR.reset)
+                rest = rest.dropFirst(57)
+            }
+            drawn.append(gap)
+        }
+        drawn.removeLast()
+        rows.replaceSubrange(first..<first + 3, with: drawn)
+        let dialog = try #require(ClaudeDialogParser.parse(ScreenFixture.synthetic(rows)).dialog)
+        #expect(dialog.title == "Which mockup should the app use? Shots: \(paths[0]) \(paths[1])")
     }
 
     @Test("A review listing checked labels that hold a comma or a quote in quotes")
