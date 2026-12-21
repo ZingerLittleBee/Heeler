@@ -207,7 +207,9 @@ private struct ClaudeDialogPlanner {
     }
 
     func plan(_ action: DialogAction) throws(DialogPlanError) -> DialogActionPlan {
-        guard !dialog.focus.composerDraftGuard else { throw .inputBoxText }
+        if action != .dismiss {
+            guard !dialog.focus.composerDraftGuard else { throw .inputBoxText }
+        }
         return switch action {
         case .dismiss where showsPreviews && dialog.focus.notesText != nil:
             // Esc in the open notes field only closes it; the next cancels.

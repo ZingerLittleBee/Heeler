@@ -542,15 +542,16 @@ struct DialogActionPlannerTests {
         }
     }
 
-    @Test("Text in Claude's input box under a question refuses every action and types nothing")
+    @Test("Text in Claude's input box under a question refuses every answer but Stop")
     func questionOverDraftTypesNothing() throws {
         let stem = "claude-59-question-over-draft-in-box"
         for action in [
-            DialogAction.choose(ordinal: 1), .choose(ordinal: 4), .respond(ordinal: 4, text: "x"), .dismiss,
+            DialogAction.choose(ordinal: 1), .choose(ordinal: 4), .respond(ordinal: 4, text: "x"),
             .submitSelection([1]),
         ] {
             #expect(throws: DialogPlanError.inputBoxText, "\(action)") { try plan(action, stem) }
         }
+        #expect(try plan(.dismiss, stem).keys == ["esc"])
         #expect(try plan(.choose(ordinal: 1), "claude-60-question-no-draft").keys == ["1"])
     }
 
@@ -1079,7 +1080,7 @@ struct DialogActionPlannerTests {
                 }
             }
         }
-        #expect(planned > 0 || dialog.hasTypedText || dialog.kind == .claudeQuestion && dialog.answersHeld, "\(stem): no action planned")
+        #expect(planned > 0 || dialog.hasTypedText, "\(stem): no action planned")
     }
 }
 
