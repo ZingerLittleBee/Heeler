@@ -3058,6 +3058,186 @@ struct ConsoleStoreTests {
         try await waitUntil("both tabs close") { await Set(rig.transport.closedTabs.map(\.tabID)) == ["w1:t1", "w1:t2"] }
     }
 
+    @Test func stashPlanDeterministicallyPicksHighestPriorityConversation() async throws {
+        let host = Host.fixture()
+        let reportedUUID = "11111111-1111-4111-8111-111111111111"
+        let seedUUID = "22222222-2222-4222-8222-222222222222"
+        let cachedUUID = "33333333-3333-4333-8333-333333333333"
+        let secondSeedUUID = "44444444-4444-4444-8444-444444444444"
+        let secondCachedUUID = "55555555-5555-4555-8555-555555555555"
+        let thirdCachedUUID = "66666666-6666-4666-8666-666666666666"
+        let cache = DirectoryGateCache()
+        await cache.saveAgentDirectory(
+            [
+                ChatCachedAgent(ConsoleAgent(
+                    hostID: host.id, hostName: host.displayName,
+                    agent: Agent(Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: cachedUUID)),
+                    workspaceLabel: nil, repositoryCheckout: nil)),
+                ChatCachedAgent(ConsoleAgent(
+                    hostID: host.id, hostName: host.displayName,
+                    agent: Agent(Self.claudeAgentInfo(paneID: "w1:p2", tabID: "w1:t2", session: secondCachedUUID, terminalID: "term-2")),
+                    workspaceLabel: nil, repositoryCheckout: nil)),
+                ChatCachedAgent(ConsoleAgent(
+                    hostID: host.id, hostName: host.displayName,
+                    agent: Agent(Self.claudeAgentInfo(paneID: "w1:p4", tabID: "w1:t4", session: thirdCachedUUID, terminalID: "term-4")),
+                    workspaceLabel: nil, repositoryCheckout: nil)),
+            ],
+            for: host)
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p3", revision: 1, tabID: "w1:t3",
+            terminalID: "term-3", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            host: host,
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: reportedUUID),
+                Self.claudeAgentInfo(paneID: "w1:p2", tabID: "w1:t2", session: nil, terminalID: "term-2"),
+                working,
+                Self.claudeAgentInfo(paneID: "w1:p4", tabID: "w1:t4", session: nil, terminalID: "term-4"),
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+                Self.tabInfo("w1:t3", number: 3, paneCount: 1), Self.tabInfo("w1:t4", number: 4, paneCount: 1),
+            ],
+            chatCache: cache)
+        defer { rig.store.setHosts([]) }
+        let first = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+        let second = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p2" })
+        rig.store.endedResumes.seed(
+            first.id,
+            with: AgentSessionInfo(agent: "claude", kind: .id, source: "herdr:claude", value: seedUUID))
+        rig.store.endedResumes.seed(
+            second.id,
+            with: AgentSessionInfo(agent: "claude", kind: .id, source: "herdr:claude", value: secondSeedUUID))
+        await cache.release()
+
+        for _ in 0..<10 {
+            let plan = await rig.store.stashPlan(for: rig.store.agents)
+            let pickedByPane = Dictionary(
+                uniqueKeysWithValues: plan.goes.compactMap { item in
+                    item.conversation.map { (item.agent.agent.paneID, $0.sessionID) }
+                })
+            #expect(pickedByPane == [
+                "w1:p1": reportedUUID,
+                "w1:p2": secondSeedUUID,
+                "w1:p4": thirdCachedUUID,
+            ])
+        }
+    }
+
+    @Test func stashableCountMatchesStashPlanAndExcludesUnsavedOrUnsupportedAgents() async throws {
+        let unknown = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p3", revision: 1, tabID: "w1:t3",
+            terminalID: "term-3", workspaceID: "w1", agent: "custom-agent", agentSession: nil, cwd: "/home/dev/proj")
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p4", revision: 1, tabID: "w1:t4",
+            terminalID: "term-4", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                Self.claudeAgentInfo(paneID: "w1:p2", tabID: "w1:t2", session: nil, terminalID: "term-2"),
+                unknown,
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+                Self.tabInfo("w1:t3", number: 3, paneCount: 1), Self.tabInfo("w1:t4", number: 4, paneCount: 1),
+            ])
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        #expect(plan.goes.map(\.agent.agent.paneID) == ["w1:p1"])
+        #expect(rig.store.stashableCount(for: rig.store.agents) == 1)
+
+        let unsavedOnly = rig.store.agents.filter { $0.agent.paneID != "w1:p1" }
+        #expect(rig.store.stashableCount(for: unsavedOnly) == 0)
+    }
+
+    @Test func pendingStashEvictsWorkingAgentAndExcludesItFromSavedStash() async throws {
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let sessionOne = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        let sessionTwo = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p3", revision: 1, tabID: "w1:t3",
+            terminalID: "term-3", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: sessionOne),
+                Self.claudeAgentInfo(paneID: "w1:p2", tabID: "w1:t2", session: sessionTwo, terminalID: "term-2"),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+                Self.tabInfo("w1:t3", number: 3, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+        #expect(rig.store.pendingStash?.closes.count == 2)
+        #expect(rig.store.agents.map(\.agent.paneID) == ["w1:p3"])
+
+        _ = await rig.transport.emit(.agentStatusChanged(paneID: "w1:p1", status: .working))
+        try await waitUntil("the agent that resumed working leaves pendingStash and reappears") {
+            rig.store.pendingStash?.closes.count == 1
+                && Set(rig.store.agents.map(\.agent.paneID)) == ["w1:p1", "w1:p3"]
+        }
+        #expect(rig.store.pendingStash?.stayingCount == 2)
+
+        rig.store.commitPendingStashNow()
+        let saved = try #require(stashes.stashes(on: HostMachine.Connection(.fixture())).first)
+        #expect(saved.agents.map(\.sessionID) == [sessionTwo])
+        try await waitUntil("only the still-idle tab closes") {
+            await rig.transport.closedTabs == [TabTarget(tabID: "w1:t2")]
+        }
+    }
+
+    @Test func pendingStashClearsWithoutSavingWhenEveryPendingAgentTurnsBlockedOrAlreadyClosing() async throws {
+        let stashes = StashStore(defaults: InMemoryUserDefaults())
+        let working = AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p2", revision: 1, tabID: "w1:t2",
+            terminalID: "term-2", workspaceID: "w1", agent: "claude", agentSession: nil, cwd: "/home/dev/proj")
+        let rig = try await DeferredCloseRig.start(
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                working,
+            ],
+            tabs: [
+                Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1),
+            ],
+            stashes: stashes)
+        defer { rig.store.setHosts([]) }
+
+        let plan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(plan, title: "Proj")
+        #expect(rig.store.pendingStash?.closes.count == 1)
+
+        _ = await rig.transport.emit(.agentStatusChanged(paneID: "w1:p1", status: .blocked))
+        try await waitUntil("pendingStash clears when its only agent becomes blocked") {
+            rig.store.pendingStash == nil && rig.store.agents.count == 2
+        }
+        #expect(stashes.count == 0)
+
+        _ = await rig.transport.emit(.agentStatusChanged(paneID: "w1:p1", status: .idle))
+        try await waitUntil("the agent returns to idle") {
+            rig.store.agents.first { $0.agent.paneID == "w1:p1" }?.agent.status == .idle
+        }
+        let target = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+        let retryPlan = await rig.store.stashPlan(for: rig.store.agents)
+        rig.store.beginStash(retryPlan, title: "Proj")
+
+        let gate = ScriptedTransportCallGate()
+        await rig.transport.gateNextPaneOrTabClose(using: gate)
+        let directClose = Task { try await rig.store.closeAgent(target) }
+        await gate.waitForEntry()
+
+        rig.store.commitPendingStashNow()
+        #expect(stashes.count == 0)
+
+        await gate.open()
+        try await directClose.value
+    }
+
     private static func claudeAgentInfo(
         paneID: String, tabID: String, session: String?, terminalID: String = "term-1"
     ) -> AgentInfo {

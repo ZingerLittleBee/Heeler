@@ -3490,9 +3490,16 @@ package final class ConsoleStore {
     /// the whole tab and that tab is the workspace's last one (shell tabs
     /// count), which herdr turns into a workspace close.
     package func closesWorkspaceWithTab(of agent: ConsoleAgent) -> Bool {
-        guard closesTabAccountingForDeferredCloses(of: agent) else { return false }
+        closesWorkspaceWithTab(of: agent, considering: liveDeferredCloseAgents)
+    }
+
+    private func closesWorkspaceWithTab(
+        of agent: ConsoleAgent,
+        considering deferredAgents: [ConsoleAgent]
+    ) -> Bool {
+        guard closesTabAccountingForDeferredCloses(of: agent, considering: deferredAgents) else { return false }
         var pendingPanesByOtherTab: [String: (paneCount: Int, paneIDs: Set<String>)] = [:]
-        for pending in liveDeferredCloseAgents {
+        for pending in deferredAgents {
             guard pending.hostID == agent.hostID,
                 pending.agent.workspaceID == agent.agent.workspaceID,
                 pending.agent.tabID != agent.agent.tabID
@@ -3509,7 +3516,11 @@ package final class ConsoleStore {
     }
 
     private var liveDeferredCloseAgents: [ConsoleAgent] {
-        deferredCloseAgents.compactMap { pending in
+        liveDeferredCloseAgents(from: deferredCloseAgents)
+    }
+
+    private func liveDeferredCloseAgents(from agents: [ConsoleAgent]) -> [ConsoleAgent] {
+        agents.compactMap { pending in
             if let live = rawLiveAgent(for: pending.id) {
                 return live
             }
@@ -3517,9 +3528,12 @@ package final class ConsoleStore {
         }
     }
 
-    private func closesTabAccountingForDeferredCloses(of agent: ConsoleAgent) -> Bool {
+    private func closesTabAccountingForDeferredCloses(
+        of agent: ConsoleAgent,
+        considering deferredAgents: [ConsoleAgent]
+    ) -> Bool {
         var otherPendingPaneIDs: Set<String> = []
-        for pending in liveDeferredCloseAgents {
+        for pending in deferredAgents {
             guard pending.hostID == agent.hostID,
                 pending.agent.tabID == agent.agent.tabID,
                 pending.agent.paneID != agent.agent.paneID
@@ -3529,12 +3543,17 @@ package final class ConsoleStore {
         return agent.tabPaneCount - otherPendingPaneIDs.count <= 1
     }
 
-    private var deferredCloseAgents: [ConsoleAgent] {
+    private var nonStashDeferredCloseAgents: [ConsoleAgent] {
         var result = Array(committingDeferredCloseAgents.values)
         result.append(contentsOf: deferredCloseAwaitingRecovery.values.map(\.pending.agent))
         if let pending = pendingAgentClose {
             result.append(pending.agent)
         }
+        return result
+    }
+
+    private var deferredCloseAgents: [ConsoleAgent] {
+        var result = nonStashDeferredCloseAgents
         if let stash = pendingStash {
             result.append(contentsOf: stash.closes.map(\.agent))
         }
@@ -3726,26 +3745,29 @@ package final class ConsoleStore {
         }
     }
 
+    @discardableResult
     private func commitDeferredClose(
         _ pending: PendingAgentClose,
         previouslyDone: Set<ResumableConversation.ID>,
         shouldRebuild: Bool = true
-    ) {
+    ) -> Bool {
         guard let live = rawLiveAgent(for: pending.agent.id) else {
             if isDeferredCloseHostRecovering(pending.agent.hostID) {
                 deferredCloseAwaitingRecovery[pending.agent.id] = (pending, previouslyDone)
+                if shouldRebuild { rebuild() }
+                return true
             } else if !isHostSettledConnected(pending.agent.hostID) {
                 revertMarkedDoneIfNeeded(pending, previouslyDone: previouslyDone)
             }
             if shouldRebuild { rebuild() }
-            return
+            return false
         }
         if live.agent.status == .working || live.agent.status == .blocked
             || closesWorkspaceWithTab(of: live) || closingAgentIDs.contains(live.id)
         {
             revertMarkedDoneIfNeeded(pending, previouslyDone: previouslyDone)
             if shouldRebuild { rebuild() }
-            return
+            return false
         }
         let agentID = live.id
         committingDeferredCloseAgents[agentID] = live
@@ -3777,6 +3799,7 @@ package final class ConsoleStore {
                         message: Self.tabCloseFailureMessage(for: error)))
             }
         }
+        return true
     }
 
     private func releaseDeferredCloseBackgroundToken() {
@@ -3829,6 +3852,7 @@ package final class ConsoleStore {
                 }
             }
         }
+        reconcilePendingStash(against: rawByID)
         guard let pending = pendingAgentClose else { return }
         guard let live = rawByID[pending.agent.id] else {
             if isDeferredCloseHostRecovering(pending.agent.hostID) {
@@ -3848,7 +3872,54 @@ package final class ConsoleStore {
         }
     }
 
-    private func synchronousConversationIDs(for row: ConsoleAgent) -> [ResumableConversation.ID] {
+    private func reconcilePendingStash(against rawByID: [ConsoleAgent.ID: ConsoleAgent]) {
+        guard let pending = pendingStash else { return }
+        var activeDeferred = liveDeferredCloseAgents(from: nonStashDeferredCloseAgents)
+        var keptCloses: [PendingAgentClose] = []
+        var keptAgents: [StashedAgent] = []
+        var addedStaying = 0
+        for (close, saved) in zip(pending.closes, pending.stash.agents) {
+            guard let live = rawByID[close.agent.id] else {
+                if isDeferredCloseHostRecovering(close.agent.hostID) {
+                    keptCloses.append(close)
+                    keptAgents.append(saved)
+                    activeDeferred.append(close.agent)
+                }
+                continue
+            }
+            if live.agent.status == .working
+                || live.agent.status == .blocked
+                || closingAgentIDs.contains(live.id)
+                || closesWorkspaceWithTab(of: live, considering: activeDeferred)
+            {
+                addedStaying += 1
+                continue
+            }
+            keptCloses.append(close)
+            keptAgents.append(saved)
+            activeDeferred.append(live)
+        }
+        if keptCloses.isEmpty {
+            stashTask?.cancel()
+            stashTask = nil
+            pendingStash = nil
+        } else if keptCloses.count != pending.closes.count || addedStaying != 0 {
+            let stash = Stash(
+                id: pending.stash.id,
+                hostConnection: pending.stash.hostConnection,
+                title: pending.stash.title,
+                directory: pending.stash.directory,
+                createdAt: pending.stash.createdAt,
+                agents: keptAgents)
+            pendingStash = PendingStash(
+                id: pending.id,
+                stash: stash,
+                closes: keptCloses,
+                stayingCount: pending.stayingCount + addedStaying)
+        }
+    }
+
+    private func synchronousConversations(for row: ConsoleAgent) -> [ResumableConversation] {
         guard let chatProgram = ChatProgram(rawValue: row.agent.kind) else { return [] }
         let program = ResumableProgram(chatProgram)
         var sessions: [String] = []
@@ -3868,17 +3939,21 @@ package final class ConsoleStore {
             }
         }
         var seen: Set<ResumableConversation.ID> = []
-        var ids: [ResumableConversation.ID] = []
+        var conversations: [ResumableConversation] = []
         for session in sessions {
-            let id = ResumableConversation(
+            let conversation = ResumableConversation(
                 program: program,
-                sessionID: ConversationReference.canonicalUUID(session) ?? session
-            ).id
-            if seen.insert(id).inserted {
-                ids.append(id)
+                sessionID: ConversationReference.canonicalUUID(session) ?? session,
+                directory: row.directory)
+            if seen.insert(conversation.id).inserted {
+                conversations.append(conversation)
             }
         }
-        return ids
+        return conversations
+    }
+
+    private func synchronousConversationIDs(for row: ConsoleAgent) -> [ResumableConversation.ID] {
+        synchronousConversations(for: row).map(\.id)
     }
 
     /// Closes the Agent from its Console row's swipe action: its pane when
@@ -8416,21 +8491,74 @@ private actor UsageConnectionSession {
 }
 
 extension ConsoleStore {
-    package func stashPlan(for agents: [ConsoleAgent]) async -> StashPlan {
+    private func cachedStashConversation(
+        from session: AgentSessionInfo?,
+        for row: ConsoleAgent,
+        program chatProgram: ChatProgram
+    ) -> ResumableConversation? {
+        guard case .bound(let cached) = ConversationReference.resolve(session),
+            cached.program == chatProgram,
+            cached != switchedAway(of: row)
+        else { return nil }
+        return ResumableConversation(
+            program: ResumableProgram(chatProgram),
+            sessionID: ConversationReference.canonicalUUID(cached.draftSessionID) ?? cached.draftSessionID,
+            directory: row.directory)
+    }
+
+    private func synchronousStashConversation(for row: ConsoleAgent) -> ResumableConversation? {
+        guard listsConversationsInResume(of: row),
+            let chatProgram = ChatProgram(rawValue: row.agent.kind)
+        else { return nil }
+        if let first = synchronousConversations(for: row).first {
+            return first
+        }
+        guard let projection = hostStates[row.hostID]?.projection else { return nil }
+        let followed = chatStores[row.id]?.followedConversation
+        let coreScope = projection.usesProcessBoundChat ? projection.chatCacheScope : nil
+        guard !projection.usesProcessBoundChat || (coreScope != nil && followed == nil) else { return nil }
+        let cached = cachedChats.loadedCachedSession(for: row.agent, on: projection.host, coreScope: coreScope)
+        return cachedStashConversation(from: cached, for: row, program: chatProgram)
+    }
+
+    private func resolvedStashConversation(for row: ConsoleAgent) async -> ResumableConversation? {
+        guard listsConversationsInResume(of: row),
+            let chatProgram = ChatProgram(rawValue: row.agent.kind)
+        else { return nil }
+        if let first = synchronousConversations(for: row).first {
+            return first
+        }
+        guard let projection = hostStates[row.hostID]?.projection else { return nil }
+        let followed = chatStores[row.id]?.followedConversation
+        let coreScope = projection.usesProcessBoundChat ? projection.chatCacheScope : nil
+        guard !projection.usesProcessBoundChat || (coreScope != nil && followed == nil) else { return nil }
+        let cached = await cachedChats.cachedSession(for: row.agent, on: projection.host, coreScope: coreScope)
+        return cachedStashConversation(from: cached, for: row, program: chatProgram)
+    }
+
+    package func stashableCount(for agents: [ConsoleAgent]) -> Int {
+        let liveAgents = agents.compactMap { rawLiveAgent(for: $0.id) }
         var conversations: [ConsoleAgent.ID: ResumableConversation] = [:]
-        for hostID in Set(agents.map(\.hostID)) {
-            await resolveHostPlatform(hostID)
-            let holders = await conversationHolders(on: hostID)
-            for (id, holder) in holders {
-                guard let agent = agents.first(where: { $0.id == holder.id }), listsConversationsInResume(of: agent),
-                    let separator = id.firstIndex(of: ":"),
-                    let program = ResumableProgram(rawValue: String(id[..<separator]))
-                else { continue }
-                conversations[agent.id] = ResumableConversation(
-                    program: program, sessionID: String(id[id.index(after: separator)...]), directory: agent.directory)
+        for agent in liveAgents {
+            if let conversation = synchronousStashConversation(for: agent) {
+                conversations[agent.id] = conversation
             }
         }
-        return StashPlan.make(agents: agents.compactMap { rawLiveAgent(for: $0.id) }, conversations: conversations)
+        return StashPlan.make(agents: liveAgents, conversations: conversations).goes.count
+    }
+
+    package func stashPlan(for agents: [ConsoleAgent]) async -> StashPlan {
+        for hostID in Set(agents.map(\.hostID)) {
+            await resolveHostPlatform(hostID)
+        }
+        let liveAgents = agents.compactMap { rawLiveAgent(for: $0.id) }
+        var conversations: [ConsoleAgent.ID: ResumableConversation] = [:]
+        for agent in liveAgents {
+            if let conversation = await resolvedStashConversation(for: agent) {
+                conversations[agent.id] = conversation
+            }
+        }
+        return StashPlan.make(agents: liveAgents, conversations: conversations)
     }
 
     package func beginStash(_ plan: StashPlan, title: String) {
@@ -8480,9 +8608,21 @@ extension ConsoleStore {
         stashTask?.cancel()
         stashTask = nil
         pendingStash = nil
-        stashes.add(pending.stash)
-        for close in pending.closes {
-            commitDeferredClose(close, previouslyDone: [], shouldRebuild: false)
+        var committedAgents: [StashedAgent] = []
+        for (close, saved) in zip(pending.closes, pending.stash.agents) {
+            if commitDeferredClose(close, previouslyDone: [], shouldRebuild: false) {
+                committedAgents.append(saved)
+            }
+        }
+        if !committedAgents.isEmpty {
+            let stash = Stash(
+                id: pending.stash.id,
+                hostConnection: pending.stash.hostConnection,
+                title: pending.stash.title,
+                directory: pending.stash.directory,
+                createdAt: pending.stash.createdAt,
+                agents: committedAgents)
+            stashes.add(stash)
         }
         rebuild()
     }

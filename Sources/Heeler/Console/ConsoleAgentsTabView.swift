@@ -301,6 +301,7 @@ extension ConsoleView {
                 let subtitle = [primary.hostName, primary.pathText].compactMap { $0 }.joined(separator: " · ")
                 let isPinned = console.workspacePins.isPinned(
                     hostID: primary.id.hostID, workspaceKeys: card.pinKeys)
+                let stashCount = console.stashableCount(for: card.agents)
                 return ConsoleWorkspaceRowKey(
                     pass: pass,
                     placed: placed,
@@ -311,6 +312,7 @@ extension ConsoleView {
                         title: title,
                         subtitle: subtitle,
                         agentCount: card.agents.count,
+                        stashCount: stashCount,
                         isCollapsed: card.isCollapsed,
                         isPinned: isPinned,
                         accessibilityValue: card.accessibilityValue,
@@ -450,7 +452,7 @@ extension ConsoleView {
                 checkouts: key.collapsedSummaries,
                 isPinned: key.isPinned,
                 onToggle: { toggleWorkspaceSection(primary.id) },
-                stashCount: StashPlan.make(agents: card.agents).goes.count,
+                stashCount: key.slice.stashCount,
                 onStash: { stashRequest = StashRequest(title: title, agents: card.agents) }
             )
             .modifier(ConsoleWorkspaceCardRow(placed: placed, indent: .icon, top: 8, bottom: 4))
@@ -1185,7 +1187,7 @@ extension ConsoleView {
                 checkouts: key.collapsedSummaries,
                 isPinned: key.isPinned,
                 onToggle: { toggleWorkspaceSection(primary.id) },
-                stashCount: StashPlan.make(agents: card.agents).goes.count,
+                stashCount: key.slice.stashCount,
                 onStash: { stashRequest = StashRequest(title: title, agents: card.agents) }
             )
             .modifier(ConsoleWorkspaceGridRow(placed: placed, indent: .icon, top: 8, bottom: 4))

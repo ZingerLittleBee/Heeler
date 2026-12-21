@@ -307,6 +307,7 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
             title: String,
             subtitle: String,
             agentCount: Int,
+            stashCount: Int,
             isCollapsed: Bool,
             isPinned: Bool,
             accessibilityValue: String,
@@ -338,6 +339,13 @@ struct ConsoleWorkspaceRowKey: Equatable, Sendable {
             renamesTitle: Bool,
             offers: ConsoleAgentRowOffers,
             newAgentOrigin: StartAgentStore.LaunchOrigin?)
+
+        var stashCount: Int {
+            if case .header(_, _, _, let stashCount, _, _, _, _) = self {
+                return stashCount
+            }
+            return 0
+        }
 
         var agentDisplay: ConsoleAgentRowDisplay? {
             if case .agent(let display, _, _, _, _, _, _, _, _, _, _, _, _, _) = self {

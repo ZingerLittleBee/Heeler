@@ -533,15 +533,20 @@ package final class ConsoleChatCache {
         return entries.first(where: matches)?.conversationTitle
     }
 
-    package func cachedSession(for agent: Agent, on host: Host, coreScope: String? = nil) async -> AgentSessionInfo? {
-        await loads[host.id]?.value
-        guard !Task.isCancelled, matchesHost(host) else { return nil }
+    package func loadedCachedSession(for agent: Agent, on host: Host, coreScope: String? = nil) -> AgentSessionInfo? {
+        guard matchesHost(host) else { return nil }
         return records[host.id]?.first {
             $0.hostID == host.id && $0.paneID == agent.paneID && $0.terminalID == agent.terminalID
                 && $0.workspaceID == agent.workspaceID && $0.tabID == agent.tabID && $0.kind == agent.kind
                 && Self.coreScope($0.coreScope, matches: coreScope)
                 && $0.isValid(for: host)
         }?.agentSession
+    }
+
+    package func cachedSession(for agent: Agent, on host: Host, coreScope: String? = nil) async -> AgentSessionInfo? {
+        await loads[host.id]?.value
+        guard !Task.isCancelled else { return nil }
+        return loadedCachedSession(for: agent, on: host, coreScope: coreScope)
     }
 
     package func cachedCoreScope(for agent: Agent, on host: Host) -> String? {
