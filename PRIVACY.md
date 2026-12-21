@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: December 8, 2026._
+_Last updated: December 16, 2026._
 
 Heeler is a native iOS console for [herdr](https://herdr.dev). It connects to
 machines you control ("Hosts") over SSH. Heeler has no user accounts,
@@ -98,6 +98,25 @@ described below.
 - **Voice Input.** The service you choose, On Device's language, and their
   settings are stored locally. Its API key is stored in the Keychain on this device only. A
   Custom URL's key is tied to that URL, so changing the URL deletes it.
+- **Diagnostics.** Settings › Diagnostics holds a redacted log of recent SSH
+  events and your Hosts' recent round-trip times, both in memory until Heeler
+  quits, and saves the MetricKit reports iOS delivers about Heeler. A
+  round-trip sample is a time, a number of milliseconds, the kind of link
+  (direct, overlay, or jump host) and whether Heeler had just launched or
+  resumed; it names no Host, address, or user. Host names, IP addresses, user
+  names, paths, commands, and credentials are redacted from the SSH events
+  and MetricKit reports before they are stored. None of this is sent anywhere
+  unless you export the report and share it yourself.
+
+## Crash reports through Apple
+
+Heeler includes no crash-reporting or analytics service. If you run a
+TestFlight build, or an App Store build with "Share With App Developers" turned
+on in iOS, Apple can send the developer crash logs and usage metrics. A crash
+log holds the device model, the iOS and Heeler versions, the time, the
+program's call stack, and an identifier Apple assigns that does not name you.
+It does not hold your conversations, files, Hosts, or credentials. This data
+comes from Apple, under Apple's terms, not from a service in the app.
 
 ## Overlay Networks
 

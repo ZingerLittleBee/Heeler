@@ -519,7 +519,7 @@ struct ShellTerminalView: View {
                 store.retryTerminal()
             }
             .workspaceTerminalOverview(
-                isPresented: $isShowingTerminalOverview,
+                isPresented: $isShowingTerminalOverview, scope: .terminals,
                 drawer: workspaceDrawer,
                 screenColors: {
                     terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance)

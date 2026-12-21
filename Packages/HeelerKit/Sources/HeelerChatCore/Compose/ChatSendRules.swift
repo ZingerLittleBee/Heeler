@@ -265,19 +265,34 @@ package struct ChatSendRules: Sendable {
     package let program: ChatProgram
     package let commands: [ChatCommand]
     package let profile: ChatSendProfile
+    package let sideChatAvailability: ChatSideQuestionRules.Availability
 
     /// Oh My Pi offers a paste of this many lines as an attachment menu,
     /// whose Enter picks an entry instead of submitting.
     fileprivate static let ompLargePasteLines = 100
 
-    package init(program: ChatProgram, commands: [ChatCommand]) {
-        self.init(program: program, commands: commands, profile: .standard(for: program))
+    package init(
+        program: ChatProgram,
+        commands: [ChatCommand],
+        sideChatAvailability: ChatSideQuestionRules.Availability = .available
+    ) {
+        self.init(
+            program: program,
+            commands: commands,
+            profile: .standard(for: program),
+            sideChatAvailability: sideChatAvailability)
     }
 
-    package init(program: ChatProgram, commands: [ChatCommand], profile: ChatSendProfile) {
+    package init(
+        program: ChatProgram,
+        commands: [ChatCommand],
+        profile: ChatSendProfile,
+        sideChatAvailability: ChatSideQuestionRules.Availability = .available
+    ) {
         self.program = program
         self.commands = commands
         self.profile = profile
+        self.sideChatAvailability = sideChatAvailability
     }
 
     package enum Reading: Equatable {
@@ -331,7 +346,11 @@ package struct ChatSendRules: Sendable {
             return .refused(
                 .unsafeText(String(localized: "Sending this would exit \(program.chatName). Open the terminal to exit.")))
         }
-        if let refusal = ChatSideQuestionRules.typedRefusal(trimmed, program: program) { return .refused(refusal) }
+        if let refusal = ChatSideQuestionRules.typedRefusal(
+            trimmed, program: program, availability: sideChatAvailability
+        ) {
+            return .refused(refusal)
+        }
         if let refusal = profile.refusal(clean, trimmed) { return .refused(refusal) }
         guard trimmed.hasPrefix("/") else { return .text }
         let afterSlash = trimmed.dropFirst()

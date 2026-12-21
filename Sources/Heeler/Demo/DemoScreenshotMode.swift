@@ -314,14 +314,14 @@ import HeelerDomain
         /// One Host per plugin state, named for it. Only with
         /// `DemoScreenshotMode.pluginStatesArgument`.
         static let pluginStates: [(name: String, plugin: Result<HeelerPluginInstallation?, TransportError>)] = [
-            ("Plugin current (0.14.0)", .success(HeelerPluginInstallation(version: "0.14.0"))),
-            ("Plugin newer than app (0.15.0)",
-             .success(HeelerPluginInstallation(pluginRoot: pluginRoot, version: "0.15.0"))),
+            ("Plugin current (0.16.0)", .success(HeelerPluginInstallation(version: "0.16.0"))),
+            ("Plugin newer than app (0.17.0)",
+             .success(HeelerPluginInstallation(pluginRoot: pluginRoot, version: "0.17.0"))),
             ("Plugin outdated (0.5.0)", .success(HeelerPluginInstallation(version: "0.5.0"))),
             ("Plugin outdated (0.4.0)", .success(HeelerPluginInstallation(version: "0.4.0"))),
             ("Plugin outdated (0.3.0)", .success(HeelerPluginInstallation(version: "0.3.0"))),
             ("Plugin not installed", .success(nil)),
-            ("Plugin disabled (0.14.0)", .success(HeelerPluginInstallation(version: "0.14.0", isEnabled: false))),
+            ("Plugin disabled (0.16.0)", .success(HeelerPluginInstallation(version: "0.16.0", isEnabled: false))),
             ("Plugin disabled + outdated (0.5.0)",
              .success(HeelerPluginInstallation(version: "0.5.0", isEnabled: false))),
             ("Plugin under legacy name + current disabled (0.3.0)",
@@ -329,12 +329,12 @@ import HeelerDomain
                 pluginID: "herdr-mobile.pairing", version: "0.3.0", disabledCurrentIDSource: .github))),
             ("Plugin under legacy name (0.3.0)",
              .success(HeelerPluginInstallation(pluginID: "herdr-mobile.pairing", version: "0.3.0"))),
-            ("Plugin with legacy leftover (0.14.0)",
-             .success(HeelerPluginInstallation(version: "0.14.0", leftoverLegacyIDs: ["herdr-mobile.pairing"]))),
+            ("Plugin with legacy leftover (0.16.0)",
+             .success(HeelerPluginInstallation(version: "0.16.0", leftoverLegacyIDs: ["herdr-mobile.pairing"]))),
             ("Plugin linked locally (0.5.0)", .success(HeelerPluginInstallation(version: "0.5.0", source: .local))),
-            ("Plugin linked locally (0.14.0)", .success(HeelerPluginInstallation(version: "0.14.0", source: .local))),
+            ("Plugin linked locally (0.16.0)", .success(HeelerPluginInstallation(version: "0.16.0", source: .local))),
             ("Plugin manifest unreadable",
-             .success(HeelerPluginInstallation(version: "0.14.0", hasManifestWarning: true))),
+             .success(HeelerPluginInstallation(version: "0.16.0", hasManifestWarning: true))),
             ("Plugin on Windows", .failure(.hostFeatureUnavailable(feature: "The Heeler plugin"))),
             ("Plugin read failed", .failure(.timedOut)),
             // Reads Usage without Claude Code Accounts.
@@ -578,6 +578,7 @@ import HeelerDomain
             return ConsoleStore(
                 snapshotRetryDelay: .seconds(30),
                 pins: PinnedAgentsStore(defaults: defaults),
+                workspacePins: PinnedWorkspacesStore(defaults: defaults),
                 rowLayouts: AgentRowLayoutStore(defaults: defaults),
                 composerButtons: ComposerButtonLayoutStore(defaults: defaults),
                 usageSettings: AgentUsageSettings(defaults: defaults),
@@ -601,7 +602,19 @@ import HeelerDomain
             SessionSnapshot(
                 agents: agents,
                 layouts: [],
-                panes: shells.map(\.pane),
+                panes: agents.map { agent in
+                    PaneInfo(
+                        agentStatus: agent.agentStatus,
+                        focused: false,
+                        paneID: agent.paneID,
+                        revision: 1,
+                        tabID: agent.tabID,
+                        terminalID: agent.terminalID,
+                        workspaceID: agent.workspaceID,
+                        agent: agent.agent,
+                        cwd: agent.cwd,
+                        terminalTitleStripped: agent.terminalTitleStripped)
+                } + shells.map(\.pane),
                 protocolVersion: 17,
                 tabs: shells.map(\.tab),
                 version: "0.7.5-demo",
