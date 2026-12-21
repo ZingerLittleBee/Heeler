@@ -201,7 +201,6 @@ package final class ConsoleStore {
         return workspaces.map { $0.applyingPick(picks[$0.id]) }
     }
 
-    /// Picks a Workspace's lead, or `""` to keep it unlinked, and re-sorts in the same turn.
     package func setWorkspaceLead(hostID: Host.ID, workspaceID: String, leadID: String) {
         leadLinks.setLead(hostID: hostID, workspaceID: workspaceID, leadID: leadID)
         leadLinksChanged()

@@ -27,7 +27,6 @@ package final class WorkspaceLeadLinksStore {
         load()
     }
 
-    /// A Workspace's picked lead, or an empty string when the pick is "no lead".
     package func pick(hostID: Host.ID, workspaceID: String) -> String? {
         _ = revision
         return links[hostID]?[workspaceID]
@@ -79,7 +78,6 @@ package final class WorkspaceLeadLinksStore {
 }
 
 package extension ConsoleWorkspace {
-    /// Picked in Heeler: it outranks what a tool set and what the listing implies.
     func applyingPick(_ lead: String?) -> ConsoleWorkspace {
         guard let lead else { return self }
         var picked = self
