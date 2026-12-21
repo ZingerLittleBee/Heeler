@@ -32952,6 +32952,28 @@
         }
       }
     },
+    "Full Screen" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フルスクリーン"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全屏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全螢幕"
+          }
+        }
+      }
+    },
     "Function key layer" : {
       "localizations" : {
         "ja" : {
@@ -38240,6 +38262,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 已傳送回答，但 Oh My Pi 尚未確認。再次傳送前請檢查終端機。"
+          }
+        }
+      }
+    },
+    "Heeler sent the answers but Pi hasn't confirmed them yet. Check the terminal before sending again." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答を送信しましたが、Pi はまだ確認していません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Pi 尚未确认。再次发送前请检查终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Pi 尚未確認。再次傳送前請檢查終端機。"
           }
         }
       }
@@ -45752,6 +45796,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "啟動預設集"
+          }
+        }
+      }
+    },
+    "Layout" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レイアウト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "布局"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版面配置"
           }
         }
       }
@@ -60096,6 +60162,28 @@
         }
       }
     },
+    "Pi's question add-on didn't accept the answers. Check them or answer in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi の質問アドオンが回答を受け付けませんでした。回答を確認するか、ターミナルで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi 的提问附加组件未接受这些回答。请检查回答，或在终端中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pi 的提問附加元件未接受這些回答。請檢查回答，或在終端機中回答。"
+          }
+        }
+      }
+    },
     "Pick a conversation and read it." : {
       "comment" : "What's New step",
       "localizations" : {
@@ -73176,6 +73264,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "並排"
+          }
+        }
+      }
+    },
+    "Sidebar" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドバー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "侧边栏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "側邊欄"
+          }
+        }
+      }
+    },
+    "Sidebar keeps the list beside your Agent or Terminal. Full Screen shows Agents and Terminals in a wide multi-column grid and opens each one full screen." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドバーでは、エージェントやターミナルの横にリストを表示したままにします。フルスクリーンでは、エージェントとターミナルを横に広い複数列のグリッドで表示し、それぞれをフルスクリーンで開きます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“侧边栏”会将列表保留在 Agent 或终端旁边。“全屏”会以宽幅多列网格显示 Agent 和终端，并以全屏打开每一项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「側邊欄」會將清單保留在 Agent 或終端機旁邊。「全螢幕」會以寬幅多欄網格顯示 Agent 與終端機，並以全螢幕開啟每一項。"
           }
         }
       }
@@ -102354,6 +102486,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "herdr-core connect 在回應 hello 之前就結束了。"
+          }
+        }
+      }
+    },
+    "iPad" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad"
           }
         }
       }
