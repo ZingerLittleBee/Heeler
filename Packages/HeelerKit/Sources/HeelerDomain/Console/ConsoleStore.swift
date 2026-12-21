@@ -5609,7 +5609,17 @@ package final class ConsoleStore {
             {
                 recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
                 recoveryGraceExpiredHosts.remove(hostID)
-                if let rows = liveByHost[hostID], !rows.isEmpty {
+                if var rows = liveByHost[hostID], !rows.isEmpty {
+                    let workspaces = (workspacesByHost[hostID] ?? []).sorted { $0.order < $1.order }
+                    let leads = WorkspaceHelperGrouping.leads(in: workspaces)
+                    let orders = Dictionary(
+                        workspaces.map { ($0.id, $0.order) }, uniquingKeysWith: { first, _ in first })
+                    if !workspaces.isEmpty {
+                        for index in rows.indices {
+                            rows[index].savedHelperLead = leads[rows[index].agent.workspaceID]
+                            rows[index].savedWorkspaceOrder = orders[rows[index].agent.workspaceID]
+                        }
+                    }
                     retainedLiveAgentsByHost[hostID] = rows
                 } else {
                     retainedLiveAgentsByHost.removeValue(forKey: hostID)
