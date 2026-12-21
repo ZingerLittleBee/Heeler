@@ -13,15 +13,16 @@ package enum WorkspaceHelperGrouping {
         var declared: [String: String] = [:]
         var current: String?
         for workspace in workspaces {
+            if case .declared(let lead) = workspace.helperLead, !lead.isEmpty {
+                declared[workspace.id] = lead
+                continue
+            }
             guard isHelper(label: workspace.label) else {
                 current = workspace.id
                 continue
             }
-            switch workspace.helperLead {
-            case .listedBefore:
-                if let current { leadOf[workspace.id] = current }
-            case .declared(let lead):
-                declared[workspace.id] = lead
+            if case .listedBefore = workspace.helperLead, let current {
+                leadOf[workspace.id] = current
             }
         }
         let present = Set(workspaces.map(\.id))
