@@ -7,7 +7,10 @@ import HeelerCore
 /// guessing Enter's role.
 package enum PiInputBoxDetector {
     package static func detect(_ screen: ANSIScreen, program: ChatProgram) -> InputBoxState {
-        if program == .omp, let band = ompBand(screen) { return band }
+        if program == .omp {
+            if let band = ompBand(screen) { return band }
+            if isOMPBtwHistoryOverlay(screen) { return .overlay("BTW history") }
+        }
         let rows = screen.rows
         // Prefer the last editor on screen; rules in a tool's output above
         // it must never be mistaken for the input box.
@@ -137,6 +140,13 @@ package enum PiInputBoxDetector {
     package static func isOMPStatusBand(_ row: ScreenRow) -> Bool {
         row.text.contains("─") && row.text.range(of: #"\d{1,3}%"#, options: .regularExpression) != nil
             && row.runs.contains { $0.style.background != nil }
+    }
+
+    private static func isOMPBtwHistoryOverlay(_ screen: ANSIScreen) -> Bool {
+        let nonBlank = screen.rows.map(\.trimmedText).filter { !$0.isEmpty }
+        guard let first = nonBlank.first, let last = nonBlank.last else { return false }
+        return first.hasPrefix("╭─ BTW history") && first.hasSuffix("╮")
+            && last.hasPrefix("╰") && last.hasSuffix("╯")
     }
 
     private static func ompIdleBand(_ header: String) -> Bool {

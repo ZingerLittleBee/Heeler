@@ -31,6 +31,7 @@ struct AgentNotificationBannerStoreTests {
         var presentedAgent: ConsoleAgent.ID?
         var triggers: [UUID: NotificationTriggerPreferences] = [:]
         var soundCount = 0
+        var isSoundEnabled = true
     }
 
     private let world = World()
@@ -45,7 +46,8 @@ struct AgentNotificationBannerStoreTests {
             dismissDelay: dismissDelay,
             presentedAgent: { world.presentedAgent },
             triggers: { world.triggers[$0] },
-            playSound: { world.soundCount += 1 })
+            playSound: { world.soundCount += 1 },
+            isSoundEnabled: { world.isSoundEnabled })
     }
 
     private func agent(
@@ -98,6 +100,20 @@ struct AgentNotificationBannerStoreTests {
                     alert: AgentNotificationAlert(
                         title: "Claude", body: "Blocked — waiting for input")))
         #expect(world.soundCount == 1)
+    }
+
+    @Test func bannerShowsWithoutSoundWhenSoundIsOff() async throws {
+        world.triggers[hostID] = NotificationTriggerPreferences()
+        world.isSoundEnabled = false
+        let store = makeStore()
+        store.agentsDidChange([agent("wV:p1", .working)])
+
+        store.agentsDidChange([agent("wV:p1", .blocked)])
+
+        try await waitUntil("the banner should still show with the sound off") {
+            store.banner != nil
+        }
+        #expect(world.soundCount == 0)
     }
 
     /// The banner shares the push renderer, so a known workspace leads the
