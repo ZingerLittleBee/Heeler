@@ -1795,7 +1795,11 @@ struct AgentChatSurfaceView: View {
             keyboardIsLeaving: keyboardIsLeaving,
             supportsCommandMode: supportsCommandMode,
             sideChatAvailability: sideChatAvailability,
-            composerButtons: console.composerButtons.layout(for: agent.hostID))
+            composerButtons: console.composerButtons.layout(for: agent.hostID),
+            sendToTargets: console.capabilities(for: agent.hostID).composerSend
+                ? console.sendToTargets(for: agent)
+                : [],
+            offersMentions: chat?.agySwarm == nil)
     }
 
     private var composerStatus: AgentStatus {
@@ -1850,6 +1854,7 @@ struct AgentChatSurfaceView: View {
             interrupt: stopInterrupt,
             supportsCommandMode: supportsCommandMode,
             buttonLayout: console.composerButtons.layout(for: hostID),
+            sendTo: composerSendTo,
             modelButtons: composerModelButtons)
         .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
         .frame(maxWidth: .infinity)
@@ -3215,6 +3220,18 @@ struct AgentChatSurfaceView: View {
         console.hostStatuses[agent.hostID] == .connected
     }
 
+    private var composerSendTo: AgentComposerSendTo? {
+        guard console.capabilities(for: agent.hostID).composerSend else { return nil }
+        let sender = agent
+        return AgentComposerSendTo(
+            targets: console.sendToTargets(for: sender),
+            send: { [console] text, target in
+                try await console.sendToAgent(text, from: sender, to: target.id)
+            },
+            open: { id in onSwitch(id) },
+            offersMentions: chat?.agySwarm == nil)
+    }
+
     private var composerModelButtons: AgentComposerModelButtons? {
         switch program {
         case .pi, .omp: piModelButtons
@@ -3717,6 +3734,8 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var supportsCommandMode: Bool
     var sideChatAvailability: ChatSideQuestionRules.Availability
     var composerButtons: ComposerButtonLayout
+    var sendToTargets: [SendToTarget]
+    var offersMentions: Bool
 }
 
 private struct ChatFloatingTimelineControlsOverlay: View {

@@ -1644,6 +1644,10 @@ package final class ConsoleStore {
         return hostStates[id.hostID]?.projection === rex
     }
 
+    package func runAgentMessage(_ script: Data, on hostID: Host.ID) async throws -> String {
+        try await projection(for: hostID).withHostServices { try await $0.runAgentMessage(script) }
+    }
+
     package func piModelSwitcher(for agent: ConsoleAgent, sessionID: String) -> PiModelSwitcher {
         if let existing = piModelSwitchers[agent.id], existing.sessionID == sessionID { return existing }
         let hostID = agent.hostID

@@ -972,6 +972,18 @@ struct AgentTerminalView: View {
             softwareKeyboardDismissed: keyboardInset.releasesLastPresentedHeight)
     }
 
+    private var composerSendTo: AgentComposerSendTo? {
+        guard console.capabilities(for: agent.hostID).composerSend else { return nil }
+        let sender = agent
+        return AgentComposerSendTo(
+            targets: console.sendToTargets(for: sender),
+            send: { [console] text, target in
+                try await console.sendToAgent(text, from: sender, to: target.id)
+            },
+            open: { id in onSwitch(id) },
+            offersMentions: true)
+    }
+
     private var composerActions: AgentComposerActions {
         let capabilities = console.capabilities(for: agent.hostID)
         let removesSavedChat = console.isSavedChat(agent.id)
@@ -1433,7 +1445,8 @@ struct AgentTerminalView: View {
             collapsesWithoutKeyboard: false,
             interrupt: stopInterrupt,
             offersSend: console.capabilities(for: agent.hostID).composerSend,
-            buttonLayout: console.composerButtons.layout(for: agent.hostID))
+            buttonLayout: console.composerButtons.layout(for: agent.hostID),
+            sendTo: composerSendTo)
     }
 
     /// The Composer's Stop: one Esc over the Attach PTY, or on a core Host the
