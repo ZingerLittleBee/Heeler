@@ -45369,29 +45369,6 @@
         }
       }
     },
-    "Last Activity" : {
-      "comment" : "Agent list sort choice that puts the most recently active Agents first",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最終アクティビティ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近活动"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近活動"
-          }
-        }
-      }
-    },
     "Last reading · %@" : {
       "localizations" : {
         "ja" : {
@@ -70522,29 +70499,6 @@
         }
       }
     },
-    "Server Order" : {
-      "comment" : "Agent list sort choice that keeps the order the Hosts report",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サーバー順"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "服务器顺序"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "伺服器順序"
-          }
-        }
-      }
-    },
     "Server URL" : {
       "comment" : "EasyTier form field prompt",
       "localizations" : {
@@ -73981,29 +73935,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "指定其他人…"
-          }
-        }
-      }
-    },
-    "Sort" : {
-      "comment" : "Header of the Agent list sort choices",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "並べ替え"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "排序"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "排序"
           }
         }
       }

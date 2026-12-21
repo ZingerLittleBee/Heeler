@@ -60,7 +60,6 @@ package struct AgentChatSource: Sendable {
     /// Notifies listeners when a visible Chat begins a network poll/open step so
     /// in-flight background prefetches yield SFTP immediately.
     package var onWillPerformVisibleRead: (@MainActor @Sendable () -> Void)? = nil
-    package var onTranscriptAdvanced: (@MainActor @Sendable () -> Void)? = nil
     /// Yields hidden background-work loops while a foreground Chat is reading.
     package var yieldToVisibleChat: (@MainActor @Sendable () async -> Void)? = nil
     /// Whether any Chat on this Host is currently visible on screen.
@@ -4402,12 +4401,6 @@ package final class AgentChatStore {
         if isAwaitingSession { next.phase = .unavailable(awaitingReason) }
         if olderRequest != nil, next.older == .available { next.older = .loading }
         if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
-        if !conversation.isFromCache, !next.isFromCache,
-            let previous = conversation.transcript.entries.last?.id,
-            let latest = next.transcript.entries.last?.id, previous != latest
-        {
-            source.onTranscriptAdvanced?()
-        }
         if conversation.isFromCache, !next.isFromCache, artifactSideScan.directoryItems.isEmpty,
             case .following = next.phase, snapshot.readFailure == nil
         {
