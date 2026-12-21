@@ -162,6 +162,13 @@ package enum DialogPlanError: Error, Sendable, Hashable {
     /// Oh My Pi: the prompt below the question holds a draft, which would
     /// take the keys.
     case composerDraft
+    case inputBoxText
+}
+
+extension DialogPlanError {
+    package static var inputBoxTextNotice: String {
+        String(localized: "Claude Code's input box holds text that hasn't been sent, so a key would be typed into it. Send or clear that text in the terminal first, then answer here.")
+    }
 }
 
 /// A fresh read of the Agent while a card acts, which expectations and

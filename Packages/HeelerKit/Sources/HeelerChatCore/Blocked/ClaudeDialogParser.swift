@@ -20,7 +20,21 @@ package enum ClaudeDialogParser {
 
     package static func parse(_ screen: ANSIScreen) -> DialogParseResult {
         let screen = ClaudeSidePanel.removed(from: screen)
-        if ClaudeInputBox.locate(in: screen) != nil { return .none }
+        if let box = ClaudeInputBox.locate(in: screen) { return questionAboveDraft(box, in: screen) }
+        return read(screen)
+    }
+
+    private static func questionAboveDraft(_ box: ClaudeInputBox, in screen: ANSIScreen) -> DialogParseResult {
+        let above = ANSIScreen(rows: Array(screen.rows[..<box.topRule]), reportedColumns: screen.reportedColumns)
+        guard above.rows.contains(where: { $0.trimmedText.hasPrefix(draftFooter) }),
+            case .dialog(let dialog) = read(above), [.claudeQuestion, .claudeQuestionReview].contains(dialog.kind)
+        else { return .none }
+        return .dialog(dialog.holdingDraft())
+    }
+
+    private static let draftFooter = "Send or clear your message to answer"
+
+    private static func read(_ screen: ANSIScreen) -> DialogParseResult {
         if let trust = ClaudeTrustDialogReader.read(screen) { return trust }
         guard let block = ClaudeOptionBlock(screen: screen) else {
             return ClaudeLooseDialogReader.read(screen)

@@ -406,7 +406,9 @@ struct AgentDetailView: View {
     }
 
     private func prepareRetainedAgent() {
-        guard permitsRetention, isOnStage(), showsAgentTerminal, !windowHasEnded else { return }
+        guard permitsRetention, isOnStage(), showsAgentTerminal, !windowHasEnded,
+            terminalAccess == .holds
+        else { return }
         let capabilities = console.capabilities(for: agent.hostID)
         let sceneID = capabilities.takeOver ? nil : sceneRouting?.sceneID
         if let retainedAgent, retainedAgent.isRetained,

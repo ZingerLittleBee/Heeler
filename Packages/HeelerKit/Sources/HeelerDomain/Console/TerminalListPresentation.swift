@@ -35,17 +35,16 @@ package enum ConsoleTab: String, CaseIterable, Identifiable, Sendable {
     package var isList: Bool { self == .agents || self == .terminals }
 }
 
-/// The Terminals tab's two groupings. By Workspace flattens every Host's
-/// Workspaces into one sequence of cards; By Host nests those cards under
-/// collapsible Host sections, as the Agents tab's By Host does.
 package enum TerminalListPresentationMode: String, CaseIterable, Identifiable, Sendable {
-    case byWorkspace
+    case flat
     case byHost
+    case byWorkspace
 
     package var id: Self { self }
 
     package var title: String {
         switch self {
+        case .flat: String(localized: "All Terminals")
         case .byWorkspace: String(localized: "By Workspace")
         case .byHost: String(localized: "By Host")
         }
@@ -55,6 +54,7 @@ package enum TerminalListPresentationMode: String, CaseIterable, Identifiable, S
     /// it shows the current choice.
     package var systemImage: String {
         switch self {
+        case .flat: "list.bullet"
         case .byWorkspace: "rectangle.3.group"
         case .byHost: "list.bullet.indent"
         }
@@ -92,6 +92,7 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
     package let isCollapsed: Bool
     package let isPinned: Bool
     package let pinKeys: [String]
+    package let pinnedPaneIDs: Set<String>
 
     package var id: ID { ID(hostID: hostID, workspaceID: workspaceID) }
     package var primaryPinKey: String { pinKeys.first ?? workspaceID }
@@ -120,7 +121,8 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
         directory: String?,
         isCollapsed: Bool,
         isPinned: Bool = false,
-        pinKeys: [String] = []
+        pinKeys: [String] = [],
+        pinnedPaneIDs: Set<String> = []
     ) {
         self.hostID = hostID
         self.hostName = hostName
@@ -131,6 +133,7 @@ package struct TerminalWorkspaceGroup: Identifiable, Equatable {
         self.isCollapsed = isCollapsed
         self.isPinned = isPinned
         self.pinKeys = pinKeys
+        self.pinnedPaneIDs = pinnedPaneIDs
     }
 }
 
@@ -307,6 +310,7 @@ package struct TerminalListProjection {
     package var collapsedHosts: Set<Host.ID> = []
     package var workspaceFallbackDirectories: [Host.ID: [String: String]]? = nil
     package var pinnedWorkspaceRanks: [Host.ID: [String: Int]] = [:]
+    package var pinnedPaneRanks: [ConsoleAgent.ID: Int] = [:]
 
     package func workspaces(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
         -> [TerminalWorkspaceGroup]
@@ -315,6 +319,12 @@ package struct TerminalListProjection {
         return sortingPinnedFirst(
             visibleGroups(filteredHostIDs).flatMap(\.servers)
                 .flatMap { workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery) })
+    }
+
+    package func shells(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
+        -> [ConsoleTerminal]
+    {
+        workspaces(filteredHostIDs: filteredHostIDs, searchQuery: searchQuery).flatMap(\.terminals)
     }
 
     package func hostGroups(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
@@ -462,11 +472,14 @@ package struct TerminalListProjection {
                 hostName: host.hostName,
                 workspaceID: id,
                 title: label.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Workspace \(id)"),
-                terminals: matching,
+                terminals: pinnedShellsFirst(matching),
                 directory: directory(of: workspace, host: host, workspaceID: id, shells: all),
                 isCollapsed: needle.isEmpty && collapsedWorkspaces.contains(groupID),
                 isPinned: pinRank(hostID: host.id, keys: pinKeys) != nil,
-                pinKeys: pinKeys)
+                pinKeys: pinKeys,
+                pinnedPaneIDs: Set(matching.map(\.paneID).filter {
+                    pinnedPaneRanks[ConsoleAgent.ID(hostID: host.id, paneID: $0)] != nil
+                }))
         }
     }
 
@@ -476,12 +489,30 @@ package struct TerminalListProjection {
     }
 
     private func sortingPinnedFirst(_ groups: [TerminalWorkspaceGroup]) -> [TerminalWorkspaceGroup] {
-        guard !pinnedWorkspaceRanks.isEmpty else { return groups }
+        guard !pinnedWorkspaceRanks.isEmpty || !pinnedPaneRanks.isEmpty else { return groups }
         return groups.enumerated()
             .sorted { lhs, rhs in
                 let lhsRank = pinRank(hostID: lhs.element.hostID, keys: lhs.element.pinKeys) ?? Int.max
                 let rhsRank = pinRank(hostID: rhs.element.hostID, keys: rhs.element.pinKeys) ?? Int.max
-                return (lhsRank, lhs.offset) < (rhsRank, rhs.offset)
+                let lhsShell = paneRank(lhs.element.terminals.first) ?? Int.max
+                let rhsShell = paneRank(rhs.element.terminals.first) ?? Int.max
+                return (lhsRank, lhsShell, lhs.offset) < (rhsRank, rhsShell, rhs.offset)
+            }
+            .map(\.element)
+    }
+
+    private func paneRank(_ terminal: ConsoleTerminal?) -> Int? {
+        terminal.flatMap { pinnedPaneRanks[ConsoleAgent.ID(hostID: $0.hostID, paneID: $0.paneID)] }
+    }
+
+    private func pinnedShellsFirst(
+        _ shells: [ConsoleTerminal]
+    ) -> [ConsoleTerminal] {
+        guard !pinnedPaneRanks.isEmpty else { return shells }
+        return shells.enumerated()
+            .sorted { lhs, rhs in
+                (paneRank(lhs.element) ?? Int.max, lhs.offset)
+                    < (paneRank(rhs.element) ?? Int.max, rhs.offset)
             }
             .map(\.element)
     }
@@ -527,7 +558,8 @@ package struct TerminalListProjection {
         collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = [],
         collapsedHosts: Set<Host.ID> = [],
         workspaceFallbackDirectories: [Host.ID: [String: String]]? = nil,
-        pinnedWorkspaceRanks: [Host.ID: [String: Int]] = [:]
+        pinnedWorkspaceRanks: [Host.ID: [String: Int]] = [:],
+        pinnedPaneRanks: [ConsoleAgent.ID: Int] = [:]
     ) {
         self.hosts = hosts
         self.terminals = terminals
@@ -541,6 +573,7 @@ package struct TerminalListProjection {
         self.collapsedHosts = collapsedHosts
         self.workspaceFallbackDirectories = workspaceFallbackDirectories
         self.pinnedWorkspaceRanks = pinnedWorkspaceRanks
+        self.pinnedPaneRanks = pinnedPaneRanks
     }
 }
 
@@ -571,7 +604,32 @@ extension TerminalListProjection {
             collapsedWorkspaces: collapsedWorkspaces,
             collapsedHosts: collapsedHosts,
             workspaceFallbackDirectories: console.workspaceFallbackDirectories,
-            pinnedWorkspaceRanks: console.workspacePins.ranksSnapshot())
+            pinnedWorkspaceRanks: console.workspacePins.ranksSnapshot(),
+            pinnedPaneRanks: console.pins.ranksSnapshot())
+    }
+}
+
+package enum TerminalOverviewScope: CaseIterable, Identifiable, Sendable {
+    case all
+    case agents
+    case terminals
+
+    package var id: Self { self }
+
+    package var title: String {
+        switch self {
+        case .all: String(localized: "All")
+        case .agents: String(localized: "Agents")
+        case .terminals: String(localized: "Terminals")
+        }
+    }
+
+    package func shown(_ terminals: [ConsoleTerminal]) -> [ConsoleTerminal] {
+        switch self {
+        case .all: terminals
+        case .agents: terminals.filter(\.isAgent)
+        case .terminals: terminals.filter { !$0.isAgent }
+        }
     }
 }
 

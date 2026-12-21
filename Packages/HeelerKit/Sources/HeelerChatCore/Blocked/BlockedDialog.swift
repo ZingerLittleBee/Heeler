@@ -448,7 +448,17 @@ package struct BlockedDialog: Sendable, Hashable {
     /// An Oh My Pi question whose composer holds focus (draft guard or
     /// focus released to the composer) takes no answer, only Stop.
     package var answersHeldByDraft: Bool {
-        [.ompQuestion, .ompQuestionReview].contains(kind) && focus.composerDraftGuard
+        [.ompQuestion, .ompQuestionReview, .claudeQuestion, .claudeQuestionReview].contains(kind)
+            && focus.composerDraftGuard
+    }
+
+    package func holdingDraft() -> BlockedDialog {
+        var focus = focus
+        focus.composerDraftGuard = true
+        return BlockedDialog(
+            kind: kind, title: title, sourceSuffix: sourceSuffix, positionLabel: positionLabel, body: body,
+            progress: progress, options: options, rows: rows, fingerprint: fingerprint, focus: focus,
+            subject: subject, note: DialogPlanError.inputBoxTextNotice)
     }
 
     /// Whether the card should disable answer controls while keeping Stop
