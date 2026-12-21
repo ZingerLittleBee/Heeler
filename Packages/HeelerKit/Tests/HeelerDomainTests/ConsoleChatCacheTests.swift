@@ -196,6 +196,34 @@ struct ConsoleChatCacheTests {
         #expect(cards.map(\.primary.id.workspaceID) == ["alpha", "└ a-one", "mike", "└ m-one", "zulu"])
     }
 
+    @Test func aPaneFirstSavedByItsSessionConfirmationKeepsItsLead() async {
+        let host = Host(address: "offline.invalid", username: "reader")
+        let labels = ["alpha", "└ a-one", "mike", "└ m-one"]
+        let workspaces = labels.enumerated().map { order, label in
+            ConsoleWorkspace(id: label, label: label, order: order)
+        }
+        func row(_ index: Int, session: String?) -> ConsoleAgent {
+            Self.agent(
+                host: host, session: session, terminalID: "t\(index)", workspaceID: labels[index],
+                paneID: "p\(index)", label: labels[index])
+        }
+        let directory = ConsoleChatCache(cache: VolatileChatTranscriptCache())
+        directory.setHosts([host])
+        await directory.settled()
+        directory.observe(labels.indices.map { row($0, session: nil) }, workspaces: workspaces, on: host)
+        await directory.settled()
+
+        for index in labels.indices {
+            let session = "\(index)2345678-1234-4234-8234-123456789abc"
+            directory.confirm(row(index, session: session).agent, for: row(index, session: nil), on: host)
+        }
+        await directory.settled()
+
+        let saved = directory.agents(on: host)
+        #expect(saved.map(\.savedHelperLead) == [nil, "alpha", nil, "mike"])
+        #expect(saved.map(\.savedWorkspaceOrder) == [0, 1, 2, 3])
+    }
+
     @Test func aRecordedBranchSurvivesRelaunchAndTheNextSnapshot() async {
         let host = Host(address: "host", username: "reader")
         let cache = VolatileChatTranscriptCache()

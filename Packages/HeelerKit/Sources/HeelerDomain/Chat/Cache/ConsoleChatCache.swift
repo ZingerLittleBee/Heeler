@@ -30,6 +30,7 @@ package final class ConsoleChatCache {
         [Host.ID: (host: Host, contents: ChatAgentDirectory.Contents)] = [:]
     @ObservationIgnored private var revisions: [Host.ID: Int] = [:]
     @ObservationIgnored private var confirmed: [ConsoleAgent.ID: ConfirmedSession] = [:]
+    @ObservationIgnored private var placements: [Host.ID: (leads: [String: String], orders: [String: Int])] = [:]
     @ObservationIgnored private var pendingUpdates: [Host.ID: [Update]] = [:]
     @ObservationIgnored private var pendingLoadChangeHostIDs: Set<Host.ID> = []
     @ObservationIgnored private var loadChangeCoalescer: Task<Void, Never>?
@@ -124,6 +125,7 @@ package final class ConsoleChatCache {
             pendingUpdates[id] = nil
             revisions[id, default: 0] += 1
             confirmed = confirmed.filter { $0.key.hostID != id }
+            placements[id] = nil
         }
         let changed = incoming.values.filter { host in
             hosts[host.id].map { !Self.hasSameCacheIdentity($0, host) } ?? true
@@ -202,6 +204,7 @@ package final class ConsoleChatCache {
                 structures[host.id] = nil
                 sidebarSnapshots[host.id] = nil
                 confirmed = confirmed.filter { $0.key.hostID != host.id }
+                placements[host.id] = nil
             } else if let pendingWrite, pendingDirectoryContents[host.id] == nil {
                 pendingDirectoryContents[host.id] = pendingWrite
                 flushPendingDirectoryWrite(for: host.id)
@@ -298,6 +301,9 @@ package final class ConsoleChatCache {
         let helperLeads = WorkspaceHelperGrouping.leads(in: workspaces.sorted { $0.order < $1.order })
         let workspaceOrders = Dictionary(
             workspaces.map { ($0.id, $0.order) }, uniquingKeysWith: { first, _ in first })
+        if !workspaces.isEmpty {
+            placements[host.id] = (helperLeads, workspaceOrders)
+        }
         let listed = agents.compactMap { agent -> ChatCachedAgent? in
             guard AgentChatAvailability.mayOfferChat(for: agent.agent) else { return nil }
             var entry: ChatCachedAgent
@@ -385,8 +391,13 @@ package final class ConsoleChatCache {
             entry.coreScope = saved.coreScope ?? entry.coreScope
         }
         let replaced = (records[host.id] ?? []).first { $0.paneID == fresh.paneID }
-        entry.helperLead = replaced?.helperLead
-        entry.workspaceOrder = replaced?.workspaceOrder
+        if let placement = placements[host.id], placement.orders[fresh.workspaceID] != nil {
+            entry.helperLead = placement.leads[fresh.workspaceID]
+            entry.workspaceOrder = placement.orders[fresh.workspaceID]
+        } else {
+            entry.helperLead = replaced?.helperLead
+            entry.workspaceOrder = replaced?.workspaceOrder
+        }
         var next = (records[host.id] ?? []).filter { $0.paneID != fresh.paneID }
         if entry.isValid(for: host), AgentChatAvailability.mayOfferChat(for: fresh) {
             next.append(entry)
