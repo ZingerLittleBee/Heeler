@@ -975,9 +975,15 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// A refusal shows even when Agent Status changed under the Send: the
     /// draft came back, and the notice is the only word of why. The next
     /// change that ends it still does.
+    @ObservationIgnored package var onDelivered: (@MainActor () -> Void)?
+
     private func noting(
         _ result: SendResult, policy: ComposerDeliveryPolicy, retried: Message.ID? = nil
     ) -> SendResult {
+        switch result {
+        case .deliveredViaPrompt, .deliveredViaAttach, .submittedViaAttach: onDelivered?()
+        default: break
+        }
         if case .refused(let refusal) = result {
             notice = ComposerNotice(
                 refusal: refusal, route: policy.route, conversation: policy.conversation?(), retried: retried)

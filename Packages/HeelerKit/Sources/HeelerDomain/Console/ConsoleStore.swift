@@ -589,6 +589,7 @@ package final class ConsoleStore {
     /// Shared with the Console list: a pin toggle must re-sort `agents` in
     /// the same turn, so the store lives here rather than only on the view.
     package let pins: PinnedAgentsStore
+    package let activity: AgentActivityStore
     package let workspacePins: PinnedWorkspacesStore
     package let bookmarks: BookmarkedConversationStore
     package let rowLayouts: AgentRowLayoutStore
@@ -754,6 +755,7 @@ package final class ConsoleStore {
         chatPrefetchRetryDelay: Duration = .seconds(5),
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
+        activity: AgentActivityStore = AgentActivityStore(),
         workspacePins: PinnedWorkspacesStore = PinnedWorkspacesStore(),
         bookmarks: BookmarkedConversationStore = BookmarkedConversationStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
@@ -840,6 +842,7 @@ package final class ConsoleStore {
         self.chatPrefetchRetryDelay = chatPrefetchRetryDelay
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
+        self.activity = activity
         self.workspacePins = workspacePins
         self.bookmarks = bookmarks
         self.rowLayouts = rowLayouts
@@ -869,6 +872,7 @@ package final class ConsoleStore {
             guard let self, let host = hostStates[hostID]?.projection.host else { return }
             cachedChats.record(sidebarSnapshot: snapshot, on: host)
         }
+        activity.onChange = { [weak self] in self?.rebuildAgentOrder(deferListPublicationIfScrolling: true) }
         gitHub.access = self
     }
 
@@ -2055,6 +2059,8 @@ package final class ConsoleStore {
             guard let self else { throw TransportError.cancelled }
             return try await self.promptAgent(params, on: hostID)
         }
+        let agentID = agent.id
+        composer.onDelivered = { [weak self] in self?.activity.noteInput(to: agentID) }
         composer.offersStopWhileBlocked = catalog.first(where: { $0.id == hostID })?.serverKind == .tmux
         composer.isConnectionAvailable = isHostReadyForInput(hostID)
         composer.isConnectionRecovering = connectionRecoveryTitle(for: hostID) != nil
@@ -2491,6 +2497,8 @@ package final class ConsoleStore {
             self?.touchChatStore(agent.id)
             self?.preemptBackgroundPrefetchForVisibleChat(agent.id)
         }
+        let activityID = agent.id
+        source.onTranscriptAdvanced = { [weak self] in self?.activity.noteTranscriptOutput(of: activityID) }
         source.onWillPerformVisibleRead = { [weak self] in
             self?.preemptBackgroundPrefetchForVisibleChat(agent.id)
         }
@@ -5454,7 +5462,15 @@ package final class ConsoleStore {
             pins.pinRank(hostID: agent.hostID, paneID: agent.agent.paneID)
                 .map { (agent.id, $0) }
         })
-        let nextAgents = unsorted.consoleSorted(serverOrder: serverOrder) { pinRanks[$0.id] }
+        let rawAgents = hostStates.values.map(\.projection)
+            .filter { hostStatuses[$0.host.id] == .connected && !hostsAwaitingSnapshot.contains($0.host.id) }
+            .flatMap { $0.agentsByPane.values }
+        activity.observeStatuses(of: rawAgents)
+        let byActivity = activity.ordersByActivity
+        let nextAgents = unsorted.consoleSorted(
+            serverOrder: serverOrder,
+            pinRank: { pinRanks[$0.id] },
+            lastActivity: byActivity ? { [activity] in activity.stamp(for: $0.id) } : nil)
         if agents != nextAgents { agents = nextAgents }
         let listed = Set(unsorted.map(\.id))
         if listedAgentIDs != listed { listedAgentIDs = listed }
@@ -5808,6 +5824,7 @@ package final class ConsoleStore {
             nextOfflineSavedIDs = []
         } else {
             let serverOrder = catalogServerOrder()
+            let byActivity = activity.ordersByActivity
             let anchoredUnsorted = agents + inGraceAgents + recoveringSavedPairs.map(\.agent)
             let anchored = Self.sortConsoleAgents(
                 anchoredUnsorted,
@@ -5815,7 +5832,8 @@ package final class ConsoleStore {
                 sortBucket: { agent in
                     if agent.agent.status != .unknown { return agent.agent.status.consoleSortBucket }
                     return savedSortBuckets[agent.id] ?? agent.agent.status.consoleSortBucket
-                }
+                },
+                lastActivity: byActivity ? { [activity] in activity.stamp(for: $0.id) } : nil
             ) { [pins] in
                 pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
             }
@@ -5824,7 +5842,8 @@ package final class ConsoleStore {
                 serverOrder: serverOrder,
                 sortBucket: { agent in
                     savedSortBuckets[agent.id] ?? agent.agent.status.consoleSortBucket
-                }
+                },
+                lastActivity: byActivity ? { [activity] in activity.stamp(for: $0.id) } : nil
             ) { [pins] in
                 pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
             }
@@ -5854,10 +5873,22 @@ package final class ConsoleStore {
         }
     }
 
+    private static func isMoreRecent(
+        _ lhs: ConsoleAgent, _ rhs: ConsoleAgent, _ lastActivity: (ConsoleAgent) -> Date?
+    ) -> Bool? {
+        switch (lastActivity(lhs), lastActivity(rhs)) {
+        case (let left?, let right?): left == right ? nil : left > right
+        case (_?, nil): true
+        case (nil, _?): false
+        case (nil, nil): nil
+        }
+    }
+
     private static func sortConsoleAgents(
         _ list: [ConsoleAgent],
         serverOrder: [Host.ID: Int],
         sortBucket: (ConsoleAgent) -> Int,
+        lastActivity: ((ConsoleAgent) -> Date?)? = nil,
         pinRank: (ConsoleAgent) -> Int?
     ) -> [ConsoleAgent] {
         list.sorted { lhs, rhs in
@@ -5873,6 +5904,7 @@ package final class ConsoleStore {
             case (nil, nil):
                 break
             }
+            if let lastActivity, let newer = Self.isMoreRecent(lhs, rhs, lastActivity) { return newer }
             let lhsBucket = sortBucket(lhs)
             let rhsBucket = sortBucket(rhs)
             if lhsBucket != rhsBucket { return lhsBucket < rhsBucket }
