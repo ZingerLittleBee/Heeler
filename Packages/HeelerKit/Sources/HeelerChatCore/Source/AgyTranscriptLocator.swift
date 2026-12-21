@@ -103,21 +103,44 @@ package struct AgyTranscriptLocator: Sendable {
     /// step 1's `You have just started. Your assignment` from the spawner. A
     /// top-level conversation starts with `USER_INPUT` or a `/fork`
     /// checkpoint, before any subagent or worker replies to it.
+    private struct OpeningStep: Decodable {
+        let type: String?
+        let content: String?
+    }
+
+    private static let systemMessagePreamble =
+        "The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n"
+
     package static func parentSessionID(inHead head: Data) -> String? {
-        let text = String(decoding: head, as: UTF8.self)
+        let decoder = JSONDecoder()
         var nonBoardSender: String?
         var fallbackSender: String?
-        for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
-            let header = line.range(of: #""content":"#).map { line[..<$0.lowerBound] } ?? line.prefix(256)
-            guard header.contains(#""type":"SYSTEM_MESSAGE""#) || header.contains(#""type": "SYSTEM_MESSAGE""#) else {
-                break
+        for rawLine in head.split(separator: 0x0A, omittingEmptySubsequences: true) {
+            let lineData = Data(rawLine)
+            let content: String?
+            if let step = try? decoder.decode(OpeningStep.self, from: lineData) {
+                guard step.type == "SYSTEM_MESSAGE" else { break }
+                content = step.content
+            } else {
+                let partial = CodexJSONPrefix.repaired(lineData)
+                    .flatMap { try? decoder.decode(OpeningStep.self, from: $0) }
+                if let type = partial?.type {
+                    guard type == "SYSTEM_MESSAGE" else { break }
+                    content = partial?.content ?? Self.partialContentField(in: lineData, using: decoder)
+                } else if let partialContent = Self.partialContentField(in: lineData, using: decoder),
+                    partialContent.hasPrefix(Self.systemMessagePreamble)
+                {
+                    content = partialContent
+                } else {
+                    break
+                }
             }
-            guard let marker = line.range(of: #"<SYSTEM_MESSAGE>\n[Message] "#) else { continue }
-            let rest = line[marker.upperBound...]
+            guard let content, let marker = content.range(of: "<SYSTEM_MESSAGE>\n[Message] ") else { continue }
+            let rest = content[marker.upperBound...]
             guard let contentRange = rest.range(of: " content=") else {
                 let envelope = rest.prefix(128)
                 if let sender = envelope.range(of: "sender=") {
-                    let raw = envelope[sender.upperBound...].prefix { $0 != " " }
+                    let raw = envelope[sender.upperBound...].prefix { $0 != " " && !$0.isNewline }
                     if let id = ConversationReference.canonicalUUID(String(raw)) {
                         fallbackSender = fallbackSender ?? id
                     }
@@ -126,7 +149,7 @@ package struct AgyTranscriptLocator: Sendable {
             }
             let envelope = rest[..<contentRange.lowerBound]
             guard let sender = envelope.range(of: "sender=") else { continue }
-            let raw = envelope[sender.upperBound...].prefix { $0 != " " }
+            let raw = envelope[sender.upperBound...].prefix { $0 != " " && !$0.isNewline }
             guard let id = ConversationReference.canonicalUUID(String(raw)) else { continue }
             let body = rest[contentRange.upperBound...]
             if body.hasPrefix("You have just started.") {
@@ -139,6 +162,124 @@ package struct AgyTranscriptLocator: Sendable {
             }
         }
         return nonBoardSender ?? fallbackSender
+    }
+
+    private static func partialContentField(in lineData: Data, using decoder: JSONDecoder) -> String? {
+        let bytes = Array(lineData)
+        var i = 0
+        let count = bytes.count
+        while i < count, bytes[i] == 0x20 || bytes[i] == 0x09 || bytes[i] == 0x0D { i += 1 }
+        guard i < count, bytes[i] == UInt8(ascii: "{") else { return nil }
+        i += 1
+        var depth = 1
+        var expectKey = true
+        var lastKey: String?
+        while i < count {
+            let b = bytes[i]
+            if b == UInt8(ascii: "\"") {
+                let start = i
+                i += 1
+                var escaped = false
+                while i < count {
+                    let c = bytes[i]
+                    if escaped {
+                        escaped = false
+                    } else if c == UInt8(ascii: "\\") {
+                        escaped = true
+                    } else if c == UInt8(ascii: "\"") {
+                        break
+                    }
+                    i += 1
+                }
+                if i < count {
+                    let tokenEnd = i + 1
+                    if depth == 1 {
+                        if expectKey {
+                            lastKey = String(bytes: bytes[(start + 1)..<i], encoding: .utf8)
+                            expectKey = false
+                        } else if lastKey == "content" {
+                            return try? decoder.decode(String.self, from: Data(bytes[start..<tokenEnd]))
+                        }
+                    }
+                    i = tokenEnd
+                } else {
+                    if depth == 1, !expectKey, lastKey == "content" {
+                        return decodeTruncatedJSONString(bytes[(start + 1)...], using: decoder)
+                    }
+                    return nil
+                }
+            } else if b == UInt8(ascii: "{") || b == UInt8(ascii: "[") {
+                if depth == 1 { lastKey = nil }
+                depth += 1
+                i += 1
+            } else if b == UInt8(ascii: "}") || b == UInt8(ascii: "]") {
+                depth -= 1
+                if depth <= 0 { return nil }
+                i += 1
+            } else if b == UInt8(ascii: ","), depth == 1 {
+                expectKey = true
+                lastKey = nil
+                i += 1
+            } else {
+                i += 1
+            }
+        }
+        return nil
+    }
+
+    private static func decodeTruncatedJSONString(_ body: ArraySlice<UInt8>, using decoder: JSONDecoder) -> String? {
+        var slice = Array(body)
+        if let last = slice.last, last >= 0x80 {
+            var cut = slice.count
+            while cut > 0, (slice[cut - 1] & 0xC0) == 0x80 { cut -= 1 }
+            if cut > 0, slice[cut - 1] >= 0xC0 { cut -= 1 }
+            slice.removeSubrange(cut..<slice.count)
+        }
+        var end = slice.count
+        var backslashes = 0
+        var scan = end
+        while scan > 0, slice[scan - 1] == UInt8(ascii: "\\") {
+            backslashes += 1
+            scan -= 1
+        }
+        if backslashes % 2 == 1 {
+            end -= 1
+        } else if end >= 2 {
+            for tailLen in 2...min(5, end) {
+                let start = end - tailLen
+                if slice[start] == UInt8(ascii: "\\"), slice[start + 1] == UInt8(ascii: "u") {
+                    var prefixSlashes = 0
+                    var s = start
+                    while s > 0, slice[s - 1] == UInt8(ascii: "\\") {
+                        prefixSlashes += 1
+                        s -= 1
+                    }
+                    if prefixSlashes % 2 == 0 {
+                        end = start
+                        break
+                    }
+                }
+            }
+        }
+        if end >= 6, slice[end - 6] == UInt8(ascii: "\\"), slice[end - 5] == UInt8(ascii: "u"),
+            let hex = String(bytes: slice[(end - 4)..<end], encoding: .ascii),
+            let scalar = UInt16(hex, radix: 16), (0xD800...0xDBFF).contains(scalar)
+        {
+            var prefixSlashes = 0
+            var s = end - 6
+            while s > 0, slice[s - 1] == UInt8(ascii: "\\") {
+                prefixSlashes += 1
+                s -= 1
+            }
+            if prefixSlashes % 2 == 0 {
+                end -= 6
+            }
+        }
+        var wrapped = Data(capacity: end + 2)
+        wrapped.append(UInt8(ascii: "\""))
+        wrapped.append(contentsOf: slice[..<end])
+        wrapped.append(UInt8(ascii: "\""))
+        return try? decoder.decode(String.self, from: wrapped)
     }
 
     /// `<root>/brain/<id>`.

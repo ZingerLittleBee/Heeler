@@ -217,7 +217,7 @@ struct ChatDeliveryPolicyTests {
         )
         #expect(
             InputBoxState.text("draft").holdReason(for: .claude)
-                == "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it.")
+                == "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway sends that text and your message together, as one message.")
         #expect(
             InputBoxState.text("draft").holdReason(for: .droid)
                 == "The Agent's input box already has text. Send or clear it in the terminal first. Sending anyway adds your message to it.")

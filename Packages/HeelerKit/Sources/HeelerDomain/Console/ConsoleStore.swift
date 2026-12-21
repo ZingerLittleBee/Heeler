@@ -2192,6 +2192,10 @@ package final class ConsoleStore {
         chatStores[id]
     }
 
+    package func isPrefetchingChat(on hostID: Host.ID) -> Bool {
+        chatPrefetchTasks[hostID] != nil
+    }
+
     package func chatStore(for agent: ConsoleAgent, program: ChatProgram) -> AgentChatStore? {
         let capabilities = capabilities(for: agent.hostID)
         let savedChat = isSavedChat(agent.id)
@@ -2277,6 +2281,24 @@ package final class ConsoleStore {
         }
         if let typing = hostProjection.checkedChatTyping(at: paneID) {
             source.screen = typing.blockedScreen
+        }
+        if program == .agy, !(hostProjection is RexConsoleProjection) {
+            let projection = hostProjection
+            source.screen.answerAgy = { [weak self] request in
+                guard let self else { throw TransportError.cancelled }
+                if await self.hostPlatforms[hostID] == .nativeWindows { return .absent }
+                let info = try? await self.projection(for: hostID).processInfo(paneID: paneID)
+                let pids = info?.foregroundProcesses?.map(\.pid) ?? []
+                guard !pids.isEmpty else { return .absent }
+                let script = AgyAnswer.deliveryScript(processIDs: pids, request: request)
+                let output: String
+                do {
+                    output = try await projection.withHostServices { try await $0.runPiQuestionAnswer(script) }
+                } catch TransportError.hostFeatureUnavailable {
+                    return .absent
+                }
+                return AgyAnswer.outcome(stdout: output)
+            }
         }
         if program == .claude, hostProjection is HostConsoleProjection {
             let projection = hostProjection
@@ -3573,6 +3595,7 @@ package final class ConsoleStore {
         } else {
             try await projection.closePane(terminal.paneID)
         }
+        pins.removePin(hostID: terminal.hostID, paneID: terminal.paneID)
         await terminalConnections.remove(
             hostID: terminal.hostID,
             identity: ShellTerminalIdentity(

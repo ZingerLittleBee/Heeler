@@ -23,6 +23,12 @@ package enum ChatSideQuestionControl {
         }
     }
 
+    package static func dismiss(question: String, program: ChatProgram, io: BlockedScreenIO) async -> Outcome {
+        await press(program: program, io: io) { card in
+            card.phase == .answered && card.shows(question)
+        }
+    }
+
     private static func press(
         program: ChatProgram, io: BlockedScreenIO, when matches: @escaping @Sendable (ChatSideQuestionCard) -> Bool
     ) async -> Outcome {

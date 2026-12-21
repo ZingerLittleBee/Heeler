@@ -75,7 +75,16 @@ package struct AgyStep: Sendable {
     package let offset: UInt64
     package let length: Int
     package let isTruncated: Bool
-    package let isShortened: Bool
+    package let shortenedKeys: Set<String>?
+    package var isShortened: Bool { shortenedKeys != nil }
+    package var isContentShortened: Bool {
+        guard let shortenedKeys else { return false }
+        return shortenedKeys.contains("content") || shortenedKeys.contains(HostTranscriptSkim.unknownKey)
+    }
+    package var isThinkingShortened: Bool {
+        guard let shortenedKeys else { return false }
+        return shortenedKeys.contains("thinking") || shortenedKeys.contains(HostTranscriptSkim.unknownKey)
+    }
     package let stepIndex: Int?
     package let kind: Kind
     package let status: Status
@@ -156,7 +165,7 @@ package struct AgyStep: Sendable {
             stepIndex: integer(value["step_index"]), kind: kind(type), status: status(value["status"]?.stringValue),
             createdAt: value["created_at"]?.stringValue.flatMap(date), model: value["model"]?.stringValue,
             content: value["content"]?.stringValue, thinking: value["thinking"]?.stringValue, calls: calls,
-            error: value["error"]?.stringValue, media: media, isShortened: line.shortenedKeys != nil)
+            error: value["error"]?.stringValue, media: media, shortenedKeys: line.shortenedKeys)
     }
 
     private static func kind(_ type: String) -> Kind {
@@ -201,7 +210,7 @@ package struct AgyStep: Sendable {
         guard let content else { return nil }
         guard let open = content.range(of: "<USER_REQUEST>") else {
             let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty ? nil : (text, !isTruncated)
+            return text.isEmpty ? nil : (text, !isTruncated && !isContentShortened)
         }
         let body = content[open.upperBound...]
         guard let close = body.range(of: "</USER_REQUEST>") else {
@@ -300,11 +309,15 @@ package struct AgyStep: Sendable {
         return token.isEmpty ? nil : String(token)
     }
 
-    package init(offset: UInt64, length: Int, isTruncated: Bool, stepIndex: Int?, kind: Kind, status: Status, createdAt: Date?, model: String?, content: String?, thinking: String?, calls: [Call], error: String?, media: [Media], isShortened: Bool = false) {
+    package init(
+        offset: UInt64, length: Int, isTruncated: Bool, stepIndex: Int?, kind: Kind, status: Status, createdAt: Date?,
+        model: String?, content: String?, thinking: String?, calls: [Call], error: String?, media: [Media],
+        shortenedKeys: Set<String>? = nil
+    ) {
         self.offset = offset
         self.length = length
         self.isTruncated = isTruncated
-        self.isShortened = isShortened
+        self.shortenedKeys = shortenedKeys
         self.stepIndex = stepIndex
         self.kind = kind
         self.status = status

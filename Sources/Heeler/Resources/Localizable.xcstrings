@@ -11277,6 +11277,28 @@
         }
       }
     },
+    "All Terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのターミナル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有終端機"
+          }
+        }
+      }
+    },
     "All Up to Date" : {
       "localizations" : {
         "ja" : {
@@ -18986,6 +19008,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude Code 沒有儲存對話，所以對話檢視沒有可顯示的內容。"
+          }
+        }
+      }
+    },
+    "Claude Code's input box holds text that hasn't been sent, so a key would be typed into it. Send or clear that text in the terminal first, then answer here." : {
+      "comment" : "Notice on a Claude Code question card while the input box below it holds unsent text; also the refusal when an answer is tapped",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code の入力欄に未送信のテキストがあるため、キー入力はそこに入ってしまいます。まずターミナルでそのテキストを送信またはクリアしてから、ここで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 的输入框中有尚未发送的文本，按键会被输入到其中。请先在终端中发送或清空该文本，然后在这里回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 的輸入框裡有尚未送出的文字，按鍵會被輸入到其中。請先在終端機中送出或清除該文字，再在這裡作答。"
           }
         }
       }
@@ -30897,24 +30942,24 @@
         }
       }
     },
-    "Exports a single redacted JSON report containing app version details, recent SSH failure diagnostics, and saved MetricKit reports." : {
+    "Exports a single redacted JSON report containing app version details, recent SSH failure diagnostics, Host latency samples, and saved MetricKit reports." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アプリのバージョン詳細、最近の SSH 失敗診断、保存済みの MetricKit レポートを含む、秘匿化済みの単一 JSON レポートを書き出します。"
+            "value" : "アプリのバージョン詳細、最近の SSH 失敗診断、Host のレイテンシのサンプル、保存済みの MetricKit レポートを含む、秘匿化済みの単一 JSON レポートを書き出します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "导出单份已脱敏的 JSON 报告，包含 App 版本详情、最近的 SSH 故障诊断以及已保存的 MetricKit 报告。"
+            "value" : "导出单份已脱敏的 JSON 报告，包含 App 版本详情、最近的 SSH 故障诊断、Host 延迟样本以及已保存的 MetricKit 报告。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "匯出單一已遮蔽的 JSON 報告，包含 App 版本詳細資訊、近期的 SSH 失敗診斷與已儲存的 MetricKit 報告。"
+            "value" : "匯出單一已遮蔽的 JSON 報告，包含 App 版本詳細資訊、近期的 SSH 失敗診斷、Host 延遲樣本與已儲存的 MetricKit 報告。"
           }
         }
       }
@@ -38077,6 +38122,29 @@
         }
       }
     },
+    "Heeler sent the answers but Antigravity hasn't confirmed them yet. Check the terminal before sending again." : {
+      "comment" : "Notice on a Chat card when an answer sent to Antigravity CLI got no reply.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heelerは回答を送信しましたが、Antigravityからの確認がまだありません。再送する前にターミナルを確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已发送回答，但 Antigravity 尚未确认。再次发送前请先查看终端。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 已傳送回答，但 Antigravity 尚未確認。再次傳送前請先查看終端機。"
+          }
+        }
+      }
+    },
     "Heeler sent the answers but Oh My Pi hasn't confirmed them yet. Check the terminal before sending again." : {
       "comment" : "Chat notice when an Oh My Pi answer is unconfirmed",
       "localizations" : {
@@ -42909,6 +42977,28 @@
         }
       }
     },
+    "In-App Banner Sound" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ内バナーの効果音"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用内横幅提示音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 內橫幅提示音"
+          }
+        }
+      }
+    },
     "Includes unpriced tokens" : {
       "localizations" : {
         "ja" : {
@@ -45475,6 +45565,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上次工作階段 · 截至 %@（%@）"
+          }
+        }
+      }
+    },
+    "Latency Samples" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レイテンシのサンプル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延迟样本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延遲樣本"
           }
         }
       }
@@ -49508,28 +49620,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增終端機"
-          }
-        }
-      }
-    },
-    "New Terminal Here" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ここに新規ターミナル"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在此新建终端"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在此新增終端機"
           }
         }
       }
@@ -59910,24 +60000,46 @@
         }
       }
     },
-    "Pin" : {
+    "Pin Agent" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ピン留め"
+            "value" : "エージェントをピン留め"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "置顶"
+            "value" : "置顶 Agent"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "釘選"
+            "value" : "釘選 Agent"
+          }
+        }
+      }
+    },
+    "Pin Terminal" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルをピン留め"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置顶终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "釘選終端機"
           }
         }
       }
@@ -64728,24 +64840,24 @@
         }
       }
     },
-    "Removes captured SSH events and local MetricKit reports from this device." : {
+    "Removes captured SSH events, latency samples, and local MetricKit reports from this device." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "収集済みの SSH イベントとローカルの MetricKit レポートをこのデバイスから削除します。"
+            "value" : "収集済みの SSH イベント、レイテンシのサンプル、ローカルの MetricKit レポートをこのデバイスから削除します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从此设备移除已采集的 SSH 事件和本地 MetricKit 报告。"
+            "value" : "从此设备移除已采集的 SSH 事件、延迟样本和本地 MetricKit 报告。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "從此裝置移除已擷取的 SSH 事件與本機 MetricKit 報告。"
+            "value" : "從此裝置移除已擷取的 SSH 事件、延遲樣本與本機 MetricKit 報告。"
           }
         }
       }
@@ -72772,6 +72884,50 @@
         }
       }
     },
+    "Side Chat isn't available right now. Ask in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットは現在利用できません。ターミナルで質問してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问答当前不可用。请在终端中提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問答目前無法使用。請在終端機中提問。"
+          }
+        }
+      }
+    },
+    "Side Chat opens after the first message. Send one first, or ask in the terminal." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドチャットは最初のメッセージの後に利用できます。まずメッセージを送るか、ターミナルで質問してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送第一条消息后即可使用附带问答。请先发一条消息，或在终端中提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送第一則訊息後即可使用附帶問答。請先傳送一則訊息，或在終端機中提問。"
+          }
+        }
+      }
+    },
     "Side Question" : {
       "localizations" : {
         "ja" : {
@@ -79013,12 +79169,25 @@
         }
       }
     },
-    "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway adds your message to it." : {
+    "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first. Sending anyway sends that text and your message together, as one message." : {
+      "comment" : "Hold reason for Claude Code when its input box has text",
       "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントの入力欄には既にテキストが入っています（下書きや、停止後に戻されたメッセージなど）。まずターミナルで送信またはクリアしてください。それでも送信すると、そのテキストとあなたのメッセージが1つのメッセージとしてまとめて送られます。"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 的输入框中已有文本（例如草稿或停止后退回的消息）。请先在终端中发送或清空。若仍要发送，你的消息会附加在其后。"
+            "value" : "Agent 的输入框中已有文本（例如草稿或停止后退回的消息）。请先在终端中发送或清空。若仍要发送，该文本和你的消息会合并为一条消息发出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 的輸入框已有文字（例如草稿或停止後退回的訊息）。請先在終端機中送出或清除。若仍要送出，該文字和你的訊息會合併為一則訊息送出。"
           }
         }
       }
@@ -87648,6 +87817,28 @@
         }
       }
     },
+    "The side question failed." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイド質問に失敗しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附带问题失败了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附帶問題失敗了。"
+          }
+        }
+      }
+    },
     "The skill file is gone or unreadable on the Host." : {
       "localizations" : {
         "ja" : {
@@ -95027,24 +95218,46 @@
         }
       }
     },
-    "Unpin" : {
+    "Unpin Agent" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ピン留めを解除"
+            "value" : "エージェントのピン留めを解除"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消置顶"
+            "value" : "取消置顶 Agent"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消釘選"
+            "value" : "取消釘選 Agent"
+          }
+        }
+      }
+    },
+    "Unpin Terminal" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルのピン留めを解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消置顶终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消釘選終端機"
           }
         }
       }
