@@ -926,6 +926,7 @@ package final class AgentChatStore {
     @ObservationIgnored private var failedOpens = 0
     @ObservationIgnored private var stepReadTheHost = false
     @ObservationIgnored private var lastActivity: Date?
+    @ObservationIgnored private var lastSnapshotReadAt: Date?
     @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var loopID: UUID?
@@ -4383,7 +4384,22 @@ package final class AgentChatStore {
 
     // MARK: Snapshots
 
+    package static let followingReadGap: TimeInterval = 15
+
+    package static func isNewOutput(
+        previous: ChatEntryID?, latest: ChatEntryID?, sinceLastRead: TimeInterval?
+    ) -> Bool {
+        guard let previous, let latest, previous != latest, let sinceLastRead else { return false }
+        return sinceLastRead <= followingReadGap
+    }
+
     private func apply(_ snapshot: ChatConversationSnapshot, from origin: ChatConversationEngine) {
+        var sinceLastRead: TimeInterval?
+        if origin === engine {
+            let readAt = now()
+            sinceLastRead = lastSnapshotReadAt.map { readAt.timeIntervalSince($0) }
+            lastSnapshotReadAt = readAt
+        }
         // A session switch may have replaced the engine during the read.
         guard origin === engine,
             snapshot.revision != appliedRevision || snapshot.readFailure != transcriptReadFailure,
@@ -4403,8 +4419,9 @@ package final class AgentChatStore {
         if olderRequest != nil, next.older == .available { next.older = .loading }
         if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
         if !conversation.isFromCache, !next.isFromCache,
-            let previous = conversation.transcript.entries.last?.id,
-            let latest = next.transcript.entries.last?.id, previous != latest
+            Self.isNewOutput(
+                previous: conversation.transcript.entries.last?.id, latest: next.transcript.entries.last?.id,
+                sinceLastRead: sinceLastRead)
         {
             source.onTranscriptAdvanced?()
         }
