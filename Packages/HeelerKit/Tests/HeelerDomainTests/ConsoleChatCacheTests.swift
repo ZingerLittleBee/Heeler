@@ -122,6 +122,44 @@ struct ConsoleChatCacheTests {
         #expect(Set(card.visibleAgentIDs) == [live[1].id, live[2].id])
     }
 
+    @Test(arguments: [false, true])
+    func coldOfflineHelpersKeepTheirLeads(declared: Bool) async throws {
+        let host = Host(address: "offline.invalid", username: "reader")
+        let cache = VolatileChatTranscriptCache()
+        let labels = declared
+            ? ["alpha", "mike", "zulu", "└ a-one", "└ m-one"]
+            : ["alpha", "└ a-one", "mike", "└ m-one", "zulu"]
+        let workspaces = labels.enumerated().map { order, label in
+            var workspace = ConsoleWorkspace(id: label, label: label, order: order)
+            if declared {
+                workspace.helperLead = .declared(["└ a-one": "alpha", "└ m-one": "mike"][label] ?? "")
+            }
+            return workspace
+        }
+        let live = labels.enumerated().map { index, label in
+            Self.agent(
+                host: host, session: "\(index)2345678-1234-4234-8234-123456789abc", terminalID: "t\(index)",
+                workspaceID: label, paneID: "p\(index)", label: label)
+        }
+        let directory = ConsoleChatCache(cache: cache)
+        directory.setHosts([host])
+        await directory.settled()
+        directory.observe(live, workspaces: workspaces, on: host)
+        await directory.settled()
+        directory.observe(live, on: host)
+        await directory.settled()
+
+        let console = ConsoleStore(chatCache: cache)
+        defer { console.setHosts([]) }
+        console.setHosts([host])
+        await console.cachedChats.settled()
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let cards = ConsoleWorkspaceCard.cards(presentation.workspaceSections(hosts: [host], console: console))
+
+        #expect(console.agents.isEmpty)
+        #expect(cards.map(\.primary.id.workspaceID) == ["alpha", "└ a-one", "mike", "└ m-one", "zulu"])
+    }
+
     @Test func aRecordedBranchSurvivesRelaunchAndTheNextSnapshot() async {
         let host = Host(address: "host", username: "reader")
         let cache = VolatileChatTranscriptCache()

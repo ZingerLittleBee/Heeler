@@ -53,6 +53,8 @@ package struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// A Herdr TUI Host's on Windows have no such offer.
     package var startsTerminalsInWindowsDirectories = false
     package var tabLabelIsAutomatic = false
+    package var savedHelperLead: String?
+    package var savedWorkspaceOrder: Int?
     /// Only the resolved directory from the latest PaneInfo.
     private var paneDirectory: String?
 

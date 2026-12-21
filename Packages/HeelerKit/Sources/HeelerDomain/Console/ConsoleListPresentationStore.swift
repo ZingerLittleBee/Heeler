@@ -1186,7 +1186,15 @@ package final class ConsoleListPresentationStore {
                     tree.append(contentsOf: children)
                     trees.append(tree)
                 }
-                let helperLeads = WorkspaceHelperGrouping.leads(in: openSorted)
+                var helperLeads = WorkspaceHelperGrouping.leads(in: openSorted)
+                var helperOrder = Dictionary(
+                    openSorted.map { ($0.id, $0.order) }, uniquingKeysWith: { first, _ in first })
+                if openSorted.isEmpty {
+                    for agent in everyAgent {
+                        helperLeads[agent.agent.workspaceID] = agent.savedHelperLead
+                        helperOrder[agent.agent.workspaceID] = agent.savedWorkspaceOrder
+                    }
+                }
                 var leadOfTop: [String: String] = [:]
                 for tree in trees {
                     guard let top = tree.first?.id.workspaceID, parentOf[top] == nil,
@@ -1199,8 +1207,7 @@ package final class ConsoleListPresentationStore {
                 if !leadOfTop.isEmpty {
                     let arranged = WorkspaceHelperGrouping.arrange(
                         trees.compactMap { $0.first?.id.workspaceID }, leadOf: leadOfTop,
-                        herdrOrder: Dictionary(
-                            openSorted.map { ($0.id, $0.order) }, uniquingKeysWith: { first, _ in first }))
+                        herdrOrder: helperOrder)
                     let treeByTop = Dictionary(
                         trees.compactMap { tree in tree.first.map { ($0.id.workspaceID, tree) } },
                         uniquingKeysWith: { first, _ in first })

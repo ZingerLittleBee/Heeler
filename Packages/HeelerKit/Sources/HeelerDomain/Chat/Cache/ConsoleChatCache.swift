@@ -295,6 +295,9 @@ package final class ConsoleChatCache {
             awaitingPaneIDs.contains($0.paneID) && !livePaneIDs.contains($0.paneID)
                 && Self.coreScope($0.coreScope, matches: coreScope)
         }
+        let helperLeads = WorkspaceHelperGrouping.leads(in: workspaces.sorted { $0.order < $1.order })
+        let workspaceOrders = Dictionary(
+            workspaces.map { ($0.id, $0.order) }, uniquingKeysWith: { first, _ in first })
         let listed = agents.compactMap { agent -> ChatCachedAgent? in
             guard AgentChatAvailability.mayOfferChat(for: agent.agent) else { return nil }
             var entry: ChatCachedAgent
@@ -322,6 +325,15 @@ package final class ConsoleChatCache {
             if entry.agentSession == nil, let saved = savedBinding(for: agent, on: host, coreScope: coreScope) {
                 entry.agentSession = saved.session
                 entry.coreScope = saved.coreScope ?? entry.coreScope
+            }
+            let workspaceID = agent.agent.workspaceID
+            if workspaces.isEmpty {
+                let kept = records[host.id]?.first { $0.paneID == entry.paneID && $0.workspaceID == workspaceID }
+                entry.helperLead = kept?.helperLead
+                entry.workspaceOrder = kept?.workspaceOrder
+            } else {
+                entry.helperLead = helperLeads[workspaceID]
+                entry.workspaceOrder = workspaceOrders[workspaceID]
             }
             guard entry.isValid(for: host) else { return nil }
             return entry

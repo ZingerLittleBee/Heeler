@@ -33,6 +33,8 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
     package let tabLabelIsAutomatic: Bool
     package let snapshotOrder: Int?
     package var sortBucket: Int?
+    package var helperLead: String?
+    package var workspaceOrder: Int?
 
     package init(_ agent: ConsoleAgent, conversationTitle: String? = nil, coreScope: String? = nil) {
         hostID = agent.hostID
@@ -68,6 +70,7 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
         case terminalTitle, terminalTitleStripped, paneTitle, agentSession, tokens, conversationTitle, coreScope
         case cwd, foregroundCwd, workspaceLabel, tabLabel, paneLabel
         case tabPosition, workspaceTabCount, tabPaneCount, tabLabelIsAutomatic, snapshotOrder, sortBucket
+        case helperLead, workspaceOrder
     }
 
     package init(from decoder: any Decoder) throws {
@@ -98,10 +101,12 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
         tabLabelIsAutomatic = try container.decodeIfPresent(Bool.self, forKey: .tabLabelIsAutomatic) ?? true
         snapshotOrder = try container.decodeIfPresent(Int.self, forKey: .snapshotOrder)
         sortBucket = try container.decodeIfPresent(Int.self, forKey: .sortBucket)
+        helperLead = try container.decodeIfPresent(String.self, forKey: .helperLead)
+        workspaceOrder = try container.decodeIfPresent(Int.self, forKey: .workspaceOrder)
     }
 
     package func consoleAgent(for host: HeelerCore.Host) -> ConsoleAgent {
-        ConsoleAgent(
+        var restored = ConsoleAgent(
             hostID: host.id, hostName: host.hostName,
             agent: Agent(
                 terminalID: terminalID, kind: kind, title: title, status: .unknown,
@@ -116,6 +121,9 @@ package struct ChatCachedAgent: Codable, Equatable, Sendable {
             workspaceTabCount: workspaceTabCount, tabPaneCount: tabPaneCount,
             snapshotOrder: snapshotOrder, paneLabel: paneLabel,
             tabLabelIsAutomatic: tabLabelIsAutomatic)
+        restored.savedHelperLead = helperLead
+        restored.savedWorkspaceOrder = workspaceOrder
+        return restored
     }
 
     package func isValid(for host: HeelerCore.Host) -> Bool {
