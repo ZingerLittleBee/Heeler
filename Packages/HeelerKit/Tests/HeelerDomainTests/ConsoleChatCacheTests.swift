@@ -160,6 +160,42 @@ struct ConsoleChatCacheTests {
         #expect(cards.map(\.primary.id.workspaceID) == ["alpha", "└ a-one", "mike", "└ m-one", "zulu"])
     }
 
+    @Test func offlineHelpersKeepTheirLeadsAfterConfirmationsAndSeveralDrops() async throws {
+        let host = Host(address: "offline.invalid", username: "reader")
+        let cache = VolatileChatTranscriptCache()
+        let labels = ["alpha", "└ a-one", "mike", "└ m-one", "zulu"]
+        let workspaces = labels.enumerated().map { order, label in
+            ConsoleWorkspace(id: label, label: label, order: order)
+        }
+        let live = labels.enumerated().map { index, label in
+            Self.agent(
+                host: host, session: "\(index)2345678-1234-4234-8234-123456789abc", terminalID: "t\(index)",
+                workspaceID: label, paneID: "p\(index)", label: label)
+        }
+        let directory = ConsoleChatCache(cache: cache)
+        directory.setHosts([host])
+        await directory.settled()
+        for _ in 0..<3 {
+            directory.observe(live, workspaces: workspaces, on: host)
+            await directory.settled()
+            for agent in live {
+                directory.confirm(agent.agent, for: agent, on: host)
+                await directory.settled()
+            }
+            directory.observe(live, on: host)
+            await directory.settled()
+        }
+
+        let console = ConsoleStore(chatCache: cache)
+        defer { console.setHosts([]) }
+        console.setHosts([host])
+        await console.cachedChats.settled()
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        let cards = ConsoleWorkspaceCard.cards(presentation.workspaceSections(hosts: [host], console: console))
+
+        #expect(cards.map(\.primary.id.workspaceID) == ["alpha", "└ a-one", "mike", "└ m-one", "zulu"])
+    }
+
     @Test func aRecordedBranchSurvivesRelaunchAndTheNextSnapshot() async {
         let host = Host(address: "host", username: "reader")
         let cache = VolatileChatTranscriptCache()

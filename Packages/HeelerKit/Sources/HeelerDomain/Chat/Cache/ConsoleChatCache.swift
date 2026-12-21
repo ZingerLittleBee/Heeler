@@ -384,6 +384,9 @@ package final class ConsoleChatCache {
             entry.agentSession = saved.session
             entry.coreScope = saved.coreScope ?? entry.coreScope
         }
+        let replaced = (records[host.id] ?? []).first { $0.paneID == fresh.paneID }
+        entry.helperLead = replaced?.helperLead
+        entry.workspaceOrder = replaced?.workspaceOrder
         var next = (records[host.id] ?? []).filter { $0.paneID != fresh.paneID }
         if entry.isValid(for: host), AgentChatAvailability.mayOfferChat(for: fresh) {
             next.append(entry)
