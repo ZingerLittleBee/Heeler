@@ -55,7 +55,7 @@ package enum ClaudeAnswer {
     ) -> Choice? {
         switch dialog.kind {
         case .claudeQuestion:
-            guard request.questions.count == 1, let question = request.questions.first else { return nil }
+            guard !dialog.answersHeld, request.questions.count == 1, let question = request.questions.first else { return nil }
             switch action {
             case .choose(let ordinal):
                 guard !question.isMultiSelect, let option = dialog.option(ordinal), option.role == .answer,
