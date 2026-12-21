@@ -1,5 +1,4 @@
 import Foundation
-import HeelerExtensionCore
 import HeelerCore
 
 package enum ConsoleAgentSort: String, CaseIterable, Identifiable, Sendable {
@@ -79,8 +78,7 @@ package final class AgentActivityStore {
             guard previous != status.rawValue else { continue }
             statuses[key] = status.rawValue
             statusesChanged = true
-            let wasOnlyRead = previous == AgentStatus.done.rawValue && status == .idle
-            if previous != nil, !wasOnlyRead {
+            if previous != nil {
                 stamps[key] = at
             }
         }

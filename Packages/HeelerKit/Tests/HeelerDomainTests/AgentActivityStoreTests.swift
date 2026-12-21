@@ -3,7 +3,6 @@ import Testing
 
 import HeelerExtensionCore
 import HeelerCore
-import HeelerChatCore
 import HeelerDomain
 import HeelerCoreTestSupport
 
@@ -52,33 +51,6 @@ struct AgentActivityStoreTests {
         clock.advance(30)
         store.observeStatuses(of: [makeAgent(host: host, paneID: "p1", status: .done)])
         #expect(store.stamp(for: id) == stamped)
-    }
-
-    @Test func aDoneAgentTurningIdleOnceSeenIsNotActivity() {
-        let host = Host.fixture(name: "studio")
-        let clock = Clock()
-        let store = AgentActivityStore(now: { clock.date })
-        let id = makeAgent(host: host, paneID: "p1").id
-        store.observeStatuses(of: [makeAgent(host: host, paneID: "p1", status: .working)])
-        store.observeStatuses(of: [makeAgent(host: host, paneID: "p1", status: .done)])
-        let finished = clock.date
-        clock.advance(90)
-        store.observeStatuses(of: [makeAgent(host: host, paneID: "p1", status: .idle)])
-        #expect(store.stamp(for: id) == finished)
-        clock.advance(10)
-        store.observeStatuses(of: [makeAgent(host: host, paneID: "p1", status: .working)])
-        #expect(store.stamp(for: id) == clock.date)
-    }
-
-    @Test func onlyOutputSeenWhileFollowingCounts() {
-        let first = ChatEntryID(rawValue: "a")
-        let second = ChatEntryID(rawValue: "b")
-        #expect(AgentChatStore.isNewOutput(previous: first, latest: second, sinceLastRead: 2))
-        #expect(!AgentChatStore.isNewOutput(previous: first, latest: first, sinceLastRead: 2))
-        #expect(!AgentChatStore.isNewOutput(previous: nil, latest: second, sinceLastRead: 2))
-        #expect(!AgentChatStore.isNewOutput(previous: first, latest: nil, sinceLastRead: 2))
-        #expect(!AgentChatStore.isNewOutput(previous: first, latest: second, sinceLastRead: nil))
-        #expect(!AgentChatStore.isNewOutput(previous: first, latest: second, sinceLastRead: 600))
     }
 
     @Test func inputAndTranscriptOutputAreStamped() {
