@@ -277,6 +277,12 @@ package struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
     package let order: Int
     package let checkout: RepositoryCheckout?
     package let launchDirectory: String?
+    package var helperLead = HelperLead.listedBefore
+
+    package enum HelperLead: Hashable, Sendable {
+        case listedBefore
+        case declared(String)
+    }
 
     /// The snapshot's checkout path, when the workspace reported git
     /// metadata: the one directory the Workspace itself vouches for.

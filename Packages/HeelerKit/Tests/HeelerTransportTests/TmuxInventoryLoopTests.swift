@@ -70,14 +70,14 @@ struct TmuxInventoryLoopTests {
             "pid", "start_time", "session_id", "session_name", "window_id", "window_index", "window_name",
             "pane_id", "pane_index", "pane_pid", "pane_width", "pane_height", "pane_dead", "pane_pipe",
             "automatic-rename", "pane_current_command", "pane_current_path", "@heeler-status", "@heeler-session",
-            "@heeler-pipe", "@heeler-attach", "@heeler-worktree", "@heeler-chat", "@heeler-agent-name",
+            "@heeler-pipe", "@heeler-attach", "@heeler-worktree", "@heeler-chat", "@heeler-agent-name", "@heeler-lead",
         ]
         #expect(Set(names) == allowed)
         for word in ["title", "cursor", "activity", "history", "client", "_active", "last"] {
             #expect(!format.contains(word))
         }
-        // Thirteen fixed fields on the row's first line and eleven shell-quoted text fields after it.
-        #expect(names.count == 13 + 11)
+        // Thirteen fixed fields on the row's first line and twelve shell-quoted text fields after it.
+        #expect(names.count == 13 + 12)
         #expect(
             TmuxInventoryLoop.format
                 == String(format.dropLast(2)) + " #{?#{==:#{pane_title},#{host}},,#{q:pane_title}} .")

@@ -1186,8 +1186,7 @@ package final class ConsoleListPresentationStore {
                     tree.append(contentsOf: children)
                     trees.append(tree)
                 }
-                let helperLeads = WorkspaceHelperGrouping.leads(
-                    in: openSorted.map { (id: $0.id, label: $0.label) })
+                let helperLeads = WorkspaceHelperGrouping.leads(in: openSorted)
                 var leadOfTop: [String: String] = [:]
                 for tree in trees {
                     guard let top = tree.first?.id.workspaceID, parentOf[top] == nil,

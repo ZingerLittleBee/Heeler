@@ -112,12 +112,30 @@ struct ConsoleListPresentationStoreTests {
 
     @Test func helperGroupingKeepsLeadFirstAndHelpersInHerdrOrder() {
         let leads = WorkspaceHelperGrouping.leads(in: [
-            (id: "a", label: "a"), (id: "b", label: "└ b"), (id: "c", label: "c"), (id: "d", label: "└ d"),
+            ConsoleWorkspace(id: "a", label: "a"), ConsoleWorkspace(id: "b", label: "└ b"),
+            ConsoleWorkspace(id: "c", label: "c"), ConsoleWorkspace(id: "d", label: "└ d"),
         ])
         #expect(leads == ["b": "a", "d": "c"])
         let arranged = WorkspaceHelperGrouping.arrange(
             ["d", "x", "b", "c", "a"], leadOf: leads, herdrOrder: ["a": 0, "b": 1, "c": 2, "d": 3])
         #expect(arranged.map(\.id) == ["c", "d", "x", "a", "b"])
+    }
+
+    @Test func declaredHelperLeadsIgnoreListingOrder() {
+        func workspace(_ id: String, _ label: String, lead: String) -> ConsoleWorkspace {
+            var workspace = ConsoleWorkspace(id: id, label: label)
+            workspace.helperLead = .declared(lead)
+            return workspace
+        }
+        let leads = WorkspaceHelperGrouping.leads(in: [
+            workspace("a", "alpha", lead: ""), workspace("m", "mike", lead: ""),
+            workspace("z", "zulu", lead: ""), workspace("h1", "└ one", lead: "a"),
+            workspace("h2", "└ two", lead: "m"), workspace("nested", "└ nested", lead: "h2"),
+            workspace("unset", "└ unset", lead: ""), workspace("gone", "└ gone", lead: "x"),
+            workspace("own", "└ own", lead: "own"), workspace("c1", "└ c1", lead: "c2"),
+            workspace("c2", "└ c2", lead: "c1"), workspace("plain", "plain", lead: "a"),
+        ])
+        #expect(leads == ["h1": "a", "h2": "m", "nested": "m"])
     }
 
     @Test func pinnedMultiSessionWorkspaceFloatsAboveUnpinnedAndSurvivesSessionChurn() {

@@ -1,4 +1,5 @@
 import Foundation
+import HeelerCore
 
 package enum WorkspaceHelperGrouping {
     package static let marker: Character = "└"
@@ -7,15 +8,28 @@ package enum WorkspaceHelperGrouping {
         label.trimmingCharacters(in: .whitespacesAndNewlines).first == marker
     }
 
-    package static func leads(in workspaces: [(id: String, label: String)]) -> [String: String] {
+    package static func leads(in workspaces: [ConsoleWorkspace]) -> [String: String] {
         var leadOf: [String: String] = [:]
+        var declared: [String: String] = [:]
         var current: String?
         for workspace in workspaces {
-            if isHelper(label: workspace.label) {
-                if let current { leadOf[workspace.id] = current }
-            } else {
+            guard isHelper(label: workspace.label) else {
                 current = workspace.id
+                continue
             }
+            switch workspace.helperLead {
+            case .listedBefore:
+                if let current { leadOf[workspace.id] = current }
+            case .declared(let lead):
+                declared[workspace.id] = lead
+            }
+        }
+        let present = Set(workspaces.map(\.id))
+        for (helper, lead) in declared {
+            var target = lead
+            var seen: Set<String> = [helper]
+            while let next = declared[target], seen.insert(target).inserted { target = next }
+            if present.contains(target), !seen.contains(target) { leadOf[helper] = target }
         }
         return leadOf
     }
