@@ -253,14 +253,29 @@ struct RexLeadEnvironmentTests {
         #expect(environment.leads(among: [Self.candidate("p1", 99)]).isEmpty)
     }
 
-    @Test func anUnreadableProcessAnswersNoLeadAndIsNotAskedAgain() {
+    @Test func anEnvironmentTheHostWithholdsAnswersNoLeadAndIsNotAskedAgain() {
         var environment = RexLeadEnvironment()
         let candidates = [Self.candidate("p1", 11), Self.candidate("p2", 12)]
 
-        environment.record(candidates, facts: ["11": Self.facts(.unavailable)])
+        environment.record(candidates, facts: ["11": Self.facts(.unavailable), "12": Self.facts(.unavailable)])
 
         #expect(environment.pending(candidates).isEmpty)
         #expect(environment.leads(among: candidates).isEmpty)
+    }
+
+    @Test func aProcessTheAnswerLeavesOutCountsAsAFailedReadAndIsAskedAgainUntilTheLimit() {
+        var environment = RexLeadEnvironment()
+        let candidates = [Self.candidate("p1", 11), Self.candidate("p2", 12)]
+
+        environment.record(candidates, facts: [:])
+        #expect(environment.pending(candidates) == candidates)
+
+        environment.record(candidates, facts: ["11": Self.facts(.value("lead"))])
+        #expect(environment.pending(candidates) == [candidates[1]])
+        #expect(environment.leads(among: candidates) == ["s": "lead"])
+
+        environment.record([candidates[1]], facts: [:])
+        #expect(environment.pending(candidates).isEmpty)
     }
 
     @Test func aFailedReadIsAskedAgainUntilTheLimit() {

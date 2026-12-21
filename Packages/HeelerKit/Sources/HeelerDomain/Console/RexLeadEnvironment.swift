@@ -67,7 +67,8 @@ package struct RexLeadEnvironment: Equatable, Sendable {
 
     package mutating func record(_ asked: [Candidate], facts: [String: HostProcessReader.Facts]?) {
         for candidate in asked {
-            guard let facts else {
+            let answer = facts?[String(candidate.processID)]
+            guard let answer else {
                 var attempts = 1
                 if let previous = entries[candidate.paneID], previous.processID == candidate.processID,
                     case .failed(let before) = previous.outcome
@@ -78,9 +79,7 @@ package struct RexLeadEnvironment: Equatable, Sendable {
                 continue
             }
             var outcome = Outcome.none
-            if case .value(let value)? = facts[String(candidate.processID)]?.variables[Self.variableName],
-                let lead = Self.lead(fromValue: value)
-            {
+            if case .value(let value)? = answer.variables[Self.variableName], let lead = Self.lead(fromValue: value) {
                 outcome = .lead(lead)
             }
             entries[candidate.paneID] = Entry(processID: candidate.processID, outcome: outcome)
