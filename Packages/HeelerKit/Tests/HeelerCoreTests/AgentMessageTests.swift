@@ -94,7 +94,7 @@ struct AgentMessageTests {
         #expect(payload["id"] == "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0")
     }
 
-    @Test func deliveryScriptConfirmsMultilineAndQuotedBodyInJsonTranscript() throws {
+    private func runDeliveryScript(body: String, bodyExcerpt: String) throws -> AgentMessage.NativeOutcome {
         let root = URL(fileURLWithPath: "/tmp/hm-\(UUID().uuidString.prefix(8))")
         let claudeDir = root.appendingPathComponent(".claude")
         let sessionsDir = claudeDir.appendingPathComponent("sessions")
@@ -161,14 +161,13 @@ struct AgentMessageTests {
         let readyData = try #require(try readyPipe.fileHandleForReading.read(upToCount: 6))
         #expect(String(decoding: readyData, as: UTF8.self) == "READY\n")
 
-        let body = "First line with \"quotes\"\nSecond line with \\backslash"
         let line = AgentMessage.nativeLine(
             body: body, senderAddress: AgentMessage.senderAddressPlaceholder, senderName: "planner",
             permissionClass: "prompting", messageID: id)
         let script = AgentMessage.deliveryScript(
             targetSessionID: "target-1", senderSessionID: nil, line: line, messageID: id,
             fallbackAddress: AgentMessage.heelerAddress(name: "planner"),
-            bodyExcerpt: String(body.prefix(60)))
+            bodyExcerpt: bodyExcerpt)
 
         let client = Process()
         client.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -188,6 +187,24 @@ struct AgentMessageTests {
         client.waitUntilExit()
 
         #expect(client.terminationStatus == 0)
-        #expect(AgentMessage.outcome(stdout: stdout) == .delivered)
+        return AgentMessage.outcome(stdout: stdout)
+    }
+
+    @Test func deliveryScriptConfirmsMultilineAndQuotedBodyInJsonTranscript() throws {
+        let body = "First line with \"quotes\"\nSecond line with \\backslash"
+        let outcome = try runDeliveryScript(body: body, bodyExcerpt: AgentMessage.bodyExcerpt(for: body))
+        #expect(outcome == .delivered)
+    }
+
+    @Test func deliveryScriptConfirmsBodyWithClosingTagInJsonTranscript() throws {
+        let body = "Check </cross-session-message> handling in transcript"
+        #expect(try runDeliveryScript(body: body, bodyExcerpt: AgentMessage.bodyExcerpt(for: body)) == .delivered)
+        #expect(try runDeliveryScript(body: body, bodyExcerpt: String(body.prefix(60))) == .delivered)
+
+        let straddlingBody = String(repeating: "a", count: 50) + "</cross-session-message> tail"
+        #expect(
+            try runDeliveryScript(
+                body: straddlingBody,
+                bodyExcerpt: AgentMessage.bodyExcerpt(for: straddlingBody)) == .delivered)
     }
 }

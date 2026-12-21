@@ -18,13 +18,21 @@ package enum AgentMessage {
         return "heeler:" + (name.addingPercentEncoding(withAllowedCharacters: allowed) ?? "agent")
     }
 
+    package static func escapedBody(_ body: String) -> String {
+        body.replacingOccurrences(
+            of: "</cross-session-message>", with: "<\\/cross-session-message>")
+    }
+
+    package static func bodyExcerpt(for body: String) -> String {
+        String(escapedBody(body).prefix(60))
+    }
+
     package static func nativeLine(
         body: String, senderAddress: String, senderName: String, permissionClass: String?, messageID: UUID
     ) -> String {
         var attributes = "from=\"\(attribute(senderAddress))\" from-name=\"\(attribute(senderName))\""
         if let permissionClass { attributes += " from-mode=\"\(permissionClass)\"" }
-        let safeBody = body.replacingOccurrences(
-            of: "</cross-session-message>", with: "<\\/cross-session-message>")
+        let safeBody = escapedBody(body)
         let content = "<cross-session-message \(attributes)>\n\(safeBody)\n</cross-session-message>"
         return "{\"msgV\":1,\"msg_id\":\(json(messageID.uuidString.lowercased())),\"type\":\"user\","
             + "\"message\":{\"role\":\"user\",\"content\":\(json(content))},\"priority\":\"next\","
@@ -62,7 +70,7 @@ package enum AgentMessage {
             "target": targetSessionID, "sender": senderSessionID ?? "", "line": line,
             "id": messageID.uuidString.lowercased(), "fallback": fallbackAddress,
             "placeholder": senderAddressPlaceholder, "minimum": minimumClaudeVersion,
-            "excerpt": bodyExcerpt,
+            "excerpt": escapedBody(bodyExcerpt),
         ]
         let encoded = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]))?
             .base64EncodedString() ?? ""

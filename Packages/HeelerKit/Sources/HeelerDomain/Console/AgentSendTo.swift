@@ -61,7 +61,7 @@ extension ConsoleStore {
             let script = AgentMessage.deliveryScript(
                 targetSessionID: targetSession, senderSessionID: senderSession, line: line, messageID: messageID,
                 fallbackAddress: AgentMessage.heelerAddress(name: senderName),
-                bodyExcerpt: String(text.prefix(60)))
+                bodyExcerpt: AgentMessage.bodyExcerpt(for: text))
             let output = try? await runAgentMessage(script, on: hostID)
             switch output.map(AgentMessage.outcome(stdout:)) {
             case .delivered?: return .native
