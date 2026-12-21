@@ -281,7 +281,7 @@ struct AgentChatSurfaceView: View {
                     perform: { await switchConversation($0) })
             }
         }
-        .fullScreenCover(item: $presentationModel.previewedFile) { preview in
+        .fullScreenCover(item: shownFilePreview) { preview in
             filePreview(preview)
         }
         .workspaceTerminalOverview(
@@ -297,6 +297,12 @@ struct AgentChatSurfaceView: View {
             Text(presentationModel.permissionErrorMessage ?? "")
         }
         .sshCertificateRenewalSheets(controller: certRenewal)
+    }
+
+    private var shownFilePreview: Binding<HostFilePreview?> {
+        Binding(
+            get: { presentationModel.previewedFile.flatMap { $0.isReadyToShow ? $0 : nil } },
+            set: { presentationModel.previewedFile = $0 })
     }
 
     private func filePreview(_ preview: HostFilePreview) -> some View {
@@ -1292,7 +1298,7 @@ struct AgentChatSurfaceView: View {
                 let name = RemoteHostPath.lastComponent(of: ChatImagePath.resolve(written, cwd: nil) ?? written)
                 presentationModel.composerKeyboardDismissRequest += 1
                 presentationModel.previewedFile?.discard()
-                presentationModel.previewedFile = HostFilePreview(
+                let preview = HostFilePreview(
                     path: path, name: name, displayTitle: title, size: nil, modified: nil,
                     files: files, hostID: agent.hostID, openedBy: agent.agent.terminalID,
                     cache: console.hostFileCache, pace: presentationModel.previewPace,
@@ -1302,6 +1308,8 @@ struct AgentChatSurfaceView: View {
                         presentationModel.previewedFile = nil
                         showFolder?(folder)
                     })
+                presentationModel.previewedFile = preview
+                preview.openBeforeShowing(waitingAtMost: .milliseconds(500))
             },
             offersFiles: showFiles != nil,
             thumbnails: chat?.thumbnails,
