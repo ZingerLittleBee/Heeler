@@ -265,6 +265,7 @@ struct DiagnosticsObservabilityTests {
         )
         let latencyStore = HostLatencySampleStore(now: { fixedDate })
         latencyStore.record(.milliseconds(1_226), routeID: nil, routes: [])
+        latencyStore.record(.milliseconds(15_000), routeID: nil, routes: [], timedOut: true)
         let bundle = DiagnosticsExportBundle.capture(
             ringBuffer: ring,
             metricStore: metricStore,
@@ -292,6 +293,8 @@ struct DiagnosticsObservabilityTests {
         #expect(summary.contains("SSH Events: 1 retained"))
         #expect(summary.contains("MetricKit Payloads: 1 retained"))
         #expect(summary.contains("unknown launch: count 1, median 1226 ms"))
+        #expect(summary.contains("max 1226 ms, timed out 1"))
+        #expect(decoded.latency?.samples.map(\.timedOut) == [nil, true])
         #expect(!summary.contains("secret.host.local"))
 
         let filename = DiagnosticsExportBundle.suggestedFilename(at: fixedDate)

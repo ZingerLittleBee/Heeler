@@ -81040,6 +81040,29 @@
         }
       }
     },
+    "The Host answers small requests but not large ones. A VPN or tunnel on the path may be dropping large packets (MTU)." : {
+      "comment" : "Shown for a Host when each new connection answers its first small request but the larger session snapshot keeps timing out.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストは小さなリクエストには応答しますが、大きなリクエストには応答しません。経路上の VPN またはトンネルが大きなパケットを破棄している可能性があります（MTU）。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机会响应小请求，但不响应大请求。路径上的 VPN 或隧道可能正在丢弃大数据包（MTU）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機會回應小請求，但不回應大請求。路徑上的 VPN 或通道可能正在丟棄大型封包（MTU）。"
+          }
+        }
+      }
+    },
     "The Host catalog could not be read, so changes were not saved." : {
       "localizations" : {
         "zh-Hans" : {

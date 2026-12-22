@@ -28,6 +28,7 @@ package struct HostLatencySample: Codable, Sendable, Equatable {
     package let milliseconds: Int
     package let link: Link
     package let appState: AppState
+    package var timedOut: Bool?
 }
 
 package struct HostLatencySummary: Codable, Sendable, Equatable {
@@ -37,6 +38,7 @@ package struct HostLatencySummary: Codable, Sendable, Equatable {
     package let medianMilliseconds: Int
     package let p95Milliseconds: Int
     package let maxMilliseconds: Int
+    package var timedOutCount: Int?
 
     package static func summarize(_ samples: [HostLatencySample]) -> [HostLatencySummary] {
         struct Group: Hashable {
@@ -45,9 +47,10 @@ package struct HostLatencySummary: Codable, Sendable, Equatable {
         }
         return Dictionary(grouping: samples) { Group(link: $0.link, appState: $0.appState) }
             .map { group, members in
-                let sorted = members.map(\.milliseconds).sorted()
+                let sorted = members.filter { $0.timedOut != true }.map(\.milliseconds).sorted()
+                let timedOutCount = members.count - sorted.count
                 func nearestRank(_ percent: Int) -> Int {
-                    sorted[max(0, (sorted.count * percent + 99) / 100 - 1)]
+                    sorted.isEmpty ? 0 : sorted[max(0, (sorted.count * percent + 99) / 100 - 1)]
                 }
                 return HostLatencySummary(
                     link: group.link,
@@ -55,7 +58,8 @@ package struct HostLatencySummary: Codable, Sendable, Equatable {
                     count: sorted.count,
                     medianMilliseconds: nearestRank(50),
                     p95Milliseconds: nearestRank(95),
-                    maxMilliseconds: nearestRank(100))
+                    maxMilliseconds: nearestRank(100),
+                    timedOutCount: timedOutCount > 0 ? timedOutCount : nil)
             }
             .sorted { ($0.link.rawValue, $0.appState.rawValue) < ($1.link.rawValue, $1.appState.rawValue) }
     }
@@ -86,7 +90,7 @@ package final class HostLatencySampleStore: Sendable {
         self.state = Mutex(State(launchedAt: now()))
     }
 
-    package func record(_ latency: Duration?, routeID: UUID?, routes: [HostRoute]) {
+    package func record(_ latency: Duration?, routeID: UUID?, routes: [HostRoute], timedOut: Bool = false) {
         guard let latency else { return }
         let route = routes.first { $0.id == routeID } ?? (routes.count == 1 ? routes.first : nil)
         let components = latency.components
@@ -112,7 +116,8 @@ package final class HostLatencySampleStore: Sendable {
                     timestamp: timestamp,
                     milliseconds: milliseconds,
                     link: HostLatencySample.Link(route: route),
-                    appState: appState))
+                    appState: appState,
+                    timedOut: timedOut ? true : nil))
             if state.samples.count > capacity {
                 state.samples.removeFirst(state.samples.count - capacity)
             }

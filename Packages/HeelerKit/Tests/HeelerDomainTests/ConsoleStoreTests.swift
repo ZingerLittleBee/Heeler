@@ -4028,6 +4028,93 @@ struct ConsoleStoreTests {
         }
     }
 
+    private func makeStore(connectionAttempts: ConnectionAttemptQueue) -> ConsoleStore {
+        ConsoleStore(snapshotRetryDelay: .milliseconds(10)) { _, subscriptions in
+            EventsSession(
+                subscriptions: subscriptions,
+                connect: { try await connectionAttempts.next() },
+                reconnectPolicy: Self.fastPolicy,
+                keepalive: nil)
+        }
+    }
+
+    private func stallingTransport(probeAnswers: Bool) async -> ScriptedTransport {
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1")]))
+        await transport.setSnapshotFailure(.timedOut)
+        if !probeAnswers {
+            await transport.failPing(atCall: 2, with: .timedOut)
+        }
+        return transport
+    }
+
+    @Test func largeRepliesStallingAcrossRedialsExplainTheNetwork() async throws {
+        let host = Host.fixture()
+        let last = await stallingTransport(probeAnswers: true)
+        let store = makeStore(
+            connectionAttempts: ConnectionAttemptQueue([
+                .success(await stallingTransport(probeAnswers: false)),
+                .success(await stallingTransport(probeAnswers: false)),
+                .success(last),
+            ]))
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+
+        try await waitUntil("two redials whose snapshots stall should explain the network") {
+            store.hostSyncErrors[host.id] == HostConsoleProjection.largeReplyHint
+        }
+        #expect(store.hostConnectionGenerations[host.id] == 2)
+
+        await last.setSnapshotFailure(nil)
+        try await waitUntil("a large reply should clear the hint") {
+            store.hostSyncErrors[host.id] == nil && store.agents.count == 1
+        }
+    }
+
+    @Test func oneStalledRedialKeepsTheOrdinarySyncIssue() async throws {
+        let host = Host.fixture()
+        let last = await stallingTransport(probeAnswers: true)
+        let store = makeStore(
+            connectionAttempts: ConnectionAttemptQueue([
+                .success(await stallingTransport(probeAnswers: false)),
+                .success(last),
+            ]))
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+
+        try await waitUntil("the replacement's slow snapshot should read as a sync issue") {
+            await last.snapshotFetchCount >= 2
+                && store.hostConnectionGenerations[host.id] == 1
+                && store.hostSyncErrors[host.id] == "The Host did not answer while syncing. Retrying…"
+        }
+        #expect(store.hostSyncErrors[host.id] != HostConsoleProjection.largeReplyHint)
+    }
+
+    @Test func aRedialThatFailsToConnectStartsTheCountAgain() async throws {
+        let host = Host.fixture()
+        let last = await stallingTransport(probeAnswers: true)
+        let store = makeStore(
+            connectionAttempts: ConnectionAttemptQueue([
+                .success(await stallingTransport(probeAnswers: false)),
+                .success(await stallingTransport(probeAnswers: false)),
+                .failure(.sshUnreachable(detail: "offline")),
+                .success(await stallingTransport(probeAnswers: false)),
+                .success(last),
+            ]))
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+
+        try await waitUntil("the last connection's slow snapshot should read as a sync issue") {
+            await last.snapshotFetchCount >= 2
+                && store.hostConnectionGenerations[host.id] == 3
+                && store.hostSyncErrors[host.id] == "The Host did not answer while syncing. Retrying…"
+        }
+        #expect(store.hostSyncErrors[host.id] != HostConsoleProjection.largeReplyHint)
+    }
+
     @Test func transportReplacementAdvancesHostConnectionGeneration() async throws {
         // The one path that must advance the projected generation: the SSH
         // connection dies and the session installs a replacement Transport.

@@ -106,6 +106,20 @@ struct ConsoleHostStatusPresentationTests {
         #expect(presentation.navigates)
     }
 
+    @Test func aConnectedHostThatDropsLargeRepliesPointsAtTheNetwork() throws {
+        let hint = HostConsoleProjection.largeReplyHint
+        #expect(
+            hint
+                == "The Host answers small requests but not large ones. A VPN or tunnel on the path may be dropping large packets (MTU).")
+        let presentation = try #require(
+            ConsoleHostStatusPresentation(host: host, status: .connected, syncError: hint))
+        #expect(presentation.message == "studio: \(hint)")
+        #expect(presentation.sectionMessage == hint)
+        #expect(presentation.status == "Sync issue")
+        #expect(presentation.severity == .warning)
+        #expect(presentation.navigates)
+    }
+
     /// Under the Host's own section header the row need not name it again.
     /// Only a "studio: " prefix goes; a sentence that names the Host in
     /// passing still reads as one.
