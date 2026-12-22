@@ -98,6 +98,7 @@ struct ChatSideChatPanel: View {
                 pullUp: { setFullScreen(true) })
                 .onTapGesture(perform: close)
                 .geometryGroup()
+                .offset(x: isFullScreen ? (screenMargins.trailing - screenMargins.leading) / 2 : 0)
         }
         .gesture(fullScreenPull)
         .animation(reduceMotion ? nil : Self.motion, value: thread.entries)
