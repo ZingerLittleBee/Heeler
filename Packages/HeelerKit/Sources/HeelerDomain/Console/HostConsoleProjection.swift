@@ -1307,12 +1307,13 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     private func watchConnection(_ generation: UInt64) {
         let now = ContinuousClock.now
         if let watched = watchedConnection {
-            guard watched.generation != generation else { return }
+            guard watched.generation != generation else {
+                watchedConnection?.endedAt = nil
+                return
+            }
             let lifetime = watched.connectedAt.duration(to: watched.endedAt ?? now)
             if !watched.replyArrived, lifetime >= stalledConnectionLifetime {
                 largeReplyStalls += 1
-            } else {
-                largeReplyStalls = 0
             }
         }
         watchedConnection = WatchedConnection(generation: generation, connectedAt: now)

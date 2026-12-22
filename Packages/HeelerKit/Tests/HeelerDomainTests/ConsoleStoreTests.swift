@@ -4161,6 +4161,40 @@ struct ConsoleStoreTests {
         #expect(await attempts.attemptCount == 4)
     }
 
+    @Test func aBriefConnectionBetweenTwoStallsKeepsTheCount() async throws {
+        let host = Host.fixture()
+        let pastTheRequestTimeout: Duration = .milliseconds(400)
+
+        let first = await stallingTransport(probeAnswers: false)
+        let firstSnapshot = ScriptedTransportCallGate()
+        await first.gateNextSnapshot(using: firstSnapshot)
+        let brief = await stallingTransport(probeAnswers: false)
+        let third = await stallingTransport(probeAnswers: false)
+        let thirdSnapshot = ScriptedTransportCallGate()
+        await third.gateNextSnapshot(using: thirdSnapshot)
+        let last = await stallingTransport(probeAnswers: true)
+        let store = makeStore(
+            connectionAttempts: ConnectionAttemptQueue([
+                .success(first), .success(brief), .success(third), .success(last),
+            ]),
+            stalledConnectionLifetime: .milliseconds(150))
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+
+        await firstSnapshot.waitForEntry()
+        try await Task.sleep(for: pastTheRequestTimeout)
+        await firstSnapshot.open()
+        await thirdSnapshot.waitForEntry()
+        try await Task.sleep(for: pastTheRequestTimeout)
+        await thirdSnapshot.open()
+
+        try await waitUntil("a brief connection between two stalls should neither count nor restart the count") {
+            store.hostSyncErrors[host.id] == HostConsoleProjection.largeReplyHint
+                && store.hostConnectionGenerations[host.id] == 3
+        }
+    }
+
     private func dropLink(of transport: ScriptedTransport, releasing probe: ScriptedTransportCallGate) async {
         await transport.setConnectionAlive(false)
         await transport.failEventStream(ScriptedHelperHost.droppedLink)
