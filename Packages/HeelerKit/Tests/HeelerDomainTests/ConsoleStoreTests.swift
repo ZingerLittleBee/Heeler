@@ -4028,13 +4028,23 @@ struct ConsoleStoreTests {
         }
     }
 
-    private func makeStore(connectionAttempts: ConnectionAttemptQueue) -> ConsoleStore {
-        ConsoleStore(snapshotRetryDelay: .milliseconds(10)) { _, subscriptions in
-            EventsSession(
+    private func makeStore(
+        connectionAttempts: ConnectionAttemptQueue,
+        stalledConnectionLifetime: Duration = .zero,
+        sessions: SessionBox? = nil
+    ) -> ConsoleStore {
+        ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10), stalledConnectionLifetime: stalledConnectionLifetime
+        ) { _, subscriptions in
+            let session = EventsSession(
                 subscriptions: subscriptions,
                 connect: { try await connectionAttempts.next() },
                 reconnectPolicy: Self.fastPolicy,
                 keepalive: nil)
+            if let sessions {
+                Task { await sessions.set(session) }
+            }
+            return session
         }
     }
 
@@ -4077,7 +4087,103 @@ struct ConsoleStoreTests {
         }
     }
 
-    @Test func slowSnapshotsOnConnectionsThatSurviveDoNotCountAsStalls() async throws {
+    @Test func theLiveBlackHoleLoopExplainsTheNetworkOnItsThirdConnection() async throws {
+        let host = Host.fixture()
+        let hint = HostConsoleProjection.largeReplyHint
+        let slowSync = "The Host did not answer while syncing. Retrying…"
+        let pastTheRequestTimeout: Duration = .milliseconds(200)
+
+        let answeredPing = await stallingTransport(probeAnswers: true)
+        let answeredPingSnapshot = ScriptedTransportCallGate()
+        let answeredPingProbe = ScriptedTransportCallGate()
+        await answeredPing.gateNextSnapshot(using: answeredPingSnapshot)
+        await answeredPing.failPing(atCall: 3, with: ScriptedHelperHost.droppedLink)
+
+        let silent = await stallingTransport(probeAnswers: true)
+        let silentSnapshot = ScriptedTransportCallGate()
+        await silent.setSnapshotFailure(ScriptedHelperHost.droppedLink)
+        await silent.gateNextSnapshot(using: silentSnapshot)
+
+        let probed = await stallingTransport(probeAnswers: true)
+        let probedSnapshot = ScriptedTransportCallGate()
+        let probedProbe = ScriptedTransportCallGate()
+        await probed.gateNextSnapshot(using: probedSnapshot)
+        await probed.failPing(atCall: 2, with: ScriptedHelperHost.droppedLink)
+
+        let recovered = ScriptedTransport(snapshot: .fixture(agents: [.fixture(paneID: "w1:p1")]))
+        let attempts = ConnectionAttemptQueue([
+            .success(answeredPing), .success(silent), .success(probed), .success(recovered),
+        ])
+        let sessions = SessionBox()
+        let store = makeStore(
+            connectionAttempts: attempts, stalledConnectionLifetime: .milliseconds(150), sessions: sessions)
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+
+        await answeredPingSnapshot.waitForEntry()
+        try await waitUntil("the store should have built the Host's session") {
+            await sessions.session != nil
+        }
+        let session = try #require(await sessions.session)
+        _ = try await session.withTransport { transport in try await transport.ping() }
+        await answeredPing.gateNextPing(using: answeredPingProbe)
+        try await Task.sleep(for: pastTheRequestTimeout)
+        await answeredPingSnapshot.open()
+        try await waitUntil("a timeout after another answer should read as a slow sync on the same connection") {
+            store.hostSyncErrors[host.id] == slowSync && store.hostConnectionGenerations[host.id] == 0
+        }
+        await answeredPingProbe.waitForEntry()
+        await dropLink(of: answeredPing, releasing: answeredPingProbe)
+
+        await silentSnapshot.waitForEntry()
+        try await Task.sleep(for: pastTheRequestTimeout)
+        #expect(store.hostConnectionGenerations[host.id] == 1)
+        #expect(store.hostSyncErrors[host.id] != hint)
+        await silentSnapshot.open()
+
+        await probedSnapshot.waitForEntry()
+        try await waitUntil("the third connection after two that carried no large reply should explain the network") {
+            store.hostSyncErrors[host.id] == hint
+        }
+        await probed.gateNextPing(using: probedProbe)
+        try await Task.sleep(for: pastTheRequestTimeout)
+        #expect(store.hostConnectionGenerations[host.id] == 2)
+        await probedSnapshot.open()
+        await probedProbe.waitForEntry()
+        #expect(store.hostSyncErrors[host.id] == hint)
+        await dropLink(of: probed, releasing: probedProbe)
+
+        try await waitUntil("the first large reply should clear the hint") {
+            store.hostSyncErrors[host.id] == nil && store.agents.count == 1
+        }
+        #expect(store.hostConnectionGenerations[host.id] == 3)
+        #expect(await attempts.attemptCount == 4)
+    }
+
+    private func dropLink(of transport: ScriptedTransport, releasing probe: ScriptedTransportCallGate) async {
+        await transport.setConnectionAlive(false)
+        await transport.failEventStream(ScriptedHelperHost.droppedLink)
+        await probe.open()
+    }
+
+    @Test func slowSnapshotsOnAConnectionThatSurvivesDoNotCountAsStalls() async throws {
+        let host = Host.fixture()
+        let transport = await stallingTransport(probeAnswers: true)
+        let store = makeStore(connectionAttempts: ConnectionAttemptQueue([.success(transport)]))
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+
+        try await waitUntil("repeated slow snapshots should read as a sync issue on one connection") {
+            await transport.snapshotFetchCount >= 3
+                && store.hostConnectionGenerations[host.id] == 0
+                && store.hostSyncErrors[host.id] == "The Host did not answer while syncing. Retrying…"
+        }
+        #expect(store.hostSyncErrors[host.id] != HostConsoleProjection.largeReplyHint)
+    }
+
+    @Test func connectionsReplacedBeforeTheRequestTimeoutDoNotCountAsStalls() async throws {
         let host = Host.fixture()
         let first = await stallingTransport(probeAnswers: true)
         let second = await stallingTransport(probeAnswers: true)
@@ -4085,7 +4191,8 @@ struct ConsoleStoreTests {
         let store = makeStore(
             connectionAttempts: ConnectionAttemptQueue([
                 .success(first), .success(second), .success(last),
-            ]))
+            ]),
+            stalledConnectionLifetime: .seconds(3600))
         store.setHosts([host])
         defer { store.setHosts([]) }
         await store.resume()

@@ -93,11 +93,17 @@ package final class HostConsoleProjection: ConsoleHostProjection {
     package nonisolated static var largeReplyHint: String {
         String(localized: "The Host answers small requests but not large ones. A VPN or tunnel on the path may be dropping large packets (MTU).")
     }
+    private struct WatchedConnection {
+        let generation: UInt64
+        let connectedAt: ContinuousClock.Instant
+        var endedAt: ContinuousClock.Instant? = nil
+        var replyArrived = false
+    }
+
     private var snapshotError: String?
     private var largeReplyStalls = 0
-    private var stalledSnapshotGeneration: UInt64?
-    private var largeReplyStallFloor: UInt64 = 0
-    private var lastConnectedGeneration: UInt64?
+    private var watchedConnection: WatchedConnection?
+    private let stalledConnectionLifetime: Duration
     private let snapshotRetryDelay: Duration
     private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
@@ -135,12 +141,14 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         host: Host,
         session: EventsSession,
         snapshotRetryDelay: Duration,
+        stalledConnectionLifetime: Duration = SSHTransportSettings.defaultRequestTimeout,
         onLatencyChange: (@MainActor @Sendable () -> Void)? = nil,
         onChange: @escaping @MainActor @Sendable () -> Void
     ) {
         self.host = host
         self.session = session
         self.snapshotRetryDelay = snapshotRetryDelay
+        self.stalledConnectionLifetime = stalledConnectionLifetime
         self.onLatencyChange = onLatencyChange
         self.onChange = onChange
     }
@@ -1130,11 +1138,15 @@ package final class HostConsoleProjection: ConsoleHostProjection {
                 resetLargeReplyStalls()
             case .connected:
                 standingFailure = nil
-                lastConnectedGeneration = session.currentTransportGeneration
-                countRedialAfterStall()
+                watchConnection(session.currentTransportGeneration)
             case .reconnecting(let attempt, _, _):
                 standingFailure = nil
-                if attempt > 1 { resetLargeReplyStalls() }
+                if attempt > 1 {
+                    resetLargeReplyStalls()
+                } else if var watched = watchedConnection, watched.endedAt == nil {
+                    watched.endedAt = ContinuousClock.now
+                    watchedConnection = watched
+                }
             case .connecting, .suspended, .ended:
                 resetLargeReplyStalls()
             }
@@ -1234,7 +1246,7 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             }
             PerfTrace.endInterval(read)
             let syncErrorBeforeReply = syncError
-            resetLargeReplyStalls()
+            noteLargeReply()
             guard
                 !hasEnded,
                 status == .connected,
@@ -1267,14 +1279,8 @@ package final class HostConsoleProjection: ConsoleHostProjection {
                     routeID: session.currentRouteID ?? routeIDBeforeSnapshot,
                     routes: host.routes,
                     timedOut: true)
-                let connectionWasLost =
-                    session.currentLatency == nil
-                    || session.currentTransportGeneration > transportGenerationBeforeSnapshot
-                if connectionWasLost {
-                    noteSnapshotTimeout(startedOn: transportGenerationBeforeSnapshot)
-                }
             } else if Self.replyArrived(despite: error) {
-                resetLargeReplyStalls()
+                noteLargeReply()
             }
             guard
                 status == .connected,
@@ -1298,27 +1304,28 @@ package final class HostConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    private func noteSnapshotTimeout(startedOn generation: UInt64) {
-        guard generation >= largeReplyStallFloor else { return }
-        stalledSnapshotGeneration = generation
-        countRedialAfterStall()
+    private func watchConnection(_ generation: UInt64) {
+        let now = ContinuousClock.now
+        if let watched = watchedConnection {
+            guard watched.generation != generation else { return }
+            let lifetime = watched.connectedAt.duration(to: watched.endedAt ?? now)
+            if !watched.replyArrived, lifetime >= stalledConnectionLifetime {
+                largeReplyStalls += 1
+            } else {
+                largeReplyStalls = 0
+            }
+        }
+        watchedConnection = WatchedConnection(generation: generation, connectedAt: now)
     }
 
-    private func countRedialAfterStall() {
-        guard let stalled = stalledSnapshotGeneration,
-            session.currentTransportGeneration > stalled
-        else { return }
-        stalledSnapshotGeneration = nil
-        largeReplyStallFloor = stalled &+ 1
-        largeReplyStalls += 1
+    private func noteLargeReply() {
+        largeReplyStalls = 0
+        watchedConnection?.replyArrived = true
     }
 
     private func resetLargeReplyStalls() {
-        stalledSnapshotGeneration = nil
         largeReplyStalls = 0
-        if let lastConnectedGeneration {
-            largeReplyStallFloor = max(largeReplyStallFloor, lastConnectedGeneration &+ 1)
-        }
+        watchedConnection = nil
     }
 
     private func scheduleSnapshotRetry() {

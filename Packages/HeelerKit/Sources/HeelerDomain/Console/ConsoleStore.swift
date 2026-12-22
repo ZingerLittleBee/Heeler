@@ -575,6 +575,7 @@ package final class ConsoleStore {
     /// The tmux Hosts' equivalent, dialed when no live tmux session is up.
     @ObservationIgnored private let connectTmux: @Sendable (Host) async throws -> any TmuxTransport
     @ObservationIgnored private let snapshotRetryDelay: Duration
+    @ObservationIgnored private let stalledConnectionLifetime: Duration
     @ObservationIgnored private let chatPrefetchRetryDelay: Duration
     @ObservationIgnored private let prefetchesProcessBoundChats: Bool
     @ObservationIgnored private var isActive = false
@@ -751,6 +752,7 @@ package final class ConsoleStore {
 
     package init(
         snapshotRetryDelay: Duration = .seconds(2),
+        stalledConnectionLifetime: Duration = SSHTransportSettings.defaultRequestTimeout,
         chatPrefetchRetryDelay: Duration = .seconds(5),
         prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
@@ -837,6 +839,7 @@ package final class ConsoleStore {
         terminalConnections = TerminalConnectionPool(budget: terminalBudget)
         agentTerminals = AgentTerminalCache(budget: terminalBudget)
         self.snapshotRetryDelay = snapshotRetryDelay
+        self.stalledConnectionLifetime = stalledConnectionLifetime
         self.chatPrefetchRetryDelay = chatPrefetchRetryDelay
         self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
@@ -4238,6 +4241,7 @@ package final class ConsoleStore {
                         host: host,
                         session: makeSession(host, HostConsoleProjection.subscriptions(paneIDs: [])),
                         snapshotRetryDelay: snapshotRetryDelay,
+                        stalledConnectionLifetime: stalledConnectionLifetime,
                         onLatencyChange: onLatencyChange,
                         onChange: onChange)
                 }
