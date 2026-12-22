@@ -20,6 +20,7 @@ struct ChatSideChatPanel: View {
     @FocusState private var isFieldFocused: Bool
     @State private var disclosures: [ChatSideChat.Entry.ID: Bool] = [:]
     @State private var isScrolledUnderHeader = false
+    @State private var holdsEnd = false
     @State private var pull: Pull?
     @State private var pullOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -214,8 +215,16 @@ struct ChatSideChatPanel: View {
                     isScrolledUnderHeader = isUnder
                 }
                 .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
-                    guard new.viewportHeight < old.viewportHeight, old.showsEnd, let last = thread.entries.last else { return }
-                    proxy.scrollTo(last.id, anchor: .bottom)
+                    if new.viewportHeight < old.viewportHeight {
+                        if old.showsEnd { holdsEnd = true }
+                        guard holdsEnd, let last = thread.entries.last else { return }
+                        proxy.scrollTo(last.id, anchor: .bottom)
+                    } else if new.viewportHeight > old.viewportHeight || new.contentHeight != old.contentHeight {
+                        holdsEnd = false
+                    }
+                }
+                .onScrollPhaseChange { _, phase in
+                    if phase == .interacting { holdsEnd = false }
                 }
             }
             .clipped()
