@@ -118,6 +118,7 @@ struct ChatSideChatPanel: View {
         .padding(.leading, Self.horizontalPadding)
         .padding(.trailing, 6)
         .frame(minHeight: 44)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .contentShape(.rect)
         .gesture(headerPull)
         .overlay(alignment: .bottom) {
@@ -372,9 +373,11 @@ struct ChatSideChatPanel: View {
                 .focused($isFieldFocused)
                 .disabled(heldReason != nil)
                 .padding(.vertical, 13)
+                .accessibilityIdentifier("chat.side-chat.field")
                 .padding(.leading, Self.horizontalPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("chat.side-chat.field")
+                .contentShape(.rect)
+                .onTapGesture { isFieldFocused = heldReason == nil }
                 trailingButton
                     .padding(.bottom, 2)
                     .padding(.trailing, isCondensed ? 0 : 6)
