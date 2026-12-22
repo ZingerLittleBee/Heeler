@@ -5,6 +5,7 @@ import UIKit
 struct KeyboardPullGrabber: View {
     let isKeyboardPresented: Bool
     let hideKeyboard: () -> Void
+    var pullUp: (() -> Void)?
 
     @State private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -39,6 +40,13 @@ struct KeyboardPullGrabber: View {
                     .onEnded { value in
                         withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.4)) {
                             pull = 0
+                        }
+                        if AgentComposerKeyboardPull.isFlickUp(
+                            translation: value.translation.height,
+                            predictedTranslation: value.predictedEndTranslation.height)
+                        {
+                            pullUp?()
+                            return
                         }
                         guard
                             AgentComposerKeyboardPull.isFlickDown(

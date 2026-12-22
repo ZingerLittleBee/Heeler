@@ -30599,6 +30599,28 @@
         }
       }
     },
+    "Exit Full Screen" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フルスクリーンを終了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出全屏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束全螢幕"
+          }
+        }
+      }
+    },
     "Exit code %lld" : {
       "comment" : "Notice detail; %lld is the exit code of a background task",
       "localizations" : {
@@ -69600,6 +69622,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將 Agent 捲動到你傳送的上一則訊息"
+          }
+        }
+      }
+    },
+    "Scrolls to this question" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この質問までスクロールします"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滚动到这个问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捲動到這個問題"
           }
         }
       }

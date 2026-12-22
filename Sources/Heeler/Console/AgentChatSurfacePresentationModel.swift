@@ -94,6 +94,7 @@ final class AgentChatSurfacePresentationModel {
     var backgroundWorkFocus: String?
     var isShowingSwarm = false
     var isShowingSideChat = false
+    var isSideChatFullScreen = false
     var sideChatNotice: String?
     var isSendingSideQuestion = false
     var focusesSideChatOnOpen = false
