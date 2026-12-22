@@ -11,6 +11,8 @@ struct ChatSideChatPanel: View {
     let notice: String?
     let focusesOnAppear: Bool
     let isKeyboardUp: Bool
+    let textSize: DynamicTypeSize
+    let font: ChatFontOption
     let didFocus: () -> Void
     let send: (String) -> Void
     let stop: () -> Void
@@ -47,6 +49,8 @@ struct ChatSideChatPanel: View {
                 header
             }
             content
+                .dynamicTypeSize(textSize)
+                .fontDesign(font.design)
             Divider()
             inputBar
         }
@@ -296,7 +300,7 @@ struct ChatSideChatPanel: View {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Won't interrupt the Agent. Answers stay here.")
-                    .font(.callout.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
                     .padding(.bottom, 6)
@@ -316,7 +320,7 @@ struct ChatSideChatPanel: View {
         } label: {
             HStack(spacing: 8) {
                 Text(text)
-                    .font(.callout)
+                    .font(.body)
                 if !isCondensed {
                     Spacer(minLength: 0)
                     Image(systemName: "arrow.up.left")

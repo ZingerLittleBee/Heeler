@@ -562,6 +562,8 @@ struct AgentChatSurfaceView: View {
                     notice: presentationModel.sideChatNotice,
                     focusesOnAppear: presentationModel.focusesSideChatOnOpen,
                     isKeyboardUp: keyboardIsUp,
+                    textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
+                    font: chatFont,
                     didFocus: { presentationModel.keyboardServesSideChat = true },
                     send: { question in Task { await askSideQuestion(question) } },
                     stop: { Task { await stopSideQuestion() } },
