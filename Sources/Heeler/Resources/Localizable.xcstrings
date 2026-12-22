@@ -20869,6 +20869,29 @@
         }
       }
     },
+    "Collapses the helpers." : {
+      "comment" : "VoiceOver hint of the Helpers group header while it is expanded.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ヘルパーを折りたたみます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起辅助工作区。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合輔助工作區。"
+          }
+        }
+      }
+    },
     "Collapses this Host." : {
       "localizations" : {
         "ja" : {
@@ -30579,6 +30602,29 @@
         }
       }
     },
+    "Expands the helpers." : {
+      "comment" : "VoiceOver hint of the Helpers group header while it is collapsed.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ヘルパーを展開します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开辅助工作区。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開輔助工作區。"
+          }
+        }
+      }
+    },
     "Expands this Host." : {
       "localizations" : {
         "ja" : {
@@ -38488,6 +38534,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 的欄位"
+          }
+        }
+      }
+    },
+    "Helpers" : {
+      "comment" : "Title of the group in a Workspace card that holds the Workspaces helping its lead Workspace.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ヘルパー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "辅助工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輔助工作區"
           }
         }
       }
