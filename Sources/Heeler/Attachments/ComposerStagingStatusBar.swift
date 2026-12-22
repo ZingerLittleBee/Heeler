@@ -6,6 +6,7 @@ import HeelerDomain
 /// silent for image stages that the Composer's inline pill strip already shows.
 struct ComposerStagingStatusBar: View {
     let staging: ComposerStagingStore
+    var isEmbedded = false
 
     var body: some View {
         if Self.showsBar(for: staging.state, isPill: staging.activeOperationIsPill),
@@ -14,7 +15,8 @@ struct ComposerStagingStatusBar: View {
             AttachmentStatusBar(
                 icon: presentation.icon,
                 title: presentation.title,
-                accessibilityLabel: presentation.accessibilityLabel
+                accessibilityLabel: presentation.accessibilityLabel,
+                isEmbedded: isEmbedded
             ) {
                 ForEach(presentation.commands, id: \.self) { @Sendable command in
                     MainActorContent { commandButton(command) }
@@ -59,17 +61,20 @@ private struct AttachmentStatusBar<Actions: View>: View {
     let icon: String
     let title: String
     let accessibilityLabel: String
+    let isEmbedded: Bool
     let actions: Actions
 
     init(
         icon: String,
         title: String,
         accessibilityLabel: String,
+        isEmbedded: Bool,
         @ViewBuilder actions: () -> Actions
     ) {
         self.icon = icon
         self.title = title
         self.accessibilityLabel = accessibilityLabel
+        self.isEmbedded = isEmbedded
         self.actions = actions()
     }
 
@@ -88,8 +93,12 @@ private struct AttachmentStatusBar<Actions: View>: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider() }
+        .background {
+            if !isEmbedded { Rectangle().fill(.regularMaterial) }
+        }
+        .overlay(alignment: .top) {
+            if !isEmbedded { Divider() }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
     }

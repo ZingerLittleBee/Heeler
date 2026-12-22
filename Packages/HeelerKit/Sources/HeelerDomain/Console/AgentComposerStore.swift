@@ -276,10 +276,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// Voice Input for this draft (ADR 0036). Send waits while it records
     /// or transcribes, so the text always has a draft to land in.
     package let voice: ComposerVoiceInput
-    /// How the recorder's Send delivers the draft once the text lands: the
-    /// policy of the surface and window whose Send was tapped, since the
-    /// same Composer can be open on another surface or in another window.
-    @ObservationIgnored private var voiceSendPolicy: ComposerDeliveryPolicy?
+    @ObservationIgnored private var voiceSend: (@MainActor () async -> Void)?
     /// Bumped when On Device's Stop has landed its text; the view puts the
     /// caret in the input.
     package private(set) var voiceFocusRequests = 0
@@ -465,8 +462,47 @@ package final class AgentComposerStore: ComposerDraftOperations {
             return acceptsDelivery
                 && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        return acceptsDelivery && !hasPendingAttachments && !voice.blocksSend
-            && (!readyImagePaths.isEmpty || draft.contains(where: { !$0.isWhitespace }))
+        return acceptsDelivery && isDraftReady
+    }
+
+    package var hasDraftContent: Bool {
+        !readyImagePaths.isEmpty || draft.contains(where: { !$0.isWhitespace })
+    }
+
+    package var isDraftReady: Bool {
+        hasDraftContent && !hasPendingAttachments && !voice.blocksSend
+    }
+
+    package struct TakenDraft {
+        fileprivate let text: String
+        fileprivate let attachments: [ComposerImageAttachment]
+    }
+
+    package func takeDraft() -> TakenDraft {
+        let taken = TakenDraft(text: draft, attachments: imageAttachments)
+        draft = ""
+        draftSelection = NSRange(location: 0, length: 0)
+        imageAttachments = []
+        return taken
+    }
+
+    package func returnDraft(_ taken: TakenDraft) {
+        prependToDraft(taken.text, attachments: taken.attachments)
+    }
+
+    package func discardDraft(_ taken: TakenDraft) {
+        for attachment in taken.attachments {
+            releaseLocalPreviewIfUnreferenced(attachment.preview)
+        }
+    }
+
+    private func prependToDraft(_ text: String, attachments: [ComposerImageAttachment]) {
+        if !attachments.isEmpty {
+            imageAttachments.insert(contentsOf: attachments, at: 0)
+        }
+        guard !text.isEmpty else { return }
+        draft = draft.isEmpty ? text : "\(text)\n\(draft)"
+        draftSelection = NSRange(location: (draft as NSString).length, length: 0)
     }
 
     package var sendAccessibilityHint: String {
@@ -603,19 +639,23 @@ package final class AgentComposerStore: ComposerDraftOperations {
     /// The recorder's Send: stops recording, and once the text lands sends
     /// the draft through `policy`, the Send of the surface it was tapped on.
     package func sendVoice(using session: VoiceInputSession, policy: ComposerDeliveryPolicy) {
-        voiceSendPolicy = policy
+        sendVoice(using: session) { [weak self] in _ = await self?.send(policy: policy) }
+    }
+
+    package func sendVoice(using session: VoiceInputSession, deliver: @escaping @MainActor () async -> Void) {
+        voiceSend = deliver
         session.stop(voice, sending: true)
     }
 
     private func insertVoiceTextIfReady() {
         guard !isEditorComposing, let landed = voice.takeDraftText() else { return }
-        let sendPolicy = voiceSendPolicy
-        voiceSendPolicy = nil
+        let deliver = voiceSend
+        voiceSend = nil
         if !landed.text.isEmpty {
             insertVoiceText(landed.text)
         }
-        if landed.sends, let sendPolicy {
-            Task { await send(policy: sendPolicy) }
+        if landed.sends, let deliver {
+            Task { await deliver() }
         } else if voice.streams, !landed.text.isEmpty {
             voiceFocusRequests += 1
         }
@@ -1072,14 +1112,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             parkedDrafts[owner] = kept
             return
         }
-        if !removed.stagedImages.isEmpty {
-            imageAttachments.insert(contentsOf: removed.stagedImages, at: 0)
-        }
-        let text = removed.draftText
-        if !text.isEmpty {
-            draft = draft.isEmpty ? text : "\(text)\n\(draft)"
-            draftSelection = NSRange(location: (draft as NSString).length, length: 0)
-        }
+        prependToDraft(removed.draftText, attachments: removed.stagedImages)
     }
 
     /// The Transcript recorded these, so a step with no answer reached the
@@ -1628,5 +1661,6 @@ extension AgentComposerSession {
     package func end() {
         leaveStaging()
         composer.end()
+        sideQuestion.end()
     }
 }

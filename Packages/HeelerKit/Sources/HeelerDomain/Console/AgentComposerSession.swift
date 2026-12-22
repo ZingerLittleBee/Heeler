@@ -13,9 +13,16 @@ import HeelerChatCore
 /// interrupts it, for Retry once the app is back.
 @MainActor
 package final class AgentComposerSession {
+    package enum DraftKind: Sendable {
+        case message
+        case sideQuestion
+    }
+
     package let composer: AgentComposerStore
     /// Holds the Composer strongly; the Composer holds it weakly.
     package let staging: ComposerStagingStore
+    package let sideQuestion: AgentComposerStore
+    package let sideQuestionStaging: ComposerStagingStore
     /// The core this Composer's Agent runs on, which the details showing it keep to.
     package let corePin: TerminalCorePin
     /// Chat's confirmed status-line switches, which every Chat showing this
@@ -47,6 +54,29 @@ package final class AgentComposerSession {
             filePreparer: filePreparer, stageImage: stageImage, stageFile: stageFile, composer: composer,
             saysTransportFailures: saysTransportFailures)
         composer.bindStaging(staging)
+        sideQuestion = AgentComposerStore(target: "") { _ in throw TransportError.cancelled }
+        sideQuestionStaging = ComposerStagingStore(
+            filePreparer: filePreparer, stageImage: stageImage, stageFile: stageFile, composer: sideQuestion,
+            saysTransportFailures: saysTransportFailures)
+        sideQuestion.bindStaging(sideQuestionStaging)
+    }
+
+    package func composer(for kind: DraftKind) -> AgentComposerStore {
+        switch kind {
+        case .message: composer
+        case .sideQuestion: sideQuestion
+        }
+    }
+
+    package func staging(for kind: DraftKind) -> ComposerStagingStore {
+        switch kind {
+        case .message: staging
+        case .sideQuestion: sideQuestionStaging
+        }
+    }
+
+    package var hasUnsentDraft: Bool {
+        composer.hasUnsentDraft || sideQuestion.hasUnsentDraft
     }
 
     /// Why a Composer send waits, from Chat or the terminal page in any
@@ -98,10 +128,11 @@ package final class AgentComposerSession {
 
     /// Routes clipboard media to file staging (when a video is present) or
     /// image staging, so copied videos never degrade into their poster frame.
-    package func pasteClipboard(_ attachment: ClipboardAttachment) {
+    package func pasteClipboard(_ attachment: ClipboardAttachment, into kind: DraftKind = .message) {
+        let composer = composer(for: kind)
         switch attachment {
         case .file(let selection):
-            if staging.begin(.fileSelection(selection)) == nil {
+            if staging(for: kind).begin(.fileSelection(selection)) == nil {
                 composer.enqueueFile(selection)
             }
         case .image(let selection):
@@ -112,8 +143,9 @@ package final class AgentComposerSession {
     /// Enqueues photos and videos picked from the Photos library in selection
     /// order: photos and videos both appear as Composer pills above the input,
     /// with photos staging through `ImagePreparer` and videos through `FilePreparer`.
-    package func enqueuePickedMedia(_ items: [PickedMedia]) {
+    package func enqueuePickedMedia(_ items: [PickedMedia], into kind: DraftKind = .message) {
         guard !items.isEmpty else { return }
+        let composer = composer(for: kind)
         for item in items {
             switch item {
             case .image(let selection):
@@ -141,16 +173,20 @@ package final class AgentComposerSession {
     /// is dropped too: its text would land in a draft nobody is looking at.
     @discardableResult
     package func leaveStaging() -> Task<Void, Never> {
-        composer.voice.cancel()
-        composer.abandonDroppedImagesForTeardown()
+        for draft in [composer, sideQuestion] {
+            draft.voice.cancel()
+            draft.abandonDroppedImagesForTeardown()
+        }
         leaveGeneration &+= 1
         let generation = leaveGeneration
         let previous = leaveTask
-        let task = Task { @MainActor [weak self, composer, staging] in
+        let task = Task { @MainActor [weak self, composer, staging, sideQuestion, sideQuestionStaging] in
             await previous?.value
             await staging.leave()
+            await sideQuestionStaging.leave()
             guard self?.leaveGeneration == generation else { return }
             composer.resumeDroppedImages()
+            sideQuestion.resumeDroppedImages()
         }
         leaveTask = task
         return task
@@ -162,6 +198,7 @@ package final class AgentComposerSession {
     /// out of sight.
     package func didSuspend() {
         staging.didEnterBackground()
+        sideQuestionStaging.didEnterBackground()
     }
 }
 

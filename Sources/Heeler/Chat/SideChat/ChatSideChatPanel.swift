@@ -1,4 +1,5 @@
 import HeelerChatCore
+import HeelerCore
 import HeelerDomain
 import SwiftUI
 import UIKit
@@ -7,19 +8,26 @@ struct ChatSideChatPanel: View {
     let thread: ChatSideChat
     let heldReason: String?
     let isSending: Bool
-    @Binding var draft: String
+    let composer: AgentComposerStore
+    let staging: ComposerStagingStore
+    let actions: AgentComposerActions
+    let buttonLayout: ComposerButtonLayout
     let notice: String?
     let focusesOnAppear: Bool
     let isKeyboardUp: Bool
     let textSize: DynamicTypeSize
     let font: ChatFontOption
     let didFocus: () -> Void
-    let send: (String) -> Void
+    let didEdit: () -> Void
+    let send: () -> Void
     let stop: () -> Void
     let clear: () -> Void
     let collapse: () -> Void
 
-    @FocusState private var isFieldFocused: Bool
+    @State private var isFieldFocused = false
+    @State private var isDropTargeted = false
+    @State private var isVoiceSetupPresented = false
+    @State private var previewedAttachment: ComposerImagePreviewSheet.Item?
     @State private var disclosures: [ChatSideChat.Entry.ID: Bool] = [:]
     @State private var isScrolledUnderHeader = false
     @State private var holdsEnd = false
@@ -29,11 +37,16 @@ struct ChatSideChatPanel: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.themeColors) private var themeColors
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
 
     static let motion = Animation.spring(response: 0.32, dampingFraction: 0.9)
 
     private static let cornerRadius: CGFloat = 24
     private static let horizontalPadding: CGFloat = 18
+    private static let barPadding: CGFloat = 12
+    private static let buttonInset: CGFloat = 6
+    private static let fieldPadding: CGFloat = 4
     private static let surfaceOpacity: Double = 0.92
     private static let collapseDistance: CGFloat = 120
 
@@ -56,6 +69,11 @@ struct ChatSideChatPanel: View {
         }
         .clipShape(shape)
         .background { surface(in: shape) }
+        .overlay {
+            shape.stroke(strokeColor, lineWidth: 1.5)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: strokeColor)
+                .allowsHitTesting(false)
+        }
         .contentShape(shape)
         .shadow(color: .black.opacity(0.12), radius: 20, y: 6)
         .overlay(alignment: .top) {
@@ -64,6 +82,10 @@ struct ChatSideChatPanel: View {
         .geometryGroup()
         .animation(reduceMotion ? nil : Self.motion, value: thread.entries)
         .animation(reduceMotion ? nil : Self.motion, value: isCondensed)
+        .animation(reduceMotion ? nil : Self.motion, value: composer.imageAttachments.map(\.id))
+        .animation(reduceMotion ? nil : Self.motion, value: showsVoiceRecorder)
+        .animation(reduceMotion ? nil : Self.motion, value: showsVoiceFailure)
+        .animation(reduceMotion ? nil : Self.motion, value: showsStagingStatus)
         .environment(\.themeColors, panelColors)
         .offset(y: pullOffset)
         .accessibilityElement(children: .contain)
@@ -75,6 +97,27 @@ struct ChatSideChatPanel: View {
         .onChange(of: isFieldFocused) { _, focused in
             if focused { didFocus() }
         }
+        .onChange(of: isKeyboardUp) { _, isUp in
+            if isUp, isFieldFocused { didFocus() }
+        }
+        .onChange(of: heldReason != nil) { _, isHeld in
+            if isHeld { isFieldFocused = false }
+        }
+        .onChange(of: composer.voiceFocusRequests) { _, _ in
+            if heldReason == nil { isFieldFocused = true }
+        }
+        .onDisappear { composer.voice.composerDidLeaveScreen() }
+        .composerDropDestination(
+            isEnabled: actions.offersAttachments && heldReason == nil,
+            isTargeted: $isDropTargeted,
+            accept: { composer.acceptDrop($0) })
+        .modifier(ComposerVoiceSetupSheet(isPresented: $isVoiceSetupPresented))
+        .modifier(ComposerAttachmentPreview(item: $previewedAttachment, attachments: composer.imageAttachments))
+    }
+
+    private var strokeColor: Color {
+        if composer.voice.isInRecordingMode { return Color(uiColor: .systemRed) }
+        return isDropTargeted ? Color.accentColor.opacity(0.72) : .clear
     }
 
     private func close() {
@@ -315,7 +358,8 @@ struct ChatSideChatPanel: View {
 
     private func suggestion(_ text: String) -> some View {
         Button {
-            draft = text
+            composer.replaceDraft(with: text)
+            didEdit()
             isFieldFocused = true
         } label: {
             HStack(spacing: 8) {
@@ -336,22 +380,22 @@ struct ChatSideChatPanel: View {
         .disabled(heldReason != nil)
     }
 
-    private var hasDraft: Bool {
-        draft.contains { !$0.isWhitespace }
-    }
-
     private var showsStop: Bool {
         thread.activeEntry?.state == .answering
     }
 
+    private var takesQuestion: Bool {
+        heldReason == nil && thread.activeEntry == nil && !isSending
+    }
+
     private var canSend: Bool {
-        hasDraft && heldReason == nil && thread.activeEntry == nil && !isSending
+        takesQuestion && composer.isDraftReady
     }
 
     private var caption: String? {
         if let heldReason { return heldReason }
         if let notice { return notice }
-        if hasDraft, thread.activeEntry != nil { return ChatSideQuestionControl.busyReason }
+        if composer.hasDraftContent, thread.activeEntry != nil { return ChatSideQuestionControl.busyReason }
         return nil
     }
 
@@ -366,32 +410,221 @@ struct ChatSideChatPanel: View {
                     .padding(.top, 10)
                     .accessibilityIdentifier("chat.side-chat.notice")
             }
-            HStack(alignment: .bottom, spacing: 0) {
-                TextField(
-                    thread.isEmpty ? String(localized: "Ask on the side…") : String(localized: "Ask a follow-up…"),
-                    text: $draft, axis: .vertical
-                )
-                .lineLimit(1...(isCondensed ? 2 : 4))
-                .font(.body)
-                .tint(Color(uiColor: .label))
-                .focused($isFieldFocused)
-                .disabled(heldReason != nil)
-                .padding(.vertical, 13)
-                .accessibilityIdentifier("chat.side-chat.field")
-                .padding(.leading, Self.horizontalPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
-                .onTapGesture { isFieldFocused = heldReason == nil }
-                trailingButton
-                    .padding(.bottom, 2)
-                    .padding(.trailing, isCondensed ? 0 : 6)
-                if isCondensed {
-                    collapseButton
-                        .padding(.bottom, 2)
-                        .padding(.trailing, 6)
+            if let voiceInput, showsVoiceFailure, let failure = composer.voice.failure {
+                ComposerVoiceFailureRow(
+                    failure: failure,
+                    retry: { voiceInput.retry(composer.voice) },
+                    openVoiceInputSettings: openVoiceSetup,
+                    dismiss: { composer.voice.dismissFailure() })
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Self.horizontalPadding)
+                    .padding(.top, 10)
+                    .padding(.bottom, 4)
+                    .transition(.replacingText)
+            }
+            if showsStagingStatus {
+                ComposerStagingStatusBar(staging: staging, isEmbedded: true)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.replacingText)
+            }
+            ComposerOverlayReplacementLayout {
+                draftArea
+                if let voiceInput, showsVoiceRecorder {
+                    recorder(voiceInput)
+                        .transition(.replacingDraft)
                 }
             }
+            .geometryGroup()
         }
+    }
+
+    private var draftArea: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !composer.imageAttachments.isEmpty {
+                ComposerImageStrip(
+                    attachments: composer.imageAttachments,
+                    horizontalMargin: Self.barPadding,
+                    onPreview: { previewedAttachment = $0 },
+                    onRetry: { composer.retryImageAttachment(id: $0) },
+                    onRemove: { composer.removeImageAttachment(id: $0) })
+                    .padding(.horizontal, Self.barPadding)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
+                    .modifier(ComposerVoiceCover(isCovered: showsVoiceRecorder))
+                    .transition(.replacingText)
+            }
+            inputRow
+                .geometryGroup()
+        }
+    }
+
+    private var inputRow: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            let leading = shownButtons(buttonLayout.left)
+            ForEach(leading, id: \.self) { button in
+                control(button)
+                    .padding(.bottom, controlInset)
+            }
+            field
+                .padding(.leading, leading.isEmpty ? Self.horizontalPadding - Self.buttonInset : 6)
+                .padding(.trailing, 4)
+                .contentShape(.rect)
+                .onTapGesture { isFieldFocused = heldReason == nil }
+            ForEach(shownButtons(buttonLayout.right), id: \.self) { button in
+                control(button)
+                    .padding(.bottom, controlInset)
+            }
+            trailingButton
+                .modifier(ComposerVoiceCover(isCovered: coversDraft))
+                .padding(.bottom, controlInset)
+            if isCondensed {
+                collapseButton
+                    .modifier(ComposerVoiceCover(isCovered: showsVoiceRecorder))
+                    .padding(.bottom, controlInset)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if showsVoiceBar {
+                ComposerVoiceBar(voice: composer.voice) { composer.voice.cancel() }
+                    .padding(.leading, 6)
+                    .padding(.trailing, voiceBarTrailingInset)
+                    .padding(.bottom, controlInset + 4)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, Self.buttonInset)
+        .padding(.vertical, 2)
+    }
+
+    private var field: some View {
+        ZStack(alignment: .topLeading) {
+            AgentComposerTextEditor(
+                text: composer.draft,
+                selectedRange: composer.draftSelection,
+                onEdit: { text, selection in
+                    if text != composer.draft { didEdit() }
+                    composer.applyEditorDraft(text, selection: selection)
+                },
+                isFocused: $isFieldFocused,
+                keyboardPresentation: .system,
+                lineLimit: isCondensed ? 2 : 4,
+                isVisuallyHidden: coversDraft,
+                draftLabel: prompt,
+                onHardwareReturn: { if canSend { submit() } },
+                onComposingChange: { composer.setEditorComposing($0) },
+                onPasteImage: actions.canBegin ? actions.pasteImage : nil)
+                .accessibilityIdentifier("chat.side-chat.field")
+                .allowsHitTesting(heldReason == nil)
+                .transaction { $0.animation = nil }
+                .animation(coversDraft || reduceMotion ? nil : .easeOut(duration: 0.2).delay(0.08)) {
+                    $0.opacity(coversDraft ? 0 : 1)
+                }
+            if composer.draft.isEmpty {
+                Text(prompt)
+                    .font(.body)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .padding(.top, AgentComposerUITextView.verticalTextInset(isMonospaced: false, traits: .current))
+                    .allowsHitTesting(false)
+                    .modifier(ComposerVoiceCover(isCovered: coversDraft))
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, Self.fieldPadding)
+    }
+
+    private var controlInset: CGFloat {
+        let _ = dynamicTypeSize
+        let lineHeight = AgentComposerUITextView.typographyMetrics(for: .current).bodySingleLineHeight
+        return max(0, (lineHeight + Self.fieldPadding * 2 - 44) / 2)
+    }
+
+    private var prompt: String {
+        thread.isEmpty ? String(localized: "Ask on the side…") : String(localized: "Ask a follow-up…")
+    }
+
+    private func shownButtons(_ side: [ComposerButton]) -> [ComposerButton] {
+        side.filter { button in
+            switch button {
+            case .add: AgentActionMenuPolicy.offersItems(in: AgentActionMenuPolicy.composerAddSections, actions: actions)
+            case .voice: voiceInput != nil
+            case .commandMode, .links, .sendTo, .model, .effort: false
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func control(_ button: ComposerButton) -> some View {
+        switch button {
+        case .add:
+            ComposerAddMenu(actions: actions, tint: ComposerControlStyle.secondaryTint, isDisabled: heldReason != nil)
+                .modifier(ComposerVoiceCover(isCovered: coversDraft))
+        case .voice:
+            if let voiceInput {
+                ComposerVoiceButton(
+                    voice: composer.voice, session: voiceInput, tint: ComposerControlStyle.secondaryTint,
+                    openSetup: openVoiceSetup)
+                    .modifier(ComposerVoiceCover(isCovered: showsVoiceRecorder))
+            }
+        case .commandMode, .links, .sendTo, .model, .effort:
+            EmptyView()
+        }
+    }
+
+    private var showsVoiceRecorder: Bool {
+        voiceInput != nil && composer.voice.showsRecorder
+    }
+
+    private var showsVoiceFailure: Bool {
+        !showsVoiceRecorder && composer.voice.failure != nil
+    }
+
+    private var showsStagingStatus: Bool {
+        ComposerStagingStatusBar.showsBar(for: staging.state, isPill: staging.activeOperationIsPill)
+    }
+
+    private var showsVoiceBar: Bool {
+        voiceInput != nil && composer.voice.isBusy && !composer.voice.showsRecorder
+    }
+
+    private var coversDraft: Bool { showsVoiceRecorder || showsVoiceBar }
+
+    private var voiceBarTrailingInset: CGFloat {
+        CGFloat(shownButtons(buttonLayout.right).count + 1) * 44 + (isCondensed ? 40 : 0) + 4
+    }
+
+    private func recorder(_ voiceInput: VoiceInputSession) -> some View {
+        ComposerLiveVoiceRecorder(
+            voice: composer.voice,
+            draft: composer.draft,
+            selection: composer.draftSelection,
+            blocksSend: !takesQuestion || composer.hasPendingAttachments,
+            textTrailingInset: Self.barPadding - Self.buttonInset,
+            stop: { voiceInput.stop(composer.voice) },
+            send: { composer.sendVoice(using: voiceInput) { submit() } },
+            downloadModel: { voiceInput.downloadModel(composer.voice) },
+            restart: { voiceInput.start(composer.voice) },
+            retry: { voiceInput.retry(composer.voice) },
+            openVoiceInputSettings: openVoiceSetup)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(.top, 8)
+            .padding(.leading, Self.barPadding)
+            .padding(.trailing, Self.buttonInset)
+            .padding(.bottom, 2)
+            .background(Color.black.opacity(0.001))
+            .contentShape(.rect)
+    }
+
+    private func openVoiceSetup() {
+        isFieldFocused = false
+        isVoiceSetupPresented = true
+    }
+
+    private func submit() {
+        isFieldFocused = false
+        disclosures = [:]
+        send()
     }
 
     private var trailingButton: some View {
@@ -414,12 +647,7 @@ struct ChatSideChatPanel: View {
             .accessibilityLabel(Text("Stop Answering"))
             .accessibilityIdentifier("chat.side-chat.stop")
         } else {
-            Button {
-                let question = draft
-                isFieldFocused = false
-                disclosures = [:]
-                send(question)
-            } label: {
+            Button(action: submit) {
                 ZStack {
                     if isSending {
                         ProgressView()
@@ -445,6 +673,10 @@ private extension AnyTransition {
         .asymmetric(
             insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)),
             removal: .opacity.animation(.easeOut(duration: 0.1)))
+    }
+
+    static var replacingDraft: AnyTransition {
+        .asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.1)))
     }
 }
 
@@ -489,7 +721,7 @@ private struct ChatSideChatEntryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(entry.question)
+                Text(question)
                     .font(isExpanded ? .body.weight(.semibold) : .body)
                     .foregroundStyle(isExpanded ? .primary : .secondary)
                     .lineLimit(isExpanded ? nil : 1)
@@ -504,6 +736,10 @@ private struct ChatSideChatEntryView: View {
             }
         }
         .disclosureGroupStyle(ChatSideChatDisclosureStyle(isFoldable: isFoldable, copied: entry.question))
+    }
+
+    private var question: String {
+        String(ChatImageLink.marking(entry.question).characters)
     }
 
     @ViewBuilder

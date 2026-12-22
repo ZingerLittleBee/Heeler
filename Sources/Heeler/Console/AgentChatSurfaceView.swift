@@ -201,7 +201,9 @@ struct AgentChatSurfaceView: View {
             session: session,
             skills: skills,
             onInsertSkill: { composer.insertIntoDraft($0.chatInsertionText) },
-            onInsertSnippet: { composer.insertIntoDraft($0.body) },
+            onInsertSnippet: {
+                session.composer(for: presentationModel.sharedModals.draftKind).insertIntoDraft($0.body)
+            },
             onSwitchAgent: { switchToAgent($0) },
             onDismissCloseFailure: { closer.dismissFailure() }))
         .sheet(isPresented: $presentationModel.isShowingBackgroundWork) {
@@ -327,10 +329,12 @@ struct AgentChatSurfaceView: View {
         let chat = chat
         let viewerID = presentationModel.viewerID
         let composer = composer
+        let sideQuestion = session.sideQuestion
         let overrides = session.settingOverrides
         presentationModel.watchStageExit(isOnStage: isOnStage) {
             chat?.hide(presentationModel.viewerID)
             composer.voice.composerDidLeaveScreen()
+            sideQuestion.voice.composerDidLeaveScreen()
             overrides.clearPendingModelAndEffort()
             composer.setCommandMode(false)
         }
@@ -558,14 +562,18 @@ struct AgentChatSurfaceView: View {
                     thread: chat.sideChat,
                     heldReason: sideChatHeldReason,
                     isSending: presentationModel.isSendingSideQuestion,
-                    draft: sideChatDraft,
+                    composer: session.sideQuestion,
+                    staging: session.sideQuestionStaging,
+                    actions: sideChatActions,
+                    buttonLayout: console.composerButtons.layout(for: agent.hostID),
                     notice: presentationModel.sideChatNotice,
                     focusesOnAppear: presentationModel.focusesSideChatOnOpen,
                     isKeyboardUp: keyboardIsUp,
                     textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
                     font: chatFont,
                     didFocus: { presentationModel.keyboardServesSideChat = true },
-                    send: { question in Task { await askSideQuestion(question) } },
+                    didEdit: { presentationModel.sideChatNotice = nil },
+                    send: { Task { await askSideQuestion() } },
                     stop: { Task { await stopSideQuestion() } },
                     clear: { Task { await clearSideChat() } },
                     collapse: { setSideChatOpen(false) })
@@ -602,12 +610,6 @@ struct AgentChatSurfaceView: View {
                     removal: .offset(y: collapsedOffset).combined(with: .opacity)))
     }
 
-    private var sideChatDraft: Binding<String> {
-        Binding(
-            get: { presentationModel.sideChatDraft },
-            set: { presentationModel.editSideChatDraft($0) })
-    }
-
     private var sideChatHeldReason: String? {
         if !isHostConnected { return String(localized: "Waiting for the Host connection") }
         if agent.agent.status == .blocked { return ComposerRefusal.agentBlocked.message }
@@ -632,8 +634,12 @@ struct AgentChatSurfaceView: View {
         return chatSendPolicy.sideQuestion(program: program, io: chat.screenIO)
     }
 
-    private func askSideQuestion(_ question: String) async {
-        guard let chat, let policy = sideQuestionPolicy, !presentationModel.isSendingSideQuestion else { return }
+    private func askSideQuestion() async {
+        let draft = session.sideQuestion
+        guard let chat, let policy = sideQuestionPolicy, !presentationModel.isSendingSideQuestion,
+            chat.sideChat.activeEntry == nil, sideChatHeldReason == nil, draft.isDraftReady
+        else { return }
+        let question = draft.composedDraft
         if let refusal = ChatSideQuestionRules.validate(question) {
             presentationModel.sideChatNotice = refusal.message
             return
@@ -642,7 +648,7 @@ struct AgentChatSurfaceView: View {
         presentationModel.sideChatNotice = nil
         defer { presentationModel.isSendingSideQuestion = false }
         let id = chat.beginSideQuestion(question)
-        presentationModel.sideChatDraft = ""
+        let taken = draft.takeDraft()
         let result = await composer.sendSideQuestion(question, id: id, policy: policy)
         switch result {
         case .deliveredViaPrompt, .submittedViaAttach, .deliveredViaAttach, .pressedKey:
@@ -652,7 +658,9 @@ struct AgentChatSurfaceView: View {
             chat.syncSideQuestionDelivery([id: .outcomeUnknown])
         case .refused(let refusal):
             chat.sideQuestionWasRefused(id)
-            presentationModel.restoreSideQuestion(question, notice: refusal.message)
+            draft.returnDraft(taken)
+            presentationModel.sideChatNotice = refusal.message
+            return
         case .failed:
             if case .failed(let detail) = composer.sideQuestionState(id) {
                 chat.sideQuestionDidFail(id, reason: detail)
@@ -661,8 +669,10 @@ struct AgentChatSurfaceView: View {
             }
         case .ignored:
             chat.sideQuestionWasRefused(id)
-            presentationModel.restoreSideQuestion(question)
+            draft.returnDraft(taken)
+            return
         }
+        draft.discardDraft(taken)
     }
 
     private func clearSideChat() async {
@@ -798,7 +808,7 @@ struct AgentChatSurfaceView: View {
                         TerminalSkillsContext(store: store) { presentationModel.sharedModals.viewingSkill = $0 }
                     },
                     snippets: terminal.snippets,
-                    manageSnippets: { presentationModel.sharedModals.isManagingSnippets = true },
+                    manageSnippets: { presentationModel.sharedModals.present(\.isManagingSnippets) },
                     agentKeys: isCheckedAntigravity ? nil : session.agentKeys,
                     height: composerKeyboardLayout.availableToolsHeight)
                 .opacity(isToolsShown ? 1 : 0)
@@ -3386,15 +3396,15 @@ struct AgentChatSurfaceView: View {
         return AgentComposerActions(
             canBegin: session.staging.canBegin,
             attachLinkCount: 0,
-            addImage: offers.attachments && program != .amp ? { presentationModel.sharedModals.isSelectingPhoto = true } : nil,
+            addImage: offers.attachments && program != .amp ? { presentationModel.sharedModals.present(\.isSelectingPhoto) } : nil,
             pasteImage: offers.attachments && program != .amp
                 ? { session.pasteClipboard() } : nil,
             takePhoto: offers.attachments && program != .amp && ComposerCamera.isAvailable
-                ? { presentationModel.sharedModals.isTakingPhoto = true } : nil,
-            addFile: offers.attachments && program != .amp ? { presentationModel.sharedModals.isSelectingFile = true } : nil,
+                ? { presentationModel.sharedModals.present(\.isTakingPhoto) } : nil,
+            addFile: offers.attachments && program != .amp ? { presentationModel.sharedModals.present(\.isSelectingFile) } : nil,
             showAttachLinks: {},
             startAgent: offers.newAgent ? { presentationModel.sharedModals.isStartingAgent = true } : nil,
-            manageSnippets: { presentationModel.sharedModals.isManagingSnippets = true },
+            manageSnippets: { presentationModel.sharedModals.present(\.isManagingSnippets) },
             showSkills: skills != nil ? { presentationModel.sharedModals.isShowingSkillsPicker = true } : nil,
             showWorktreeDetails: nil,
             renameAgent: offers.renameAgent ? { presentationModel.sharedModals.isRenamingAgent = true } : nil,
@@ -3419,6 +3429,31 @@ struct AgentChatSurfaceView: View {
                     closeAgent: { Task { await performClose() } })
                 : nil,
             removesSavedChat: removesSavedChat)
+    }
+
+    private var sideChatActions: AgentComposerActions {
+        let offersAttachments = AgentDetailMenuOffers(
+            capabilities: console.capabilities(for: agent.hostID), workspaceID: agent.agent.workspaceID,
+            removesSavedChat: console.isSavedChat(agent.id)
+        ).attachments
+        let present: (WritableKeyPath<AgentSurfaceModalState, Bool>) -> Void = {
+            presentationModel.sharedModals.present($0, for: .sideQuestion)
+        }
+        return AgentComposerActions(
+            canBegin: session.sideQuestionStaging.canBegin,
+            attachLinkCount: 0,
+            addImage: offersAttachments ? { present(\.isSelectingPhoto) } : nil,
+            pasteImage: offersAttachments ? { session.pasteClipboard(into: .sideQuestion) } : nil,
+            takePhoto: offersAttachments && ComposerCamera.isAvailable ? { present(\.isTakingPhoto) } : nil,
+            addFile: offersAttachments ? { present(\.isSelectingFile) } : nil,
+            showAttachLinks: {},
+            startAgent: nil,
+            manageSnippets: { present(\.isManagingSnippets) },
+            showSkills: nil,
+            showWorktreeDetails: nil,
+            renameAgent: nil,
+            renameWorkspace: nil,
+            closeAgent: nil)
     }
 
     private var agentSwitcher: TerminalAgentSwitcher {

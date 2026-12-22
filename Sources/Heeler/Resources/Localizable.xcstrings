@@ -10216,6 +10216,28 @@
         }
       }
     },
+    "Adds an image, a file or a snippet to the draft" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像、ファイル、スニペットを下書きに追加します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向草稿添加图片、文件或快捷短语"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將圖片、檔案或片語加入草稿"
+          }
+        }
+      }
+    },
     "Adds an image, a file, a skill or a snippet to the draft" : {
       "localizations" : {
         "ja" : {
