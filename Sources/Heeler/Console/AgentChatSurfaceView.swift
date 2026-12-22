@@ -665,11 +665,15 @@ struct AgentChatSurfaceView: View {
 
     private func setSideChatOpen(_ open: Bool) {
         let hasAnswerToRead = chat?.sideChat.isAnswering == true || (chat?.sideChat.unreadCount ?? 0) > 0
+        let isTyping = keyboardIsUp || presentationModel.composerKeyboardPresentation == .system
+        presentationModel.focusesSideChatOnOpen =
+            open && isTyping && !hasAnswerToRead && sideChatHeldReason == nil
         if open {
-            presentationModel.composerKeyboardDismissRequest += 1
+            if !presentationModel.focusesSideChatOnOpen {
+                presentationModel.composerKeyboardDismissRequest += 1
+            }
             presentationModel.isSideChatFullScreen = false
         }
-        presentationModel.focusesSideChatOnOpen = open && !hasAnswerToRead
         if open || keyboardInset.keyboardRideTarget == 0 {
             presentationModel.keyboardServesSideChat = presentationModel.focusesSideChatOnOpen
         }
@@ -822,7 +826,10 @@ struct AgentChatSurfaceView: View {
                 KeyedContent(key: composerChromeKey) { composerChrome }
                     .equatable()
                     .geometryGroup()
-                    .modifier(CoveredBySideChat(isCovered: sideChatCoversComposer))
+                    .modifier(
+                        CoveredBySideChat(
+                            isCovered: sideChatCoversComposer,
+                            isFocused: presentationModel.composerKeyboardPresentation == .system))
                     .modifier(ReportsBottomChromeHeight())
                     .environment(\.chatDepartureStatus, departureStatus)
                     // Its own background, so the fade rides every change of the
@@ -3944,11 +3951,12 @@ private struct ChatBottomChromeHeight: PreferenceKey {
 
 private struct CoveredBySideChat: ViewModifier {
     let isCovered: Bool
+    var isFocused = false
 
     func body(content: Content) -> some View {
         content
             .animation(.easeOut(duration: 0.15)) { $0.opacity(isCovered ? 0 : 1) }
-            .allowsHitTesting(!isCovered)
+            .allowsHitTesting(!isCovered || isFocused)
             .accessibilityHidden(isCovered)
     }
 }
