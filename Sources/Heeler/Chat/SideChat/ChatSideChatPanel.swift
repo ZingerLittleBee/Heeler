@@ -214,7 +214,7 @@ struct ChatSideChatPanel: View {
                     isScrolledUnderHeader = isUnder
                 }
                 .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
-                    guard new.shrinks(from: old), old.isAtEnd, let last = thread.entries.last else { return }
+                    guard new.shrinks(from: old), old.showsEnd, let last = thread.entries.last else { return }
                     proxy.scrollTo(last.id, anchor: .bottom)
                 }
             }
@@ -444,8 +444,8 @@ private struct ScrollExtent: Equatable {
         offset = geometry.contentOffset.y
     }
 
-    var isAtEnd: Bool {
-        offset > 1 && offset + viewportHeight >= contentHeight - 1
+    var showsEnd: Bool {
+        offset + viewportHeight >= contentHeight - 1
     }
 
     func shrinks(from old: ScrollExtent) -> Bool {
