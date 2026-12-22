@@ -231,6 +231,7 @@ rm -rf "$HOME/.local/share/heeler-tailscale"
 | SSH 连接超时 | 确认 Mac 未休眠且在线，并检查访问规则是否允许访问 22 端口。 |
 | SSH 登录失败 | 请使用 Mac 系统的密钥或账户密码，不要填 Tailscale 账号密码。 |
 | SSH 正常但后端检查失败 | 按[准备 Host](overlay-networks.md#准备-host)重新检查后端状态。 |
+| Mac 能连上，但 **Loading Agents…** 一直不结束，或 Heeler 提示大数据包可能被丢弃 | 在 Mac 上对比 `tailscale ping --size 1200 <phone>` 和 `tailscale ping --size 1312 <phone>`（免 VPN 模式需加上教程中的 `--socket`）。如果只有小包以 `via <ip:port>` 返回，说明路径上有设备丢弃大数据包：在路径上钳制 TCP MSS，或在排查期间调低 Mac 的 MTU。如果两者都经 `via DERP` 返回，则该测试无法说明问题。 |
 | 显示 **Not signed in** 或 **Signed out** | 在网络列表行上轻点 **Sign In**，或点进该网络后轻点 **Sign In with Browser**。 |
 | 免 VPN 模式：终端 B 无法连接 Tailscale，或显示了另一台机器 | 确保终端 A 仍在运行，或检查 LaunchAgent，并使用教程中指定的 socket 路径。 |
 | 免 VPN 模式：Mac 在线但 SSH 超时 | 确认在 Mac 上运行 `nc -vz 127.0.0.1 22` 成功，且访问规则允许 Heeler 访问该 Mac 的 `tcp:22`。 |
