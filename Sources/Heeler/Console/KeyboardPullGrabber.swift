@@ -4,6 +4,7 @@ import UIKit
 
 struct KeyboardPullGrabber: View {
     let isKeyboardPresented: Bool
+    var isAlwaysVisible = false
     let hideKeyboard: () -> Void
     var pullUp: (() -> Void)?
 
@@ -23,8 +24,8 @@ struct KeyboardPullGrabber: View {
             )
             .contentShape(Rectangle())
             .offset(y: -AgentComposerKeyboardPull.touchOverhang)
-            .opacity(isKeyboardPresented ? 1 : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isKeyboardPresented)
+            .opacity(isVisible ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isVisible)
             .allowsHitTesting(isKeyboardPresented)
             .onChange(of: isKeyboardPresented) { _, presented in
                 if !presented { pull = 0 }
@@ -58,6 +59,8 @@ struct KeyboardPullGrabber: View {
             )
             .accessibilityHidden(true)
     }
+
+    private var isVisible: Bool { isKeyboardPresented || isAlwaysVisible }
 
     private func hideFromPull() {
         guard isKeyboardPresented else { return }

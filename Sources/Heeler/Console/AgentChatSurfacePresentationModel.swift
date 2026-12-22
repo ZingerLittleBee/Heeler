@@ -93,8 +93,10 @@ final class AgentChatSurfacePresentationModel {
     var isShowingBackgroundWork = false
     var backgroundWorkFocus: String?
     var isShowingSwarm = false
-    var sideChatPlacement = ChatSideChatPlacement.closed
-    var sideChatReading = ChatSideChatReading()
+    var isShowingSideChat = false
+    var isSideChatFullScreen = false
+    var sideChatOverlapsHeader = false
+    let sideChatPull = ChatSideChatPull()
     var sideChatNotice: String?
     var isSendingSideQuestion = false
     var focusesSideChatOnOpen = false
@@ -142,7 +144,7 @@ final class AgentChatSurfacePresentationModel {
             || isConfirmingClose
             || isShowingBackgroundWork
             || isShowingSwarm
-            || sideChatPlacement.showsSheet
+            || (isShowingSideChat && isSideChatFullScreen)
             || isShowingSteps
             || isShowingArtifacts
             || switchQuestion != nil
