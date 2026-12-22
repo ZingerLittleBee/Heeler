@@ -8,6 +8,13 @@ package enum WorkspaceHelperGrouping {
         label.trimmingCharacters(in: .whitespacesAndNewlines).first == marker
     }
 
+    package static func displayTitle(of label: String) -> String {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.first == marker else { return label }
+        let rest = trimmed.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? label : rest
+    }
+
     package static func leads(in workspaces: [ConsoleWorkspace]) -> [String: String] {
         var leadOf: [String: String] = [:]
         var declared: [String: String] = [:]

@@ -157,7 +157,9 @@ struct ConsoleChatCacheTests {
         let cards = ConsoleWorkspaceCard.cards(presentation.workspaceSections(hosts: [host], console: console))
 
         #expect(console.agents.isEmpty)
-        #expect(cards.map(\.primary.id.workspaceID) == ["alpha", "└ a-one", "mike", "└ m-one", "zulu"])
+        #expect(
+            cards.map { [$0.primary.id.workspaceID] + $0.helpers.map(\.primary.id.workspaceID) }
+                == [["alpha", "└ a-one"], ["mike", "└ m-one"], ["zulu"]])
     }
 
     @Test func offlineHelpersKeepTheirLeadsAfterConfirmationsAndSeveralDrops() async throws {
@@ -193,7 +195,9 @@ struct ConsoleChatCacheTests {
         let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
         let cards = ConsoleWorkspaceCard.cards(presentation.workspaceSections(hosts: [host], console: console))
 
-        #expect(cards.map(\.primary.id.workspaceID) == ["alpha", "└ a-one", "mike", "└ m-one", "zulu"])
+        #expect(
+            cards.map { [$0.primary.id.workspaceID] + $0.helpers.map(\.primary.id.workspaceID) }
+                == [["alpha", "└ a-one"], ["mike", "└ m-one"], ["zulu"]])
     }
 
     @Test func aPaneFirstSavedByItsSessionConfirmationKeepsItsLead() async {

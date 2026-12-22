@@ -145,17 +145,19 @@ struct TmuxInventoryConsoleTests {
         let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
 
-        func order() -> [String] {
+        func order() -> [[String]] {
             ConsoleWorkspaceCard.cards(
                 presentation.workspaceSections(
                     hosts: [host], agents: store.agents, workspaces: store.workspacesByHost)
-            ).map(\.primary.id.workspaceID)
+            ).map { [$0.primary.id.workspaceID] + $0.helpers.map(\.primary.id.workspaceID) }
         }
 
-        #expect(order() == ["$0", "$3", "$1", "$4", "$2", "$5", "$6"])
+        #expect(order() == [["$0", "$3"], ["$1", "$4"], ["$2", "$5"], ["$6"]])
 
         await tmux.changePanes { $0[6].helperLead = "$0" }
-        try await waitUntil("the new lead link") { order() == ["$0", "$3", "$6", "$1", "$4", "$2", "$5"] }
+        try await waitUntil("the new lead link") {
+            order() == [["$0", "$3", "$6"], ["$1", "$4"], ["$2", "$5"]]
+        }
         store.setHosts([])
     }
 
@@ -174,12 +176,12 @@ struct TmuxInventoryConsoleTests {
         let store = try await launch(on: InMemoryUserDefaults(), over: tmux)
         let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
 
-        func order() -> [String] {
+        func order() -> [[String]] {
             ConsoleWorkspaceCard.cards(presentation.workspaceSections(hosts: [host], console: store))
-                .map(\.primary.id.workspaceID)
+                .map { [$0.primary.id.workspaceID] + $0.helpers.map(\.primary.id.workspaceID) }
         }
 
-        let grouped = ["$0", "$3", "$1", "$4", "$2", "$5"]
+        let grouped = [["$0", "$3"], ["$1", "$4"], ["$2", "$5"]]
         #expect(order() == grouped)
 
         await tmux.stopServer()
