@@ -92,6 +92,7 @@ struct ChatSideChatPanel: View {
                 isKeyboardPresented: isFieldFocused && isKeyboardUp,
                 hideKeyboard: { isFieldFocused = false },
                 pullUp: isFullScreen ? nil : { setFullScreen(true) })
+                .onTapGesture(perform: close)
         }
         .geometryGroup()
         .animation(reduceMotion ? nil : Self.motion, value: thread.entries)
@@ -177,6 +178,7 @@ struct ChatSideChatPanel: View {
         .frame(minHeight: 44)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .contentShape(.rect)
+        .onTapGesture(perform: close)
         .gesture(headerPull)
         .modifier(ReadingColumn(isLimited: isFullScreen))
         .overlay(alignment: .bottom) {
