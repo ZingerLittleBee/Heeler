@@ -12465,28 +12465,6 @@
         }
       }
     },
-    "Answers stay here and never join the conversation." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回答はここだけに表示され、会話には加わりません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回答只留在这里，不会加入对话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回答只留在這裡，不會加入對話。"
-          }
-        }
-      }
-    },
     "Antigravity" : {
       "localizations" : {
         "zh-Hans" : {
@@ -100082,24 +100060,24 @@
         }
       }
     },
-    "Won't interrupt the Agent" : {
+    "Won't interrupt the Agent. Answers stay here." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agentを中断しません"
+            "value" : "Agent を中断しません。回答はここだけに残ります。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不会打断 Agent"
+            "value" : "不会打断 Agent，回答只留在这里。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不會打斷 Agent"
+            "value" : "不會打斷 Agent，回答只留在這裡。"
           }
         }
       }

@@ -98,6 +98,7 @@ final class AgentChatSurfacePresentationModel {
     var sideChatNotice: String?
     var isSendingSideQuestion = false
     var focusesSideChatOnOpen = false
+    var keyboardServesSideChat = false
     var isShowingSteps = false
     var isShowingArtifacts = false
     var isChoosingConversation = false

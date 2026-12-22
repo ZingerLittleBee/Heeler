@@ -270,6 +270,7 @@
 		8E236CBD551AF9130B943B01 /* HostConnectionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39FDAE57C6482EB8A38B46FA /* HostConnectionDetailView.swift */; };
 		8ECE670BD25B35F5E17A715C /* ShellTerminalHeaderActionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB8EC0C03AF6F7EB7152FA30 /* ShellTerminalHeaderActionsTests.swift */; };
 		8F91EAC7F32AA058E7F23394 /* TerminalKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 247FF74AD248F26A072EA263 /* TerminalKeyboard.swift */; };
+		907D50FA467E7CE980C60C6E /* KeyboardPullGrabber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72DE10E0CD2F62970323D306 /* KeyboardPullGrabber.swift */; };
 		914CE91C0722469000EC2B47 /* LiveChatBackendLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB2A62933195C5572C6FDA5D /* LiveChatBackendLab.swift */; };
 		9184D8953A86F7C0043C40EE /* SSHIdentitySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2112784FBD61AD6B2A35EF84 /* SSHIdentitySettingsView.swift */; };
 		91AC45B10828002A76C8D6DD /* HeelerCoreTestResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1745D47211FC3F6504CE656 /* HeelerCoreTestResources.swift */; };
@@ -720,6 +721,7 @@
 		710F0F2EAD8E14489F3454CA /* AppearanceSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceSettingsView.swift; sourceTree = "<group>"; };
 		7111A42C63E70C891B72315A /* HarnessConfigEditViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarnessConfigEditViews.swift; sourceTree = "<group>"; };
 		7214946E608D3F16E49ABC3B /* SidebarLayoutVectorFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarLayoutVectorFile.swift; sourceTree = "<group>"; };
+		72DE10E0CD2F62970323D306 /* KeyboardPullGrabber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardPullGrabber.swift; sourceTree = "<group>"; };
 		733AB85D0EBE3F90487289EA /* AgentDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailView.swift; sourceTree = "<group>"; };
 		73507DF4849401CCFCF8EAF3 /* ConsoleSheetsModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleSheetsModifier.swift; sourceTree = "<group>"; };
 		741669F713FEC7982B6C9CC6 /* ComposerLiveVoiceRecorderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerLiveVoiceRecorderTests.swift; sourceTree = "<group>"; };
@@ -1491,6 +1493,7 @@
 				39FDAE57C6482EB8A38B46FA /* HostConnectionDetailView.swift */,
 				C19E7601C369DC92DCB7704B /* InputShortcutStripRow.swift */,
 				D46DEE9ECECAF179DB591F32 /* InteractivePopGesture.swift */,
+				72DE10E0CD2F62970323D306 /* KeyboardPullGrabber.swift */,
 				17631B548FA0C56DD5318D7A /* MessageJumpControl.swift */,
 				4B75295653AD211D61BE4EE6 /* MissingAgentProgressView.swift */,
 				7BFDE250690943AAE1BCEE3F /* MovePaneSheet.swift */,
@@ -2476,6 +2479,7 @@
 				41EB69D152CB77A2057C5CF3 /* HostUpdatesView.swift in Sources */,
 				F2A55460F7C60EB474D69647 /* InputShortcutStripRow.swift in Sources */,
 				81DA9F136FCE696ACD0632DF /* InteractivePopGesture.swift in Sources */,
+				907D50FA467E7CE980C60C6E /* KeyboardPullGrabber.swift in Sources */,
 				8B2EE7A92910B3498DD8DDF2 /* LaunchPresetViews.swift in Sources */,
 				F6579EF4995DE0571E316F11 /* LocalMachinePickerView.swift in Sources */,
 				EC3D3382551005F654C11C40 /* MainActorContent.swift in Sources */,

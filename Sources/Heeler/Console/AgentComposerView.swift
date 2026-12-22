@@ -216,7 +216,6 @@ struct AgentComposerView: View {
     @Environment(\.themeColors) private var themeColors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var keyboardPull: CGFloat = 0
 
     private var isToolsKeyboardPresented: Bool {
         keyboardPresentation == .tools
@@ -282,7 +281,12 @@ struct AgentComposerView: View {
                         .stroke(composerCardStroke, lineWidth: composerCardStrokeWidth)
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: store.voice.isInRecordingMode)
                 }
-                .overlay(alignment: .top) { keyboardGrabber }
+                .overlay(alignment: .top) {
+                    KeyboardPullGrabber(isKeyboardPresented: isKeyboardPresented) {
+                        hideKeyboard()
+                        keyboardHandoff.keyboardWasPutAway()
+                    }
+                }
                 .composerDropDestination(
                     isEnabled: ComposerDropPolicy.acceptsDrops(in: inputMode)
                         && offersAttachments && !store.isCommandMode,
@@ -390,51 +394,6 @@ struct AgentComposerView: View {
                 sessionControls: sessionControls,
                 chromeColorScheme: chromeColorScheme)
         }
-    }
-
-    /// Pull down to hide the keyboard. It sits in the card's top inset, so
-    /// showing it moves nothing, and shows only while there is a keyboard to
-    /// hide. The Switcher row's keyboard button does the same for VoiceOver.
-    private var keyboardGrabber: some View {
-        Capsule()
-            .fill(keyboardPull > 0 ? HierarchicalShapeStyle.secondary : .tertiary)
-            .frame(width: 80, height: 5)
-            .offset(y: AgentComposerKeyboardPull.grabberOffset(translation: keyboardPull))
-            .padding(.top, 5 + AgentComposerKeyboardPull.touchOverhang)
-            .frame(
-                width: AgentComposerKeyboardPull.touchWidth,
-                height: AgentComposerKeyboardPull.touchHeight,
-                alignment: .top
-            )
-            .contentShape(Rectangle())
-            .offset(y: -AgentComposerKeyboardPull.touchOverhang)
-            .opacity(isKeyboardPresented ? 1 : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isKeyboardPresented)
-            .allowsHitTesting(isKeyboardPresented)
-            .onChange(of: isKeyboardPresented) { _, presented in
-                if !presented { keyboardPull = 0 }
-            }
-            .gesture(
-                DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                    .onChanged { value in
-                        keyboardPull = value.translation.height
-                        guard AgentComposerKeyboardPull.reachesHidingDistance(translation: value.translation.height)
-                        else { return }
-                        hideKeyboardFromPull()
-                    }
-                    .onEnded { value in
-                        withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.4)) {
-                            keyboardPull = 0
-                        }
-                        guard
-                            AgentComposerKeyboardPull.isFlickDown(
-                                translation: value.translation.height,
-                                predictedTranslation: value.predictedEndTranslation.height)
-                        else { return }
-                        hideKeyboardFromPull()
-                    }
-            )
-            .accessibilityHidden(true)
     }
 
     /// The input with its suggestions, notices and actions; a card in its
@@ -1243,14 +1202,6 @@ struct AgentComposerView: View {
             !keyboardHandoff.isHardwareKeyboardConnected
         else { return }
         hideKeyboard()
-    }
-
-    /// Once per pull: the finger is often still moving after this.
-    private func hideKeyboardFromPull() {
-        guard isKeyboardPresented else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        hideKeyboard()
-        keyboardHandoff.keyboardWasPutAway()
     }
 
     private func switchKeyboard() {

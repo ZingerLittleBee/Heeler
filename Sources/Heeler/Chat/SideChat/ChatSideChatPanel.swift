@@ -5,85 +5,143 @@ import UIKit
 
 struct ChatSideChatPanel: View {
     let thread: ChatSideChat
-    let isAgentWorking: Bool
     let heldReason: String?
     let isSending: Bool
     @Binding var draft: String
     let notice: String?
     let focusesOnAppear: Bool
+    let isKeyboardUp: Bool
+    let didFocus: () -> Void
     let send: (String) -> Void
     let stop: () -> Void
     let clear: () -> Void
     let collapse: () -> Void
 
     @FocusState private var isFieldFocused: Bool
+    @State private var disclosures: [ChatSideChat.Entry.ID: Bool] = [:]
+    @State private var isScrolledUnderHeader = false
+    @State private var pull: Pull?
+    @State private var pullOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.themeColors) private var themeColors
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    static let motion = Animation.spring(response: 0.32, dampingFraction: 0.9)
 
     private static let cornerRadius: CGFloat = 24
+    private static let horizontalPadding: CGFloat = 18
+    private static let surfaceTint: Double = 0.86
+    private static let collapseDistance: CGFloat = 120
+
+    private enum Pull {
+        case keyboard
+        case panel
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
         VStack(spacing: 0) {
-            header
-            Rectangle()
-                .fill(Color(uiColor: .separator))
-                .frame(height: 1 / 3)
+            if !isCondensed {
+                header
+            }
             content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            Divider()
             inputBar
         }
-        .background(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.94), in: shape)
-        .headerGlass(in: shape)
         .clipShape(shape)
-        .overlay { shape.stroke(Color.secondary.opacity(0.2), lineWidth: 1) }
-        .shadow(color: .black.opacity(0.22), radius: 28, y: 10)
+        .themeGlass(in: shape, theme: panelColors, tint: Self.surfaceTint, opacity: 1)
+        .shadow(color: .black.opacity(0.12), radius: 20, y: 6)
+        .overlay(alignment: .top) {
+            KeyboardPullGrabber(isKeyboardPresented: isFieldFocused && isKeyboardUp) { isFieldFocused = false }
+        }
+        .geometryGroup()
+        .animation(reduceMotion ? nil : Self.motion, value: thread.entries)
+        .animation(reduceMotion ? nil : Self.motion, value: isCondensed)
+        .environment(\.themeColors, panelColors)
+        .offset(y: pullOffset)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.side-chat.panel")
+        .accessibilityAction(.escape, close)
         .onAppear {
             if focusesOnAppear, heldReason == nil { isFieldFocused = true }
         }
+        .onChange(of: isFieldFocused) { _, focused in
+            if focused { didFocus() }
+        }
+    }
+
+    private func close() {
+        isFieldFocused = false
+        collapse()
+    }
+
+    private var panelColors: ThemeColors {
+        ThemeColors(
+            colorScheme: themeColors.colorScheme,
+            background: colorScheme == .dark ? themeColors.raised : themeColors.background,
+            raised: ThemeVeil.strip,
+            diffSurface: themeColors.diffSurface)
+    }
+
+    private var isCondensed: Bool {
+        isKeyboardUp && verticalSizeClass == .compact
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: ChatSideChatButton.symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 32, height: 32)
-                .background(Color.accentColor.opacity(0.14), in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Side Chat")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(
-                            isAgentWorking
-                                ? Color(uiColor: AgentStatusPalette.yellow) : Color(uiColor: .tertiaryLabel)
-                        )
-                        .frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
-                    Text("Won't interrupt the Agent")
-                }
-                .font(.caption)
+        HStack(spacing: 0) {
+            Label("Side Chat", systemImage: ChatSideChatButton.symbol)
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            }
-            Spacer(minLength: 0)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
             if !thread.isEmpty {
                 moreMenu
             }
-            Button(action: collapse) {
-                circleGlyph("chevron.down")
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Collapse Side Chat"))
-            .accessibilityIdentifier("chat.side-chat.collapse")
+            collapseButton
         }
-        .padding(.leading, 14)
+        .padding(.leading, Self.horizontalPadding)
         .padding(.trailing, 6)
-        .padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .contentShape(.rect)
+        .gesture(headerPull)
+        .overlay(alignment: .bottom) {
+            Divider().opacity(isScrolledUnderHeader ? 1 : 0)
+        }
+    }
+
+    private var headerPull: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in
+                let active = pull ?? (isFieldFocused && isKeyboardUp ? .keyboard : .panel)
+                pull = active
+                switch active {
+                case .keyboard:
+                    if AgentComposerKeyboardPull.reachesHidingDistance(translation: value.translation.height) {
+                        isFieldFocused = false
+                    }
+                case .panel:
+                    let distance = value.translation.height
+                    pullOffset = distance > 0 ? distance : -AgentComposerKeyboardPull.grabberOffset(translation: -distance)
+                }
+            }
+            .onEnded { value in
+                defer { pull = nil }
+                guard pull == .panel else { return }
+                if value.predictedEndTranslation.height > Self.collapseDistance { close() }
+                withAnimation(reduceMotion ? nil : Self.motion) { pullOffset = 0 }
+            }
+    }
+
+    private var collapseButton: some View {
+        Button(action: close) {
+            glyph("chevron.down")
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityLabel(Text("Collapse Side Chat"))
+        .accessibilityIdentifier("chat.side-chat.collapse")
     }
 
     private var moreMenu: some View {
@@ -106,89 +164,127 @@ struct ChatSideChatPanel: View {
             }
             .disabled(isSending)
         } label: {
-            circleGlyph("ellipsis")
+            glyph("ellipsis")
         }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
         .accessibilityLabel(Text("More"))
         .accessibilityIdentifier("chat.side-chat.more")
     }
 
-    private func circleGlyph(_ symbol: String) -> some View {
+    private func glyph(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Color.secondary)
-            .frame(width: 30, height: 30)
-            .background(Color.secondary.opacity(0.14), in: Circle())
-            .frame(width: 40, height: 40)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 40, height: 44)
             .contentShape(.rect)
     }
 
-    @ViewBuilder
     private var content: some View {
-        if thread.isEmpty {
-            emptyState
-        } else {
-            ScrollViewReader { proxy in
+        ScrollViewReader { proxy in
+            ContentHeightLayout {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(Array(thread.entries.enumerated()), id: \.element.id) { index, entry in
-                            ChatSideChatEntryView(entry: entry)
-                                .id(entry.id)
-                                .accessibilityIdentifier("chat.side-chat.entry.\(index)")
-                        }
+                    if thread.isEmpty {
+                        emptyState
+                            .transition(.replacingText)
+                    } else {
+                        entries
+                            .transition(.replacingText)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
                 }
-                .defaultScrollAnchor(.bottom)
-                .defaultScrollAnchor(.bottom, for: .sizeChanges)
-                .scrollIndicators(.hidden)
+                .scrollClipDisabled()
+                .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: thread.entries.last.map(scrollKey)) { _, _ in
-                    scrollToLast(proxy)
+                .onScrollGeometryChange(for: Bool.self) {
+                    $0.contentOffset.y + $0.contentInsets.top > 1
+                } action: { _, isUnder in
+                    isScrolledUnderHeader = isUnder
                 }
+                .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
+                    guard new.shrinks(from: old), old.isAtEnd, let last = thread.entries.last else { return }
+                    proxy.scrollTo(last.id, anchor: .bottom)
+                }
+            }
+            .clipped()
+            .onAppear { revealLatest(proxy) }
+            .onChange(of: thread.entries.last.map(RevealKey.init)) {
+                withAnimation(reduceMotion ? nil : Self.motion) { revealLatest(proxy) }
             }
         }
     }
 
-    private func scrollToLast(_ proxy: ScrollViewProxy) {
+    private struct RevealKey: Equatable {
+        let id: ChatSideChat.Entry.ID
+        let isActive: Bool
+
+        init(_ entry: ChatSideChat.Entry) {
+            id = entry.id
+            isActive = entry.state.isActive
+        }
+    }
+
+    private func revealLatest(_ proxy: ScrollViewProxy) {
         guard let last = thread.entries.last else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-            proxy.scrollTo(last.id, anchor: .bottom)
-        }
+        proxy.scrollTo(last.id, anchor: .top)
     }
 
-    private func scrollKey(_ entry: ChatSideChat.Entry) -> String {
-        "\(entry.id)-\(entry.answer?.count ?? -1)-\(entry.state.isActive)"
-    }
-
-    private var emptyState: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                if !isFieldFocused {
-                    Image(systemName: ChatSideChatButton.symbol)
-                        .font(.system(size: 30))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
+    private var entries: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(thread.entries.enumerated()), id: \.element.id) { index, entry in
+                VStack(alignment: .leading, spacing: 0) {
+                    if index > 0 {
+                        Divider().padding(.leading, Self.horizontalPadding)
+                    }
+                    ChatSideChatEntryView(
+                        entry: entry, isFoldable: thread.entries.count > 1, isExpanded: disclosure(of: entry))
+                        .padding(.horizontal, Self.horizontalPadding)
+                        .padding(.top, index == 0 ? 4 : 12)
+                        .padding(.bottom, 12)
                 }
-                Text("Ask about this task without interrupting the Agent.")
-                    .font(.subheadline.weight(.medium))
-                    .multilineTextAlignment(.center)
-                Text("Answers stay here and never join the conversation.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                VStack(spacing: 8) {
-                    suggestion(String(localized: "What has changed so far?"))
-                    suggestion(String(localized: "What are you working on right now?"))
-                }
-                .padding(.top, 6)
+                .id(entry.id)
+                .accessibilityIdentifier("chat.side-chat.entry.\(index)")
+                .transition(.replacingText)
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 20)
-            .frame(maxWidth: .infinity)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .defaultScrollAnchor(.center)
+        .padding(.top, isCondensed ? 12 : 0)
+    }
+
+    private func disclosure(of entry: ChatSideChat.Entry) -> Binding<Bool> {
+        let entries = thread.entries
+        let firstOpen = entries.lastIndex { $0.origin == .chat } ?? entries.index(before: entries.endIndex)
+        let opensByDefault = entries[firstOpen...].contains { $0.id == entry.id }
+        return Binding(
+            get: { disclosures[entry.id] ?? opensByDefault },
+            set: { disclosures[entry.id] = $0 })
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        let changed = String(localized: "What has changed so far?")
+        let working = String(localized: "What are you working on right now?")
+        if isCondensed {
+            HStack(spacing: 24) {
+                suggestion(changed)
+                suggestion(working)
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1)
+            .padding(.horizontal, Self.horizontalPadding)
+            .padding(.top, 8)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Won't interrupt the Agent. Answers stay here.")
+                    .font(.callout.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+                    .padding(.bottom, 6)
+                suggestion(changed)
+                suggestion(working)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Self.horizontalPadding)
+            .padding(.bottom, 4)
+        }
     }
 
     private func suggestion(_ text: String) -> some View {
@@ -196,12 +292,19 @@ struct ChatSideChatPanel: View {
             draft = text
             isFieldFocused = true
         } label: {
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 34)
-                .background(Color.accentColor.opacity(0.1), in: Capsule())
+            HStack(spacing: 8) {
+                Text(text)
+                    .font(.callout)
+                if !isCondensed {
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.left")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .disabled(heldReason != nil)
@@ -227,87 +330,80 @@ struct ChatSideChatPanel: View {
     }
 
     private var inputBar: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             if let caption {
                 Text(caption)
                     .font(.footnote)
-                    .foregroundStyle(heldReason != nil || notice != nil ? Color.red : Color.secondary)
-                    .padding(.horizontal, 16)
+                    .foregroundStyle(heldReason != nil || notice != nil ? Color.errorInk : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Self.horizontalPadding)
+                    .padding(.top, 10)
                     .accessibilityIdentifier("chat.side-chat.notice")
             }
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 0) {
                 TextField(
                     thread.isEmpty ? String(localized: "Ask on the side…") : String(localized: "Ask a follow-up…"),
                     text: $draft, axis: .vertical
                 )
-                .lineLimit(1...4)
+                .lineLimit(1...(isCondensed ? 2 : 4))
                 .font(.body)
+                .tint(Color(uiColor: .label))
                 .focused($isFieldFocused)
                 .disabled(heldReason != nil)
-                .padding(.vertical, 10)
+                .padding(.vertical, 13)
+                .padding(.leading, Self.horizontalPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("chat.side-chat.field")
                 trailingButton
-                    .padding(.bottom, 4)
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, 6)
-            .padding(.vertical, 2)
-            .background(
-                Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-            )
-            .overlay {
-                if isFieldFocused || hasDraft {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(Color.accentColor.opacity(0.65), lineWidth: 1)
+                    .padding(.bottom, 2)
+                    .padding(.trailing, isCondensed ? 0 : 6)
+                if isCondensed {
+                    collapseButton
+                        .padding(.bottom, 2)
+                        .padding(.trailing, 6)
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
-        .padding(.top, 4)
+    }
+
+    private var trailingButton: some View {
+        ZStack {
+            sendOrStop
+        }
+        .frame(width: 44, height: 44)
+        .geometryGroup()
     }
 
     @ViewBuilder
-    private var trailingButton: some View {
+    private var sendOrStop: some View {
         if showsStop {
             Button(action: stop) {
                 Image(systemName: "stop.fill")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 32, height: 32)
-                    .background(Color(uiColor: .systemRed), in: Circle())
-                    .frame(width: 40, height: 40)
-                    .contentShape(.rect)
+                    .frame(width: 18, height: 18)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AgentComposerSendButtonStyle())
             .accessibilityLabel(Text("Stop Answering"))
             .accessibilityIdentifier("chat.side-chat.stop")
         } else {
             Button {
                 let question = draft
                 isFieldFocused = false
+                disclosures = [:]
                 send(question)
             } label: {
-                if isSending {
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(width: 32, height: 32)
-                        .frame(width: 40, height: 40)
-                } else {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(canSend ? Color.white : Color(uiColor: .label).opacity(0.35))
-                        .frame(width: 32, height: 32)
-                        .background(
-                            canSend ? Color.accentColor : Color(uiColor: .label).opacity(0.12), in: Circle()
-                        )
-                        .frame(width: 40, height: 40)
-                        .contentShape(.rect)
+                ZStack {
+                    if isSending {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 15, weight: .bold))
+                    }
                 }
+                .frame(width: 18, height: 18)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AgentComposerSendButtonStyle())
             .disabled(!canSend)
             .accessibilityLabel(Text("Ask Side Question"))
             .accessibilityHint(Text("Asks without interrupting the Agent's current work"))
@@ -316,99 +412,182 @@ struct ChatSideChatPanel: View {
     }
 }
 
+private extension AnyTransition {
+    static var replacingText: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)),
+            removal: .opacity.animation(.easeOut(duration: 0.1)))
+    }
+}
+
+private struct ScrollExtent: Equatable {
+    let contentHeight: CGFloat
+    let viewportHeight: CGFloat
+    let offset: CGFloat
+
+    init(_ geometry: ScrollGeometry) {
+        contentHeight = geometry.contentSize.height
+        viewportHeight = geometry.containerSize.height
+        offset = geometry.contentOffset.y
+    }
+
+    var isAtEnd: Bool {
+        offset > 1 && offset + viewportHeight >= contentHeight - 1
+    }
+
+    func shrinks(from old: ScrollExtent) -> Bool {
+        contentHeight == old.contentHeight && viewportHeight < old.viewportHeight
+    }
+}
+
+private struct ContentHeightLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let ideal = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(
+            width: proposal.width ?? ideal.width,
+            height: min(ideal.height, proposal.height ?? ideal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 private struct ChatSideChatEntryView: View {
     let entry: ChatSideChat.Entry
+    let isFoldable: Bool
+    @Binding var isExpanded: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Spacer(minLength: 44)
-                Text(entry.question)
-                    .font(.callout)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(
-                        Color(uiColor: .secondarySystemFill),
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            }
-            if entry.origin == .terminal {
-                Text("Asked in the terminal")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
+        DisclosureGroup(isExpanded: $isExpanded) {
             reply
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(entry.question)
+                    .font(isExpanded ? .body.weight(.semibold) : .body)
+                    .foregroundStyle(isExpanded ? .primary : .secondary)
+                    .lineLimit(isExpanded ? nil : 1)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if entry.origin == .terminal {
+                    Image(systemName: "terminal")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(Text("Asked in the terminal"))
+                }
+            }
         }
+        .disclosureGroupStyle(ChatSideChatDisclosureStyle(isFoldable: isFoldable, copied: entry.question))
     }
 
     @ViewBuilder
     private var reply: some View {
         switch entry.state {
-        case .asking:
-            progress(String(localized: "Asking…"))
-        case .answering:
-            progress(String(localized: "Answering…"))
+        case .asking, .answering:
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(entry.state == .asking ? String(localized: "Asking…") : String(localized: "Answering…"))
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            .transition(.replacingText)
         case .answered(let answer):
-            VStack(alignment: .leading, spacing: 8) {
-                Text(Self.markdown(answer))
-                    .font(.callout)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 16) {
-                    Button {
-                        UIPasteboard.general.string = answer
-                    } label: {
-                        Label("Copy", systemImage: "doc.on.doc")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("Copy Answer"))
+            VStack(alignment: .leading, spacing: 6) {
+                ChatSideChatAnswer(text: answer)
+                HStack(spacing: 0) {
+                    ChatCopyButton(source: answer, label: "Copy Answer")
+                        .padding(.leading, -14)
                     if let duration = entry.answerDuration {
                         Text("Answered in \(Self.durationText(duration))")
-                            .foregroundStyle(.tertiary)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .tint(.primary)
             }
+            .transition(.replacingText)
         case .cancelled:
-            caption(String(localized: "Cancelled"), color: .secondary)
+            caption(String(localized: "Cancelled"))
         case .failed(let reason):
-            caption(reason, color: .red)
+            Label(reason, systemImage: "exclamationmark.triangle")
+                .font(.subheadline)
+                .foregroundStyle(Color.errorInk)
+                .fixedSize(horizontal: false, vertical: true)
         case .unconfirmed:
-            caption(
-                String(localized: "Check the terminal: Chat couldn't confirm the side question started."),
-                color: .secondary)
+            caption(String(localized: "Check the terminal: Chat couldn't confirm the side question started."))
         }
     }
 
-    private func progress(_ title: String) -> some View {
-        HStack(spacing: 8) {
-            ChatSideChatSpinner(diameter: 13)
-                .accessibilityHidden(true)
-            Text(title)
-        }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func caption(_ text: String, color: Color) -> some View {
+    private func caption(_ text: String) -> some View {
         Text(text)
             .font(.footnote)
-            .foregroundStyle(color)
+            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private static func markdown(_ text: String) -> AttributedString {
-        (try? AttributedString(
-            markdown: text,
-            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
     }
 
     private static func durationText(_ seconds: TimeInterval) -> String {
         Duration.seconds(max(1, seconds.rounded()))
             .formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
+    }
+}
+
+private struct ChatSideChatAnswer: View {
+    let text: String
+
+    var body: some View {
+        ChatMarkdownView(blocks: ChatMarkdown.blocks(from: text))
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct ChatSideChatDisclosureStyle: DisclosureGroupStyle {
+    let isFoldable: Bool
+    let copied: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let touchOverhang: CGFloat = 12
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(reduceMotion ? nil : ChatSideChatPanel.motion) { configuration.isExpanded.toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    configuration.label
+                    if isFoldable {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.vertical, Self.touchOverhang)
+                .contentShape(.rect)
+                .padding(.vertical, -Self.touchOverhang)
+            }
+            .buttonStyle(.plain)
+            .allowsHitTesting(isFoldable)
+            .accessibilityRemoveTraits(isFoldable ? [] : .isButton)
+            .accessibilityValue(
+                isFoldable ? (configuration.isExpanded ? Text("Expanded") : Text("Collapsed")) : Text(verbatim: ""))
+            .contentShape(.rect)
+            .contextMenu {
+                Button {
+                    UIPasteboard.general.string = copied
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+            }
+            if configuration.isExpanded {
+                configuration.content
+                    .transition(.replacingText)
+            }
+        }
     }
 }
