@@ -214,11 +214,12 @@ struct ChatSideChatPanel: View {
                     isScrolledUnderHeader = isUnder
                 }
                 .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
-                    guard new.shrinks(from: old), old.showsEnd, let last = thread.entries.last else { return }
+                    guard new.viewportHeight < old.viewportHeight, old.showsEnd, let last = thread.entries.last else { return }
                     proxy.scrollTo(last.id, anchor: .bottom)
                 }
             }
             .clipped()
+            .padding(.top, isCondensed ? 12 : 0)
             .onAppear { revealLatest(proxy) }
             .onChange(of: thread.entries.last.map(RevealKey.init)) {
                 withAnimation(reduceMotion ? nil : Self.motion) { revealLatest(proxy) }
@@ -259,7 +260,6 @@ struct ChatSideChatPanel: View {
                 .transition(.replacingText)
             }
         }
-        .padding(.top, isCondensed ? 12 : 0)
     }
 
     private func disclosure(of entry: ChatSideChat.Entry) -> Binding<Bool> {
@@ -283,7 +283,6 @@ struct ChatSideChatPanel: View {
             }
             .lineLimit(1)
             .padding(.horizontal, Self.horizontalPadding)
-            .padding(.top, 8)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Won't interrupt the Agent. Answers stay here.")
@@ -446,10 +445,6 @@ private struct ScrollExtent: Equatable {
 
     var showsEnd: Bool {
         offset + viewportHeight >= contentHeight - 1
-    }
-
-    func shrinks(from old: ScrollExtent) -> Bool {
-        contentHeight == old.contentHeight && viewportHeight < old.viewportHeight
     }
 }
 
