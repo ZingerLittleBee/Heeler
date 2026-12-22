@@ -53,6 +53,7 @@ struct ChatSideChatPanel: View {
     private static let buttonInset: CGFloat = 6
     private static let fieldPadding: CGFloat = 4
     private static let pullDistance: CGFloat = 120
+    private static let suggestionSpacing: CGFloat = 8
 
     private enum Pull {
         case keyboard
@@ -415,30 +416,32 @@ struct ChatSideChatPanel: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        let changed = String(localized: "What has changed so far?")
-        let working = String(localized: "What are you working on right now?")
         if isCondensed {
-            HStack(spacing: 24) {
-                suggestion(changed)
-                suggestion(working)
-                Spacer(minLength: 0)
-            }
-            .lineLimit(1)
-            .padding(.horizontal, Self.horizontalPadding)
+            HStack(spacing: Self.suggestionSpacing) { suggestions }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Self.horizontalPadding)
         } else {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Won't interrupt the Agent. Answers stay here.")
-                    .font(.body.weight(.semibold))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
-                    .padding(.bottom, 6)
-                suggestion(changed)
-                suggestion(working)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Self.suggestionSpacing) { suggestions }
+                    VStack(alignment: .leading, spacing: 0) { suggestions }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Self.horizontalPadding)
-            .padding(.bottom, 4)
+            .padding(.bottom, 6)
         }
+    }
+
+    @ViewBuilder
+    private var suggestions: some View {
+        suggestion(String(localized: "What has changed so far?"))
+        suggestion(String(localized: "What are you working on right now?"))
     }
 
     private func suggestion(_ text: String) -> some View {
@@ -447,19 +450,15 @@ struct ChatSideChatPanel: View {
             didEdit()
             isFieldFocused = true
         } label: {
-            HStack(spacing: 8) {
-                Text(text)
-                    .font(.body)
-                if !isCondensed {
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.up.left")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(minHeight: 44)
-            .contentShape(.rect)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(.fill.tertiary, in: .rect(cornerRadius: 16, style: .continuous))
+                .frame(minHeight: 44)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .disabled(heldReason != nil)
