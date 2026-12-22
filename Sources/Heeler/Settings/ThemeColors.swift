@@ -116,11 +116,8 @@ extension View {
     /// in it before that, behind this view: rows scrolling beneath show
     /// through softened instead of stopping at an opaque edge. Touches on
     /// the glass stay with this view rather than reach those rows.
-    func themeGlass(
-        in shape: some Shape, theme: ThemeColors, tint: Double = ThemeGlass.tint,
-        opacity: Double = ThemeGlass.opacity
-    ) -> some View {
-        let tint = theme.background.opacity(tint)
+    func themeGlass(in shape: some Shape, theme: ThemeColors) -> some View {
+        let tint = theme.background.opacity(ThemeGlass.tint)
         return background {
             Group {
                 if #available(iOS 26, *) {
@@ -130,7 +127,7 @@ extension View {
                         .overlay { shape.fill(tint) }
                 }
             }
-            .opacity(opacity)
+            .opacity(ThemeGlass.opacity)
         }
         .contentShape(shape)
     }

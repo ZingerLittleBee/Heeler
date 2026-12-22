@@ -31,7 +31,7 @@ struct ChatSideChatPanel: View {
 
     private static let cornerRadius: CGFloat = 24
     private static let horizontalPadding: CGFloat = 18
-    private static let surfaceTint: Double = 0.86
+    private static let surfaceOpacity: Double = 0.92
     private static let collapseDistance: CGFloat = 120
 
     private enum Pull {
@@ -50,7 +50,8 @@ struct ChatSideChatPanel: View {
             inputBar
         }
         .clipShape(shape)
-        .themeGlass(in: shape, theme: panelColors, tint: Self.surfaceTint, opacity: 1)
+        .background { surface(in: shape) }
+        .contentShape(shape)
         .shadow(color: .black.opacity(0.12), radius: 20, y: 6)
         .overlay(alignment: .top) {
             KeyboardPullGrabber(isKeyboardPresented: isFieldFocused && isKeyboardUp) { isFieldFocused = false }
@@ -82,6 +83,18 @@ struct ChatSideChatPanel: View {
             background: colorScheme == .dark ? themeColors.raised : themeColors.background,
             raised: ThemeVeil.strip,
             diffSurface: themeColors.diffSurface)
+    }
+
+    @ViewBuilder
+    private func surface(in shape: some Shape) -> some View {
+        Group {
+            if #available(iOS 26, *) {
+                Color.clear.glassEffect(.regular, in: shape)
+            } else {
+                shape.fill(.ultraThinMaterial)
+            }
+        }
+        .overlay { shape.fill(panelColors.background.opacity(Self.surfaceOpacity)) }
     }
 
     private var isCondensed: Bool {
