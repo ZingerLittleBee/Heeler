@@ -724,6 +724,7 @@ struct AgentChatSurfaceView: View {
                     store: whatsNew, keyboardInset: keyboardInset,
                     isInputFocused: presentationModel.composerKeyboardPresentation == .system)
                     .padding(.trailing, edgeHandleReserve)
+                    .modifier(CoveredBySideChat(isCovered: showsSideChatPanel && sideChatFloatsOverComposer))
             }
         }
         .overlay {
