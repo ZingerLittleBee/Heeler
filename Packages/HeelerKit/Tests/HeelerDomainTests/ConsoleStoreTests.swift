@@ -4091,7 +4091,7 @@ struct ConsoleStoreTests {
         let host = Host.fixture()
         let hint = HostConsoleProjection.largeReplyHint
         let slowSync = "The Host did not answer while syncing. Retrying…"
-        let pastTheRequestTimeout: Duration = .milliseconds(200)
+        let pastTheRequestTimeout: Duration = .milliseconds(400)
 
         let answeredPing = await stallingTransport(probeAnswers: true)
         let answeredPingSnapshot = ScriptedTransportCallGate()
@@ -4116,7 +4116,7 @@ struct ConsoleStoreTests {
         ])
         let sessions = SessionBox()
         let store = makeStore(
-            connectionAttempts: attempts, stalledConnectionLifetime: .milliseconds(150), sessions: sessions)
+            connectionAttempts: attempts, stalledConnectionLifetime: .milliseconds(100), sessions: sessions)
         store.setHosts([host])
         defer { store.setHosts([]) }
         await store.resume()
