@@ -4066,10 +4066,47 @@ struct ConsoleStoreTests {
         }
         #expect(store.hostConnectionGenerations[host.id] == 2)
 
+        await last.setSnapshotFailure(.malformedResponse("truncated"))
+        try await waitUntil("a reply that arrived but failed should replace the hint with its own error") {
+            store.hostSyncErrors[host.id] == "Could not sync this Host. Retrying…"
+        }
+
         await last.setSnapshotFailure(nil)
-        try await waitUntil("a large reply should clear the hint") {
+        try await waitUntil("a large reply should clear the sync issue") {
             store.hostSyncErrors[host.id] == nil && store.agents.count == 1
         }
+    }
+
+    @Test func slowSnapshotsOnConnectionsThatSurviveDoNotCountAsStalls() async throws {
+        let host = Host.fixture()
+        let first = await stallingTransport(probeAnswers: true)
+        let second = await stallingTransport(probeAnswers: true)
+        let last = await stallingTransport(probeAnswers: true)
+        let store = makeStore(
+            connectionAttempts: ConnectionAttemptQueue([
+                .success(first), .success(second), .success(last),
+            ]))
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+
+        let slowSync = "The Host did not answer while syncing. Retrying…"
+        try await waitUntil("the first connection's slow snapshot should read as a sync issue") {
+            await first.snapshotFetchCount >= 1 && store.hostSyncErrors[host.id] == slowSync
+        }
+        try await first.close()
+        try await waitUntil("the second connection's slow snapshot should read as a sync issue") {
+            await second.snapshotFetchCount >= 1
+                && store.hostConnectionGenerations[host.id] == 1
+                && store.hostSyncErrors[host.id] == slowSync
+        }
+        try await second.close()
+        try await waitUntil("the last connection's slow snapshot should still read as a sync issue") {
+            await last.snapshotFetchCount >= 2
+                && store.hostConnectionGenerations[host.id] == 2
+                && store.hostSyncErrors[host.id] == slowSync
+        }
+        #expect(store.hostSyncErrors[host.id] != HostConsoleProjection.largeReplyHint)
     }
 
     @Test func oneStalledRedialKeepsTheOrdinarySyncIssue() async throws {

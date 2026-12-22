@@ -1264,10 +1264,17 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             if error as? TransportError == .timedOut {
                 HostLatencySampleStore.shared.record(
                     started.duration(to: .now),
-                    routeID: routeIDBeforeSnapshot,
+                    routeID: session.currentRouteID ?? routeIDBeforeSnapshot,
                     routes: host.routes,
                     timedOut: true)
-                noteSnapshotTimeout(startedOn: transportGenerationBeforeSnapshot)
+                let connectionWasLost =
+                    session.currentLatency == nil
+                    || session.currentTransportGeneration > transportGenerationBeforeSnapshot
+                if connectionWasLost {
+                    noteSnapshotTimeout(startedOn: transportGenerationBeforeSnapshot)
+                }
+            } else if Self.replyArrived(despite: error) {
+                resetLargeReplyStalls()
             }
             guard
                 status == .connected,
@@ -1279,6 +1286,15 @@ package final class HostConsoleProjection: ConsoleHostProjection {
             snapshotError = Self.snapshotErrorMessage(error)
             publish()
             scheduleSnapshotRetry()
+        }
+    }
+
+    private static func replyArrived(despite error: any Error) -> Bool {
+        switch error {
+        case is HerdrAPIError, is DecodingError, TransportError.malformedResponse(_):
+            true
+        default:
+            false
         }
     }
 
