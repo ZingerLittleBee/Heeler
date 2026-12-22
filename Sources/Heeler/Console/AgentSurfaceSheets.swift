@@ -51,6 +51,7 @@ struct AgentSurfaceModalState {
 
 struct AgentSurfaceSheetsModifier: ViewModifier {
     @Binding var modals: AgentSurfaceModalState
+    var importsDrafts = true
     let agent: ConsoleAgent
     let console: ConsoleStore
     let terminal: TerminalSettings
@@ -66,33 +67,10 @@ struct AgentSurfaceSheetsModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .photosPicker(
-                isPresented: $modals.isSelectingPhoto,
-                selection: $modals.selectedPhotos,
-                maxSelectionCount: 10,
-                selectionBehavior: .ordered,
-                matching: .any(of: [.images, .videos]))
-            .onChange(of: modals.selectedPhotos) { _, items in
-                guard !items.isEmpty else { return }
-                modals.selectedPhotos = []
-                session.enqueuePickedMedia(items.map(PickedMedia.from), into: modals.draftKind)
-            }
-            .fullScreenCover(isPresented: $modals.isTakingPhoto) {
-                ComposerCameraView { selections in
-                    session.enqueuePickedMedia(selections.map { .image($0) }, into: modals.draftKind)
-                }
-            }
-            .fileImporter(
-                isPresented: $modals.isSelectingFile,
-                allowedContentTypes: [.data]
-            ) { result in
-                switch result {
-                case .success(let url):
-                    session.staging(for: modals.draftKind).begin(.file(url))
-                case .failure(let error):
-                    modals.fileImportErrorMessage = error.localizedDescription
-                }
-            }
+            .modifier(
+                AgentDraftImportSheets(
+                    modals: $modals, isActive: importsDrafts, terminal: terminal, session: session,
+                    onInsertSnippet: onInsertSnippet))
             .modifier(TabRenameSheetPresenter(request: $modals.tabRename, console: console))
             .modifier(
                 MovePaneSheetPresenter(request: $modals.movePaneRequest, console: console) { request, paneID in
@@ -111,11 +89,6 @@ struct AgentSurfaceSheetsModifier: ViewModifier {
                 .modifier(ConsoleSheetPresentationModifier(
                     presentation: ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass),
                     fitsContent: true))
-            }
-            .sheet(isPresented: $modals.isManagingSnippets) {
-                SnippetsManagementView(store: terminal.snippets, onInsert: onInsertSnippet)
-                    .modifier(ConsoleSheetPresentationModifier(
-                        presentation: ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)))
             }
             .sheet(isPresented: $modals.isShowingSkillsPicker) {
                 if let skills {
@@ -174,15 +147,67 @@ struct AgentSurfaceSheetsModifier: ViewModifier {
             } message: {
                 Text(modals.closeErrorMessage ?? "")
             }
+    }
+}
+
+struct AgentDraftImportSheets: ViewModifier {
+    @Binding var modals: AgentSurfaceModalState
+    let isActive: Bool
+    let terminal: TerminalSettings
+    let session: AgentComposerSession
+    let onInsertSnippet: (Snippet) -> Void
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    func body(content: Content) -> some View {
+        content
+            .photosPicker(
+                isPresented: shown(\.isSelectingPhoto),
+                selection: $modals.selectedPhotos,
+                maxSelectionCount: 10,
+                selectionBehavior: .ordered,
+                matching: .any(of: [.images, .videos]))
+            .onChange(of: modals.selectedPhotos) { _, items in
+                guard isActive, !items.isEmpty else { return }
+                modals.selectedPhotos = []
+                session.enqueuePickedMedia(items.map(PickedMedia.from), into: modals.draftKind)
+            }
+            .fullScreenCover(isPresented: shown(\.isTakingPhoto)) {
+                ComposerCameraView { selections in
+                    session.enqueuePickedMedia(selections.map { .image($0) }, into: modals.draftKind)
+                }
+            }
+            .fileImporter(
+                isPresented: shown(\.isSelectingFile),
+                allowedContentTypes: [.data]
+            ) { result in
+                switch result {
+                case .success(let url):
+                    session.staging(for: modals.draftKind).begin(.file(url))
+                case .failure(let error):
+                    modals.fileImportErrorMessage = error.localizedDescription
+                }
+            }
+            .sheet(isPresented: shown(\.isManagingSnippets)) {
+                SnippetsManagementView(store: terminal.snippets, onInsert: onInsertSnippet)
+                    .modifier(ConsoleSheetPresentationModifier(
+                        presentation: ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)))
+            }
             .alert(
                 "Couldn't Import File",
                 isPresented: Binding(
-                    get: { modals.fileImportErrorMessage != nil },
-                    set: { if !$0 { modals.fileImportErrorMessage = nil } })
+                    get: { isActive && modals.fileImportErrorMessage != nil },
+                    set: { if !$0, isActive { modals.fileImportErrorMessage = nil } })
             ) {
                 Button("OK", role: .cancel) { modals.fileImportErrorMessage = nil }
             } message: {
                 Text(modals.fileImportErrorMessage ?? "")
             }
+    }
+
+    private func shown(_ modal: WritableKeyPath<AgentSurfaceModalState, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { isActive && modals[keyPath: modal] },
+            set: { if isActive { modals[keyPath: modal] = $0 } })
     }
 }
