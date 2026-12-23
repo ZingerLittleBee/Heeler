@@ -183,7 +183,7 @@ Inside the build, three hooks call `testflight.py`:
 | Hook | Work |
 | --- | --- |
 | `ci_post_clone.sh` | Install `gh` and Python 3.12 with Homebrew, wait up to 5 minutes for the tag with this build's number, require its annotation to name this build and commit, save the draft checkpoint, check Apple's inventory and the preceding builds |
-| `ci_pre_xcodebuild.sh` | Write the version, build and source commit to `ci_scripts/testflight.generated.xcconfig`. [testflight.xcconfig](../../ci_scripts/testflight.xcconfig) includes it and carries the settings the GitHub archive passes on the command line |
+| `ci_pre_xcodebuild.sh` | Verify the HeelerSSH native artifacts, then write the version, build and source commit to `ci_scripts/testflight.generated.xcconfig`. [testflight.xcconfig](../../ci_scripts/testflight.xcconfig) includes it and carries the settings the GitHub archive passes on the command line |
 | `ci_post_xcodebuild.sh` | Check the App Store IPA Xcode Cloud exported (each bundle's version, build and entitlements, and the source commit), validate it with Apple, retain the dSYMs, save `upload_started`, upload, watch Apple for up to 10 minutes and publish the record |
 
 Xcode Cloud signs with its own managed certificate and profiles, so the
@@ -223,9 +223,9 @@ number. A build of `main` that no cut started finds no tag and fails.
 
 In App Store Connect, under Xcode Cloud:
 
-1. Create the workflow **TestFlight**: Xcode 27.2, manual start only, one
-   Archive action for iOS with scheme `Heeler` and Distribution Preparation
-   **None**, and no post-actions. A TestFlight post-action would upload the
+1. Create the workflow **TestFlight**: Xcode 27.2, clean builds, manual start
+   only, one Archive action for iOS with scheme `Heeler` and Distribution
+   Preparation **None**, and no post-actions. A TestFlight post-action would upload the
    build a second time, outside the checkpoint.
 2. Give it these environment variables:
 
