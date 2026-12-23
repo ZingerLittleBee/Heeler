@@ -3188,6 +3188,28 @@
         }
       }
     },
+    "%@ · Left side" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · 左側"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · 左侧"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · 左側"
+          }
+        }
+      }
+    },
     "%@ · Linked locally" : {
       "comment" : "Plugin row value; %@ is the plugin version",
       "localizations" : {
@@ -3207,6 +3229,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · 已連結至本機"
+          }
+        }
+      }
+    },
+    "%@ · Right side" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · 右側"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · 右侧"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · 右側"
           }
         }
       }
@@ -9415,6 +9459,28 @@
         }
       }
     },
+    "Add a Host to configure its Workspace rows." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを追加すると、ワークスペースの行を設定できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加主机后即可配置其工作区列表行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增主機後即可設定其工作區清單列。"
+          }
+        }
+      }
+    },
     "Add a Host to keep its Accounts." : {
       "localizations" : {
         "ja" : {
@@ -10779,6 +10845,28 @@
         }
       }
     },
+    "Agent marks and status rings" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントのアイコンとステータスリング"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 图标和状态环"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 圖示和狀態環"
+          }
+        }
+      }
+    },
     "Agent name" : {
       "localizations" : {
         "ja" : {
@@ -11383,6 +11471,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部已是最新"
+          }
+        }
+      }
+    },
+    "All Workspaces" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのワークスペース"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有工作區"
           }
         }
       }
@@ -14654,6 +14764,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "返回主控台"
+          }
+        }
+      }
+    },
+    "Back to Workspaces" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペース一覧に戻る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回工作区列表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回工作區列表"
           }
         }
       }
@@ -28256,6 +28388,28 @@
         }
       }
     },
+    "Each Host decides which fields appear on its Workspace rows in Console. Open a Host to change them." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンソールのワークスペースの行に表示するフィールドはホストごとに設定できます。ホストを開いて変更してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以为每台主机选择控制台工作区列表行显示的字段。打开主机即可修改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以為每台主機選擇主控台工作區清單列顯示的欄位。打開主機即可修改。"
+          }
+        }
+      }
+    },
     "Each Voice Input recording is uploaded to %@ and turned into text under %@'s terms. Heeler keeps no copy once the text arrives." : {
       "comment" : "Voice Input consent. %1$@ is the service host name, %2$@ the company that runs it.",
       "localizations" : {
@@ -31308,6 +31462,28 @@
         }
       }
     },
+    "Fields on a row's right side end its line. A field stays hidden when it has no data." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "右側のフィールドは行の右端に表示されます。データのないフィールドは表示されません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "右侧字段显示在行尾。没有数据的字段不会显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "右側欄位顯示在列尾。沒有資料的欄位不會顯示。"
+          }
+        }
+      }
+    },
     "File" : {
       "localizations" : {
         "ja" : {
@@ -31929,6 +32105,28 @@
         }
       }
     },
+    "Filter Workspaces" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースを絞り込み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "筛选工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "篩選工作區"
+          }
+        }
+      }
+    },
     "Filter by Host" : {
       "localizations" : {
         "ja" : {
@@ -32430,6 +32628,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "資料夾變數"
+          }
+        }
+      }
+    },
+    "Folder on the Host" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト上のフォルダ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机上的文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機上的資料夾"
           }
         }
       }
@@ -37755,6 +37975,28 @@
         }
       }
     },
+    "Heeler kept the saved data untouched. Every Host shows the standard Workspace fields until you reset." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みのデータは変更されていません。リセットするまで、すべてのホストに標準のワークスペースフィールドが表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 未改动已保存的数据。重置前，所有主机均显示默认工作区字段。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 未更動已儲存的資料。重置前，所有主機均顯示預設工作區欄位。"
+          }
+        }
+      }
+    },
     "Heeler kept the saved data untouched. Every Host shows the standard buttons, and editing is paused until you reset." : {
       "localizations" : {
         "ja" : {
@@ -42716,6 +42958,28 @@
         }
       }
     },
+    "Image from Repository" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リポジトリの画像"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仓库中的图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存庫中的圖片"
+          }
+        }
+      }
+    },
     "Image generation" : {
       "localizations" : {
         "ja" : {
@@ -46203,6 +46467,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "讓 Claude 在這次工作階段中於此資料夾內工作。"
+          }
+        }
+      }
+    },
+    "Letter" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字母"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字母"
           }
         }
       }
@@ -50897,6 +51183,28 @@
         }
       }
     },
+    "No Matching Workspaces" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致するワークスペースはありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配的工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有相符的工作區"
+          }
+        }
+      }
+    },
     "No Members Yet" : {
       "localizations" : {
         "ja" : {
@@ -54441,6 +54749,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "何時通知我"
+          }
+        }
+      }
+    },
+    "Number of Agents" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェント数"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 数量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 數量"
+          }
+        }
+      }
+    },
+    "Number of blocked Agents" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "応答待ちのエージェント数"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待回复的 Agent 数量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待回覆的 Agent 數量"
           }
         }
       }
@@ -59833,6 +60185,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "路徑"
+          }
+        }
+      }
+    },
+    "Path inside the repository. A Workspace without this file shows its letter." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リポジトリ内のパスです。このファイルがないワークスペースには文字が表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仓库内的路径。没有此文件的工作区将显示字母。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存庫內的路徑。沒有此檔案的工作區將顯示字母。"
           }
         }
       }
@@ -66282,6 +66656,28 @@
         }
       }
     },
+    "Reset saved Workspace fields?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みのワークスペースフィールドをリセットしますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置已保存的工作区字段？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置已儲存的工作區欄位？"
+          }
+        }
+      }
+    },
     "Reset the machine ID?" : {
       "localizations" : {
         "ja" : {
@@ -69243,6 +69639,28 @@
         }
       }
     },
+    "Saved Workspace fields are unavailable until you unlock this device." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスのロックを解除すると、保存済みのワークスペースフィールドを利用できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁此设备后才能使用已保存的工作区字段。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解鎖此裝置後才能使用已儲存的工作區欄位。"
+          }
+        }
+      }
+    },
     "Saved buttons can’t be read" : {
       "localizations" : {
         "ja" : {
@@ -69742,6 +70160,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋終端機"
+          }
+        }
+      }
+    },
+    "Search Workspaces" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースを検索"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索工作区"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋工作區"
           }
         }
       }
@@ -77693,6 +78133,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "點一下欄位可變更其樣式、移動或移除。點 + 可新增。變更會立即儲存。"
+          }
+        }
+      }
+    },
+    "Tap a field to remove it. Tap + to add one. Changes save right away." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィールドをタップして削除し、+ をタップして追加できます。変更はすぐに保存されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点字段即可移除，轻点 + 即可添加。改动会立即保存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下欄位即可移除，點一下 + 即可新增。變更會立即儲存。"
           }
         }
       }
@@ -89392,6 +89854,28 @@
         }
       }
     },
+    "The unreadable saved fields are deleted. Every Host returns to the standard Workspace fields." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み取れない保存済みフィールドが削除されます。すべてのホストが標準のワークスペースフィールドに戻ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取的已保存字段将被删除。所有主机将恢复默认工作区字段。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取的已儲存欄位將被刪除。所有主機將恢復預設工作區欄位。"
+          }
+        }
+      }
+    },
     "The workspace %@ also uses this checkout. Its Terminals keep running in the deleted folder, so close them first." : {
       "localizations" : {
         "ja" : {
@@ -89588,6 +90072,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法儲存這些按鈕。"
+          }
+        }
+      }
+    },
+    "These fields could not be saved." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィールドを保存できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存这些字段。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存這些欄位。"
           }
         }
       }
@@ -90800,6 +91306,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此工作區已沒有終端機"
+          }
+        }
+      }
+    },
+    "This Workspace is Empty" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このワークスペースは空です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此工作区为空"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此工作區是空的"
           }
         }
       }
@@ -100394,6 +100922,50 @@
         }
       }
     },
+    "Workspace List Fields" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペース一覧のフィールド"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区列表字段"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區清單欄位"
+          }
+        }
+      }
+    },
+    "Workspace fields" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペースのフィールド"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区字段"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區欄位"
+          }
+        }
+      }
+    },
     "Workspace label" : {
       "localizations" : {
         "ja" : {
@@ -100412,6 +100984,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作區標籤"
+          }
+        }
+      }
+    },
+    "Workspace list presentation" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペース一覧の表示形式"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区列表显示方式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區列表顯示方式"
+          }
+        }
+      }
+    },
+    "Workspace name" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークスペース名"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区名称"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作區名稱"
           }
         }
       }

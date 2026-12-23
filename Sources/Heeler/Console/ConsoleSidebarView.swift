@@ -600,7 +600,7 @@ extension ConsoleView {
 
     @ViewBuilder
     func splitView(for tab: ConsoleTab) -> some View {
-        if usesFullScreenPush {
+        if usesFullScreenPush || (tab == .agents && usesPhoneAgentsNavigation) {
             fullScreenStack(for: tab)
         } else {
             splitColumnView(for: tab)
@@ -608,40 +608,38 @@ extension ConsoleView {
     }
 
     private func fullScreenStack(for tab: ConsoleTab) -> some View {
-        NavigationStack {
+        let phoneAgents = tab == .agents && usesPhoneAgentsNavigation
+        return NavigationStack {
             sidebarLists(showing: tab)
                 .environment(\.isSidebarColumn, false)
                 .environment(\.consoleListShowsDisclosure, true)
-                .navigationTitle(tab.title)
-                .navigationBarTitleDisplayMode(.automatic)
+                .navigationTitle(phoneAgents ? "" : tab.title)
+                .navigationBarTitleDisplayMode(phoneAgents ? .inline : .automatic)
                 .toolbar { toolbar(for: tab) }
                 .overlay {
-                    if toolbarHoldsListFilters { filterChoicesAnchor(for: tab) }
+                    if toolbarHoldsListFilters(for: tab) { filterChoicesAnchor(for: tab) }
+                }
+                .navigationDestination(item: phoneAgents ? Bindable(ui).selectedWorkspaceID : .constant(nil)) { _ in
+                    MainActorContent {
+                        if let workspace = selectedWorkspace {
+                            workspaceDetail(workspace)
+                                .navigationTitle(workspace.title)
+                                .navigationBarTitleDisplayMode(.large)
+                                .toolbar {
+                                    if let origin = workspaceLaunchOrigin(workspace) {
+                                        ToolbarItem(placement: .topBarTrailing) {
+                                            workspaceNewAgentButton(origin)
+                                        }
+                                    }
+                                }
+                        }
+                    }
+                    .navigationDestination(isPresented: fullScreenDetailPresented(for: tab, inWorkspace: true)) {
+                        fullScreenDetail(for: tab)
+                    }
                 }
                 .navigationDestination(isPresented: fullScreenDetailPresented(for: tab)) {
-                    if tab == currentTab {
-                        MainActorContent { detail(in: tab) }
-                            .readsVerticalToolbar()
-                            .environment(\.detailTopChromeInset, 0)
-                            .environment(\.detailBarRow, nil)
-                            .environment(\.detailSurfaceEdges, .all)
-                            .environment(\.revealDetailSidebar, nil)
-                            .environment(\.consoleHostFilter, hostFilter)
-                            .environment(\.agentSwitcherScroll, agentSwitcherScroll)
-                            .environment(\.showsDetailBackButton, true)
-                            .environment(\.showsDetailSidebarToggle, false)
-                            .background {
-                                ConsoleDetailDepartureProbe(
-                                    tab: tab,
-                                    request: detailDeparture,
-                                    onLeaveForList: { detailWillLeaveForList(in: tab) }
-                                )
-                                    .frame(width: 0, height: 0)
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
-                            }
-                            .onDisappear { detailColumnDidDisappear(in: tab) }
-                    }
+                    fullScreenDetail(for: tab)
                 }
         }
         .environment(\.detailCrossfade, detailCrossfade)
@@ -650,6 +648,33 @@ extension ConsoleView {
                 chromeScheme: tabBarChromeScheme, hidesBar: hidesTabBar, request: tabBarRequest)
         }
         .toolbarVisibility(hidesTabBar ? .hidden : .automatic, for: .tabBar)
+    }
+
+    @ViewBuilder
+    private func fullScreenDetail(for tab: ConsoleTab) -> some View {
+        if tab == currentTab {
+            MainActorContent { detail(in: tab) }
+                .readsVerticalToolbar()
+                .environment(\.detailTopChromeInset, 0)
+                .environment(\.detailBarRow, nil)
+                .environment(\.detailSurfaceEdges, .all)
+                .environment(\.revealDetailSidebar, nil)
+                .environment(\.consoleHostFilter, hostFilter)
+                .environment(\.agentSwitcherScroll, agentSwitcherScroll)
+                .environment(\.showsDetailBackButton, true)
+                .environment(\.showsDetailSidebarToggle, false)
+                .background {
+                    ConsoleDetailDepartureProbe(
+                        tab: tab,
+                        request: detailDeparture,
+                        onLeaveForList: { detailWillLeaveForList(in: tab) }
+                    )
+                        .frame(width: 0, height: 0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                .onDisappear { detailColumnDidDisappear(in: tab) }
+        }
     }
 
     private func splitColumnView(for tab: ConsoleTab) -> some View {
@@ -673,7 +698,7 @@ extension ConsoleView {
                     .navigationBarTitleDisplayMode(usesSidebarNavigation ? .inline : .automatic)
                     .toolbar { toolbar(for: tab) }
                     .overlay {
-                        if toolbarHoldsListFilters { filterChoicesAnchor(for: tab) }
+                        if toolbarHoldsListFilters(for: tab) { filterChoicesAnchor(for: tab) }
                     }
                     .toolbar(removing: usesSidebarNavigation ? .title : nil)
                     .bottomBar {
@@ -783,7 +808,9 @@ extension ConsoleView {
                 isPresented: tab == .terminals
                     ? Bindable(ui).isTerminalSearchPresented : Bindable(ui).isAgentSearchPresented,
                 placement: .navigationBarDrawer(displayMode: .automatic),
-                prompt: tab == .terminals ? String(localized: "Search Terminals") : String(localized: "Search Agents"))
+                prompt: tab == .terminals ? String(localized: "Search Terminals")
+                    : listPresentation.scope == .workspaces ? String(localized: "Search Workspaces")
+                    : String(localized: "Search Agents"))
             .searchFocused($focusedSearch, equals: tab)
             .sidebarSearchDrawer(following: tab)
             .overlay {
@@ -811,16 +838,40 @@ extension ConsoleView {
     func sidebar(for tab: ConsoleTab) -> some View {
         switch tab {
         case .agents:
-            MainActorContent { content }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottomTrailing) {
-                    MainActorContent { agentHostIssueCornerOverlay }
+            MainActorContent {
+                if usesPhoneAgentsNavigation {
+                    phoneAgentsList
+                } else if let workspace = selectedWorkspace, listPresentation.scope == .workspaces {
+                    workspaceDetail(workspace)
+                } else {
+                    VStack(spacing: 0) {
+                        consoleScopePicker
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                        MainActorContent {
+                            switch listPresentation.scope {
+                            case .agents: content
+                            case .workspaces: workspaceList
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay(alignment: .bottomTrailing) {
+                            MainActorContent { agentHostIssueCornerOverlay }
+                        }
+                    }
+                    .modifier(ConsoleListSearch(
+                        text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
+                        focus: $focusedSearch, tab: .agents,
+                        prompt: listPresentation.scope == .workspaces ? "Search Workspaces" : "Search Agents",
+                        showsField: !usesSidebarNavigation, scrollActivity: ui.agentListScrollActivity))
                 }
-                .modifier(ConsoleListSearch(
-                    text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
-                    focus: $focusedSearch, tab: .agents,
-                    prompt: "Search Agents", showsField: !usesSidebarNavigation,
-                    scrollActivity: ui.agentListScrollActivity))
+            }
+            .onChange(of: selectedWorkspace != nil) { _, exists in
+                if !exists, ui.selectedWorkspaceID != nil {
+                    if usesPhoneAgentsNavigation { clearSelection() }
+                    ui.selectedWorkspaceID = nil
+                }
+            }
         case .terminals:
             if hosts.consoleHosts.isEmpty {
                 noHostsView
@@ -847,6 +898,60 @@ extension ConsoleView {
         case .github, .usage, .hosts, .settings:
             EmptyView()
         }
+    }
+
+    private var phoneAgentsList: some View {
+        VStack(spacing: 0) {
+            consoleScopePicker
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            phoneAgentsSearch
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            ZStack {
+                switch listPresentation.scope {
+                case .agents:
+                    MainActorContent { content }
+                        .transition(reduceMotion ? .identity : .move(edge: .leading))
+                case .workspaces:
+                    MainActorContent { workspaceList }
+                        .transition(reduceMotion ? .identity : .move(edge: .trailing))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: listPresentation.scope)
+            .overlay(alignment: .bottomTrailing) {
+                MainActorContent { agentHostIssueCornerOverlay }
+            }
+        }
+    }
+
+    private var phoneAgentsSearch: some View {
+        let prompt: LocalizedStringKey = listPresentation.scope == .workspaces ? "Search Workspaces" : "Search Agents"
+        return HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(
+                prompt, text: Bindable(ui).agentSearchText, prompt: Text(prompt).foregroundStyle(.secondary))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($focusedSearch, equals: .agents)
+                .onSubmit { focusedSearch = nil }
+                .accessibilityIdentifier("console.agents-search")
+            if !agentSearchText.isEmpty {
+                Button("Clear Search", systemImage: "xmark.circle.fill") { ui.agentSearchText = "" }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(minHeight: 44)
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
     }
 
     var filtersByHost: Bool { Self.hostFilterChoices(in: hosts).count > 1 }
@@ -882,12 +987,12 @@ extension ConsoleView {
     static let listFiltersItemID = "console.list-filters"
     static let listPresentationItemID = "console.list-presentation"
 
-    var toolbarHoldsListFilters: Bool {
-        !usesSidebarNavigation && !usesSplitColumns
+    func toolbarHoldsListFilters(for tab: ConsoleTab) -> Bool {
+        !usesSidebarNavigation && (!usesSplitColumns || (tab == .agents && usesPhoneAgentsNavigation))
     }
 
     func openFilterChoices(for tab: ConsoleTab, from itemID: String) {
-        if toolbarHoldsListFilters {
+        if toolbarHoldsListFilters(for: tab) {
             ui.filterAnchorItem = itemID
             ui.filterAnchorFrame = ui.listBarItems.frame(ofItem: itemID)
         }
@@ -931,7 +1036,8 @@ extension ConsoleView {
             openFilterChoices(for: tab, from: Self.listFiltersItemID)
         } label: {
             Label(
-                tab == .agents ? "Filter Agents" : "Filter by Host",
+                tab == .agents ? (listPresentation.scope == .workspaces ? "Filter Workspaces" : "Filter Agents")
+                    : "Filter by Host",
                 systemImage: isFiltered
                     ? "line.3.horizontal.decrease.circle.fill"
                     : "line.3.horizontal.decrease.circle")
@@ -961,24 +1067,39 @@ extension ConsoleView {
             .accessibilityLabel("Terminal list presentation")
             .accessibilityValue(terminalPresentation.mode.title)
         } else {
+            let showsWorkspaces = listPresentation.scope == .workspaces
             Menu {
-                Picker("Presentation", selection: presentationModeBinding) {
-                    ForEach(ConsoleListPresentationMode.allCases) { @Sendable mode in
-                        Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                if showsWorkspaces {
+                    Picker("Presentation", selection: Binding(
+                        get: { listPresentation.workspaceMode },
+                        set: { listPresentation.selectWorkspaceMode($0) }
+                    )) {
+                        ForEach(ConsoleWorkspaceListMode.allCases) { @Sendable mode in
+                            Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                        }
+                    }
+                } else {
+                    Picker("Presentation", selection: presentationModeBinding) {
+                        ForEach(ConsoleListPresentationMode.allCases) { @Sendable mode in
+                            Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                        }
                     }
                 }
                 if foldsListFilters, offersFilters(for: tab) {
                     Section {
-                        Button("Filter Agents", systemImage: "line.3.horizontal.decrease.circle") {
+                        Button(
+                            showsWorkspaces ? "Filter Workspaces" : "Filter Agents",
+                            systemImage: "line.3.horizontal.decrease.circle"
+                        ) {
                             openFilterChoices(for: tab, from: Self.listPresentationItemID)
                         }
                     }
                 }
             } label: {
-                Label("Presentation", systemImage: listPresentation.mode.systemImage)
+                Label("Presentation", systemImage: "list.bullet")
             }
-            .accessibilityLabel("Agent list presentation")
-            .accessibilityValue(listPresentation.mode.title)
+            .accessibilityLabel(showsWorkspaces ? "Workspace list presentation" : "Agent list presentation")
+            .accessibilityValue(showsWorkspaces ? listPresentation.workspaceMode.title : listPresentation.mode.title)
         }
     }
 
@@ -991,6 +1112,8 @@ extension ConsoleView {
 
     @ToolbarContentBuilder
     func toolbar(for tab: ConsoleTab) -> some ToolbarContent {
+        let phoneAgents = tab == .agents && usesPhoneAgentsNavigation
+        let listPlacement: ToolbarItemPlacement = usesFullScreenPush ? .topBarLeading : .primaryAction
         if usesSidebarNavigation {
             ToolbarItem(placement: .topBarLeading) {
                 SidebarListMenu(
@@ -999,20 +1122,20 @@ extension ConsoleView {
             }
             .toolbarItemBackground(.hidden)
         }
-        if toolbarHoldsListFilters, offersFilters(for: tab), !foldsListFilters {
-            ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
+        if toolbarHoldsListFilters(for: tab), offersFilters(for: tab), !foldsListFilters {
+            ToolbarItem(placement: listPlacement) {
                 filterButton(for: tab)
                     .hoverEffect(.highlight)
                     .accessibilityIdentifier(Self.listFiltersItemID)
             }
         }
-        if toolbarHoldsListFilters, !hosts.consoleHosts.isEmpty {
-            ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
+        if toolbarHoldsListFilters(for: tab), !hosts.consoleHosts.isEmpty {
+            ToolbarItem(placement: listPlacement) {
                 presentationMenu(for: tab)
                     .hoverEffect(.highlight)
                     .accessibilityIdentifier(Self.listPresentationItemID)
             }
-            ToolbarItem(placement: usesFullScreenPush ? .topBarLeading : .primaryAction) {
+            ToolbarItem(placement: listPlacement) {
                 overviewButton(for: tab)
                     .hoverEffect(.highlight)
             }
@@ -1031,7 +1154,7 @@ extension ConsoleView {
                 .buttonStyle(SidebarIconButtonStyle())
             }
             .toolbarItemBackground(.hidden)
-        } else if !usesSplitColumns, !hosts.consoleHosts.isEmpty {
+        } else if phoneAgents || !usesSplitColumns, !hosts.consoleHosts.isEmpty {
             ToolbarItem(placement: .primaryAction) {
                 newItemButton(for: tab).hoverEffect(.highlight)
             }
@@ -1070,6 +1193,12 @@ extension ConsoleView {
             if offersNewItem(on: tab) {
                 if tab == .terminals {
                     Button("New Terminal", systemImage: "plus") { isStartingTerminal = true }
+                } else if !usesPhoneAgentsNavigation, listPresentation.scope == .workspaces,
+                    let workspace = selectedWorkspace
+                {
+                    if let origin = workspaceLaunchOrigin(workspace) {
+                        workspaceNewAgentButton(origin)
+                    }
                 } else {
                     Menu {
                         Button("New Agent", systemImage: "plus") { startAgentRequest = StartAgentRequest() }

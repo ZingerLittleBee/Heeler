@@ -1536,8 +1536,24 @@ package actor HeelerSSHTransport: Transport {
         }
         let (id, client) = try await acquireSessionFileClient()
         do {
+            let readPath: String
+            if let directory = range.containingDirectory {
+                let root = try await client.canonicalPath(directory, timeout: requestTimeout)
+                readPath = try await client.canonicalPath(path, timeout: requestTimeout)
+                let prefix = root.hasSuffix("/") ? root : root + "/"
+                guard readPath.utf8.count > prefix.utf8.count, readPath.utf8.starts(with: prefix.utf8),
+                    let status = try await client.fileStatus(
+                        at: readPath, followSymlinks: false, timeout: requestTimeout),
+                    status.kind == .regular, let size = status.size, size < UInt64(range.maxBytes)
+                else {
+                    await finishSessionFileRead(id: id, retiresChannel: false)
+                    return RemoteFileSlice(data: Data(), length: nil)
+                }
+            } else {
+                readPath = path
+            }
             let slice = try await client.readFileRange(
-                at: path,
+                at: readPath,
                 offset: range.offset,
                 maxBytes: range.maxBytes,
                 skipFileSize: range.skipFileSize,

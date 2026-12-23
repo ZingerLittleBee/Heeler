@@ -22,15 +22,18 @@ package enum HerdrCoreOrganization {
         /// Workspace, which also names an unnamed space.
         package let checkoutDirectories: [String]
         package let automaticTabIDs: Set<String>
+        package let desktopWorkspaceDirectories: [String: String]
 
         package init(
             snapshot: SessionSnapshot,
             checkoutDirectories: [String],
-            automaticTabIDs: Set<String> = []
+            automaticTabIDs: Set<String> = [],
+            desktopWorkspaceDirectories: [String: String] = [:]
         ) {
             self.snapshot = snapshot
             self.checkoutDirectories = checkoutDirectories
             self.automaticTabIDs = automaticTabIDs
+            self.desktopWorkspaceDirectories = desktopWorkspaceDirectories
         }
     }
 
@@ -89,6 +92,7 @@ package enum HerdrCoreOrganization {
         var agents: [AgentInfo] = []
         var checkoutDirectories: [String] = []
         var automaticTabIDs: Set<String> = []
+        var desktopWorkspaceDirectories: [String: String] = [:]
         let listed = (spaces + derived).filter { workspace in
             workspace.tabs.contains { !$0.panes.isEmpty }
         }
@@ -100,6 +104,10 @@ package enum HerdrCoreOrganization {
             let directory =
                 workspace.isDesktopSpace
                 ? firstTerminal(of: workspace).map(liveDirectory) ?? "" : workspace.keyDirectory
+            if workspace.isDesktopSpace {
+                let path = directory.isEmpty ? workspace.folder : directory
+                if !path.isEmpty { desktopWorkspaceDirectories[workspace.id] = path }
+            }
             let isCheckout = !directory.isEmpty && directory != home
             if isCheckout, !checkoutDirectories.contains(directory) {
                 checkoutDirectories.append(directory)
@@ -140,7 +148,8 @@ package enum HerdrCoreOrganization {
                 agents: agents, layouts: [], panes: panes, protocolVersion: 0, tabs: tabs,
                 version: "", workspaces: workspaces),
             checkoutDirectories: checkoutDirectories,
-            automaticTabIDs: automaticTabIDs)
+            automaticTabIDs: automaticTabIDs,
+            desktopWorkspaceDirectories: desktopWorkspaceDirectories)
     }
 
     /// The main checkout is the repository's identity, as a core has no other.

@@ -4,6 +4,589 @@ import HeelerExtensionCore
 import HeelerCore
 import HeelerDomain
 
+extension ConsoleWorkspaceListMode {
+    var title: String {
+        switch self {
+        case .byHost: String(localized: "By Host")
+        case .allWorkspaces: String(localized: "All Workspaces")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .byHost: "server.rack"
+        case .allWorkspaces: "folder"
+        }
+    }
+}
+
+struct ConsoleScopePicker: View {
+    @Binding var scope: ConsoleListScope
+
+    var body: some View {
+        Picker("Presentation", selection: $scope) {
+            Text("Agents").tag(ConsoleListScope.agents)
+            Text("Workspaces").tag(ConsoleListScope.workspaces)
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("console.list-scope")
+    }
+}
+
+struct ConsoleWorkspaceListIcon: View {
+    let glyph: String
+    let color: UInt32
+    let size: CGFloat
+    let image: UIImage?
+
+    init(workspace: ConsoleWorkspaceListItem, size: CGFloat, image: UIImage? = nil) {
+        self.init(glyph: workspace.iconGlyph, color: workspace.iconColor, size: size, image: image)
+    }
+
+    init(glyph: String, color: UInt32, size: CGFloat, image: UIImage? = nil) {
+        self.glyph = glyph
+        self.color = color
+        self.size = size
+        self.image = image
+    }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(verbatim: glyph)
+                    .font(.system(size: size * 0.48, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(Color(
+                        red: Double((color >> 16) & 0xFF) / 255,
+                        green: Double((color >> 8) & 0xFF) / 255,
+                        blue: Double(color & 0xFF) / 255))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.26))
+        .accessibilityHidden(true)
+    }
+}
+
+struct ConsoleWorkspaceListRow: View {
+    private struct Ring {
+        let kind: String
+        let status: AgentStatus
+    }
+
+    let layout: WorkspaceRowLayout
+    private let title: String
+    private let hostName: String
+    private let path: String?
+    private let icon: ConsoleWorkspaceListIcon
+    private let isNested: Bool
+    private let isPinned: Bool
+    private let agentCount: Int
+    private let blockedCount: Int
+    private let rings: [Ring]
+    private static let avatarSize: CGFloat = 34
+
+    init(
+        workspace: ConsoleWorkspaceListItem, layout: WorkspaceRowLayout, path: String?, image: UIImage?
+    ) {
+        self.layout = layout
+        title = workspace.title
+        hostName = workspace.hostName
+        self.path = path
+        icon = ConsoleWorkspaceListIcon(workspace: workspace, size: Self.avatarSize, image: image)
+        isNested = workspace.parentID != nil
+        isPinned = workspace.isPinned
+        agentCount = workspace.agents.count
+        blockedCount = layout.fields.contains(.statusBadge)
+            ? workspace.agents.count { $0.agent.status == .blocked }
+            : 0
+        rings = layout.fields.contains(.agents)
+            ? workspace.agents.prefix(WorkspaceRowLayout.ringLimit(agentCount: agentCount))
+                .map { Ring(kind: $0.agent.kind, status: $0.agent.status) }
+            : []
+    }
+
+    init(previewHostName: String, layout: WorkspaceRowLayout, image: UIImage?) {
+        self.layout = layout
+        title = "Heeler"
+        hostName = previewHostName
+        path = "~/work/heeler"
+        icon = ConsoleWorkspaceListIcon(glyph: "H", color: 0x1B8A7E, size: Self.avatarSize, image: image)
+        isNested = false
+        isPinned = false
+        agentCount = 2
+        blockedCount = 1
+        rings = [Ring(kind: "claude", status: .blocked), Ring(kind: "codex", status: .working)]
+    }
+
+    var body: some View {
+        let rows = layout.visibleRows(agentCount: agentCount, blockedCount: blockedCount, path: path)
+        HStack(spacing: 8) {
+            icon.padding(.trailing, 4)
+            if layout.rows == WorkspaceRowLayout.standard.rows {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(rows.indices, id: \.self) { @Sendable index in
+                        MainActorContent {
+                            if !rows[index].leading.isEmpty { fields(rows[index].leading) }
+                        }
+                    }
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 3) {
+                    ForEach(rows.indices, id: \.self) { @Sendable index in
+                        MainActorContent {
+                            if !rows[index].trailing.isEmpty { fields(rows[index].trailing) }
+                        }
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(rows.indices, id: \.self) { @Sendable index in
+                        MainActorContent {
+                            let row = rows[index]
+                            if !row.leading.isEmpty || !row.trailing.isEmpty {
+                                HStack(spacing: 8) {
+                                    fields(row.leading).layoutPriority(1)
+                                    Spacer(minLength: 0)
+                                    fields(row.trailing)
+                                }
+                            }
+                        }
+                    }
+                }
+                if isPinned && !rows.contains(where: { ($0.leading + $0.trailing).contains(.workspace) }) { pin }
+            }
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+        .padding(.leading, isNested ? 16 : 0)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var pin: some View {
+        Image(systemName: "pin.fill")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Pinned")
+    }
+
+    private func fields(_ fields: [WorkspaceRowField]) -> some View {
+        HStack(spacing: 6) {
+            ForEach(fields) { @Sendable field in MainActorContent { fieldView(field) } }
+        }
+        .font(.caption)
+    }
+
+    @ViewBuilder
+    private func fieldView(_ field: WorkspaceRowField) -> some View {
+        switch field {
+        case .workspace:
+            HStack(spacing: 4) {
+                Text(verbatim: title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if isPinned { pin }
+            }
+        case .host:
+            Text(verbatim: hostName).foregroundStyle(.secondary).lineLimit(1)
+        case .agentCount:
+            Text(agentCount == 1 ? "1 Agent" : "\(agentCount) Agents")
+                .foregroundStyle(.secondary)
+        case .statusBadge:
+            Text("\(blockedCount) blocked")
+                .fontWeight(.semibold)
+                .foregroundStyle(Color(uiColor: AgentStatus.blocked.inkUIColor))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(Color(uiColor: AgentStatus.blocked.tintUIColor).opacity(0.15), in: Capsule())
+                .fixedSize()
+        case .agents:
+            ViewThatFits(in: .horizontal) {
+                ForEach((0...rings.count).reversed(), id: \.self) { @Sendable count in
+                    MainActorContent { agentRings(upTo: count) }
+                }
+            }
+            .accessibilityHidden(true)
+        case .path:
+            if let path {
+                Text(verbatim: path).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+        }
+    }
+
+    private func agentRings(upTo count: Int) -> some View {
+        HStack(spacing: 3) {
+            ForEach(0..<count, id: \.self) { @Sendable index in
+                MainActorContent {
+                    let ring = rings[index]
+                    AgentStatusAvatar(
+                        mark: AgentKindMark(kind: ring.kind), status: ring.status, diameter: Self.avatarSize)
+                }
+            }
+            if agentCount > count {
+                Text("+\(agentCount - count)")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize()
+    }
+}
+
+private struct ConsoleWorkspaceConfiguredRow: View {
+    let workspace: ConsoleWorkspaceListItem
+    let console: ConsoleStore
+    @State private var loadedIcon: (request: ConsoleWorkspaceImages.Request, image: UIImage?)?
+
+    var body: some View {
+        let layout = console.workspaceRowLayouts.layout(for: workspace.hostID)
+        let icon = layout.repositoryIcon
+        let showsPath = layout.fields.contains(.path)
+        let path = showsPath
+            ? console.coreProjection(on: workspace.hostID)?.desktopWorkspacePath(workspace.workspaceID)
+                ?? workspaceDirectory
+            : nil
+        let iconRequest = iconRequest(icon)
+        let image = iconRequest.flatMap {
+            loadedIcon?.request == $0 ? loadedIcon?.image : ConsoleWorkspaceImages.shared.cached($0)
+        }
+        ConsoleWorkspaceListRow(workspace: workspace, layout: layout, path: path, image: image)
+            .task(id: iconRequest) {
+                guard let iconRequest else {
+                    loadedIcon = nil
+                    return
+                }
+                let image = await ConsoleWorkspaceImages.shared.image(
+                    for: iconRequest, read: console.sessionFileReader(for: workspace.hostID)
+                ) {
+                    console.hostStatuses[workspace.hostID] == .connected
+                        && console.hostConnectionGenerations[workspace.hostID] == iconRequest.generation
+                        && console.workspaceRowLayouts.layout(for: workspace.hostID).repositoryIcon == icon
+                }
+                guard !Task.isCancelled else { return }
+                loadedIcon = (iconRequest, image)
+            }
+    }
+
+    private var workspaceDirectory: String {
+        workspace.checkout?.checkoutPath ?? workspace.launchDirectory
+            ?? console.launchDirectory(ofWorkspace: workspace.workspaceID, asked: "", on: workspace.hostID)
+    }
+
+    private func iconRequest(_ icon: WorkspaceRowLayout.RepositoryIcon?) -> ConsoleWorkspaceImages.Request? {
+        guard let icon, icon.isEnabled,
+            console.hostStatuses[workspace.hostID] == .connected,
+            let generation = console.hostConnectionGenerations[workspace.hostID]
+        else { return nil }
+        let directory: String
+        if let core = console.coreProjection(on: workspace.hostID),
+            HerdrCoreOrganization.desktopSpace(ofWorkspace: workspace.workspaceID) != nil
+        {
+            guard let folder = core.desktopWorkspaceFolder(workspace.workspaceID) else { return nil }
+            directory = folder
+        } else {
+            directory = workspaceDirectory
+        }
+        return .init(hostID: workspace.hostID, generation: generation, directory: directory, file: icon.file)
+    }
+}
+
+extension ConsoleView {
+    var workspaceProjection: ConsoleWorkspaceListProjection {
+        ConsoleWorkspaceListProjection(hosts: hosts.consoleHosts, console: console)
+    }
+
+    var selectedWorkspace: ConsoleWorkspaceListItem? {
+        guard let id = ui.selectedWorkspaceID else { return nil }
+        return workspaceProjection.workspace(id)
+    }
+
+    var consoleScopePicker: some View {
+        ConsoleScopePicker(scope: Binding(
+            get: { listPresentation.scope },
+            set: { listPresentation.selectScope($0) }))
+    }
+
+    @ViewBuilder
+    var workspaceList: some View {
+        let projection = workspaceProjection
+        let byHost = listPresentation.workspaceMode == .byHost
+        let groups = byHost ? projection.hostGroups(
+            filteredHostIDs: hostFilter, searchQuery: agentSearchText, statusFilter: listPresentation.statusFilter) : []
+        let rows = byHost ? [] : projection.workspaces(
+            filteredHostIDs: hostFilter, searchQuery: agentSearchText, statusFilter: listPresentation.statusFilter)
+        let hasRows = !rows.isEmpty || groups.contains { !$0.workspaces.isEmpty }
+        let hasHostStatus = groups.contains { !$0.host.issues.isEmpty || $0.host.servers.contains(where: \.isAwaitingSnapshot) }
+        let issues = visibleHostIssues
+        let showsConnectionEmpty = byHost ? issues.contains { $0.severity != .informational } : !issues.isEmpty
+        if hosts.consoleHosts.isEmpty {
+            noHostsView
+        } else if !hasRows, showsConnectionEmpty, listPresentation.statusFilter.isEmpty {
+            let failedServers = byHost ? failedWorkspaceServerIDs(in: issues) : []
+            ConsoleOfflineHostsEmptyView(
+                issues: issues, onShowIssues: { isShowingHostIssues = true },
+                onOpenHost: { openHostIssue($0) },
+                onRetry: byHost
+                    ? (failedServers.isEmpty ? nil : { retryFailedWorkspaceServers(failedServers) })
+                    : { retryVisibleHostIssues(issues) },
+                isRetrying: isRetryingAnyHost(in: issues))
+        } else if !hasRows && !hasHostStatus {
+            if !agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !listPresentation.statusFilter.isEmpty
+            {
+                agentSearchEmptyView(showsWorkspaces: true)
+            } else {
+                ContentUnavailableView {
+                    Label("No Workspaces", systemImage: "folder")
+                } actions: {
+                    if !hostFilter.isEmpty {
+                        Button("Show All Hosts") { listPresentation.clearHostFilter() }
+                            .hoverEffect(.highlight)
+                    }
+                }
+            }
+        } else {
+            let showsHostHeaders = projection.showsHostHeaders(filteredHostIDs: hostFilter)
+            if usesFullScreenPush {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 20) {
+                        if byHost {
+                            ForEach(groups) { @Sendable group in
+                                MainActorContent {
+                                    VStack(alignment: .leading, spacing: 10) {
+                                        if showsHostHeaders {
+                                            workspaceHostHeader(group.host)
+                                        }
+                                        workspaceHostStatusRows(group.host, showsHostHeader: showsHostHeaders)
+                                        workspaceGrid(group.workspaces)
+                                    }
+                                }
+                            }
+                        } else {
+                            workspaceGrid(rows)
+                        }
+                    }
+                    .padding(.horizontal, CGFloat(ConsoleIPadLayoutPolicy.gridHorizontalPadding))
+                    .padding(.vertical, 8)
+                }
+                .background(Color(uiColor: .systemGroupedBackground))
+                .searchDrawerStartsTucked()
+            } else {
+                List {
+                    if byHost {
+                        ForEach(groups) { @Sendable group in
+                            MainActorContent {
+                                Section {
+                                    workspaceHostStatusRows(group.host, showsHostHeader: showsHostHeaders)
+                                    workspaceRows(group.workspaces)
+                                } header: {
+                                    if showsHostHeaders {
+                                        workspaceHostHeader(group.host)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        workspaceRows(rows)
+                    }
+                }
+                .listStyle(.plain)
+                .modifier(ConsoleSidebarListTint())
+                .searchDrawerStartsTucked()
+            }
+        }
+    }
+
+    private func failedWorkspaceServerIDs(in issues: [ConsoleHostStatusPresentation]) -> Set<Host.ID> {
+        Set(issues.flatMap { serverIDs(ofHostContaining: $0.hostID) }.filter {
+            if case .failed = console.hostStatuses[$0] { return true }
+            return false
+        })
+    }
+
+    private func retryFailedWorkspaceServers(_ serverIDs: Set<Host.ID>) {
+        for id in serverIDs {
+            Task {
+                guard case .failed = console.hostStatuses[id] else { return }
+                await reconnectHost(id)
+            }
+        }
+    }
+
+    private func workspaceHostHeader(_ host: ConsoleHostSection) -> some View {
+        Label(host.hostName, systemImage: host.icon.symbolName)
+            .font(.subheadline.weight(.semibold))
+            .textCase(nil)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private func workspaceHostStatusRows(_ host: ConsoleHostSection, showsHostHeader: Bool) -> some View {
+        ForEach(host.issues.filter { $0.severity == .informational }) { @Sendable issue in
+            MainActorContent {
+                ConsoleHostIssueRow(
+                    issue: issue, namesServer: !showsHostHeader || host.servers.count > 1,
+                    onOpenHost: { openHostIssue($0) })
+            }
+        }
+        if host.issues.isEmpty, host.servers.contains(where: \.isAwaitingSnapshot) {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+    }
+
+    private func workspaceGrid(_ workspaces: [ConsoleWorkspaceListItem]) -> some View {
+        LazyVGrid(columns: agentGridColumns, spacing: CGFloat(ConsoleIPadLayoutPolicy.gridRowSpacing)) {
+            ForEach(workspaces) { @Sendable workspace in
+                MainActorContent {
+                    workspaceRow(workspace)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(ListCard.fill, in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
+        }
+    }
+
+    private func workspaceRows(_ workspaces: [ConsoleWorkspaceListItem]) -> some View {
+        ForEach(workspaces) { @Sendable workspace in
+            MainActorContent { workspaceRow(workspace) }
+        }
+    }
+
+    private func workspaceRow(_ workspace: ConsoleWorkspaceListItem) -> some View {
+        Button {
+            focusedSearch = nil
+            clearSelection()
+            ui.selectedWorkspaceID = workspace.id
+        } label: {
+            ConsoleWorkspaceConfiguredRow(workspace: workspace, console: console)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityIdentifier("console.workspace.\(workspace.workspaceID)")
+        .contextMenu {
+            if let key = workspace.pinKeys.first {
+                Button(
+                    PinMenuCopy.workspace(isPinned: workspace.isPinned),
+                    systemImage: PinMenuCopy.symbol(isPinned: workspace.isPinned)
+                ) {
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        console.toggleWorkspacePin(
+                            hostID: workspace.hostID, primaryKey: key, aliasKeys: Array(workspace.pinKeys.dropFirst()))
+                    }
+                }
+            }
+        }
+    }
+
+    func workspaceDetail(_ workspace: ConsoleWorkspaceListItem) -> some View {
+        let origin = workspaceLaunchOrigin(workspace)
+        let keys = makeAgentRowKeys(
+            for: workspace.agents, pass: rowBuilderPass, qualifiers: [:],
+            saved: console.savedChatEntries, hiding: [.workspace])
+        return VStack(spacing: 0) {
+            if !usesPhoneAgentsNavigation {
+                Button("Back to Workspaces", systemImage: "chevron.backward") {
+                    ui.selectedWorkspaceID = nil
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .hoverEffect(.highlight)
+                .accessibilityIdentifier("console.workspace.back")
+
+                HStack(spacing: 12) {
+                    ConsoleWorkspaceListIcon(workspace: workspace, size: 46)
+                    Text(verbatim: workspace.title)
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+
+            if workspace.agents.isEmpty && workspace.terminals.isEmpty {
+                ContentUnavailableView {
+                    Label("This Workspace is Empty", systemImage: "folder")
+                } actions: {
+                    if let origin {
+                        EmptyStateActions {
+                            EmptyStateButton("New Agent", prominence: .primary) {
+                                startAgentRequest = StartAgentRequest(origin: origin)
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                List(selection: selectedItem) {
+                    if !keys.isEmpty {
+                        Section("Agents") {
+                            ForEach(keys, id: \.agent.id) { @Sendable key in
+                                KeyedContent(key: key) {
+                                    agentRow(key, opensByButton: usesFullScreenPush)
+                                }
+                            }
+                        }
+                    }
+                    if !workspace.terminals.isEmpty {
+                        Section("Terminals") {
+                            ForEach(workspace.terminals) { @Sendable terminal in
+                                MainActorContent { workspaceTerminalRow(terminal) }
+                            }
+                        }
+                    }
+                }
+                .listStyle(.plain)
+                .modifier(ConsoleSidebarListTint())
+            }
+        }
+    }
+
+    private func workspaceTerminalRow(_ terminal: ConsoleTerminal) -> some View {
+        Button {
+            openTerminal(terminal, from: .agents, bySidebar: true)
+        } label: {
+            HStack {
+                TerminalRowView(
+                    terminal: terminal, showsTab: true,
+                    isPinned: console.pins.isPinned(hostID: terminal.hostID, paneID: terminal.paneID))
+                Spacer(minLength: 0)
+                ConsoleListRowChevron()
+            }
+            .modifier(ConsoleRowSelectionContent())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .modifier(ConsoleRowSelectionBackground(isSelected: selectedItem.wrappedValue == .terminal(terminal.id)))
+        .hoverEffect(.highlight)
+    }
+
+    func workspaceLaunchOrigin(_ workspace: ConsoleWorkspaceListItem) -> StartAgentStore.LaunchOrigin? {
+        guard !workspace.workspaceID.isEmpty, console.capabilities(for: workspace.hostID).startsAgents
+        else { return nil }
+        let cwd = workspace.launchDirectory ?? workspace.agents.first?.agent.cwd ?? workspace.terminals.first?.pane.cwd
+        return StartAgentStore.LaunchOrigin(
+            hostID: workspace.hostID, workspaceID: workspace.workspaceID,
+            cwd: console.launchDirectory(ofWorkspace: workspace.workspaceID, asked: cwd ?? "", on: workspace.hostID))
+    }
+
+    func workspaceNewAgentButton(_ origin: StartAgentStore.LaunchOrigin) -> some View {
+        Button("New Agent", systemImage: "plus") { startAgentRequest = StartAgentRequest(origin: origin) }
+            .accessibilityIdentifier("console.workspace.new-agent")
+    }
+}
+
 /// The Agents list's By Workspace cards: an inset grouped list, one section
 /// per card, as the Terminals list's By Workspace cards. The list keeps the
 /// other presentations' page, so the cards take a quiet gray.
