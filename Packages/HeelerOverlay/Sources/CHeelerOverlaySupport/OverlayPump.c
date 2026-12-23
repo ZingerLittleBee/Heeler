@@ -15,9 +15,9 @@
 #include <unistd.h>
 
 #define PUMP_BUFFER_SIZE (64 * 1024)
+#define PUMP_SOCKET_BUFFER_SIZE (64 * 1024)
 #define PUMP_WAIT_SLICE_MIN_MS 1
 #define PUMP_WAIT_SLICE_MAX_MS 25
-#define PUMP_ACTIVE_WINDOW_MS 200
 #define PUMP_STALL_BUDGET_MS 90000
 #define PUMP_DRAIN_BUDGET_MS 2000
 #define CONNECT_SLICE_MS 50
@@ -584,11 +584,11 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
     };
 
     long long stalled_since = 0;
-    long long last_progress_ms = monotonic_ms();
-    int slice_ms = PUMP_WAIT_SLICE_MIN_MS;
+    int wait_slice = PUMP_WAIT_SLICE_MIN_MS;
     int remote_claimed_writable = 0;
     int remote_stalled_write = 0;
     int poll_remote_next = 1;
+    int prev_made_progress = 0;
 
     while (!atomic_load(&pump->stop)) {
         int want_read[2];
@@ -603,7 +603,9 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
             break;
         }
 
-        int progressed = 0;
+        int made_progress = 0;
+        int state_changed = 0;
+        int remote_read = 0;
         int failed = -1;
         int send_blocked[2] = {0, 0};
 
@@ -616,13 +618,20 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
             ssize_t received = ends[i].ops->recv(ends[i].fd, buffer->data + buffer->end, space);
             if (received > 0) {
                 buffer->end += (size_t)received;
-                progressed = 1;
+                made_progress = 1;
+                if (i == 1) {
+                    remote_read = 1;
+                }
             } else if (received == 0) {
                 ends[i].read_eof = 1;
-                progressed = 1;
+                state_changed = 1;
             } else if (received == IO_FAILED && failed < 0) {
                 failed = i;
             }
+        }
+
+        if (remote_read) {
+            remote_stalled_write = 0;
         }
 
         for (int i = 0; i < 2; i++) {
@@ -638,7 +647,7 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
                         remote_stalled_write = 0;
                         remote_claimed_writable = 0;
                     }
-                    progressed = 1;
+                    made_progress = 1;
                 } else if (sent == IO_FAILED && failed < 0) {
                     failed = i;
                 } else if (sent == IO_WOULD_BLOCK) {
@@ -664,19 +673,21 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
             if (ends[i].read_eof && buffer_pending(&buffers[i]) == 0 && !ends[1 - i].write_shut) {
                 ends[1 - i].ops->shutdown_write(ends[1 - i].fd);
                 ends[1 - i].write_shut = 1;
-                progressed = 1;
+                state_changed = 1;
             }
         }
 
-        long long now = monotonic_ms();
-        if (progressed) {
-            last_progress_ms = now;
+        if (made_progress || state_changed) {
             stalled_since = 0;
-            slice_ms = PUMP_WAIT_SLICE_MIN_MS;
+            if (made_progress) {
+                wait_slice = PUMP_WAIT_SLICE_MIN_MS;
+                prev_made_progress = 1;
+            }
             continue;
         }
 
         if (send_blocked[0] || send_blocked[1]) {
+            long long now = monotonic_ms();
             if (stalled_since == 0) {
                 stalled_since = now;
             } else if (now - stalled_since > PUMP_STALL_BUDGET_MS) {
@@ -684,11 +695,6 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
             }
         } else {
             stalled_since = 0;
-        }
-
-        for (int i = 0; i < 2; i++) {
-            want_read[i] = !ends[i].read_eof && buffer_space(&buffers[i]) > 0;
-            want_write[i] = !ends[i].write_shut && buffer_pending(&buffers[1 - i]) > 0;
         }
 
         int local_wait_read = want_read[0];
@@ -699,29 +705,33 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
         int wait_local = local_wait_read || local_wait_write;
         int wait_remote = remote_wait_read || remote_wait_write;
 
-        int has_pending = buffer_pending(&buffers[0]) > 0 || buffer_pending(&buffers[1]) > 0;
-        int recently_active = (now - last_progress_ms) < PUMP_ACTIVE_WINDOW_MS;
-        int prolonged_stall = stalled_since > 0 && (now - stalled_since) >= PUMP_DRAIN_BUDGET_MS;
-        int keep_fast_poll = recently_active || (has_pending && !prolonged_stall);
-        int wait_slice = keep_fast_poll ? PUMP_WAIT_SLICE_MIN_MS : slice_ms;
+        int wait_on_remote = 0;
+        if (wait_remote && !wait_local) {
+            wait_on_remote = 1;
+        } else if (wait_remote && wait_local) {
+            wait_on_remote = poll_remote_next;
+        }
 
-        if (has_pending || (wait_local && wait_remote)) {
-            int local_ready = 0;
-            int local_status = zt_poll_local(
-                pump, ends[0].fd, local_wait_read, local_wait_write, 0, &local_ready);
-            if (local_status < 0) {
-                break;
-            }
-            if (local_status > 0) {
-                if ((local_ready & READY_ERROR) && !(local_ready & READY_READ)) {
-                    zt_pump_drain(pump, &ends[1], &buffers[0]);
+        int has_pending = buffer_pending(&buffers[0]) > 0 || buffer_pending(&buffers[1]) > 0;
+        int probe_other = prev_made_progress || (has_pending && !remote_stalled_write);
+        prev_made_progress = 0;
+
+        if (probe_other && wait_local && wait_remote) {
+            if (wait_on_remote) {
+                int local_ready = 0;
+                int local_status = zt_poll_local(
+                    pump, ends[0].fd, local_wait_read, local_wait_write, 0, &local_ready);
+                if (local_status < 0) {
                     break;
                 }
-                slice_ms = PUMP_WAIT_SLICE_MIN_MS;
-                continue;
-            }
-
-            if (wait_remote) {
+                if (local_status > 0) {
+                    if ((local_ready & READY_ERROR) && !(local_ready & READY_READ)) {
+                        zt_pump_drain(pump, &ends[1], &buffers[0]);
+                        break;
+                    }
+                    continue;
+                }
+            } else {
                 int remote_ready = zt_wait(ends[1].fd, remote_wait_read, remote_wait_write, 0);
                 if (atomic_load(&pump->stop)) {
                     break;
@@ -734,7 +744,6 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
                     if (remote_ready & READY_WRITE) {
                         remote_claimed_writable = 1;
                     }
-                    slice_ms = PUMP_WAIT_SLICE_MIN_MS;
                     continue;
                 }
             }
@@ -744,11 +753,7 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
             break;
         }
 
-        int wait_on_remote = 0;
-        if (wait_remote && !wait_local) {
-            wait_on_remote = 1;
-        } else if (wait_remote && wait_local) {
-            wait_on_remote = poll_remote_next;
+        if (wait_remote && wait_local) {
             poll_remote_next = !poll_remote_next;
         }
 
@@ -765,10 +770,9 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
                 if (ready & READY_WRITE) {
                     remote_claimed_writable = 1;
                 }
-                remote_stalled_write = 0;
-                slice_ms = PUMP_WAIT_SLICE_MIN_MS;
                 continue;
             }
+            remote_stalled_write = 0;
         } else {
             int local_timeout = (!wait_remote && !send_blocked[1]) ? -1 : wait_slice;
             int local_ready = 0;
@@ -782,20 +786,13 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
                     zt_pump_drain(pump, &ends[1], &buffers[0]);
                     break;
                 }
-                remote_stalled_write = 0;
-                slice_ms = PUMP_WAIT_SLICE_MIN_MS;
                 continue;
             }
         }
 
-        remote_stalled_write = 0;
-        if (keep_fast_poll) {
-            slice_ms = PUMP_WAIT_SLICE_MIN_MS;
-        } else {
-            slice_ms *= 2;
-            if (slice_ms > PUMP_WAIT_SLICE_MAX_MS) {
-                slice_ms = PUMP_WAIT_SLICE_MAX_MS;
-            }
+        wait_slice *= 2;
+        if (wait_slice > PUMP_WAIT_SLICE_MAX_MS) {
+            wait_slice = PUMP_WAIT_SLICE_MAX_MS;
         }
     }
 
@@ -845,16 +842,10 @@ static int set_nonblocking(int fd) {
 }
 
 static void configure_socket_buffers(int fd) {
-    static const int options[] = {SO_SNDBUF, SO_RCVBUF};
-    static const int sizes[] = {256 * 1024, 128 * 1024, 64 * 1024};
-    for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
-        for (size_t j = 0; j < sizeof(sizes) / sizeof(sizes[0]); j++) {
-            int requested = sizes[j];
-            if (setsockopt(fd, SOL_SOCKET, options[i], &requested, sizeof(requested)) == 0) {
-                break;
-            }
-        }
-    }
+    int requested = PUMP_SOCKET_BUFFER_SIZE;
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &requested, sizeof(requested));
+    requested = PUMP_SOCKET_BUFFER_SIZE;
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &requested, sizeof(requested));
 }
 
 static int pump_start(

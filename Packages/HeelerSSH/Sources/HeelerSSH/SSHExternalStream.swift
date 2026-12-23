@@ -42,20 +42,20 @@ public final class SSHExternalStream: SSHByteTransport, @unchecked Sendable {
     }
 
     private static func configureBufferSizes(_ descriptor: Int32) {
-        for option in [SO_SNDBUF, SO_RCVBUF] {
-            for size: Int32 in [256 * 1_024, 128 * 1_024, 64 * 1_024] {
-                var requested = size
-                if setsockopt(
-                    descriptor,
-                    SOL_SOCKET,
-                    option,
-                    &requested,
-                    socklen_t(MemoryLayout<Int32>.size)) == 0
-                {
-                    break
-                }
-            }
-        }
+        var requested: Int32 = 64 * 1_024
+        _ = setsockopt(
+            descriptor,
+            SOL_SOCKET,
+            SO_SNDBUF,
+            &requested,
+            socklen_t(MemoryLayout<Int32>.size))
+        requested = 64 * 1_024
+        _ = setsockopt(
+            descriptor,
+            SOL_SOCKET,
+            SO_RCVBUF,
+            &requested,
+            socklen_t(MemoryLayout<Int32>.size))
     }
 
     func takeDescriptor() throws -> Int32 {
