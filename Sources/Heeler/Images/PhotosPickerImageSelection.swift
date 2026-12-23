@@ -116,17 +116,98 @@ extension PickedMedia {
 
 extension AgentComposerSession {
     func pasteClipboard(into kind: DraftKind = .message) {
-        pasteClipboard(.current(), into: kind)
+        let pasteboard = UIPasteboard.general
+        if let videoType = ClipboardAttachment.preferredVideoType(in: pasteboard.types) {
+            pasteClipboard(
+                .file(ClipboardVideoSelection.current(from: pasteboard, preferredType: videoType)),
+                into: kind)
+            return
+        }
+        composer(for: kind).enqueueImages([Self.currentClipboardImageSelection(pasteboard: pasteboard)])
+    }
+
+    private static func currentClipboardImageSelection(
+        pasteboard: UIPasteboard
+    ) -> any ImageSelection {
+        guard pasteboard.hasImages else {
+            return ClipboardImageSelection(content: .noImage)
+        }
+        let listed = Set(pasteboard.types)
+        if let type = ClipboardImageSelection.encodedTypes.first(where: { listed.contains($0.identifier) }) {
+            if let data = pasteboard.data(forPasteboardType: type.identifier), !data.isEmpty {
+                return ClipboardImageSelection(content: .image(data))
+            }
+            return ClipboardImageSelection(content: .unreadable)
+        }
+        guard let image = pasteboard.image else {
+            return ClipboardImageSelection(content: .unreadable)
+        }
+        return DeferredClipboardImageSelection(image: image)
     }
 }
 
-extension ClipboardAttachment {
-    @MainActor
-    static func current(pasteboard: UIPasteboard = .general) -> ClipboardAttachment {
-        if let videoType = preferredVideoType(in: pasteboard.types) {
-            return .file(ClipboardVideoSelection.current(from: pasteboard, preferredType: videoType))
+private func isWithinSourcePixelLimit(_ cgImage: CGImage) -> Bool {
+    let (pixelCount, overflow) = cgImage.width.multipliedReportingOverflow(by: cgImage.height)
+    return !overflow
+        && pixelCount <= ImagePreparer.maximumSourcePixelCount
+        && cgImage.width <= 65_535
+        && cgImage.height <= 65_535
+}
+
+private struct DeferredClipboardImageSelection: ImageSelection {
+    let image: UIImage
+
+    func loadData() async throws -> Data {
+        try Task.checkCancellation()
+        let data: Data?
+        if let cgImage = image.cgImage {
+            guard isWithinSourcePixelLimit(cgImage) else {
+                throw ImagePreparationError.sourceTooLarge
+            }
+            let transparent = ImagePreparer.hasTransparentPixels(cgImage)
+            try Task.checkCancellation()
+            let sourceImage = Self.boundedImage(image, cgImage: cgImage, transparent: transparent)
+            try Task.checkCancellation()
+            data = transparent
+                ? sourceImage.pngData()
+                : sourceImage.jpegData(compressionQuality: 0.95)
+        } else {
+            data = image.pngData()
         }
-        return .image(ClipboardImageSelection.current(pasteboard: pasteboard))
+        guard let data, !data.isEmpty else {
+            throw ImagePreparationError.clipboardUnreadable
+        }
+        return data
+    }
+
+    private static func boundedImage(
+        _ image: UIImage,
+        cgImage: CGImage,
+        transparent: Bool
+    ) -> UIImage {
+        let maxEdge = ImagePreparer.maximumLongEdge
+        let longEdge = max(cgImage.width, cgImage.height)
+        guard longEdge > maxEdge else { return image }
+        let scale = Double(maxEdge) / Double(longEdge)
+        let width = max(1, Int((Double(cgImage.width) * scale).rounded()))
+        let height = max(1, Int((Double(cgImage.height) * scale).rounded()))
+        let alphaInfo: CGImageAlphaInfo = transparent ? .premultipliedLast : .noneSkipLast
+        guard
+            let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: alphaInfo.rawValue).rawValue)
+        else {
+            return image
+        }
+        context.interpolationQuality = .high
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let scaled = context.makeImage() else { return image }
+        return UIImage(cgImage: scaled, scale: 1, orientation: image.imageOrientation)
     }
 }
 
@@ -460,21 +541,5 @@ struct ClipboardVideoSelection: FileSelection {
             }
             progress?.cancel()
         }
-    }
-}
-
-extension ClipboardImageSelection {
-    @MainActor
-    static func current(pasteboard: UIPasteboard = .general) -> ClipboardImageSelection {
-        guard pasteboard.hasImages else { return ClipboardImageSelection(content: .noImage) }
-        let listed = Set(pasteboard.types)
-        let data: Data? =
-            if let type = encodedTypes.first(where: { listed.contains($0.identifier) }) {
-                pasteboard.data(forPasteboardType: type.identifier)
-            } else {
-                pasteboard.image?.pngData()
-            }
-        guard let data, !data.isEmpty else { return ClipboardImageSelection(content: .unreadable) }
-        return ClipboardImageSelection(content: .image(data))
     }
 }

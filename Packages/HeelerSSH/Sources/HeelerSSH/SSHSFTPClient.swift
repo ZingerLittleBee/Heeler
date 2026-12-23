@@ -266,6 +266,23 @@ public final class SSHSFTPFile: Sendable {
             onProgress: onProgress)
     }
 
+    public func writeStream(
+        expectedBytes: Int64? = nil,
+        timeout: Duration,
+        maximumDuration: Duration? = nil,
+        nextChunk: @escaping @Sendable () async throws -> Data?,
+        onProgress: (@Sendable (Int) async -> Void)? = nil
+    ) async throws {
+        try await driver.writeSFTPFileStream(
+            sftpID: sftpID,
+            fileID: fileID,
+            expectedBytes: expectedBytes,
+            timeout: timeout,
+            maximumDuration: maximumDuration,
+            nextChunk: nextChunk,
+            onProgress: onProgress)
+    }
+
     /// Closes only this file handle. Idempotent.
     public func close(timeout: Duration) async throws {
         let shouldClose = closed.withLock { closed in
