@@ -228,6 +228,7 @@ struct ConsoleTabBarBridge: UIViewRepresentable {
 struct ConsoleDetailDepartureProbe: UIViewControllerRepresentable {
     let tab: ConsoleTab
     let request: Request
+    let onDepart: (UIViewControllerTransitionCoordinator, UIWindow) -> Void
     let onLeaveForList: () -> Void
 
     @MainActor
@@ -263,24 +264,31 @@ struct ConsoleDetailDepartureProbe: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> ProbeController {
-        let controller = ProbeController(onLeaveForList: onLeaveForList)
+        let controller = ProbeController(onDepart: onDepart, onLeaveForList: onLeaveForList)
         request.probes[tab] = WeakProbe(value: controller)
         return controller
     }
 
     func updateUIViewController(_ controller: ProbeController, context: Context) {
+        controller.onDepart = onDepart
         controller.onLeaveForList = onLeaveForList
         request.probes[tab] = WeakProbe(value: controller)
     }
 
     static func dismantleUIViewController(_ controller: ProbeController, coordinator: ()) {
+        controller.onDepart = { _, _ in }
         controller.onLeaveForList = {}
     }
 
     final class ProbeController: UIViewController {
+        fileprivate var onDepart: (UIViewControllerTransitionCoordinator, UIWindow) -> Void
         fileprivate var onLeaveForList: () -> Void
 
-        init(onLeaveForList: @escaping () -> Void) {
+        init(
+            onDepart: @escaping (UIViewControllerTransitionCoordinator, UIWindow) -> Void,
+            onLeaveForList: @escaping () -> Void
+        ) {
+            self.onDepart = onDepart
             self.onLeaveForList = onLeaveForList
             super.init(nibName: nil, bundle: nil)
         }
@@ -302,6 +310,7 @@ struct ConsoleDetailDepartureProbe: UIViewControllerRepresentable {
                 let list = navigationController?.viewControllers.first,
                 departure.viewController(forKey: .to) === list
             else { return }
+            if let window = view.window { onDepart(departure, window) }
             guard departure.isInteractive else { return onLeaveForList() }
             departure.notifyWhenInteractionChanges { [weak self] context in
                 guard !context.isCancelled else { return }

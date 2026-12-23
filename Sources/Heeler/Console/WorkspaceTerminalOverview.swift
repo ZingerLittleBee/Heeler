@@ -8,6 +8,30 @@ enum TerminalOverviewPick {
     case newTerminal
 }
 
+struct HomeOverviewEntry: Identifiable, Equatable {
+    let tab: ConsoleTab
+    let visit: TerminalOverviewVisit
+
+    var id: ConsoleTab { tab }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.tab == rhs.tab && lhs.visit === rhs.visit
+    }
+}
+
+@MainActor
+final class TerminalOverviewVisit {
+    let previews = TerminalPreviewStore()
+    private(set) var page: TerminalOverviewScope?
+    private(set) var offsets: [TerminalOverviewScope: CGFloat] = [:]
+    var liveOffsets: [TerminalOverviewScope: CGFloat] = [:]
+
+    func leave(on page: TerminalOverviewScope) {
+        self.page = page
+        offsets = liveOffsets
+    }
+}
+
 @MainActor
 final class TerminalPreviewStore {
     enum Preview {
@@ -190,6 +214,7 @@ struct WorkspaceTerminalOverview: View {
     var hostLatency: (@MainActor () -> Duration?)? = nil
     var detailCrossfade: DetailCrossfade? = nil
     var zoomFillsWindow = false
+    var visit: TerminalOverviewVisit? = nil
     let onSelect: (ConsoleTerminal) -> Void
     var onNewTerminal: (() -> Void)?
     let onClose: () -> Void
@@ -197,7 +222,8 @@ struct WorkspaceTerminalOverview: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var mountedWindow = WindowReference()
-    @State private var previews = TerminalPreviewStore()
+    @State private var ownVisit = TerminalOverviewVisit()
+    @State private var gridPositions: [TerminalOverviewScope: ScrollPosition] = [:]
     @State private var thumbnailFrames = TerminalOverviewThumbnailFrames()
     @State private var pickedScope: TerminalOverviewScope?
     @ScaledMetric(relativeTo: .footnote) private var compactColumnWidth: CGFloat = 150
@@ -213,6 +239,10 @@ struct WorkspaceTerminalOverview: View {
     }
 
     private var scope: TerminalOverviewScope { pickedScope ?? initialScope }
+
+    private var shownVisit: TerminalOverviewVisit { visit ?? ownVisit }
+
+    private var previews: TerminalPreviewStore { shownVisit.previews }
 
     var body: some View {
         let keys = terminals.map(previewKey)
@@ -322,7 +352,22 @@ struct WorkspaceTerminalOverview: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .onAppear { proxy.scrollTo(selectedPaneID, anchor: .center) }
+            .scrollPosition(
+                Binding(
+                    get: { gridPositions[page] ?? ScrollPosition() },
+                    set: { gridPositions[page] = $0 }))
+            .onScrollGeometryChange(for: CGFloat.self) {
+                $0.contentOffset.y + $0.contentInsets.top
+            } action: { _, offset in
+                shownVisit.liveOffsets[page] = offset
+            }
+            .onAppear {
+                if let offset = shownVisit.offsets[page] {
+                    gridPositions[page] = ScrollPosition(y: offset)
+                } else {
+                    proxy.scrollTo(selectedPaneID, anchor: .center)
+                }
+            }
         }
     }
 
@@ -393,6 +438,7 @@ struct WorkspaceTerminalOverview: View {
     }
 
     private func select(_ terminal: ConsoleTerminal, zoomingFrom id: TerminalOverviewThumbnailFrames.ID) {
+        shownVisit.leave(on: id.page)
         guard let detailCrossfade, let window = mountedWindow.window, let frame = thumbnailFrames.frames[id],
               detailCrossfade.beginZoom(
                   from: DetailCrossfade.ZoomSource(
@@ -658,7 +704,7 @@ extension View {
 }
 
 extension ConsoleView {
-    func homeOverview(from entry: ConsoleTab) -> some View {
+    func homeOverview(from entry: HomeOverviewEntry) -> some View {
         let inventory = console.terminals
         let agentTerminals = Dictionary(
             inventory.compactMap { pane in pane.agentID.map { ($0, pane) } },
@@ -668,11 +714,11 @@ extension ConsoleView {
                 .shells(filteredHostIDs: hostFilter, searchQuery: ui.terminalSearchText)
         let key: (ConsoleTerminal) -> String = { "\($0.hostID.uuidString)/\($0.paneID)" }
         let byKey = Dictionary(listed.map { (key($0), $0) }, uniquingKeysWith: { first, _ in first })
-        let offersNewTerminal = entry == .terminals && offersNewItem(on: .terminals)
+        let offersNewTerminal = entry.tab == .terminals && offersNewItem(on: .terminals)
         return WorkspaceTerminalOverview(
             terminals: listed,
             selectedPaneID: "",
-            initialScope: entry == .terminals ? .terminals : .agents,
+            initialScope: entry.visit.page ?? (entry.tab == .terminals ? .terminals : .agents),
             previewKey: key,
             agentStatus: { [console] in console.agentStatus(of: $0) },
             opensOnChat: { [console, detailSurface] target in
@@ -694,18 +740,23 @@ extension ConsoleView {
             },
             detailCrossfade: detailCrossfade,
             zoomFillsWindow: splitVisibility(for: currentTab).selectionOpensDetailAlone,
+            visit: entry.visit,
             onSelect: { target in
                 ui.homeOverviewPick = .terminal(target)
+                ui.homeOverviewOrigin = pushesDetailOverList ? entry : nil
                 ui.homeOverview = nil
             },
             onNewTerminal: offersNewTerminal ? {
                 ui.homeOverviewPick = .newTerminal
                 ui.homeOverview = nil
             } : nil,
-            onClose: { ui.homeOverview = nil })
+            onClose: { ui.homeOverview = nil }
+        )
+        .onAppear { detailCrossfade.returnDidLand() }
     }
 
     func completeHomeOverview() {
+        detailCrossfade.returnDidUnwind()
         guard let pick = ui.homeOverviewPick else { return }
         ui.homeOverviewPick = nil
         switch pick {

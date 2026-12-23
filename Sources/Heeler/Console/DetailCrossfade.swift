@@ -33,6 +33,9 @@ final class DetailCrossfade {
     static let zoomLandingGrace: Duration = .milliseconds(300)
     static let zoomLandingRadius: CGFloat = 38
     static let zoomOutline: CGFloat = 1
+    static let returnDuration: TimeInterval = 0.35
+    static let returnShadowOpacity: Float = 0.18
+    static let returnShadowRadius: CGFloat = 14
 
     struct ZoomSource {
         let frame: CGRect
@@ -49,11 +52,13 @@ final class DetailCrossfade {
     private(set) var cover: UIView?
     private var fallback: Task<Void, Never>?
     private var zoom: Zoom?
+    private var isReturning = false
+    private var pendingReturn: (@MainActor () -> Void)?
 
     var isZooming: Bool { zoom != nil }
 
     func beginSwap(in window: UIWindow) {
-        guard zoom == nil else { return }
+        guard zoom == nil, !isReturning else { return }
         discardCover()
         // The last presented frame: the state change this accompanies has
         // not been committed yet, so this is the leaving screen.
@@ -134,6 +139,76 @@ final class DetailCrossfade {
         return true
     }
 
+    func beginReturn(
+        in window: UIWindow, alongside departure: UIViewControllerTransitionCoordinator, fades: Bool,
+        onCancel: @escaping @MainActor () -> Void
+    ) -> Bool {
+        guard let page = window.rootViewController?.view.snapshotView(afterScreenUpdates: false)
+        else { return false }
+        discardCover()
+        let cover = UIView(frame: window.bounds)
+        cover.accessibilityElementsHidden = true
+        cover.layer.zPosition = 1
+        page.frame = cover.bounds
+        page.layer.shadowOpacity = fades ? 0 : Self.returnShadowOpacity
+        page.layer.shadowRadius = Self.returnShadowRadius
+        page.layer.shadowOffset = .zero
+        page.layer.shadowPath = UIBezierPath(rect: page.bounds).cgPath
+        cover.addSubview(page)
+        window.addSubview(cover)
+        let isRightToLeft = window.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let leave: @MainActor () -> Void = {
+            if fades {
+                page.alpha = 0
+            } else {
+                page.frame.origin.x = isRightToLeft ? -cover.bounds.width : cover.bounds.width
+            }
+        }
+        guard departure.isInteractive else {
+            self.cover = cover
+            isReturning = true
+            pendingReturn = leave
+            reveal(after: Self.revealFallback)
+            return true
+        }
+        let isQueued = departure.animateAlongsideTransition(in: cover) { _ in
+            leave()
+        } completion: { [weak self] context in
+            guard let self, self.cover === cover else { return }
+            guard context.isCancelled else { return self.discardCover() }
+            page.frame = cover.bounds
+            page.alpha = 1
+            window.bringSubviewToFront(cover)
+            onCancel()
+            self.reveal(after: Self.revealFallback)
+        }
+        guard isQueued else {
+            cover.removeFromSuperview()
+            return false
+        }
+        self.cover = cover
+        isReturning = true
+        return true
+    }
+
+    func returnDidLand() {
+        guard let leave = pendingReturn, let cover else { return }
+        pendingReturn = nil
+        fallback?.cancel()
+        fallback = nil
+        UIView.animate(springDuration: Self.returnDuration, bounce: 0) {
+            leave()
+        } completion: { [weak self] _ in
+            guard let self, self.cover === cover else { return }
+            self.discardCover()
+        }
+    }
+
+    func returnDidUnwind() {
+        guard isReturning else { return }
+        discardCover()
+    }
+
     func zoomDidLand() {
         guard let zoom, !zoom.hasLanded else { return }
         self.zoom?.hasLanded = true
@@ -142,6 +217,7 @@ final class DetailCrossfade {
 
     func contentDidAppear() {
         if let zoom, !zoom.hasLanded { return }
+        guard !isReturning else { return }
         reveal()
     }
 
@@ -162,6 +238,8 @@ final class DetailCrossfade {
         fallback?.cancel()
         fallback = nil
         zoom = nil
+        isReturning = false
+        pendingReturn = nil
         guard let cover else { return }
         self.cover = nil
         UIView.animate(
@@ -177,6 +255,8 @@ final class DetailCrossfade {
         fallback?.cancel()
         fallback = nil
         zoom = nil
+        isReturning = false
+        pendingReturn = nil
         cover?.removeFromSuperview()
         cover = nil
     }
