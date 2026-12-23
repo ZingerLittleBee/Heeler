@@ -173,6 +173,11 @@ private struct ChatSwarmMemberPage: View {
         .onChange(of: reader.isLoadingEarlier) { _, isLoading in
             if !isLoading { lookForStart() }
         }
+        .onChange(of: isSettled) { _, isSettled in
+            guard !isSettled else { return }
+            isPlaced = false
+            placement &+= 1
+        }
         .onChange(of: isHostConnected, initial: true) { _, isConnected in
             guard !isPlaced else { return }
             stopsLookingForStart = !isConnected
@@ -329,13 +334,8 @@ private struct ChatSwarmMemberPage: View {
             captions[last]?.footer = Self.noSteps
         }
         notes.show(captions)
-        let wasSettled = isSettled
         conversation = merged
         conversationRevision &+= 1
-        guard wasSettled, !isSettled else { return }
-        isPlaced = false
-        earlierPages = 0
-        placement &+= 1
     }
 
     private func lookForStart() {
@@ -360,6 +360,7 @@ private struct ChatSwarmMemberPage: View {
             let target = conversation.received[brief] == nil ? conversation.entries.first?.id : brief
             if let target { controller.placeAtTop(target) }
         }
+        earlierPages = 0
         isPlaced = true
     }
 }
