@@ -1070,6 +1070,7 @@ private struct ChatToolRow: View {
         case .todo: Image(systemName: "checklist")
         case .mcp: Image(systemName: "puzzlepiece.extension")
         case .image: Image(systemName: "photo")
+        case .coordination: Image(systemName: "point.3.connected.trianglepath.dotted")
         case .other: Image(systemName: "wrench.and.screwdriver")
         }
     }
