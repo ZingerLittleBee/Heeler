@@ -42,8 +42,11 @@ struct ChatSwarmLineRow: View {
     let strip: ChatSwarmStrip
     let isCondensed: Bool
 
+    private static let rotationStart = Date(timeIntervalSinceReferenceDate: 0)
+    private static let rotationInterval: TimeInterval = 4
+
     var body: some View {
-        TimelineView(.everyMinute) { context in
+        TimelineView(.periodic(from: Self.rotationStart, by: Self.rotationInterval)) { context in
             ChatSwarmLineContent(strip: strip, isCondensed: isCondensed, date: context.date)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [stage = strip.stage] height in
