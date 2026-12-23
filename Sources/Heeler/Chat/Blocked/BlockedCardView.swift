@@ -1229,9 +1229,15 @@ private struct BlockedCollapsedBar: View {
             .buttonStyle(.borderless)
             .disabled(!store.canStop)
         }
-        Button {
-            store.isCollapsed = false
-        } label: {
+        BlockedShowButton { store.isCollapsed = false }
+    }
+}
+
+struct BlockedShowButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             Label("Show", systemImage: "chevron.up")
                 .labelStyle(.titleAndIcon)
                 .padding(.horizontal, 12)
@@ -1356,7 +1362,7 @@ enum BlockedCardStyle {
 /// What a dialog asks about, in a column as wide for every glyph so titles
 /// line up. The column grows with the text, or a large glyph would reach
 /// the title beside it.
-private struct BlockedCardSymbol: View {
+struct BlockedCardSymbol: View {
     let name: String
     @ScaledMetric(relativeTo: .body) private var width: CGFloat = 22
 
@@ -1820,7 +1826,7 @@ struct BlockedOptionPreview: View {
 
 /// A file dialog's content: an edit's lines tinted by their `+` or `-`
 /// mark, which follows the line number.
-private struct BlockedChangeBox: View {
+struct BlockedChangeBox: View {
     let lines: [String]
     let marksChanges: Bool
 

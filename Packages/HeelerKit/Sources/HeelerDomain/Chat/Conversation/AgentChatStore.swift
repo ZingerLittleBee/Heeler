@@ -37,6 +37,7 @@ package struct AgentChatSource: Sendable {
     package var forgetSwitch: (@MainActor @Sendable () -> Void)? = nil
     /// The Agent's pane, which a Blocked card reads and answers.
     package var screen: BlockedScreenIO = .unavailable
+    package var memberApprovals: AgyMemberApprovalIO? = nil
     /// A herdr-core Host reports no session, so Chat checks the Agent's process
     /// in place of `agentInfo`, and only when Chat opens or an event says the
     /// answer may have changed, never on a timer (ADR 0034).
@@ -305,6 +306,10 @@ package final class AgentChatStore {
         /// before standing in for a missing parent `SYSTEM_MESSAGE`.
         package var agySubagentIdleSettle: TimeInterval = 5
         package var backgroundWorkStaleness = ChatBackgroundWork.Staleness()
+        package var swarmWake: Duration = .seconds(1)
+        package var swarmRetry: Duration = .seconds(5)
+        package var swarmHidden: Duration = .seconds(10)
+        package var swarmResting: Duration = .seconds(30)
 
         package init(
             activeInterval: Duration = .seconds(1),
@@ -428,9 +433,7 @@ package final class AgentChatStore {
     /// Built timeline rows, Markdown memos, and measured row heights kept
     /// across surface mounts while this Agent's Chat store lives.
     package let timeline = ChatTimelineModel()
-    /// Pre-parsed Swarm Board Markdown memos and measured card heights kept
-    /// across Swarm tab switches and sheet presentations.
-    package let swarmBoard = ChatSwarmBoardModel()
+    package let swarm = ChatSwarmModel()
     /// The conversation as last read, or why there is none.
     package private(set) var conversation: ChatConversationSnapshot
     /// Whether a Chat view is showing this conversation.
@@ -449,6 +452,7 @@ package final class AgentChatStore {
     }
     /// The dialog the Agent waits on while herdr reports it Blocked.
     package let blocked: BlockedCardStore
+    package let memberApprovals: AgyMemberApprovalStore
     package let sideNote: SideNoteStore?
     /// Output read again for expanded tool rows in this conversation.
     package private(set) var outputs = ChatToolOutputs()
@@ -498,9 +502,6 @@ package final class AgentChatStore {
                 && statuses[send.id] == .awaiting
         }
     }
-    /// Antigravity CLI's native Swarm (`members.json`, `board.jsonl`, member
-    /// transcripts, and narrator `view.json`), as last read.
-    package private(set) var agySwarm: AgySwarmSnapshot?
     package private(set) var agySideQuestions: AgySideQuestionSnapshot?
     package private(set) var sideChat = ChatSideChat()
     @ObservationIgnored private var stoppingSideQuestions: [UUID: Task<ChatSideQuestionControl.Outcome, Never>] = [:]
@@ -509,7 +510,7 @@ package final class AgentChatStore {
     @ObservationIgnored private var sideQuestionsHoldActivePace = false
     package private(set) var artifacts = ChatArtifactSnapshot()
     /// Isolated boolean for `ChatTurnSignals.isBackgroundWorkRunning` so 1-second
-    /// Swarm / Background Work progress updates do not invalidate `AgentChatSurfaceView`.
+    /// Background Work progress updates do not invalidate `AgentChatSurfaceView`.
     package private(set) var isBackgroundWorkRunningForTurns = false
 
     /// Whether a visible Chat is still confirming its initial transcript open
@@ -537,12 +538,12 @@ package final class AgentChatStore {
     package var shouldPreemptBackgroundPrefetch: Bool {
         isPerformingForegroundInitialLoad || isPerformingPreemptingVisibleStep || hasPendingPreemptingVisibleRead
     }
-    @ObservationIgnored private var warmedPrefetchKey: (generation: Int, revision: Int)?
+    @ObservationIgnored private var warmedPrefetchKey: (generation: Int, revision: Int, turns: Int)?
     @ObservationIgnored private var prefetchEntriesRevision = 0
 
     package var hasRunningBackgroundWork: Bool {
         isHostConnected
-            && ((backgroundWork.holdsActivePace && canRetireBackgroundWork) || agySwarm?.holdsActivePace == true)
+            && ((backgroundWork.holdsActivePace && canRetireBackgroundWork) || swarm.holdsActivePace)
     }
 
     private var canRetireBackgroundWork: Bool {
@@ -872,6 +873,8 @@ package final class AgentChatStore {
         }
     }
 
+    @ObservationIgnored private var hasRunSinceEvidence = false
+
     private static func awaitsFirstPrompt(_ reason: ChatUnavailableReason?) -> Bool {
         guard case .noConversationYet? = reason else { return false }
         return true
@@ -1035,7 +1038,17 @@ package final class AgentChatStore {
     /// Live SFTP and screen evidence for Antigravity CLI Background Work.
     @ObservationIgnored private var agyFileEvidence: [String: ChatBackgroundWorkEvidence] = [:]
     @ObservationIgnored private var agyScreenEvidence: [String: ChatBackgroundWorkEvidence] = [:]
-    @ObservationIgnored private var rawAgySwarm: AgySwarmSnapshot?
+    @ObservationIgnored private var swarmState: AgySwarmState?
+    @ObservationIgnored private var hintedSwarmMembers: Set<String> = []
+    @ObservationIgnored private var hasFreshSwarmState = false
+    @ObservationIgnored private var isSwarmStateCurrent = false
+    @ObservationIgnored private var swarmReadOffset: UInt64?
+    @ObservationIgnored private var swarmLoop: Task<Void, Never>?
+    @ObservationIgnored private var swarmLoopID: UUID?
+    @ObservationIgnored private var finishingSwarmLoop: Task<Void, Never>?
+    @ObservationIgnored private var swarmSleeper: Task<Void, Never>?
+    @ObservationIgnored private var swarmRest = Duration.zero
+    @ObservationIgnored private var isSwarmLookDue = false
     @ObservationIgnored private var rawAgySideQuestions: AgySideQuestionSnapshot?
     @ObservationIgnored private var artifactSideScan = ChatArtifactSideScanResult()
     @ObservationIgnored private var artifactRefreshTask: Task<Void, Never>?
@@ -1123,6 +1136,7 @@ package final class AgentChatStore {
         self.resolution = resolution
         conversation = ChatConversationSnapshot()
         blocked = BlockedCardStore(program: program, io: source.screen)
+        memberApprovals = AgyMemberApprovalStore(io: source.memberApprovals)
         sideNote = SideNote.isDrawn(by: program) ? SideNoteStore(io: source.screen, program: program) : nil
         if source.requiresIndependentInputSession, !program.pinsComposerToSession {
             blocked.captureSessionCheck = { [weak self] in
@@ -1174,6 +1188,10 @@ package final class AgentChatStore {
                 return true
             }
         }
+        if program == .agy {
+            blocked.agyConversation = { [weak self] in self?.agyRootSessionID }
+            memberApprovals.onClosedBeforeAnswer = { [weak blocked = self.blocked] in blocked?.noteClosedPrompt() }
+        }
         blocked.update(activity: ChatAgentActivity(agent.status))
         sideNote?.update(activity: ChatAgentActivity(agent.status))
         blocked.update(awaitingSession: resolution == .noSession)
@@ -1192,6 +1210,9 @@ package final class AgentChatStore {
     /// its own token, so one window leaving does not stop another's.
     package func show(_ viewer: UUID = AgentChatStore.soleViewer) {
         if viewers.isEmpty {
+            if hasRunSinceEvidence, awaitsEvidence, resolution == .noSession {
+                conversation.phase = .locating
+            }
             consecutiveAgentRefreshLinkFailures = 0
             needsFastInitialOpen = true
             if conversation.readFailure != nil {
@@ -1225,7 +1246,9 @@ package final class AgentChatStore {
             wake()
         }
         startLoop()
+        wakeSwarm()
         blocked.show()
+        memberApprovals.show()
         sideNote?.show()
     }
 
@@ -1240,7 +1263,9 @@ package final class AgentChatStore {
         needsUserRequestedVisibleRead = false
         stopLoop()
         startLoop(afterPause: true)
+        if !swarm.holdsActivePace { stopSwarmLoop() }
         blocked.hide()
+        memberApprovals.hide()
         sideNote?.hide()
     }
 
@@ -1251,7 +1276,9 @@ package final class AgentChatStore {
     package func suspend() {
         isSuspended = true
         stopLoop()
+        stopSwarmLoop()
         blocked.suspend()
+        memberApprovals.suspend()
         sideNote?.suspend()
     }
 
@@ -1263,7 +1290,9 @@ package final class AgentChatStore {
         needsAgyScreenCheck = true
         refreshCodexModelCatalogIfNeeded()
         startLoop()
+        if watchesSwarm { wakeSwarm() }
         blocked.resume()
+        memberApprovals.resume()
         sideNote?.resume()
     }
 
@@ -1288,14 +1317,13 @@ package final class AgentChatStore {
         stopLoop()
         cancelOutputReads()
         timeline.reset()
-        swarmBoard.reset()
         blocked.end()
+        memberApprovals.end()
         sideNote?.end()
         backgroundWork = ChatBackgroundWork()
         retiredStripWork.removeAll()
         retiredStripStepsOffset = nil
-        rawAgySwarm = nil
-        agySwarm = nil
+        resetSwarm()
         rawAgySideQuestions = nil
         agySideQuestions = nil
         sideQuestionsHoldActivePace = false
@@ -1315,7 +1343,6 @@ package final class AgentChatStore {
         guard !isVisible else { return }
         warmedPrefetchKey = nil
         timeline.reset()
-        swarmBoard.reset()
         if !outputs.isEmpty {
             outputs = ChatToolOutputs()
         }
@@ -1324,7 +1351,7 @@ package final class AgentChatStore {
     private func warmTimelineFromPrefetch() async {
         guard !isVisible, !conversation.transcript.entries.isEmpty else { return }
         if source.hasVisibleChatOnHost?() == true { return }
-        let key = (generation: conversationGeneration, revision: conversation.revision)
+        let key = (generation: conversationGeneration, revision: conversation.revision, turns: timelineTurnsRevision)
         if let warmedPrefetchKey, warmedPrefetchKey == key { return }
         let transcript = conversation.transcript
         let markedEntries = outputs.marking(blocked.history.marking(transcript.entries))
@@ -1346,7 +1373,7 @@ package final class AgentChatStore {
                 pending: [],
                 older: conversation.older,
                 entriesRevision: prefetchEntriesRevision),
-            turns: transcript.turns,
+            turns: timelineTurns,
             precedingTurnEnd: transcript.precedingTurnEnd,
             signals: signals,
             isReady: isReady)
@@ -1558,10 +1585,8 @@ package final class AgentChatStore {
         outputReads.removeAll()
     }
 
-    /// Reads the tail window of one Antigravity CLI Swarm member's full
-    /// transcript for the Swarm sheet's read-only worker conversation peek.
-    package func loadSwarmWorkerTranscript(
-        conversationID: String, isWorking: Bool, loadsEarlier: Bool = false
+    package func loadSwarmConversation(
+        conversationID: String, isWorking: Bool, loadsEarlier: Bool
     ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
         guard program == .agy, case .following = conversation.phase, isHostConnected, let engine else {
             return .failure(.notFollowing)
@@ -1570,13 +1595,147 @@ package final class AgentChatStore {
             of: conversationID, isWorking: isWorking, loadsEarlier: loadsEarlier)
     }
 
-    package func loadSwarmWorkerOutput(
+    package func loadSwarmConversationOutput(
         conversationID: String, tool: ChatToolActivity
     ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
         guard program == .agy, case .following = conversation.phase, isHostConnected, let engine else {
             return .failure(.notFollowing)
         }
         return await engine.agySwarmOutput(of: conversationID, tool: tool)
+    }
+
+    private var watchesSwarm: Bool {
+        isVisible || swarm.holdsActivePace || swarmState?.holdsActivePace == true
+    }
+
+    private var canReadSwarm: Bool {
+        guard program == .agy, engine != nil, !hasEnded, !isSuspended, isHostConnected, !isAwaitingSession,
+            case .following = conversation.phase, !conversation.isFromCache, conversation.readFailure == nil
+        else { return false }
+        return swarmState != nil || conversation.transcript.hasSwarmActivity || !conversation.readsFromStart
+    }
+
+    private var swarmAgentStatus: AgySwarmAgentStatus {
+        switch agent.status {
+        case .working: .working
+        case .blocked: .blocked
+        case .idle, .done, .error: .idle
+        default: conversation.transcript.turns.last.map { $0.ending == nil } == true ? .working : .idle
+        }
+    }
+
+    private func followSwarm() {
+        guard canReadSwarm else { return }
+        let hasNewSteps = swarmReadOffset != conversation.readOffset && newestTurnConcernsSwarm
+        swarmReadOffset = conversation.readOffset
+        if swarmLoop == nil {
+            if hasNewSteps || watchesSwarm { startSwarmLoop() }
+        } else if isVisible, hasNewSteps && swarmRest > .seconds(2) || swarmState != nil && !isSwarmStateCurrent {
+            wakeSwarm()
+        }
+    }
+
+    private var newestTurnConcernsSwarm: Bool {
+        guard swarmState?.rounds.last?.isFinished == true else { return true }
+        guard let turn = conversation.transcript.turns.last?.swarm else { return false }
+        return turn.isWake || !turn.added.isEmpty || !turn.posts.isEmpty
+    }
+
+    private func wakeSwarm() {
+        isSwarmLookDue = true
+        if swarmLoop == nil {
+            startSwarmLoop()
+        } else {
+            swarmSleeper?.cancel()
+        }
+    }
+
+    private func startSwarmLoop() {
+        guard swarmLoop == nil, canReadSwarm else { return }
+        let previous = finishingSwarmLoop
+        finishingSwarmLoop = nil
+        let id = UUID()
+        swarmLoopID = id
+        swarmLoop = Task { [weak self] in
+            await previous?.value
+            while !Task.isCancelled {
+                guard let self, self.canReadSwarm, let engine = self.engine else { break }
+                if !self.isVisible {
+                    await self.source.yieldToVisibleChat?()
+                    guard !Task.isCancelled, self.canReadSwarm, engine === self.engine else { break }
+                }
+                self.isSwarmLookDue = false
+                let look = await engine.lookAtAgySwarm(agent: self.swarmAgentStatus)
+                guard !Task.isCancelled, engine === self.engine else { break }
+                self.takeSwarm(look)
+                guard self.watchesSwarm else { break }
+                await self.pauseSwarm(for: self.swarmPause(after: look))
+            }
+            guard let self, self.swarmLoopID == id else { return }
+            self.swarmLoop = nil
+            self.swarmLoopID = nil
+        }
+    }
+
+    private func stopSwarmLoop() {
+        guard let swarmLoop else { return }
+        swarmLoop.cancel()
+        swarmSleeper?.cancel()
+        finishingSwarmLoop = swarmLoop
+        self.swarmLoop = nil
+        swarmLoopID = nil
+    }
+
+    private func pauseSwarm(for duration: Duration) async {
+        let rest = isSwarmLookDue ? min(duration, timing.swarmWake) : duration
+        swarmRest = rest
+        let sleeper = Task<Void, Never> { try? await Task.sleep(for: rest) }
+        swarmSleeper = sleeper
+        await sleeper.value
+        swarmSleeper = nil
+    }
+
+    private func swarmPause(after look: AgySwarmLook?) -> Duration {
+        guard isVisible else { return timing.swarmHidden }
+        if let look { return look.nextLook ?? timing.swarmResting }
+        return swarmState != nil || conversation.transcript.hasSwarmActivity ? timing.swarmRetry : timing.swarmResting
+    }
+
+    private func takeSwarm(_ look: AgySwarmLook?) {
+        guard let look else { return }
+        swarmState = look.state
+        hintedSwarmMembers = look.hintedMembers
+        hasFreshSwarmState = true
+        refreshBackgroundWork()
+        if !isVisible { startLoop(afterPause: true) }
+    }
+
+    private func publishSwarm(isLive: Bool) {
+        guard hasReadLive, let swarmState else {
+            swarm.reset()
+            return
+        }
+        let isFresh = hasFreshSwarmState
+        hasFreshSwarmState = false
+        isSwarmStateCurrent = isLive && (isFresh || isSwarmStateCurrent)
+        guard isFresh || swarm.isLive != isSwarmStateCurrent else { return }
+        swarm.apply(swarmState, isLive: isSwarmStateCurrent)
+        var told: [String: Int] = [:]
+        for post in swarm.posts where post.isAgent {
+            for name in post.recipients { told[name] = post.seq }
+        }
+        memberApprovals.update(
+            members: swarm.members, hinted: hintedSwarmMembers, told: told, isLive: isSwarmStateCurrent)
+    }
+
+    private func resetSwarm() {
+        stopSwarmLoop()
+        swarmState = nil
+        hintedSwarmMembers = []
+        hasFreshSwarmState = false
+        isSwarmStateCurrent = false
+        swarmReadOffset = nil
+        swarm.reset()
     }
 
     package var supportsSideChat: Bool {
@@ -1750,8 +1909,10 @@ package final class AgentChatStore {
         refreshBackgroundWork()
         guard isConnected else {
             if isWatchingWhileHidden { stopLoop() }
+            stopSwarmLoop()
             return
         }
+        if watchesSwarm { wakeSwarm() }
         // Whatever happened meanwhile sent no event this Chat saw, and opens
         // that failed while offline backed off against no Host rather than a
         // missing transcript.
@@ -2074,6 +2235,7 @@ package final class AgentChatStore {
         guard statusChanged else { return }
         reconcileRetiredStripContent()
         let activity = ChatAgentActivity(next.status)
+        if [.working, .blocked].contains(activity) { hasRunSinceEvidence = true }
         blocked.update(activity: activity)
         sideNote?.update(activity: activity)
         noteActivity(activity)
@@ -2087,6 +2249,7 @@ package final class AgentChatStore {
         if activity == .working, previous != .working, previous != .blocked { turnStartedAt = now() }
         returnChecked = []
         lastActivity = now()
+        refreshSwarmRelays()
         // A turn starting or ending is when a session changes (`/clear`,
         // `/resume`), when a missing transcript appears, and when a turn
         // after an undo writes to the thread's new file. A dialog opening
@@ -2100,6 +2263,7 @@ package final class AgentChatStore {
         nextOpen = nil
         failedOpens = 0
         wake()
+        if isVisible || swarmState != nil { wakeSwarm() }
     }
 
     /// Working to Blocked or back: a dialog the turn opened, or its answer.
@@ -2462,12 +2626,6 @@ package final class AgentChatStore {
                     agyFileEvidence = stampingEndPromptOffsets(fileEvidence, previous: agyFileEvidence)
                 }
             }
-            if snapshot.transcript.hasSwarmActivity || !snapshot.readsFromStart || rawAgySwarm != nil {
-                let swarm = await engine.followAgySwarm()
-                if engine === self.engine {
-                    rawAgySwarm = swarm
-                }
-            }
         }
         if olderRequest == nil, ChatSideQuestionRules.supports(program), polled || opened,
             case .following = snapshot.phase, snapshot.readFailure == nil
@@ -2706,7 +2864,9 @@ package final class AgentChatStore {
     /// while hidden until they finish so the Console's Working adaptation
     /// clears on time.
     private var watchesBackgroundWorkWhileHidden: Bool {
-        program.promotesBackgroundWorkToWorking && hasRunningBackgroundWork
+        guard program.promotesBackgroundWorkToWorking else { return false }
+        if hasRunningBackgroundWork { return true }
+        return isHostConnected && conversation.readFailure != nil && swarmState?.holdsActivePace == true
     }
 
     private var shouldRunLoop: Bool {
@@ -2834,7 +2994,7 @@ package final class AgentChatStore {
         // herdr can report the Agent idle while its program still runs
         // work in the background.
         if backgroundWork.holdsActivePace
-            || agySwarm?.holdsActivePace == true
+            || swarm.holdsActivePace
             || agySideQuestions?.holdsActivePace == true
             || sideQuestionsHoldActivePace
             || sideChat.isAnswering
@@ -2873,7 +3033,8 @@ package final class AgentChatStore {
         }
         // Devin can replace the ACP writer during /resume without changing
         // the pane's status or the last session reported by a hook.
-        let watchesForeground = isVisible && (program == .amp || program == .devin)
+        let watchesForeground = isVisible
+            && (program == .amp || program == .devin || (program == .agy && agent.status == .unknown))
         guard source.sessionEvidence == nil || watchesForeground else { return false }
         let interval: TimeInterval
         if engine == nil || isUnavailable || consecutiveAgentRefreshLinkFailures > 0 {
@@ -3062,6 +3223,7 @@ package final class AgentChatStore {
 
     private func adoptEvidence(_ evidence: ChatSessionEvidence, droid: DroidDialogTarget? = nil) {
         if program.pinsComposerToSession { displayedDroidTarget = droid }
+        hasRunSinceEvidence = false
         if let amp = source.files.amp {
             if let before = ampBinding, let after = amp.current, before != after,
                 before.binding.thread == after.binding.thread {
@@ -3130,7 +3292,9 @@ package final class AgentChatStore {
                 leaveUnconfirmedConversation()
             } else if resolution != .noSession {
                 adopt(.noSession)
-            } else if !isAwaitingSession {
+            } else if isAwaitingSession {
+                conversation.phase = awaitingPhase
+            } else {
                 showUnavailable()
             }
         }
@@ -3485,9 +3649,19 @@ package final class AgentChatStore {
         evidenceReason ?? (staleSession == nil ? .noSession(program) : .startScreen(program))
     }
 
-    /// Whether the conversation shows `awaitingReason`.
-    private var showsAwaitingReason: Bool {
+    private var awaitsEvidence: Bool {
+        source.sessionEvidence != nil
+            && (evidenceReason == nil || hasRunSinceEvidence && Self.awaitsFirstPrompt(evidenceReason))
+    }
+
+    private var awaitingPhase: ChatConversationSnapshot.Phase {
+        awaitsEvidence ? .locating : .unavailable(awaitingReason)
+    }
+
+    private var showsAwaitingPhase: Bool {
         switch conversation.phase {
+        case .locating:
+            source.sessionEvidence != nil
         case .unavailable(.noSession), .unavailable(.startScreen), .unavailable(.cannotTellSession),
             .unavailable(.multipleSessions), .unavailable(.noConversationYet),
             .unavailable(.cannotTellSessionOnWindows), .unavailable(.cannotReadProcessesOnWindows),
@@ -3505,7 +3679,7 @@ package final class AgentChatStore {
         noteFollow()
         blocked.update(awaitingSession: next == .noSession)
         if !replacingAgent, isAwaitingSession {
-            conversation.phase = .unavailable(awaitingReason)
+            conversation.phase = awaitingPhase
             conversation.isFromCache = !conversation.transcript.entries.isEmpty
             if conversation.older == .loading { conversation.older = .available }
             olderRequest = nil
@@ -3516,7 +3690,7 @@ package final class AgentChatStore {
         if !replacingAgent, source.sessionEvidence == nil, program == .agy, agyRootSessionID != nil,
             case .bound(let reference) = next, reference.program == .agy
         {
-            if showsAwaitingReason {
+            if showsAwaitingPhase {
                 conversation.phase = .locating
                 appliedRevision = nil
                 nextOpen = nil
@@ -3581,7 +3755,7 @@ package final class AgentChatStore {
         guard target != followed || force else {
             if target == nil {
                 showUnavailable()
-            } else if showsAwaitingReason {
+            } else if showsAwaitingPhase {
                 // Resume the same timeline rather than changing its identity
                 // or clearing the entries while the Host is being read.
                 conversation.phase = .locating
@@ -3609,6 +3783,7 @@ package final class AgentChatStore {
             && (previousFollowed == nil
                 || (sameSession && previousPhase == .unavailable(.awaitingFirstMessage(program))))
         blocked.displayedInputSessionChanged()
+        memberApprovals.reset()
         droidTaskStops.removeAll()
         agyRootSessionID = nil
         agySessionFamily = []
@@ -3651,8 +3826,7 @@ package final class AgentChatStore {
         claudeTeammateEvidence = [:]
         agyFileEvidence = [:]
         agyScreenEvidence = [:]
-        rawAgySwarm = nil
-        agySwarm = nil
+        resetSwarm()
         rawAgySideQuestions = nil
         agySideQuestions = nil
         sideQuestionsHoldActivePace = false
@@ -3662,7 +3836,6 @@ package final class AgentChatStore {
         if !artifacts.isEmpty || artifacts.isIncomplete || artifacts.directoryFailure != nil || artifacts.isScanningEarlier {
             artifacts = ChatArtifactSnapshot()
         }
-        swarmBoard.reset()
         needsAgyScreenCheck = true
         lastAgyScreenCheck = nil
         backgroundWork = ChatBackgroundWork()
@@ -3677,7 +3850,7 @@ package final class AgentChatStore {
             conversation = ChatConversationSnapshot(
                 phase: startsAwaitingFirstMessage ? .unavailable(.awaitingFirstMessage(program)) : .locating)
             if let unfollowedGeneration { adoptSends(of: unfollowedGeneration) }
-            if isAwaitingSession { conversation.phase = .unavailable(awaitingReason) }
+            if isAwaitingSession { conversation.phase = awaitingPhase }
             updateReadFailure()
         }
     }
@@ -3696,7 +3869,7 @@ package final class AgentChatStore {
         var next = ChatConversationSnapshot()
         // Before its first check a core Agent still may bind, with no herdr to
         // wait for: it stays looking.
-        if source.sessionEvidence == nil || evidenceReason != nil, let reason = unavailableReason {
+        if !awaitsEvidence, let reason = unavailableReason {
             next.phase = .unavailable(reason)
         }
         next.readFailure = agentRefreshFailure
@@ -4192,7 +4365,7 @@ package final class AgentChatStore {
         let next = resolveReported(session)
         guard next != resolution else {
             // herdr reports none: Chat waits for one, as for any program.
-            if isAwaitingSession { conversation.phase = .unavailable(awaitingReason) }
+            if isAwaitingSession { conversation.phase = awaitingPhase }
             return
         }
         adopt(next)
@@ -4398,7 +4571,7 @@ package final class AgentChatStore {
         _ = applyClaimedPrompts(to: &next.transcript, layoutGeneration: next.layoutGeneration)
         _ = hideWithdrawnEntries(in: &next.transcript)
         next.readFailure = transcriptReadFailure ?? agentRefreshFailure
-        if isAwaitingSession { next.phase = .unavailable(awaitingReason) }
+        if isAwaitingSession { next.phase = awaitingPhase }
         if olderRequest != nil, next.older == .available { next.older = .loading }
         if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
         if conversation.isFromCache, !next.isFromCache, artifactSideScan.directoryItems.isEmpty,
@@ -4479,27 +4652,7 @@ package final class AgentChatStore {
             : ChatBackgroundWork()
         if next != backgroundWork { backgroundWork = next }
         reconcileRetiredStripContent()
-        let nextSwarm: AgySwarmSnapshot?
-        if hasReadLive, var raw = rawAgySwarm {
-            let effectiveLive = isLive && isHostConnected
-            if !effectiveLive {
-                raw.isLive = false
-                raw.systemAlerts = []
-                for index in raw.members.indices where !raw.members[index].isKilled {
-                    raw.members[index].status = .waiting
-                    raw.members[index].isStuck = false
-                    raw.members[index].activity = nil
-                    raw.members[index].failure = nil
-                }
-            }
-            nextSwarm = raw
-        } else {
-            nextSwarm = nil
-        }
-        if nextSwarm != agySwarm {
-            agySwarm = nextSwarm
-            swarmBoard.warm(swarm: nextSwarm)
-        }
+        publishSwarm(isLive: isLive && isHostConnected)
         let nextSideQuestions: AgySideQuestionSnapshot?
         if hasReadLive, var raw = rawAgySideQuestions, !raw.items.isEmpty {
             let effectiveLive = isLive && isHostConnected
@@ -4519,13 +4672,71 @@ package final class AgentChatStore {
         if !(isLive && isHostConnected), sideQuestionsHoldActivePace {
             sideQuestionsHoldActivePace = false
         }
-        let nextRunningForTurns =
-            next.rows.contains { $0.isRunning && !$0.isStale } || nextSwarm?.holdsActivePace == true
+        let nextRunningForTurns = next.rows.contains { $0.isRunning && !$0.isStale }
         if nextRunningForTurns != isBackgroundWorkRunningForTurns {
             isBackgroundWorkRunningForTurns = nextRunningForTurns
         }
         notifyRunningBackgroundWorkIfNeeded()
+        refreshTimelineTurns()
+        followSwarm()
     }
+
+    @ObservationIgnored private var turnSwarms = ChatTurnSwarmResolver()
+    package private(set) var timelineTurnsRevision = 0
+    package private(set) var swarmRelays: [ChatSwarmRelay] = []
+    @ObservationIgnored private var relayTimeout: Task<Void, Never>?
+
+    package var timelineTurns: [ChatTurn] {
+        turnSwarms.marking(conversation.transcript.turns, conversation: conversationGeneration)
+    }
+
+    private func refreshTimelineTurns() {
+        guard program == .agy else { return }
+        let hasChanged = turnSwarms.update(
+            conversation.transcript.turns, conversation: conversationGeneration, revision: conversation.revision,
+            swarm: swarm)
+        refreshSwarmRelays()
+        guard hasChanged else { return }
+        timelineTurnsRevision &+= 1
+        let shown = turnSwarms.shown
+        Task { [engine] in await engine?.keepTurnSwarms(shown) }
+    }
+
+    private func refreshSwarmRelays() {
+        relayTimeout?.cancel()
+        relayTimeout = nil
+        let prompts = turnSwarms.unpassedPrompts
+        let patience = relayPatience(for: prompts)
+        var relays: [ChatSwarmRelay] = []
+        if patience > 0 {
+            relays = prompts.compactMap { id in
+                guard case .user(let message)? = conversation.transcript.entries.last(where: { $0.id == id })?.content
+                else { return nil }
+                return ChatSwarmRelay(prompt: message.text, swarm: swarm)
+            }
+        }
+        if swarmRelays != relays { swarmRelays = relays }
+        guard !relays.isEmpty, patience.isFinite else { return }
+        relayTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(patience)) } catch { return }
+            self?.refreshSwarmRelays()
+        }
+    }
+
+    private func relayPatience(for prompts: [ChatEntryID]) -> TimeInterval {
+        guard let newest = prompts.last else { return 0 }
+        switch ChatAgentActivity(agent.status) {
+        case .working, .blocked: return .infinity
+        case .idle, .unknown: break
+        }
+        let askedAt = conversation.transcript.turns.last { $0.firstEntryID == newest }?.startedAt
+        let sinceAsked = askedAt.map { now().timeIntervalSince($0) } ?? 0
+        let sinceStep = lastActivity.map { now().timeIntervalSince($0) } ?? sinceAsked
+        return min(Self.quietRelayInterval - sinceStep, Self.longestQuietRelay - sinceAsked)
+    }
+
+    private static let quietRelayInterval: TimeInterval = 30
+    private static let longestQuietRelay: TimeInterval = 600
 
     private var isForegroundTurnActiveForStrip: Bool {
         switch agent.status {

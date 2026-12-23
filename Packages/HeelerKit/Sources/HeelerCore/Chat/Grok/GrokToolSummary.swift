@@ -40,7 +40,7 @@ package struct GrokToolSummary: Equatable, Sendable {
             title = texts.isEmpty ? nil : texts.joined(separator: " · ")
         case .todo:
             title = String(localized: "Update todos")
-        case .image, .other:
+        case .image, .coordination, .other:
             title = nil
         }
         let shownTitle = title.flatMap { $0.isEmpty ? nil : $0 } ?? Self.fallback(call)

@@ -40,6 +40,7 @@ struct ChatTimelineActions {
     /// An earlier user message lies above the reading viewport.
     var previousMessageAvailabilityChanged: @MainActor (Bool) -> Void = { _ in }
     var pinnedPromptChanged: @MainActor (ChatRow?) -> Void = { _ in }
+    var openSwarm: @MainActor (ChatSwarmPanelState.Target) -> Void = { _ in }
 }
 
 /// Hands a row's interactions back to the controller that owns the list.
@@ -65,6 +66,7 @@ struct ChatRowActions {
     var previewFile: (@MainActor (String, String?) -> Void)?
     /// Opens a link to the Host's loopback interface; false when it is not one.
     var openHostLink: @MainActor (URL) -> Bool = { _ in false }
+    var openSwarm: @MainActor (ChatSwarmPanelState.Target) -> Void = { _ in }
 }
 
 /// A pull past the timeline's top, as the Load Earlier row shows it.
@@ -514,7 +516,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
                 self?.previewImage(path, title: title, thumbnail: thumbnail)
             },
             previewFile: actions.offersFiles ? actions.previewFile : nil,
-            openHostLink: { [weak self] link in self?.actions.openHostLink(link) ?? false })
+            openHostLink: { [weak self] link in self?.actions.openHostLink(link) ?? false },
+            openSwarm: { [weak self] target in self?.actions.openSwarm(target) })
     }
 
     private func previewImage(_ path: String, title: String? = nil, thumbnail: UIImage?) {
@@ -653,7 +656,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         openHeaders = openHeaders.filter { header in
             switch header {
             case .turn(let id), .group(let id), .liveGroup(let id): allRows[.entry(id)] != nil
-            case .liveTurn, .entry, .pending, .olderHistory: false
+            case .liveTurn, .entry, .pending, .olderHistory, .swarm: false
             }
         }
         let previousShownIDs = dataSource.snapshot().itemIdentifiers
@@ -1110,6 +1113,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         loadViewIfNeeded()
         guard layout.trailingReserve != width else { return }
         layout.trailingReserve = width
+        collectionView.setNeedsLayout()
+    }
+
+    func setRestsAtTop(_ restsAtTop: Bool) {
+        loadViewIfNeeded()
+        guard layout.restsAtTop != restsAtTop else { return }
+        layout.restsAtTop = restsAtTop
         collectionView.setNeedsLayout()
     }
 

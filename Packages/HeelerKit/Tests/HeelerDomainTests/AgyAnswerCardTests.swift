@@ -69,7 +69,7 @@ struct AgyAnswerCardTests {
             sendKeys: { keys in await host.press(keys) },
             paste: { _ in },
             recordAnswer: { kind in await host.record(kind) })
-        io.answerAgy = { request in try await host.deliver(request) }
+        io.answerAgy = { request, _ in try await host.deliver(request) }
         return BlockedCardStore(program: .agy, io: io, clock: ManualClock().clock)
     }
 
@@ -306,7 +306,7 @@ struct AgyAnswerCardTests {
         let agent = try #require(store.agents.first)
         let chat = try #require(store.chatStore(for: agent, program: .agy))
         let answerAgy = try #require(chat.screenIO.answerAgy)
-        let outcome = try await answerAgy(.command("echo hi", allow: true))
+        let outcome = try await answerAgy(.command("echo hi", allow: true), nil)
         #expect(outcome == .absent)
     }
 }

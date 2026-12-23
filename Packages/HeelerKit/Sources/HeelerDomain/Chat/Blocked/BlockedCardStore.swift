@@ -179,6 +179,7 @@ package final class BlockedCardStore {
     /// manually selected conversation. Keep the displayed session with it.
     package typealias RexSessionCheck = (sessionID: String, verify: ChatSessionInputCheck)
     @ObservationIgnored package var captureSessionCheck: (@MainActor () -> RexSessionCheck?)?
+    @ObservationIgnored package var agyConversation: (@MainActor () -> String?)?
     @ObservationIgnored package var isAwaitingRexSessionCheck: (@MainActor () -> Bool)?
     /// Rex's live, fully read record.
     @ObservationIgnored package var readRexRequests: (@MainActor () async -> [ChatPendingRequest]?)?
@@ -989,7 +990,7 @@ package final class BlockedCardStore {
         }
         let outcome: AgyAnswer.Outcome
         do {
-            outcome = try await deliver(request)
+            outcome = try await deliver(request, agyConversation?())
         } catch TransportError.hostFeatureUnavailable {
             progress = .ready
             return false
@@ -1980,6 +1981,10 @@ package final class BlockedCardStore {
 
     package func dismissClosedPromptNotice() {
         closedPromptNotice = nil
+    }
+
+    package func noteClosedPrompt() {
+        closedPromptNotice = Self.closedMessage
     }
 
     private func finish(notice: String) {
