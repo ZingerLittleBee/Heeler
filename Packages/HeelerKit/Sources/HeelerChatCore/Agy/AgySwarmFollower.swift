@@ -216,8 +216,6 @@ package struct AgySwarmFollower: Sendable {
             directory: directory, files: files, limits: limits, now: now, isCancellation: isCancellation)
     }
 
-    // MARK: One pass on the Host
-
     private mutating func scanAll(
         _ scan: @Sendable (HostSwarmScan.Request) async throws -> HostSwarmScan.Page, directory: String,
         limits: Limits, now: @Sendable () -> Date
@@ -472,8 +470,6 @@ package struct AgySwarmFollower: Sendable {
         default: false
         }
     }
-
-    // MARK: Tails over SFTP
 
     private mutating func tailAll(
         directory: String, files: ChatHostFiles, limits: Limits, now: @Sendable () -> Date,
@@ -774,8 +770,6 @@ package struct AgySwarmFollower: Sendable {
         let count = min(Int(end - from), data.count)
         return Data(data.prefix(count).suffix(HostSwarmScan.anchorLength))
     }
-
-    // MARK: Paths
 
     package static func swarmDirectory(in root: String, coordinatorID: String) -> String? {
         guard let canonical = ConversationReference.canonicalUUID(coordinatorID) else { return nil }

@@ -438,8 +438,6 @@ package enum AgySwarmParser {
         return order.compactMap { byName[$0] }
     }
 
-    // MARK: Board clock
-
     package static func boardInstant(_ raw: String) -> Date? {
         guard raw.utf8.count > 19 else { return nil }
         return try? Date(raw.replacingOccurrences(of: " ", with: "T"), strategy: .iso8601)

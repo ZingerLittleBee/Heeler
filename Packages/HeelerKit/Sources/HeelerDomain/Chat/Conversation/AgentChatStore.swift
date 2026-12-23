@@ -1599,8 +1599,6 @@ package final class AgentChatStore {
         return await engine.agySwarmOutput(of: conversationID, tool: tool)
     }
 
-    // MARK: Swarm
-
     private var watchesSwarm: Bool {
         isVisible || swarm.holdsActivePace || swarmState?.holdsActivePace == true
     }
