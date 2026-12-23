@@ -86,6 +86,7 @@ struct AgySwarmRoundFolder {
     private var nextMessage = 0
     private var latestMessage: Int?
     private var pendingMessage: Int?
+    private var unservedMessage: Int?
     private var takenIDs: Set<Int> = []
     private var answers: [String: [String: Int]] = [:]
     private var broadcasts: [String: Int] = [:]
@@ -147,6 +148,7 @@ struct AgySwarmRoundFolder {
             }
             latestMessage = nextMessage
             if pendingMessage == nil { pendingMessage = nextMessage }
+            if unservedMessage == nil { unservedMessage = nextMessage }
             nextMessage += 1
         }
     }
@@ -181,7 +183,7 @@ struct AgySwarmRoundFolder {
         _ name: String, by entry: AgySwarmPostIndex.Entry, offset: Int, helps: String? = nil
     ) {
         let post = entry.source
-        if let last = rounds.last, pendingMessage == nil || !isOver(last, at: post.date) {
+        if let last = rounds.last, !startsRound(after: last, at: post.date) {
             if last.isClosed {
                 rounds[rounds.count - 1].closings = []
                 rounds[rounds.count - 1].closedAt = nil
@@ -189,10 +191,12 @@ struct AgySwarmRoundFolder {
         } else {
             var round = AgySwarmRoundPlan(id: post.seq, startedAt: post.date)
             round.titleMessage = latestMessage
-            round.windowMessage = rounds.isEmpty ? nil : pendingMessage
+            round.windowMessage = rounds.isEmpty ? nil : pendingMessage ?? unservedMessage
             rounds.append(round)
             pendingMessage = nil
+            unservedMessage = nil
         }
+        if helps == nil { unservedMessage = nil }
         append(name, id: offset * Self.sharedPostStride + post.seq, by: entry, helps: helps)
     }
 
@@ -268,6 +272,10 @@ struct AgySwarmRoundFolder {
 
     private func openTask(of name: String, in round: Int) -> Int? {
         rounds[round].tasks.lastIndex { $0.member == name && $0.reports.isEmpty }
+    }
+
+    private func startsRound(after last: AgySwarmRoundPlan, at date: Date?) -> Bool {
+        last.isClosed ? unservedMessage != nil : pendingMessage != nil && isOver(last, at: date)
     }
 
     private func isOver(_ round: AgySwarmRoundPlan, at date: Date?) -> Bool {
@@ -379,9 +387,10 @@ struct AgySwarmRoundFolder {
 
     private mutating func conclude(_ round: Int, isLast: Bool) {
         let plan = rounds[round]
+        let end = isLast ? nil : rounds[round + 1].startedAt
         if plan.isClosed {
             for (offset, seq) in plan.closings.reversed().enumerated() {
-                let found = reply(after: index[seq]?.source.date)
+                let found = reply(after: index[seq]?.source.date, before: end)
                 if offset == 0 { rounds[round].awaitsReply = isLast && found.text == nil && !found.isFollowed }
                 guard let text = found.text, let conclusion = index.conclusion(of: text) else { continue }
                 rounds[round].conclusion = conclusion
@@ -390,18 +399,20 @@ struct AgySwarmRoundFolder {
             guard let seq = plan.closings.last, let body = index[seq]?.opening.body else { return }
             rounds[round].conclusion = index.conclusion(of: body)
         } else if plan.tasks.allSatisfy({ !$0.reports.isEmpty || $0.isStopped }) {
-            let found = reply(after: plan.lastReportAt, newest: true)
+            let found = reply(after: plan.lastReportAt, before: end, newest: true)
             guard let text = found.text else { return }
             rounds[round].conclusion = index.conclusion(of: text)
             rounds[round].isLeft = found.isFollowed
         }
     }
 
-    private func reply(after date: Date?, newest: Bool = false) -> (text: String?, isFollowed: Bool) {
+    private func reply(
+        after date: Date?, before end: Date?, newest: Bool = false
+    ) -> (text: String?, isFollowed: Bool) {
         guard let date else { return (nil, false) }
         let next = coordinator.userMessages.first { $0.date.map { $0 > date } ?? false }
         let candidates = coordinator.replies.lazy.filter { reply in
-            guard let sent = reply.date, sent >= date else { return false }
+            guard let sent = reply.date, sent >= date, end.map({ sent < $0 }) ?? true else { return false }
             return next.map { reply.step < $0.step } ?? true
         }
         let found = newest ? candidates.last : candidates.first
