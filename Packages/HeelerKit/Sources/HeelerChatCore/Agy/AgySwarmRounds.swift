@@ -389,13 +389,15 @@ struct AgySwarmRoundFolder {
         let plan = rounds[round]
         let end = isLast ? nil : rounds[round + 1].startedAt
         if plan.isClosed {
-            for (offset, seq) in plan.closings.reversed().enumerated() {
+            var isUnanswered = true
+            for seq in plan.closings.reversed() {
                 let found = reply(after: index[seq]?.source.date, before: end)
-                if offset == 0 { rounds[round].awaitsReply = isLast && found.text == nil && !found.isFollowed }
+                if found.text != nil || found.isFollowed { isUnanswered = false }
                 guard let text = found.text, let conclusion = index.conclusion(of: text) else { continue }
                 rounds[round].conclusion = conclusion
                 return
             }
+            rounds[round].awaitsReply = isLast && isUnanswered
             guard let seq = plan.closings.last, let body = index[seq]?.opening.body else { return }
             rounds[round].conclusion = index.conclusion(of: body)
         } else if plan.tasks.allSatisfy({ !$0.reports.isEmpty || $0.isStopped }) {
