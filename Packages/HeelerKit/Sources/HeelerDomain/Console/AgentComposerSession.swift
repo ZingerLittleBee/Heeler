@@ -29,6 +29,7 @@ package final class AgentComposerSession {
     /// Agent reads, and a rebuilt one keeps.
     package let settingOverrides = AgentSettingOverrides()
     package let swarmPanel = ChatSwarmPanelState()
+    private var swarmPanelOwner: String?
     /// The keys Chat presses in this Agent's program, one queue for every
     /// Chat and window, so work queued there holds a send from any of them.
     package let agentKeys: ChatAgentKeysStore
@@ -74,6 +75,12 @@ package final class AgentComposerSession {
         case .message: staging
         case .sideQuestion: sideQuestionStaging
         }
+    }
+
+    package func claimSwarmPanel(for swarmID: String?) {
+        guard let swarmID, swarmID != swarmPanelOwner else { return }
+        if swarmPanelOwner != nil { swarmPanel.reset() }
+        swarmPanelOwner = swarmID
     }
 
     package var hasUnsentDraft: Bool {
