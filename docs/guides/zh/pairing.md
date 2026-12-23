@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/pairing.md at 8c846315 -->
+<!-- Translated from docs/guides/pairing.md at 05503862 -->
 # 扫码配对 Host
 
 扫描配对码，通过 SSH 将 iPhone 或 iPad 连接到 Host，随后就能在 Heeler 中查看 Claude Code、Codex 和其他编程 Agent 的状态。
@@ -80,8 +80,6 @@ herdr plugin action invoke heeler.pair
 4. 配对完成后，Heeler 会查看这台机器并列出它运行的 Server：**Herdr TUI**，以及机器上有的 **Herdr Core**、每个 Tmux 服务端和 **Rex**。保留想要的勾选项，需要的话给 Host 起个名字，然后轻点 **Add Host with 1 Server**（数字随勾选的数量变化）。
 
 如果无法使用相机，请在弹窗中按 `c`。在 Mac 上，这会复制配对码；把它传到 iPhone 或 iPad 上（例如通过通用剪贴板），然后在 **Scan to Pair** 中轻点 **Paste Pairing Code**。在 Linux 上，按 `c` 会在二维码下方打印配对码：把它发送到 iPhone 或 iPad（例如发到自己的备忘录或消息中），在设备上复制后按同样方式粘贴。
-
-如果在 Mac 上运行 Heeler，**Scan to Pair** 会用 Mac 的摄像头扫码，轻点 **Paste Pairing Code** 或按 Command-V 可以粘贴已复制的配对码。
 
 **接着运行于：Mac 或 Linux**
 
