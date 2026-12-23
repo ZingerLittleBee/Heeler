@@ -22,7 +22,7 @@ struct ChatSwarmFilterButton: View {
         .accessibilityLabel(Text("Filter Messages"))
         .accessibilityValue(value)
         .accessibilityIdentifier("chat.swarm.filter")
-        .popover(isPresented: $isOpen) {
+        .popover(isPresented: $isOpen, arrowEdge: .top) {
             ChatSwarmFilterChoices(panel: panel) { isOpen = false }
                 .presentationCompactAdaptation(.popover)
         }
