@@ -64,7 +64,7 @@ struct ChatSwarmTaskDetail: View {
                 if width > 0 { columnWidth = width }
             }
             .padding(.leading, ChatSwarmMetrics.textEdge(at: dynamicTypeSize))
-            .padding(.trailing, ChatSwarmMetrics.edge)
+            .padding(.trailing, ChatSwarmMetrics.layerEdge)
             ChatSwarmTaskFooter(
                 task: task.id, text: footerText, copied: reports.shown.last.flatMap { swarm.post($0)?.reportText },
                 offersConversation: swarm.member(task.member) != nil, isPinnable: !isKeyboardUp, scroller: scroller,
@@ -259,7 +259,7 @@ private struct ChatSwarmTaskFooter: View {
                 conversation
                     .padding(.leading, ChatSwarmMetrics.textEdge(at: dynamicTypeSize))
             }
-            .padding(.trailing, ChatSwarmMetrics.edge)
+            .padding(.trailing, ChatSwarmMetrics.layerEdge)
         } else {
             HStack(spacing: 0) {
                 copyButton
@@ -268,7 +268,7 @@ private struct ChatSwarmTaskFooter: View {
                 Spacer(minLength: 8)
                 conversation
             }
-            .padding(.trailing, ChatSwarmMetrics.edge)
+            .padding(.trailing, ChatSwarmMetrics.layerEdge)
         }
     }
 
@@ -332,7 +332,7 @@ private struct ChatSwarmReportCopyButton: View {
                 .foregroundStyle(.secondary)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: ChatSwarmMetrics.scaledIconColumn(at: dynamicTypeSize))
-                .padding(.leading, ChatSwarmMetrics.edge)
+                .padding(.leading, ChatSwarmMetrics.layerEdge)
                 .padding(.trailing, ChatSwarmMetrics.iconGap)
                 .frame(minHeight: ChatSwarmMetrics.footerHeight)
                 .contentShape(.rect)

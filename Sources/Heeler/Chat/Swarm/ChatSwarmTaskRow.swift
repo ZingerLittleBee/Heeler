@@ -34,7 +34,7 @@ struct ChatSwarmTaskRow: View, Equatable {
                 }
             }
         }
-        .padding(.trailing, ChatSwarmMetrics.edge)
+        .padding(.trailing, ChatSwarmMetrics.layerEdge)
         .accessibilityElement(children: .contain)
     }
 
@@ -59,7 +59,7 @@ struct ChatSwarmTaskRow: View, Equatable {
                 if text.reminder == nil || isStacked { chevron }
             }
             .padding(.vertical, 11)
-            .padding(.leading, ChatSwarmMetrics.edge)
+            .padding(.leading, ChatSwarmMetrics.layerEdge)
             .contentShape(.rect)
         }
         .buttonStyle(ChatSwarmPressStyle())

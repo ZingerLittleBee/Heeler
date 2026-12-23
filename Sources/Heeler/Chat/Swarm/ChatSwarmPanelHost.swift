@@ -21,7 +21,8 @@ struct ChatSwarmPanelLayout: Equatable, Sendable {
         let bottom = size.height + drop
         if isFullScreen {
             return CGRect(
-                x: 0, y: fullScreenTop, width: size.width, height: max(0, bottom - fullScreenTop))
+                x: Self.sideMargin, y: fullScreenTop, width: max(0, size.width - Self.sideMargin * 2),
+                height: max(0, bottom - fullScreenTop))
         }
         let column = min(size.width, ChatTimelineMetrics.maximumContentWidth)
         let available = max(0, column - Self.sideMargin * 2)
@@ -55,6 +56,7 @@ struct ChatSwarmPanelHost: View {
     let close: () -> Void
     let stepBack: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     private var isShown: Bool { strip.isPanelShown }
 
@@ -63,18 +65,19 @@ struct ChatSwarmPanelHost: View {
         GeometryReader { proxy in
             let frame = layout.frame(in: proxy.size, drop: drop, isFullScreen: isFullScreen)
             let underlap = max(0, proxy.safeAreaInsets.bottom - drop)
-            ZStack(alignment: .bottomLeading) {
-                if isShown {
-                    panel(underlap: underlap)
-                        .transition(
-                            growth(
-                                reach: underlap,
-                                buttonCenter: layout.buttonCenter(in: proxy.size, frame: frame)))
+            let fitsColumns = isFullScreen && proxy.size.width >= ChatSwarmMetrics.columnsWidth
+            ChatSwarmPanelPlacement(frame: frame, scale: displayScale) {
+                ZStack(alignment: .bottomLeading) {
+                    if isShown {
+                        panel(width: frame.width, fitsColumns: fitsColumns, underlap: underlap)
+                            .transition(
+                                growth(
+                                    reach: underlap,
+                                    buttonCenter: layout.buttonCenter(in: proxy.size, frame: frame)))
+                    }
                 }
             }
-            .frame(width: frame.width, height: frame.height, alignment: .bottomLeading)
-            .offset(x: frame.minX, y: frame.minY)
-            .onChange(of: isFullScreen && proxy.size.width >= Self.columnsWidth, initial: true) { _, showsColumns in
+            .onChange(of: fitsColumns, initial: true) { _, showsColumns in
                 if strip.stage.showsColumns != showsColumns { strip.stage.showsColumns = showsColumns }
             }
         }
@@ -97,47 +100,51 @@ struct ChatSwarmPanelHost: View {
         }
     }
 
-    private static let columnsWidth: CGFloat = 700
-
-    private func panel(underlap: CGFloat) -> some View {
-        ChatSwarmPanel(
-            swarm: strip.model,
-            panel: strip.panel,
-            approvals: strip.approvals,
-            isHostConnected: isHostConnected,
-            isFullScreen: isFullScreen,
-            isKeyboardUp: isKeyboardUp,
-            actions: actions,
-            textSize: textSize,
-            font: font,
-            setFullScreen: setFullScreen,
-            collapse: close)
-            .environment(\.chatImageOpener, imageOpener)
-            .environment(\.chatFileOpener, actions.timeline.offersFiles ? actions.timeline.previewFile : nil)
-            .environment(\.chatHostLinkOpener, ChatHostLinkOpener(open: actions.timeline.openHostLink))
-            .padding(.top, isFullScreen && layout.showsTopEdge ? ChatPanelChrome.grabberInset : 0)
-            .modifier(
-                ChatPanelChrome(
-                    identifier: "chat.swarm.panel",
-                    isFullScreen: isFullScreen,
-                    showsTopEdge: layout.showsTopEdge,
-                    isModalInFullScreen: false,
-                    screenMargins: EdgeInsets(
-                        top: layout.topInset + layout.fullScreenTop, leading: layout.leadingInset, bottom: 0,
-                        trailing: layout.trailingInset),
-                    underlap: { underlap },
-                    pull: pull,
-                    headerPullHeight: ChatSwarmMetrics.headerHeight,
-                    setFullScreen: setFullScreen,
-                    close: close,
-                    escape: stepBack)
-            )
-            .onGeometryChange(for: Bool.self) { [pinnedPromptBottom] proxy in
-                guard let pinnedPromptBottom else { return false }
-                return proxy.frame(in: .named(ChatSwarmStage.space)).minY < pinnedPromptBottom + 8
-            } action: { [stage = strip.stage] covers in
-                if stage.coversPinnedPrompt != covers { stage.coversPinnedPrompt = covers }
-            }
+    private func panel(width: CGFloat, fitsColumns: Bool, underlap: CGFloat) -> some View {
+        let outset = isFullScreen ? ChatSwarmPanelLayout.sideMargin : 0
+        return ChatSwarmPanelInset(
+            top: isFullScreen && layout.showsTopEdge ? ChatPanelChrome.grabberInset : 0, scale: displayScale
+        ) {
+            ChatSwarmPanel(
+                swarm: strip.model,
+                panel: strip.panel,
+                approvals: strip.approvals,
+                isHostConnected: isHostConnected,
+                isFullScreen: isFullScreen,
+                fitsColumns: fitsColumns,
+                contentWidth: width,
+                isKeyboardUp: isKeyboardUp,
+                actions: actions,
+                textSize: textSize,
+                font: font,
+                setFullScreen: setFullScreen,
+                collapse: close)
+        }
+        .environment(\.chatImageOpener, imageOpener)
+        .environment(\.chatFileOpener, actions.timeline.offersFiles ? actions.timeline.previewFile : nil)
+        .environment(\.chatHostLinkOpener, ChatHostLinkOpener(open: actions.timeline.openHostLink))
+        .modifier(
+            ChatPanelChrome(
+                identifier: "chat.swarm.panel",
+                isFullScreen: isFullScreen,
+                showsTopEdge: layout.showsTopEdge,
+                isModalInFullScreen: false,
+                screenMargins: EdgeInsets(
+                    top: layout.topInset + layout.fullScreenTop, leading: layout.leadingInset + outset,
+                    bottom: 0, trailing: layout.trailingInset + outset),
+                underlap: { underlap },
+                pull: pull,
+                headerPullHeight: ChatSwarmMetrics.headerHeight,
+                setFullScreen: setFullScreen,
+                close: close,
+                escape: stepBack)
+        )
+        .onGeometryChange(for: Bool.self) { [pinnedPromptBottom] proxy in
+            guard let pinnedPromptBottom else { return false }
+            return proxy.frame(in: .named(ChatSwarmStage.space)).minY < pinnedPromptBottom + 8
+        } action: { [stage = strip.stage] covers in
+            if stage.coversPinnedPrompt != covers { stage.coversPinnedPrompt = covers }
+        }
     }
 
     private var imageOpener: ChatImageOpener {
@@ -153,6 +160,61 @@ struct ChatSwarmPanelHost: View {
             ChatSwarmPanelGrowth(
                 stage: strip.stage, pull: pull, isCondensed: isCondensed, isFullScreen: isFullScreen,
                 reach: reach + 60, buttonCenter: buttonCenter))
+    }
+}
+
+private struct ChatSwarmPanelPlacement: Layout {
+    var frame: CGRect
+    let scale: CGFloat
+
+    var animatableData: CGRect.AnimatableData {
+        get { frame.animatableData }
+        set { frame.animatableData = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let top = frame.minY.snapped(to: scale)
+        let bottom = frame.maxY.snapped(to: scale)
+        subviews.first?.place(
+            at: CGPoint(x: bounds.minX + frame.minX.snapped(to: scale), y: bounds.minY + bottom),
+            anchor: .bottomLeading,
+            proposal: ProposedViewSize(width: frame.width.snapped(to: scale), height: max(0, bottom - top)))
+    }
+}
+
+private struct ChatSwarmPanelInset: Layout {
+    var top: CGFloat
+    let scale: CGFloat
+
+    var animatableData: CGFloat {
+        get { top }
+        set { top = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let inset = top.snapped(to: scale)
+        let size = content.sizeThatFits(
+            ProposedViewSize(width: proposal.width, height: proposal.height.map { max(0, $0 - inset) }))
+        return CGSize(width: size.width, height: size.height + inset)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let inset = top.snapped(to: scale)
+        subviews.first?.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + inset),
+            proposal: ProposedViewSize(width: bounds.width, height: max(0, bounds.height - inset)))
+    }
+}
+
+extension CGFloat {
+    fileprivate func snapped(to scale: CGFloat) -> CGFloat {
+        guard scale > 0 else { return self }
+        return (self * scale).rounded() / scale
     }
 }
 
@@ -183,7 +245,6 @@ private struct ChatSwarmPanelGrowth: Transition {
             .clipShape(
                 ChatSwarmPanelGrowthClip(
                     progress: isGrown || !growsFromLine ? 1 : 0,
-                    sideInset: isFullScreen ? ChatSwarmPanelLayout.sideMargin : 0,
                     isFullScreen: isFullScreen, reach: reach))
             .visualEffect { effect, proxy in
                 let size = proxy.size
@@ -202,7 +263,6 @@ private struct ChatSwarmPanelGrowth: Transition {
 
 private struct ChatSwarmPanelGrowthClip: Shape {
     var progress: CGFloat
-    let sideInset: CGFloat
     let isFullScreen: Bool
     let reach: CGFloat
 
@@ -219,7 +279,7 @@ private struct ChatSwarmPanelGrowthClip: Shape {
         guard progress < 1 else { return Path(rect.insetBy(dx: -reach, dy: -reach)) }
         let shown = max(0, progress)
         let tail = isFullScreen ? shown : max(0, (shown - Self.release) / (1 - Self.release))
-        let side = sideInset * (1 - shown) - reach * tail
+        let side = -reach * tail
         let top = rect.minY - reach
         let bounds = CGRect(
             x: rect.minX + side, y: top, width: max(0, rect.width - side * 2),

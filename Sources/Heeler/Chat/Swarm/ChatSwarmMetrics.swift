@@ -3,16 +3,16 @@ import UIKit
 
 enum ChatSwarmMetrics {
     static let edge: CGFloat = 18
+    static let sideReach = ChatSwarmPanelLayout.sideMargin
+    static let layerEdge = edge + sideReach
     static let iconColumn: CGFloat = 16
     static let iconGap: CGFloat = 10
-    static let messageEdge: CGFloat = 30
-    static let chevronTrailing: CGFloat = 24
     static let headerHeight: CGFloat = 44
 
     static let columnsWidth: CGFloat = 700
-    static let listColumnWidth: CGFloat = 340
-    static let detailMaximumWidth: CGFloat = 646
-    static let listMaximumWidth: CGFloat = 960
+    static let listColumnWidth: CGFloat = 340 + sideReach * 2
+    static let detailMaximumWidth: CGFloat = 646 + sideReach * 2
+    static let listMaximumWidth = ChatTimelineMetrics.maximumContentWidth + sideReach * 2
     static let listBottomInset: CGFloat = 12
     static let fadeHeight: CGFloat = 16
     static let footerHeight: CGFloat = 42
@@ -24,7 +24,7 @@ enum ChatSwarmMetrics {
     }
 
     static func textEdge(at size: DynamicTypeSize) -> CGFloat {
-        edge + scaledIconColumn(at: size) + iconGap
+        layerEdge + scaledIconColumn(at: size) + iconGap
     }
 
     static func hang(at size: DynamicTypeSize) -> ChatMarkdownHang {

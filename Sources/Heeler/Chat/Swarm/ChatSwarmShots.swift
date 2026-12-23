@@ -24,11 +24,11 @@ struct ChatSwarmShots: View {
                     }
                 }
             }
-            .padding(.trailing, ChatSwarmMetrics.edge)
+            .padding(.trailing, ChatSwarmMetrics.layerEdge)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .frame(height: height)
-        .padding(.trailing, -ChatSwarmMetrics.edge)
+        .padding(.trailing, -ChatSwarmMetrics.layerEdge)
     }
 }

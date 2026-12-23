@@ -9,8 +9,9 @@ struct ChatSwarmListStyle: Equatable {
     var textSize: DynamicTypeSize
     var font: ChatFontOption
     var contentInsets = UIEdgeInsets.zero
-    var textInset: CGFloat = 36
-    var maximumWidth: CGFloat = ChatTimelineMetrics.maximumContentWidth
+    var textInset = ChatSwarmMetrics.layerEdge * 2
+    var maximumWidth = ChatSwarmMetrics.listMaximumWidth
+    var indicatorInset = ChatSwarmMetrics.sideReach
 }
 
 struct ChatSwarmListPins {
@@ -316,6 +317,9 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         }
         if collectionView.contentInset != style.contentInsets {
             collectionView.contentInset = style.contentInsets
+        }
+        if collectionView.verticalScrollIndicatorInsets.right != style.indicatorInset {
+            collectionView.verticalScrollIndicatorInsets.right = style.indicatorInset
         }
         if layout.textInset != style.textInset || layout.maximumWidth != style.maximumWidth {
             layout.textInset = style.textInset

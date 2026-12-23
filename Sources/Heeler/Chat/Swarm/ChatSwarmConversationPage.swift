@@ -150,10 +150,10 @@ private struct ChatSwarmMemberPage: View {
             } action: { width in
                 notes.columnWidth = width
             }
-            .padding(.horizontal, ChatSwarmMetrics.edge - ChatTimelineMetrics.horizontalPadding)
+            .padding(.horizontal, ChatSwarmMetrics.layerEdge - ChatTimelineMetrics.horizontalPadding)
             if let cover {
                 note(cover)
-                    .padding(.horizontal, ChatSwarmMetrics.edge)
+                    .padding(.horizontal, ChatSwarmMetrics.layerEdge)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

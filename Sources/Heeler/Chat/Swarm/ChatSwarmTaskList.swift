@@ -47,6 +47,7 @@ struct ChatSwarmTaskList: View {
                     .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .contentMargins(.trailing, ChatSwarmMetrics.sideReach, for: .scrollIndicators)
             .onScrollGeometryChange(for: ChatSwarmScroller.Geometry.self) { geometry in
                 ChatSwarmScroller.Geometry(geometry)
             } action: { previous, geometry in

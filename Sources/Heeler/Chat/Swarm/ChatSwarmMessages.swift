@@ -144,7 +144,7 @@ private struct ChatSwarmPinnedHeader: View {
 
     var body: some View {
         ChatSwarmMessageHeader(message: message, context: context)
-            .padding(.horizontal, ChatSwarmMetrics.edge)
+            .padding(.horizontal, ChatSwarmMetrics.layerEdge)
             .overlay(alignment: .bottom) { Divider() }
     }
 }
@@ -155,8 +155,8 @@ private struct ChatSwarmPinnedFooter: View {
 
     var body: some View {
         ChatSwarmMessageFoldButton(seq: seq, isOpen: true, context: context)
-            .padding(.horizontal, ChatSwarmMetrics.edge)
-            .chatRowDivider(true, inset: ChatSwarmMetrics.edge)
+            .padding(.horizontal, ChatSwarmMetrics.layerEdge)
+            .chatRowDivider(true, inset: ChatSwarmMetrics.layerEdge)
     }
 }
 
@@ -192,7 +192,7 @@ private struct ChatSwarmMessagesJump: View {
         ChatMessageJumpControl(
             showsPrevious: false, showsLatest: chrome.isAway, jumpPrevious: {}, jumpTop: {}, jumpNext: jump,
             jumpLatest: jump, latestOnly: true, hasNew: chrome.isAway && messages.hasUnseen)
-            .padding(.trailing, ChatSwarmMetrics.edge - Self.circleInset)
+            .padding(.trailing, ChatSwarmMetrics.layerEdge - Self.circleInset)
             .padding(.bottom, chrome.pinnedFooterHeight + Self.bottomSpace - Self.circleInset)
     }
 }
@@ -216,7 +216,7 @@ private struct ChatSwarmFilterStrip: View {
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, ChatSwarmMetrics.edge)
+        .padding(.horizontal, ChatSwarmMetrics.layerEdge)
     }
 
     private var clearButton: some View {

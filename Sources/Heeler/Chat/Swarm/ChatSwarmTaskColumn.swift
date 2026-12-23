@@ -28,8 +28,8 @@ struct ChatSwarmTaskColumn: View {
                         page: page, swarm: context.swarm, approvals: context.approvals, clock: context.clock,
                         goBack: goBack
                     )
-                    .padding(.leading, 4)
-                    .padding(.trailing, 8)
+                    .padding(.leading, ChatSwarmMetrics.sideReach + 4)
+                    .padding(.trailing, ChatSwarmMetrics.sideReach + 8)
                     .frame(maxWidth: .infinity, minHeight: ChatSwarmMetrics.headerHeight, alignment: .leading)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .overlay(alignment: .bottom) { ChatSwarmPageLine(watch: watch) }
@@ -79,6 +79,7 @@ private struct ChatSwarmTaskColumnDetail: View {
             .coordinateSpace(.named(ChatSwarmSpace.content))
         }
         .scrollBounceBehavior(.basedOnSize)
+        .contentMargins(.trailing, ChatSwarmMetrics.sideReach, for: .scrollIndicators)
         .onScrollGeometryChange(for: ChatSwarmScroller.Geometry.self) { geometry in
             ChatSwarmScroller.Geometry(geometry)
         } action: { previous, geometry in
@@ -100,7 +101,7 @@ private struct ChatSwarmTaskColumnDetail: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, ChatSwarmMetrics.textEdge(at: dynamicTypeSize))
-        .padding(.trailing, ChatSwarmMetrics.edge)
+        .padding(.trailing, ChatSwarmMetrics.layerEdge)
         .padding(.bottom, 12)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)

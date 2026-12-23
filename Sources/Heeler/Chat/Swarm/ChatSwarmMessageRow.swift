@@ -92,9 +92,9 @@ struct ChatSwarmMessageRow: View {
             columnWidth = width
             context.columnWidth = width
         }
-        .padding(.horizontal, ChatSwarmMetrics.edge)
+        .padding(.horizontal, ChatSwarmMetrics.layerEdge)
         .padding(.bottom, bottomSpace)
-        .chatRowDivider(isDivided, inset: ChatSwarmMetrics.edge)
+        .chatRowDivider(isDivided, inset: ChatSwarmMetrics.layerEdge)
         .environment(\.chatImageOpener, ChatImageOpener { path, title in context.openImage(path, title: title) })
         .environment(\.chatFileOpener, fileOpener)
         .environment(\.chatHostLinkOpener, ChatHostLinkOpener(open: context.actions.timeline.openHostLink))
@@ -532,7 +532,7 @@ private struct ChatSwarmDayLine: View {
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, ChatSwarmMetrics.edge)
+            .padding(.horizontal, ChatSwarmMetrics.layerEdge)
             .padding(.top, 16)
             .padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
@@ -549,7 +549,7 @@ private struct ChatSwarmRoundLine: View {
             .foregroundStyle(.secondary)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, ChatSwarmMetrics.edge)
+            .padding(.horizontal, ChatSwarmMetrics.layerEdge)
             .padding(.top, 18)
             .padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)
@@ -565,7 +565,7 @@ private struct ChatSwarmNoteLine: View {
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, ChatSwarmMetrics.edge)
+            .padding(.horizontal, ChatSwarmMetrics.layerEdge)
             .padding(.vertical, 40)
             .accessibilityIdentifier("chat.swarm.messages.note")
     }
@@ -589,7 +589,7 @@ private struct ChatSwarmFailureLine: View {
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, ChatSwarmMetrics.edge)
+            .padding(.horizontal, ChatSwarmMetrics.layerEdge)
             .padding(.vertical, 12)
             .accessibilityIdentifier("chat.swarm.messages.read-failed")
     }

@@ -8,6 +8,8 @@ struct ChatSwarmPanel: View {
     let approvals: ChatSwarmApprovalFacts
     let isHostConnected: Bool
     let isFullScreen: Bool
+    let fitsColumns: Bool
+    let contentWidth: CGFloat
     let isKeyboardUp: Bool
     let actions: ChatSwarmPanelActions
     let textSize: DynamicTypeSize
@@ -17,7 +19,6 @@ struct ChatSwarmPanel: View {
     @State private var listScroller: ChatSwarmScroller?
     @State private var detailScroller: ChatSwarmScroller?
     @State private var pageWatch = ChatSwarmPageWatch()
-    @State private var isWide: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -27,15 +28,11 @@ struct ChatSwarmPanel: View {
                     .zIndex(1)
                 ChatPanelContentLayout(fillsHeight: isFullScreen) {
                     layers(timeline.date)
+                        .transaction(value: contentWidth) { $0.animation = nil }
                 }
                 .geometryGroup()
                 .clipShape(ChatSwarmContentClip())
             }
-        }
-        .onGeometryChange(for: Bool.self) { proxy in
-            proxy.size.width >= ChatSwarmMetrics.columnsWidth
-        } action: { isWide in
-            self.isWide = isWide
         }
         .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: panel.page?.member)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: panel.tab)
@@ -45,7 +42,7 @@ struct ChatSwarmPanel: View {
             panel.selectedTask = panel.choice(in: swarm, approvals: approvals)
         }
         .onChange(of: fitsColumns, initial: true) { _, fits in
-            guard let fits, fits != panel.showsColumns else { return }
+            guard fits != panel.showsColumns else { return }
             if fits { panel.showColumns(of: swarm, approvals: approvals) } else { panel.leaveColumns(swarm: swarm) }
         }
     }
@@ -55,12 +52,8 @@ struct ChatSwarmPanel: View {
         return swarm.round(containing: selected) == nil
     }
 
-    private var fitsColumns: Bool? {
-        isWide.map { isFullScreen && $0 }
-    }
-
     private var isColumns: Bool {
-        fitsColumns == true && panel.tab == .tasks
+        fitsColumns && panel.tab == .tasks
     }
 
     private var shownLayer: ChatSwarmLayer {
@@ -74,20 +67,26 @@ struct ChatSwarmPanel: View {
             isFullScreen: isFullScreen, goBack: goBack, setFullScreen: setFullScreen, collapse: collapse
         )
         .overlay(alignment: .bottom) {
-            switch shownLayer {
-            case .tasks:
-                ChatSwarmHeaderLine(
-                    list: listScroller, detail: detailScroller, showsDetail: isColumns && panel.page == nil)
-            case .page:
-                ChatSwarmPageLine(watch: pageWatch)
-            case .messages:
-                EmptyView()
-            }
+            headerLine
+                .padding(.horizontal, -ChatSwarmMetrics.sideReach)
+        }
+    }
+
+    @ViewBuilder
+    private var headerLine: some View {
+        switch shownLayer {
+        case .tasks:
+            ChatSwarmHeaderLine(
+                list: listScroller, detail: detailScroller, showsDetail: isColumns && panel.page == nil)
+        case .page:
+            ChatSwarmPageLine(watch: pageWatch)
+        case .messages:
+            EmptyView()
         }
     }
 
     private func layers(_ clock: Date) -> some View {
-        ChatSwarmLayerLayout(shown: shownLayer) {
+        ChatSwarmLayerLayout(shown: shownLayer, contentWidth: contentWidth) {
             switch panel.tab {
             case .tasks:
                 ChatSwarmTasksLayer(
@@ -151,8 +150,11 @@ private struct ChatSwarmLayerHeightKey: LayoutValueKey {
 
 private struct ChatSwarmLayerLayout: Layout {
     let shown: ChatSwarmLayer
+    let contentWidth: CGFloat
 
     static let tallest: CGFloat = 1000
+
+    private var layerWidth: CGFloat { contentWidth + ChatSwarmMetrics.sideReach * 2 }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions().width
@@ -162,13 +164,15 @@ private struct ChatSwarmLayerLayout: Layout {
         }
         let height =
             layer[ChatSwarmLayerHeightKey.self]
-            ?? layer.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            ?? layer.sizeThatFits(ProposedViewSize(width: layerWidth, height: nil)).height
         return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for subview in subviews {
-            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+            subview.place(
+                at: CGPoint(x: bounds.minX - ChatSwarmMetrics.sideReach, y: bounds.minY),
+                proposal: ProposedViewSize(width: layerWidth, height: bounds.height))
         }
     }
 }
@@ -198,12 +202,16 @@ private struct ChatSwarmTasksLayer: View {
             )
             .frame(width: context.isColumns ? ChatSwarmMetrics.listColumnWidth : nil)
             .overlay(alignment: .bottom) { ChatSwarmTasksFade(scroller: listScroller) }
+            .padding(.trailing, context.isColumns ? -ChatSwarmMetrics.sideReach : 0)
+            .clipped()
             if context.isColumns {
                 Divider()
                 ChatSwarmTaskColumn(
                     context: context, textSize: textSize, watch: pageWatch, goBack: goBack, adopt: adoptDetail
                 )
                 .overlay(alignment: .bottom) { ChatSwarmTasksFade(scroller: detailScroller) }
+                .padding(.leading, -ChatSwarmMetrics.sideReach)
+                .clipped()
             }
         }
         .background { ChatSwarmMessagesFeed(swarm: context.swarm, panel: context.panel) }

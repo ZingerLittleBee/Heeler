@@ -32,13 +32,13 @@ struct ChatSwarmNarratorPage: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .frame(minHeight: 34)
-                        .padding(.horizontal, ChatSwarmMetrics.edge)
+                        .padding(.horizontal, ChatSwarmMetrics.layerEdge)
                 } else {
                     list(messages)
                 }
             } else {
                 ChatSwarmLoadingNote()
-                    .padding(.horizontal, ChatSwarmMetrics.edge)
+                    .padding(.horizontal, ChatSwarmMetrics.layerEdge)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -63,12 +63,13 @@ struct ChatSwarmNarratorPage: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, ChatSwarmMetrics.edge)
+            .padding(.horizontal, ChatSwarmMetrics.layerEdge)
             .padding(.top, 4)
             .padding(.bottom, 12)
-            .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
+            .frame(maxWidth: ChatSwarmMetrics.listMaximumWidth)
             .frame(maxWidth: .infinity)
         }
+        .contentMargins(.trailing, ChatSwarmMetrics.sideReach, for: .scrollIndicators)
         .scrollPosition($position)
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY < nearEnd
@@ -79,7 +80,7 @@ struct ChatSwarmNarratorPage: View {
             ChatMessageJumpControl(
                 showsPrevious: false, showsLatest: !isAtEnd, jumpPrevious: {}, jumpTop: {}, jumpNext: {},
                 jumpLatest: jumpToLatest, latestOnly: true)
-                .padding(.trailing, ChatSwarmMetrics.edge - ChatMessageJumpControl.hitInset)
+                .padding(.trailing, ChatSwarmMetrics.layerEdge - ChatMessageJumpControl.hitInset)
                 .padding(.bottom, 12 - ChatMessageJumpControl.hitInset)
         }
     }

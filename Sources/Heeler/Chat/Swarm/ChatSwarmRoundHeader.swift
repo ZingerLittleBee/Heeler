@@ -37,13 +37,13 @@ struct ChatSwarmOlderRoundLine: View, Equatable {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
-            .padding(.horizontal, ChatSwarmMetrics.edge)
+            .padding(.horizontal, ChatSwarmMetrics.layerEdge)
             .frame(minHeight: 40)
             .contentShape(.rect)
         }
         .buttonStyle(ChatSwarmPressStyle())
         .hoverEffect(.highlight)
-        .chatRowDivider(showsLine, inset: ChatSwarmMetrics.edge)
+        .chatRowDivider(showsLine, inset: ChatSwarmMetrics.layerEdge)
         .accessibilityLabel(Text(verbatim: [title, meta].joinedAsPhrases()))
         .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
         .accessibilityIdentifier("chat.swarm.round.\(id)")
@@ -76,9 +76,9 @@ struct ChatSwarmRoundTitle: View, Equatable {
         }
         .font(.subheadline)
         .padding(.top, 10)
-        .padding(.horizontal, ChatSwarmMetrics.edge)
+        .padding(.horizontal, ChatSwarmMetrics.layerEdge)
         .padding(.bottom, isStacked ? 8 : 4)
-        .chatRowDivider(showsLine, inset: ChatSwarmMetrics.edge)
+        .chatRowDivider(showsLine, inset: ChatSwarmMetrics.layerEdge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [title, spokenMeta].joinedAsPhrases()))
         .accessibilityAddTraits(.isHeader)
@@ -128,7 +128,7 @@ struct ChatSwarmRoundConclusion: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 2)
-        .padding(.horizontal, ChatSwarmMetrics.edge)
+        .padding(.horizontal, ChatSwarmMetrics.layerEdge)
         .padding(.bottom, 6)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.swarm.conclusion")
@@ -182,7 +182,7 @@ struct ChatSwarmRoundNotice: View {
                 button.padding(.leading, column + ChatSwarmMetrics.iconGap)
             }
         }
-        .padding(.horizontal, ChatSwarmMetrics.edge)
+        .padding(.horizontal, ChatSwarmMetrics.layerEdge)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.swarm.notice")
     }
@@ -226,7 +226,7 @@ struct ChatSwarmRoundNarration: View, Equatable {
                 ChatSwarmChevron()
             }
             .foregroundStyle(.secondary)
-            .padding(.horizontal, ChatSwarmMetrics.edge)
+            .padding(.horizontal, ChatSwarmMetrics.layerEdge)
             .frame(minHeight: 40)
             .contentShape(.rect)
         }
@@ -266,7 +266,7 @@ struct ChatSwarmGroupHeading: View, Equatable {
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .padding(.top, 18)
-        .padding(.horizontal, ChatSwarmMetrics.edge)
+        .padding(.horizontal, ChatSwarmMetrics.layerEdge)
         .padding(.bottom, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
@@ -291,7 +291,7 @@ struct ChatSwarmSelection: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(ThemeVeil.strip)
                 .padding(.vertical, 2)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, ChatSwarmMetrics.sideReach + 6)
         }
     }
 }
