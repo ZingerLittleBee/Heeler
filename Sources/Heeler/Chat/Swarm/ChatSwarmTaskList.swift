@@ -47,15 +47,10 @@ struct ChatSwarmTaskList: View {
                     .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top
-            } action: { _, offset in
-                scroller.scrolled(to: offset)
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.containerSize.height
-            } action: { _, _ in
-                scroller.contentChanged()
+            .onScrollGeometryChange(for: ChatSwarmScroller.Geometry.self) { geometry in
+                ChatSwarmScroller.Geometry(geometry)
+            } action: { previous, geometry in
+                scroller.scrolled(from: previous, to: geometry)
             }
             .opacity(scroller.isPlaced ? 1 : 0)
             .onAppear {

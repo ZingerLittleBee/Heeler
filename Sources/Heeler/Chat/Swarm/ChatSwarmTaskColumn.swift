@@ -79,10 +79,10 @@ private struct ChatSwarmTaskColumnDetail: View {
             .coordinateSpace(.named(ChatSwarmSpace.content))
         }
         .scrollBounceBehavior(.basedOnSize)
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-            geometry.contentOffset.y + geometry.contentInsets.top
-        } action: { _, offset in
-            scroller.scrolled(to: offset)
+        .onScrollGeometryChange(for: ChatSwarmScroller.Geometry.self) { geometry in
+            ChatSwarmScroller.Geometry(geometry)
+        } action: { previous, geometry in
+            scroller.scrolled(from: previous, to: geometry)
         }
         .onAppear { adopt(scroller) }
     }

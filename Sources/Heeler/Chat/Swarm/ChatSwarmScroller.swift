@@ -24,6 +24,22 @@ final class ChatSwarmScroller {
         case near(Row)
     }
 
+    struct Geometry: Equatable, Sendable {
+        let offset: CGFloat
+        let height: CGFloat
+        let bottomInset: CGFloat
+
+        init(_ geometry: ScrollGeometry) {
+            offset = geometry.contentOffset.y + geometry.contentInsets.top
+            height = geometry.containerSize.height
+            bottomInset = geometry.contentInsets.bottom
+        }
+
+        func hasSameRoom(as other: Geometry) -> Bool {
+            height == other.height && bottomInset == other.bottomInset
+        }
+    }
+
     private struct Anchor {
         let row: Row
         let distance: CGFloat
@@ -41,6 +57,7 @@ final class ChatSwarmScroller {
     @ObservationIgnored private var mounted: [Row: Int] = [:]
     @ObservationIgnored private var leaving: [Row] = []
     @ObservationIgnored private var offset: CGFloat = 0
+    @ObservationIgnored private var restingOffset: CGFloat = 0
     @ObservationIgnored private var pinnedTitleHeight: CGFloat = 0
     @ObservationIgnored private var goal: Goal?
     @ObservationIgnored private var goalIsAnimated = false
@@ -69,8 +86,14 @@ final class ChatSwarmScroller {
         self.scrollView = scrollView
     }
 
-    func scrolled(to offset: CGFloat) {
-        self.offset = offset
+    func scrolled(from previous: Geometry, to geometry: Geometry) {
+        offset = geometry.offset
+        if geometry.hasSameRoom(as: previous) || isTouched {
+            restingOffset = offset
+        } else {
+            returnToRest()
+            queueFollowUp()
+        }
         let isUnder = offset > 0.5
         if isUnderHeader != isUnder { isUnderHeader = isUnder }
     }
@@ -281,8 +304,15 @@ final class ChatSwarmScroller {
         if abs(wanted - offset) > 0.5 { set(wanted, isAnimated: false) }
     }
 
-    private func set(_ offset: CGFloat, isAnimated: Bool) {
+    private func returnToRest() {
+        guard isPlaced, goal == nil || ContinuousClock.now > goalEnd, let greatestOffset else { return }
+        let wanted = min(restingOffset, greatestOffset)
+        if wanted - offset > 0.5 { set(wanted, isAnimated: false, isResting: false) }
+    }
+
+    private func set(_ offset: CGFloat, isAnimated: Bool, isResting: Bool = true) {
         guard let scrollView else { return }
+        if isResting { restingOffset = offset }
         let y = offset - scrollView.adjustedContentInset.top
         if isAnimated {
             scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: y), animated: true)
@@ -315,6 +345,7 @@ final class ChatSwarmScroller {
             return false
         }
         let settled = min(max(0, wanted), greatestOffset)
+        restingOffset = settled
         if abs(settled - offset) > 0.5 { set(settled, isAnimated: goalIsAnimated) }
         return true
     }
