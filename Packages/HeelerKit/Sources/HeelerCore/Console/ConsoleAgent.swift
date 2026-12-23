@@ -280,6 +280,8 @@ package struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
     package let checkout: RepositoryCheckout?
     package let launchDirectory: String?
     package var helperLead = HelperLead.listedBefore
+    package var isLeadPicked = false
+    package static let leadTokenName = "heeler_lead"
 
     package enum HelperLead: Hashable, Sendable {
         case listedBefore

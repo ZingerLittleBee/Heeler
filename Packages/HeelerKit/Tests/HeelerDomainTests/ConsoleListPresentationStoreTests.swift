@@ -160,7 +160,17 @@ struct ConsoleListPresentationStoreTests {
             workspace("own", "└ own", lead: "own"), workspace("c1", "└ c1", lead: "c2"),
             workspace("c2", "└ c2", lead: "c1"), workspace("plain", "plain", lead: "a"),
         ])
-        #expect(leads == ["h1": "a", "h2": "m", "nested": "m"])
+        #expect(leads == ["h1": "a", "h2": "m", "nested": "m", "plain": "a"])
+    }
+
+    @Test func declaredLeadNeedsNoMarkerAndListedBeforeStillNeedsOne() {
+        var tagged = ConsoleWorkspace(id: "t", label: "reviewer")
+        tagged.helperLead = .declared("a")
+        let leads = WorkspaceHelperGrouping.leads(in: [
+            ConsoleWorkspace(id: "a", label: "alpha"), tagged,
+            ConsoleWorkspace(id: "p", label: "plain"), ConsoleWorkspace(id: "h", label: "└ helper"),
+        ])
+        #expect(leads == ["t": "a", "h": "p"])
     }
 
     @Test func pinnedMultiSessionWorkspaceFloatsAboveUnpinnedAndSurvivesSessionChurn() {

@@ -40,6 +40,7 @@ package actor ScriptedProcessTable {
 
     private var processes: [Int: Process] = [:]
     private var failure: TransportError?
+    private var answersEmpty = false
     package private(set) var requests: [HostProcessReader.Request] = []
     private var gate: ScriptedTransportCallGate?
 
@@ -57,6 +58,10 @@ package actor ScriptedProcessTable {
         self.failure = failure
     }
 
+    package func setAnswersEmpty(_ answersEmpty: Bool) {
+        self.answersEmpty = answersEmpty
+    }
+
     package func hold(using gate: ScriptedTransportCallGate?) {
         self.gate = gate
     }
@@ -65,6 +70,7 @@ package actor ScriptedProcessTable {
         requests.append(request)
         if let gate { await gate.waitUntilOpen() }
         if let failure { throw failure }
+        if answersEmpty { return [:] }
         var facts: [String: HostProcessReader.Facts] = [:]
         for pid in request.pids {
             facts[pid] = self.facts(for: pid, request)
