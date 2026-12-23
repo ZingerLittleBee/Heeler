@@ -679,7 +679,7 @@ package actor HeelerSSHTransport: Transport {
             try Task.checkCancellation()
             let chunk = try state.withLock { state -> Data? in
                 guard let handle = state.handle else {
-                    throw AttachmentStagingError.localReadFailed
+                    throw AttachmentStagingError.transferFailed
                 }
                 let remaining = expectedByteCount - state.bytesRead
                 if remaining <= 0 {
@@ -687,7 +687,7 @@ package actor HeelerSSHTransport: Transport {
                     do {
                         extra = try handle.read(upToCount: 1)
                     } catch {
-                        throw AttachmentStagingError.localReadFailed
+                        throw AttachmentStagingError.transferFailed
                     }
                     if let extra, !extra.isEmpty {
                         throw AttachmentStagingError.byteCountMismatch
@@ -699,7 +699,7 @@ package actor HeelerSSHTransport: Transport {
                 do {
                     data = try handle.read(upToCount: requested)
                 } catch {
-                    throw AttachmentStagingError.localReadFailed
+                    throw AttachmentStagingError.transferFailed
                 }
                 guard let data, !data.isEmpty else {
                     if state.bytesRead != expectedByteCount {
