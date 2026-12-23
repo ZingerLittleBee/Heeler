@@ -277,7 +277,7 @@ package final class ComposerStagingStore {
         var lastReport: ContinuousClock.Instant?
     }
 
-    private enum PreparedSource: Sendable {
+    fileprivate enum PreparedSource: Sendable {
         case image(PreparedImage, ComposerImageAttachment.Preview)
         case file(PreparedFile, ComposerImageAttachment.Preview?)
 
