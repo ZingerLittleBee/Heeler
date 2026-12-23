@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-core.md at 60272f9b -->
+<!-- Translated from docs/guides/herdr-core.md at 209fe6fe -->
 # 连接 Herdr Core
 
 Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 [Herdr TUI](https://herdr.dev/tui/) 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接无界面 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent 通知、实时活动和用量统计需要 [Host Helper](#host-helper)。
@@ -117,7 +117,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 实时终端共享 Host 的连接，任何查看者无需 Take Over 步骤即可直接输入。你可以使用 Direct Input 或 Composer：
 
 - **Send 与 Stop：** 仅当同一个 Agent 仍持有该终端时，**Send** 才会粘贴草稿并按下回车。当状态为 **Working** 且草稿为空时，**Send** 会变为 **Stop**。对于 Grok Build，请通过 Direct Input 或工具键盘按下 **Control-C**。
-- **Add：** 在 Composer 或 Direct Input 中轻点 **Add**，再轻点 **Add Image** 或 **Add File**，即可上传文件并插入其路径。
+- **Add：** 在 Composer 或 Direct Input 中轻点 **Add**，再轻点 **Add Image**、**Take Photo**、**Paste Image** 或 **Add File**，即可上传图片或文件并插入其路径。
 - **Close：** 关闭标签页或窗格会结束其终端。
 - **连接缓慢：** Heeler 会定期检查连接。某次检查等待 core 超过 15 秒时，已打开的 Agent 的标题会显示 **Connection slow…**，此时你无法输入或发送。core 应答后，输入随即恢复，无需重新连接。如果 core 连续 20 秒没有发送任何数据，或 30 秒内仍无应答，Heeler 会重新连接。Heeler 回到前台时会再检查一次，如果 core 在 5 秒内没有应答，会立即重新连接。
 
