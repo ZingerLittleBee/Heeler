@@ -791,8 +791,6 @@ struct AgentChatSurfaceView: View {
             uniquingKeysWith: { _, last in last })
     }
 
-    // MARK: Swarm
-
     private var swarmApprovals: ChatSwarmApprovalFacts {
         chat?.memberApprovals.facts ?? ChatSwarmApprovalFacts()
     }
