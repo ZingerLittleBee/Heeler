@@ -285,7 +285,7 @@ struct AgySwarmRecord: Sendable {
     }
 
     mutating func noteFinalReads(since start: Date) {
-        for followed in followed() where followed.member.isKilled {
+        for followed in self.followed() where followed.member.isKilled {
             guard let transcript = transcripts[followed.id], !transcript.needsReading,
                 let lastLookAt = transcript.lastLookAt, lastLookAt >= start
             else { continue }
