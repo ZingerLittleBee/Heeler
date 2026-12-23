@@ -2852,7 +2852,9 @@ package final class AgentChatStore {
     /// while hidden until they finish so the Console's Working adaptation
     /// clears on time.
     private var watchesBackgroundWorkWhileHidden: Bool {
-        program.promotesBackgroundWorkToWorking && hasRunningBackgroundWork
+        guard program.promotesBackgroundWorkToWorking else { return false }
+        if hasRunningBackgroundWork { return true }
+        return isHostConnected && conversation.readFailure != nil && swarmState?.holdsActivePace == true
     }
 
     private var shouldRunLoop: Bool {
