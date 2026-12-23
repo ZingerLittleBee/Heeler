@@ -147,6 +147,7 @@ package actor ImagePreparer: ImagePreparing {
         }
     }
 
+    package static let maximumLongEdge = 4_096
     package static let maximumEncodedByteCount = 16 * 1_024 * 1_024
     package static let maximumSourcePixelCount = 200_000_000
     package static let rootDirectory = FileManager.default.temporaryDirectory
@@ -156,7 +157,7 @@ package actor ImagePreparer: ImagePreparing {
         .appendingPathComponent(launchDirectoryName, isDirectory: true)
 
     private static let defaultConfiguration = Configuration(
-        maximumLongEdge: 4_096,
+        maximumLongEdge: maximumLongEdge,
         maximumEncodedByteCount: maximumEncodedByteCount,
         maximumSourcePixelCount: maximumSourcePixelCount)
     private static let jpegQualities: [CGFloat] = [
@@ -200,6 +201,11 @@ package actor ImagePreparer: ImagePreparing {
             let sourceData = try await selection.loadData()
             guard !sourceData.isEmpty else { throw ImagePreparationError.selectionUnavailable }
             try Task.checkCancellation()
+            do {
+                try Self.ensureDirectory(directory, fileManager: fileManager)
+            } catch {
+                throw ImagePreparationError.localStorageFailed
+            }
             orientedImage = try autoreleasepool {
                 try Self.decodeOrientedImage(from: sourceData, configuration: configuration)
             }
@@ -212,11 +218,6 @@ package actor ImagePreparer: ImagePreparing {
             maximumThumbnailPixelSize: maximumThumbnailPixelSize)
         try Task.checkCancellation()
 
-        do {
-            try Self.ensureDirectory(directory, fileManager: fileManager)
-        } catch {
-            throw ImagePreparationError.localStorageFailed
-        }
         let outputURL = directory.appendingPathComponent(
             "\(UUID().uuidString.lowercased()).\(processed.format.fileExtension)")
         do {
@@ -430,49 +431,13 @@ package actor ImagePreparer: ImagePreparing {
         let height = image.height
         guard width > 0, height > 0 else { return false }
 
-        if image.bitsPerComponent == 8,
-            image.bitsPerPixel == 32,
-            !image.bitmapInfo.contains(.floatComponents),
-            let alphaOffset = alphaByteOffset(alphaInfo: image.alphaInfo, bitmapInfo: image.bitmapInfo),
-            let cfData = image.dataProvider?.data,
-            let basePtr = CFDataGetBytePtr(cfData)
-        {
-            let bytesPerRow = image.bytesPerRow
-            let totalLength = CFDataGetLength(cfData)
-            if bytesPerRow >= width * 4,
-                totalLength >= (height - 1) * bytesPerRow + width * 4
-            {
-                return withExtendedLifetime(cfData) {
-                    let rawPtr = UnsafeRawPointer(basePtr)
-                    let alphaMask64: UInt64 =
-                        alphaOffset == 0 ? 0x0000_00FF_0000_00FF : 0xFF00_0000_FF00_0000
-                    let pairCount = width / 2
-                    let hasOddTail = (width & 1) != 0
-                    let tailOffset = pairCount * 8 + alphaOffset
-                    for row in 0..<height {
-                        let rowStart = row * bytesPerRow
-                        var byteOffset = rowStart
-                        for _ in 0..<pairCount {
-                            let pair = rawPtr.loadUnaligned(fromByteOffset: byteOffset, as: UInt64.self)
-                            if (pair & alphaMask64) != alphaMask64 {
-                                return true
-                            }
-                            byteOffset += 8
-                        }
-                        if hasOddTail, basePtr[rowStart + tailOffset] != 255 {
-                            return true
-                        }
-                    }
-                    return false
-                }
-            }
-        }
-
+        let maximumPixelsPerBand = 512 * 1_024
+        let bandHeight = min(height, max(1, min(128, maximumPixelsPerBand / width)))
         guard
             let context = CGContext(
                 data: nil,
                 width: width,
-                height: height,
+                height: bandHeight,
                 bitsPerComponent: 8,
                 bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(),
@@ -484,54 +449,55 @@ package actor ImagePreparer: ImagePreparing {
         let bytesPerRow = context.bytesPerRow
         guard bytesPerRow >= width * 4 else { return true }
         context.setBlendMode(.copy)
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        context.interpolationQuality = .none
+
         let bytes = rawData.assumingMemoryBound(to: UInt8.self)
         let alphaMask64: UInt64 = 0xFF00_0000_FF00_0000
         let pairCount = width / 2
         let hasOddTail = (width & 1) != 0
         let tailOffset = pairCount * 8 + 3
-        for row in 0..<height {
-            let rowStart = row * bytesPerRow
-            var byteOffset = rowStart
-            for _ in 0..<pairCount {
-                if (rawData.loadUnaligned(fromByteOffset: byteOffset, as: UInt64.self) & alphaMask64) != alphaMask64 {
-                    return true
+
+        var y = 0
+        while y < height {
+            let rows = min(bandHeight, height - y)
+            let drewBand = autoreleasepool { () -> Bool in
+                let band: CGImage
+                if y == 0, rows == height {
+                    band = image
+                } else {
+                    guard
+                        let cropped = image.cropping(
+                            to: CGRect(x: 0, y: y, width: width, height: rows))
+                    else {
+                        return false
+                    }
+                    band = cropped
                 }
-                byteOffset += 8
-            }
-            if hasOddTail, bytes[rowStart + tailOffset] != 255 {
+                context.draw(
+                    band,
+                    in: CGRect(x: 0, y: bandHeight - rows, width: width, height: rows))
                 return true
             }
+            guard drewBand else { return true }
+
+            for row in 0..<rows {
+                let rowStart = row * bytesPerRow
+                var byteOffset = rowStart
+                for _ in 0..<pairCount {
+                    if (rawData.loadUnaligned(fromByteOffset: byteOffset, as: UInt64.self) & alphaMask64)
+                        != alphaMask64
+                    {
+                        return true
+                    }
+                    byteOffset += 8
+                }
+                if hasOddTail, bytes[rowStart + tailOffset] != 255 {
+                    return true
+                }
+            }
+            y += rows
         }
         return false
-    }
-
-    private static func alphaByteOffset(
-        alphaInfo: CGImageAlphaInfo,
-        bitmapInfo: CGBitmapInfo
-    ) -> Int? {
-        let byteOrder = bitmapInfo.intersection(.byteOrderMask)
-        if byteOrder.isEmpty || byteOrder == .byteOrder32Big {
-            switch alphaInfo {
-            case .first, .premultipliedFirst:
-                return 0
-            case .last, .premultipliedLast:
-                return 3
-            default:
-                return nil
-            }
-        }
-        if byteOrder == .byteOrder32Little {
-            switch alphaInfo {
-            case .first, .premultipliedFirst:
-                return 3
-            case .last, .premultipliedLast:
-                return 0
-            default:
-                return nil
-            }
-        }
-        return nil
     }
 
     private static func makeThumbnail(from image: CGImage, maxPixelSize: Int) -> CGImage? {

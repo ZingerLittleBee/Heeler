@@ -576,7 +576,12 @@ package final class ComposerStagingStore {
         let task = operationTask
         operationTask = nil
         cancellationDisposition = nil
-        cancelAllVideoPreviews()
+        switch previous {
+        case .preparing, .uploading, .failed, .backgroundInterrupted:
+            cancelVideoPreview(for: abandonedID)
+        case .idle, .completed:
+            break
+        }
         task?.cancel()
         await task?.value
         discardRetainedPreparedSource()
@@ -789,8 +794,20 @@ package final class ComposerStagingStore {
         case .file(let sourceURL):
             return try await fileAdapter.prepare(sourceURL, generatesVideoPreview: generatesVideoPreview)
         case .fileSelection(let selection):
+            try Task.checkCancellation()
             let materialized = try await selection.materialize()
-            defer { materialized.cleanup() }
+            var cleansUpMaterialized = true
+            defer {
+                if cleansUpMaterialized {
+                    materialized.cleanup()
+                }
+            }
+            if Task.isCancelled {
+                if selection.cleanupURL != nil {
+                    cleansUpMaterialized = false
+                }
+                throw CancellationError()
+            }
             return try await fileAdapter.prepare(materialized.url, generatesVideoPreview: generatesVideoPreview)
         }
     }

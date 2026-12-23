@@ -1763,7 +1763,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             let source: ComposerStagingStore.Source
             if let imageSelection = queuedImageSelections[id] {
                 source = .photo(imageSelection)
-            } else if let videoSelection = queuedVideoSelections[id] {
+            } else if let videoSelection = queuedVideoSelections[id], videoSelection.cleanupURL == nil {
                 source = .fileSelection(videoSelection)
             } else {
                 continue

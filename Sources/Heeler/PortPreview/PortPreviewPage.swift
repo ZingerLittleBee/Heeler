@@ -137,7 +137,7 @@ final class PortPreviewPage: NSObject {
     func snapshot() async -> Data? {
         guard let image = try? await webView.takeSnapshot(configuration: nil) else { return nil }
         return await Task.detached(priority: .userInitiated) {
-            image.jpegData(compressionQuality: 0.85)
+            image.pngData()
         }.value
     }
 
