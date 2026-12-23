@@ -1,7 +1,7 @@
-<!-- Translated from docs/guides/rex.md at fced04f9 -->
+<!-- Translated from docs/guides/rex.md at 8c846315 -->
 # 连接 Rex
 
-[Rex](https://www.superlogical.com/rex/docs/linux/installation) 是一款跨 macOS、Linux 和 Windows 的终端会话服务端，用于持久运行你的 Shell 与编程 Agent。通过 SSH 将 Heeler 连接到你账户下已在运行的 Rex 服务端，即可在 iPhone 或 iPad 上打开终端、启动新 Agent，并使用原生 [Chat](#chat)。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 Herdr TUI、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
+[Rex](https://www.superlogical.com/rex/docs/linux/installation) 是一款跨 macOS、Linux 和 Windows 的终端会话服务端，用于持久运行你的 Shell 与编程 Agent。通过 SSH 将 Heeler 连接到你账户下已在运行的 Rex 服务端，即可在 iPhone 或 iPad 上打开终端、启动新 Agent，并使用原生 [Chat](#chat)。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
 
 ## 开始之前
 
@@ -158,7 +158,7 @@ Chat 会把草稿和已暂存的附件保留在你准备它们时所在的对话
 | Claude Code | 根据正在运行的 Claude Code 本身绑定，在 Windows 上也是如此。执行 `/clear` 或 `/resume` 后，Chat 会在发送你的下一条消息前重新检查。 |
 | Devin CLI | 在 macOS 和 Linux 上，打开一个带前台 ACP 写入者的[本地 Devin 会话](chat.md#devin-cli)。Host 上需要有 Python 3。 |
 | Droid | 在 macOS 和 Linux 上，[安装 Droid hook](chat.md#droid)，并在这个终端中恢复 Droid。Chat 会在发送前检查它当前的会话。 |
-| Codex | 在它持有对话文件后（首条消息之后）绑定。请用 `--no-daemon` 启动它（[原因](chat.md#配置-host)）；否则 Chat 会显示 [**Codex Started Without --no-daemon**](chat-troubleshooting.md#codex-started-without---no-daemon)，而不显示对话。 |
+| Codex | 在它持有对话文件后（首条消息之后）绑定。请用 `--no-daemon` 启动它（[原因](chat.md#codex)）；否则 Chat 会显示 [**Codex Started Without --no-daemon**](chat-troubleshooting.md#codex-started-without---no-daemon)，而不显示对话。 |
 | Grok Build | 本地注册表必须能确定由这个前台进程及其启动时刻持有的唯一一个对话。如果在桌面端执行 `/new` 后仍有多个条目符合，请在 macOS 和 Linux 上使用 **Choose a Conversation**，或使用终端。 |
 | Pi | 通过 [Heeler 的扩展](#pi-与-oh-my-pi)绑定，Pi 一启动即可。执行 `/new` 后，Chat 会在发送你的下一条消息前重新检查。 |
 | Oh My Pi | 通过 [Heeler 的扩展](#pi-与-oh-my-pi)绑定，Oh My Pi 一启动即可。没有扩展时，Chat 会在它的首条消息之后跟上对话。执行 `/new` 后，Chat 会在发送你的下一条消息前重新检查。 |

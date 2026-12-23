@@ -1,7 +1,7 @@
-<!-- Translated from docs/guides/herdr-core.md at 209fe6fe -->
+<!-- Translated from docs/guides/herdr-core.md at 8c846315 -->
 # 连接 Herdr Core
 
-Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 [Herdr TUI](https://herdr.dev/tui/) 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接无界面 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent 通知、实时活动和用量统计需要 [Host Helper](#host-helper)。
+Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 [Herdr TUI](herdr-tui.md) 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接无界面 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent 通知、实时活动和用量统计需要 [Host Helper](#host-helper)。
 
 ## 开始之前
 
@@ -156,7 +156,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 
 ## Host Helper
 
-Host Helper 是 Heeler 安装在 macOS 或 Linux Herdr Core Host 上的一个小型后台服务。Herdr Core 无法运行插件，因此关闭 Heeler 后，Host 上没有任何程序会把 Agent 的动态告诉你的设备。Host Helper 会跟随 core，并向你的设备发送加密通知。Herdr TUI Host 由 Heeler 插件提供这些功能，不需要 Host Helper。
+Host Helper 是 Heeler 安装在 macOS 或 Linux Herdr Core Host 上的一个小型后台服务。Herdr Core 无法运行插件，因此关闭 Heeler 后，Host 上没有任何程序会把 Agent 的动态告诉你的设备。Host Helper 会跟随 core，并向你的设备发送加密通知。Herdr TUI Host 由 [Heeler 插件](herdr-tui.md#heeler-插件)提供这些功能，不需要 Host Helper。
 
 | | 未安装 Helper | 已安装 Helper |
 | --- | --- | --- |

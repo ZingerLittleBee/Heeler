@@ -1,35 +1,30 @@
-<!-- Translated from docs/guides/chat.md at 5d470af4 -->
+<!-- Translated from docs/guides/chat.md at 8c846315 -->
 # 在 Chat 中使用 Agent
 
 在 iPhone 或 iPad 上通过 Heeler 的原生 Chat 使用你的编程 Agent。你可以阅读对话并通过 SSH 回复，Agent 继续在 Host 上运行。
 
-你需要一台运行 Herdr、[Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 或 [Rex](rex.md#chat)（参见它支持的程序）的 Host，并在上面运行受支持的编程 Agent（Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI 或 Amp）。在 macOS 和 Linux 上，Droid 和本地 Devin CLI 的 Chat 支持全部四种后端。可用的控制取决于各后端提供的前台依据。
+你需要一台运行 [Herdr TUI](herdr-tui.md#chat)、[Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 或 [Rex](rex.md#chat)（参见它支持的程序）的 Host，并在上面运行受支持的编程 Agent（Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI 或 Amp）。在 macOS 和 Linux 上，Droid 和本地 Devin CLI 的 Chat 支持全部四种后端。可用的控制取决于各后端提供的前台依据。
 
 ## 配置 Host
 
+Chat 在 Host 上需要什么，取决于后端：
+
+| 后端 | 需要配置的内容 |
+| --- | --- |
+| Herdr TUI | 为你使用的每个程序安装 Herdr 的集成：参见 [Herdr TUI 上的 Chat](herdr-tui.md#chat)。 |
+| Herdr Core、Tmux 或 Rex | 不用安装集成。某个程序需要附加组件时，Chat 会提示，例如 Pi 需要 Host Helper：参见 [Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) 的程序说明。 |
+
+### Codex
+
 **运行位置：Mac 或 Linux**
 
-Chat 需要 Herdr 为你使用的每个程序安装集成（integration）。先检查：
-
-```sh
-herdr integration status
-```
-
-如果某个程序显示的不是 `current`，安装它的集成，然后重启该 Agent：
-
-```sh
-herdr integration install claude
-```
-
-按需把 `claude` 换成 `codex`、`pi`、`omp`、`grok`、`opencode`、`antigravity-cli` 或 `droid`。OpenCode 需要 2.x 版本，并且 Host 上要有 `sqlite3` 或 `python3`。
-
-启动 Codex 时加上 `--no-daemon`，继续原来的对话用 `codex --no-daemon resume`：
+在所有后端上，启动 Codex 时都要加上 `--no-daemon`，继续原来的对话用 `codex --no-daemon resume`：
 
 ```sh
 codex --no-daemon
 ```
 
-Codex 的共享后台服务无法告诉 Herdr 对话在哪个终端里，所以启动时没加 `--no-daemon` 的 Codex，Chat 不显示它的对话。只在 Codex 设置中关闭 `daemon_auto_start` 是不够的。
+Codex 的共享后台服务会代替终端里的那个 Codex 持有对话，Host 上就没有任何东西能判断对话在哪个终端里，所以启动时没加 `--no-daemon` 的 Codex，Chat 不显示它的对话。只在 Codex 设置中关闭 `daemon_auto_start` 是不够的。
 
 在 Codex 修复之前，可以在 shell 的启动文件（如 `~/.zshrc`、`~/.bashrc` 或 `~/.config/fish/config.fish`）中加一个别名。Herdr 重启后恢复的 Agent 也会用上它：
 
@@ -39,13 +34,15 @@ alias codex='codex --no-daemon'
 
 用了别名后，直接运行 `codex` 和 `codex resume` 即可：Codex 不接受重复两次的 `--no-daemon`。
 
+### Antigravity CLI 和 Amp
+
 在 macOS 或 Linux 的 Rex Host 上使用 Antigravity CLI 时，当 Heeler 能把前台进程与其官方对话对应起来，或者 `agy` 还没有对话时，**Chat** 就会打开。这时请在 Chat 中回答它的文件夹信任提示，再从 Chat 发送首条消息。Heeler 检查期间，你上次在 Chat 中查看的 Agent 会留在 Chat，并显示正在查找对话。如果没有匹配的对话，则显示终端。历史、消息、附件、审批和 **Stop** 请用 Chat，Stop 也会结束这一轮启动的后台命令；命令请打开同一个 Agent 的终端。
 
 在 macOS 和 Linux 上，Amp 的 Chat 通过 Heeler 的 Amp 插件，在 Herdr TUI、Herdr Core、Tmux 和 Rex Host 上阅读该终端中所选的线程，并向它发送消息。附件、命令和审批请使用终端。参见 [Rex 上的 Amp 设置](rex.md#chat)。
 
 ### 以其他名称运行的 OpenCode
 
-在 Herdr Host 上，如果某个启动器以自己的名称或自己的数据库（`OPENCODE_DB`）运行未经修改的 OpenCode 2.x，Chat 也可以使用。启动器需要[向 Herdr 报告自己](https://herdr.dev/docs/add-herdr-support/)，并为它的 Pane 添加三个 token：
+在 Herdr TUI Host 上，如果某个启动器以自己的名称或自己的数据库（`OPENCODE_DB`）运行未经修改的 OpenCode 2.x，Chat 也可以使用。启动器需要[向 Herdr 报告自己](https://herdr.dev/docs/add-herdr-support/)，并为它的 Pane 添加三个 token：
 
 ```sh
 herdr pane report-agent "$HERDR_PANE_ID" --source my-agent --agent my-agent --state idle
@@ -166,7 +163,7 @@ Codex 询问 "Implement this plan?" 时，或者要在 Grok Build、OpenCode 中
 
 ### Claude Code Answers
 
-在 Herdr TUI Host 上，Chat 可以把你的回答直接交给 Claude Code，而不是在它的终端里按键。Host 上需要 [Heeler 插件](pairing.md#2-安装-heeler-插件) 0.16.0 或更新版本。
+在 Herdr TUI Host 上，Chat 可以把你的回答直接交给 Claude Code，而不是在它的终端里按键。Host 上需要 [Heeler 插件](herdr-tui.md#heeler-插件) 0.16.0 或更新版本。
 
 1. 在 **Hosts** 中打开这台 Host，再打开它的 **Herdr TUI** Server。
 2. 在 **Claude Code Answers** 下轻点 **Add Hooks**。Heeler 会显示它要添加到 Claude Code 的 `settings.json` 中的内容。

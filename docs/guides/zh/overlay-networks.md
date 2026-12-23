@@ -48,7 +48,7 @@ Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale�
 请在 Heeler 将要连接的机器上，使用 Heeler 登录所用的系统账户执行以下步骤。（Windows 主机请改用 [Windows 配置](windows-setup.md#1-启用-ssh)。）
 
 1. **安装并启动你的后端：**
-   - **Herdr TUI：** 从 [herdr.dev/tui](https://herdr.dev/tui/) 安装并启动 `herdr`。
+   - **Herdr TUI：** 参见[安装并启动 Herdr TUI](herdr-tui.md#安装并启动-herdr-tui)。
    - **Herdr Core / Herdr 桌面端：** 按[安装并启动 Herdr Core](herdr-core.md#安装并启动-herdr-core)操作。
    - **Tmux（3.3+）：** 按[安装或升级 Tmux](tmux.md#安装或升级-tmux)操作并启动 `tmux`。
    - **Rex：** 按[安装并启动 Rex](rex.md#安装并启动-rex)操作。

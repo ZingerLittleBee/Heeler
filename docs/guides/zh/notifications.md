@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/notifications.md at fced04f9 -->
+<!-- Translated from docs/guides/notifications.md at 8c846315 -->
 # 接收 Agent 通知与 Live Activity
 
 当 Claude Code、Codex 或其他编程 Agent 等待你回答或完成一轮对话时，即使 Heeler 已关闭，iPhone 或 iPad 也能收到推送；在 iPhone 锁屏上，还可以通过 Live Activity（实时活动）随时查看某台 Host 上的 Agent。
@@ -33,7 +33,7 @@
 
 | Host 运行的是 | 由谁发送 | 状态 | Live Activity |
 | --- | --- | --- | --- |
-| macOS 或 Linux 上的 Herdr TUI | [Heeler 插件](pairing.md#2-安装-heeler-插件)，Agent 状态变化时由 Herdr 运行 | Blocked、Done | 支持 |
+| macOS 或 Linux 上的 Herdr TUI | [Heeler 插件](herdr-tui.md#heeler-插件)，Agent 状态变化时由 Herdr 运行 | Blocked、Done | 支持 |
 | macOS 或 Linux 上的 Herdr 桌面端（Herdr Core） | [Host Helper](herdr-core.md#host-helper) | Blocked、Error、Done | 支持 |
 | macOS 或 Linux 上的 Tmux | [Host Helper](tmux.md#host-helper) | Blocked、Error、Done | 支持 |
 | macOS 或 Linux 上的 Rex | [Host Helper](rex.md#host-helper) 0.5.14 或更新版本 | Blocked、Error、Done | 支持 |
