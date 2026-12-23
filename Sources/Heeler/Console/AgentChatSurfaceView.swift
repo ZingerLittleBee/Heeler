@@ -840,7 +840,7 @@ struct AgentChatSurfaceView: View {
     }
 
     private var swarmAddressee: String? {
-        swarmIsShown ? session.swarmPanel.composerRecipient : nil
+        presentationModel.openPanel == .swarm && canShowSwarm ? session.swarmPanel.composerRecipient : nil
     }
 
     private var keyboardTakesRoom: Bool {
