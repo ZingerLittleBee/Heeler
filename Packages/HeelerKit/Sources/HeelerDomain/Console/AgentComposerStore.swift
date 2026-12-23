@@ -146,7 +146,13 @@ package final class AgentComposerStore: ComposerDraftOperations {
         }
     }
 
+    package struct ChatSend: Equatable, Sendable {
+        package let id: UUID
+        package let member: String?
+    }
+
     package private(set) var messages: [Message] = []
+    package private(set) var lastChatSend: ChatSend?
     package var recipient: Recipient?
     package private(set) var draft = "" {
         didSet {
@@ -1038,6 +1044,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         }
         stop.holdAfterSend()
         messages.append(message)
+        lastChatSend = ChatSend(id: message.id, member: member)
         var policy = policy
         if let refusal = await policy.prepare(message.text, for: message.droidSessionID) {
             isSendingOverStash = false
