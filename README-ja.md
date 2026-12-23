@@ -63,38 +63,51 @@ Heeler は、iPhone と iPad で無料で使える、独立したオープンソ
 - **ライブターミナル**：libghostty で描画される Agent の実際のターミナルで、ネイティブのスクロールバックと選択に対応します。Agent のディレクトリで通常のシェルを開くこともできます。
 - **通知とライブアクティビティ**：Agent が Blocked または Done になるとエンドツーエンド暗号化されたプッシュ通知が届き、ロック画面と Dynamic Island に Agent が表示されます。リレーが内容を読むことはできません。[プライバシー](PRIVACY.md)
 - **Usage**：Claude Code、Codex、Antigravity CLI の Usage Limits とリセット時刻、最大 30 日分の Token Usage と推定 API コスト、ホーム画面とロック画面のウィジェットを利用できます。[Usage ガイド (English)](https://docs.heelerapp.com/usage)
-- **Composer**：iOS の完全なキーボードまたは音声で下書きし、一度の Send で送信します。ツールキーボードには Agent の制御キー、Skills、Snippets があり、写真や 64 MiB までのファイルも添付できます。[Voice Input ガイド (English)](https://docs.heelerapp.com/voice-input)
-- **どこからでも接続**：Tailscale、ZeroTier、EasyTier、tailcat をアプリに内蔵しているため、VPN アプリは必要ありません。直接到達できないマシンには Jump Host を使え、1 つの Host に複数のルートを設定できます。[Overlay Network](https://docs.heelerapp.com/overlay-networks) · [Jump Host](https://docs.heelerapp.com/vps-jump-host-setup) · [複数のルート](https://docs.heelerapp.com/host-routes) (English)
-- **そのほか**：QR ペアリング、Worktrees、ステージ済みと未ステージのファイルを確認できる Changes、読み取り専用の Files ブラウザと localhost の Port Preview（macOS/Linux）、Agent 間の Hand Off、30 種類のテーマ、Magic Keyboard のショートカット、マルチウィンドウ、ドラッグ＆ドロップに対応した iPad 版があります。
+- **Composer**：iOS の完全なキーボードまたは音声（iOS 26+ では API キー不要のデバイス上の音声入力、またはご自身の音声 API キー）で下書きし、一度の Send で送信します。ツールキーボードには Agent の制御キー、Skills、Snippets があり、写真や 64 MiB までのファイルも添付できます。[Voice Input ガイド (English)](https://docs.heelerapp.com/voice-input)
+- **どこからでも接続**：Tailscale、ZeroTier、EasyTier、tailcat をアプリに内蔵しているため、スマートフォンに VPN アプリを入れる必要はありません。直接到達できないマシンには Jump Host を使え、1 つの Host に複数のルートを設定できます。[Overlay Network](https://docs.heelerapp.com/overlay-networks) · [Jump Host](https://docs.heelerapp.com/vps-jump-host-setup) · [複数のルート](https://docs.heelerapp.com/host-routes) (English)
+- **そのほか**：SSH を設定する前に試せる Try Demo モード、QR ペアリング、SSH 証明書（**Settings > SSH Identity**）、`gh` のプルリクエストと Issue を表示するオプションの **GitHub** タブ、Worktrees、ステージ済みと未ステージのファイルを確認できる Changes、読み取り専用の Files ブラウザと localhost の Port Preview（macOS/Linux）、Agent 間の Hand Off、30 種類のテーマ、Magic Keyboard のショートカット、マルチウィンドウ、ドラッグ＆ドロップに対応した iPad 版があります。
 
 ## インストール
 
-[App Store](https://apps.apple.com/us/app/id6797263135) または [TestFlight](https://testflight.apple.com/join/aXSxRn4r) から Heeler をインストールしてください。マシン側では SSH を有効にし、次のいずれかのバックエンドを実行します。
+[App Store](https://apps.apple.com/us/app/id6797263135) または [TestFlight](https://testflight.apple.com/join/aXSxRn4r) から Heeler をインストールしてください。初回起動時に **Try Demo** をタップすると、マシンがなくても Agent、Chat、Terminals、Changes を試せます。
 
-| バックエンド | 対応環境 | ガイド (English) |
-| --- | --- | --- |
-| [Herdr TUI](https://herdr.dev/tui/) | macOS、Linux | [スキャンでペアリング](https://docs.heelerapp.com/pairing) |
-| Herdr TUI 0.9.3 以降 | ネイティブの Windows | [Windows のセットアップ](https://docs.heelerapp.com/windows-setup) |
-| Herdr デスクトップアプリまたは Herdr Core | macOS、Linux、ネイティブの Windows | [Herdr Core に接続する](https://docs.heelerapp.com/herdr-core) |
-| Tmux 3.3 以降 | macOS、Linux | [Tmux に接続する](https://docs.heelerapp.com/tmux) |
-| Rex（macOS/Linux は Heeler 0.1.21+、ネイティブの Windows と New Terminal は 0.1.24+ が必要） | macOS、Linux、ネイティブの Windows | [Rex に接続する](https://docs.heelerapp.com/rex) |
+ご自身のマシンに接続するには、SSH を有効にし、次のバックエンドからいずれかを選んでください。
+
+| バックエンド | こんな場合に | 対応環境 | ガイド (English) |
+| --- | --- | --- | --- |
+| **[Herdr TUI](https://herdr.dev/tui/)** | Heeler プラグインによる QR ペアリング、通知、Usage を標準で備えた、Agent 優先のターミナルワークスペースを使いたい場合。 | macOS、Linux、Windows（0.9.3 以降） | [Herdr TUI](https://docs.heelerapp.com/herdr-tui) · [スキャンでペアリング](https://docs.heelerapp.com/pairing) · [Windows のセットアップ](https://docs.heelerapp.com/windows-setup) |
+| **[Herdr デスクトップアプリ / Herdr Core](https://herdr.dev/download/)** | Herdr デスクトップアプリを使っている場合、または Linux で単体の静的なサーバーバイナリを使いたい場合（[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux、ネイティブの Windows | [Herdr Core に接続する](https://docs.heelerapp.com/herdr-core) |
+| **Tmux 3.3 以降** | macOS または Linux ですでに `tmux` を常用していて、マルチプレクサを乗り換えたくない場合。 | macOS、Linux | [Tmux に接続する](https://docs.heelerapp.com/tmux) |
+| **[Rex](https://www.superlogical.com/rex/docs/linux/installation)** | 個人用の Rex サーバーを動かしている場合（`rex server install` / `rex server start`）。 | macOS、Linux、ネイティブの Windows | [Rex に接続する](https://docs.heelerapp.com/rex) |
 
 ## マシンの追加
 
-まずマシンの OpenSSH サーバーを有効にしてください（macOS では **システム設定 > 一般 > 共有 > リモートログイン**）。
+まずマシンの OpenSSH サーバーを有効にしてください（macOS：**システム設定 > 一般 > 共有 > リモートログイン**、Linux：`sudo apt install openssh-server && sudo systemctl enable --now ssh`、Windows：[Windows のセットアップ (English)](https://docs.heelerapp.com/windows-setup#1-enable-ssh)）。
 
-**Pairing Code をスキャンする。** Herdr TUI を実行している macOS または Linux のマシン上で（Herdr 0.7.5 以降、Node 20 以降）、次を実行します。
+**Pairing Code をスキャンする。** Herdr TUI を実行している macOS または Linux のマシン上で（Herdr 0.7.5 以降、Node 20 以降。先に `herdr` を開いておきます）、次を実行します。
 
 ```bash
 herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
 herdr plugin action invoke heeler.pair
 ```
 
-表示された Pairing Code をスキャンすると、そのマシンが Host として追加され、アドレス、ホスト鍵のフィンガープリント、SSH 鍵の登録まで完了します。Herdr がなく Herdr Core や Tmux だけを実行しているマシンでは、`npx -y heeler-pair@latest` で同じ Pairing Code を表示できます（Node 20 以降、Heeler 0.1.21+ が必要です）。[ペアリングガイド (English)](https://docs.heelerapp.com/pairing)
+表示された Pairing Code をスキャンすると、そのマシンが Host として追加され、アドレス、ホスト鍵のフィンガープリント、SSH 鍵の登録まで完了します。Herdr TUI がないマシン（Herdr デスクトップアプリ / Herdr Core、Tmux、Rex を実行しているマシンなど）では、`npx -y heeler-pair@latest` で同じ Pairing Code を表示できます（Node 20 以降、Heeler 0.1.21+ が必要です。Ubuntu 24.04 / Debian 12 の `apt` で入るのは Node 18 なので、NodeSource、`fnm`、`nvm` のいずれかで Node 20 以降をインストールしてください）。[ペアリングガイド (English)](https://docs.heelerapp.com/pairing)
 
-**またはアドレスを入力する。** すべてのバックエンドで使えます。**Hosts** で **+** をタップし、アドレスと SSH ユーザーを入力すると、Heeler がそのマシンで実行中の Herdr TUI、Herdr Core、各 Tmux サーバー、Rex を一覧表示します。1 つの Host でこれらを複数同時に使えます。[Herdr Core に接続する](https://docs.heelerapp.com/herdr-core) · [Tmux に接続する](https://docs.heelerapp.com/tmux) · [Rex に接続する](https://docs.heelerapp.com/rex) · [Windows のセットアップ](https://docs.heelerapp.com/windows-setup) (English)
+**またはアドレスを入力する。** Windows を含むすべてのバックエンドで使えます。**Hosts** で **+**（空のときは **Add Manually**）をタップし、アドレスと SSH ユーザーを入力して、**Trust and Continue** でフィンガープリントを確認すると、Heeler がそのマシンで実行中の Herdr TUI、Herdr Core、各 Tmux サーバー、Rex を一覧表示します。1 つの Host でこれらを複数同時に使えます。[Herdr Core に接続する](https://docs.heelerapp.com/herdr-core) · [Tmux に接続する](https://docs.heelerapp.com/tmux) · [Rex に接続する](https://docs.heelerapp.com/rex) · [Windows のセットアップ](https://docs.heelerapp.com/windows-setup) (English)
 
-**外出先から接続する。** 内蔵の [Overlay Network](https://docs.heelerapp.com/overlay-networks)（[Tailscale](https://docs.heelerapp.com/tailscale)、[ZeroTier](https://docs.heelerapp.com/zerotier)、[EasyTier](https://docs.heelerapp.com/easytier)、[tailcat](https://docs.heelerapp.com/tailcat)）、[Jump Host](https://docs.heelerapp.com/vps-jump-host-setup)、または [Cloudflare Tunnel](https://docs.heelerapp.com/cloudflare-tunnel) を使い、Host に[複数のルート](https://docs.heelerapp.com/host-routes)を設定すると、自宅でも外出先でも接続できます（各ガイドは English）。
+**同じ Wi-Fi から、それとも外出先から？**
+
+| ネットワークの方式 | スマートフォンに VPN アプリ？ | アカウント / VPS？ | 向いている用途 | ガイド (English) |
+| --- | --- | --- | --- | --- |
+| **同じ LAN / Wi-Fi** | 不要 | どちらも不要 | 自宅やオフィスで最も手早く始める | [ペアリング](https://docs.heelerapp.com/pairing) |
+| **Tailscale** | 不要（内蔵） | 無料アカウント | 外出先から使うほとんどの方（おすすめ） | [Tailscale](https://docs.heelerapp.com/tailscale) |
+| **ZeroTier** | 不要（内蔵） | アカウント | 既存の ZeroTier ネットワーク | [ZeroTier](https://docs.heelerapp.com/zerotier) |
+| **EasyTier** | 不要（内蔵） | アカウント不要（LAN の外では VPS リレーが必要） | アカウント不要のメッシュ | [EasyTier](https://docs.heelerapp.com/easytier) |
+| **tailcat** | 不要（内蔵） | どちらも不要 | アカウント不要の、マシン 1 台向けトンネル | [tailcat](https://docs.heelerapp.com/tailcat) |
+| **Cloudflare Tunnel** | 必要（または VPS） | Cloudflare アカウント | Cloudflare Zero Trust でポートを一切開けない | [Cloudflare Tunnel](https://docs.heelerapp.com/cloudflare-tunnel) |
+| **VPS Jump Host** | 不要 | Debian/Ubuntu の VPS | セルフホストのリバース SSH トンネル | [Jump Host](https://docs.heelerapp.com/vps-jump-host-setup) |
+
+Host に[複数のルート (English)](https://docs.heelerapp.com/host-routes)（たとえば LAN + Tailscale）を設定しておくと、自宅でも外出先でもそのまま使えます。
 
 ## 接続のしくみ
 

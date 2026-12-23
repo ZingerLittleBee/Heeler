@@ -103,6 +103,11 @@ package final class PinnedAgentsStore {
         return ranksByAgent[ConsoleAgent.ID(hostID: hostID, paneID: paneID)]
     }
 
+    package func ranksSnapshot() -> [ConsoleAgent.ID: Int] {
+        _ = revision
+        return ranksByAgent
+    }
+
     /// Drops one pin because the user destroyed its pane on purpose (tab
     /// close). Unlike a pane that vanishes on its own, an explicitly closed
     /// tab should not resurrect as a pin if herdr reuses the id later. A

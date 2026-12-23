@@ -968,6 +968,12 @@ package struct Agent: Sendable, Equatable {
     /// otherwise the detected kind.
     package var displayName: String { name ?? kind }
 
+    package var openCodeDeclaration: OpenCodeDeclaration? {
+        OpenCodeDeclaration(agent: tokens[OpenCodeDeclaration.agentToken], tokens: tokens)
+    }
+
+    package var reportedKind: String { openCodeDeclaration?.agent ?? kind }
+
     package init(
         terminalID: String, kind: String, title: String, status: AgentStatus,
         workspaceID: String, tabID: String, paneID: String, cwd: String, revision: Int,
@@ -1003,9 +1009,12 @@ package struct Agent: Sendable, Equatable {
     /// fields degrade instead of failing: herdr's API has no stability
     /// guarantee, and a missing title must not drop the Agent from the list.
     package init(_ info: AgentInfo) {
+        let tokens = info.tokens ?? [:]
+        let declaration = OpenCodeDeclaration(agent: info.agent, tokens: tokens)
+        let ownName = declaration.flatMap { $0.hasOwnName ? $0.agent : nil }
         self.init(
             terminalID: info.terminalID,
-            kind: info.agent ?? "unknown",
+            kind: declaration == nil ? info.agent ?? "unknown" : ChatProgram.opencode.rawValue,
             title: Self.shownTitle(stripped: info.terminalTitleStripped, raw: info.terminalTitle),
             status: info.agentStatus,
             workspaceID: info.workspaceID,
@@ -1013,12 +1022,12 @@ package struct Agent: Sendable, Equatable {
             paneID: info.paneID,
             cwd: info.cwd ?? "",
             revision: info.revision,
-            name: Self.nonEmpty(info.displayAgent) ?? Self.nonEmpty(info.name),
+            name: Self.nonEmpty(info.displayAgent) ?? Self.nonEmpty(info.name) ?? ownName,
             terminalTitle: info.terminalTitle,
             terminalTitleStripped: info.terminalTitleStripped,
             paneTitle: info.title,
-            agentSession: info.agentSession,
-            tokens: info.tokens ?? [:],
+            agentSession: info.agentSession ?? declaration?.agentSession,
+            tokens: declaration == nil ? OpenCodeDeclaration.removed(from: tokens) : tokens,
             stateLabels: info.stateLabels ?? [:],
             stateChangeSeq: info.stateChangeSeq,
             foregroundCwd: info.foregroundCwd

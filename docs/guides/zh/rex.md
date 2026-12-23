@@ -1,6 +1,7 @@
+<!-- Translated from docs/guides/rex.md at 8c846315 -->
 # 连接 Rex
 
-[Rex](https://www.superlogical.com/rex/docs/linux/installation) 是一款跨 macOS、Linux 和 Windows 的终端会话服务端，用于持久运行你的 Shell 与编程 Agent。通过 SSH 将 Heeler 连接到你账户下已在运行的 Rex 服务端，即可在 iPhone 或 iPad 上打开终端、启动新 Agent，并使用原生 [Chat](#chat)。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 Herdr TUI、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
+[Rex](https://www.superlogical.com/rex/docs/linux/installation) 是一款跨 macOS、Linux 和 Windows 的终端会话服务端，用于持久运行你的 Shell 与编程 Agent。通过 SSH 将 Heeler 连接到你账户下已在运行的 Rex 服务端，即可在 iPhone 或 iPad 上打开终端、启动新 Agent，并使用原生 [Chat](#chat)。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 [Herdr TUI](herdr-tui.md)、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
 
 ## 开始之前
 
@@ -39,6 +40,8 @@ Heeler 只查找正在运行的服务端。只有当你在 **终端（Terminals�
 2. 输入 **地址（Address）**，并以运行 Rex 的账户作为 SSH **用户（User）**。端口、Jump Host 和叠加网络在 **更多选项（More Options）** 中。
 3. 选择 **设备密钥（Device Key）**、**RSA 密钥（RSA Key）** 或 **密码（Password）**。若选择 **设备密钥**，在 macOS 或 Linux 上将公钥行复制到 `~/.ssh/authorized_keys`（并执行 `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`）。在 Windows 上请遵循[在 Windows 上配置设备密钥](windows-setup.md#在-windows-上配置设备密钥)（Windows 管理员账户必须写入 `C:\ProgramData\ssh\administrators_authorized_keys`）。
 4. 轻点 **连接（Connect）**，核对 Host 的密钥指纹，然后轻点 **信任并继续（Trust and Continue）**。
+
+如果 Host 在密钥或密码之后还要求第二步验证，例如 Duo 推送或一次性验证码，Heeler 会在 **Sign In** 面板中显示 Host 的提问：输入回答并轻点 **Continue**。如果回答在输入时不被隐藏（例如用 `1` 选择 Duo 推送），可以打开 **Remember Answer**，下次由 Heeler 代为回答；在 Host 页面上轻点 **Forget Sign-In Answer** 即可清除。
 
 | Connect | Trust |
 | --- | --- |
@@ -138,7 +141,7 @@ Heeler 会像 Rex 自己的 New Terminal 一样，在 Rex 的新窗口中启动�
 
 打开 **Agents → + → New Agent**。选择你的 Host，然后选择 **Server → Rex**、一个已安装的 Agent 和一个 Workspace。你在 **Hosts → 你的 Host → Servers** 下开启 Rex 后，表单就会显示 Rex，连接期间也会显示。Rex 是唯一的 Server 时，它的名称显示在 **Server** 旁边。如果 Rex 无法确认能否启动命令，Agent 区域会说明如何继续。可以选择已保存的启动预设，也可以在表单中填写参数。选择 **New Workspace** 可输入指定的目录。在 Windows 上，Agent 通过 Windows PowerShell 启动。在 macOS 和 Linux 上，**Start in a new worktree** 会从所选 Workspace 的检出目录，或从你为 **New Workspace** 选择的目录所在的仓库创建分支，并在它自己的 Rex 会话中打开新的检出目录。**Branch** 留空会生成一个 `worktree/` 分支，也可以在 **Base (optional)** 中选择起始引用。如果 Agent 启动失败，检出目录仍会保留在 Host 上。
 
-在 **Terminals** 中，轻点 Workspace 旁边的铅笔即可 **Rename Workspace**，它的 Rex 会话会使用新的标签。Agent 菜单中的 **Rename Agent** 会修改它的 Rex block 标签，清空即恢复默认。Pane 菜单中的 **Rename Tab** 会修改它的 Rex 窗口标签。在 macOS 和 Linux 上，Agent 菜单中的 **Rename** 则设置对话标题，适用于 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode 和 Antigravity CLI。在 Agent 详情中可以打开 **Files**；在 macOS 和 Linux 上还可以打开 **Changes**，或在键盘中使用 **Skills**。在 macOS 和 Linux 上，**Agents** 中 Agent 的行还会显示其检出目录中增加和删除的行数，Agent 详情的状态行会显示它的分支和这些统计，**By Workspace** 会在仓库的卡片上显示分支。**Hosts → 你的 Host → Rex** 会列出该系统上可用的 Chat 程序和操作。
+在 **Terminals** 中，轻点 Workspace 旁边的铅笔即可 **Rename Workspace**，它的 Rex 会话会使用新的标签。**More > Agent** 下的 **Rename Agent** 会修改它的 Rex block 标签，清空即恢复默认。Pane 菜单中的 **Rename Tab** 会修改它的 Rex 窗口标签。在 macOS 和 Linux 上，Agent 的 **More** 菜单中的 **Rename** 则设置对话标题，适用于 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode 和 Antigravity CLI。在 Agent 详情中可以打开 **Files**；在 macOS 和 Linux 上还可以打开 **Changes**，或在键盘中使用 **Skills**。在 macOS 和 Linux 上，**Agents** 中 Agent 的行还会显示其检出目录中增加和删除的行数，Agent 详情的状态行会显示它的分支和这些统计，**By Workspace** 会在仓库的卡片上显示分支。**Hosts → 你的 Host → Rex** 会列出该系统上可用的 Chat 程序和操作。
 
 - **Close：** Rex 服务端提供 API revision 20 或更新版本时，可以从 Agent、终端或 Tab 的菜单中关闭它。Heeler 会先确认那里运行的仍是同一个程序；如果终端已被另一个程序占据，它会请你先确认再关闭。
 - **Move to Workspace：** Rex 服务端提供 API revision 22 或更新版本时，从 Pane 的菜单中选择 **Move to Workspace**，即可把它所在的 Tab 连同其中运行的内容移到另一个 Workspace 或 **New Workspace**。只有仅含这一个 Pane 的 Tab 才能移动：请先在 Rex 中拆开分屏。**Detached** Tab 中的终端保持原位。
@@ -155,7 +158,7 @@ Chat 会把草稿和已暂存的附件保留在你准备它们时所在的对话
 | Claude Code | 根据正在运行的 Claude Code 本身绑定，在 Windows 上也是如此。执行 `/clear` 或 `/resume` 后，Chat 会在发送你的下一条消息前重新检查。 |
 | Devin CLI | 在 macOS 和 Linux 上，打开一个带前台 ACP 写入者的[本地 Devin 会话](chat.md#devin-cli)。Host 上需要有 Python 3。 |
 | Droid | 在 macOS 和 Linux 上，[安装 Droid hook](chat.md#droid)，并在这个终端中恢复 Droid。Chat 会在发送前检查它当前的会话。 |
-| Codex | 在它持有对话文件后（首条消息之后）绑定。请用 `--no-daemon` 启动它（[原因](chat.md#配置-host)）；否则 Chat 会显示 [**Codex Started Without --no-daemon**](chat-troubleshooting.md#codex-started-without---no-daemon)，而不显示对话。 |
+| Codex | 在它持有对话文件后（首条消息之后）绑定。请用 `--no-daemon` 启动它（[原因](chat.md#codex)）；否则 Chat 会显示 [**Codex Started Without --no-daemon**](chat-troubleshooting.md#codex-started-without---no-daemon)，而不显示对话。 |
 | Grok Build | 本地注册表必须能确定由这个前台进程及其启动时刻持有的唯一一个对话。如果在桌面端执行 `/new` 后仍有多个条目符合，请在 macOS 和 Linux 上使用 **Choose a Conversation**，或使用终端。 |
 | Pi | 通过 [Heeler 的扩展](#pi-与-oh-my-pi)绑定，Pi 一启动即可。执行 `/new` 后，Chat 会在发送你的下一条消息前重新检查。 |
 | Oh My Pi | 通过 [Heeler 的扩展](#pi-与-oh-my-pi)绑定，Oh My Pi 一启动即可。没有扩展时，Chat 会在它的首条消息之后跟上对话。执行 `/new` 后，Chat 会在发送你的下一条消息前重新检查。 |
@@ -169,7 +172,7 @@ Chat 会把草稿和已暂存的附件保留在你准备它们时所在的对话
 - **Send：** **Send** 会先确认仍是同一个 Agent 占据终端、它不处于 **Blocked**，并且接受粘贴，然后粘贴你的消息并按下 Enter。终端下方的 Composer 也以同样方式发送。如果 Rex 没有回应，Heeler 绝不会重新发送该消息；请先查看终端。
 - **Stop 和 Blocked 提示取决于 Agent 的状态：** 当 Agent 显示 **Working** 且消息为空时，**Stop** 会检查已绑定的对话及其当前记录的一轮，然后使用该程序的停止键。Agent 显示 **Blocked** 时会出现带按钮的卡片。对于 Heeler 无法识别的提示，卡片会显示该提示，为每个带编号的选项提供按钮，并提供可按的键；没有提示的 **Blocked** 屏幕只显示这些键（[Waiting for Input](chat-troubleshooting.md#waiting-for-input)）。不向 Rex 上报状态的 Agent 显示为 **Unknown**：既没有 **Stop**，也没有卡片，请在它的终端中停止或作答。Claude Code 的回合已经结束、但它放到后台的命令还在运行时，显示为 **Done** 或 **Idle**，你可以直接发送下一条消息；**Stop** 不会结束这条后台命令，请在终端中结束它。
 - **命令：** 在 macOS 或 Linux 上，从键盘打开 Skills。Agent 空闲时，斜杠菜单还提供 /compact。
-- **图片和文件：** 在 Chat 或 Agent 的终端中轻点 **+**，再选择 **Add Image**、**Paste Image** 或 **Add File**。Heeler 通过 Host 的 SSH 连接（而不是经由 Rex）把文件上传到你登录所用账户的临时目录下的一个新文件夹（在 Windows 上是其用户文件夹中的 `AppData\Local\Temp`），并把路径加到你的消息里；**Send** 会把路径连同消息一起输入，且只输入一次。图片以不超过 16 MiB 的 JPEG 或 PNG 发送，文件最大 64 MiB。Heeler 从不删除已上传到 Host 的文件。如果另一个未恢复该 Agent 会话的 Rex 服务端接管，之后开始的上传会停止并显示 **This Terminal belongs to a Rex server that is gone**；已在进行的上传会完成，文件留在 Host 上，但 **Send** 随后会以同样的提示拒绝发送。请从列表中重新打开该 Agent。
+- **图片和文件：** 在 Chat 或 Agent 的终端中轻点 **+**，再选择 **Add Image**、**Take Photo**、**Paste Image** 或 **Add File**。Heeler 通过 Host 的 SSH 连接（而不是经由 Rex）把文件上传到你登录所用账户的临时目录下的一个新文件夹（在 Windows 上是其用户文件夹中的 `AppData\Local\Temp`），并把路径加到你的消息里；**Send** 会把路径连同消息一起输入，且只输入一次。图片以不超过 16 MiB 的 JPEG 或 PNG 发送，文件最大 64 MiB。Heeler 从不删除已上传到 Host 的文件。如果另一个未恢复该 Agent 会话的 Rex 服务端接管，之后开始的上传会停止并显示 **This Terminal belongs to a Rex server that is gone**；已在进行的上传会完成，文件留在 Host 上，但 **Send** 随后会以同样的提示拒绝发送。请从列表中重新打开该 Agent。
 
 ### Pi 与 Oh My Pi
 

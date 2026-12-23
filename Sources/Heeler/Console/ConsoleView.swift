@@ -51,6 +51,8 @@ final class ConsoleViewState {
     var isShowingListMenu = false
     var listMenuTitleFrame: CGRect? = nil
     var isStartingTerminal = false
+    var homeOverview: ConsoleTab? = nil
+    @ObservationIgnored var homeOverviewPick: TerminalOverviewPick? = nil
     var detailBar = NavigationBarBand()
     var agentShowingChanges: ConsoleAgent.ID? = nil
     var leavingSection: ConsoleWorkspaceSection.ID? = nil
@@ -473,6 +475,9 @@ struct ConsoleView: View {
         let _ = whatsNewResume.perform = { resumeFromWhatsNew() }
         tabViewContent
             .modifier(ConsoleStatusBarHost(scheme: { terminalStatusBarColorScheme }))
+            .fullScreenCover(item: Bindable(ui).homeOverview, onDismiss: completeHomeOverview) { entry in
+                MainActorContent { homeOverview(from: entry) }
+            }
             .overlay(alignment: .top) {
                 ConsoleBannerOverlay(bannerStore: bannerStore) { target, requiresKnownAgent in
                     openNotificationTarget(target, requiresKnownAgent: requiresKnownAgent)
@@ -802,7 +807,7 @@ struct ConsoleView: View {
     func bringAgentForward(parking parked: ParkedSelection?) {
         let ownsPresentation = startAgentRequest != nil || isResumingConversation || isStartingTerminal
             || connectionDetailRequest != nil || isShowingHostIssues
-            || isShowingHostsSheet || isShowingSettingsSheet
+            || isShowingHostsSheet || isShowingSettingsSheet || ui.homeOverview != nil
         if isPresentingOverConsole, !ownsPresentation {
             if isHostsTabSelected {
                 hostsTabGeneration += 1
@@ -824,6 +829,7 @@ struct ConsoleView: View {
         isShowingHostsSheet = false
         pendingSettingsHost = nil
         isShowingSettingsSheet = false
+        ui.homeOverview = nil
     }
 
     var detailOnStage: ConsoleSelection? {
@@ -1019,7 +1025,7 @@ struct ConsoleView: View {
                     isCovered: startAgentRequest != nil || isResumingConversation || isStartingTerminal
                         || connectionDetailRequest != nil || isShowingHostIssues
                         || isShowingHostsSheet || isShowingSettingsSheet
-                        || isPresentingOverConsole,
+                        || ui.homeOverview != nil || isPresentingOverConsole,
                     inputMode: inputMode.mode,
                     navigationAnchor: agentsListAnchor,
                     offersNewItem: offersNewItem(on: currentTab),

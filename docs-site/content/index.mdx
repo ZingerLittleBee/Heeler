@@ -6,16 +6,16 @@ description: Set up Heeler, the free iPhone and iPad app for Claude Code, Codex,
 import { Step, Steps } from '@fumadocs/base-ui/components/steps';
 import { GuideCard } from '@/components/guide-card';
 
-Heeler is a free, open-source (Apache-2.0) iPhone and iPad app that connects over SSH to [Herdr TUI](https://herdr.dev/tui/), [Herdr desktop (Herdr Core)](/herdr-core), [Tmux](/tmux), or [Rex](/rex) on your own Mac, Linux, or Windows machine, so you can watch and drive Claude Code, Codex, and other coding Agents.
+Heeler is a free, open-source (Apache-2.0) iPhone and iPad app that connects over SSH to [Herdr TUI](/herdr-tui), [Herdr desktop (Herdr Core)](/herdr-core), [Tmux](/tmux), or [Rex](/rex) on your own Mac, Linux, or Windows machine, so you can watch and drive Claude Code, Codex, and other coding Agents.
 Agents keep running on your Host, the computer running Herdr, Tmux, or Rex, rather than on your phone.
-Use these guides to pick a backend, connect a Host, send instructions in [native Chat](/chat), and set up [Usage widgets](/usage#add-a-widget).
+Use these guides to pick a backend, connect a Host, find your way around [Agents and Terminals](/agents-and-terminals), send instructions in [native Chat](/chat), and set up [Usage widgets](/usage#add-a-widget).
 
 Explore [Heeler for iPhone and iPad](https://heelerapp.com/) or [download Heeler on the App Store](https://apps.apple.com/app/id6797263135).
 
 ## At a glance
 
 - **App Store:** Listed as "Heeler: Agent Console", for iPhone and iPad on iOS and iPadOS 18 or later. Free, with no account to create, and [open source](https://github.com/ZingerLittleBee/Heeler) under Apache-2.0. Tap **Try Demo** on first launch to explore Agents, Chat, Terminals, and Changes before setting up SSH.
-- **Backends:** [Herdr TUI](https://herdr.dev/tui/) on macOS, Linux, and native Windows (0.9.3+); [Herdr desktop / Herdr Core](/herdr-core) on macOS, Linux, and native Windows; [Tmux 3.3+](/tmux) on macOS and Linux; [Rex](/rex) on macOS, Linux, and native Windows.
+- **Backends:** [Herdr TUI](/herdr-tui) on macOS, Linux, and native Windows (0.9.3+); [Herdr desktop / Herdr Core](/herdr-core) on macOS, Linux, and native Windows; [Tmux 3.3+](/tmux) on macOS and Linux; [Rex](/rex) on macOS, Linux, and native Windows.
 - **Connection:** Heeler talks to the Host over SSH (Device Key, RSA Key, Password, or SSH Certificates under **Settings > SSH Identity**), so your code never passes through Heeler's servers. Tailscale, ZeroTier, EasyTier, and tailcat are built in, so the phone needs no VPN app.
 - **Chat:** Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp, and Devin CLI on macOS and Linux. On native Windows, Claude Code, Grok Build, Pi, and Oh My Pi, plus Codex, Antigravity CLI, and Droid on Herdr TUI.
 - **[Notifications](/notifications) & [Usage](/usage):** End-to-end encrypted pushes for Blocked or Done, Live Activities, Usage Limits, and an optional **GitHub** tab (under **Settings > GitHub**) showing pull requests and issues read by `gh` on your Hosts. On macOS and Linux, notifications and Usage come from the Heeler plugin on Herdr TUI and from the optional Host Helper on Herdr Core, Tmux, and Rex.
@@ -33,7 +33,7 @@ Heeler connects to a terminal server already running on your machine. Pick the o
 
 | Backend | Pick this if… | Runs on | Guide |
 | --- | --- | --- | --- |
-| **Herdr TUI** | You want an Agent-first terminal workspace with built-in QR pairing, notifications, and Usage via the Heeler plugin ([herdr.dev/tui](https://herdr.dev/tui/)). | macOS, Linux, Windows (0.9.3+) | [Pair by scanning](/pairing) · [Windows](/windows-setup) |
+| **Herdr TUI** | You want an Agent-first terminal workspace with built-in QR pairing, notifications, and Usage via the Heeler plugin ([herdr.dev/tui](https://herdr.dev/tui/)). | macOS, Linux, Windows (0.9.3+) | [Herdr TUI](/herdr-tui) · [Pair by scanning](/pairing) · [Windows](/windows-setup) |
 | **Herdr desktop (Herdr Core)** | You use the Herdr desktop app on macOS/Windows or want a standalone static server binary on Linux ([herdr.dev/download](https://herdr.dev/download/), [herdr.dev/core](https://herdr.dev/core/)). | macOS, Linux, Windows | [Herdr Core](/herdr-core) |
 | **Tmux (3.3+)** | You already live in `tmux` on macOS or Linux and don't want to switch terminal multiplexers. | macOS, Linux | [Tmux](/tmux) |
 | **Rex** | You already run a personal Rex server (`rex server install` / `rex server start`) on macOS, Linux, or Windows. | macOS, Linux, Windows | [Rex](/rex) |
@@ -87,6 +87,7 @@ Open **Hosts**, tap **+** (or **Add Manually** when empty), and [fill in the for
 ## Backends
 
 <Cards>
+  <GuideCard slug="herdr-tui">Install and connect Herdr TUI on macOS, Linux, and Windows, add the Heeler plugin, and set up Chat.</GuideCard>
   <GuideCard slug="herdr-core">Install and connect the Herdr desktop app or headless Herdr Core on macOS, Linux, and Windows.</GuideCard>
   <GuideCard slug="tmux">Install Tmux 3.3+ and connect a Tmux server on macOS or Linux, with Claude Code hooks and the Host Helper.</GuideCard>
   <GuideCard slug="rex">Install and start a personal Rex server on macOS, Linux, or Windows, open terminals, and use Chat.</GuideCard>
@@ -112,9 +113,10 @@ Heeler joins Tailscale, ZeroTier, EasyTier, and tailcat directly so your phone n
 ## Daily use
 
 <Cards>
+  <GuideCard slug="agents-and-terminals">Group, filter, search, and pin your Agents and terminals, preview every screen in Overview, and pick an iPad layout.</GuideCard>
   <GuideCard slug="chat">Open native Chat, set up the Host for each program, send messages, and answer a Blocked Agent.</GuideCard>
   <GuideCard slug="chat-troubleshooting">What each Chat message means and how to fix common issues.</GuideCard>
-  <GuideCard slug="notifications">Turn on encrypted pushes and Live Activity per Host, and fix missing notifications.</GuideCard>
+  <GuideCard slug="notifications">Turn on encrypted pushes and Live Activity once for every Host, choose which Hosts notify, and fix missing notifications.</GuideCard>
   <GuideCard slug="voice-input">Dictate on device (iOS 26+, no API key) or with OpenAI, DeepInfra, ElevenLabs, SiliconFlow (China), Volcengine (China), or Custom.</GuideCard>
   <GuideCard slug="usage">Read Usage Limits and 30-day Token Usage across Hosts, manage multi-harness Accounts, and add widgets.</GuideCard>
   <GuideCard slug="updates">Update every Host's Heeler plugin and Host Helper from the Hosts tab, or update by hand.</GuideCard>

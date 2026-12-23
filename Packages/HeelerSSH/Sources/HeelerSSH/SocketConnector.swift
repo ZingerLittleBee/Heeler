@@ -4,6 +4,9 @@ import Foundation
 import Synchronization
 
 enum SocketConnector {
+    static let defaultNotSentLowatBytes: Int32 = 24 * 1_024
+    static let bulkNotSentLowatBytes: Int32 = 256 * 1_024
+
     enum ConnectionState: Sendable {
         case connected
         case inProgress
@@ -70,7 +73,7 @@ enum SocketConnector {
                         &keepCount,
                         socklen_t(MemoryLayout<Int32>.size))
                     #if canImport(Darwin)
-                    var notSentLowat: Int32 = 24 * 1_024
+                    var notSentLowat: Int32 = SocketConnector.defaultNotSentLowatBytes
                     _ = setsockopt(
                         descriptor,
                         IPPROTO_TCP,

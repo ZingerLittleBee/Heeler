@@ -75,7 +75,7 @@ Heeler 是 iPhone 和 iPad 上免费、独立、开源的 Agent 控制台，也�
 
 | 后端 | 适合场景 | 运行平台 | 教程 |
 | --- | --- | --- | --- |
-| **[Herdr TUI](https://herdr.dev/tui/)** | 专为 Agent 打造的终端工作区，通过 Heeler 插件一站式支持扫码配对、通知与用量。 | macOS、Linux、Windows（0.9.3+） | [扫码配对](https://docs.heelerapp.com/zh/pairing) · [Windows 配置](https://docs.heelerapp.com/zh/windows-setup) |
+| **[Herdr TUI](https://herdr.dev/tui/)** | 专为 Agent 打造的终端工作区，通过 Heeler 插件一站式支持扫码配对、通知与用量。 | macOS、Linux、Windows（0.9.3+） | [Herdr TUI](https://docs.heelerapp.com/zh/herdr-tui) · [扫码配对](https://docs.heelerapp.com/zh/pairing) · [Windows 配置](https://docs.heelerapp.com/zh/windows-setup) |
 | **[Herdr 桌面端 / Herdr Core](https://herdr.dev/download/)** | 正在使用 Herdr 桌面端，或在 Linux 上运行轻量独立二进制服务端（[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux、Windows 原生环境 | [连接 Herdr Core](https://docs.heelerapp.com/zh/herdr-core) |
 | **Tmux 3.3+** | 习惯在 macOS 或 Linux 上用 `tmux`，不想更换终端复用器。 | macOS、Linux | [连接 Tmux](https://docs.heelerapp.com/zh/tmux) |
 | **[Rex](https://www.superlogical.com/rex/docs/linux/installation)** | 正在运行个人 Rex 服务端（`rex server install` / `rex server start`）。 | macOS、Linux、Windows 原生环境 | [连接 Rex](https://docs.heelerapp.com/zh/rex) |

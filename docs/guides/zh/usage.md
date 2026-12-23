@@ -1,23 +1,26 @@
-<!-- Translated from docs/guides/usage.md at 90fe99ca -->
+<!-- Translated from docs/guides/usage.md at 8c846315 -->
 # 查看 Usage 与 Usage Limits
 
 在 iPhone 或 iPad 上查看 Claude Code、Codex 和 Antigravity CLI 的用量额度（Usage Limits），并用主屏和锁屏小组件查看账号额度与重置时间。
 
 Usage 还会显示每台 Host 上的 Claude Code、Codex、Antigravity CLI、Oh My Pi 和 Pi 最近 30 天用了多少 token，以及按 API 标价折算的估算费用（Oh My Pi 或 Pi 的模型不在内置价目表中时，采用其会话记录中的费用）。估算费用不是你的订阅账单。
 
-你需要在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)，并准备一台装有 Heeler 插件 0.7.0 或更新版本的 macOS 或 Linux Host，或在 [Herdr Core](herdr-core.md#host-helper)、[Tmux](tmux.md#host-helper) 或 [Rex](rex.md#host-helper) Host 上安装 Host Helper。Antigravity CLI 用量需要 Heeler 插件 0.10.0 或更新版本（或 Host Helper 0.5.8 及更新版本），其 Usage Limits 还要求 Host 上装有 `agy` 1.1.11 或更新版本。Oh My Pi 与 Pi 的 Token Usage 需要 Heeler 插件 0.14.0 或更新版本（或 Host Helper 0.5.24 及更新版本）。
+你需要在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)，并准备一台 macOS 或 Linux Host。[Herdr TUI](herdr-tui.md) Host 通过 Heeler 插件 0.7.0 或更新版本读取 Usage，[Herdr Core](herdr-core.md#host-helper)、[Tmux](tmux.md#host-helper) 或 [Rex](rex.md#host-helper) Host 通过 Host Helper 读取。Antigravity CLI 用量需要 Heeler 插件 0.10.0 或更新版本（或 Host Helper 0.5.8 及更新版本），其 Usage Limits 还要求 Host 上装有 `agy` 1.1.11 或更新版本。Oh My Pi 与 Pi 的 Token Usage 需要 Heeler 插件 0.14.0 或更新版本（或 Host Helper 0.5.24 及更新版本）。
 
 ## 配置 Host
 
-**运行位置：Mac 或 Linux**
+Usage 在 Host 上读取：Herdr TUI 由 Heeler 插件读取，其他后端由 Host Helper 读取。
 
-安装或更新插件：
+| 后端 | 需要配置的内容 |
+| --- | --- |
+| Herdr TUI | 用下面的命令在 Host 上安装或更新 [Heeler 插件](herdr-tui.md#heeler-插件)。 |
+| Herdr Core、Tmux 或 Rex | 在 Heeler 中从该 Server 的页面安装 Host Helper：参见 [Herdr Core](herdr-core.md#host-helper)、[Tmux](tmux.md#host-helper) 或 [Rex](rex.md#host-helper)。 |
 
 ```sh
 herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
 ```
 
-如果 Usage 提示先使用一次 Agent，就在那台电脑上启动任意一个 Agent，或者重启 Herdr，然后下拉刷新。
+如果 Usage 提示先使用一次 Agent，说明插件或 Helper 还没见到后端运行。在 Herdr TUI 上，启动任意一个 Agent，或者重启 Herdr。在其他后端上，确认 Herdr Core、Tmux 服务端或 Rex 正在运行。然后下拉刷新。
 
 ## 查看 Usage
 
@@ -43,9 +46,9 @@ Claude Code limits 默认关闭，需要逐台 Host 打开。在 **Settings > Us
 
 ## 添加 Claude Code Account
 
-如果一台 Host 上同时使用多个 Claude Code、Codex 或 Antigravity CLI 订阅，各自从自己的配置目录登录（例如 `CLAUDE_CONFIG_DIR=~/.claude-2` 或 `CODEX_HOME=~/.codex-2`），可在 **设置 > Agents & Accounts** 中将每个目录添加为 Account，让 Usage 与 Chat 将它们分开统计。Claude Code Account 需要 Heeler 插件 0.8.0+（或 Host Helper），Codex Account 需要插件 0.9.0+，Antigravity CLI Account 需要插件 0.10.0+（或 Host Helper 0.5.8+）。在 Host 的 Accounts 页面轻点 **Add Accounts for Another Harness** 可添加 Codex 或 Antigravity CLI 目录。
+如果一台 Host 上同时使用多个 Claude Code、Codex 或 Antigravity CLI 订阅，各自从自己的配置目录登录（例如 `CLAUDE_CONFIG_DIR=~/.claude-2` 或 `CODEX_HOME=~/.codex-2`），可在 **设置 > Agents & Accounts** 中将每个目录添加为 Account，让 Usage 与 Chat 将它们分开统计。在 Herdr TUI 上，Claude Code Account 需要 Heeler 插件 0.8.0+，Codex Account 需要 0.9.0+，Antigravity CLI Account 需要 0.10.0+。在 Herdr Core、Tmux 和 Rex 上，这三种 Account 在 Host Helper 0.5.8 或更新版本上都可用。在 Host 的 Accounts 页面轻点 **Add Accounts for Another Harness** 可添加 Codex 或 Antigravity CLI 目录。
 
-每台 Host 一开始都有 **Default** Account，也就是 Herdr 启动 Claude Code 时它使用的目录。你添加的每个 Account 都有自己的 Token Usage，列在 Claude Code 下面。打开 **Claude Code limits** 后，它还有自己的 Usage Limits，并在 Usage Limits 小组件里单独占一行。
+每台 Host 一开始都有 **Default** Account，也就是后端启动 Claude Code 时它使用的目录，通常是 `~/.claude`。你添加的每个 Account 都有自己的 Token Usage，列在 Claude Code 下面。打开 **Claude Code limits** 后，它还有自己的 Usage Limits，并在 Usage Limits 小组件里单独占一行。
 
 1. 在 Usage 中选择一台 Host。如果 Heeler 找到了疑似账户文件夹的目录，会出现 **Found 1 Account folder**（中文界面：**找到 1 个账户文件夹**）这样的提示，轻点它。否则前往 **Settings > Agents & Accounts**，选择该 Host，找到 **Claude Code** 分组。
 2. 在列出的建议目录旁，轻点 **Add** 开始统计它，或轻点 **Ignore** 不再建议它。Heeler 建议的是正在运行的 Agent 使用的目录，或你主目录里的目录；在你添加之前，它们都不计入。
@@ -57,7 +60,7 @@ Claude Code limits 默认关闭，需要逐台 Host 打开。在 **Settings > Us
 
 要移除你添加的 Account，在它上面向左轻扫或按住它，然后轻点 **Remove** 和 **Remove Account**。它的 Token Usage 和 Usage Limits 不再显示；目录和其中的登录信息仍留在 Host 上。Default Account 可以重命名，但不能移除。
 
-如果 Herdr 本身用 `CLAUDE_CONFIG_DIR` 启动 Claude Code，`~/.claude` 就不再计入 Default Account。Heeler 会把它列为建议；如果你还在用它，就把它添加进来。
+如果后端本身带着 `CLAUDE_CONFIG_DIR` 运行（例如你启动 Herdr 或 Tmux 服务端时设置了它），那个目录就是 Default Account，`~/.claude` 不再计入其中。Heeler 会把 `~/.claude` 列为建议；如果你还在用它，就把它添加进来。
 
 Account 保存在 Host 上，所以无论从哪台设备连接，看到的都是同一份列表。
 

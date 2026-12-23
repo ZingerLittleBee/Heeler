@@ -8,7 +8,7 @@ import HeelerCoreTestSupport
 struct ComposerButtonLayoutTests {
     @Test func standardLayoutKeepsTodaysButtons() {
         let layout = ComposerButtonLayout.standard
-        #expect(layout.left == [.add, .commandMode, .links])
+        #expect(layout.left == [.add, .commandMode, .links, .sendTo])
         #expect(layout.right == [.voice])
         #expect(layout.hidden == [.model, .effort])
         #expect(layout.isValid)
@@ -16,19 +16,19 @@ struct ComposerButtonLayoutTests {
 
     @Test func shiftMovesAButtonAlongItsSideAndStopsAtTheEnds() {
         let layout = ComposerButtonLayout.standard
-        #expect(layout.shifted(.add, by: 1).left == [.commandMode, .add, .links])
-        #expect(layout.shifted(.links, by: -1).left == [.add, .links, .commandMode])
+        #expect(layout.shifted(.add, by: 1).left == [.commandMode, .add, .links, .sendTo])
+        #expect(layout.shifted(.links, by: -1).left == [.add, .links, .commandMode, .sendTo])
         #expect(layout.shifted(.add, by: -1) == layout)
-        #expect(layout.shifted(.links, by: 1) == layout)
+        #expect(layout.shifted(.sendTo, by: 1) == layout)
         #expect(layout.shifted(.voice, by: 1) == layout)
     }
 
     @Test func movingAcrossLandsAtTheEndOfTheOtherSide() {
         let layout = ComposerButtonLayout.standard.movedAcross(.commandMode)
-        #expect(layout.left == [.add, .links])
+        #expect(layout.left == [.add, .links, .sendTo])
         #expect(layout.right == [.voice, .commandMode])
         #expect(layout.movedAcross(.commandMode) == ComposerButtonLayout(
-            left: [.add, .links, .commandMode], right: [.voice]))
+            left: [.add, .links, .sendTo, .commandMode], right: [.voice]))
     }
 
     @Test func theMicStaysBesideSend() {
@@ -42,12 +42,18 @@ struct ComposerButtonLayoutTests {
 
     @Test func hidingAndShowingRoundTrip() {
         let layout = ComposerButtonLayout.standard.hiding(.links)
-        #expect(layout.left == [.add, .commandMode])
+        #expect(layout.left == [.add, .commandMode, .sendTo])
         #expect(layout.hidden == [.links, .model, .effort])
         #expect(layout.showing(.links, on: .right).right == [.voice, .links])
-        #expect(layout.showing(.links, on: .left) == ComposerButtonLayout.standard)
+        #expect(layout.showing(.links, on: .left).left == [.add, .commandMode, .sendTo, .links])
         #expect(layout.showing(.add, on: .right) == layout)
         #expect(layout.hiding(.links) == layout)
+    }
+
+    @Test func sendToIsOnByDefaultAndSavedByName() throws {
+        #expect(ComposerButtonLayout.standard.left.contains(.sendTo))
+        let data = try JSONEncoder().encode(ComposerButtonLayout(left: [], right: [.sendTo]))
+        #expect(String(decoding: data, as: UTF8.self).contains("\"send_to\""))
     }
 
     @Test func aRepeatedButtonIsInvalid() {

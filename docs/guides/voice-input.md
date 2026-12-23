@@ -1,6 +1,6 @@
 # Use Voice Input
 
-Tap the microphone beside **Send** in the Composer to speak, and tap again to stop. The transcribed text lands at the cursor in your Agent terminal or [Chat](chat.md) draft.
+Tap the microphone in the Composer to speak, and tap again to stop. The transcribed text lands at the cursor in your Agent terminal or [Chat](chat.md) draft.
 
 On **iOS 26 and later**, you can use **On Device** dictation with no API key (speech stays on your iPhone or iPad). On any supported iOS version, you can also bring your own API key for OpenAI, DeepInfra, ElevenLabs, SiliconFlow (China), Volcengine (China), or a compatible speech service. Heeler keeps no copy of your recordings.
 
@@ -23,7 +23,7 @@ Your key stays in this device's Keychain. Tap **Remove Key** in **Settings > Voi
 
 ## Record a message
 
-Tap the microphone beside **Send** to speak, then tap it again to stop. The text lands at the cursor in **Message Agent**, so you can edit it before sending.
+Tap the microphone to speak, then tap it again to stop. By default it sits beside **Send**; if it is hidden, show **Voice Input** again for that Host in **Settings > Composer Buttons**. The text lands at the cursor in **Message Agent**, so you can edit it before sending.
 
 - A recording bar shows cancel (**✕**), a volume waveform, and elapsed time.
 - The microphone turns red while recording, and **Send** and **Stop** hide to avoid stray taps.
@@ -35,7 +35,7 @@ Tap the microphone beside **Send** to speak, then tap it again to stop. The text
 
 **Volcengine (China)** offers two ways under **Recognition**:
 
-- **As You Speak**, the default: the text appears in place of the input while you talk, and **Stop** or **Send** adds it to the draft, as with On Device. If the connection drops while you talk, Heeler sends the whole recording once you stop.
+- **As You Speak**, the default: the text appears at the cursor in your draft while you talk, and **Stop** or **Send** keeps it there, as with On Device. If the connection drops while you talk, Heeler sends the whole recording once you stop.
 - **After Recording**: the recording is sent once you stop, and the text lands at the cursor, as with the other services.
 
 Use the **API Key** from **API Key Management** in the Volcengine console, for a project with Doubao streaming speech recognition 2.0 enabled. The older console's App ID and Access Token are not supported.

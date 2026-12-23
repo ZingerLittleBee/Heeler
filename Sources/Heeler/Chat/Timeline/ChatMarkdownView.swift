@@ -235,7 +235,7 @@ private struct ChatMarkdownBlockView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    ChatCodeCopyButton(source: block.codeSource ?? block.text)
+                    ChatCopyButton(source: block.codeSource ?? block.text, label: "Copy Code")
                 }
                 let baseContent = fileOpener != nil && block.hasFileLinks
                     ? block.styledContentWithFileLinks : block.content
@@ -458,8 +458,9 @@ struct ChatMarkdownTableLayout: Layout {
     }
 }
 
-private struct ChatCodeCopyButton: View {
+struct ChatCopyButton: View {
     let source: String
+    let label: LocalizedStringKey
     @State private var copied = false
 
     var body: some View {
@@ -477,7 +478,7 @@ private struct ChatCodeCopyButton: View {
         .buttonStyle(.borderless)
         .padding(.vertical, -10)
         .padding(.trailing, -10)
-        .accessibilityLabel(copied ? "Copied" : "Copy Code")
+        .accessibilityLabel(copied ? "Copied" : label)
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(for: .seconds(1.5))

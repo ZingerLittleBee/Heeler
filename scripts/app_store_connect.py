@@ -1,5 +1,5 @@
-"""App Store Connect with the Team API key: the read-only upload inventory, and
-external TestFlight distribution of a processed build."""
+"""App Store Connect with the Team API key: the read-only upload inventory,
+external TestFlight distribution of a processed build, and Xcode Cloud builds."""
 
 from __future__ import annotations
 
@@ -52,6 +52,26 @@ class BetaBuild:
 class GroupBuild:
     version: str
     number: int
+
+
+@dataclass(frozen=True)
+class CloudRun:
+    id: str
+    number: int
+    commit: str
+    progress: str
+    completion: str
+
+    @property
+    def finished(self) -> bool:
+        return self.progress == "COMPLETE"
+
+    @classmethod
+    def read(cls, data: dict) -> CloudRun:
+        attributes = data["attributes"]
+        return cls(data["id"], int(attributes.get("number") or 0),
+                   (attributes.get("sourceCommit") or {}).get("commitSha") or "",
+                   attributes.get("executionProgress") or "", attributes.get("completionStatus") or "")
 
 
 def detail(error: HTTPError) -> str:
@@ -113,7 +133,7 @@ class AppStoreConnect:
         self.expires = now + 600
         return self.token
 
-    def pages(self, path: str, query: dict, subject="Apple inventory", stop="; no upload is authorized"):
+    def pages(self, path: str, query: dict, subject="Apple inventory", stop="; no upload is authorized", missing=False):
         url = API + path + "?" + urlencode(query)
         while url:
             if urlsplit(url).scheme != "https" or urlsplit(url).netloc != "api.appstoreconnect.apple.com":
@@ -123,6 +143,8 @@ class AppStoreConnect:
                 with urlopen(request, timeout=60) as response:
                     page = json.load(response)
             except HTTPError as error:
+                if missing and error.code == 404:
+                    return
                 raise AppleError(f"{subject} request failed (HTTP {error.code}){detail(error)}{stop}") from error
             except URLError as error:
                 raise AppleError(f"{subject} is unavailable{stop}") from error
@@ -210,17 +232,18 @@ class AppStoreConnect:
                 yield GroupBuild(versions[build["relationships"]["preReleaseVersion"]["data"]["id"]],
                                  int(build["attributes"]["version"]))
 
-    def send(self, method: str, path: str, body: dict) -> None:
+    def send(self, method: str, path: str, body: dict) -> dict | None:
         request = Request(API + path, data=json.dumps(body).encode(), method=method,
                           headers={"Authorization": "Bearer " + self.authorization(),
                                    "Content-Type": "application/json"})
         try:
             with urlopen(request, timeout=60) as response:
-                response.read()
+                answer = response.read()
         except HTTPError as error:
             raise AppleError(f"App Store Connect {method} {path} failed (HTTP {error.code}){detail(error)}") from error
         except URLError as error:
             raise AppleError(f"App Store Connect is unavailable; {method} {path} may have applied") from error
+        return json.loads(answer) if answer.strip() else None
 
     def set_whats_new(self, build: BetaBuild, locale: str, text: str) -> None:
         if locale in build.whats_new:
@@ -239,3 +262,46 @@ class AppStoreConnect:
         self.send("POST", "betaAppReviewSubmissions", {"data": {
             "type": "betaAppReviewSubmissions",
             "relationships": {"build": {"data": {"type": "builds", "id": build_id}}}}})
+
+    CLOUD = {"subject": "Xcode Cloud", "stop": ""}
+
+    def cloud_workflow(self, app_id: str, name: str) -> tuple[str, str]:
+        products = [product["id"] for page in self.pages("ciProducts", {"filter[app]": app_id, "limit": 50}, **self.CLOUD)
+                    for product in page["data"]]
+        found = [workflow["id"] for product in products
+                 for page in self.pages(f"ciProducts/{product}/workflows", {"limit": 50}, **self.CLOUD)
+                 for workflow in page["data"] if workflow["attributes"]["name"] == name]
+        if len(found) != 1:
+            raise AppleError(f"Expected one Xcode Cloud workflow named {name!r}; found {len(found)}")
+        workflow = next(self.pages(f"ciWorkflows/{found[0]}", {"include": "repository"}, **self.CLOUD))["data"]
+        if not workflow["attributes"]["isEnabled"]:
+            raise AppleError(f"Xcode Cloud workflow {name!r} is disabled")
+        return found[0], workflow["relationships"]["repository"]["data"]["id"]
+
+    def cloud_branch(self, repository_id: str, branch: str) -> str:
+        found = [reference["id"] for page in
+                 self.pages(f"scmRepositories/{repository_id}/gitReferences", {"limit": 200}, **self.CLOUD)
+                 for reference in page["data"]
+                 if (reference["attributes"]["kind"], reference["attributes"]["name"]) == ("BRANCH", branch)
+                 and not reference["attributes"].get("isDeleted")]
+        if len(found) != 1:
+            raise AppleError(f"Xcode Cloud lists {len(found)} branches named {branch!r}; it may not have seen the push yet")
+        return found[0]
+
+    def start_cloud_run(self, workflow_id: str, reference_id: str) -> CloudRun:
+        answer = self.send("POST", "ciBuildRuns", {"data": {"type": "ciBuildRuns", "attributes": {}, "relationships": {
+            "workflow": {"data": {"type": "ciWorkflows", "id": workflow_id}},
+            "sourceBranchOrTag": {"data": {"type": "scmGitReferences", "id": reference_id}}}}})
+        if answer is None:
+            raise AppleError("Xcode Cloud returned no build; inspect its builds before starting another")
+        started = CloudRun.read(answer["data"])
+        for _ in range(12):
+            if started.number:
+                return started
+            time.sleep(5)
+            started = self.cloud_run(started.id) or started
+        raise AppleError(f"Xcode Cloud has not numbered build {started.id}; inspect it before starting another")
+
+    def cloud_run(self, run_id: str) -> CloudRun | None:
+        page = next(self.pages(f"ciBuildRuns/{run_id}", {}, missing=True, **self.CLOUD), None)
+        return None if page is None else CloudRun.read(page["data"])
