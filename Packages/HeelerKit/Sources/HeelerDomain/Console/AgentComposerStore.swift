@@ -1714,6 +1714,9 @@ package final class AgentComposerStore: ComposerDraftOperations {
                 parkedDrafts[owner] = parked
             }
         }
+        if let index = stashedDraft?.attachments.firstIndex(where: { $0.preview?.fileURL == fileURL }) {
+            stashedDraft?.attachments[index].preview = preview
+        }
         for messageIndex in messages.indices {
             for attachmentIndex in messages[messageIndex].stagedImages.indices
                 where messages[messageIndex].stagedImages[attachmentIndex].preview?.fileURL == fileURL
