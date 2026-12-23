@@ -685,7 +685,8 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
     }
 
     private func pins(of item: Item, in list: List) -> ChatSwarmListPins? {
-        list.folds[item.id]?.isOpen == true ? hooks.pins(item) : nil
+        guard collectionView.bounds.height >= ChatSwarmMetrics.pinningHeight else { return nil }
+        return list.folds[item.id]?.isOpen == true ? hooks.pins(item) : nil
     }
 
     private func move(_ bar: ChatSwarmListBar, to frame: CGRect) {

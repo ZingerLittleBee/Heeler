@@ -216,6 +216,7 @@ struct ChatSwarmTaskItem: View, Equatable {
 enum ChatSwarmPinning {
     static func titleOffset(_ proxy: GeometryProxy) -> CGFloat {
         guard let viewport = proxy.bounds(of: .scrollView(axis: .vertical)),
+            viewport.height >= ChatSwarmMetrics.pinningHeight,
             let item = proxy.bounds(of: .named(ChatSwarmSpace.item))
         else { return 0 }
         let room = item.maxY - proxy.size.height - ChatSwarmMetrics.footerHeight
@@ -224,6 +225,7 @@ enum ChatSwarmPinning {
 
     static func footerOffset(_ proxy: GeometryProxy) -> CGFloat {
         guard let viewport = proxy.bounds(of: .scrollView(axis: .vertical)),
+            viewport.height >= ChatSwarmMetrics.pinningHeight,
             let detail = proxy.bounds(of: .named(ChatSwarmSpace.detail))
         else { return 0 }
         return max(min(0, viewport.maxY - proxy.size.height), min(0, detail.minY))

@@ -17,6 +17,7 @@ enum ChatSwarmMetrics {
     static let fadeHeight: CGFloat = 16
     static let footerHeight: CGFloat = 42
     static let chevronWidth: CGFloat = 12
+    static let pinningHeight: CGFloat = 200
 
     static func scaledIconColumn(at size: DynamicTypeSize) -> CGFloat {
         scaledColumns[size] ?? iconColumn
