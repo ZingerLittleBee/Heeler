@@ -71,6 +71,7 @@ private struct ChatSwarmTaskColumnDetail: View {
                     isHostConnected: context.isHostConnected, isKeyboardUp: context.isKeyboardUp,
                     actions: context.actions, font: context.font, commands: commands, scroller: scroller)
             }
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: ChatSwarmMetrics.detailMaximumWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 12)

@@ -96,6 +96,7 @@ struct ChatSwarmTaskList: View {
         ForEach(entries) { @Sendable entry in
             MainActorContent {
                 row(entry.content)
+                    .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGRect.self) { proxy in
                         proxy.frame(in: .named(ChatSwarmSpace.content))
                     } action: { frame in
