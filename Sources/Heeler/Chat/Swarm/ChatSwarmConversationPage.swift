@@ -43,7 +43,7 @@ private struct ChatSwarmMemberPage: View {
         var firstBrief: Int?
         var lastPost: Int?
         var posts: Int
-        var relaying: [String]
+        var relaying: [ChatSwarmRelayed]
     }
 
     private enum Opening: Equatable {
@@ -328,7 +328,7 @@ private struct ChatSwarmMemberPage: View {
         lookForStart()
     }
 
-    private func show(_ merged: ChatSwarmConversation, relaying: [String]) {
+    private func show(_ merged: ChatSwarmConversation, relaying: [ChatSwarmRelayed]) {
         let now = Date.now
         var captions = merged.received.mapValues { received in
             let author = received.isAgent ? String(localized: "Agent") : received.author
@@ -339,17 +339,19 @@ private struct ChatSwarmMemberPage: View {
             captions[last]?.footer = Self.noSteps
         }
         var shown = merged
-        for (index, message) in relaying.enumerated() {
+        for (index, relayed) in relaying.enumerated() {
             let id = ChatEntryID("swarm:relay:\(index)")
             shown.entries.append(
                 ChatEntry(
                     id: id, sourceOffset: merged.entries.last?.sourceOffset ?? 0,
-                    content: .user(ChatUserMessage(text: message))))
+                    content: .user(ChatUserMessage(text: relayed.message))))
             captions[id] = ChatBubbleNotes.Note(
                 caption: String(localized: "You"),
-                status: String(
-                    localized: "Waiting for the Agent to pass it on…",
-                    comment: "Under the user's message to a swarm member, until the Agent has passed it on"))
+                status: relayed.trouble.flatMap { ChatEchoStatus($0) }
+                    ?? ChatEchoStatus(
+                        String(
+                            localized: "Waiting for the Agent to pass it on…",
+                            comment: "Under the user's message to a swarm member, until the Agent has passed it on")))
         }
         notes.show(captions)
         conversation = shown

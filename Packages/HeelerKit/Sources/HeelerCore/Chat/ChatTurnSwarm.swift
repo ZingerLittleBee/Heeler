@@ -92,11 +92,17 @@ package struct ChatTurnSwarm: Hashable, Codable, Sendable {
 
     package static func addressed(_ prompt: String, among names: [String]) -> (name: String, message: String)? {
         let swarm = ChatTurnSwarm(isPrompt: true, heading: promptHeading(in: prompt))
-        guard let name = swarm.addressee(among: names),
+        guard let name = swarm.recipient(among: names),
             let colon = prompt.firstIndex(where: { $0 == ":" || $0 == "\u{FF1A}" })
         else { return nil }
         let message = prompt[prompt.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
         return message.isEmpty ? nil : (name, message)
+    }
+
+    package func recipient(among names: [String]) -> String? {
+        guard let heading, let name = addressee(among: names), let range = heading.range(of: name) else { return nil }
+        let frame = String(heading[..<range.lowerBound] + heading[range.upperBound...])
+        return Self.headingFrames.contains(frame.trimmingCharacters(in: .whitespaces)) ? name : nil
     }
 
     package func addressee(among names: [String]) -> String? {
@@ -112,6 +118,7 @@ package struct ChatTurnSwarm: Hashable, Codable, Sendable {
     }
 
     private static let longestHeadingFrame = 4
+    private static let headingFrames: Set<String> = ["To", "给", "給", "へ"]
 
     private static func continuesName(_ character: Character) -> Bool {
         character.isASCII && (character.isLetter || character.isNumber || character == "-" || character == "_")

@@ -5,7 +5,7 @@ import HeelerCore
 @MainActor
 package struct ChatTurnSwarmResolver {
     package private(set) var shown: [ChatEntryID: ChatTurnSwarm.Shown] = [:]
-    package private(set) var unpassedPrompt: ChatEntryID?
+    package private(set) var unpassedPrompts: [ChatEntryID] = []
     private var key: Key?
 
     package init() {}
@@ -18,7 +18,7 @@ package struct ChatTurnSwarmResolver {
         let known = key?.conversation == conversation ? shown : [:]
         key = next
         let resolved = Self.resolve(turns, known: known, swarm: next.swarm.isRead ? swarm : nil)
-        unpassedPrompt = next.swarm.isRead ? Self.unpassedPrompt(in: turns, shown: resolved, swarm: swarm) : nil
+        unpassedPrompts = next.swarm.isRead ? Self.unpassedPrompts(in: turns, swarm: swarm) : []
         guard resolved != shown else { return false }
         shown = resolved
         return true
@@ -238,16 +238,44 @@ package struct ChatTurnSwarmResolver {
         }
     }
 
-    private static func unpassedPrompt(
-        in turns: [ChatTurn], shown: [ChatEntryID: ChatTurnSwarm.Shown], swarm: ChatSwarmModel
-    ) -> ChatEntryID? {
-        guard let turn = turns.last(where: { $0.swarm?.isPrompt == true }), let facts = turn.swarm,
-            let member = facts.addressee(among: swarm.members.filter(\.takesMessages).map(\.name)),
-            shown[turn.firstEntryID]?.passedTo.contains(member) != true
-        else { return nil }
+    private static func unpassedPrompts(in turns: [ChatTurn], swarm: ChatSwarmModel) -> [ChatEntryID] {
+        let names = swarm.members.filter(\.takesMessages).map(\.name)
         let lastSeq = swarm.posts.last?.seq ?? 0
-        let isAnswered = turn.ending != nil && facts.posts.allSatisfy { $0.seq <= lastSeq }
-        return isAnswered ? nil : turn.firstEntryID
+        var found: [ChatEntryID] = []
+        for index in turns.indices.reversed() {
+            let turn = turns[index]
+            if hasAnswered(turn, isLast: index == turns.indices.last),
+                turn.swarm?.posts.allSatisfy({ $0.seq <= lastSeq }) ?? true
+            { break }
+            guard let facts = turn.swarm, facts.isPrompt, let member = facts.recipient(among: names),
+                !hasReached(member, since: index, in: turns, swarm: swarm)
+            else { continue }
+            found.append(turn.firstEntryID)
+        }
+        return found.reversed()
+    }
+
+    private static func hasAnswered(_ turn: ChatTurn, isLast: Bool = false) -> Bool {
+        switch turn.ending {
+        case .completed, .failed: true
+        case .interrupted: isLast
+        case nil: false
+        }
+    }
+
+    private static func hasReached(
+        _ member: String, since index: Int, in turns: [ChatTurn], swarm: ChatSwarmModel
+    ) -> Bool {
+        let own = Set(turns[index...].flatMap { $0.swarm?.posts.map(\.seq) ?? [] })
+        let before = turns[..<index].reversed().lazy.compactMap { $0.swarm?.posts.map(\.seq).max() }.first ?? 0
+        let startedAt = turns[index].startedAt?.addingTimeInterval(-1)
+        for post in swarm.posts.reversed() {
+            guard post.seq > before else { return false }
+            guard post.isAgent, ChatSwarmConversation.reaches(member, post) else { continue }
+            if own.contains(post.seq) { return true }
+            if let startedAt, let date = post.date, date >= startedAt { return true }
+        }
+        return false
     }
 
     private static func hadEnded(_ round: AgySwarmRound?, before turn: ChatTurn) -> Bool {
@@ -262,9 +290,12 @@ package struct ChatTurnSwarmResolver {
     ) -> AgySwarmPost? {
         for next in turns.indices[index...] {
             guard let facts = turns[next].swarm else { continue }
-            if next > index, facts.isPrompt { return nil }
-            for own in facts.posts where !own.isClosing && !own.names.isEmpty {
-                if let post = swarm.post(own.seq), post.recipients.contains(member) { return post }
+            if next > index, facts.isPrompt, turns[index..<next].contains(where: { hasAnswered($0) }) {
+                return nil
+            }
+            for own in facts.posts where !own.isClosing {
+                guard let post = swarm.post(own.seq) else { continue }
+                if post.addressesAll || post.recipients.contains(member) { return post }
             }
         }
         return nil

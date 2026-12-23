@@ -389,9 +389,7 @@ private struct ChatNotedBubble: View {
                     }
                 }
                 if let status = note.status {
-                    Text(verbatim: status)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    ChatEchoStatusLabel(status: status)
                         .padding(EdgeInsets(top: 1, leading: 12, bottom: 0, trailing: 4))
                 }
             }
@@ -580,40 +578,74 @@ private struct ChatPendingBubble: View {
                 }
                 .opacity(echo.state == .sending ? 0.6 : 1)
             }
-            if let status {
-                Label(status.text, systemImage: status.symbol)
-                    .font(.caption)
-                    .foregroundStyle(status.color)
-                    .multilineTextAlignment(.trailing)
+            if let status = ChatEchoStatus(echo.state) {
+                ChatEchoStatusLabel(status: status)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .combine)
     }
+}
 
-    private var status: (text: String, symbol: String, color: Color)? {
-        switch echo.state {
+struct ChatEchoStatus: Equatable {
+    var text: String
+    var symbol: String?
+    var color = Color.secondary
+
+    init(_ text: String, symbol: String? = nil, color: Color = .secondary) {
+        self.text = text
+        self.symbol = symbol
+        self.color = color
+    }
+
+    init?(_ state: ChatPendingEcho.State) {
+        switch state {
         case .sending:
-            (String(localized: "Sending…"), "arrow.up.circle", .secondary)
+            self.init(String(localized: "Sending…"), symbol: "arrow.up.circle")
         case .sent:
-            nil
+            return nil
         case .queued:
-            (ChatUserMessage.queuedLabel, "clock", .secondary)
+            self.init(ChatUserMessage.queuedLabel, symbol: "clock")
         case .unconfirmed:
-            (String(localized: "Sent. It hasn't appeared in the conversation yet."), "clock", .secondary)
+            self.init(String(localized: "Sent. It hasn't appeared in the conversation yet."), symbol: "clock")
         case .outcomeUnknown:
-            (String(localized: "May or may not have reached the Agent. Check the terminal."), "exclamationmark.triangle", .orange)
+            self.init(
+                String(localized: "May or may not have reached the Agent. Check the terminal."),
+                symbol: "exclamationmark.triangle", color: .orange)
         case .failed(let reason):
-            (String(localized: "Not sent. \(reason)"), "exclamationmark.triangle", .errorInk)
+            self.init(String(localized: "Not sent. \(reason)"), symbol: "exclamationmark.triangle", color: .errorInk)
         case .notDelivered:
-            (String(localized: "Not delivered. The text is still in the Agent's input box."), "exclamationmark.triangle", .orange)
+            self.init(
+                String(localized: "Not delivered. The text is still in the Agent's input box."),
+                symbol: "exclamationmark.triangle", color: .orange)
         case .discarded:
-            (String(localized: "Not delivered. It's no longer in the Agent's input box."), "exclamationmark.triangle", .orange)
+            self.init(
+                String(localized: "Not delivered. It's no longer in the Agent's input box."),
+                symbol: "exclamationmark.triangle", color: .orange)
         case .refused(let refusal):
-            (refusal, "info.circle", .secondary)
+            self.init(refusal, symbol: "info.circle")
         case .misdirected:
-            (String(localized: "Sent, but the Agent recorded it in another session."), "exclamationmark.triangle", .orange)
+            self.init(
+                String(localized: "Sent, but the Agent recorded it in another session."),
+                symbol: "exclamationmark.triangle", color: .orange)
         }
+    }
+}
+
+private struct ChatEchoStatusLabel: View {
+    let status: ChatEchoStatus
+
+    var body: some View {
+        Group {
+            if let symbol = status.symbol {
+                Label(status.text, systemImage: symbol)
+            } else {
+                Text(verbatim: status.text)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(status.color)
+        .multilineTextAlignment(.trailing)
     }
 }
 

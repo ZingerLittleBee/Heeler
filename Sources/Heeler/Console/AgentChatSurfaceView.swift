@@ -947,12 +947,17 @@ struct AgentChatSurfaceView: View {
             hideKeyboard: { leaveComposer() })
     }
 
-    private func relaying(to member: String) -> [String] {
+    private func relaying(to member: String) -> [ChatSwarmRelayed] {
         guard let chat else { return [] }
-        let echoes = pendingEchoes.filter(ChatSwarmRelay.isOnItsWay)
-            .compactMap { ChatSwarmRelay(prompt: $0.text, swarm: chat.swarm) }
-            .filter { $0 != chat.swarmRelay }
-        return ([chat.swarmRelay].compactMap(\.self) + echoes).filter { $0.member == member }.map(\.message)
+        let relays = chat.swarmRelays
+        let echoes = pendingEchoes.compactMap { echo -> ChatSwarmRelayed? in
+            guard let relay = ChatSwarmRelay(prompt: echo.text, swarm: chat.swarm), relay.member == member,
+                !relays.contains(relay)
+            else { return nil }
+            return ChatSwarmRelayed(
+                message: relay.message, trouble: ChatSwarmRelay.isOnItsWay(echo.state) ? nil : echo.state)
+        }
+        return relays.filter { $0.member == member }.map { ChatSwarmRelayed(message: $0.message) } + echoes
     }
 
     private func openPanelImage(_ shot: ChatSwarmShot, placeholder: UIImage?) {

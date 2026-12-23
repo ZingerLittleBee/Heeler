@@ -8,7 +8,7 @@ import HeelerChatCore
 final class ChatBubbleNotes {
     struct Note: Equatable {
         var caption: String
-        var status: String?
+        var status: ChatEchoStatus?
         var footer: String?
     }
 

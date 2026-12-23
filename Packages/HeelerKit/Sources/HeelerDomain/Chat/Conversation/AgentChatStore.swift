@@ -2243,6 +2243,7 @@ package final class AgentChatStore {
         if activity == .working, previous != .working, previous != .blocked { turnStartedAt = now() }
         returnChecked = []
         lastActivity = now()
+        refreshSwarmRelays()
         // A turn starting or ending is when a session changes (`/clear`,
         // `/resume`), when a missing transcript appears, and when a turn
         // after an undo writes to the thread's new file. A dialog opening
@@ -4662,7 +4663,8 @@ package final class AgentChatStore {
 
     @ObservationIgnored private var turnSwarms = ChatTurnSwarmResolver()
     package private(set) var timelineTurnsRevision = 0
-    package private(set) var swarmRelay: ChatSwarmRelay?
+    package private(set) var swarmRelays: [ChatSwarmRelay] = []
+    @ObservationIgnored private var relayTimeout: Task<Void, Never>?
 
     package var timelineTurns: [ChatTurn] {
         turnSwarms.marking(conversation.transcript.turns, conversation: conversationGeneration)
@@ -4673,22 +4675,48 @@ package final class AgentChatStore {
         let hasChanged = turnSwarms.update(
             conversation.transcript.turns, conversation: conversationGeneration, revision: conversation.revision,
             swarm: swarm)
-        refreshSwarmRelay()
+        refreshSwarmRelays()
         guard hasChanged else { return }
         timelineTurnsRevision &+= 1
         let shown = turnSwarms.shown
         Task { [engine] in await engine?.keepTurnSwarms(shown) }
     }
 
-    private func refreshSwarmRelay() {
-        var relay: ChatSwarmRelay?
-        if let id = turnSwarms.unpassedPrompt,
-            case .user(let message)? = conversation.transcript.entries.last(where: { $0.id == id })?.content
-        {
-            relay = ChatSwarmRelay(prompt: message.text, swarm: swarm)
+    private func refreshSwarmRelays() {
+        relayTimeout?.cancel()
+        relayTimeout = nil
+        let prompts = turnSwarms.unpassedPrompts
+        let patience = relayPatience(for: prompts)
+        var relays: [ChatSwarmRelay] = []
+        if patience > 0 {
+            relays = prompts.compactMap { id in
+                guard case .user(let message)? = conversation.transcript.entries.last(where: { $0.id == id })?.content
+                else { return nil }
+                return ChatSwarmRelay(prompt: message.text, swarm: swarm)
+            }
         }
-        if swarmRelay != relay { swarmRelay = relay }
+        if swarmRelays != relays { swarmRelays = relays }
+        guard !relays.isEmpty, patience.isFinite else { return }
+        relayTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(patience)) } catch { return }
+            self?.refreshSwarmRelays()
+        }
     }
+
+    private func relayPatience(for prompts: [ChatEntryID]) -> TimeInterval {
+        guard let newest = prompts.last else { return 0 }
+        switch ChatAgentActivity(agent.status) {
+        case .working, .blocked: return .infinity
+        case .idle, .unknown: break
+        }
+        let askedAt = conversation.transcript.turns.last { $0.firstEntryID == newest }?.startedAt
+        let sinceAsked = askedAt.map { now().timeIntervalSince($0) } ?? 0
+        let sinceStep = lastActivity.map { now().timeIntervalSince($0) } ?? sinceAsked
+        return min(Self.quietRelayInterval - sinceStep, Self.longestQuietRelay - sinceAsked)
+    }
+
+    private static let quietRelayInterval: TimeInterval = 30
+    private static let longestQuietRelay: TimeInterval = 600
 
     private var isForegroundTurnActiveForStrip: Bool {
         switch agent.status {

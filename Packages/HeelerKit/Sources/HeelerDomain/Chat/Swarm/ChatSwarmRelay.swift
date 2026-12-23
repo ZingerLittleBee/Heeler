@@ -14,8 +14,8 @@ package struct ChatSwarmRelay: Equatable, Sendable {
         message = addressed.message
     }
 
-    package static func isOnItsWay(_ echo: ChatPendingEcho) -> Bool {
-        switch echo.state {
+    package static func isOnItsWay(_ state: ChatPendingEcho.State) -> Bool {
+        switch state {
         case .sending, .sent, .queued: true
         case .unconfirmed, .outcomeUnknown, .failed, .notDelivered, .discarded, .refused, .misdirected: false
         }
