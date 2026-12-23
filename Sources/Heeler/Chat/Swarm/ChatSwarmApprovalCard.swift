@@ -30,6 +30,7 @@ private struct ChatSwarmApprovalRequestCard: View {
 
     private var subject: AgyMemberApproval.Subject { item.request.subject }
     private var offersAnswer: Bool { store.offersAnswer(to: item) }
+    private var offersTerminal: Bool { !offersAnswer || item.request.changesAreMissing }
     private var isReady: Bool { store.phase == .ready && store.isLive }
 
     private var isSending: Bool {
@@ -61,7 +62,7 @@ private struct ChatSwarmApprovalRequestCard: View {
                     .padding(.top, isLarge ? 0 : -6)
             }
             .padding(.bottom, isLarge ? 0 : -4)
-            if !subject.target.isEmpty || !item.request.changes.isEmpty {
+            if !subject.target.isEmpty || !item.request.changes.isEmpty || item.request.changesAreMissing {
                 BlockedScrollingContent(maxHeight: contentMaxHeight) {
                     VStack(alignment: .leading, spacing: 10) {
                         content
@@ -74,7 +75,7 @@ private struct ChatSwarmApprovalRequestCard: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttonsHeight = $0 }
             }
             BlockedCardFooter(
-                notice: notice, isReady: isReady, openTerminal: offersAnswer ? nil : openTerminal)
+                notice: notice, isReady: isReady, openTerminal: offersTerminal ? openTerminal : nil)
         }
         .onAppear { store.cardDidAppear() }
     }
@@ -126,6 +127,13 @@ private struct ChatSwarmApprovalRequestCard: View {
                     Text("Diff excerpt")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+            } else if item.request.changesAreMissing {
+                underTitle {
+                    Text("Heeler can't show this change.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         case .other(_, let target):

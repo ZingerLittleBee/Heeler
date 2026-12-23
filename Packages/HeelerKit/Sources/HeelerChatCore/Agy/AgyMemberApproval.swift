@@ -35,18 +35,20 @@ package enum AgyMemberApproval {
         package let subject: Subject
         package let changes: [String]
         package let changesAreCut: Bool
+        package let changesAreMissing: Bool
         package let mark: String
         package let isPermission: Bool
         package let isCut: Bool
 
         package init(
-            id: AgyMemberApproval.ID, subject: Subject, changes: [String] = [], changesAreCut: Bool = false, mark: String,
-            isPermission: Bool = true, isCut: Bool = false
+            id: AgyMemberApproval.ID, subject: Subject, changes: [String] = [], changesAreCut: Bool = false,
+            changesAreMissing: Bool = false, mark: String, isPermission: Bool = true, isCut: Bool = false
         ) {
             self.id = id
             self.subject = subject
             self.changes = changes
             self.changesAreCut = changesAreCut
+            self.changesAreMissing = changesAreMissing
             self.mark = mark
             self.isPermission = isPermission
             self.isCut = isCut
@@ -201,17 +203,19 @@ package enum AgyMemberApproval {
             subject = .other(tool: line.tool, target: line.target)
         }
         var changes: [String] = []
+        var changesAreMissing = writesFile
         if writesFile, let arguments = line.arguments {
             let call = AgyToolCall(
                 entryID: ChatEntryID("agy-member"), call: AgyStep.Call(name: line.tool, args: arguments))
             if let files = call.fileChanges(isDone: false) {
                 changes = BlockedRequestMatch.agyChangeRows(files)
+                changesAreMissing = false
             }
         }
         return Request(
             id: ID(cascadeID: line.cascade, trajectoryID: line.trajectory, stepIndex: line.step),
             subject: subject, changes: changes, changesAreCut: line.argumentsAreCut && !changes.isEmpty,
-            mark: line.mark, isPermission: isPermission, isCut: line.isCut)
+            changesAreMissing: changesAreMissing, mark: line.mark, isPermission: isPermission, isCut: line.isCut)
     }
 
     private static let common = #"""
