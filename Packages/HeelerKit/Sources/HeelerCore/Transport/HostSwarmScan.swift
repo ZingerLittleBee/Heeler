@@ -19,7 +19,7 @@ package enum HostSwarmScan {
         case olderBoard(path: String, end: UInt64, limit: Int, textCap: Int)
         case events(path: String, cursor: Cursor?, limit: Int)
         case olderEvents(path: String, end: UInt64, limit: Int)
-        case member(path: String, cursor: Cursor?, keepsKills: Bool)
+        case member(path: String, cursor: Cursor?, isCoordinator: Bool)
     }
 
     package struct Request: Sendable, Equatable {
@@ -260,8 +260,8 @@ package enum HostSwarmScan {
             fields("C", cursor: cursor, limit: limit, path: path)
         case .olderEvents(let path, let end, let limit):
             fields("C", end: end, limit: limit, path: path)
-        case .member(let path, let cursor, let keepsKills):
-            fields("M", cursor: cursor, limit: memberGap, mark: keepsKills ? "1" : "0", path: path)
+        case .member(let path, let cursor, let isCoordinator):
+            fields("M", cursor: cursor, limit: memberGap, mark: isCoordinator ? "1" : "0", path: path)
         }
     }
 
@@ -383,7 +383,7 @@ package enum HostSwarmScan {
             return $part =~ /\A($body)/ ? cut($1, $_[2]) : undef;
         }
         sub calls {
-            my ($rich) = $_[1];
+            my $rich = $_[1];
             my $from = index($_[0], '"tool_calls":[');
             return ([], [], 0) if $from < 0;
             my $list = substr($_[0], $from);
@@ -406,9 +406,10 @@ package enum HostSwarmScan {
                     }
                     $keep = 1;
                 } elsif ($rich) {
-                    if (defined(my $path = field($args, 'Path', 1000))) {
-                        if ($path =~ m{swarm/plan\.json(?:\\")?\z}) {
-                            my $content = field($args, 'Content', 65536) // '';
+                    my $path = field($args, 'Path', 1000) // field($args, 'TargetFile', 1000);
+                    if (defined $path && $path =~ m{swarm/plan\.json\z}) {
+                        my $content = field($args, 'Content', 65536) // field($args, 'CodeContent', 65536);
+                        if (defined $content) {
                             push @args, "\"Path\":\"$path\"", "\"Content\":\"$content\"";
                             $keep = 1;
                         }
@@ -553,7 +554,7 @@ package enum HostSwarmScan {
                 } elsif ($type eq 'PLANNER_RESPONSE') {
                     my ($list, $out, $wanted) = calls($line, 1);
                     ($planner, $names) = ($step, $list);
-                    if (!@$list && $status ne 'ERROR') {
+                    if (!@$list && $status !~ /\A(?:ERROR|INVALID)\z/) {
                         my $text = field($line, 'content', 4000);
                         $row = lead($step, $type, $status, stamp($line)) . ",\"content\":\"$text\"}" if defined $text && length $text;
                     } elsif ($wanted) {
@@ -591,7 +592,7 @@ package enum HostSwarmScan {
             print $rows[$_][2], "\n" for $first .. $last - 1;
         }
         sub member {
-            my ($i, $fh, $size, $time, $start, $kills) = @_;
+            my ($i, $fh, $size, $time, $start, $coordinator) = @_;
             my $whole = $start == 0 ? 1 : 0;
             seek($fh, $start, 0);
             my $at = $start;
@@ -622,7 +623,7 @@ package enum HostSwarmScan {
                     my ($list, $out) = calls($line, 0);
                     $json .= ',"tool_calls":[' . join(',', @$out) . ']' if @$out;
                     $row{calls} = $list;
-                    $row{failed} = 1 if $status eq 'ERROR' || $row{error};
+                    $row{failed} = 1 if $status =~ /\A(?:ERROR|INVALID)\z/ || $row{error};
                     $row{kill} = 1 if grep { index($_, '"action":"kill"') >= 0 || index($_, '"action":"\"kill\""') >= 0 } @$out;
                 } elsif ($type eq 'GENERIC') {
                     if ($status eq 'RUNNING' && $line =~ /background task with task id: ([^\s\\"]+)/) {
@@ -653,9 +654,9 @@ package enum HostSwarmScan {
                     if ($row->{failed}) { $failed = $n unless defined $failed } else { $failed = undef }
                     if ($type eq 'PLANNER_RESPONSE') {
                         ($last, $calls) = ($n, $row->{calls});
-                        push @kills, $n if $kills && $row->{kill};
+                        push @kills, $n if !$coordinator && $row->{kill};
                         next if $row->{failed};
-                        if (grep { !$talk{$_->[0]} } @$calls) {
+                        if (grep { !$talk{$_->[0]} && !($coordinator && $_->[0] eq 'swarm') } @$calls) {
                             $work = $n;
                             @park = ();
                         } elsif (!@$calls && !@park) {
