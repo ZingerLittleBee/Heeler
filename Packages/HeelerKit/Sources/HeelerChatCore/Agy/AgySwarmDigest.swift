@@ -76,6 +76,7 @@ struct AgySwarmDigest: Sendable {
         var latest: Batch?
         var opened: [String: Opened] = [:]
         var work: Int?
+        var told: Int?
         var parked: [Int] = []
         var failed: Int?
         var kills: [Killing] = []
@@ -101,7 +102,10 @@ struct AgySwarmDigest: Sendable {
                     work = offset
                     parked = []
                     next.hasWorked = true
-                    next.activity = own.compactMap(\.label).last ?? next.activity
+                    if let label = own.compactMap(\.label).last {
+                        told = offset
+                        next.activity = label
+                    }
                     next.lastWorkAt = step.date
                     next.pausedSince = nil
                 } else if calls.isEmpty, parked.isEmpty {
@@ -150,7 +154,7 @@ struct AgySwarmDigest: Sendable {
 
         guard steps.count > Self.compactsAbove else { return }
         var kept = Set(parked)
-        kept.formUnion([work, failed, latest?.offset].compactMap { $0 })
+        kept.formUnion([work, told, failed, latest?.offset].compactMap { $0 })
         kept.formUnion(kills.map(\.offset))
         for item in opened.values { kept.formUnion(item.offsets) }
         let recent = steps.count - Self.recentSteps

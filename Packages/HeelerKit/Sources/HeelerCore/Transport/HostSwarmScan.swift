@@ -398,6 +398,7 @@ package enum HostSwarmScan {
         my $body = qr/(?:(?:[^"\\]++|\\.){1,30000}+)*+/s;
         my %talk = map { $_ => 1 } qw(read_board swarm_wait post_message update_steps);
         my %shell = map { $_ => 1 } qw(run_command run_workflow);
+        my %mute = map { $_ => 1 } qw(swarm manage_task schedule);
         my %rewinds = map { $_ => 1 } qw(USER_INPUT PLANNER_RESPONSE SYSTEM_MESSAGE CHECKPOINT ERROR_MESSAGE);
         my $restart = 'content=[Notice] All your subagents and background tasks have been stopped';
         my $begin = 'content=You have just started. Your assignment';
@@ -435,9 +436,13 @@ package enum HostSwarmScan {
                 my @args;
                 my $daemon = 0;
                 my $keep = 0;
+                my $works = !$talk{$name};
+                my $told = $works && !$mute{$name};
                 if ($name eq 'swarm') {
+                    $works = 0;
                     for my $key ('action', 'name', 'fork') {
                         my $value = field($args, $key, 200);
+                        $works = 1 if $key eq 'action' && defined $value && $value =~ /\A(?:\\")?(?:add|kill)\b/;
                         push @args, "\"$key\":\"$value\"" if defined $value;
                     }
                     $keep = 1;
@@ -454,6 +459,10 @@ package enum HostSwarmScan {
                     my $summary = field($args, 'toolSummary', 240) // field($args, 'toolAction', 240);
                     if (defined $summary && length $summary) {
                         push @args, "\"toolSummary\":\"$summary\"";
+                        $told = 1;
+                    } elsif ($name eq 'search_web') {
+                        my $value = field($args, 'query', 240);
+                        push @args, "\"query\":\"$value\"" if defined $value;
                     } elsif ($shell{$name}) {
                         my $key = $name eq 'run_command' ? 'CommandLine' : 'Description';
                         my $value = field($args, $key, 160);
@@ -475,7 +484,7 @@ package enum HostSwarmScan {
                     }
                 }
                 $wanted = 1 if $keep;
-                push @names, [$name, $daemon, $keep];
+                push @names, [$name, $daemon, $keep, $works, $told];
                 push @out, "{\"name\":\"$name\"" . (@args ? ',"args":{' . join(',', @args) . '}' : '') . '}';
             }
             return (\@names, \@out, $wanted);
@@ -683,7 +692,7 @@ package enum HostSwarmScan {
             }
             my @chosen = 0 .. $#rows;
             if ($whole) {
-                my (%keep, %open, $last, $calls, $work, @park, $failed, @kills);
+                my (%keep, %open, $last, $calls, $work, $told, @park, $failed, @kills);
                 for my $n (0 .. $#rows) {
                     my $row = $rows[$n];
                     my $type = $row->{type};
@@ -692,8 +701,10 @@ package enum HostSwarmScan {
                         ($last, $calls) = ($n, $row->{calls});
                         push @kills, $n if !$coordinator && $row->{kill};
                         next if $row->{failed};
-                        if (grep { !$talk{$_->[0]} && !($coordinator && $_->[0] eq 'swarm') } @$calls) {
+                        my @works = grep { $_->[3] && !($coordinator && $_->[0] eq 'swarm') } @$calls;
+                        if (@works) {
                             $work = $n;
+                            $told = $n if grep { $_->[4] } @works;
                             @park = ();
                         } elsif (!@$calls && !@park) {
                             @park = ($n);
@@ -710,7 +721,7 @@ package enum HostSwarmScan {
                     }
                 }
                 $keep{$_} = 1 for @park, @kills;
-                $keep{$_} = 1 for grep { defined } $work, $failed;
+                $keep{$_} = 1 for grep { defined } $work, $told, $failed;
                 $keep{$_} = 1 for map { @$_ } values %open;
                 if (defined $last) {
                     $keep{$last} = 1;
