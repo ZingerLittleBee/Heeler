@@ -51,11 +51,11 @@ struct AgySwarmOverlay {
         case .blocked:
             return .waiting
         case .working:
-            return isPaused(own) ? .waiting : .working(own.activity)
+            guard isPaused(own) else { return .working(own.activity) }
         case .idle:
-            guard let command = own.openCommands.last else { return .waiting }
-            return .working(command.label)
+            break
         }
+        return own.openCommands.last.map { .working($0.label) } ?? .waiting
     }
 
     func holdsActivePace(_ round: AgySwarmRound) -> Bool {
