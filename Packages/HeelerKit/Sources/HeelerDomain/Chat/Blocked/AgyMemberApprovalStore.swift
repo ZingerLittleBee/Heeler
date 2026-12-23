@@ -658,7 +658,7 @@ package final class AgyMemberApprovalStore {
             let start = min(began[id] ?? since, since)
             began[id] = start
             let age = start.duration(to: now)
-            if age > timing.window + timing.confirmation { unlimited.insert(id) }
+            if !waiting.request.isPermission || age > timing.window + timing.confirmation { unlimited.insert(id) }
             if items.contains(where: { $0.id == id }) {
                 returnButtons(for: id, startedAt: startedAt)
             } else if settling[id] != nil {
@@ -718,14 +718,23 @@ package final class AgyMemberApprovalStore {
                 names[request.id.cascadeID].map { Item(request: request, member: $0) }
             }
         guard !fresh.isEmpty else { return }
-        let isFirst = items.isEmpty
-        items += fresh
+        let first = items.first?.id
+        var queue = items
+        for item in fresh {
+            let place =
+                offersAnswer(to: item)
+                ? queue.firstIndex(where: { !offersAnswer(to: $0) && $0.id != sendingID }) : nil
+            queue.insert(item, at: place ?? queue.endIndex)
+        }
+        items = queue
         let asking = Set(fresh.map(\.id.cascadeID))
         let kept = expired.filter { !asking.contains($0.id.cascadeID) }
         if kept.count != expired.count { expired = kept }
-        guard isFirst else { return }
-        awaitsRead = false
-        form = isBusy ? .line : .card
+        guard sendingID == nil, items.first?.id != first else { return }
+        if first == nil {
+            awaitsRead = false
+            form = isBusy ? .line : .card
+        }
         present()
     }
 
