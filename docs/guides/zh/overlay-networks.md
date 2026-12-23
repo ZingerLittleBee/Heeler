@@ -85,7 +85,7 @@ Heeler 会直接加入 Overlay Network，因此手机上无需安装 Tailscale�
 
 | Connect | Servers |
 | --- | --- |
-| <a href="../images/hosts/add-host-connect.png"><img src="../images/hosts/add-host-connect.png" width="260" alt="New Host 面板的 Connect 步骤，包含 Address、User、More Options 和 Connect 按钮"></a> | <a href="../images/hosts/add-host-servers.png"><img src="../images/hosts/add-host-servers.png" width="260" alt="New Host 面板的 Servers 步骤，列出已勾选的 Herdr TUI、Herdr Core 和 Tmux，可选的 Name 字段以及 Add Host with 3 Servers 按钮"></a> |
+| <a href="../images/hosts/add-host-connect.png"><img src="../images/hosts/add-host-connect.png" width="260" alt="New Host 面板的 Connect 步骤，包含 Address、User、More Options 和 Connect 按钮"></a> | <a href="../images/hosts/add-host-servers.png"><img src="../images/hosts/add-host-servers.png" width="260" alt="New Host 面板的 Servers 步骤，列出已勾选的 Herdr TUI、Herdr Core 和 Tmux，以及未运行的 Rex，可选的 Name 字段以及 Add Host with 3 Servers 按钮"></a> |
 
 | 字段 | 值 |
 | --- | --- |

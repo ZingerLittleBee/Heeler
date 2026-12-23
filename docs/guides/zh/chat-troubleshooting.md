@@ -1,11 +1,11 @@
-<!-- Translated from docs/guides/chat-troubleshooting.md at 40b071df -->
+<!-- Translated from docs/guides/chat-troubleshooting.md at 0bbe24b1 -->
 # Chat 疑难排解
 
 这里是 [Chat](chat.md) 中最常见问题的处理方法。Chat 里的其他提示大多会直接说明该怎么做。如果 Chat 做不到某件事，轻点 **Show Agent Terminal**，在终端中继续。
 
 ## 没有 Show Chat
 
-在 macOS 和 Linux 的 Herdr TUI Host 上，Chat 支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Amp、Factory Droid 与本地 Devin CLI。在原生 Windows 的 Herdr TUI Host（Heeler 0.1.25+）上，Chat 支持 Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 和 Droid（参见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)）。Amp 需要 Heeler 0.1.24 或更新版本，请从 Chat 安装 Heeler 的 Amp 插件并在 Amp 中重新加载。[Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) 指南列出了各 Host 系统上支持的程序，包括 Herdr Core 和 Rex 的原生 Windows。Host 连接后才会出现 **显示对话（Show Chat）**。
+在 macOS 和 Linux 的 Herdr TUI Host 上，Chat 支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Amp、Factory Droid 与本地 Devin CLI。在原生 Windows 的 Herdr TUI Host（Heeler 0.1.25+）上，Chat 支持 Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 和 Droid（参见 [Windows 配置](windows-setup.md#支持的功能与进一步检查)）。Amp 需要 Heeler 0.1.24 或更新版本，请从 Chat 安装 Heeler 的 Amp 插件并在 Amp 中重新加载。[Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) 指南列出了各 Host 系统上支持的程序，包括 Herdr Core 和 Rex 的原生 Windows。Host 连接后才会出现 **Show Chat**。
 
 ## Waiting for Conversation
 
@@ -60,6 +60,10 @@ Chat 只会在 Agent 的输入框为空时输入消息。轻点 **Open in Termin
 
 如果想现在就发，轻点 **Send Anyway**。你的消息会加到输入框里已有的文字中，两者合成一条消息发出。
 
+## 问题卡片上的选项是灰色的
+
+Claude Code 提问时，它的输入框里还有你没发出去的文字，这时从卡片按下的键会被输入到这段文字里。轻点卡片上的 **Open in Terminal**，在终端里发送或清空这段文字，然后回到卡片上作答。**Stop** 仍然可用。
+
 ## Chat 因为其他原因暂缓发送
 
 输入之前，Chat 会确认 Agent 的输入框在屏幕上、是空的、不在 shell 模式，并且没有被对话框或菜单挡住。它也会暂缓那些会起别的作用的文字，例如以 `!` 开头的消息，或会让 Agent 退出的词。按提示在终端里处理好，再轻点 **Send**；或者轻点 **Send Anyway**，像在终端里那样把消息发出去。消息会原样输入：在 shell 模式下它会作为 shell 命令运行，有对话框时它的 Enter 会回答这个对话框。
@@ -74,7 +78,7 @@ Chat 只会在 Agent 的输入框为空时输入消息。轻点 **Open in Termin
 
 ## Waiting for Input
 
-Heeler 不认识这个问题，例如 Pi 的所有问题。用卡片上的键按 Esc、Tab、方向键或 Enter（如果键被隐藏，先轻点 **Keys**），或者轻点 **Open in Terminal** 到终端中回答。
+Heeler 不认识这个问题，例如 Pi 在文件夹信任提示和提问插件之外的其他提示。用卡片上的键按 Esc、Tab、方向键或 Enter（如果键被隐藏，先轻点 **Keys**），或者轻点 **Open in Terminal** 到终端中回答。
 
 ## Reading OpenCode's conversations needs sqlite3 or python3 on the Host
 
@@ -84,4 +88,4 @@ Heeler 不认识这个问题，例如 Pi 的所有问题。用卡片上的键按
 
 **Add Image** 和 **Add File** 通过 SFTP 上传。在 Host 的 SSH 服务器设置中开启 SFTP，然后重新添加文件。
 
-最后核对于 2026-10-25，基于 Herdr 0.9.5。
+最后核对于 2026-12-23，基于 Herdr 0.9.5。

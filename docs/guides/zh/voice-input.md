@@ -1,6 +1,7 @@
+<!-- Translated from docs/guides/voice-input.md at fced04f9 -->
 # 使用 Voice Input
 
-轻点 Composer 中 **Send** 旁的麦克风即可开口说话，再点一下结束。Voice Input 会把转写出的文字插在草稿的光标处，在 Agent 终端和 [Chat](chat.md) 的 Composer 中都能使用，发送前可以先修改。
+轻点 Composer 中的麦克风即可开口说话，再点一下结束。Voice Input 会把转写出的文字插在草稿的光标处，在 Agent 终端和 [Chat](chat.md) 的 Composer 中都能使用，发送前可以先修改。
 
 在 **iOS 26 及以上系统**，可以直接选择 **本机识别（On Device）**，无需 API key（语音不会离开你的 iPhone 或 iPad）。在所有受支持的 iOS 版本上，也可以使用你自己的 OpenAI、DeepInfra、ElevenLabs、SiliconFlow (China)、Volcengine (China) 或兼容语音服务的 API key。Heeler 不保留你的录音。
 
@@ -23,7 +24,7 @@
 
 ## 录制消息
 
-轻点 **Send** 旁的麦克风开始说话，再点一下结束。转写出的文字会插在 **Message Agent** 的光标处，发送前可以先修改。
+轻点麦克风开始说话，再点一下结束。它默认位于 **Send** 旁；如果被隐藏了，在 **Settings > Composer Buttons** 中为该 Host 重新显示 **Voice Input**。转写出的文字会插在 **Message Agent** 的光标处，发送前可以先修改。
 
 - Composer 中会出现录音条，显示取消（**✕**）、音量波形和已用时间。
 - 录音时麦克风变红，**Send** 和 **Stop** 会隐藏，避免误触。
@@ -35,7 +36,7 @@
 
 **Volcengine (China)** 在 **Recognition** 下提供两种方式：
 
-- **As You Speak**（默认）：说话时文字就显示在输入框的位置，轻点 **Stop** 或 **Send** 后加入草稿，和 On Device 一样。说话途中连接断开时，Heeler 会在你结束后把整段录音发过去。
+- **As You Speak**（默认）：说话时文字就显示在草稿的光标处，轻点 **Stop** 或 **Send** 后留在那里，和 On Device 一样。说话途中连接断开时，Heeler 会在你结束后把整段录音发过去。
 - **After Recording**：结束录音后整段发送，文字插在光标处，和其他服务一样。
 
 **API Key** 在火山引擎控制台的 **API Key 管理**中获取，所在项目需要开通豆包流式语音识别模型 2.0。不支持旧版控制台的 APP ID 和 Access Token。
