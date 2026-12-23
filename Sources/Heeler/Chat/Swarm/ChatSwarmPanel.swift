@@ -196,14 +196,14 @@ private struct ChatSwarmTasksLayer: View {
                 }
             )
             .frame(width: context.isColumns ? ChatSwarmMetrics.listColumnWidth : nil)
+            .overlay(alignment: .bottom) { ChatSwarmTasksFade(scroller: listScroller) }
             if context.isColumns {
                 Divider()
                 ChatSwarmTaskColumn(
-                    context: context, textSize: textSize, watch: pageWatch, goBack: goBack, adopt: adoptDetail)
+                    context: context, textSize: textSize, watch: pageWatch, goBack: goBack, adopt: adoptDetail
+                )
+                .overlay(alignment: .bottom) { ChatSwarmTasksFade(scroller: detailScroller) }
             }
-        }
-        .overlay(alignment: .bottom) {
-            ChatSwarmTasksFade(list: listScroller, detail: context.isColumns ? detailScroller : nil)
         }
         .background { ChatSwarmMessagesFeed(swarm: context.swarm, panel: context.panel) }
         .modifier(ChatSwarmCoveredLayer(isCovered: isCovered))
@@ -282,12 +282,10 @@ private struct ChatSwarmCoveredLayer: ViewModifier {
 }
 
 private struct ChatSwarmTasksFade: View {
-    let list: ChatSwarmScroller?
-    let detail: ChatSwarmScroller?
+    let scroller: ChatSwarmScroller?
 
     var body: some View {
-        ChatSwarmBottomFade(
-            isShown: (list?.pinnedFooters.isEmpty ?? true) && (detail?.pinnedFooters.isEmpty ?? true))
+        ChatSwarmBottomFade(isShown: scroller?.pinnedFooters.isEmpty ?? true)
     }
 }
 
