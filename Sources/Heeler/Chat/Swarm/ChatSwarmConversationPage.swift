@@ -58,6 +58,7 @@ private struct ChatSwarmMemberPage: View {
     }
 
     private static let maximumEarlierPages = 12
+    private static let placingAttempts = 40
     private static let controlsSpace: CGFloat = 12
 
     let swarm: ChatSwarmModel
@@ -76,7 +77,7 @@ private struct ChatSwarmMemberPage: View {
     @State private var mergedRevision = -1
     @State private var opening: Opening?
     @State private var isPlaced = false
-    @State private var placement = 0
+    @State private var needsPlacing = false
     @State private var earlierPages = 0
     @State private var earlierRevision = -1
     @State private var stopsLookingForStart = false
@@ -143,7 +144,6 @@ private struct ChatSwarmMemberPage: View {
                 font: font,
                 actions: timelineActions
             )
-            .id(placement)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { width in
@@ -176,7 +176,10 @@ private struct ChatSwarmMemberPage: View {
         .onChange(of: isSettled) { _, isSettled in
             guard !isSettled else { return }
             isPlaced = false
-            placement &+= 1
+            needsPlacing = true
+        }
+        .task(id: isSettled) {
+            await placeAgain()
         }
         .onChange(of: isHostConnected, initial: true) { _, isConnected in
             guard !isPlaced else { return }
@@ -362,6 +365,17 @@ private struct ChatSwarmMemberPage: View {
         }
         earlierPages = 0
         isPlaced = true
+    }
+
+    private func placeAgain() async {
+        guard isSettled, needsPlacing else { return }
+        for _ in 0..<Self.placingAttempts {
+            if let controller = bottomEdge.controller, !controller.visibleRowIDs.isEmpty { break }
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled else { return }
+        }
+        needsPlacing = false
+        place()
     }
 }
 
