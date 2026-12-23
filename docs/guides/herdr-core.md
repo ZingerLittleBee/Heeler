@@ -116,7 +116,7 @@ On macOS and Linux, when Grok Build shows **Unknown**, tap **Turn On Grok Build'
 Live terminals share the Host's connection, and any viewer can type without a Take Over step. Use Direct Input or the Composer:
 
 - **Send and Stop:** **Send** pastes your draft and presses Enter only if the same Agent still holds the terminal. While **Working** with an empty draft, **Send** becomes **Stop**. On Grok Build, press **Control-C** with Direct Input or the tools keyboard.
-- **Add:** Tap **Add** in the Composer or in Direct Input, then **Add Image** or **Add File**, to upload a file and insert its path.
+- **Add:** Tap **Add** in the Composer or in Direct Input, then **Add Image**, **Take Photo**, **Paste Image**, or **Add File**, to upload an image or file and insert its path.
 - **Close:** Closing a Tab or Pane ends its Terminal.
 - **Slow connection:** Heeler checks the connection regularly. While a check waits more than 15 seconds for the core, an open Agent's title reads **Connection slow…** and you can't type or send. Once the core answers, input comes back without reconnecting. If the core sends nothing at all for 20 seconds, or doesn't answer within 30 seconds, Heeler reconnects. When Heeler returns to the foreground, it checks again and reconnects at once if the core doesn't answer within 5 seconds.
 
