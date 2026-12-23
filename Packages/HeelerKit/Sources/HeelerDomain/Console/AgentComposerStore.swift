@@ -634,9 +634,16 @@ package final class AgentComposerStore: ComposerDraftOperations {
             return
         }
         setCommandMode(false)
-        if stashedDraft == nil, !isPrefillUntouched, !draft.isEmpty || !imageAttachments.isEmpty {
-            stashedDraft = StoredDraft(
-                text: draft, selection: draftSelection, attachments: imageAttachments, recipient: recipient)
+        if !isPrefillUntouched, !draft.isEmpty || !imageAttachments.isEmpty {
+            if var stashed = stashedDraft {
+                stashed.text = [stashed.text, draft].filter { !$0.isEmpty }.joined(separator: "\n")
+                stashed.selection = NSRange(location: (stashed.text as NSString).length, length: 0)
+                stashed.attachments += imageAttachments
+                stashedDraft = stashed
+            } else {
+                stashedDraft = StoredDraft(
+                    text: draft, selection: draftSelection, attachments: imageAttachments, recipient: recipient)
+            }
             imageAttachments = []
         }
         recipient = member.map(Recipient.member)
