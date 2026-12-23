@@ -143,7 +143,7 @@ struct ChatSwarmPanelHost: View {
     private var imageOpener: ChatImageOpener {
         let actions = actions
         return ChatImageOpener { path, _ in
-            actions.openImage(path, actions.timeline.thumbnails?.image(of: path))
+            actions.openImage(ChatSwarmShot(path: path), actions.timeline.thumbnails?.image(of: path))
         }
     }
 

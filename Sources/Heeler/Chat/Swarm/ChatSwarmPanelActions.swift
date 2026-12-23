@@ -13,6 +13,6 @@ struct ChatSwarmPanelActions {
             -> Result<ChatExpandedOutput, ChatToolOutputFailure>
     var remind: @MainActor (ChatSwarmReminder) -> Void
     var showApproval: @MainActor (_ member: String?) -> Void
-    var openImage: @MainActor (_ path: String, _ placeholder: UIImage?) -> Void
+    var openImage: @MainActor (_ shot: ChatSwarmShot, _ placeholder: UIImage?) -> Void
     var hideKeyboard: @MainActor () -> Void
 }

@@ -16,10 +16,11 @@ struct ChatSwarmReportText: Equatable, Sendable {
     }
 
     let parts: [Part]
-    let images: [String]
+    let images: [ChatSwarmShot]
 
     init(body: String, known: [Int]) {
-        let blocks = ChatMarkdown.blocks(from: body)
+        let (text, shots) = ChatSwarmShotLines.split(body)
+        let blocks = ChatMarkdown.blocks(from: text)
         let known = Set(known)
         var parts: [Part] = []
         var pending: [ChatMarkdownBlock] = []
@@ -33,7 +34,8 @@ struct ChatSwarmReportText: Equatable, Sendable {
         }
         if !pending.isEmpty { parts.append(Part(id: parts.count, blocks: pending, posts: [])) }
         self.parts = parts
-        images = Self.images(in: blocks)
+        images = shots + Self.images(in: blocks).filter { path in !shots.contains { $0.path == path } }
+            .map { ChatSwarmShot(path: $0) }
     }
 
     private static func images(in blocks: [ChatMarkdownBlock]) -> [String] {
@@ -124,7 +126,7 @@ struct ChatSwarmLinks: ViewModifier {
                     if ChatImageLink.mediaKind(for: path) == .video, let preview = timeline.previewFile {
                         preview(path, title)
                     } else {
-                        openImage(path, timeline.thumbnails?.image(of: path))
+                        openImage(ChatSwarmShot(path: path), timeline.thumbnails?.image(of: path))
                     }
                 }
             )
@@ -182,7 +184,7 @@ struct ChatSwarmReportView: View, Equatable {
             }
             if let images = text?.images, !images.isEmpty {
                 ChatSwarmShots(
-                    paths: images, thumbnails: actions.timeline.thumbnails, height: shotHeight,
+                    shots: images, thumbnails: actions.timeline.thumbnails, height: shotHeight,
                     columnWidth: columnWidth, open: { actions.openImage($0, $1) }
                 )
                 .padding(.top, 10)

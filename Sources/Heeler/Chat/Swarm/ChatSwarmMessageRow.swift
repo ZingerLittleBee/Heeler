@@ -30,7 +30,7 @@ final class ChatSwarmMessageContext {
         if ChatImageLink.mediaKind(for: path) == .video {
             actions.timeline.previewFile?(path, title)
         } else {
-            actions.openImage(path, actions.timeline.thumbnails?.image(of: path))
+            actions.openImage(ChatSwarmShot(path: path), actions.timeline.thumbnails?.image(of: path))
         }
     }
 
@@ -106,12 +106,14 @@ struct ChatSwarmMessageRow: View {
     private var reading: some View {
         VStack(alignment: .leading, spacing: 0) {
             ChatSwarmMessageHeader(message: message, context: context)
-            ChatSwarmMessageBody(
-                message: message, fold: fold, isUnfolded: isUnfolded, context: context,
-                foldable: { isFoldable in
-                    context.messages.note(folds: isFoldable, seq)
-                    if folds != isFoldable { folds = isFoldable }
-                })
+            if !message.shownText.isEmpty {
+                ChatSwarmMessageBody(
+                    message: message, fold: fold, isUnfolded: isUnfolded, context: context,
+                    foldable: { isFoldable in
+                        context.messages.note(folds: isFoldable, seq)
+                        if folds != isFoldable { folds = isFoldable }
+                    })
+            }
             if folds {
                 ChatSwarmMessageFoldButton(seq: seq, isOpen: fold.isOpen, context: context)
             }
@@ -123,10 +125,10 @@ struct ChatSwarmMessageRow: View {
 
     private var shots: some View {
         ChatSwarmShots(
-            paths: message.images, thumbnails: context.actions.timeline.thumbnails,
+            shots: message.images, thumbnails: context.actions.timeline.thumbnails,
             height: ChatSwarmMessageContext.shotHeight, columnWidth: columnWidth
-        ) { path, placeholder in
-            context.actions.openImage(path, placeholder)
+        ) { shot, placeholder in
+            context.actions.openImage(shot, placeholder)
         }
         .padding(.top, shotsSpace)
     }
@@ -394,7 +396,7 @@ private struct ChatSwarmMessageBody: View {
     var body: some View {
         let _ = isParsed
         if isUnfolded, !quotes.isEmpty,
-            let parsed = ChatSwarmTextStore.shared.text(message.text, id: textID)
+            let parsed = ChatSwarmTextStore.shared.text(message.shownText, id: textID)
         {
             ForEach(pieces(of: parsed.blocks)) { @Sendable piece in
                 MainActorContent {
@@ -408,12 +410,13 @@ private struct ChatSwarmMessageBody: View {
             }
         } else {
             ChatSwarmText(
-                source: message.text, id: textID, isOpen: fold.isOpen, hang: ChatSwarmMetrics.messageHang,
+                source: message.shownText, id: textID, isOpen: fold.isOpen, hang: ChatSwarmMetrics.messageHang,
                 isMuted: isMuted, known: message.known, foldable: foldable)
             if !quotes.isEmpty {
                 boxes(quotes)
                     .task {
-                        _ = await ChatSwarmTextStore.shared.prepare(message.text, id: textID, known: message.known)
+                        _ = await ChatSwarmTextStore.shared.prepare(
+                            message.shownText, id: textID, known: message.known)
                         isParsed = true
                     }
             }

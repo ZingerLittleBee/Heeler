@@ -945,13 +945,14 @@ struct AgentChatSurfaceView: View {
             hideKeyboard: { leaveComposer() })
     }
 
-    private func openPanelImage(_ path: String, placeholder: UIImage?) {
-        guard ChatImageLink.mediaKind(for: path) == .image else {
-            timelineActions.previewFile?(path, nil)
+    private func openPanelImage(_ shot: ChatSwarmShot, placeholder: UIImage?) {
+        guard ChatImageLink.mediaKind(for: shot.path) == .image else {
+            timelineActions.previewFile?(shot.path, nil)
             return
         }
         presentationModel.dismissComposerKeyboard()
-        presentationModel.previewedImage = ChatPanelImage(path: path, placeholder: placeholder)
+        presentationModel.previewedImage = ChatPanelImage(
+            path: shot.path, caption: shot.caption, placeholder: placeholder)
     }
 
     private func openSwarm(_ target: ChatSwarmPanelState.Target) {

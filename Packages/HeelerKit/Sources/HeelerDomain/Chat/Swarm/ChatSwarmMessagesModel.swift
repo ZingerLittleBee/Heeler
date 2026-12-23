@@ -27,7 +27,8 @@ package enum ChatSwarmNames {
 package struct ChatSwarmMessage: Equatable, Sendable {
     package let post: AgySwarmPost
     package let known: Set<Int>
-    package let images: [String]
+    package let shownText: String
+    package let images: [ChatSwarmShot]
     package let isLong: Bool
     package let opensAuthor: Bool
 
@@ -441,13 +442,16 @@ actor ChatSwarmMessagesBuilder {
             return memo
         }
         let text = post.body.isEmpty ? post.text : post.body
-        let images = Self.images(in: text)
-        let measure = Self.measure(text)
+        let (shownText, shots) = ChatSwarmShotLines.split(text)
+        let images = shots + Self.images(in: shownText).filter { path in !shots.contains { $0.path == path } }
+            .map { ChatSwarmShot(path: $0) }
+        let measure = Self.measure(shownText)
         let chrome = Self.postChrome + (images.isEmpty ? 0 : Self.shotsChrome)
         let isLong = measure.lines > 5 || measure.bytes > Self.longBytes
         let memo = Memo(
             message: ChatSwarmMessage(
-                post: post, known: known, images: images, isLong: isLong, opensAuthor: opensAuthor),
+                post: post, known: known, shownText: shownText, images: images, isLong: isLong,
+                opensAuthor: opensAuthor),
             extent: ChatRowExtent(
                 textBytes: measure.bytes, blocks: 1, chrome: chrome, minimumLines: measure.lines,
                 lineLimit: Self.foldedLines),

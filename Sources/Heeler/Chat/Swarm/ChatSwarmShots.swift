@@ -1,24 +1,25 @@
+import HeelerChatCore
+import HeelerDomain
 import SwiftUI
 import UIKit
-import HeelerDomain
 
 struct ChatSwarmShots: View {
-    let paths: [String]
+    let shots: [ChatSwarmShot]
     let thumbnails: ChatImageThumbnails?
     var height: CGFloat = 172
     let columnWidth: CGFloat
-    let open: (String, UIImage?) -> Void
+    let open: (ChatSwarmShot, UIImage?) -> Void
 
     var body: some View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 8) {
-                ForEach(paths.indices, id: \.self) { @Sendable index in
+                ForEach(shots.indices, id: \.self) { @Sendable index in
                     MainActorContent {
                         ChatImageThumbnail(
-                            path: paths[index], thumbnails: thumbnails, height: height,
-                            maximumWidth: max(columnWidth, 1), fillsWidth: false
+                            path: shots[index].path, caption: shots[index].caption, thumbnails: thumbnails,
+                            height: height, maximumWidth: max(columnWidth, 1), fillsWidth: false
                         ) { placeholder in
-                            open(paths[index], placeholder)
+                            open(shots[index], placeholder)
                         }
                     }
                 }

@@ -14,6 +14,7 @@ struct ChatImageThumbnail: View {
     private static let cornerRadius: CGFloat = 8
 
     let path: String
+    var caption: String?
     let thumbnails: ChatImageThumbnails?
     var height: CGFloat = Self.height
     var maximumWidth: CGFloat = Self.maximumWidth
@@ -42,7 +43,7 @@ struct ChatImageThumbnail: View {
     }
 
     private var name: String {
-        RemoteHostPath.lastComponent(of: path)
+        caption ?? RemoteHostPath.lastComponent(of: path)
     }
 
     @ViewBuilder
