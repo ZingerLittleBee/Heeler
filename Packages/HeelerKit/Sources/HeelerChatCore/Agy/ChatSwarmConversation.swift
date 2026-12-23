@@ -192,11 +192,12 @@ package struct ChatSwarmConversation: Equatable, Sendable {
     ) -> TimeInterval {
         let starts = transcript.turns.suffix(40).compactMap(\.startedAt)
         let dates = posts.suffix(40).compactMap(\.date)
-        let gaps = starts.flatMap { start in dates.map { start.timeIntervalSince($0) } }
-        let matches = gaps.count { wakeWindow.contains($0) }
+        let gaps = starts.map { start in dates.map { start.timeIntervalSince($0) } }
+        let matches = gaps.count { $0.contains(where: wakeWindow.contains) }
         var votes: [Int: Int] = [:]
-        for gap in gaps where abs(gap) >= smallestSkew && abs(gap) < 86_400 {
-            votes[Int(gap.rounded()), default: 0] += 1
+        for turn in gaps {
+            let far = turn.filter { abs($0) >= smallestSkew && abs($0) < 86_400 }
+            for gap in Set(far.map { Int($0.rounded()) }) { votes[gap, default: 0] += 1 }
         }
         if let best = votes.max(by: { ($0.value, -abs($0.key)) < ($1.value, -abs($1.key)) }),
             best.value >= 3, best.value >= 3 * matches
