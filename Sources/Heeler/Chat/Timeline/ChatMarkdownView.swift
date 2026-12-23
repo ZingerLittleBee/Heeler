@@ -16,6 +16,11 @@ struct ChatMarkdownView: View {
     /// Text that reads as the process rather than the answer, in the
     /// secondary color as quotes are.
     var isMuted = false
+    var hang: ChatMarkdownHang? = nil
+    var lineBudget: Int? = nil
+    var scrollsCode = false
+    var textStyle = Font.TextStyle.body
+    var fold: ChatMarkdownFold? = nil
     @ScaledMetric(relativeTo: .body) private var nextLineGap: CGFloat = 4
     @ScaledMetric(relativeTo: .body) private var blankLineGap: CGFloat = 16
     @ScaledMetric(relativeTo: .body) private var aboveHeadingGap: CGFloat = 24
@@ -25,16 +30,36 @@ struct ChatMarkdownView: View {
     var body: some View {
         let _ = PerfTrace.count("ChatMarkdownView.body")
         let _ = PerfTrace.count("ChatMarkdownView.blocks", blocks.count)
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(blocks.indices, id: \.self) { @Sendable index in
-                MainActorContent {
-                    ChatMarkdownBlockView(block: blocks[index], isMuted: isMuted)
+        if let lineBudget, fold == nil {
+            ChatMarkdownBudgetView(
+                blocks: blocks, isMuted: isMuted, hang: hang, lineBudget: lineBudget,
+                scrollsCode: scrollsCode, textStyle: textStyle)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(0..<visibleCount, id: \.self) { @Sendable index in
+                    MainActorContent {
+                        ChatMarkdownBlockView(
+                            block: blocks[index], isMuted: isMuted, hang: hang,
+                            scrollsCode: scrollsCode, textStyle: textStyle,
+                            lineLimit: lineLimit(at: index)
+                        )
                         .padding(.top, gap(before: index))
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .chatMessageLinks(opener: imageOpener)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .chatMessageLinks(opener: imageOpener)
+    }
+
+    private var visibleCount: Int {
+        guard let fold else { return blocks.count }
+        return min(max(fold.lastBlock + 1, 0), blocks.count)
+    }
+
+    private func lineLimit(at index: Int) -> Int? {
+        guard let fold, fold.lastBlock == index else { return nil }
+        return fold.lineLimit
     }
 
     private func gap(before index: Int) -> CGFloat {
@@ -114,6 +139,53 @@ struct ChatMarkdownView: View {
     }
 }
 
+struct ChatMarkdownHang: Hashable {
+    var bulletCenter: CGFloat
+    var numberTrailing: CGFloat
+}
+
+struct ChatMarkdownFold: Hashable {
+    var lastBlock: Int
+    var lineLimit: Int?
+}
+
+private struct ChatMarkdownBudgetView: View {
+    let blocks: [ChatMarkdownBlock]
+    let isMuted: Bool
+    let hang: ChatMarkdownHang?
+    let lineBudget: Int
+    let scrollsCode: Bool
+    let textStyle: Font.TextStyle
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.chatFont) private var chatFont
+
+    var body: some View {
+        ChatMarkdownView(
+            blocks: blocks, isMuted: isMuted, hang: hang, scrollsCode: scrollsCode,
+            textStyle: textStyle, fold: fold
+        )
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            width = newWidth
+        }
+    }
+
+    private var fold: ChatMarkdownFold {
+        let whole = ChatMarkdownFold(lastBlock: blocks.count - 1, lineLimit: nil)
+        guard width > 0 else {
+            return blocks.isEmpty ? whole : ChatMarkdownFold(lastBlock: 0, lineLimit: lineBudget)
+        }
+        let meter = ChatMarkdownLineMeter(
+            typography: ChatMarkdownLineMeter.typography(
+                size: typeSize, weight: legibilityWeight, font: chatFont),
+            textStyle: textStyle, width: width, hang: hang, scrollsCode: scrollsCode)
+        return meter.fold(blocks, over: lineBudget, to: lineBudget) ?? whole
+    }
+}
+
 /// Opens an image file a message names, by its path as written
 /// (`ChatImageLink`). Rows that can open images put one in the environment.
 struct ChatImageOpener {
@@ -139,6 +211,7 @@ extension EnvironmentValues {
     @Entry var chatImageOpener: ChatImageOpener? = nil
     @Entry var chatFileOpener: (@MainActor (String, String?) -> Void)? = nil
     @Entry var chatHostLinkOpener: ChatHostLinkOpener? = nil
+    @Entry var chatPostOpener: (@MainActor (Int) -> Void)? = nil
     /// Whether VoiceOver reads the Markdown within one element, as a Chat
     /// message (`accessibilityElement(children: .combine)`). That element
     /// leaves out what a scroll view holds.
@@ -159,9 +232,14 @@ private struct ChatMessageLinks: ViewModifier {
     let imageOpener: ChatImageOpener?
     @Environment(\.chatFileOpener) private var fileOpener
     @Environment(\.chatHostLinkOpener) private var hostLinkOpener
+    @Environment(\.chatPostOpener) private var postOpener
 
     func body(content: Content) -> some View {
         content.environment(\.openURL, OpenURLAction { url in
+            if let post = ChatSwarmPostLinks.post(in: url) {
+                postOpener?(post)
+                return postOpener == nil ? .discarded : .handled
+            }
             if url.scheme == "heeler-chat-file", let fileOpener,
                 let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "path" })?.value {
                 fileOpener(path, nil)
@@ -184,8 +262,14 @@ private struct ChatMarkdownBlockView: View {
     @Environment(\.displayScale) private var displayScale
     let block: ChatMarkdownBlock
     let isMuted: Bool
+    let hang: ChatMarkdownHang?
+    let scrollsCode: Bool
+    let textStyle: Font.TextStyle
+    let lineLimit: Int?
     @ScaledMetric(relativeTo: .body) private var indent: CGFloat = 18
     @Environment(\.chatImageOpener) private var imageOpener
+    @Environment(\.chatMarkdownReadsAsOne) private var readsAsOne
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -201,12 +285,18 @@ private struct ChatMarkdownBlockView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, leadingIndent)
+        .transformEnvironment(\.lineLimit) { limit in
+            if let lineLimit { limit = lineLimit }
+        }
     }
 
     /// A list item's marker sits one level out from its text; a paragraph
     /// continuing an item lines up with that text.
     private var leadingIndent: CGFloat {
         guard block.listDepth > 0 else { return 0 }
+        if let hang, block.quoteDepth == 0 {
+            return CGFloat(block.listDepth - 1) * hang.bulletCenter
+        }
         if case .listItem = block.kind {
             return CGFloat(block.listDepth - 1) * indent
         }
@@ -217,39 +307,34 @@ private struct ChatMarkdownBlockView: View {
     private var content: some View {
         switch block.kind {
         case .paragraph:
-            styledText(in: .body)
+            styledText(in: bodyFont)
         case .heading(let level):
-            styledText(in: ChatMarkdownView.headingFont(level))
+            styledText(in: usesBody ? ChatMarkdownView.headingFont(level) : bodyFont.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
         case .listItem(let marker):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                markerView(marker)
-                styledText(in: .body)
+            if let hang, block.quoteDepth == 0 {
+                hangingItem(marker, hang: hang)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    markerView(marker)
+                    styledText(in: bodyFont)
+                }
             }
+        case .code(let language) where scrollsCode:
+            scrollingCode(language)
         case .code(let language):
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .center, spacing: 0) {
-                    if let language, !language.isEmpty {
-                        Text(language)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    ChatCopyButton(source: block.codeSource ?? block.text, label: "Copy Code")
-                }
-                let baseContent = fileOpener != nil && block.hasFileLinks
-                    ? block.styledContentWithFileLinks : block.content
-                Text(ChatMarkdownView.codeText(baseContent, opensImages: imageOpener != nil && block.hasImageLinks))
-                    .font(.footnote.monospaced())
+                codeHeader(language)
+                codeText
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(themeColors.raised, in: .rect(cornerRadius: 10))
         case .table:
             if let table = block.table {
-                ChatMarkdownTableView(table: table)
+                ChatMarkdownTableView(table: visible(table))
             } else {
-                Text(verbatim: block.text).font(.body)
+                Text(verbatim: block.text).font(bodyFont)
             }
         case .thematicBreak:
             Rectangle()
@@ -259,7 +344,86 @@ private struct ChatMarkdownBlockView: View {
                 .padding(.vertical, 4)
         case .html:
             Text(verbatim: block.text)
-                .font(.body)
+                .font(bodyFont)
+        }
+    }
+
+    private var usesBody: Bool { textStyle == .body }
+
+    private var bodyFont: Font {
+        usesBody ? .body : .system(textStyle, design: nil)
+    }
+
+    private func codeHeader(_ language: String?) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            if let language, !language.isEmpty {
+                Text(language)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            ChatCopyButton(source: block.codeSource ?? block.text, label: "Copy Code")
+        }
+    }
+
+    private var codeText: some View {
+        let baseContent = fileOpener != nil && block.hasFileLinks
+            ? block.styledContentWithFileLinks : block.content
+        return Text(ChatMarkdownView.codeText(baseContent, opensImages: imageOpener != nil && block.hasImageLinks))
+            .font(.footnote.monospaced())
+    }
+
+    private func scrollingCode(_ language: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            codeHeader(language)
+                .padding(.horizontal, 10)
+            scrollingCodeText
+        }
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(themeColors.raised)
+        .clipShape(.rect(cornerRadius: 10))
+    }
+
+    @ViewBuilder
+    private var scrollingCodeText: some View {
+        let scroll = ScrollView(.horizontal) {
+            codeText
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 10)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        if readsAsOne, voiceOverEnabled || UIAccessibility.isVoiceOverRunning {
+            scroll.accessibilityRepresentation { codeText }
+        } else {
+            scroll
+        }
+    }
+
+    private func visible(_ table: ChatMarkdownBlock.Table) -> ChatMarkdownBlock.Table {
+        guard let lineLimit, lineLimit < table.rows.count else { return table }
+        return ChatMarkdownBlock.Table(
+            columns: table.columns, rows: Array(table.rows.prefix(max(lineLimit, 1))))
+    }
+
+    private func hangingItem(_ marker: String, hang: ChatMarkdownHang) -> some View {
+        let isNumber = marker.first?.isNumber == true
+        return Group {
+            if block.content.characters.isEmpty {
+                Text(verbatim: " ").font(bodyFont)
+            } else {
+                styledText(in: bodyFont)
+            }
+        }
+        .overlay(alignment: .leadingFirstTextBaseline) {
+            labelingTask(marker, on: markerText(marker).fixedSize())
+                .accessibilitySortPriority(1)
+                .alignmentGuide(.leading) { dimensions in
+                    isNumber
+                        ? dimensions.width + hang.numberTrailing
+                        : dimensions.width / 2 + hang.bulletCenter
+                }
         }
     }
 
@@ -267,23 +431,31 @@ private struct ChatMarkdownBlockView: View {
     /// set on the baseline like a bullet. The box's label goes on the view:
     /// on the `Text` it was lost where the marker is its own element, as in
     /// a GitHub description.
-    @ViewBuilder
     private func markerView(_ marker: String) -> some View {
-        let box: (symbol: String, label: Text)? = switch marker {
-        case ChatMarkdownBlock.openTask:
-            ("square", Text("Unchecked", comment: "VoiceOver: a task in a message's or description's checklist that is not done."))
-        case ChatMarkdownBlock.doneTask:
-            ("checkmark.square", Text("Checked", comment: "VoiceOver: a task in a message's or description's checklist that is done."))
-        default:
-            nil
+        labelingTask(marker, on: markerText(marker).frame(minWidth: indent - 6, alignment: .trailing))
+    }
+
+    private func markerText(_ marker: String) -> some View {
+        let symbol: String? = switch marker {
+        case ChatMarkdownBlock.openTask: "square"
+        case ChatMarkdownBlock.doneTask: "checkmark.square"
+        default: nil
         }
-        let view = (box.map { Text(Image(systemName: $0.symbol)).font(.subheadline) } ?? Text(marker))
-            .font(.body.monospacedDigit())
+        return (symbol.map { Text(Image(systemName: $0)).font(.subheadline) } ?? Text(marker))
+            .font(bodyFont.monospacedDigit())
             .foregroundStyle(.secondary)
-            .frame(minWidth: indent - 6, alignment: .trailing)
-        if let box {
-            view.accessibilityLabel(box.label)
-        } else {
+    }
+
+    @ViewBuilder
+    private func labelingTask(_ marker: String, on view: some View) -> some View {
+        switch marker {
+        case ChatMarkdownBlock.openTask:
+            view.accessibilityLabel(
+                Text("Unchecked", comment: "VoiceOver: a task in a message's or description's checklist that is not done."))
+        case ChatMarkdownBlock.doneTask:
+            view.accessibilityLabel(
+                Text("Checked", comment: "VoiceOver: a task in a message's or description's checklist that is done."))
+        default:
             view
         }
     }
@@ -295,8 +467,12 @@ private struct ChatMarkdownBlockView: View {
                 ? ChatFileLink.enabling(in: block.content, enabled: true) : block.content
             ChatMarkdownView.text(baseContent, in: font, opensImages: true)
                 .font(font)
-        } else {
+        } else if usesBody {
             Text(fileOpener != nil && block.hasFileLinks ? block.styledContentWithFileLinks : block.styledContent)
+                .font(font)
+        } else {
+            let styled = ChatMarkdownView.styled(block.content, in: font)
+            Text(fileOpener != nil && block.hasFileLinks ? ChatFileLink.enabling(in: styled, enabled: true) : styled)
                 .font(font)
         }
     }
