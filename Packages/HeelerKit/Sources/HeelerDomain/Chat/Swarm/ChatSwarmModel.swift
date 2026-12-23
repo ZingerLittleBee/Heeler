@@ -17,21 +17,25 @@ package final class ChatSwarmModel {
     package private(set) var agent = AgySwarmAgentActivity.none
     package private(set) var holdsActivePace = false
 
-    @ObservationIgnored private var postIndex: [Int: Int] = [:]
+    @ObservationIgnored package private(set) var updatedAt: Date?
     @ObservationIgnored private var memberIndex: [String: Int] = [:]
 
     package init() {}
 
     package var current: AgySwarmRound? { rounds.last }
 
-    package func apply(_ state: AgySwarmState?, isLive: Bool) {
+    package func apply(_ state: AgySwarmState?, isLive: Bool, now: Date = Date()) {
         guard let state else { return reset() }
-        if id != state.id { id = state.id }
-        if posts != state.posts {
-            postIndex = Dictionary(
-                state.posts.enumerated().map { ($0.element.seq, $0.offset) }, uniquingKeysWith: { _, last in last })
-            posts = state.posts
+        if id != state.id {
+            id = state.id
+            updatedAt = nil
         }
+        switch state.reading {
+        case .waiting: break
+        case .current: if isLive { updatedAt = now }
+        case .failed(let lastReadAt): updatedAt = lastReadAt ?? updatedAt
+        }
+        if posts != state.posts { posts = state.posts }
         if members != state.members {
             memberIndex = Dictionary(
                 state.members.enumerated().map { ($0.element.name, $0.offset) }, uniquingKeysWith: { _, last in last })
@@ -60,13 +64,19 @@ package final class ChatSwarmModel {
         reading = .waiting
         agent = .none
         holdsActivePace = false
-        postIndex = [:]
+        updatedAt = nil
         memberIndex = [:]
     }
 
     package func post(_ seq: Int) -> AgySwarmPost? {
         let posts = posts
-        return postIndex[seq].map { posts[$0] }
+        var low = 0
+        var high = posts.count
+        while low < high {
+            let middle = (low + high) / 2
+            if posts[middle].seq < seq { low = middle + 1 } else { high = middle }
+        }
+        return low < posts.count && posts[low].seq == seq ? posts[low] : nil
     }
 
     package func member(_ name: String) -> AgySwarmMember? {
