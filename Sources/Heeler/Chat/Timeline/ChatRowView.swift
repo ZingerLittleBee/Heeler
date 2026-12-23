@@ -388,6 +388,12 @@ private struct ChatNotedBubble: View {
                         }
                     }
                 }
+                if let status = note.status {
+                    Text(verbatim: status)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(EdgeInsets(top: 1, leading: 12, bottom: 0, trailing: 4))
+                }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             if let footer = note.footer {

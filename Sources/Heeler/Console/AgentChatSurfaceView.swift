@@ -940,10 +940,19 @@ struct AgentChatSurfaceView: View {
                 guard let chat else { return .failure(.gone) }
                 return await chat.loadSwarmConversationOutput(conversationID: conversationID, tool: tool)
             },
+            relaying: { relaying(to: $0) },
             remind: { remind($0) },
             showApproval: { showApproval(of: $0) },
             openImage: { openPanelImage($0, placeholder: $1) },
             hideKeyboard: { leaveComposer() })
+    }
+
+    private func relaying(to member: String) -> [String] {
+        guard let chat else { return [] }
+        let echoes = pendingEchoes.filter(ChatSwarmRelay.isOnItsWay)
+            .compactMap { ChatSwarmRelay(prompt: $0.text, swarm: chat.swarm) }
+            .filter { $0 != chat.swarmRelay }
+        return ([chat.swarmRelay].compactMap(\.self) + echoes).filter { $0.member == member }.map(\.message)
     }
 
     private func openPanelImage(_ shot: ChatSwarmShot, placeholder: UIImage?) {

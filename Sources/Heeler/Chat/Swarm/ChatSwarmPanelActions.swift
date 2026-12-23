@@ -11,6 +11,7 @@ struct ChatSwarmPanelActions {
     var loadOutput:
         @MainActor (_ conversationID: String, _ tool: ChatToolActivity) async
             -> Result<ChatExpandedOutput, ChatToolOutputFailure>
+    var relaying: @MainActor (_ member: String) -> [String]
     var remind: @MainActor (ChatSwarmReminder) -> Void
     var showApproval: @MainActor (_ member: String?) -> Void
     var openImage: @MainActor (_ shot: ChatSwarmShot, _ placeholder: UIImage?) -> Void

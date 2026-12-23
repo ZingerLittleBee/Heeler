@@ -4657,20 +4657,32 @@ package final class AgentChatStore {
 
     @ObservationIgnored private var turnSwarms = ChatTurnSwarmResolver()
     package private(set) var timelineTurnsRevision = 0
+    package private(set) var swarmRelay: ChatSwarmRelay?
 
     package var timelineTurns: [ChatTurn] {
         turnSwarms.marking(conversation.transcript.turns, conversation: conversationGeneration)
     }
 
     private func refreshTimelineTurns() {
-        guard program == .agy,
-            turnSwarms.update(
-                conversation.transcript.turns, conversation: conversationGeneration, revision: conversation.revision,
-                swarm: swarm)
-        else { return }
+        guard program == .agy else { return }
+        let hasChanged = turnSwarms.update(
+            conversation.transcript.turns, conversation: conversationGeneration, revision: conversation.revision,
+            swarm: swarm)
+        refreshSwarmRelay()
+        guard hasChanged else { return }
         timelineTurnsRevision &+= 1
         let shown = turnSwarms.shown
         Task { [engine] in await engine?.keepTurnSwarms(shown) }
+    }
+
+    private func refreshSwarmRelay() {
+        var relay: ChatSwarmRelay?
+        if let id = turnSwarms.unpassedPrompt,
+            case .user(let message)? = conversation.transcript.entries.last(where: { $0.id == id })?.content
+        {
+            relay = ChatSwarmRelay(prompt: message.text, swarm: swarm)
+        }
+        if swarmRelay != relay { swarmRelay = relay }
     }
 
     private var isForegroundTurnActiveForStrip: Bool {

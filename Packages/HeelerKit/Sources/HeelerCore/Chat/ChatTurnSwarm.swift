@@ -90,6 +90,15 @@ package struct ChatTurnSwarm: Hashable, Codable, Sendable {
         return heading.isEmpty || heading.contains("/") ? nil : heading
     }
 
+    package static func addressed(_ prompt: String, among names: [String]) -> (name: String, message: String)? {
+        let swarm = ChatTurnSwarm(isPrompt: true, heading: promptHeading(in: prompt))
+        guard let name = swarm.addressee(among: names),
+            let colon = prompt.firstIndex(where: { $0 == ":" || $0 == "\u{FF1A}" })
+        else { return nil }
+        let message = prompt[prompt.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return message.isEmpty ? nil : (name, message)
+    }
+
     package func addressee(among names: [String]) -> String? {
         guard let heading else { return nil }
         return names

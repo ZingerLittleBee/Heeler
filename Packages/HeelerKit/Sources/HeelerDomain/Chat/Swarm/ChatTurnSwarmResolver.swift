@@ -5,6 +5,7 @@ import HeelerCore
 @MainActor
 package struct ChatTurnSwarmResolver {
     package private(set) var shown: [ChatEntryID: ChatTurnSwarm.Shown] = [:]
+    package private(set) var unpassedPrompt: ChatEntryID?
     private var key: Key?
 
     package init() {}
@@ -17,6 +18,7 @@ package struct ChatTurnSwarmResolver {
         let known = key?.conversation == conversation ? shown : [:]
         key = next
         let resolved = Self.resolve(turns, known: known, swarm: next.swarm.isRead ? swarm : nil)
+        unpassedPrompt = next.swarm.isRead ? Self.unpassedPrompt(in: turns, shown: resolved, swarm: swarm) : nil
         guard resolved != shown else { return false }
         shown = resolved
         return true
@@ -234,6 +236,18 @@ package struct ChatTurnSwarmResolver {
                 if let id = swarm.post(own.seq)?.roundID { closed.insert(id) }
             }
         }
+    }
+
+    private static func unpassedPrompt(
+        in turns: [ChatTurn], shown: [ChatEntryID: ChatTurnSwarm.Shown], swarm: ChatSwarmModel
+    ) -> ChatEntryID? {
+        guard let turn = turns.last(where: { $0.swarm?.isPrompt == true }), let facts = turn.swarm,
+            let member = facts.addressee(among: swarm.members.filter(\.takesMessages).map(\.name)),
+            shown[turn.firstEntryID]?.passedTo.contains(member) != true
+        else { return nil }
+        let lastSeq = swarm.posts.last?.seq ?? 0
+        let isAnswered = turn.ending != nil && facts.posts.allSatisfy { $0.seq <= lastSeq }
+        return isAnswered ? nil : turn.firstEntryID
     }
 
     private static func hadEnded(_ round: AgySwarmRound?, before turn: ChatTurn) -> Bool {

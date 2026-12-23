@@ -43,6 +43,7 @@ private struct ChatSwarmMemberPage: View {
         var firstBrief: Int?
         var lastPost: Int?
         var posts: Int
+        var relaying: [String]
     }
 
     private enum Opening: Equatable {
@@ -202,7 +203,7 @@ private struct ChatSwarmMemberPage: View {
     private var mergeKey: MergeKey {
         MergeKey(
             revision: reader.revision, firstBrief: firstBrief, lastPost: swarm.posts.last?.seq,
-            posts: swarm.posts.count)
+            posts: swarm.posts.count, relaying: actions.relaying(page.member))
     }
 
     @ViewBuilder
@@ -317,16 +318,17 @@ private struct ChatSwarmMemberPage: View {
     private func merge() async {
         guard let transcript = reader.transcript else { return }
         let revision = reader.revision
+        let relaying = actions.relaying(page.member)
         let merged = await ChatSwarmConversation.merged(
             transcript, posts: swarm.posts, member: page.member, isFork: member?.isFork == true,
             firstBrief: firstBrief)
         guard !Task.isCancelled else { return }
-        show(merged)
+        show(merged, relaying: relaying)
         mergedRevision = revision
         lookForStart()
     }
 
-    private func show(_ merged: ChatSwarmConversation) {
+    private func show(_ merged: ChatSwarmConversation, relaying: [String]) {
         let now = Date.now
         var captions = merged.received.mapValues { received in
             let author = received.isAgent ? String(localized: "Agent") : received.author
@@ -336,8 +338,21 @@ private struct ChatSwarmMemberPage: View {
         if !merged.hasSteps, let last = merged.entries.last?.id {
             captions[last]?.footer = Self.noSteps
         }
+        var shown = merged
+        for (index, message) in relaying.enumerated() {
+            let id = ChatEntryID("swarm:relay:\(index)")
+            shown.entries.append(
+                ChatEntry(
+                    id: id, sourceOffset: merged.entries.last?.sourceOffset ?? 0,
+                    content: .user(ChatUserMessage(text: message))))
+            captions[id] = ChatBubbleNotes.Note(
+                caption: String(localized: "You"),
+                status: String(
+                    localized: "Waiting for the Agent to pass it on…",
+                    comment: "Under the user's message to a swarm member, until the Agent has passed it on"))
+        }
         notes.show(captions)
-        conversation = merged
+        conversation = shown
         conversationRevision &+= 1
     }
 

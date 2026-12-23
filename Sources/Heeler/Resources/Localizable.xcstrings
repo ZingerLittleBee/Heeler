@@ -100947,6 +100947,29 @@
         }
       }
     },
+    "Waiting for the Agent to pass it on…" : {
+      "comment" : "Under the user's message to a swarm member, until the Agent has passed it on",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが伝えるのを待っています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等 Agent 转给它…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等 Agent 轉給它…"
+          }
+        }
+      }
+    },
     "Waiting for the Agent to report its conversation." : {
       "localizations" : {
         "ja" : {
