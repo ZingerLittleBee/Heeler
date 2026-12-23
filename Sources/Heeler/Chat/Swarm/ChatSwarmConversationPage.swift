@@ -463,7 +463,6 @@ extension ChatTimelineController {
 
     private func jumpAtOnce(to entry: ChatEntryID) {
         jumpToEntry(entry)
-        timeline.setContentOffset(timeline.contentOffset, animated: false)
         scrollViewDidEndScrollingAnimation(timeline)
     }
 
