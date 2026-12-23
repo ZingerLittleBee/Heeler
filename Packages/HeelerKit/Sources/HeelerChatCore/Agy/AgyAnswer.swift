@@ -110,6 +110,11 @@ package enum AgyAnswer {
         let json = (try? JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])) ?? Data("{}".utf8)
         let script = """
             command -v python3 >/dev/null 2>&1 || { echo HEELER_AGY_ABSENT; exit 0; }
+            if [ "$(command -v python3)" = /usr/bin/python3 ] && [ "$(uname -s)" = Darwin ] &&
+                ! xcode-select -p >/dev/null 2>&1; then
+                echo HEELER_AGY_ABSENT
+                exit 0
+            fi
             HEELER_AGY_REQUEST='\(json.base64EncodedString())' exec python3 - <<'HEELER_AGY'
             \(prelude)
 
