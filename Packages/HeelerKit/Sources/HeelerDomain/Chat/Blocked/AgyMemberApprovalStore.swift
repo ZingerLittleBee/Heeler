@@ -164,7 +164,6 @@ package final class AgyMemberApprovalStore {
     @ObservationIgnored private var tooLate: Set<AgyMemberApproval.ID> = []
     @ObservationIgnored private var settled: Set<AgyMemberApproval.ID> = []
     @ObservationIgnored private var unconfirmed: [AgyMemberApproval.ID: ContinuousClock.Instant] = [:]
-    @ObservationIgnored private var movedOn: Set<AgyMemberApproval.ID> = []
     @ObservationIgnored private var sendingID: AgyMemberApproval.ID?
 
     @ObservationIgnored private var awaitsRead = false
@@ -242,7 +241,6 @@ package final class AgyMemberApprovalStore {
         tooLate = []
         settled = []
         unconfirmed = [:]
-        movedOn = []
         sendingID = nil
         awaitsRead = false
         wantsRead = false
@@ -288,7 +286,7 @@ package final class AgyMemberApprovalStore {
             isUnsupported = false
             wantsRead = true
         }
-        forgetFinishedMembers(living, hinted: hinted)
+        forgetFinishedMembers(living)
         changed()
     }
 
@@ -463,7 +461,7 @@ package final class AgyMemberApprovalStore {
         }
     }
 
-    private func forgetFinishedMembers(_ living: [AgySwarmMember], hinted: Set<String>) {
+    private func forgetFinishedMembers(_ living: [AgySwarmMember]) {
         for item in items where names[item.id.cascadeID] == nil && item.id != sendingID {
             settled.insert(item.id)
             remove(item.id)
@@ -471,14 +469,10 @@ package final class AgyMemberApprovalStore {
         settling = settling.filter { names[$0.key.cascadeID] != nil }
         pending = pending.filter { names[$0.cascadeID] != nil }
         guard !expired.isEmpty else { return }
-        let states = Dictionary(living.map { ($0.conversationID, $0) }, uniquingKeysWith: { first, _ in first })
+        let states = Dictionary(living.map { ($0.conversationID, $0.state) }, uniquingKeysWith: { first, _ in first })
         let kept = expired.filter { item in
-            guard let member = states[item.id.cascadeID], !member.state.isSettled else { return false }
-            guard hinted.contains(member.name) else {
-                movedOn.insert(item.id)
-                return true
-            }
-            return !movedOn.contains(item.id)
+            guard let state = states[item.id.cascadeID] else { return false }
+            return !state.isSettled && state != .halted
         }
         if kept != expired { expired = kept }
     }
