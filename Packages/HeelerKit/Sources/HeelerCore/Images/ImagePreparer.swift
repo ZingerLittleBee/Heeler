@@ -162,24 +162,6 @@ package actor ImagePreparer: ImagePreparing {
         0.85, 0.78, 0.70, 0.62, 0.54, 0.46, 0.38, 0.32,
     ]
     private static let minimumDimension = 16
-    private static let metadataPropertyKeys: [CFString] = [
-        kCGImagePropertyExifDictionary,
-        kCGImagePropertyGPSDictionary,
-        kCGImagePropertyIPTCDictionary,
-        kCGImagePropertyTIFFDictionary,
-        kCGImagePropertyExifAuxDictionary,
-        kCGImagePropertyMakerAppleDictionary,
-        kCGImagePropertyMakerCanonDictionary,
-        kCGImagePropertyMakerNikonDictionary,
-        kCGImagePropertyMakerMinoltaDictionary,
-        kCGImagePropertyMakerFujiDictionary,
-        kCGImagePropertyMakerOlympusDictionary,
-        kCGImagePropertyMakerPentaxDictionary,
-        kCGImageProperty8BIMDictionary,
-        kCGImagePropertyDNGDictionary,
-        kCGImagePropertyCIFFDictionary,
-        kCGImagePropertyRawDictionary,
-    ]
 
     private let configuration: Configuration
     private let directory: URL
@@ -442,7 +424,25 @@ package actor ImagePreparer: ImagePreparing {
     }
 
     private static func hasMetadata(source: CGImageSource, properties: [CFString: Any]) -> Bool {
-        for key in metadataPropertyKeys {
+        let keys: [CFString] = [
+            kCGImagePropertyExifDictionary,
+            kCGImagePropertyGPSDictionary,
+            kCGImagePropertyIPTCDictionary,
+            kCGImagePropertyTIFFDictionary,
+            kCGImagePropertyExifAuxDictionary,
+            kCGImagePropertyMakerAppleDictionary,
+            kCGImagePropertyMakerCanonDictionary,
+            kCGImagePropertyMakerNikonDictionary,
+            kCGImagePropertyMakerMinoltaDictionary,
+            kCGImagePropertyMakerFujiDictionary,
+            kCGImagePropertyMakerOlympusDictionary,
+            kCGImagePropertyMakerPentaxDictionary,
+            kCGImageProperty8BIMDictionary,
+            kCGImagePropertyDNGDictionary,
+            kCGImagePropertyCIFFDictionary,
+            kCGImagePropertyRawDictionary,
+        ]
+        for key in keys {
             if let dictionary = properties[key] as? [CFString: Any], !dictionary.isEmpty {
                 return true
             }
@@ -521,15 +521,16 @@ package actor ImagePreparer: ImagePreparing {
             }
         }
 
+        let fallbackBytesPerRow = width * 4
         guard
             let context = CGContext(
                 data: nil,
                 width: width,
                 height: height,
                 bitsPerComponent: 8,
-                bytesPerRow: width,
-                space: nil,
-                bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+                bytesPerRow: fallbackBytesPerRow,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue).rawValue),
             let rawData = context.data
         else {
             return true
@@ -537,20 +538,20 @@ package actor ImagePreparer: ImagePreparing {
         context.setBlendMode(.copy)
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         let totalPixels = width * height
-        let qwordCount = totalPixels / 8
-        let bytes = rawData.assumingMemoryBound(to: UInt8.self)
+        let pairCount = totalPixels / 2
+        let alphaMask64: UInt64 = 0xFF00_0000_FF00_0000
         var offset = 0
-        for _ in 0..<qwordCount {
-            if rawData.loadUnaligned(fromByteOffset: offset, as: UInt64.self) != UInt64.max {
+        for _ in 0..<pairCount {
+            if (rawData.loadUnaligned(fromByteOffset: offset, as: UInt64.self) & alphaMask64) != alphaMask64 {
                 return true
             }
             offset += 8
         }
-        while offset < totalPixels {
-            if bytes[offset] != 255 {
+        if (totalPixels & 1) != 0 {
+            let bytes = rawData.assumingMemoryBound(to: UInt8.self)
+            if bytes[offset + 3] != 255 {
                 return true
             }
-            offset += 1
         }
         return false
     }
