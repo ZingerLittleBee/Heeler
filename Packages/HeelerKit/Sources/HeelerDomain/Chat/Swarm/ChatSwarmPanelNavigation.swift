@@ -24,6 +24,7 @@ extension ChatSwarmPanelState {
             arrive(at: round, focus: first.flatMap { task(of: $0, in: round) }, opensOnlyTask: false, swarm: swarm)
         case .messages:
             show(.messages)
+            page = nil
         }
         holdContent(of: swarm)
         visit(current)
