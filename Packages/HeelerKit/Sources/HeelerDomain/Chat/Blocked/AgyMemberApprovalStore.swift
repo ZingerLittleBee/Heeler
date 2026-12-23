@@ -155,6 +155,8 @@ package final class AgyMemberApprovalStore {
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var names: [String: String] = [:]
     @ObservationIgnored private var working: Set<String> = []
+    @ObservationIgnored private var told: [String: Int] = [:]
+    @ObservationIgnored private var toldAtExpiry: [AgyMemberApproval.ID: Int] = [:]
     @ObservationIgnored private var hintedSince: [String: ContinuousClock.Instant] = [:]
 
     @ObservationIgnored private var began: [AgyMemberApproval.ID: ContinuousClock.Instant] = [:]
@@ -233,6 +235,8 @@ package final class AgyMemberApprovalStore {
         order = []
         names = [:]
         working = []
+        told = [:]
+        toldAtExpiry = [:]
         hintedSince = [:]
         began = [:]
         unlimited = []
@@ -260,7 +264,9 @@ package final class AgyMemberApprovalStore {
         changed()
     }
 
-    package func update(members: [AgySwarmMember], hinted: Set<String>, isLive: Bool) {
+    package func update(
+        members: [AgySwarmMember], hinted: Set<String>, told: [String: Int] = [:], isLive: Bool
+    ) {
         guard io != nil else { return }
         guard isLive else {
             guard self.isLive else { return }
@@ -281,6 +287,7 @@ package final class AgyMemberApprovalStore {
             hints[member.conversationID] = known ?? now
         }
         hintedSince = hints
+        self.told = told
         if !self.isLive {
             self.isLive = true
             isUnsupported = false
@@ -474,8 +481,11 @@ package final class AgyMemberApprovalStore {
         let kept = expired.filter { item in
             guard let state = states[item.id.cascadeID] else { return false }
             return !state.isSettled && state != .halted
+                && told[item.member, default: 0] <= toldAtExpiry[item.id, default: .max]
         }
-        if kept != expired { expired = kept }
+        guard kept != expired else { return }
+        expired = kept
+        toldAtExpiry = toldAtExpiry.filter { id, _ in kept.contains { $0.id == id } }
     }
 
     private func deadline(of id: AgyMemberApproval.ID) -> ContinuousClock.Instant? {
@@ -692,6 +702,7 @@ package final class AgyMemberApprovalStore {
         switch ending {
         case .expired:
             expired = expired.filter { $0.id.cascadeID != id.cascadeID } + [item]
+            toldAtExpiry[id] = told[item.member, default: 0]
         case .closed:
             if wasAnswered { onClosedBeforeAnswer?() }
         }

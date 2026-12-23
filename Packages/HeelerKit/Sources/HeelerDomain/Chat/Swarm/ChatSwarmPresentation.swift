@@ -72,7 +72,7 @@ package enum ChatSwarmPresentation {
         if let unread {
             note = unread
         } else if unanswered != nil, !isUrgent {
-            note = ChatSwarmWording.wentOnUnanswered
+            note = ChatSwarmWording.unanswered
         } else if case .working(let activity, let since) = task.state {
             note = activity ?? ChatSwarmWording.working
             tail = since.map { elapsed(since: $0, now: now) }
@@ -339,7 +339,7 @@ private extension ChatSwarmPresentation {
                 !acknowledged.contains(ChatSwarmPanelState.Notice(roundID: round.id, kind: kind))
             else { continue }
             return Alert(
-                text: ChatSwarmWording.joined([ChatSwarmWording.wentOnUnanswered, item.member]),
+                text: ChatSwarmWording.joined([ChatSwarmWording.unanswered, item.member]),
                 glyph: ChatSwarmWording.glyph(item.subject), isError: false,
                 reminder: ChatSwarmReminder.unanswered(item), focusTask: task.id)
         }

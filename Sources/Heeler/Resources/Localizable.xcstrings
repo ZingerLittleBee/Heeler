@@ -52394,25 +52394,25 @@
         }
       }
     },
-    "No answer in time, went on" : {
-      "comment" : "A Swarm member asked for approval, got no answer within 60 seconds and went on without it",
+    "No answer in time" : {
+      "comment" : "A Swarm member asked for approval and got no answer within 60 seconds",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "返答がなかったため続行しました"
+            "value" : "返答がありませんでした"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没等到答复，已继续"
+            "value" : "没等到答复"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒等到答覆，已繼續"
+            "value" : "沒等到答覆"
           }
         }
       }

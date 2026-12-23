@@ -1715,7 +1715,12 @@ package final class AgentChatStore {
         isSwarmStateCurrent = isLive && (isFresh || isSwarmStateCurrent)
         guard isFresh || swarm.isLive != isSwarmStateCurrent else { return }
         swarm.apply(swarmState, isLive: isSwarmStateCurrent)
-        memberApprovals.update(members: swarm.members, hinted: hintedSwarmMembers, isLive: isSwarmStateCurrent)
+        var told: [String: Int] = [:]
+        for post in swarm.posts where post.isAgent {
+            for name in post.recipients { told[name] = post.seq }
+        }
+        memberApprovals.update(
+            members: swarm.members, hinted: hintedSwarmMembers, told: told, isLive: isSwarmStateCurrent)
     }
 
     private func resetSwarm() {

@@ -29,10 +29,10 @@ enum ChatSwarmWording {
         String(localized: "Needs your approval", comment: "A Swarm member's state: it asks before it goes on")
     }
 
-    static var wentOnUnanswered: String {
+    static var unanswered: String {
         String(
-            localized: "No answer in time, went on",
-            comment: "A Swarm member asked for approval, got no answer within 60 seconds and went on without it")
+            localized: "No answer in time",
+            comment: "A Swarm member asked for approval and got no answer within 60 seconds")
     }
 
     static var problem: String {
