@@ -555,13 +555,12 @@ package actor HeelerSSHTransport: Transport {
     /// connections hold (ADR 0058).
     package static func connect(settings: SSHTransportSettings) async throws -> HeelerSSHTransport {
         guard let lease = settings.routeLease, settings.routes.count > 1 else {
-            return try await dial(settings, following: nil, preferredRoute: nil).connection
+            return try await dial(settings, following: nil).connection
         }
-        let preferredRoute = await lease.leases.lastWinningRoute(for: lease.host)
         return try await lease.leases.connect(
             to: lease.host,
             dial: { leased in
-                try await dial(settings, following: leased, preferredRoute: preferredRoute, routeLease: lease)
+                try await dial(settings, following: leased, routeLease: lease)
             },
             isAlive: { await $0.isConnected },
             close: { try? await $0.close() })
@@ -570,7 +569,6 @@ package actor HeelerSSHTransport: Transport {
     private static func dial(
         _ settings: SSHTransportSettings,
         following leased: Int?,
-        preferredRoute: Int?,
         routeLease: HostRouteLease? = nil
     ) async throws -> (connection: HeelerSSHTransport, route: Int) {
         let gate = HostKeyVerificationGate()
@@ -596,7 +594,7 @@ package actor HeelerSSHTransport: Transport {
             index = leased
         } else {
             let won = try await race(
-                settings: settings, preferredRoute: preferredRoute, gate: gate)
+                settings: settings, gate: gate)
             connection = won.connection
             index = won.index
             if let routeLease {
@@ -690,7 +688,7 @@ package actor HeelerSSHTransport: Transport {
 
     /// The winning route's index in `settings.routes` and its connection.
     private static func race(
-        settings: SSHTransportSettings, preferredRoute: Int?, gate: HostKeyVerificationGate
+        settings: SSHTransportSettings, gate: HostKeyVerificationGate
     ) async throws -> (index: Int, connection: SSHConnection) {
         let routes = settings.routes
         let hasDirectRoute = routes.contains(where: \.isDirect)
@@ -698,7 +696,7 @@ package actor HeelerSSHTransport: Transport {
             let won = try await RouteRace.first(
                 count: routes.count,
                 isDeferred: { index in
-                    hasDirectRoute && !routes[index].isDirect && index != preferredRoute
+                    hasDirectRoute && !routes[index].isDirect
                 },
                 stagger: routeRaceStagger,
                 attempt: { index in
@@ -3686,13 +3684,19 @@ package actor HeelerSSHTransport: Transport {
         enforcesPermissions: Bool = true,
         progress: @escaping @Sendable (AttachmentStageProgress) async -> Void
     ) async throws {
-        let localFile: FileHandle
+        try Task.checkCancellation()
+        let data: Data
         do {
-            localFile = try FileHandle(forReadingFrom: localURL)
+            data = try await Task.detached(priority: .userInitiated) {
+                try Data(contentsOf: localURL, options: .mappedIfSafe)
+            }.value
         } catch {
             throw AttachmentStagingError.localReadFailed
         }
-        defer { try? localFile.close() }
+        guard Int64(data.count) == byteCount else {
+            throw AttachmentStagingError.byteCountMismatch
+        }
+        try Task.checkCancellation()
 
         let remoteFile = try await sftp.openFileForWriting(
             at: remotePath,
@@ -3705,28 +3709,12 @@ package actor HeelerSSHTransport: Transport {
 #if DEBUG
             await signalStagingPhaseForTesting(.payloadWriteReady)
 #endif
-            let chunkSize = 1_024 * 1_024
             let transferred = Atomic<Int64>(0)
-            while transferred.load(ordering: .relaxed) < byteCount {
-                try Task.checkCancellation()
-                let current = transferred.load(ordering: .relaxed)
-                let remaining = byteCount - current
-                let requested = min(chunkSize, Int(remaining))
-                guard
-                    let data = try localFile.read(upToCount: requested),
-                    !data.isEmpty
-                else {
-                    throw AttachmentStagingError.byteCountMismatch
-                }
-                try await remoteFile.write(data, timeout: requestTimeout) { written in
-                    let total = transferred.add(Int64(written), ordering: .relaxed).newValue
-                    await progress(AttachmentStageProgress(
-                        transferredBytes: total,
-                        totalBytes: byteCount))
-                }
-            }
-            guard try localFile.read(upToCount: 1)?.isEmpty != false else {
-                throw AttachmentStagingError.byteCountMismatch
+            try await remoteFile.write(data, timeout: requestTimeout) { written in
+                let total = transferred.add(Int64(written), ordering: .relaxed).newValue
+                await progress(AttachmentStageProgress(
+                    transferredBytes: total,
+                    totalBytes: byteCount))
             }
             try await remoteFile.close(timeout: requestTimeout)
         } catch {
