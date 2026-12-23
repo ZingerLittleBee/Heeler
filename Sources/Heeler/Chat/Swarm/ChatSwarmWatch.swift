@@ -24,7 +24,8 @@ struct ChatSwarmWatch: ViewModifier {
     private var rest: Rest {
         let current = strip.model.current
         return Rest(
-            form: ChatSwarmPresentation.restingForm(strip.model, acknowledged: strip.panel.acknowledged),
+            form: ChatSwarmPresentation.restingForm(
+                strip.model, approvals: strip.approvals, acknowledged: strip.panel.acknowledged),
             swarmID: strip.model.id,
             finishedRound: current?.isFinished == true ? current?.id : nil)
     }

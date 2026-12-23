@@ -6,9 +6,10 @@ package enum ChatSwarmPresentation {
     private static let rotationInterval: TimeInterval = 4
 
     package static func restingForm(
-        _ swarm: ChatSwarmModel, acknowledged: Set<ChatSwarmPanelState.Notice>
+        _ swarm: ChatSwarmModel, approvals: ChatSwarmApprovalFacts, acknowledged: Set<ChatSwarmPanelState.Notice>
     ) -> ChatSwarmRestingForm {
         guard let round = swarm.current else { return .none }
+        if needsShow(swarm, approvals: approvals) { return .line }
         if round.isFinished { return swarm.reading == .waiting ? .none : .button }
         guard swarm.isLive, let notice = acknowledgement(of: swarm), acknowledged.contains(notice) else { return .line }
         return .button
@@ -20,7 +21,7 @@ package enum ChatSwarmPresentation {
     ) -> ChatSwarmLine? {
         guard let round = swarm.current else { return nil }
         let count = round.tasks.count > 1 && round.total > 0 ? "\(round.done)/\(round.total)" : nil
-        if round.isFinished {
+        if round.isFinished, !needsShow(swarm, approvals: approvals) {
             return plainLine(round, detail: doneText(round), glyph: .done, compactText: ChatSwarmWording.allDone)
         }
         if let text = unreadText(swarm) {
@@ -274,6 +275,10 @@ private extension ChatSwarmPresentation {
         var tail: String?
         var glyph: ChatSwarmGlyphKind
         var spins: Bool
+    }
+
+    static func needsShow(_ swarm: ChatSwarmModel, approvals: ChatSwarmApprovalFacts) -> Bool {
+        swarm.isLive && unreadText(swarm) == nil && approvals.isAsking && !approvals.isShownAsCard
     }
 
     static func unreadText(_ swarm: ChatSwarmModel) -> String? {

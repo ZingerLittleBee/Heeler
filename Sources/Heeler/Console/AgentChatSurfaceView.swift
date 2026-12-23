@@ -993,7 +993,8 @@ struct AgentChatSurfaceView: View {
             let panel = session.swarmPanel
             panel.close(swarm: swarm, facts: swarmApprovals)
             ChatSwarmSeenStore.shared.markSeen(swarm)
-            rest = ChatSwarmPresentation.restingForm(swarm, acknowledged: panel.acknowledged)
+            rest = ChatSwarmPresentation.restingForm(
+                swarm, approvals: swarmApprovals, acknowledged: panel.acknowledged)
         }
         animateSwarm {
             presentationModel.swarmStage.close(into: rest)
