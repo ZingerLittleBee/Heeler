@@ -4203,46 +4203,6 @@
         }
       }
     },
-    "%lld active" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld active"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld active"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 稼働中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 个运行中"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 個執行中"
-          }
-        }
-      }
-    },
     "%lld added, %lld removed" : {
       "localizations" : {
         "ja" : {
@@ -5023,46 +4983,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 個項目"
-          }
-        }
-      }
-    },
-    "%lld lines" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld line"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld lines"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 行"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 行"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 行"
           }
         }
       }
@@ -6033,46 +5953,6 @@
         }
       }
     },
-    "%lld posts" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld post"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld posts"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 件の投稿"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 条消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 則訊息"
-          }
-        }
-      }
-    },
     "%lld problems" : {
       "comment" : "How many Swarm tasks need help",
       "localizations" : {
@@ -6181,46 +6061,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 個執行中"
-          }
-        }
-      }
-    },
-    "%lld steps" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld step"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld steps"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld ステップ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 步"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 步"
           }
         }
       }
@@ -6498,46 +6338,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 個變數"
-          }
-        }
-      }
-    },
-    "%lld waiting" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld waiting"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld waiting"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 待機中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 个等待中"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 個等待中"
           }
         }
       }
@@ -6974,46 +6774,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "+%lld 個待處理"
-          }
-        }
-      }
-    },
-    "+%lld unread" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "+%lld unread"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "+%lld unread"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+%lld 未読"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+%lld 未读"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+%lld 未讀"
           }
         }
       }
@@ -7721,84 +7481,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "> 99 年"
-          }
-        }
-      }
-    },
-    "@%@ has shown no recent progress" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%@ はしばらく進捗がありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%@ 近期没有新进展"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%@ 近期沒有新進展"
-          }
-        }
-      }
-    },
-    "@%@ hit model limit · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "@%1$@ hit model limit · %2$@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ がモデル制限に達しました · %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ 触发模型限额 · %2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ 觸發模型限額 · %2$@"
-          }
-        }
-      }
-    },
-    "@%@ step failed · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "@%1$@ step failed · %2$@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ のステップが失敗しました · %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ 步骤执行失败 · %2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ 步驟執行失敗 · %2$@"
           }
         }
       }
@@ -14714,50 +14396,6 @@
         }
       }
     },
-    "Assignment (#%lld)" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タスク指示 (#%lld)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "任务简报 (#%lld)"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "任務簡報 (#%lld)"
-          }
-        }
-      }
-    },
-    "Assignments and findings posted by swarm members appear here." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm メンバーが投稿したタスク指示や調査結果がここに表示されます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm 成员发布的任务分配与进展会显示在这里。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm 成員發佈的任務分配與進展會顯示在這裡。"
-          }
-        }
-      }
-    },
     "At least" : {
       "localizations" : {
         "ja" : {
@@ -14911,28 +14549,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第 %lld 次嘗試"
-          }
-        }
-      }
-    },
-    "Attention" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要注意"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需关注"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需關注"
           }
         }
       }
@@ -16504,28 +16120,6 @@
         }
       }
     },
-    "Brief" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "指示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "简报"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "簡報"
-          }
-        }
-      }
-    },
     "Browse Directories" : {
       "localizations" : {
         "ja" : {
@@ -17159,28 +16753,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法顯示此附帶問題"
-          }
-        }
-      }
-    },
-    "Can't Show Worker Conversation" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワーカーの会話を表示できません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法显示成员对话"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法顯示成員對話"
           }
         }
       }
@@ -17934,28 +17506,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "變更 Heeler 外掛"
-          }
-        }
-      }
-    },
-    "Channels" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "チャンネル"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "频道"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "頻道"
           }
         }
       }
@@ -23395,28 +22945,6 @@
         }
       }
     },
-    "Coordinator" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "コーディネーター"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "协调者"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "協調者"
-          }
-        }
-      }
-    },
     "Copied" : {
       "localizations" : {
         "ja" : {
@@ -23917,28 +23445,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製路徑"
-          }
-        }
-      }
-    },
-    "Copy Post" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿をコピー"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "复制消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "複製訊息"
           }
         }
       }
@@ -26952,28 +26458,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "日期以 %@ 顯示。"
-          }
-        }
-      }
-    },
-    "Decisions & Blockers" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "判断事項とブロッカー"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待决策与阻塞项"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待決策與阻礙項"
           }
         }
       }
@@ -46334,28 +45818,6 @@
         }
       }
     },
-    "Key Updates" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主な更新"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关键动态"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關鍵動態"
-          }
-        }
-      }
-    },
     "Keyboard" : {
       "comment" : "Agent input mode segment",
       "localizations" : {
@@ -48390,28 +47852,6 @@
         }
       }
     },
-    "Loading worker conversation…" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワーカーの会話を読み込み中…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在加载成员对话…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在載入成員對話…"
-          }
-        }
-      }
-    },
     "Loading…" : {
       "localizations" : {
         "ja" : {
@@ -48794,28 +48234,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此網路上提供 SSH 的機器。Heeler 會儲存 IP 位址，因此離開此網路的名稱服務後，路由仍然可用。"
-          }
-        }
-      }
-    },
-    "Main Chat" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メインチャット"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主对话"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主對話"
           }
         }
       }
@@ -49543,28 +48961,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MetricKit 報告"
-          }
-        }
-      }
-    },
-    "Milestones" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "マイルストーン"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "里程碑"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "里程碑"
           }
         }
       }
@@ -50670,28 +50066,6 @@
         }
       }
     },
-    "Needs attention" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要確認"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需关注"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需關注"
-          }
-        }
-      }
-    },
     "Needs setup" : {
       "localizations" : {
         "ja" : {
@@ -51570,28 +50944,6 @@
         }
       }
     },
-    "Next post" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "次の投稿"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下一条消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下一則訊息"
-          }
-        }
-      }
-    },
     "Next try in %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -51895,28 +51247,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此主機上沒有 Agent"
-          }
-        }
-      }
-    },
-    "No Board Posts Yet" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "まだ投稿がありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂无消息板动态"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫無訊息板動態"
           }
         }
       }
@@ -52312,28 +51642,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有符合的項目"
-          }
-        }
-      }
-    },
-    "No Matching Posts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一致する投稿がありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有匹配的消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有符合的訊息"
           }
         }
       }
@@ -53750,50 +53058,6 @@
         }
       }
     },
-    "No posts match the current filter." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "現在のフィルタに一致する投稿はありません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有消息符合当前筛选条件。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有訊息符合目前的篩選條件。"
-          }
-        }
-      }
-    },
-    "No progress" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "進捗なし"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无进展"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無進展"
-          }
-        }
-      }
-    },
     "No recent updates" : {
       "comment" : "Background Work row",
       "localizations" : {
@@ -54025,56 +53289,12 @@
         }
       }
     },
-    "No swarm activity is available for this conversation." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この会話には表示できる Swarm アクティビティがありません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前对话暂无可显示的 Swarm 协作动态。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目前對話暫無可顯示的 Swarm 協作動態。"
-          }
-        }
-      }
-    },
     "No text on the clipboard to paste." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "剪贴板上没有可粘贴的文本。"
-          }
-        }
-      }
-    },
-    "No transcript updates for over 10 minutes." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "10 分以上トランスクリプトの更新がありません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已超过 10 分钟没有新的执行记录更新。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已超過 10 分鐘沒有新的執行記錄更新。"
           }
         }
       }
@@ -57809,28 +57029,6 @@
         }
       }
     },
-    "Open the Swarm bar above the input box to view the board in Chat, or use the terminal for /swarm board." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "チャットでボードを見るには入力欄の上にある Swarm バーを開いてください。/swarm board を使う場合はターミナルを開いてください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请点击输入框上方的 Swarm 状态栏在聊天中查看消息板，或切换到终端运行 /swarm board。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請點選輸入框上方的 Swarm 狀態列在聊天中查看訊息板，或切換到終端機執行 /swarm board。"
-          }
-        }
-      }
-    },
     "Open the live session to read the full message." : {
       "localizations" : {
         "zh-Hans" : {
@@ -59538,28 +58736,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟 Swarm"
-          }
-        }
-      }
-    },
-    "Opens the swarm board and member status." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm ボードとメンバーの状態を開きます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开 Swarm 消息板与成员状态。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟 Swarm 訊息板與成員狀態。"
           }
         }
       }
@@ -62982,50 +62158,6 @@
         }
       }
     },
-    "Post #%lld" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿 #%lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "消息 #%lld"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "訊息 #%lld"
-          }
-        }
-      }
-    },
-    "Post Unavailable" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿を表示できません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法显示消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法顯示訊息"
-          }
-        }
-      }
-    },
     "Post to #%@" : {
       "localizations" : {
         "ja" : {
@@ -63088,50 +62220,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已發佈為 #%lld"
-          }
-        }
-      }
-    },
-    "Posting to the board" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ボードに投稿中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在发布到消息板"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在發佈到訊息板"
-          }
-        }
-      }
-    },
-    "Posts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "訊息"
           }
         }
       }
@@ -63543,28 +62631,6 @@
         }
       }
     },
-    "Previous" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "前へ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上一条"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上一則"
-          }
-        }
-      }
-    },
     "Previous Agent" : {
       "localizations" : {
         "ja" : {
@@ -63637,28 +62703,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上一次嘗試"
-          }
-        }
-      }
-    },
-    "Previous post" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "前の投稿"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上一条消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上一則訊息"
           }
         }
       }
@@ -64505,28 +63549,6 @@
         }
       }
     },
-    "Quota" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上限"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "限额"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "限額"
-          }
-        }
-      }
-    },
     "Quotes and backslash escapes are supported.\ne.g. %@" : {
       "localizations" : {
         "ja" : {
@@ -65232,28 +64254,6 @@
         }
       }
     },
-    "Read-only view of this worker's sub-conversation. Send messages in the main Chat to guide the coordinator." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このワーカーのサブ会話の読み取り専用ビューです。指示を送るにはメインチャットからコーディネーターに送信してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此页面为该成员子对话的只读视图；如需引导协作，请在主对话中向协调者发送消息。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此頁面為該成員子對話的唯讀檢視；如需引導協作，請在主對話中向協調者傳送訊息。"
-          }
-        }
-      }
-    },
     "Reading Changes Timed Out" : {
       "comment" : "Changes failure title",
       "localizations" : {
@@ -65545,28 +64545,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在读取 Agent 屏幕"
-          }
-        }
-      }
-    },
-    "Reading the board" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ボードを読み込み中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在读取消息板"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在讀取訊息板"
           }
         }
       }
@@ -69733,28 +68711,6 @@
         }
       }
     },
-    "Risks" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リスク"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "风险项"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "風險項"
-          }
-        }
-      }
-    },
     "Root CA SHA-256 Fingerprint (optional)" : {
       "localizations" : {
         "ja" : {
@@ -73799,28 +72755,6 @@
         }
       }
     },
-    "Show All Posts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべての投稿を表示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示全部消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示全部訊息"
-          }
-        }
-      }
-    },
     "Show All Statuses" : {
       "comment" : "Button that clears the status filter.",
       "localizations" : {
@@ -76770,28 +75704,6 @@
         }
       }
     },
-    "Stall" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "停滞"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "受阻"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "受阻"
-          }
-        }
-      }
-    },
     "Star on GitHub" : {
       "localizations" : {
         "ja" : {
@@ -79031,28 +77943,6 @@
         }
       }
     },
-    "Swarm Section" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm セクション"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm 分栏"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm 分欄"
-          }
-        }
-      }
-    },
     "Swarm Try Again" : {
       "comment" : "Button: writes a message that asks a Swarm member to repeat its failed step",
       "localizations" : {
@@ -79082,28 +77972,6 @@
         }
       }
     },
-    "Swarm Unavailable" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm を表示できません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm 不可用"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm 無法使用"
-          }
-        }
-      }
-    },
     "Swarm Waiting" : {
       "comment" : "A Swarm member's state: it does nothing until someone answers it",
       "localizations" : {
@@ -79129,28 +77997,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等待中"
-          }
-        }
-      }
-    },
-    "Swarm: %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm：%@"
           }
         }
       }
@@ -92207,28 +91053,6 @@
         }
       }
     },
-    "Thinking" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "思考過程"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "思考过程"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "思考過程"
-          }
-        }
-      }
-    },
     "This %@ holds multiple conversations. Restart it to reconnect Chat." : {
       "comment" : "In Chat's place when an Agent holds multiple conversations after /new: the program's name",
       "localizations" : {
@@ -95218,28 +94042,6 @@
         }
       }
     },
-    "This post is no longer on the board." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この投稿はボード上に存在しません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这条消息已不在公告板上。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這則訊息已不在公告板上。"
-          }
-        }
-      }
-    },
     "This program has not reported a state yet." : {
       "localizations" : {
         "ja" : {
@@ -95827,28 +94629,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不支持此版本的 Rex"
-          }
-        }
-      }
-    },
-    "This worker hasn't written any steps to its transcript yet." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このワーカーはまだトランスクリプトにステップを記録していません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "该成员尚未写入任何执行步骤记录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "該成員尚未寫入任何執行步驟記錄。"
           }
         }
       }
@@ -99340,28 +98120,6 @@
         }
       }
     },
-    "Updated at #%lld" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "#%lld 時点で更新"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新至 #%lld"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新至 #%lld"
-          }
-        }
-      }
-    },
     "Updated task #%@" : {
       "comment" : "A description of a task update. The argument is the task number.",
       "isCommentAutoGenerated" : true,
@@ -102144,28 +100902,6 @@
         }
       }
     },
-    "Waiting for posts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿を待機中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待消息板新动态"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待訊息板新動態"
-          }
-        }
-      }
-    },
     "Waiting for push registration on this device." : {
       "localizations" : {
         "ja" : {
@@ -103440,28 +102176,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作區"
-          }
-        }
-      }
-    },
-    "Workstreams" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークストリーム"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作流"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作流"
           }
         }
       }
