@@ -237,13 +237,15 @@ private extension AgySwarmOverlay {
     }
 
     func running(_ task: AgySwarmTaskPlan, digest: AgySwarmMemberDigest) -> Standing {
-        let activity = hasWorked(digest, on: task) ? digest.activity ?? digest.openCommands.last?.label : nil
         var since: Date?
         if !digest.openCommands.isEmpty, let last = digest.lastStepAt,
             hasPassed(AgySwarmParser.stuckInterval, since: last)
         {
             since = clock.phone(last)
         }
+        let command = digest.openCommands.last?.label
+        let awaited = since != nil || isPaused(digest) ? command : nil
+        let activity = awaited ?? (hasWorked(digest, on: task) ? digest.activity ?? command : nil)
         return Standing(
             state: .working(activity: activity, longRunningSince: since),
             changedAt: latest(digest.lastWorkAt, task.openedAt))
