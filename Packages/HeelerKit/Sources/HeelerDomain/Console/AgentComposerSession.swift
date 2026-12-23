@@ -28,6 +28,7 @@ package final class AgentComposerSession {
     /// Chat's confirmed status-line switches, which every Chat showing this
     /// Agent reads, and a rebuilt one keeps.
     package let settingOverrides = AgentSettingOverrides()
+    package let swarmPanel = ChatSwarmPanelState()
     /// The keys Chat presses in this Agent's program, one queue for every
     /// Chat and window, so work queued there holds a send from any of them.
     package let agentKeys: ChatAgentKeysStore

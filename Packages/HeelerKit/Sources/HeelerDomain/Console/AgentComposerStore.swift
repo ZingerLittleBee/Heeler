@@ -83,6 +83,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         package var isSideQuestion: Bool = false
         fileprivate var droidSessionID: String? = nil
         fileprivate var shownOwnerAtSend: String? = nil
+        fileprivate var member: String? = nil
         fileprivate let draftText: String
         fileprivate var stagedImages: [ComposerImageAttachment]
         fileprivate(set) var agentWasWorkingAtSend: Bool
@@ -130,7 +131,23 @@ package final class AgentComposerStore: ComposerDraftOperations {
         case outcomeUnknown
     }
 
+    package enum Recipient: Equatable, Sendable {
+        case agent(SendToTarget)
+        case member(String)
+
+        package var member: String? {
+            if case .member(let name) = self { return name }
+            return nil
+        }
+
+        package var agent: SendToTarget? {
+            if case .agent(let target) = self { return target }
+            return nil
+        }
+    }
+
     package private(set) var messages: [Message] = []
+    package var recipient: Recipient?
     package private(set) var draft = "" {
         didSet {
             if draft != oldValue {
@@ -148,7 +165,18 @@ package final class AgentComposerStore: ComposerDraftOperations {
         var text: String
         var selection: NSRange
         var attachments: [ComposerImageAttachment]
+        var recipient: Recipient? = nil
     }
+
+    @ObservationIgnored private var stashedDraft: StoredDraft? {
+        didSet { keepUnsentDrafts() }
+    }
+    private var prefilledText: String?
+    package private(set) var inputFocusRequests = 0
+    @ObservationIgnored private var isSendingOverStash = false
+    @ObservationIgnored private var sendHeldUntil: ContinuousClock.Instant?
+    @ObservationIgnored private let now: @Sendable () -> ContinuousClock.Instant
+    private static let sendHoldAfterRestore: Duration = .milliseconds(500)
 
     @ObservationIgnored private var parkedDrafts: [String: StoredDraft] = [:] {
         didSet { keepUnsentDrafts() }
@@ -183,6 +211,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         if let old = draftOwner {
             guard !hasPendingAttachments else { return }
             if isCommandMode { setCommandMode(false) }
+            leavePrefill()
             if !draft.isEmpty || !imageAttachments.isEmpty {
                 parkedDrafts[old] = .init(text: draft, selection: draftSelection, attachments: imageAttachments)
             }
@@ -338,9 +367,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
         checkedSend: (any CheckedComposerSend)? = nil,
         voice: ComposerVoiceInput = ComposerVoiceInput(),
         unsent: UnsentText? = nil,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
         prompt: @escaping @Sendable (AgentPromptParams) async throws -> Agent
     ) {
         self.target = target
+        self.now = now
         agentStatus = initialStatus
         self.statusUpdates = statusUpdates
         self.stop = stop
@@ -374,7 +405,9 @@ package final class AgentComposerStore: ComposerDraftOperations {
         for (owner, parked) in parkedDrafts {
             drafts[owner] = .init(text: parked.text, selection: parked.selection)
         }
-        if isCommandMode {
+        if let stashedDraft {
+            drafts[draftOwner] = .init(text: stashedDraft.text, selection: stashedDraft.selection)
+        } else if isCommandMode {
             let chat = savedChatDraft ?? (text: "", selection: NSRange(location: 0, length: 0))
             drafts[draftOwner] = .init(text: chat.text, selection: chat.selection)
         } else {
@@ -430,6 +463,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         !draft.isEmpty
             || !(savedChatDraft?.text.isEmpty ?? true)
             || !(savedCommandDraft?.text.isEmpty ?? true)
+            || stashedDraft != nil
             || !imageAttachments.isEmpty
             || !parkedDrafts.isEmpty
             || !queuedImageSelections.isEmpty
@@ -575,6 +609,98 @@ package final class AgentComposerStore: ComposerDraftOperations {
     package func replaceDraft(with text: String) {
         draft = text
         draftSelection = NSRange(location: (text as NSString).length, length: 0)
+    }
+
+    package var isPrefillUntouched: Bool {
+        guard let prefilledText else { return false }
+        return !isCommandMode && draft == prefilledText && imageAttachments.isEmpty
+    }
+
+    package var isSendHeld: Bool {
+        guard let sendHeldUntil else { return false }
+        return now() < sendHeldUntil
+    }
+
+    package func prefill(_ text: String, member: String?) {
+        guard !voice.blocksSend, !hasPendingAttachments else {
+            notice = ComposerNotice(
+                refusal: .inputNotReady(sendAccessibilityHint), route: .chat, conversation: nil, retried: nil)
+            return
+        }
+        setCommandMode(false)
+        if stashedDraft == nil, !isPrefillUntouched, !draft.isEmpty || !imageAttachments.isEmpty {
+            stashedDraft = StoredDraft(
+                text: draft, selection: draftSelection, attachments: imageAttachments, recipient: recipient)
+            imageAttachments = []
+        }
+        recipient = member.map(Recipient.member)
+        prefilledText = text
+        replaceDraft(with: text)
+        inputFocusRequests += 1
+    }
+
+    package func withdrawPrefill() {
+        guard isPrefillUntouched, !isSendingOverStash else { return }
+        draft = ""
+        draftSelection = NSRange(location: 0, length: 0)
+        settleRecipient()
+    }
+
+    package func address(_ member: String) {
+        guard !isCommandMode, draft.isEmpty, stashedDraft == nil,
+            recipient?.agent == nil, recipient?.member != member
+        else { return }
+        recipient = .member(member)
+    }
+
+    package func settleRecipient() {
+        guard draft.isEmpty, imageAttachments.isEmpty, !isCommandMode, !voice.blocksSend, !isSendingOverStash
+        else { return }
+        prefilledText = nil
+        if stashedDraft != nil {
+            restoreStashedDraft()
+        } else if recipient?.member != nil {
+            recipient = nil
+        }
+    }
+
+    package func didSendToRecipient() {
+        replaceDraft(with: "")
+        recipient = nil
+        settleRecipient()
+    }
+
+    private func restoreStashedDraft() {
+        guard let stashed = stashedDraft else { return }
+        draft = stashed.text
+        draftSelection = Self.clamped(stashed.selection, to: stashed.text)
+        imageAttachments = stashed.attachments
+        recipient = stashed.recipient
+        stashedDraft = nil
+        sendHeldUntil = now().advanced(by: Self.sendHoldAfterRestore)
+    }
+
+    private func leavePrefill() {
+        if isPrefillUntouched {
+            draft = ""
+            draftSelection = NSRange(location: 0, length: 0)
+        }
+        prefilledText = nil
+        if let stashed = stashedDraft {
+            let written = draft
+            imageAttachments.append(contentsOf: stashed.attachments)
+            draft = [written, stashed.text].filter { !$0.isEmpty }.joined(separator: "\n")
+            draftSelection = NSRange(location: (draft as NSString).length, length: 0)
+            recipient = stashed.recipient
+            stashedDraft = nil
+        }
+        if recipient?.member != nil { recipient = nil }
+    }
+
+    private static func addressed(_ text: String, to member: String) -> String {
+        String(
+            localized: "To \(member): \(text)",
+            comment: "Message to the Agent that it passes on to a member of its swarm: member name, message")
     }
 
     package func recoverUnsentAnswer(_ text: String) {
@@ -842,6 +968,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     @discardableResult
     package func send(policy: ComposerDeliveryPolicy = .terminal) async -> SendResult {
+        guard !isSendHeld else { return .ignored }
         let result = await SSHOperationContext.withInteractive {
             await HerdrCoreSendLeaseContext.withLease {
                 await sendDraft(policy: policy)
@@ -879,9 +1006,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
         if !commandMode, let opensPicker = policy.opensPicker, opensPicker(draft) {
             draft = ""
             draftSelection = NSRange(location: 0, length: 0)
+            settleRecipient()
             return .ignored
         }
-        let promptText = composedDraft
+        let member = commandMode ? nil : recipient?.member
+        let promptText = member.map { Self.addressed(composedDraft, to: $0) } ?? composedDraft
         if let refusal = policy.validate(promptText) { return .refused(refusal) }
         let message = Message(
             id: UUID(),
@@ -891,6 +1020,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             isCommandMode: commandMode,
             droidSessionID: draftOwner,
             shownOwnerAtSend: policy.shownDraftOwner?(),
+            member: member,
             draftText: draft,
             stagedImages: commandMode ? [] : imageAttachments,
             agentWasWorkingAtSend: agentStatus == .working,
@@ -902,17 +1032,25 @@ package final class AgentComposerStore: ComposerDraftOperations {
         draftSelection = NSRange(location: 0, length: 0)
         if !commandMode {
             imageAttachments = []
+            prefilledText = nil
+            if member != nil { recipient = nil }
+            isSendingOverStash = stashedDraft != nil
         }
         stop.holdAfterSend()
         messages.append(message)
         var policy = policy
         if let refusal = await policy.prepare(message.text, for: message.droidSessionID) {
+            isSendingOverStash = false
             returnRefused(message.id, policy: policy)
             return .refused(refusal)
         }
         let result = await deliver(message.id, policy: policy)
         if commandMode, result == .deliveredViaPrompt || result == .submittedViaAttach {
             finishCommandModeDelivery()
+        }
+        if !commandMode {
+            isSendingOverStash = false
+            if stashedDraft != nil { settleRecipient() }
         }
         return result
     }
@@ -1112,7 +1250,13 @@ package final class AgentComposerStore: ComposerDraftOperations {
             parkedDrafts[owner] = kept
             return
         }
+        let isDraftFree = draft.isEmpty && imageAttachments.isEmpty
+        if let member = removed.member, !isDraftFree {
+            prependToDraft(Self.addressed(removed.draftText, to: member), attachments: removed.stagedImages)
+            return
+        }
         prependToDraft(removed.draftText, attachments: removed.stagedImages)
+        if let member = removed.member { recipient = .member(member) }
     }
 
     /// The Transcript recorded these, so a step with no answer reached the
@@ -1620,6 +1764,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         let url = preview.fileURL
         let stillReferencedInDraft = imageAttachments.contains { $0.preview?.fileURL == url }
             || parkedDrafts.values.contains { $0.attachments.contains { $0.preview?.fileURL == url } }
+            || (stashedDraft?.attachments.contains { $0.preview?.fileURL == url } ?? false)
         let stillReferencedInMessages = messages.contains { message in
             message.stagedImages.contains { $0.preview?.fileURL == url }
         }
