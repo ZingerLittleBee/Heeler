@@ -12,6 +12,7 @@ struct AgySwarmOpening: Equatable, Sendable {
     var hasUnknownName = false
     var tag: Tag?
     var body: String
+    var report: String?
 
     init(_ text: String, names index: AgySwarmNames, in post: Int) {
         let end = text.endIndex
@@ -46,6 +47,22 @@ struct AgySwarmOpening: Equatable, Sendable {
             body = String(text[cursor...])
         }
         body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    mutating func findReport(names index: AgySwarmNames, in post: Int) {
+        guard tag == nil else { return }
+        var cursor = body.startIndex
+        while let lineEnd = body[cursor...].firstIndex(where: \.isNewline) {
+            cursor = body.index(after: lineEnd)
+            guard body[cursor...].first == "@" else { continue }
+            let part = AgySwarmOpening(String(body[cursor...]), names: index, in: post)
+            guard let found = part.tag, part.names.contains(where: index.isAgent), !part.body.isEmpty else { continue }
+            tag = found
+            report = part.body
+            body = body[..<lineEnd].trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + part.body
+            for name in part.names where !names.contains(name) { names.append(name) }
+            return
+        }
     }
 
     private static func skippingSpace(in text: String, from index: String.Index) -> String.Index {

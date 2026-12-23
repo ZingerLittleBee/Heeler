@@ -11,23 +11,29 @@ struct AgySwarmPostIndex: Sendable {
 
         init(_ post: AgySwarmEvidence.Post, names: AgySwarmNames) {
             source = post
-            opening = AgySwarmOpening(post.text, names: names, in: post.seq)
-            preview = AgySwarmText.preview(opening.body)
+            opening = Self.opening(of: post, names: names)
+            preview = AgySwarmText.preview(opening.report ?? opening.body)
             mentions = Self.mentions(in: post, opening: opening, names: names)
             mentionsAll = opening.addressesAll || post.tokens.mentionTokens.contains("all")
         }
 
         mutating func rename(_ names: AgySwarmNames) {
-            let next = AgySwarmOpening(source.text, names: names, in: source.seq)
+            let next = Self.opening(of: source, names: names)
             if next.body == opening.body {
                 let kept = opening.body
                 opening = next
                 opening.body = kept
             } else {
                 opening = next
-                preview = AgySwarmText.preview(next.body)
+                preview = AgySwarmText.preview(next.report ?? next.body)
             }
             mentions = Self.mentions(in: source, opening: opening, names: names)
+        }
+
+        private static func opening(of post: AgySwarmEvidence.Post, names: AgySwarmNames) -> AgySwarmOpening {
+            var opening = AgySwarmOpening(post.text, names: names, in: post.seq)
+            if !post.isBrief, !names.isAgent(post.author) { opening.findReport(names: names, in: post.seq) }
+            return opening
         }
 
         private static func mentions(
