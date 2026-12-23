@@ -4677,7 +4677,7 @@ package final class ConsoleStore {
                 !departedIDs.contains(id),
                 !panesAwaitingForeground.contains(id),
                 !shownIDs.contains(id),
-                !session.composer.hasUnsentDraft
+                !session.hasUnsentDraft
             else { continue }
             session.end()
             composerSessions[id] = nil

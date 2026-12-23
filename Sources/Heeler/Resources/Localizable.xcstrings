@@ -10216,6 +10216,28 @@
         }
       }
     },
+    "Adds an image, a file or a snippet to the draft" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像、ファイル、スニペットを下書きに追加します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向草稿添加图片、文件或快捷短语"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將圖片、檔案或片語加入草稿"
+          }
+        }
+      }
+    },
     "Adds an image, a file, a skill or a snippet to the draft" : {
       "localizations" : {
         "ja" : {
@@ -12461,28 +12483,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在回答…"
-          }
-        }
-      }
-    },
-    "Answers stay here and never join the conversation." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回答はここだけに表示され、会話には加わりません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回答只留在这里，不会加入对话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回答只留在這裡，不會加入對話。"
           }
         }
       }
@@ -30595,6 +30595,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "退出演示"
+          }
+        }
+      }
+    },
+    "Exit Full Screen" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フルスクリーンを終了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出全屏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束全螢幕"
           }
         }
       }
@@ -69604,6 +69626,28 @@
         }
       }
     },
+    "Scrolls to this question" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この質問までスクロールします"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滚动到这个问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捲動到這個問題"
+          }
+        }
+      }
+    },
     "Search Agents" : {
       "localizations" : {
         "ja" : {
@@ -100082,24 +100126,24 @@
         }
       }
     },
-    "Won't interrupt the Agent" : {
+    "Won't interrupt the Agent. Answers stay here." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agentを中断しません"
+            "value" : "Agent を中断しません。回答はここだけに残ります。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不会打断 Agent"
+            "value" : "不会打断 Agent，回答只留在这里。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不會打斷 Agent"
+            "value" : "不會打斷 Agent，回答只留在這裡。"
           }
         }
       }

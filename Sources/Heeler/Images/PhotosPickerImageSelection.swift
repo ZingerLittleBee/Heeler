@@ -115,8 +115,8 @@ extension PickedMedia {
 }
 
 extension AgentComposerSession {
-    func pasteClipboard() {
-        pasteClipboard(.current())
+    func pasteClipboard(into kind: DraftKind = .message) {
+        pasteClipboard(.current(), into: kind)
     }
 }
 
