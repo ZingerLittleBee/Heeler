@@ -502,6 +502,35 @@
         }
       }
     },
+    "%@ and others (%lld)" : {
+      "comment" : "Whom a message in the Swarm's messages is for. The number counts all, the named one too.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ and others (%2$lld)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ほか（計 %2$lld）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 等 %2$lld 个"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 等 %2$lld 個"
+          }
+        }
+      }
+    },
     "%@ can't run here." : {
       "comment" : "EasyTier status subtitle. %@ is a list of network names.",
       "localizations" : {
@@ -1405,6 +1434,29 @@
         }
       }
     },
+    "%@ had a model error" : {
+      "comment" : "The argument is a Swarm member's name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ でモデルのエラー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 模型出错"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 模型出錯"
+          }
+        }
+      }
+    },
     "%@ had nothing to compact." : {
       "comment" : "%@ is a program name",
       "localizations" : {
@@ -1457,6 +1509,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 尚未回報狀態。"
+          }
+        }
+      }
+    },
+    "%@ has not resumed" : {
+      "comment" : "A Swarm member did not go on after its limit was over",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は未再開"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 还没继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 還沒繼續"
           }
         }
       }
@@ -1562,6 +1637,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 尚未在此开始新对话，而“对话”视图仍显示较早的一段对话。请在终端中发送其第一条消息。"
+          }
+        }
+      }
+    },
+    "%@ hit the model limit" : {
+      "comment" : "The argument is a Swarm member's name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ がモデルの上限に到達"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 触发模型限额"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 達到模型額度上限"
           }
         }
       }
@@ -2544,6 +2642,29 @@
         }
       }
     },
+    "%@ so far" : {
+      "comment" : "How long an open Swarm task has run, such as 28 min",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@経過"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已经 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已經 %@"
+          }
+        }
+      }
+    },
     "%@ staged" : {
       "localizations" : {
         "ja" : {
@@ -2589,6 +2710,35 @@
         }
       }
     },
+    "%@ stuck for %@" : {
+      "comment" : "A Swarm member's name, then how long, such as 12 min",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ stuck for %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ が%2$@停滞中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 卡住 %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 卡住 %2$@"
+          }
+        }
+      }
+    },
     "%@ subagent" : {
       "comment" : "Background Work item, spoken; %@ is the subagent's type, such as Explore",
       "localizations" : {
@@ -2618,6 +2768,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 会在此终端中切换。你离开的对话仍会保留，随时可以切换回来。"
+          }
+        }
+      }
+    },
+    "%@ to %@" : {
+      "comment" : "VoiceOver: who wrote a message in the Swarm's messages, and to whom.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ to %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ から %2$@ へ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 发给 %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 傳給 %2$@"
           }
         }
       }
@@ -3312,6 +3491,35 @@
         }
       }
     },
+    "%@, %lld of %lld done" : {
+      "comment" : "VoiceOver: a group of swarm tasks and how many of them are done.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$lld of %3$lld done"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@、%3$lld 件中 %2$lld 件完了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%3$lld 项完成 %2$lld 项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%3$lld 項完成 %2$lld 項"
+          }
+        }
+      }
+    },
     "%@, 1 Host" : {
       "comment" : "VoiceOver label of a Hosts list group heading. Argument: the group title.",
       "localizations" : {
@@ -3995,46 +4203,6 @@
         }
       }
     },
-    "%lld active" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld active"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld active"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 稼働中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 个运行中"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 個執行中"
-          }
-        }
-      }
-    },
     "%lld added, %lld removed" : {
       "localizations" : {
         "ja" : {
@@ -4417,6 +4585,47 @@
         }
       }
     },
+    "%lld earlier reports" : {
+      "comment" : "Swarm task: opens the reports the member gave before the newest one.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld earlier report"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld earlier reports"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のレポート %lld 件"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "较早的 %lld 份报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "較早的 %lld 份報告"
+          }
+        }
+      }
+    },
     "%lld errors" : {
       "comment" : "Pill counting a Host's Agents in error, plural.",
       "localizations" : {
@@ -4619,6 +4828,58 @@
         }
       }
     },
+    "%lld hr" : {
+      "comment" : "A Swarm duration of whole hours",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld時間"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 小时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 小時"
+          }
+        }
+      }
+    },
+    "%lld hr %lld min" : {
+      "comment" : "A Swarm duration: hours, then the minutes left over",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld hr %2$lld min"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld時間%2$lld分"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 小时 %2$lld 分"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 小時 %2$lld 分"
+          }
+        }
+      }
+    },
     "%lld idle" : {
       "comment" : "Live Activity count chip: idle Agents",
       "localizations" : {
@@ -4722,46 +4983,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 個項目"
-          }
-        }
-      }
-    },
-    "%lld lines" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld line"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld lines"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 行"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 行"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 行"
           }
         }
       }
@@ -4880,6 +5101,88 @@
         }
       }
     },
+    "%lld members need your approval" : {
+      "comment" : "Several Swarm members ask for approval",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld member needs your approval"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld members need your approval"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバー %lld 人が承認待ち"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个成员等你批准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 位成員等你核准"
+          }
+        }
+      }
+    },
+    "%lld messages" : {
+      "comment" : "How many messages of the Swarm the filter leaves.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld message"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 条"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 則"
+          }
+        }
+      }
+    },
     "%lld milliseconds" : {
       "comment" : "VoiceOver reading of a latency in milliseconds.",
       "localizations" : {
@@ -4899,6 +5202,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 毫秒"
+          }
+        }
+      }
+    },
+    "%lld min" : {
+      "comment" : "A Swarm duration below one hour, in minutes",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld分"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分钟"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分鐘"
           }
         }
       }
@@ -5263,6 +5589,35 @@
         }
       }
     },
+    "%lld of %lld done" : {
+      "comment" : "Spoken: how many Swarm tasks are reported, then how many there are",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld of %2$lld done"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld 件中 %1$lld 件完了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld 项完成 %1$lld 项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld 項完成 %1$lld 項"
+          }
+        }
+      }
+    },
     "%lld of %lld machines online" : {
       "comment" : "Tailscale online peer count. %1$lld online out of %2$lld.",
       "localizations" : {
@@ -5598,7 +5953,8 @@
         }
       }
     },
-    "%lld posts" : {
+    "%lld problems" : {
+      "comment" : "How many Swarm tasks need help",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -5606,13 +5962,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld post"
+                  "value" : "%lld problem"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld posts"
+                  "value" : "%lld problems"
                 }
               }
             }
@@ -5621,19 +5977,19 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 件の投稿"
+            "value" : "問題 %lld 件"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 条消息"
+            "value" : "%lld 个出问题"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 則訊息"
+            "value" : "%lld 個出問題"
           }
         }
       }
@@ -5709,46 +6065,6 @@
         }
       }
     },
-    "%lld steps" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld step"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld steps"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld ステップ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 步"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 步"
-          }
-        }
-      }
-    },
     "%lld stopped" : {
       "comment" : "Background Work bar: items that were stopped",
       "localizations" : {
@@ -5791,6 +6107,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 台有同步問題"
+          }
+        }
+      }
+    },
+    "%lld tasks" : {
+      "comment" : "A Swarm round ended: how many tasks it had, before how many lack a report",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld task"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タスク %lld 件"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 項任務"
+          }
+        }
+      }
+    },
+    "%lld tasks done" : {
+      "comment" : "A Swarm round ended with every task reported",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld task done"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks done"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タスク %lld 件完了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项任务完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 項任務完成"
           }
         }
       }
@@ -5944,7 +6342,8 @@
         }
       }
     },
-    "%lld waiting" : {
+    "%lld without a report" : {
+      "comment" : "How many Swarm tasks ended without a report",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -5952,13 +6351,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld waiting"
+                  "value" : "%lld without a report"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld waiting"
+                  "value" : "%lld without a report"
                 }
               }
             }
@@ -5967,19 +6366,19 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 待機中"
+            "value" : "報告なし %lld 件"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 个等待中"
+            "value" : "%lld 项没交报告"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 個等待中"
+            "value" : "%lld 項沒交報告"
           }
         }
       }
@@ -6375,46 +6774,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "+%lld 個待處理"
-          }
-        }
-      }
-    },
-    "+%lld unread" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "+%lld unread"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "+%lld unread"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+%lld 未読"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+%lld 未读"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+%lld 未讀"
           }
         }
       }
@@ -7122,84 +7481,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "> 99 年"
-          }
-        }
-      }
-    },
-    "@%@ has shown no recent progress" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%@ はしばらく進捗がありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%@ 近期没有新进展"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%@ 近期沒有新進展"
-          }
-        }
-      }
-    },
-    "@%@ hit model limit · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "@%1$@ hit model limit · %2$@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ がモデル制限に達しました · %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ 触发模型限额 · %2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ 觸發模型限額 · %2$@"
-          }
-        }
-      }
-    },
-    "@%@ step failed · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "@%1$@ step failed · %2$@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ のステップが失敗しました · %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ 步骤执行失败 · %2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "@%1$@ 步驟執行失敗 · %2$@"
           }
         }
       }
@@ -10757,6 +11038,75 @@
         }
       }
     },
+    "Agent has not resumed" : {
+      "comment" : "The Agent did not go on after its model limit was over",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントは未再開"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 还没继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 還沒繼續"
+          }
+        }
+      }
+    },
+    "Agent hit the model limit" : {
+      "comment" : "The Agent that leads a Swarm used up its quota",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントがモデルの上限に到達"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 触发模型限额"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 達到模型額度上限"
+          }
+        }
+      }
+    },
+    "Agent is wrapping up…" : {
+      "comment" : "Under a Swarm round's title: every task is reported and the Agent writes the conclusion",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントがまとめています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 正在整理…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 正在整理…"
+          }
+        }
+      }
+    },
     "Agent list presentation" : {
       "localizations" : {
         "ja" : {
@@ -12707,6 +13057,29 @@
         }
       }
     },
+    "Antigravity hasn't confirmed the answer yet." : {
+      "comment" : "On a Swarm member's request card, after Approve or Decline was sent and its result is unknown",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity はまだ回答を確認していません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity 尚未确认回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity 尚未確認回答。"
+          }
+        }
+      }
+    },
     "Antigravity limits" : {
       "localizations" : {
         "zh-Hans" : {
@@ -13588,6 +13961,121 @@
         }
       }
     },
+    "Ask again" : {
+      "comment" : "Button: writes a message that asks a Swarm member to request approval again",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一度依頼"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再问一次"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再問一次"
+          }
+        }
+      }
+    },
+    "Ask again to create %@, I will approve it" : {
+      "comment" : "Written into the composer for a Swarm member. The argument is a file",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の作成をもう一度依頼してください。承認します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请重新请求新建 %@，我来批准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請重新請求新增 %@，我來核准"
+          }
+        }
+      }
+    },
+    "Ask again to edit %@, I will approve it" : {
+      "comment" : "Written into the composer for a Swarm member. The argument is a file",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の編集をもう一度依頼してください。承認します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请重新请求修改 %@，我来批准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請重新請求修改 %@，我來核准"
+          }
+        }
+      }
+    },
+    "Ask again to run %@, I will approve it" : {
+      "comment" : "Written into the composer for a Swarm member. The argument is a command",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の実行をもう一度依頼してください。承認します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请重新请求运行 %@，我来批准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請重新請求執行 %@，我來核准"
+          }
+        }
+      }
+    },
+    "Ask for approval again, I will approve it" : {
+      "comment" : "Written into the composer for a Swarm member",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一度承認を依頼してください。承認します"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请重新请求批准，我来批准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請重新請求核准，我來核准"
+          }
+        }
+      }
+    },
     "Ask on the side…" : {
       "localizations" : {
         "ja" : {
@@ -13908,50 +14396,6 @@
         }
       }
     },
-    "Assignment (#%lld)" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タスク指示 (#%lld)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "任务简报 (#%lld)"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "任務簡報 (#%lld)"
-          }
-        }
-      }
-    },
-    "Assignments and findings posted by swarm members appear here." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm メンバーが投稿したタスク指示や調査結果がここに表示されます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm 成员发布的任务分配与进展会显示在这里。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swarm 成員發佈的任務分配與進展會顯示在這裡。"
-          }
-        }
-      }
-    },
     "At least" : {
       "localizations" : {
         "ja" : {
@@ -14105,28 +14549,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第 %lld 次嘗試"
-          }
-        }
-      }
-    },
-    "Attention" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要注意"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需关注"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需關注"
           }
         }
       }
@@ -15698,28 +16120,6 @@
         }
       }
     },
-    "Brief" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "指示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "简报"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "簡報"
-          }
-        }
-      }
-    },
     "Browse Directories" : {
       "localizations" : {
         "ja" : {
@@ -16353,28 +16753,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法顯示此附帶問題"
-          }
-        }
-      }
-    },
-    "Can't Show Worker Conversation" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワーカーの会話を表示できません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法显示成员对话"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法顯示成員對話"
           }
         }
       }
@@ -17128,28 +17506,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "變更 Heeler 外掛"
-          }
-        }
-      }
-    },
-    "Channels" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "チャンネル"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "频道"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "頻道"
           }
         }
       }
@@ -20936,6 +21292,29 @@
         }
       }
     },
+    "Collapse Swarm" : {
+      "comment" : "VoiceOver label of the button that closes a swarm's panel.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swarm を閉じる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起 Swarm"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合 Swarm"
+          }
+        }
+      }
+    },
     "Collapsed" : {
       "localizations" : {
         "ja" : {
@@ -22367,6 +22746,29 @@
         }
       }
     },
+    "Conversation" : {
+      "comment" : "Swarm task: opens what the member did, step by step.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "やりとり"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "过程"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過程"
+          }
+        }
+      }
+    },
     "Conversation %@" : {
       "localizations" : {
         "ja" : {
@@ -22539,28 +22941,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "協調伺服器"
-          }
-        }
-      }
-    },
-    "Coordinator" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "コーディネーター"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "协调者"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "協調者"
           }
         }
       }
@@ -23065,28 +23445,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製路徑"
-          }
-        }
-      }
-    },
-    "Copy Post" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿をコピー"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "复制消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "複製訊息"
           }
         }
       }
@@ -26104,24 +26462,25 @@
         }
       }
     },
-    "Decisions & Blockers" : {
+    "Decline" : {
+      "comment" : "Button that turns down a Swarm member's request, beside Approve",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "判断事項とブロッカー"
+            "value" : "拒否"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "待决策与阻塞项"
+            "value" : "拒绝"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "待決策與阻礙項"
+            "value" : "拒絕"
           }
         }
       }
@@ -27209,11 +27568,24 @@
       }
     },
     "Diff excerpt" : {
+      "comment" : "Under a file's changed lines when only part of them shows",
       "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "差分の抜粋"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "差异摘要"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "差異節錄"
           }
         }
       }
@@ -27815,6 +28187,29 @@
         }
       }
     },
+    "Done %@" : {
+      "comment" : "A Swarm round ended. The argument is a time or a day",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に完了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 完成"
+          }
+        }
+      }
+    },
     "Done (%lld)" : {
       "comment" : "Status filter choice with its Agent count.",
       "localizations" : {
@@ -27856,6 +28251,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完成編輯路由"
+          }
+        }
+      }
+    },
+    "Done in %@" : {
+      "comment" : "How long a finished Swarm round took, such as 42 min",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@で完了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@完成"
           }
         }
       }
@@ -28441,6 +28859,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取較早的訊息"
+          }
+        }
+      }
+    },
+    "Earlier report" : {
+      "comment" : "Swarm task: opens the report the member gave before the newest one.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のレポート"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "较早的报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "較早的報告"
+          }
+        }
+      }
+    },
+    "Earlier report · %@" : {
+      "comment" : "Swarm task: opens the report the member gave before the newest one; the placeholder is its time.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のレポート · %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "较早的报告 · %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "較早的報告 · %@"
           }
         }
       }
@@ -30445,6 +30909,75 @@
         }
       }
     },
+    "Everyone idle" : {
+      "comment" : "No Swarm member and no command does anything",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全員が停止中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都停着"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都停著"
+          }
+        }
+      }
+    },
+    "Everyone idle for %@" : {
+      "comment" : "No Swarm member and no command did anything for this long",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全員が%@停止中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都停着，已经 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都停著，已經 %@"
+          }
+        }
+      }
+    },
+    "Everyone is idle. See what blocks them and go on" : {
+      "comment" : "Written into the composer for the Agent that leads a Swarm",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全員が止まっています。原因を確認して続けてください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大家都停着，看看卡在哪里，接着做"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大家都停著，看看卡在哪裡，接著做"
+          }
+        }
+      }
+    },
     "Exit %lld" : {
       "localizations" : {
         "ja" : {
@@ -31925,6 +32458,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "篩選 Agent"
+          }
+        }
+      }
+    },
+    "Filter Messages" : {
+      "comment" : "VoiceOver label of the button that filters the Swarm's messages.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを絞り込む"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "筛选消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "篩選訊息"
           }
         }
       }
@@ -35242,6 +35798,29 @@
         }
       }
     },
+    "Halted" : {
+      "comment" : "A Swarm member stopped because agy restarted",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中断"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停下"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停下"
+          }
+        }
+      }
+    },
     "Hand Off" : {
       "localizations" : {
         "ja" : {
@@ -35326,6 +35905,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agent 工具變更"
+          }
+        }
+      }
+    },
+    "Has a question" : {
+      "comment" : "Title of a card where a member of an Antigravity Swarm asks a question",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問があります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有一个问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有一個問題"
           }
         }
       }
@@ -35691,6 +36293,29 @@
         }
       }
     },
+    "Heeler can't answer this request. Answer it in the terminal." : {
+      "comment" : "On a Swarm member's request card that has no buttons",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler ではこのリクエストに回答できません。ターミナルで回答してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 无法回答此请求。请在终端中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 無法回答此請求。請在終端機中回答。"
+          }
+        }
+      }
+    },
     "Heeler can't find Antigravity CLI's input box on screen." : {
       "localizations" : {
         "ja" : {
@@ -35958,6 +36583,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 看不到 Grok Build 的游標，它可能位於回答欄位，按鍵會被當成輸入的文字。請在終端機中回答。"
+          }
+        }
+      }
+    },
+    "Heeler can't show this change." : {
+      "comment" : "On a Swarm member's approval card, under the file's path: the request changes the file, but Heeler could not read what changes",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler ではこの変更を表示できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 无法显示此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 無法顯示此變更。"
           }
         }
       }
@@ -36846,6 +37494,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heeler 無法在受保護的本機儲存空間中準備該圖片。"
+          }
+        }
+      }
+    },
+    "Heeler couldn't reach Antigravity, so nothing was sent." : {
+      "comment" : "On a Swarm member's request card, after Approve or Decline did not go out",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler が Antigravity に接続できなかったため、回答は送信されていません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 无法连接到 Antigravity，因此未发送任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 無法連線到 Antigravity，因此沒有送出任何內容。"
           }
         }
       }
@@ -41007,6 +41678,29 @@
         }
       }
     },
+    "Hide message %@" : {
+      "comment" : "VoiceOver action in the Swarm's messages. The argument is a message's number, as in #12.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を閉じる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合 %@"
+          }
+        }
+      }
+    },
     "Hide shortcut row" : {
       "localizations" : {
         "ja" : {
@@ -41978,6 +42672,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用此網路的主機會停止連線，直到你為它們選擇其他網路。"
+          }
+        }
+      }
+    },
+    "How is it going? Say so if you are stuck" : {
+      "comment" : "Written into the composer for a Swarm member",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進み具合はどうですか？詰まっていたら教えてください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "进展怎么样？卡住了就说一声"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進展如何？卡住了就說一聲"
           }
         }
       }
@@ -45124,28 +45841,6 @@
         }
       }
     },
-    "Key Updates" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主な更新"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关键动态"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關鍵動態"
-          }
-        }
-      }
-    },
     "Keyboard" : {
       "comment" : "Agent input mode segment",
       "localizations" : {
@@ -46296,6 +46991,29 @@
         }
       }
     },
+    "Limit is over, not resumed" : {
+      "comment" : "The model's quota is back, but the Swarm member has not gone on",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上限は解除済み、未再開"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "限额已恢复，还没继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "額度已恢復，還沒繼續"
+          }
+        }
+      }
+    },
     "Limits" : {
       "localizations" : {
         "ja" : {
@@ -47157,28 +47875,6 @@
         }
       }
     },
-    "Loading worker conversation…" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワーカーの会話を読み込み中…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在加载成员对话…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在載入成員對話…"
-          }
-        }
-      }
-    },
     "Loading…" : {
       "localizations" : {
         "ja" : {
@@ -47561,28 +48257,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此網路上提供 SSH 的機器。Heeler 會儲存 IP 位址，因此離開此網路的名稱服務後，路由仍然可用。"
-          }
-        }
-      }
-    },
-    "Main Chat" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メインチャット"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主对话"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主對話"
           }
         }
       }
@@ -48203,6 +48877,29 @@
         }
       }
     },
+    "Messages" : {
+      "comment" : "Tab of a swarm's panel that lists what its members wrote.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訊息"
+          }
+        }
+      }
+    },
     "Messages you and the Agent send show here." : {
       "localizations" : {
         "ja" : {
@@ -48291,28 +48988,6 @@
         }
       }
     },
-    "Milestones" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "マイルストーン"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "里程碑"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "里程碑"
-          }
-        }
-      }
-    },
     "Minimize" : {
       "localizations" : {
         "ja" : {
@@ -48397,6 +49072,98 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模型"
+          }
+        }
+      }
+    },
+    "Model error, stopped" : {
+      "comment" : "The model failed and the Swarm member stopped",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルのエラーで停止"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型出错，已停止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型出錯，已停止"
+          }
+        }
+      }
+    },
+    "Model limit" : {
+      "comment" : "A Swarm member or its Agent used up the model's quota",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルの上限"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型限额"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型額度用盡"
+          }
+        }
+      }
+    },
+    "Model limit, back %@" : {
+      "comment" : "The argument is a day and a time, such as Fri 17:08",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルの上限、%@ に解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型限额，%@ 恢复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型額度用盡，%@ 恢復"
+          }
+        }
+      }
+    },
+    "Model limit, back at %@" : {
+      "comment" : "The argument is a time today, such as 17:08",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルの上限、%@ に解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型限额，%@ 恢复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型額度用盡，%@ 恢復"
           }
         }
       }
@@ -49123,6 +49890,52 @@
         }
       }
     },
+    "Narrator" : {
+      "comment" : "A Swarm member that sums up what the others do",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ナレーター"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旁白"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旁白"
+          }
+        }
+      }
+    },
+    "Narrator: %@" : {
+      "comment" : "VoiceOver: the newest summary a swarm's narrator wrote.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ナレーター：%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旁白：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旁白：%@"
+          }
+        }
+      }
+    },
     "Native Chat" : {
       "localizations" : {
         "zh-Hans" : {
@@ -49276,28 +50089,6 @@
         }
       }
     },
-    "Needs attention" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要確認"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需关注"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需關注"
-          }
-        }
-      }
-    },
     "Needs setup" : {
       "localizations" : {
         "ja" : {
@@ -49399,6 +50190,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待处理"
+          }
+        }
+      }
+    },
+    "Needs your approval" : {
+      "comment" : "A Swarm member's state: it asks before it goes on",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認が必要です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等你批准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等你核准"
           }
         }
       }
@@ -49921,6 +50735,52 @@
         }
       }
     },
+    "New messages" : {
+      "comment" : "VoiceOver value of the swarm's round button while its dot shows",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいメッセージ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有新消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有新訊息"
+          }
+        }
+      }
+    },
+    "New report" : {
+      "comment" : "Heading over a report that came while an older one of the same swarm task was open.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいレポート"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新的报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新的報告"
+          }
+        }
+      }
+    },
     "Newer message" : {
       "localizations" : {
         "ja" : {
@@ -50103,28 +50963,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下一則訊息將傳送給 %@"
-          }
-        }
-      }
-    },
-    "Next post" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "次の投稿"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下一条消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下一則訊息"
           }
         }
       }
@@ -50432,28 +51270,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此主機上沒有 Agent"
-          }
-        }
-      }
-    },
-    "No Board Posts Yet" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "まだ投稿がありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂无消息板动态"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫無訊息板動態"
           }
         }
       }
@@ -50849,28 +51665,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有符合的項目"
-          }
-        }
-      }
-    },
-    "No Matching Posts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一致する投稿がありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有匹配的消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有符合的訊息"
           }
         }
       }
@@ -51600,6 +52394,29 @@
         }
       }
     },
+    "No answer in time" : {
+      "comment" : "A Swarm member asked for approval and got no answer within 60 seconds",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返答がありませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没等到答复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒等到答覆"
+          }
+        }
+      }
+    },
     "No changes in this file." : {
       "localizations" : {
         "ja" : {
@@ -51909,6 +52726,29 @@
         }
       }
     },
+    "No matching messages" : {
+      "comment" : "The Swarm's messages page when the filter leaves nothing.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該当するメッセージはありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有符合的消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有符合的訊息"
+          }
+        }
+      }
+    },
     "No matching peers" : {
       "localizations" : {
         "ja" : {
@@ -51927,6 +52767,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有符合的節點"
+          }
+        }
+      }
+    },
+    "No messages yet" : {
+      "comment" : "The Swarm's messages page while no member has written.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まだメッセージはありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有訊息"
           }
         }
       }
@@ -52218,50 +53081,6 @@
         }
       }
     },
-    "No posts match the current filter." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "現在のフィルタに一致する投稿はありません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有消息符合当前筛选条件。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有訊息符合目前的篩選條件。"
-          }
-        }
-      }
-    },
-    "No progress" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "進捗なし"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无进展"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無進展"
-          }
-        }
-      }
-    },
     "No recent updates" : {
       "comment" : "Background Work row",
       "localizations" : {
@@ -52281,6 +53100,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "近期沒有更新"
+          }
+        }
+      }
+    },
+    "No report" : {
+      "comment" : "A Swarm member ended without reporting its task",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "報告なし"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有交报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有交報告"
           }
         }
       }
@@ -52447,24 +53289,25 @@
         }
       }
     },
-    "No swarm activity is available for this conversation." : {
+    "No steps yet" : {
+      "comment" : "In a swarm member's conversation, before the member has done anything",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この会話には表示できる Swarm アクティビティがありません。"
+            "value" : "まだステップはありません"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前对话暂无可显示的 Swarm 协作动态。"
+            "value" : "还没有步骤"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "目前對話暫無可顯示的 Swarm 協作動態。"
+            "value" : "還沒有步驟"
           }
         }
       }
@@ -52475,28 +53318,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "剪贴板上没有可粘贴的文本。"
-          }
-        }
-      }
-    },
-    "No transcript updates for over 10 minutes." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "10 分以上トランスクリプトの更新がありません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已超过 10 分钟没有新的执行记录更新。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已超過 10 分鐘沒有新的執行記錄更新。"
           }
         }
       }
@@ -53662,6 +54483,29 @@
         }
       }
     },
+    "Not started" : {
+      "comment" : "A Swarm member has a task and took no step yet",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未開始"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没开始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒開始"
+          }
+        }
+      }
+    },
     "Not supported on Herdr Core" : {
       "localizations" : {
         "ja" : {
@@ -54445,6 +55289,29 @@
         }
       }
     },
+    "Nudge" : {
+      "comment" : "Button: writes a message that asks a Swarm member or its Agent what is going on",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "催促"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "催一下"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "催一下"
+          }
+        }
+      }
+    },
     "OIDC Redirect URI" : {
       "localizations" : {
         "ja" : {
@@ -54532,6 +55399,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "離線"
+          }
+        }
+      }
+    },
+    "Offline, conversation not read yet" : {
+      "comment" : "In place of a swarm member's conversation, when the Host is offline and Heeler never read it",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフラインのため、やりとりはまだ読み取られていません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离线，过程还没读过"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "離線，過程尚未讀取過"
           }
         }
       }
@@ -55179,6 +56069,29 @@
         }
       }
     },
+    "Only %@" : {
+      "comment" : "The filter of the Swarm's messages. The argument is a channel, as in #main, or a member's name.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ のみ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只看 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只看 %@"
+          }
+        }
+      }
+    },
     "Only Claude's Bash and file dialogs take a note with the answer." : {
       "localizations" : {
         "ja" : {
@@ -55374,6 +56287,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此資料夾只有部分內容可用。篩選只會搜尋已載入的資料夾。"
+          }
+        }
+      }
+    },
+    "Only reports" : {
+      "comment" : "The filter of the Swarm's messages: only the members' reports.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レポートのみ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只看报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只看報告"
+          }
+        }
+      }
+    },
+    "Only stuck" : {
+      "comment" : "The filter of the Swarm's messages: only the ones that say a member is stuck.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停滞のみ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只看卡住"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只看卡住"
           }
         }
       }
@@ -56089,28 +57048,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请打开 Droid 终端以查看完整提示。"
-          }
-        }
-      }
-    },
-    "Open the Swarm bar above the input box to view the board in Chat, or use the terminal for /swarm board." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "チャットでボードを見るには入力欄の上にある Swarm バーを開いてください。/swarm board を使う場合はターミナルを開いてください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请点击输入框上方的 Swarm 状态栏在聊天中查看消息板，或切换到终端运行 /swarm board。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請點選輸入框上方的 Swarm 狀態列在聊天中查看訊息板，或切換到終端機執行 /swarm board。"
           }
         }
       }
@@ -57735,6 +58672,29 @@
         }
       }
     },
+    "Opens the member's conversation" : {
+      "comment" : "VoiceOver hint on the member's name on its request card",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバーの会話を開きます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开这个成员的对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開這個成員的對話"
+          }
+        }
+      }
+    },
     "Opens the network in the browser to authorize this device" : {
       "localizations" : {
         "ja" : {
@@ -57757,24 +58717,48 @@
         }
       }
     },
-    "Opens the swarm board and member status." : {
+    "Opens the panel" : {
+      "comment" : "Spoken hint of the Swarm line over the composer",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swarm ボードとメンバーの状態を開きます。"
+            "value" : "パネルを開きます"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开 Swarm 消息板与成员状态。"
+            "value" : "打开面板"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟 Swarm 訊息板與成員狀態。"
+            "value" : "打開面板"
+          }
+        }
+      }
+    },
+    "Opens the swarm" : {
+      "comment" : "VoiceOver hint of a Chat row that opens the swarm panel",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swarm を開きます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Swarm"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Swarm"
           }
         }
       }
@@ -58895,6 +59879,29 @@
         }
       }
     },
+    "Own copy" : {
+      "comment" : "A Swarm member works in its own copy of the project",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "専用コピー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "独立副本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "獨立副本"
+          }
+        }
+      }
+    },
     "Owners" : {
       "comment" : "GitHub Repository filter menu: accounts that own repositories.",
       "localizations" : {
@@ -59283,6 +60290,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "父提交"
+          }
+        }
+      }
+    },
+    "Passed to %@" : {
+      "comment" : "Under a message in Chat: the swarm member the Agent passed the message on to",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に転送しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已转给 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已轉給 %@"
+          }
+        }
+      }
+    },
+    "Passed to %lld members" : {
+      "comment" : "Under a message in Chat: how many swarm members the Agent passed the message on to",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Passed to %lld member"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Passed to %lld members"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld人のメンバーに転送しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已转给 %lld 个成员"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已轉給 %lld 個成員"
           }
         }
       }
@@ -60616,6 +61687,52 @@
         }
       }
     },
+    "Please go on" : {
+      "comment" : "Written into the composer for a Swarm member or its Agent",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "続けてください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請繼續"
+          }
+        }
+      }
+    },
+    "Please let the members go on" : {
+      "comment" : "Written into the composer for the Agent that leads a Swarm, after agy restarted",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバーに続けさせてください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请让成员接着做"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請讓成員接著做"
+          }
+        }
+      }
+    },
     "Plugin %@ is available. This plugin is linked from a local checkout; update that checkout to %@ or newer." : {
       "localizations" : {
         "ja" : {
@@ -61064,50 +62181,6 @@
         }
       }
     },
-    "Post #%lld" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿 #%lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "消息 #%lld"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "訊息 #%lld"
-          }
-        }
-      }
-    },
-    "Post Unavailable" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿を表示できません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法显示消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法顯示訊息"
-          }
-        }
-      }
-    },
     "Post to #%@" : {
       "localizations" : {
         "ja" : {
@@ -61170,50 +62243,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已發佈為 #%lld"
-          }
-        }
-      }
-    },
-    "Posting to the board" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ボードに投稿中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在发布到消息板"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在發佈到訊息板"
-          }
-        }
-      }
-    },
-    "Posts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "訊息"
           }
         }
       }
@@ -61625,28 +62654,6 @@
         }
       }
     },
-    "Previous" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "前へ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上一条"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上一則"
-          }
-        }
-      }
-    },
     "Previous Agent" : {
       "localizations" : {
         "ja" : {
@@ -61719,28 +62726,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上一次嘗試"
-          }
-        }
-      }
-    },
-    "Previous post" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "前の投稿"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上一条消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上一則訊息"
           }
         }
       }
@@ -62587,28 +63572,6 @@
         }
       }
     },
-    "Quota" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上限"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "限额"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "限額"
-          }
-        }
-      }
-    },
     "Quotes and backslash escapes are supported.\ne.g. %@" : {
       "localizations" : {
         "ja" : {
@@ -62973,6 +63936,29 @@
         }
       }
     },
+    "Read Failed, updated %@" : {
+      "comment" : "Below the last Swarm message: when reading last worked",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み取り失敗、%@ に更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取失败，更新于 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取失敗，更新於 %@"
+          }
+        }
+      }
+    },
     "Read PRIVACY.md" : {
       "localizations" : {
         "ja" : {
@@ -63135,6 +64121,75 @@
         }
       }
     },
+    "Read swarm files" : {
+      "comment" : "Title of an Antigravity CLI tool row that reads files agy keeps for the swarm",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swarm の記録を読む"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取 Swarm 记录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取 Swarm 記錄"
+          }
+        }
+      }
+    },
+    "Read swarm instructions" : {
+      "comment" : "Title of an Antigravity CLI tool row that reads its own swarm skill",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swarm の説明を読む"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取 Swarm 说明"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取 Swarm 說明"
+          }
+        }
+      }
+    },
+    "Read swarm plan" : {
+      "comment" : "Title of an Antigravity CLI tool row that reads the swarm's plan",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swarm の計画を読む"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取 Swarm 计划"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取 Swarm 計畫"
+          }
+        }
+      }
+    },
     "Read the code" : {
       "localizations" : {
         "ja" : {
@@ -63218,28 +64273,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只读对话"
-          }
-        }
-      }
-    },
-    "Read-only view of this worker's sub-conversation. Send messages in the main Chat to guide the coordinator." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このワーカーのサブ会話の読み取り専用ビューです。指示を送るにはメインチャットからコーディネーターに送信してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此页面为该成员子对话的只读视图；如需引导协作，请在主对话中向协调者发送消息。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此頁面為該成員子對話的唯讀檢視；如需引導協作，請在主對話中向協調者傳送訊息。"
           }
         }
       }
@@ -63535,28 +64568,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在读取 Agent 屏幕"
-          }
-        }
-      }
-    },
-    "Reading the board" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ボードを読み込み中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在读取消息板"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在讀取訊息板"
           }
         }
       }
@@ -65941,6 +66952,52 @@
         }
       }
     },
+    "Report" : {
+      "comment" : "VoiceOver: a message in the Swarm's messages is a member's report.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レポート"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "報告"
+          }
+        }
+      }
+    },
+    "Reports" : {
+      "comment" : "A filter of the Swarm's messages: the members' reports.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レポート"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "報告"
+          }
+        }
+      }
+    },
     "Repository" : {
       "localizations" : {
         "ja" : {
@@ -67673,28 +68730,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "右側欄位，第 %lld 個，共 %lld 個：%@，次要樣式"
-          }
-        }
-      }
-    },
-    "Risks" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リスク"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "风险项"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "風險項"
           }
         }
       }
@@ -70453,6 +71488,29 @@
         }
       }
     },
+    "Send directly to the Agent" : {
+      "comment" : "VoiceOver label of the button that takes the swarm member's chip out of the Composer",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントに直接送る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接发给 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接傳送給 Agent"
+          }
+        }
+      }
+    },
     "Send to Agent" : {
       "localizations" : {
         "ja" : {
@@ -70515,6 +71573,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "整理完立即傳送"
+          }
+        }
+      }
+    },
+    "Sending the answer…" : {
+      "comment" : "The answer to a Swarm member's request is on its way",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返答を送信中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在发送答复…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在傳送答覆…"
           }
         }
       }
@@ -71697,28 +72778,6 @@
         }
       }
     },
-    "Show All Posts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべての投稿を表示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示全部消息"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示全部訊息"
-          }
-        }
-      }
-    },
     "Show All Statuses" : {
       "comment" : "Button that clears the status filter.",
       "localizations" : {
@@ -72168,6 +73227,29 @@
         }
       }
     },
+    "Show all" : {
+      "comment" : "Button under a text in the Swarm that shows only its first lines.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全文"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全文"
+          }
+        }
+      }
+    },
     "Show iOS keyboard" : {
       "localizations" : {
         "ja" : {
@@ -72208,6 +73290,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示鍵盤"
+          }
+        }
+      }
+    },
+    "Show less" : {
+      "comment" : "Button under a whole text in the Swarm; shows only its first lines again.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "折りたたむ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合"
+          }
+        }
+      }
+    },
+    "Show message %@" : {
+      "comment" : "VoiceOver action in the Swarm's messages. The argument is a message's number, as in #12.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開 %@"
           }
         }
       }
@@ -74599,28 +75727,6 @@
         }
       }
     },
-    "Stall" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "停滞"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "受阻"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "受阻"
-          }
-        }
-      }
-    },
     "Star on GitHub" : {
       "localizations" : {
         "ja" : {
@@ -75059,6 +76165,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已啟動"
+          }
+        }
+      }
+    },
+    "Started %lld tasks" : {
+      "comment" : "Chat row under a message: how many tasks the Agent gave to swarm members in reply",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Started %lld task"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Started %lld tasks"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld件のタスクを割り当てました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "派出 %lld 项任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "派出 %lld 項任務"
           }
         }
       }
@@ -76321,6 +77468,29 @@
         }
       }
     },
+    "Stuck for %@" : {
+      "comment" : "A Swarm member took no step for this long, such as 12 min",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@停滞中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "卡住 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "卡住 %@"
+          }
+        }
+      }
+    },
     "Subagent" : {
       "localizations" : {
         "ja" : {
@@ -76610,68 +77780,246 @@
         }
       }
     },
-    "Swarm Section" : {
+    "Swarm Continue" : {
+      "comment" : "Button: writes a message that asks a Swarm member or its Agent to go on",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue"
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swarm セクション"
+            "value" : "続行させる"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swarm 分栏"
+            "value" : "让它继续"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swarm 分欄"
+            "value" : "讓它繼續"
           }
         }
       }
     },
-    "Swarm Unavailable" : {
+    "Swarm Done" : {
+      "comment" : "A Swarm member's state: its task is reported",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swarm を表示できません"
+            "value" : "完了"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swarm 不可用"
+            "value" : "已完成"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swarm 無法使用"
+            "value" : "已完成"
           }
         }
       }
     },
-    "Swarm: %@" : {
+    "Swarm Other" : {
+      "comment" : "Heading over Swarm tasks in no group",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other"
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swarm: %@"
+            "value" : "その他"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swarm：%@"
+            "value" : "其他"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swarm：%@"
+            "value" : "其他"
+          }
+        }
+      }
+    },
+    "Swarm Phrases" : {
+      "comment" : "Joins two parts of one Swarm sentence",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@、%2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$@"
+          }
+        }
+      }
+    },
+    "Swarm Problem" : {
+      "comment" : "Spoken state of a Swarm task that needs help",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Problem"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "問題あり"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出問題"
+          }
+        }
+      }
+    },
+    "Swarm Round Tasks" : {
+      "comment" : "Beside an earlier Swarm round's title, after its time: how many tasks it had",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld task"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タスク %lld 件"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 項"
+          }
+        }
+      }
+    },
+    "Swarm Try Again" : {
+      "comment" : "Button: writes a message that asks a Swarm member to repeat its failed step",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一度"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再试一次"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再試一次"
+          }
+        }
+      }
+    },
+    "Swarm Waiting" : {
+      "comment" : "A Swarm member's state: it does nothing until someone answers it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待機中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待中"
           }
         }
       }
@@ -77901,6 +79249,29 @@
         }
       }
     },
+    "Tasks" : {
+      "comment" : "Tab of a swarm's panel that lists what its members work on.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タスク"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任務"
+          }
+        }
+      }
+    },
     "Teammate @%@" : {
       "comment" : "Text describing a teammate. The argument is the name of the teammate.",
       "isCommentAutoGenerated" : true,
@@ -77967,6 +79338,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隊友已完成"
+          }
+        }
+      }
+    },
+    "Tell %@" : {
+      "comment" : "Placeholder of the message field: a message for this swarm member, passed on by the Agent",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に伝える"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "转给 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轉給 %@"
           }
         }
       }
@@ -79406,6 +80800,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agent 或對話已變更。請重新開啟「重新命名」以處理目前的對話。"
+          }
+        }
+      }
+    },
+    "The Agent passes it on" : {
+      "comment" : "Placeholder of the message field while the message is addressed to a swarm member",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが伝えます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 Agent 转给它"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 Agent 轉給它"
           }
         }
       }
@@ -84055,6 +85472,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每次啟動 tailcat serve 位址都會改變，除非那台機器已儲存金鑰：%@。"
+          }
+        }
+      }
+    },
+    "The answer didn't go through. Try again." : {
+      "comment" : "On a Swarm member's request card, when the request still waits after an answer",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答が届きませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答未能送达。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答沒有送達。請再試一次。"
           }
         }
       }
@@ -89636,28 +91076,6 @@
         }
       }
     },
-    "Thinking" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "思考過程"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "思考过程"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "思考過程"
-          }
-        }
-      }
-    },
     "This %@ holds multiple conversations. Restart it to reconnect Chat." : {
       "comment" : "In Chat's place when an Agent holds multiple conversations after /new: the program's name",
       "localizations" : {
@@ -91350,6 +92768,29 @@
         }
       }
     },
+    "This conversation has no swarm yet. Describe a task after /swarm to start one." : {
+      "comment" : "Why Chat does not send /swarm board",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この会話にはまだ Swarm がありません。/swarm の後にタスクを書くと開始できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这段对话还没有 Swarm。在 /swarm 后面写上任务来开始一个。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這段對話還沒有 Swarm。在 /swarm 後面寫上任務來開始一個。"
+          }
+        }
+      }
+    },
     "This conversation is open for reading. Use the terminal for input until Rex can verify the active conversation." : {
       "localizations" : {
         "zh-Hans" : {
@@ -92624,28 +94065,6 @@
         }
       }
     },
-    "This post is no longer on the board." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この投稿はボード上に存在しません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这条消息已不在公告板上。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這則訊息已不在公告板上。"
-          }
-        }
-      }
-    },
     "This program has not reported a state yet." : {
       "localizations" : {
         "ja" : {
@@ -93233,28 +94652,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不支持此版本的 Rex"
-          }
-        }
-      }
-    },
-    "This worker hasn't written any steps to its transcript yet." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このワーカーはまだトランスクリプトにステップを記録していません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "该成员尚未写入任何执行步骤记录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "該成員尚未寫入任何執行步驟記錄。"
           }
         }
       }
@@ -93852,6 +95249,58 @@
         }
       }
     },
+    "To %@" : {
+      "comment" : "Recipient of the message above the message field: swarm member name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ へ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "給 %@"
+          }
+        }
+      }
+    },
+    "To %@: %@" : {
+      "comment" : "Message to the Agent that it passes on to a member of its swarm: member name, message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To %1$@: %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ へ：%2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给 %1$@：%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "給 %1$@：%2$@"
+          }
+        }
+      }
+    },
     "To answer in your own words, tap %@." : {
       "comment" : "Footnote under the notes field on a Claude Code question with previews; %@ is Claude Code's own button label, Chat about this, always in English",
       "localizations" : {
@@ -94215,6 +95664,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "太大，無法顯示（上限 20 MB）"
+          }
+        }
+      }
+    },
+    "Took %@" : {
+      "comment" : "How long a finished Swarm task took, such as 12 min",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所要 %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用时 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用時 %@"
           }
         }
       }
@@ -94692,6 +96164,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "準備好完成第二步驗證後再試一次。"
+          }
+        }
+      }
+    },
+    "Try the failed step again" : {
+      "comment" : "Written into the composer for a Swarm member",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失敗した手順をもう一度試してください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再试一次刚才失败的步骤"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再試一次剛才失敗的步驟"
           }
         }
       }
@@ -96369,6 +97864,52 @@
         }
       }
     },
+    "Update swarm files" : {
+      "comment" : "Title of an Antigravity CLI tool row that writes files agy keeps for the swarm",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swarm の記録を更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新 Swarm 记录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新 Swarm 記錄"
+          }
+        }
+      }
+    },
+    "Update swarm plan" : {
+      "comment" : "Title of an Antigravity CLI tool row that writes the swarm's plan",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swarm の計画を更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新 Swarm 计划"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新 Swarm 計畫"
+          }
+        }
+      }
+    },
     "Update the Heeler plugin on this Host, then try again. Nothing was written." : {
       "comment" : "Shown when the plugin has not placed the Claude Code answer script",
       "localizations" : {
@@ -96598,28 +98139,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@前更新"
-          }
-        }
-      }
-    },
-    "Updated at #%lld" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "#%lld 時点で更新"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新至 #%lld"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新至 #%lld"
           }
         }
       }
@@ -99035,6 +100554,29 @@
         }
       }
     },
+    "Waiting for %@" : {
+      "comment" : "A Swarm member waits for the named member",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 待ち"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等 %@"
+          }
+        }
+      }
+    },
     "Waiting for %@ to start the conversation." : {
       "comment" : "Chat's row over the conversation: the program's name",
       "localizations" : {
@@ -99077,6 +100619,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待 %@ 開始對話。顯示已儲存的訊息。"
+          }
+        }
+      }
+    },
+    "Waiting for %lld members" : {
+      "comment" : "A Swarm member waits for several others",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Waiting for %lld member"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Waiting for %lld members"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバー %lld 人待ち"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等 %lld 个成员"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等 %lld 位成員"
+          }
+        }
+      }
+    },
+    "Waiting for Agent" : {
+      "comment" : "A Swarm member waits for the Agent that leads it",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェント待ち"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等 Agent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等 Agent"
           }
         }
       }
@@ -99319,28 +100925,6 @@
         }
       }
     },
-    "Waiting for posts" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿を待機中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待消息板新动态"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待訊息板新動態"
-          }
-        }
-      }
-    },
     "Waiting for push registration on this device." : {
       "localizations" : {
         "ja" : {
@@ -99359,6 +100943,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待此裝置完成推播註冊。"
+          }
+        }
+      }
+    },
+    "Waiting for the Agent to pass it on…" : {
+      "comment" : "Under the user's message to a swarm member, until the Agent has passed it on",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが伝えるのを待っています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等 Agent 转给它…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等 Agent 轉給它…"
           }
         }
       }
@@ -99537,6 +101144,121 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等待中…"
+          }
+        }
+      }
+    },
+    "Wants to create a file" : {
+      "comment" : "Title of a card where a member of an Antigravity Swarm asks for permission, also the row under its task",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルの作成許可を求めています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想新建一个文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想新增一個檔案"
+          }
+        }
+      }
+    },
+    "Wants to edit a file" : {
+      "comment" : "Title of a card where a member of an Antigravity Swarm asks for permission, also the row under its task",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルの編集許可を求めています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想修改一个文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想修改一個檔案"
+          }
+        }
+      }
+    },
+    "Wants to run a command" : {
+      "comment" : "Title of a card where a member of an Antigravity Swarm asks for permission, also the row under its task",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンドの実行許可を求めています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想运行一条命令"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想執行一個指令"
+          }
+        }
+      }
+    },
+    "Wants to use %@" : {
+      "comment" : "Title of a card where a member of an Antigravity Swarm asks for permission. The value is a tool's name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の使用許可を求めています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想使用 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想使用 %@"
+          }
+        }
+      }
+    },
+    "Wants to use a tool" : {
+      "comment" : "Title of a card where a member of an Antigravity Swarm asks for permission to use a tool without a name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ツールの使用許可を求めています"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想使用一个工具"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想使用一個工具"
           }
         }
       }
@@ -100504,28 +102226,6 @@
         }
       }
     },
-    "Workstreams" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークストリーム"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作流"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作流"
-          }
-        }
-      }
-    },
     "Worktree" : {
       "localizations" : {
         "ja" : {
@@ -100830,6 +102530,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已寫入 %lld 個檔案"
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "comment" : "Date heading between Swarm messages",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨日"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天"
+          }
+        }
+      }
+    },
+    "Yesterday %@" : {
+      "comment" : "When a Swarm round or message happened: a time yesterday",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨日 %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天 %@"
           }
         }
       }
@@ -101434,6 +103180,52 @@
         }
       }
     },
+    "agy restarted" : {
+      "comment" : "agy is a program's name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agy が再起動"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agy 重启过"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agy 重新啟動過"
+          }
+        }
+      }
+    },
+    "agy restarted, members stopped" : {
+      "comment" : "agy is a program's name",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agy が再起動し、メンバーが停止しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agy 重启过，成员都停下了"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agy 重新啟動過，成員都停下了"
+          }
+        }
+      }
+    },
     "any directory" : {
       "localizations" : {
         "zh-Hans" : {
@@ -101846,6 +103638,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "事件串流意外結束"
+          }
+        }
+      }
+    },
+    "everyone" : {
+      "comment" : "Whom a message in the Swarm's messages is for, after an arrow: every member.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全メンバー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有成员"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有成員"
           }
         }
       }
@@ -102438,6 +104253,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "git 無法將主機上的 %@ 移到此 Pull Request 的提交上，因此 Heeler 沒有更動它：%@"
+          }
+        }
+      }
+    },
+    "helping %@" : {
+      "comment" : "After a Swarm member's name: it helps the named member",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の手伝い"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的帮手"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的幫手"
           }
         }
       }

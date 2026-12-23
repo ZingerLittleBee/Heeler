@@ -203,12 +203,9 @@ package struct ChatSendProfile: Sendable {
                         return .commandUnavailable(
                             String(localized: "Describe what the swarm should work on after /swarm."))
                     }
-                    if lower == "/swarm board" || lower.hasPrefix("/swarm board ") {
+                    if ChatSendRules.opensSwarmBoard(trimmed) {
                         return .commandUnavailable(
-                            String(
-                                localized:
-                                    "Open the Swarm bar above the input box to view the board in Chat, or use the terminal for /swarm board."
-                            ))
+                            String(localized: "This conversation has no swarm yet. Describe a task after /swarm to start one."))
                     }
                     return nil
                 })
@@ -293,6 +290,11 @@ package struct ChatSendRules: Sendable {
         self.commands = commands
         self.profile = profile
         self.sideChatAvailability = sideChatAvailability
+    }
+
+    package static func opensSwarmBoard(_ draft: String) -> Bool {
+        let words = removingInvisibles(draft).lowercased().split(whereSeparator: \.isWhitespace)
+        return words.count >= 2 && words[0] == "/swarm" && words[1] == "board"
     }
 
     package enum Reading: Equatable {

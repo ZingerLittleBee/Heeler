@@ -168,6 +168,11 @@ package enum ChatTimelineProjection {
         var hasOlder = false
     }
 
+    private struct Fold {
+        let id: ChatRowID
+        let answer: Range<Int>
+    }
+
     fileprivate struct SettledPrefix {
         let output: Output
         let tailStart: Int
@@ -197,8 +202,9 @@ package enum ChatTimelineProjection {
         }
         cache?.prefix = nil
         let records = Dictionary(turns.map { (ChatRowID.entry($0.firstEntryID), $0) }, uniquingKeysWith: { _, last in last })
-        let full = partition(
+        var full = partition(
             rows[...], records: records, precedingTurnEnd: precedingTurnEnd, signals: signals, cache: cache)
+        full.segments = joiningParkedWakes(full.segments, signals: signals)
         let headersByEntry = cache == nil ? [:] : indexOpenHeaders(open)
         var output = Output(rows: full.olderRows, owners: [:])
         output.rows.reserveCapacity(rows.count)
@@ -331,6 +337,31 @@ package enum ChatTimelineProjection {
             }
         }
         return partition
+    }
+
+    private static func joiningParkedWakes(_ segments: [Segment], signals: ChatTurnSignals) -> [Segment] {
+        guard segments.contains(where: { $0.record?.swarm?.isWake == true }) else { return segments }
+        var joined: [Segment] = []
+        joined.reserveCapacity(segments.count)
+        var openRun: ChatTurn?
+        for (index, segment) in segments.enumerated() {
+            let wake = segment.ending == .completed && segment.record?.swarm?.isWake == true ? segment.record : nil
+            let isSettled =
+                index < segments.count - 1 || newestPhase(of: segment, signals: signals) == .settled
+            if var run = openRun, let wake, isSettled, let earlier = run.swarm, let later = wake.swarm {
+                run.endedAt = wake.endedAt
+                run.swarm = earlier.joining(later)
+                let last = joined.count - 1
+                joined[last].record = run
+                if let head = segment.head { joined[last].body.append(head) }
+                joined[last].body.append(contentsOf: segment.body)
+                openRun = later.isParked ? run : nil
+            } else {
+                joined.append(segment)
+                openRun = wake?.swarm?.isParked == true ? wake : nil
+            }
+        }
+        return joined
     }
 
     private static func appendSegment(
@@ -475,6 +506,7 @@ package enum ChatTimelineProjection {
         hasher.combine(segment.record?.startedAt)
         hasher.combine(segment.record?.endedAt)
         hasher.combine(segment.record?.ending)
+        hasher.combine(segment.record?.swarm)
         hasher.combine(segment.precedingEnd?.ending)
         hasher.combine(segment.precedingEnd?.endedAt)
         hasher.combine(segment.precedingEnd?.duration)
@@ -532,15 +564,20 @@ package enum ChatTimelineProjection {
         into output: inout Output
     ) {
         if let head = segment.head { output.rows.append(head) }
+        for kind in [ChatSwarmRow.Kind.passed, .started] {
+            if let row = swarmRow(kind, of: segment.record) { output.rows.append(row) }
+        }
+        let finished = phase == .running ? nil : swarmRow(.finished, of: segment.record)
+        let finishedFollowsReply = segment.record?.swarm?.shown.finished?.followsReply == true
         // Reasoning with no text says nothing, wherever it is.
         let body = coalescingSubagents(segment.body, owners: &output.owners).filter { !isBlank($0) }
 
         if phase == .settled, folds, signals.foldsFinishedTurns {
             let kept = keptIndices(in: body)
-            if let fold = fold(of: body, ending: segment.ending, kept: kept) {
+            if let fold = fold(of: body, record: segment.record, ending: segment.ending, kept: kept) {
                 var folded: [ChatRow] = []
                 var keptIDs: Set<ChatRowID> = []
-                for index in 0..<fold.answerStart {
+                for index in 0..<fold.answer.lowerBound {
                     let row = body[index]
                     if kept.contains(index) {
                         keptIDs.insert(row.id)
@@ -549,19 +586,27 @@ package enum ChatTimelineProjection {
                         folded.append(row)
                     }
                 }
-                let id = ChatRowID.turn(fold.answerID)
+                let trailing = body[fold.answer.upperBound...]
+                let tucked = trailing.filter { !staysAfterAnswer($0) }
+                folded.append(contentsOf: tucked)
+                let id = fold.id
                 let isOpen = open.contains(id)
                 let header = ChatTurnHeader(state: .worked(segment.duration), isOpen: isOpen, stepCount: folded.count)
                 output.rows.append(
                     ChatRow(id: id, content: .turnHeader(header), revision: revision(header), topSpacing: 0))
                 if isOpen {
                     emitGrouped(
-                        Array(body[..<fold.answerStart]), skipping: { keptIDs.contains($0.id) },
+                        Array(body[..<fold.answer.lowerBound]), skipping: { keptIDs.contains($0.id) },
                         isLive: false, isMuted: true, open: open, into: &output)
+                    emitGrouped(
+                        tucked, skipping: { _ in false }, isLive: false, isMuted: true, open: open, into: &output)
                 } else {
                     for row in folded { output.owners[row.id] = id }
                 }
-                output.rows.append(contentsOf: body[fold.answerStart...])
+                if let finished, !finishedFollowsReply { output.rows.append(finished) }
+                output.rows.append(contentsOf: body[fold.answer])
+                output.rows.append(contentsOf: trailing.filter(staysAfterAnswer))
+                if let finished, finishedFollowsReply { output.rows.append(finished) }
                 return
             }
         }
@@ -571,7 +616,38 @@ package enum ChatTimelineProjection {
             output.rows.append(
                 ChatRow(id: .liveTurn, content: .turnHeader(header), revision: revision(header), topSpacing: 0))
         }
+        if let finished, !finishedFollowsReply, let reply = answer(in: body) {
+            emitGrouped(
+                Array(body[..<reply.lowerBound]), skipping: { _ in false }, isLive: false, isMuted: false, open: open,
+                into: &output)
+            output.rows.append(finished)
+            emitGrouped(
+                Array(body[reply.lowerBound...]), skipping: { _ in false }, isLive: false, isMuted: false, open: open,
+                into: &output)
+            return
+        }
         emitGrouped(body, skipping: { _ in false }, isLive: phase == .running, isMuted: false, open: open, into: &output)
+        if let finished { output.rows.append(finished) }
+    }
+
+    private static func swarmRow(_ kind: ChatSwarmRow.Kind, of record: ChatTurn?) -> ChatRow? {
+        guard let record, let swarm = record.swarm else { return nil }
+        let row: ChatSwarmRow
+        switch kind {
+        case .started:
+            guard swarm.startedTasks > 0 else { return nil }
+            row = ChatSwarmRow(subject: .started(tasks: swarm.startedTasks), round: swarm.shown.startedRound)
+        case .finished:
+            guard let finished = swarm.shown.finished else { return nil }
+            row = ChatSwarmRow(subject: .finished(text: finished.text), round: finished.round)
+        case .passed:
+            guard !swarm.shown.passedTo.isEmpty else { return nil }
+            row = ChatSwarmRow(subject: .passed(members: swarm.shown.passedTo), round: swarm.shown.passedRound)
+        }
+        var hasher = Hasher()
+        hasher.combine(row)
+        return ChatRow(
+            id: .swarm(record.firstEntryID, kind), content: .swarm(row), revision: hasher.finalize(), topSpacing: 0)
     }
 
     /// Keep collaboration updates together even when other tasks interleave.
@@ -637,21 +713,53 @@ package enum ChatTimelineProjection {
         return result
     }
 
-    /// Where a finished turn's final answer starts: the model's text at its
-    /// end, past the rows it pins. Nil when there is none, when nothing
-    /// comes before it, or when the turn was interrupted or failed.
     private static func fold(
-        of body: [ChatRow], ending: ChatTurn.Ending?, kept: Set<Int>
-    ) -> (answerStart: Int, answerID: ChatEntryID)? {
+        of body: [ChatRow], record: ChatTurn?, ending: ChatTurn.Ending?, kept: Set<Int>
+    ) -> Fold? {
         if ending == .interrupted || ending == .failed { return nil }
+        let swarm = record?.swarm
+        let parkedEnd = swarm?.isParked == true ? body.count..<body.count : nil
+        guard let reply = answer(in: body) ?? parkedEnd,
+            (0..<reply.lowerBound).contains(where: { !kept.contains($0) })
+                || body[reply.upperBound...].contains(where: { !staysAfterAnswer($0) })
+        else { return nil }
+        let namesByOpening = reply.isEmpty || swarm?.isWake == true
+        guard let naming = namesByOpening ? body.first : body[reply.lowerBound], case .entry(let id) = naming.id else {
+            return nil
+        }
+        return Fold(id: .turn(id), answer: reply)
+    }
+
+    private static func answer(in body: [ChatRow]) -> Range<Int>? {
         var end = body.count
-        while end > 0, isPinned(body[end - 1]) || isInformation(body[end - 1]) { end -= 1 }
+        var isPastCoordination = false
+        while end > 0 {
+            let row = body[end - 1]
+            if isCoordination(row) {
+                isPastCoordination = true
+            } else if isReasoning(row) {
+                guard isPastCoordination || followsCoordination(end - 1, in: body) else { break }
+            } else if !staysAfterAnswer(row) {
+                break
+            }
+            end -= 1
+        }
         var start = end
         while start > 0, case .assistant = body[start - 1].content { start -= 1 }
-        guard start < end, case .entry(let answerID) = body[start].id,
-            (0..<start).contains(where: { !kept.contains($0) })
-        else { return nil }
-        return (start, answerID)
+        return start < end ? start..<end : nil
+    }
+
+    private static func followsCoordination(_ index: Int, in body: [ChatRow]) -> Bool {
+        body[..<index].last { !isReasoning($0) }.map(isCoordination) ?? false
+    }
+
+    private static func staysAfterAnswer(_ row: ChatRow) -> Bool {
+        isPinned(row) || isInformation(row)
+    }
+
+    private static func isCoordination(_ row: ChatRow) -> Bool {
+        guard case .tool(let tool) = row.content else { return false }
+        return tool.kind == .coordination && !isPinned(row)
     }
 
     /// Emits `rows` with each run of two or more tool calls behind a group
@@ -761,7 +869,7 @@ package enum ChatTimelineProjection {
     /// marks the turn's course.
     package static func isPinned(_ row: ChatRow) -> Bool {
         switch row.content {
-        case .plan, .questions, .user, .pending, .divider, .olderHistory:
+        case .plan, .questions, .user, .pending, .divider, .olderHistory, .swarm:
             true
         case .notice(let notice):
             switch notice.kind {
@@ -978,7 +1086,7 @@ package enum ChatTimelineProjection {
                 : String(localized: "\(n) images"))
         }
         if count(.todo) > 0 { parts.append(String(localized: "Updated the to-do list")) }
-        if case let n = count(.other), n > 0 {
+        if case let n = count(.other) + count(.coordination), n > 0 {
             parts.append(parts.isEmpty
                 ? (n == 1 ? String(localized: "Used \(n) tool") : String(localized: "Used \(n) tools"))
                 : (n == 1 ? String(localized: "\(n) other tool") : String(localized: "\(n) other tools")))

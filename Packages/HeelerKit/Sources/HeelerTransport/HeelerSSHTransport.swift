@@ -1486,6 +1486,14 @@ package actor HeelerSSHTransport: Transport {
         return String(decoding: result.stdout, as: UTF8.self)
     }
 
+    package func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String {
+        let result = try await runBoundedScript(
+            script, feature: String(localized: "Chat"), deadline: .seconds(8), remoteSeconds: 6,
+            timeoutMarkerPrefix: "__HEELER_AGY_MEMBERS_TIMEOUT_", timedOut: .hostFileTimedOut,
+            priority: isAnswer ? .interactive : .background)
+        return String(decoding: result.stdout, as: UTF8.self)
+    }
+
     package func runAgentMessage(_ script: Data) async throws -> String {
         let result = try await runBoundedScript(
             script, feature: String(localized: "Chat"), deadline: .seconds(14), remoteSeconds: 12,
@@ -6084,6 +6092,23 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         }
         guard result.exitStatus == 0 else { throw HostTranscriptSkim.Failure.unusable }
         return try HostTranscriptSkim.parse(stdout: result.stdout, request: request)
+    }
+
+    package func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
+        guard !transcriptSkimUnavailable, try await hostPlatform() == .posix, !transcriptSkimUnavailable else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        let result = try await runBoundedScript(
+            HostSwarmScan.script(request), feature: String(localized: "Chat"),
+            deadline: HostSwarmScan.deadline, remoteSeconds: HostSwarmScan.remoteSeconds,
+            timeoutMarkerPrefix: "__HEELER_SWARM_SCAN_TIMEOUT_", timedOut: .hostFileTimedOut,
+            priority: .background)
+        if result.exitStatus == HostSwarmScan.unavailableStatus {
+            transcriptSkimUnavailable = true
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        guard result.exitStatus == 0 else { throw HostSwarmScan.Failure.unusable }
+        return try HostSwarmScan.parse(stdout: result.stdout, request: request)
     }
 
     private func runWindowsProcessRead(_ command: String) async throws -> GitExecResult {

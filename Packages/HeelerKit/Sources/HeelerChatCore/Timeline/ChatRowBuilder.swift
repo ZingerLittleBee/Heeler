@@ -272,6 +272,8 @@ package actor ChatRowBuilder {
             }
         case .turnHeader:
             return 10
+        case .swarm(let row):
+            return row.kind == .passed ? 0 : 10
         case .divider:
             return 20
         case .olderHistory:

@@ -18,8 +18,9 @@ struct ChatSideChatPanel: View {
     let isFullScreen: Bool
     let showsTopEdge: Bool
     let screenMargins: EdgeInsets
+    let widths: ChatSideChatWidths
     let keyboardLift: () -> CGFloat
-    let pull: ChatSideChatPull
+    let pull: ChatPanelPull
     let textSize: DynamicTypeSize
     let font: ChatFontOption
     let didFocus: () -> Void
@@ -40,22 +41,15 @@ struct ChatSideChatPanel: View {
     @State private var holdsEnd = false
     @State private var pullTarget: PullTarget?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.themeColors) private var themeColors
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
     @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
 
-    static let motion = Animation.spring(response: 0.32, dampingFraction: 0.9)
-
-    private static let cardCornerRadius: CGFloat = 24
-    private static let fullScreenCornerRadius: CGFloat = 38
-    private static let grabberInset: CGFloat = 12
     private static let horizontalPadding: CGFloat = 18
     private static let barPadding: CGFloat = 12
     private static let buttonInset: CGFloat = 6
     private static let fieldPadding: CGFloat = 4
-    private static let pullDistance: CGFloat = 120
     private static let suggestionSpacing: CGFloat = 8
 
     private enum PullTarget {
@@ -64,7 +58,6 @@ struct ChatSideChatPanel: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 if !isCondensed {
@@ -77,42 +70,33 @@ struct ChatSideChatPanel: View {
                     .fontDesign(font.design)
                 separator
                 inputBar
-                    .modifier(ReadingColumn(isLimited: isFullScreen))
+                    .modifier(ChatPanelReadingColumn())
                     .geometryGroup()
+                    .layoutPriority(1)
             }
         }
-        .clipShape(shape.inset(by: isFullScreen ? -max(screenMargins.leading, screenMargins.trailing) : 0))
-        .background {
-            ChatSideChatSurface(
-                cornerRadius: cornerRadius, color: panelColors.background, isFullScreen: isFullScreen,
-                showsTopEdge: showsTopEdge, isRecording: composer.voice.isInRecordingMode,
-                isDropTargeted: isDropTargeted, screenMargins: screenMargins, keyboardLift: keyboardLift)
-        }
-        .contentShape(.accessibility, shape)
-        .contentShape(.interaction, shape.inset(by: isFullScreen ? -(screenMargins.bottom + cornerRadius) : 0))
-        .overlay(alignment: .top) {
-            KeyboardPullGrabber(
-                isKeyboardPresented: !isFullScreen && isFieldFocused && isKeyboardUp,
-                isAlwaysVisible: isFullScreen && showsTopEdge,
+        .modifier(
+            ChatPanelChrome(
+                identifier: "chat.side-chat.panel",
+                isFullScreen: isFullScreen,
+                showsTopEdge: showsTopEdge,
+                isModalInFullScreen: true,
+                screenMargins: screenMargins,
+                underlap: keyboardLift,
+                pull: pull,
+                isRecording: composer.voice.isInRecordingMode,
+                isDropTargeted: isDropTargeted,
+                isKeyboardPresented: isFieldFocused && isKeyboardUp,
                 hideKeyboard: { isFieldFocused = false },
-                pullUp: { setFullScreen(true) })
-                .onTapGesture(perform: close)
-                .geometryGroup()
-                .offset(x: isFullScreen ? (screenMargins.trailing - screenMargins.leading) / 2 : 0)
-        }
-        .gesture(fullScreenPull)
-        .animation(reduceMotion ? nil : Self.motion, value: thread.entries)
-        .animation(reduceMotion ? nil : Self.motion, value: isCondensed)
-        .animation(reduceMotion ? nil : Self.motion, value: composer.imageAttachments.map(\.id))
-        .animation(reduceMotion ? nil : Self.motion, value: showsVoiceRecorder)
-        .animation(reduceMotion ? nil : Self.motion, value: showsVoiceFailure)
-        .animation(reduceMotion ? nil : Self.motion, value: showsStagingStatus)
-        .environment(\.themeColors, panelColors)
-        .offset(y: pull.offset)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(isFullScreen ? .isModal : [])
-        .accessibilityIdentifier("chat.side-chat.panel")
-        .accessibilityAction(.escape, close)
+                setFullScreen: setFullScreen,
+                close: close)
+        )
+        .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: thread.entries)
+        .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: isCondensed)
+        .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: composer.imageAttachments.map(\.id))
+        .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: showsVoiceRecorder)
+        .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: showsVoiceFailure)
+        .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: showsStagingStatus)
         .onAppear {
             if focusesOnAppear, heldReason == nil { isFieldFocused = true }
         }
@@ -142,18 +126,6 @@ struct ChatSideChatPanel: View {
         collapse()
     }
 
-    private var cornerRadius: CGFloat {
-        isFullScreen ? Self.fullScreenCornerRadius : Self.cardCornerRadius
-    }
-
-    private var panelColors: ThemeColors {
-        ThemeColors(
-            colorScheme: themeColors.colorScheme,
-            background: colorScheme == .dark ? themeColors.raised : themeColors.background,
-            raised: ThemeVeil.strip,
-            diffSurface: themeColors.diffSurface)
-    }
-
     private var separator: some View {
         Divider()
             .padding(.leading, isFullScreen ? -screenMargins.leading : 0)
@@ -165,23 +137,24 @@ struct ChatSideChatPanel: View {
     }
 
     private func header(_ proxy: ScrollViewProxy) -> some View {
-        HStack(spacing: 0) {
-            title(proxy)
-            if !thread.isEmpty {
-                moreMenu
+        ChatPanelInset(top: isFullScreen && showsTopEdge ? ChatPanelChrome.grabberInset : 0, scale: displayScale) {
+            HStack(spacing: 0) {
+                title(proxy)
+                if !thread.isEmpty {
+                    moreMenu
+                }
+                fullScreenButton
+                collapseButton
             }
-            fullScreenButton
-            collapseButton
+            .padding(.leading, Self.horizontalPadding)
+            .padding(.trailing, 6)
+            .frame(minHeight: 44)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
-        .padding(.leading, Self.horizontalPadding)
-        .padding(.trailing, 6)
-        .frame(minHeight: 44)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(.top, isFullScreen && showsTopEdge ? Self.grabberInset : 0)
         .contentShape(.rect)
         .onTapGesture(perform: close)
         .gesture(headerPull, isEnabled: !isFullScreen)
-        .modifier(ReadingColumn(isLimited: isFullScreen))
+        .modifier(ChatPanelReadingColumn())
         .overlay(alignment: .bottom) {
             separator.opacity(isScrolledUnderHeader ? 1 : 0)
         }
@@ -208,7 +181,7 @@ struct ChatSideChatPanel: View {
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(.rect)
                         .onTapGesture {
-                            withAnimation(reduceMotion ? nil : Self.motion) { revealLatest(proxy) }
+                            withAnimation(reduceMotion ? nil : ChatPanelMotion.spring) { revealLatest(proxy) }
                         }
                         .accessibilityAddTraits([.isHeader, .isButton])
                         .accessibilityHint(Text("Scrolls to this question"))
@@ -225,6 +198,7 @@ struct ChatSideChatPanel: View {
             }
             .lineLimit(1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: pinnedEntry?.id)
+            .modifier(ChatSideChatSettledText(widths: widths))
         }
         .padding(.trailing, 8)
     }
@@ -245,7 +219,7 @@ struct ChatSideChatPanel: View {
                         isFieldFocused = false
                     }
                 case .panel:
-                    pull.offset = distance > 0 ? distance : -AgentComposerKeyboardPull.grabberOffset(translation: -distance)
+                    pull.follow(distance)
                 }
             }
             .onEnded { value in
@@ -255,44 +229,25 @@ struct ChatSideChatPanel: View {
             }
     }
 
-    private var fullScreenPull: ChatSideChatPullDown {
-        ChatSideChatPullDown(
-            isEnabled: isFullScreen,
-            changed: { pull.offset = max(0, $0) },
-            ended: { endPull(at: $0) })
-    }
-
     private func endPull(at distance: CGFloat) {
-        if distance > Self.pullDistance {
-            close()
-            return
-        }
-        if distance < -Self.pullDistance, !isFullScreen { setFullScreen(true) }
-        withAnimation(reduceMotion ? nil : Self.motion) { pull.offset = 0 }
+        pull.end(
+            at: distance, isFullScreen: isFullScreen, reduceMotion: reduceMotion,
+            setFullScreen: setFullScreen, close: close)
     }
 
     private var fullScreenButton: some View {
-        Button {
-            setFullScreen(!isFullScreen)
-        } label: {
-            glyph(isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                .contentTransition(.symbolEffect(.replace))
-                .geometryGroup()
-        }
-        .buttonStyle(.plain)
-        .hoverEffect(.highlight)
-        .accessibilityLabel(isFullScreen ? Text("Exit Full Screen") : Text("Full Screen"))
-        .accessibilityIdentifier("chat.side-chat.full-screen")
+        ChatPanelHeaderButton(
+            systemImage: isFullScreen
+                ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+            label: isFullScreen ? "Exit Full Screen" : "Full Screen",
+            identifier: "chat.side-chat.full-screen",
+            action: { setFullScreen(!isFullScreen) })
     }
 
     private var collapseButton: some View {
-        Button(action: close) {
-            glyph("chevron.down")
-        }
-        .buttonStyle(.plain)
-        .hoverEffect(.highlight)
-        .accessibilityLabel(Text("Collapse Side Chat"))
-        .accessibilityIdentifier("chat.side-chat.collapse")
+        ChatPanelHeaderButton(
+            systemImage: "chevron.down", label: "Collapse Side Chat",
+            identifier: "chat.side-chat.collapse", action: close)
     }
 
     private var moreMenu: some View {
@@ -315,7 +270,7 @@ struct ChatSideChatPanel: View {
             }
             .disabled(isSending)
         } label: {
-            glyph("ellipsis")
+            ChatPanelHeaderGlyph(systemImage: "ellipsis")
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
@@ -323,16 +278,8 @@ struct ChatSideChatPanel: View {
         .accessibilityIdentifier("chat.side-chat.more")
     }
 
-    private func glyph(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .frame(width: 40, height: 44)
-            .contentShape(.rect)
-    }
-
     private func content(_ proxy: ScrollViewProxy) -> some View {
-        ContentHeightLayout(fillsHeight: isFullScreen) {
+        ChatSideChatContentLayout(widths: widths) {
             ScrollView {
                 Group {
                     if thread.isEmpty {
@@ -343,7 +290,7 @@ struct ChatSideChatPanel: View {
                             .transition(.replacingText)
                     }
                 }
-                .modifier(ReadingColumn(isLimited: isFullScreen))
+                .modifier(ChatPanelReadingColumn())
             }
             .scrollClipDisabled()
             .scrollBounceBehavior(.basedOnSize)
@@ -355,7 +302,7 @@ struct ChatSideChatPanel: View {
                 isScrolledUnderHeader = isUnder
             }
             .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
-                if new.viewportHeight < old.viewportHeight {
+                if new.viewportHeight < old.viewportHeight || new.contentWidth != old.contentWidth {
                     if old.showsEnd { holdsEnd = true }
                     guard holdsEnd, new.contentHeight > new.viewportHeight, let last = thread.entries.last
                     else { return }
@@ -367,12 +314,13 @@ struct ChatSideChatPanel: View {
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { holdsEnd = false }
             }
+            .transaction(value: widths.settled) { $0.animation = nil }
         }
         .clipped()
         .padding(.top, isCondensed ? 12 : 0)
         .onAppear { revealLatest(proxy) }
         .onChange(of: thread.entries.last.map(RevealKey.init)) {
-            withAnimation(reduceMotion ? nil : Self.motion) { revealLatest(proxy) }
+            withAnimation(reduceMotion ? nil : ChatPanelMotion.spring) { revealLatest(proxy) }
         }
     }
 
@@ -626,6 +574,7 @@ struct ChatSideChatPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(ChatSideChatSettledText(widths: widths))
         .padding(.vertical, Self.fieldPadding)
     }
 
@@ -770,23 +719,19 @@ private extension ChatSideChat.Entry {
 }
 
 private extension AnyTransition {
-    static var replacingText: AnyTransition {
-        .asymmetric(
-            insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)),
-            removal: .opacity.animation(.easeOut(duration: 0.1)))
-    }
-
     static var replacingDraft: AnyTransition {
         .asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.1)))
     }
 }
 
 private struct ScrollExtent: Equatable {
+    let contentWidth: CGFloat
     let contentHeight: CGFloat
     let viewportHeight: CGFloat
     let offset: CGFloat
 
     init(_ geometry: ScrollGeometry) {
+        contentWidth = geometry.contentSize.width
         contentHeight = geometry.contentSize.height
         viewportHeight = geometry.containerSize.height
         offset = geometry.contentOffset.y
@@ -794,81 +739,6 @@ private struct ScrollExtent: Equatable {
 
     var showsEnd: Bool {
         offset + viewportHeight >= contentHeight - 1
-    }
-}
-
-private struct ReadingColumn: ViewModifier {
-    let isLimited: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .frame(maxWidth: isLimited ? ChatTimelineMetrics.maximumContentWidth : .infinity)
-            .frame(maxWidth: .infinity)
-    }
-}
-
-private struct ChatSideChatSurface: View {
-    let cornerRadius: CGFloat
-    let color: Color
-    let isFullScreen: Bool
-    let showsTopEdge: Bool
-    let isRecording: Bool
-    let isDropTargeted: Bool
-    let screenMargins: EdgeInsets
-    let keyboardLift: () -> CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let cardOpacity: Double = 0.92
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        Group {
-            if #available(iOS 26, *) {
-                Color.clear.glassEffect(.regular, in: shape)
-            } else {
-                shape.fill(.ultraThinMaterial)
-            }
-        }
-        .overlay {
-            shape.fill(color.opacity(isFullScreen ? 1 : Self.cardOpacity))
-                .shadow(color: .black.opacity(isFullScreen && !showsTopEdge ? 0 : 0.12), radius: 20, y: 6)
-        }
-        .overlay {
-            outline(shape, color: Color(uiColor: .systemRed), isShown: isRecording)
-            outline(shape, color: Color.accentColor.opacity(0.72), isShown: isDropTargeted)
-        }
-        .padding(outset)
-    }
-
-    private func outline(_ shape: RoundedRectangle, color: Color, isShown: Bool) -> some View {
-        shape.stroke(color, lineWidth: 1.5)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                $0.opacity(isShown && !isFullScreen ? 1 : 0)
-            }
-    }
-
-    private var outset: EdgeInsets {
-        guard isFullScreen else { return EdgeInsets() }
-        return EdgeInsets(
-            top: showsTopEdge ? 0 : -(screenMargins.top + cornerRadius), leading: -screenMargins.leading,
-            bottom: -(screenMargins.bottom + keyboardLift() + cornerRadius), trailing: -screenMargins.trailing)
-    }
-}
-
-private struct ContentHeightLayout: Layout {
-    let fillsHeight: Bool
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let content = subviews.first else { return .zero }
-        let ideal = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        return CGSize(
-            width: proposal.width ?? ideal.width,
-            height: fillsHeight
-                ? proposal.height ?? ideal.height : min(ideal.height, proposal.height ?? ideal.height))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -983,7 +853,7 @@ private struct ChatSideChatDisclosureStyle: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(reduceMotion ? nil : ChatSideChatPanel.motion) { configuration.isExpanded.toggle() }
+                withAnimation(reduceMotion ? nil : ChatPanelMotion.spring) { configuration.isExpanded.toggle() }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     configuration.label

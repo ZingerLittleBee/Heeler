@@ -31,6 +31,7 @@ struct ChatRowView: View {
     var expandedFiles: Set<String> = []
     let actions: ChatRowActions
     var selection: ChatTextSelection? = nil
+    @Environment(\.chatBubbleNotes) private var bubbleNotes
 
     var body: some View {
         let _ = PerfTrace.count("ChatRowView.body")
@@ -74,6 +75,12 @@ struct ChatRowView: View {
         case .user(let message):
             if let command = message.queuedShellCommand {
                 ChatQueuedShellCommandBubble(command: command)
+            } else if let bubbleNotes, let noted = bubbleNotes.note(for: row.id) {
+                ChatNotedBubble(
+                    id: noted.id, note: noted.note, notes: bubbleNotes,
+                    marked: row.precomputedMarkedText
+                        ?? ChatImageLink.marking(message.text, imagePaths: message.imagePaths),
+                    selection: selection)
             } else {
                 ChatUserBubble(message: message, precomputedMarked: row.precomputedMarkedText, selection: selection)
             }
@@ -116,6 +123,8 @@ struct ChatRowView: View {
             ChatTurnHeaderRow(header: header) { actions.toggle(row.id) }
         case .toolGroup(let group):
             ChatToolGroupRow(group: group) { actions.toggle(row.id) }
+        case .swarm(let swarm):
+            ChatSwarmTimelineRow(row: swarm, open: actions.openSwarm)
         }
     }
 
@@ -189,6 +198,9 @@ private struct ChatRowAccessibility: ViewModifier {
         case .turn(let id): "chat.turn.\(id.rawValue)"
         case .group(let id): "chat.group.\(id.rawValue)"
         case .liveGroup(let id): "chat.group.live.\(id.rawValue)"
+        case .swarm(let id, .started): "chat.swarm.started.\(id.rawValue)"
+        case .swarm(let id, .finished): "chat.swarm.finished.\(id.rawValue)"
+        case .swarm(let id, .passed): "chat.swarm.passed.\(id.rawValue)"
         }
     }
 }
@@ -204,10 +216,10 @@ private struct ChatBubble<Content: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Spacer(minLength: 48)
+            Spacer(minLength: ChatBubbleMetrics.leadingSpace)
             content
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, ChatBubbleMetrics.horizontalPadding)
+                .padding(.vertical, ChatBubbleMetrics.verticalPadding)
                 .background(Color(uiColor: .secondarySystemFill), in: .rect(cornerRadius: 18))
                 .modifier(ChatSendingMark(isSending: isSending, lineFont: .body, lineInset: 10))
         }
@@ -367,6 +379,90 @@ private struct ChatUserBubble: View {
 
 }
 
+private struct ChatNotedBubble: View {
+    let id: ChatEntryID
+    let note: ChatBubbleNotes.Note
+    let notes: ChatBubbleNotes
+    let marked: AttributedString
+    let selection: ChatTextSelection?
+    @Environment(\.chatImageOpener) private var imageOpener
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.chatFont) private var chatFont
+
+    var body: some View {
+        let text = String(marked.characters)
+        let isFoldable = notes.isFoldable(
+            id, text: text,
+            typography: ChatMarkdownLineMeter.typography(size: typeSize, weight: legibilityWeight, font: chatFont))
+        let isOpen = notes.isOpen(id)
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(verbatim: note.caption)
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .accessibilityHidden(true)
+                ChatBubble {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Group {
+                            if let selection {
+                                ChatSelectableText(
+                                    source: .message(marked, command: nil), hugs: true, selection: selection)
+                            } else {
+                                ChatMarkdownView.text(marked, in: .body, opensImages: imageOpener != nil)
+                                    .font(.body)
+                                    .lineLimit(isFoldable && !isOpen ? ChatBubbleNotes.foldedTo : nil)
+                                    .chatMessageLinks(opener: imageOpener)
+                            }
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: "\(note.caption), \(text)"))
+                        if isFoldable, selection == nil {
+                            foldButton(isOpen: isOpen)
+                        }
+                    }
+                }
+                if let status = note.status {
+                    ChatEchoStatusLabel(status: status)
+                        .padding(EdgeInsets(top: 1, leading: 12, bottom: 0, trailing: 4))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            if let footer = note.footer {
+                Text(verbatim: footer)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 34)
+            }
+        }
+    }
+
+    private func foldButton(isOpen: Bool) -> some View {
+        Button {
+            notes.toggle(id)
+        } label: {
+            Group {
+                if isOpen {
+                    Text("Show less")
+                } else {
+                    Text("Show all")
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(minHeight: 30)
+            .padding(.horizontal, ChatBubbleMetrics.horizontalPadding)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, -ChatBubbleMetrics.horizontalPadding)
+        .padding(.bottom, -7)
+        .accessibilityHidden(true)
+    }
+}
+
 extension ChatUserMessage {
     /// "You: text", then what the chips say.
     func accessibilityLabel(marked: AttributedString) -> String {
@@ -517,38 +613,72 @@ private struct ChatPendingBubble: View {
                     }
                 }
             }
-            if let status {
-                Label(status.text, systemImage: status.symbol)
-                    .font(.caption)
-                    .foregroundStyle(status.color)
-                    .multilineTextAlignment(.trailing)
+            if let status = ChatEchoStatus(echo.state) {
+                ChatEchoStatusLabel(status: status)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .combine)
     }
+}
 
-    private var status: (text: String, symbol: String, color: Color)? {
-        switch echo.state {
+struct ChatEchoStatus: Equatable {
+    var text: String
+    var symbol: String?
+    var color = Color.secondary
+
+    init(_ text: String, symbol: String? = nil, color: Color = .secondary) {
+        self.text = text
+        self.symbol = symbol
+        self.color = color
+    }
+
+    init?(_ state: ChatPendingEcho.State) {
+        switch state {
         case .sending, .sent:
-            nil
+            return nil
         case .queued:
-            (ChatUserMessage.queuedLabel, "clock", .secondary)
+            self.init(ChatUserMessage.queuedLabel, symbol: "clock")
         case .unconfirmed:
-            (String(localized: "Sent. It hasn't appeared in the conversation yet."), "clock", .secondary)
+            self.init(String(localized: "Sent. It hasn't appeared in the conversation yet."), symbol: "clock")
         case .outcomeUnknown:
-            (String(localized: "May or may not have reached the Agent. Check the terminal."), "exclamationmark.triangle", .orange)
+            self.init(
+                String(localized: "May or may not have reached the Agent. Check the terminal."),
+                symbol: "exclamationmark.triangle", color: .orange)
         case .failed(let reason):
-            (String(localized: "Not sent. \(reason)"), "exclamationmark.triangle", .errorInk)
+            self.init(String(localized: "Not sent. \(reason)"), symbol: "exclamationmark.triangle", color: .errorInk)
         case .notDelivered:
-            (String(localized: "Not delivered. The text is still in the Agent's input box."), "exclamationmark.triangle", .orange)
+            self.init(
+                String(localized: "Not delivered. The text is still in the Agent's input box."),
+                symbol: "exclamationmark.triangle", color: .orange)
         case .discarded:
-            (String(localized: "Not delivered. It's no longer in the Agent's input box."), "exclamationmark.triangle", .orange)
+            self.init(
+                String(localized: "Not delivered. It's no longer in the Agent's input box."),
+                symbol: "exclamationmark.triangle", color: .orange)
         case .refused(let refusal):
-            (refusal, "info.circle", .secondary)
+            self.init(refusal, symbol: "info.circle")
         case .misdirected:
-            (String(localized: "Sent, but the Agent recorded it in another session."), "exclamationmark.triangle", .orange)
+            self.init(
+                String(localized: "Sent, but the Agent recorded it in another session."),
+                symbol: "exclamationmark.triangle", color: .orange)
         }
+    }
+}
+
+private struct ChatEchoStatusLabel: View {
+    let status: ChatEchoStatus
+
+    var body: some View {
+        Group {
+            if let symbol = status.symbol {
+                Label(status.text, systemImage: symbol)
+            } else {
+                Text(verbatim: status.text)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(status.color)
+        .multilineTextAlignment(.trailing)
     }
 }
 
@@ -762,6 +892,104 @@ private struct ChatToolGroupRow: View {
     }
 }
 
+private struct ChatSwarmTimelineRow: View {
+    let row: ChatSwarmRow
+    let open: @MainActor (ChatSwarmPanelState.Target) -> Void
+
+    var body: some View {
+        if let target {
+            Button {
+                open(target)
+            } label: {
+                label(opens: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+            .accessibilityHint("Opens the swarm")
+            .accessibilityAddTraits(.isButton)
+        } else {
+            label(opens: false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(text)
+        }
+    }
+
+    @ViewBuilder
+    private func label(opens: Bool) -> some View {
+        switch row.kind {
+        case .started, .finished:
+            HStack(alignment: .firstTextBaseline, spacing: ChatTimelineMetrics.inlineIconSpacing) {
+                if row.kind == .finished {
+                    ChatInlineRowIcon(image: Image(systemName: "checkmark"), size: 13)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(ChatBackgroundWorkPalette.statusInk(.completed))
+                } else {
+                    ChatToolKindIcon(kind: .coordination)
+                }
+                Text(verbatim: text)
+                    .monospacedDigit()
+                if opens { chevron }
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .contentShape(.rect)
+        case .passed:
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(verbatim: text)
+                    .multilineTextAlignment(.trailing)
+                if opens { chevron.imageScale(.small) }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(EdgeInsets(top: 4, leading: 12, bottom: 6, trailing: 4))
+            .contentShape(.rect)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.caption2.weight(.semibold))
+    }
+
+    private var text: String {
+        switch row.subject {
+        case .started(let tasks):
+            String(
+                localized: "Started \(tasks) tasks",
+                comment: "Chat row under a message: how many tasks the Agent gave to swarm members in reply")
+        case .finished(let text):
+            text
+        case .passed(let members):
+            if let member = members.first, members.count == 1 {
+                String(
+                    localized: "Passed to \(member)",
+                    comment: "Under a message in Chat: the swarm member the Agent passed the message on to")
+            } else {
+                String(
+                    localized: "Passed to \(members.count) members",
+                    comment: "Under a message in Chat: how many swarm members the Agent passed the message on to")
+            }
+        }
+    }
+
+    private var target: ChatSwarmPanelState.Target? {
+        switch row.subject {
+        case .started, .finished:
+            row.round.map { ChatSwarmPanelState.Target.round($0) }
+        case .passed(let members):
+            if let member = members.first, members.count == 1 {
+                .member(member, roundID: row.round)
+            } else {
+                .members(members, roundID: row.round)
+            }
+        }
+    }
+}
+
 extension ChatSubagentPresentation {
     static let icon = Image("LucideBot").renderingMode(.template)
 }
@@ -936,12 +1164,12 @@ private struct ChatToolRow: View {
     private var titleText: some View {
         let base = Text(verbatim: tool.title)
             .font(.subheadline)
-            .modifier(ChatFontDesign(isCode: titleIsCode))
+            .modifier(ChatFontDesign(isCode: tool.titleIsCode))
             .lineLimit(canExpand && isExpanded ? nil : 1)
         if needsTitleTruncationProbe {
             base.modifier(
                 ChatTextTruncationProbe(
-                    text: tool.title, font: .subheadline, isCode: titleIsCode, lineLimit: 1,
+                    text: tool.title, font: .subheadline, isCode: tool.titleIsCode, lineLimit: 1,
                     trailingAllowance: titleIsTruncated ? 16 : 0,
                     isTruncated: $titleIsTruncated))
         } else {
@@ -965,17 +1193,6 @@ private struct ChatToolRow: View {
         case (false, false, true): String(localized: "Shows the output")
         case (true, false, false): String(localized: "Hides the details")
         case (false, false, false): String(localized: "Shows the details")
-        }
-    }
-
-    /// Commands, paths and patterns read as code. A command row with a
-    /// subtitle is titled by its description, and the command moves below,
-    /// unless the program put its description there (`subtitleIsProse`).
-    private var titleIsCode: Bool {
-        switch tool.kind {
-        case .command: tool.subtitleIsProse == true || (tool.subtitle?.isEmpty ?? true)
-        case .fileEdit, .fileWrite, .fileRead, .search, .listing: true
-        default: false
         }
     }
 
@@ -1103,6 +1320,7 @@ private struct ChatToolRow: View {
         case .todo: Image(systemName: "checklist")
         case .mcp: Image(systemName: "puzzlepiece.extension")
         case .image: Image(systemName: "photo")
+        case .coordination: Image(systemName: "point.3.connected.trianglepath.dotted")
         case .other: Image(systemName: "wrench.and.screwdriver")
         }
     }
@@ -1141,7 +1359,20 @@ private struct ChatInlineRowIcon: View {
     }
 }
 
-private struct ChatToolKindIcon: View {
+extension ChatToolActivity {
+    /// Commands, paths and patterns read as code. A command row with a
+    /// subtitle is titled by its description, and the command moves below,
+    /// unless the program put its description there (`subtitleIsProse`).
+    var titleIsCode: Bool {
+        switch kind {
+        case .command: subtitleIsProse == true || (subtitle?.isEmpty ?? true)
+        case .fileEdit, .fileWrite, .fileRead, .search, .listing: true
+        default: false
+        }
+    }
+}
+
+struct ChatToolKindIcon: View {
     let kind: ChatToolActivity.Kind
 
     var body: some View {
@@ -1200,7 +1431,7 @@ private struct ChatRunningSpinner: View {
     }
 }
 
-private struct ChatToolStatusBadge: View {
+struct ChatToolStatusBadge: View {
     let status: ChatToolActivity.Status
     let exitCode: Int?
     /// Set only where the status agrees: `allowed` on a call that ran,

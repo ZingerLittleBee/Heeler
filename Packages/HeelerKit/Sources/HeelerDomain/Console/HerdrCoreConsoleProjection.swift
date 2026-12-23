@@ -2229,6 +2229,17 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         return ClaudePermissionMode.Launch(pid: pid, facts: facts)
     }
 
+    package func agyProcessIDs(paneID: String) async throws -> [Int] {
+        guard hasInventory, departedAgentsByPane[paneID] == nil else { return [] }
+        let core = inventoryCore
+        let record = try await inventoryTransport().terminalRecord(paneID)
+        let binder = chatBinder(paneID: paneID, program: .agy, core: core)
+        guard let tree = try await binder.readTerminalProcesses(of: record, ask: .init()),
+            binder.agentProcess(in: tree) != nil, inventoryCore == core
+        else { return [] }
+        return tree.facts.keys.compactMap { Int($0) }
+    }
+
     private func chatBinder(paneID: String, program: ChatProgram, core: String?) -> HerdrCoreSessionBinder {
         let session = session
         return HerdrCoreSessionBinder(
@@ -2461,6 +2472,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         }
         files.skimTranscript = { request in
             try await session.withTransport { $0.hostServices }.skimTranscript(request)
+        }
+        files.scanSwarm = { request in
+            try await session.withTransport { $0.hostServices }.scanSwarm(request)
         }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await session.withTransport { $0.hostServices }.readHostFileHeadAndTailResult(
