@@ -86,6 +86,10 @@ package final class ChatSwarmPanelState {
     package var filteredPlace: Place?
     package var acknowledged: Set<Notice> = []
     package var lastVisitedRound: Int?
+    package internal(set) var showsColumns = false
+    var sawFinishedRound = false
+    var pageTakesMessages = true
+    var heldSections: [Int: [AgySwarmRound.Section]] = [:]
     package private(set) var revealRequest: RevealRequest?
     package private(set) var conversationFollowRequest = 0
 
@@ -114,6 +118,10 @@ package final class ChatSwarmPanelState {
         filteredPlace = nil
         acknowledged = []
         lastVisitedRound = nil
+        showsColumns = false
+        sawFinishedRound = false
+        pageTakesMessages = true
+        heldSections = [:]
         revealRequest = nil
     }
 }
