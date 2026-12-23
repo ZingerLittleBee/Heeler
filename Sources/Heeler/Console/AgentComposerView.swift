@@ -670,7 +670,7 @@ struct AgentComposerView: View {
     }
 
     private func rowButtons(_ side: [ComposerButton]) -> [ComposerButton] {
-        side.filter { isCollapsed ? $0.showsWhenFolded : $0 != .model && $0 != .effort }
+        side.filter { !isCollapsed || $0.showsWhenFolded }
     }
 
     private func rowButton(_ button: ComposerButton) -> some View {
@@ -965,18 +965,29 @@ struct AgentComposerView: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
+            if isSingleRow {
                 Image(systemName: systemImage)
-                Text(verbatim: picker.pendingTitle ?? picker.title)
-                    .lineLimit(1)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(secondaryActionTint)
+                    .frame(width: 32, height: 32)
+                    .background(secondaryActionTint.opacity(0.14), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+                    .accessibilityLabel(Text(verbatim: picker.pendingTitle ?? picker.title))
+            } else {
+                HStack(spacing: 4) {
+                    Image(systemName: systemImage)
+                    Text(verbatim: picker.pendingTitle ?? picker.title)
+                        .lineLimit(1)
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(secondaryActionTint)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 32)
+                .background(secondaryActionTint.opacity(0.14), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(.capsule)
             }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(secondaryActionTint)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 32)
-            .background(secondaryActionTint.opacity(0.14), in: Capsule())
-            .frame(minHeight: 44)
-            .contentShape(.capsule)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -1472,51 +1483,61 @@ private struct AgentComposerMentionSuggestions: View {
                         .textCase(.uppercase)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    Button(action: onDismiss) {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dismiss Agent Suggestions")
+                    dismissButton
                 }
                 .padding(.horizontal, 14)
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(targets) { target in
-                        Button {
-                            onSelect(target)
-                        } label: {
-                            HStack {
-                                Text(verbatim: target.paneID)
-                                    .font(.body.monospaced())
-                                Text(verbatim: target.name)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
+            HStack(alignment: .top, spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(targets) { target in
+                            Button {
+                                onSelect(target)
+                            } label: {
+                                HStack {
+                                    Text(verbatim: target.paneID)
+                                        .font(.body.monospaced())
+                                    Text(verbatim: target.name)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .contentShape(.rect)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .contentShape(.rect)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                    }
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        listHeight = height
                     }
                 }
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { height in
-                    listHeight = height
+                .frame(minHeight: 0, maxHeight: min(listHeight, Self.maximumListHeight))
+                .scrollBounceBehavior(.basedOnSize)
+                if !showsTitle {
+                    dismissButton
+                        .padding(.trailing, 14)
                 }
             }
-            .frame(minHeight: 0, maxHeight: min(listHeight, Self.maximumListHeight))
-            .scrollBounceBehavior(.basedOnSize)
             Divider()
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Agent Suggestions")
+    }
+
+    private var dismissButton: some View {
+        Button(action: onDismiss) {
+            Image(systemName: "xmark")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dismiss Agent Suggestions")
     }
 }
 

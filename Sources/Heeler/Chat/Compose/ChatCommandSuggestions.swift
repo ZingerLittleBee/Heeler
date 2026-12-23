@@ -23,40 +23,49 @@ struct ChatCommandSuggestions: View {
                         .textCase(.uppercase)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    Button {
-                        onDismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dismiss Commands")
+                    dismissButton
                 }
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(commands) { @Sendable command in
-                        MainActorContent {
-                            row(for: command)
+            HStack(alignment: .top, spacing: 8) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(commands) { @Sendable command in
+                            MainActorContent {
+                                row(for: command)
+                            }
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        listHeight = height
+                    }
                 }
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { height in
-                    listHeight = height
+                .frame(minHeight: 0, maxHeight: min(listHeight, Self.maximumListHeight))
+                .scrollBounceBehavior(.basedOnSize)
+                if !showsTitle {
+                    dismissButton
                 }
             }
-            .frame(minHeight: 0, maxHeight: min(listHeight, Self.maximumListHeight))
-            .scrollBounceBehavior(.basedOnSize)
             Divider()
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Commands")
         .accessibilityIdentifier("chat.command-menu")
+    }
+
+    private var dismissButton: some View {
+        Button {
+            onDismiss()
+        } label: {
+            Image(systemName: "xmark")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dismiss Commands")
     }
 
     private func row(for command: ChatCommand) -> some View {
