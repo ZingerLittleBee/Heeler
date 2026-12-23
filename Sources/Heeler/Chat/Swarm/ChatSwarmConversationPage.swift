@@ -76,6 +76,7 @@ private struct ChatSwarmMemberPage: View {
     @State private var mergedRevision = -1
     @State private var opening: Opening?
     @State private var isPlaced = false
+    @State private var placement = 0
     @State private var earlierPages = 0
     @State private var earlierRevision = -1
     @State private var stopsLookingForStart = false
@@ -142,6 +143,7 @@ private struct ChatSwarmMemberPage: View {
                 font: font,
                 actions: timelineActions
             )
+            .id(placement)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { width in
@@ -327,8 +329,13 @@ private struct ChatSwarmMemberPage: View {
             captions[last]?.footer = Self.noSteps
         }
         notes.show(captions)
+        let wasSettled = isSettled
         conversation = merged
         conversationRevision &+= 1
+        guard wasSettled, !isSettled else { return }
+        isPlaced = false
+        earlierPages = 0
+        placement &+= 1
     }
 
     private func lookForStart() {
@@ -347,7 +354,7 @@ private struct ChatSwarmMemberPage: View {
     }
 
     private func place() {
-        guard !isPlaced else { return }
+        guard !isPlaced, isSettled else { return }
         if case .post(let post)? = opening, let conversation, let controller = bottomEdge.controller {
             let brief = ChatSwarmConversation.entryID(ofPost: post)
             let target = conversation.received[brief] == nil ? conversation.entries.first?.id : brief
