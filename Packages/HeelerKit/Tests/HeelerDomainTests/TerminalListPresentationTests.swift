@@ -8,7 +8,7 @@ import HeelerCoreTestSupport
 import HeelerDomainTestSupport
 
 @MainActor
-@Suite("Terminal list workspace pinning")
+@Suite("Terminal list pinning")
 struct TerminalListPresentationTests {
     private func makeShell(host: Host, workspaceID: String, paneID: String, order: Int) -> ConsoleTerminal {
         ConsoleTerminal(
@@ -35,7 +35,8 @@ struct TerminalListPresentationTests {
         hosts: [Host],
         terminals: [ConsoleTerminal],
         workspacesByHost: [Host.ID: [ConsoleWorkspace]],
-        workspacePins: PinnedWorkspacesStore
+        workspacePins: PinnedWorkspacesStore,
+        terminalPins: PinnedAgentsStore? = nil
     ) -> TerminalListProjection {
         TerminalListProjection(
             hosts: hosts,
@@ -46,7 +47,73 @@ struct TerminalListPresentationTests {
             hostStandingFailures: [:],
             hostsAwaitingSnapshot: [],
             hostSyncErrors: [:],
-            pinnedWorkspaceRanks: workspacePins.ranksSnapshot())
+            pinnedWorkspaceRanks: workspacePins.ranksSnapshot(),
+            pinnedPaneRanks: terminalPins?.ranksSnapshot() ?? [:])
+    }
+
+    @Test func pinnedShellLeadsItsCardAndLiftsTheCardBelowPinnedWorkspaces() {
+        let host = Host.fixture(name: "alpha")
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        workspacePins.togglePin(hostID: host.id, primaryKey: "c")
+        let terminalPins = PinnedAgentsStore(defaults: InMemoryUserDefaults())
+        terminalPins.togglePin(hostID: host.id, paneID: "b:p2")
+
+        let projection = makeProjection(
+            hosts: [host],
+            terminals: [
+                makeShell(host: host, workspaceID: "a", paneID: "a:p1", order: 0),
+                makeShell(host: host, workspaceID: "b", paneID: "b:p1", order: 1),
+                makeShell(host: host, workspaceID: "b", paneID: "b:p2", order: 2),
+                makeShell(host: host, workspaceID: "c", paneID: "c:p1", order: 3),
+            ],
+            workspacesByHost: [
+                host.id: [
+                    ConsoleWorkspace(id: "a", label: "a", order: 0),
+                    ConsoleWorkspace(id: "b", label: "b", order: 1),
+                    ConsoleWorkspace(id: "c", label: "c", order: 2),
+                ]
+            ],
+            workspacePins: workspacePins,
+            terminalPins: terminalPins)
+
+        for listed in [projection.workspaces(), projection.hostGroups().flatMap(\.workspaces)] {
+            #expect(listed.map(\.workspaceID) == ["c", "b", "a"])
+            #expect(listed[1].terminals.map(\.paneID) == ["b:p2", "b:p1"])
+            #expect(listed[1].pinnedPaneIDs == ["b:p2"])
+            #expect(!listed[1].isPinned)
+        }
+    }
+
+    @Test func terminalPinSurvivesAReloadAndUnpinRestoresTabOrder() {
+        let host = Host.fixture(name: "alpha")
+        let defaults = InMemoryUserDefaults()
+        PinnedAgentsStore(defaults: defaults).togglePin(hostID: host.id, paneID: "a:p2")
+        let terminalPins = PinnedAgentsStore(defaults: defaults)
+        let listed = {
+            self.makeProjection(
+                hosts: [host],
+                terminals: [
+                    self.makeShell(host: host, workspaceID: "a", paneID: "a:p1", order: 0),
+                    self.makeShell(host: host, workspaceID: "a", paneID: "a:p2", order: 1),
+                ],
+                workspacesByHost: [host.id: [ConsoleWorkspace(id: "a", label: "a", order: 0)]],
+                workspacePins: PinnedWorkspacesStore(defaults: InMemoryUserDefaults()),
+                terminalPins: terminalPins
+            ).workspaces().first?.terminals.map(\.paneID)
+        }
+
+        #expect(listed() == ["a:p2", "a:p1"])
+        terminalPins.togglePin(hostID: host.id, paneID: "a:p2")
+        #expect(listed() == ["a:p1", "a:p2"])
+    }
+
+    @Test func pinMenuLabelsNameWhatTheyPin() {
+        #expect(PinMenuCopy.agent(isPinned: false) == "Pin Agent")
+        #expect(PinMenuCopy.agent(isPinned: true) == "Unpin Agent")
+        #expect(PinMenuCopy.terminal(isPinned: false) == "Pin Terminal")
+        #expect(PinMenuCopy.terminal(isPinned: true) == "Unpin Terminal")
+        #expect(PinMenuCopy.workspace(isPinned: false) == "Pin Workspace")
+        #expect(PinMenuCopy.workspace(isPinned: true) == "Unpin Workspace")
     }
 
     @Test func byWorkspaceFloatsPinnedGloballyByPinRankAcrossHosts() {
@@ -107,6 +174,54 @@ struct TerminalListPresentationTests {
 
         let groups = projection.hostGroups()
         #expect(groups.map { $0.workspaces.map(\.workspaceID) } == [["a2", "a1"], ["b2", "b1", "b0"]])
+    }
+
+    @Test func allTerminalsListsShellsFlatWithPinnedWorkspacesFirst() {
+        let host = Host.fixture(name: "alpha")
+        let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())
+        workspacePins.togglePin(hostID: host.id, primaryKey: "b")
+
+        let projection = makeProjection(
+            hosts: [host],
+            terminals: [
+                makeShell(host: host, workspaceID: "b", paneID: "b:p1", order: 1),
+                makeShell(host: host, workspaceID: "a", paneID: "a:p1", order: 0),
+                makeShell(host: host, workspaceID: "c", paneID: "c:p1", order: 2),
+            ],
+            workspacesByHost: [:],
+            workspacePins: workspacePins)
+
+        #expect(projection.shells().map(\.paneID) == ["b:p1", "a:p1", "c:p1"])
+        #expect(projection.shells(searchQuery: "/work/c").map(\.paneID) == ["c:p1"])
+    }
+
+    @Test func overviewScopeSplitsAgentsFromTerminals() {
+        let host = Host.fixture(name: "alpha")
+        let shell = makeShell(host: host, workspaceID: "a", paneID: "a:p1", order: 0)
+        let agent = ConsoleTerminal(
+            hostID: host.id,
+            hostName: host.displayName,
+            pane: PaneInfo(
+                agentStatus: .idle,
+                focused: false,
+                paneID: "a:p2",
+                revision: 1,
+                tabID: "a:t2",
+                terminalID: "term-a:p2",
+                workspaceID: "a",
+                agent: "claude",
+                cwd: "/work/a"),
+            workspaceLabel: "a",
+            tabLabel: "agent",
+            workspaceOrder: 0,
+            tabPosition: 1,
+            snapshotOrder: 1,
+            snapshotAgentKind: "claude")
+        let panes = [agent, shell]
+
+        #expect(TerminalOverviewScope.all.shown(panes) == panes)
+        #expect(TerminalOverviewScope.agents.shown(panes) == [agent])
+        #expect(TerminalOverviewScope.terminals.shown(panes) == [shell])
     }
 
     @Test func sharedRepositoryKeyPinsLinkedWorktreesAcrossAgentsAndTerminals() {

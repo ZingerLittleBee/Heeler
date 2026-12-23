@@ -60,7 +60,7 @@ package enum OpenCodeProbe {
             "d=${XDG_DATA_HOME:-}",
             "case $d in /*) ;; *) d=$HOME/.local/share ;; esac",
             "o=$d/opencode",
-            "db=$o/opencode.db",
+            "db=\(query.database.flatMap(shellPath) ?? "$o/opencode.db")",
             "sq=",
             "py=",
             "if [ \"$(uname -s)\" = Darwin ]; then",
@@ -123,7 +123,7 @@ package enum OpenCodeProbe {
             "s=0; [ -e \"$db-shm\" ] && s=1",
             "printf 'W %s %s\\n' \"$w\" \"$s\"",
         ]
-        if case .tail = query.kind {
+        if case .tail = query.kind, query.database == nil {
             // Stores beside the default one, named for the hint when the
             // session is not in the default store. Names only, never read.
             lines += [
@@ -140,6 +140,14 @@ package enum OpenCodeProbe {
         }
         lines.append("printf '\\n%s\\n' \"__HEELER_OC_END_$N\"")
         return Data((lines.joined(separator: "\n") + "\n").utf8)
+    }
+
+    private static func shellPath(_ path: String) -> String? {
+        guard let path = OpenCodeDeclaration.databasePath(path) else { return nil }
+        func quoted(_ text: some StringProtocol) -> String {
+            "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
+        }
+        return path.hasPrefix("~/") ? "\"$HOME\"" + quoted(path.dropFirst()) : quoted(path)
     }
 
     /// Python reads the statements the CLI reads, from the same
@@ -205,7 +213,8 @@ package enum OpenCodeProbe {
         case "closed"?:
             return .unavailable(.storeClosed)
         case let problem? where problem.hasPrefix("nodb "):
-            return .unavailable(.noStore(path: printable(String(problem.dropFirst(5)), limit: 512)))
+            let path = printable(String(problem.dropFirst(5)), limit: 512)
+            return .unavailable(query.database == nil ? .noStore(path: path) : .noDeclaredStore(path: path))
         default:
             break
         }

@@ -12,6 +12,7 @@ struct ComposerLiveVoiceRecorder: View {
     let draft: String
     let selection: NSRange
     var blocksSend = false
+    var textTrailingInset: CGFloat = 0
     let stop: () -> Void
     let send: () -> Void
     let downloadModel: () -> Void
@@ -36,6 +37,7 @@ struct ComposerLiveVoiceRecorder: View {
                     ComposerLiveVoiceText(
                         draft: draft, selection: selection, heard: voice.heard, placeholder: placeholder,
                         showsCaret: voice.isRecording)
+                        .padding(.trailing, textTrailingInset)
                     controls
                 }
             }

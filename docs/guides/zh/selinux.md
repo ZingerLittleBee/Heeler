@@ -1,11 +1,13 @@
-<!-- Translated from docs/guides/selinux.md at f5dee266 -->
+<!-- Translated from docs/guides/selinux.md at 8c846315 -->
 # Fedora 或 RHEL 主机上的 SELinux
 
 在 Fedora、RHEL、CentOS Stream、AlmaLinux 和 Rocky Linux 上，SELinux 可能会阻止 SSH 打开 Herdr 的 socket。此时即使 Herdr 正在运行，Heeler 也会报告无法打开 socket。本指南说明如何确认这一拒绝并放行。
 
+本指南针对 [Herdr TUI](herdr-tui.md) 编写。Herdr Core 和 Rex 通过各自的 socket 连接，本指南尚未对它们做过核对。Tmux 不使用 socket 转发。
+
 ## 现象
 
-连接检查会在 **Herdr server running** 处失败，并显示：
+在 **Herdr TUI** Server 的页面上，**Preflight** 会在 **Herdr server running** 处失败，并显示：
 
 > Could not open the Herdr socket at /home/&lt;user&gt;/.config/herdr/herdr.sock.
 > Start Herdr on the Host, or enable SSH stream-local forwarding and run the

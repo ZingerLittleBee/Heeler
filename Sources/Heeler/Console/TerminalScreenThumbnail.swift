@@ -88,6 +88,7 @@ extension TerminalThemeOption {
 struct TerminalScreenThumbnail: View {
     let screen: ANSIScreen
     let colors: TerminalScreenColors
+    var zoomsToFill = false
 
     static let fontSize: CGFloat = 10
     private static let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
@@ -95,27 +96,40 @@ struct TerminalScreenThumbnail: View {
     private static let lineHeight: CGFloat = font.lineHeight
     private static let inset: CGFloat = 8
     private static let minimumColumns = 64
+    private static let maximumZoom: CGFloat = 0.6
 
     var body: some View {
         let columns = CGFloat(max(screen.reportedColumns ?? screen.columns, Self.minimumColumns))
         let naturalWidth = columns * Self.cellWidth
+        let zoomLimit = zoomsToFill ? Self.maximumZoom : 0
         GeometryReader { proxy in
             let width = max(proxy.size.width - 2 * Self.inset, 0)
             let height = max(proxy.size.height - 2 * Self.inset, 0)
-            let scale = width / naturalWidth
-            Text(Self.text(for: screen, colors: colors, fitting: Self.fittingRows(height: height, scale: scale)))
+            let fit = width / naturalWidth
+            Text(Self.text(for: screen, colors: colors, fitting: Self.fittingRows(height: height, scale: fit)))
                 .font(.system(size: Self.fontSize, design: .monospaced))
                 .foregroundStyle(colors.foreground)
                 .lineLimit(nil)
                 .fixedSize()
                 .frame(width: naturalWidth, alignment: .leading)
-                .scaleEffect(scale, anchor: .topLeading)
+                .visualEffect { content, text in
+                    content.scaleEffect(
+                        Self.scale(fit: fit, textHeight: text.size.height, height: height, zoomLimit: zoomLimit),
+                        anchor: .topLeading)
+                }
                 .frame(width: width, height: height, alignment: .topLeading)
                 .padding(Self.inset)
         }
         .background(colors.background)
         .clipped()
         .accessibilityHidden(true)
+    }
+
+    nonisolated static func scale(
+        fit: CGFloat, textHeight: CGFloat, height: CGFloat, zoomLimit: CGFloat
+    ) -> CGFloat {
+        guard textHeight > 0 else { return fit }
+        return max(fit, min(height / textHeight, zoomLimit))
     }
 
     static func fittingRows(height: CGFloat, scale: CGFloat) -> Int {

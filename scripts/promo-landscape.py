@@ -289,8 +289,8 @@ class Device:
     def draw(self, canvas: Image.Image, frame: Image.Image, zoom: float, top: float) -> None:
         height = DEVICE_FIT * zoom
         s = height / self.body[1]
-        self.rgb.paste(GLASS, (*self.origin, self.origin[0] + frame.width, self.origin[1] + frame.height))
-        self.rgb.paste(frame, self.origin, self.screen_mask)
+        rgb = self.rgb.copy()
+        rgb.paste(frame, self.origin, self.screen_mask)
         shadow_size = (round(self.shadow.width * self.shade * s), round(self.shadow.height * self.shade * s))
         canvas.paste((0, 0, 0), (round(DEVICE_X - shadow_size[0] / 2),
                                  round(top + height / 2 - shadow_size[1] / 2 + 0.03 * height)),
@@ -300,7 +300,7 @@ class Device:
         ix1, iy1 = min(W, math.floor(x0 + self.rgb.width * s)), min(H, math.floor(y0 + self.rgb.height * s))
         source = ((ix0 - x0) / s, (iy0 - y0) / s, (ix1 - x0) / s, (iy1 - y0) / s)
         size = (ix1 - ix0, iy1 - iy0)
-        canvas.paste(self.rgb.resize(size, Image.LANCZOS, box=source), (ix0, iy0),
+        canvas.paste(rgb.resize(size, Image.LANCZOS, box=source), (ix0, iy0),
                      self.alpha.resize(size, Image.LANCZOS, box=source))
 
 

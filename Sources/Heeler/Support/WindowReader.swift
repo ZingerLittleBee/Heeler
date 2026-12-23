@@ -68,11 +68,13 @@ final class WindowReaderView: UIView {
 @Observable
 private final class WindowSafeArea {
     private(set) var top: CGFloat
+    private(set) var bottom: CGFloat
 
     private static let byWindow = NSMapTable<UIWindow, WindowSafeArea>.weakToStrongObjects()
 
     private init(window: UIWindow) {
         top = window.safeAreaInsets.top
+        bottom = window.safeAreaInsets.bottom
     }
 
     static func of(_ window: UIWindow) -> WindowSafeArea {
@@ -85,6 +87,8 @@ private final class WindowSafeArea {
     func refresh(from window: UIWindow) {
         let top = window.safeAreaInsets.top
         if self.top != top { self.top = top }
+        let bottom = window.safeAreaInsets.bottom
+        if self.bottom != bottom { self.bottom = bottom }
     }
 }
 
@@ -109,6 +113,12 @@ final class WindowReference {
         _ = attachments
         guard storage != nil else { return nil }
         return safeArea?.top
+    }
+
+    var bottomSafeAreaInset: CGFloat? {
+        _ = attachments
+        guard storage != nil else { return nil }
+        return safeArea?.bottom
     }
 
     /// Idempotent: re-attaching the same window changes nothing.

@@ -3379,11 +3379,147 @@ actor SessionDriver {
         }
     }
 
-    private static let maxSFTPWriteChunkBytes = 128 * 1_024
-    private static let interactiveCoexistenceSFTPWriteChunkBytes = 24 * 1_024
+    private static let maxSFTPWriteChunkBytes = 1_024 * 1_024
+    private static let interactiveCoexistenceSFTPWriteChunkBytes = 512 * 1_024
+    private static let nonInteractiveFloorSFTPWriteChunkBytes = 128 * 1_024
+    private static let interactiveFloorSFTPWriteChunkBytes = 24 * 1_024
+    private static let bulkLowatActivationWindowBytes = 128 * 1_024
+    private static let sftpWriteBurstLimitBytes = 256 * 1_024
+    private static let sftpInteractiveDrainBudgetSeconds: Double = 0.25
+    private static let sftpNonInteractiveDrainBudgetSeconds: Double = 0.5
+    private static let sftpHighThroughputBytesPerSecond: Double = 512 * 1_024
+    private static let sftpThroughputSampleMinSeconds: Double = 0.015
+    private static let sftpBackpressureStallSeconds: Double = 0.2
+    private static let sftpThroughputEWMAAlphaUp: Double = 0.35
+    private static let sftpThroughputEWMAAlphaDown: Double = 0.5
+    private static let sftpProgressByteInterval = 256 * 1_024
+    private static let sftpProgressFastTimeInterval: Duration = .milliseconds(50)
+    private static let sftpProgressSlowTimeInterval: Duration = .milliseconds(150)
+    private var activeBulkSFTPWrites = 0
+    private var currentSocketNotSentLowatBytes: Int32 = SocketConnector.defaultNotSentLowatBytes
 
     private var hasActiveInteractiveChannel: Bool {
         stateMachine.hasActiveInteractiveChannel
+    }
+
+    private var hasWaitingInteractiveOperation: Bool {
+        operationWaiters.contains(where: { $0.priority == .interactive })
+    }
+
+    private static func durationSeconds(_ duration: Duration) -> Double {
+        let components = duration.components
+        return Double(components.seconds) + Double(components.attoseconds) * 1e-18
+    }
+
+    private static func sftpWindowBounds(
+        hasActiveInteractiveChannel: Bool,
+        throughputBytesPerSecond: Double?
+    ) -> (floor: Int, cap: Int) {
+        if hasActiveInteractiveChannel {
+            let floor = interactiveFloorSFTPWriteChunkBytes
+            let cap = sftpDrainBudgetCap(
+                throughputBytesPerSecond: throughputBytesPerSecond,
+                budgetSeconds: sftpInteractiveDrainBudgetSeconds,
+                floor: floor,
+                ceiling: interactiveCoexistenceSFTPWriteChunkBytes)
+            return (floor, cap)
+        }
+        let floor = nonInteractiveFloorSFTPWriteChunkBytes
+        let cap = sftpDrainBudgetCap(
+            throughputBytesPerSecond: throughputBytesPerSecond,
+            budgetSeconds: sftpNonInteractiveDrainBudgetSeconds,
+            floor: floor,
+            ceiling: maxSFTPWriteChunkBytes)
+        return (floor, cap)
+    }
+
+    private static func sftpDrainBudgetCap(
+        throughputBytesPerSecond: Double?,
+        budgetSeconds: Double,
+        floor: Int,
+        ceiling: Int
+    ) -> Int {
+        guard let throughputBytesPerSecond, throughputBytesPerSecond.isFinite, throughputBytesPerSecond > 0 else {
+            return floor
+        }
+        let budgeted = throughputBytesPerSecond * budgetSeconds
+        if budgeted >= Double(ceiling) {
+            return ceiling
+        }
+        return max(floor, Int(budgeted))
+    }
+
+    private static func updatedSFTPThroughputEWMA(
+        previous: Double?,
+        sample: Double
+    ) -> Double {
+        guard let previous else { return sample }
+        if sample < previous {
+            let blended = previous * (1.0 - sftpThroughputEWMAAlphaDown)
+                + sample * sftpThroughputEWMAAlphaDown
+            return min(blended, sample * 2.0)
+        }
+        return previous * (1.0 - sftpThroughputEWMAAlphaUp)
+            + sample * sftpThroughputEWMAAlphaUp
+    }
+
+    private static func nextSFTPWriteWindow(
+        after current: Int,
+        floor: Int,
+        maxCap: Int
+    ) -> Int {
+        let baseline = max(current, floor)
+        let candidate = baseline < 64 * 1_024
+            ? max(64 * 1_024, baseline * 2)
+            : baseline * 2
+        return min(maxCap, max(floor, candidate))
+    }
+
+    private static func shouldEmitIntermediateProgress(
+        unreportedWritten: Int,
+        lastEmission: ContinuousClock.Instant?,
+        startedAt: ContinuousClock.Instant,
+        now: ContinuousClock.Instant
+    ) -> Bool {
+        guard unreportedWritten > 0 else { return false }
+        guard let lastEmission else {
+            return unreportedWritten >= sftpProgressByteInterval
+                || startedAt.duration(to: now) >= sftpProgressSlowTimeInterval
+        }
+        let elapsed = lastEmission.duration(to: now)
+        return (unreportedWritten >= sftpProgressByteInterval && elapsed >= sftpProgressFastTimeInterval)
+            || elapsed >= sftpProgressSlowTimeInterval
+    }
+
+    private func beginBulkSFTPWriteSocketTuning() {
+        activeBulkSFTPWrites += 1
+        if activeBulkSFTPWrites == 1 {
+            setSocketNotSentLowat(SocketConnector.bulkNotSentLowatBytes)
+        }
+    }
+
+    private func endBulkSFTPWriteSocketTuning() {
+        guard activeBulkSFTPWrites > 0 else { return }
+        activeBulkSFTPWrites -= 1
+        if activeBulkSFTPWrites == 0 {
+            setSocketNotSentLowat(SocketConnector.defaultNotSentLowatBytes)
+        }
+    }
+
+    private func setSocketNotSentLowat(_ bytes: Int32) {
+        guard currentSocketNotSentLowatBytes != bytes else { return }
+        currentSocketNotSentLowatBytes = bytes
+        #if canImport(Darwin)
+        guard valid, let currentSocket = socket, currentSocket.beginWait() else { return }
+        defer { currentSocket.endWait() }
+        var value = bytes
+        _ = setsockopt(
+            currentSocket.descriptor,
+            IPPROTO_TCP,
+            TCP_NOTSENT_LOWAT,
+            &value,
+            socklen_t(MemoryLayout<Int32>.size))
+        #endif
     }
 
     func writeSFTPFile(
@@ -3393,27 +3529,151 @@ actor SessionDriver {
         timeout: Duration,
         onProgress: (@Sendable (Int) async -> Void)? = nil
     ) async throws {
+        try await writeSFTPFileCore(
+            sftpID: sftpID,
+            fileID: fileID,
+            initialBuffer: data,
+            initialEOF: true,
+            timeout: timeout,
+            maximumDuration: timeout,
+            nextChunk: nil,
+            onProgress: onProgress)
+    }
+
+    func writeSFTPFileStream(
+        sftpID: UInt64,
+        fileID: UInt64,
+        expectedBytes: Int64? = nil,
+        timeout: Duration,
+        maximumDuration: Duration? = nil,
+        nextChunk: @escaping @Sendable () async throws -> Data?,
+        onProgress: (@Sendable (Int) async -> Void)? = nil
+    ) async throws {
+        let resolvedMaxDuration: Duration
+        if let maximumDuration {
+            resolvedMaxDuration = maximumDuration
+        } else if let expectedBytes {
+            let scaledSeconds = max(Int64(0), expectedBytes) / 8_192 + 30
+            resolvedMaxDuration = max(timeout * 4, .seconds(scaledSeconds))
+        } else {
+            resolvedMaxDuration = timeout * 4
+        }
+        try await writeSFTPFileCore(
+            sftpID: sftpID,
+            fileID: fileID,
+            initialBuffer: Data(),
+            initialEOF: false,
+            timeout: timeout,
+            maximumDuration: resolvedMaxDuration,
+            nextChunk: nextChunk,
+            onProgress: onProgress)
+    }
+
+    private func writeSFTPFileCore(
+        sftpID: UInt64,
+        fileID: UInt64,
+        initialBuffer: Data,
+        initialEOF: Bool,
+        timeout: Duration,
+        maximumDuration: Duration,
+        nextChunk: (@Sendable () async throws -> Data?)?,
+        onProgress: (@Sendable (Int) async -> Void)?
+    ) async throws {
         try await withDiagnosticPhase("SFTP write file \(fileID)") {
-            guard !data.isEmpty else { return }
+            if initialEOF && initialBuffer.isEmpty { return }
             #if DEBUG
             try await runSFTPWriteDelayForTestingIfNeeded()
             #endif
-            let deadline = ContinuousClock.now.advanced(by: timeout)
-            try await withSFTPUse(id: sftpID, deadline: deadline) {
+            let startedAt = ContinuousClock.now
+            let totalDeadline = startedAt.advanced(by: maximumDuration)
+            var inactivityDeadline = startedAt.advanced(by: timeout)
+            func effectiveDeadline() -> ContinuousClock.Instant {
+                min(inactivityDeadline, totalDeadline)
+            }
+
+            try await withSFTPUse(id: sftpID, deadline: effectiveDeadline()) {
+                var hasBulkLowatLease = false
+                func setBulkLowatLease(_ enabled: Bool) {
+                    guard enabled != hasBulkLowatLease else { return }
+                    hasBulkLowatLease = enabled
+                    if enabled {
+                        beginBulkSFTPWriteSocketTuning()
+                    } else {
+                        endBulkSFTPWriteSocketTuning()
+                    }
+                }
+                defer {
+                    setBulkLowatLease(false)
+                }
+
                 let priority = sftpPriority(for: sftpID)
                 let isInteractive = priority == .interactive
-                var offset = 0
-                var lastChunkLength = Self.maxSFTPWriteChunkBytes
+                var buffer = initialBuffer
+                var bufferOffset = 0
+                var reachedEOF = initialEOF
+                let initialFloor = hasActiveInteractiveChannel
+                    ? Self.interactiveFloorSFTPWriteChunkBytes
+                    : Self.nonInteractiveFloorSFTPWriteChunkBytes
+                var windowBytes = initialFloor
+                var lastChunkLength = initialFloor
+                var unreportedWritten = 0
+                var lastProgressEmission: ContinuousClock.Instant?
+                var ewmaBytesPerSecond: Double?
+                var windowAckBytes = 0
+                var activeTransferSeconds: Double = 0
                 let owner = allocateTransportSendOwner()
 
-                while offset < data.count {
+                while true {
+                    if !reachedEOF, transportSendOwner != owner {
+                        let unread = buffer.count - bufferOffset
+                        if unread < Self.maxSFTPWriteChunkBytes, let nextChunk {
+                            if bufferOffset >= buffer.count {
+                                buffer.removeAll(keepingCapacity: true)
+                                bufferOffset = 0
+                            } else if bufferOffset > 0 {
+                                let end = buffer.index(buffer.startIndex, offsetBy: bufferOffset)
+                                buffer.removeSubrange(buffer.startIndex..<end)
+                                bufferOffset = 0
+                            }
+                            while !reachedEOF, (buffer.count - bufferOffset) < Self.maxSFTPWriteChunkBytes {
+                                if Task.isCancelled { throw SSHError.cancelled }
+                                if ContinuousClock.now >= effectiveDeadline() {
+                                    throw SSHError.timedOut
+                                }
+                                if let chunk = try await nextChunk(), !chunk.isEmpty {
+                                    if buffer.isEmpty {
+                                        buffer = chunk
+                                    } else {
+                                        buffer.append(chunk)
+                                    }
+                                } else {
+                                    reachedEOF = true
+                                }
+                            }
+                        }
+                    }
+
+                    if bufferOffset >= buffer.count && reachedEOF {
+                        break
+                    }
+
                     await acquireOperation(priority: priority)
-                    let progress: (written: Int, wait: SessionWaitPlan?, parkedOutbound: Bool)
+                    let progress: (
+                        written: Int,
+                        wait: SessionWaitPlan?,
+                        parkedForTesting: Bool,
+                        blockedOutbound: Bool,
+                        holdsTransportSendOwner: Bool,
+                        hadInteractiveWaiter: Bool,
+                        bufferExhausted: Bool,
+                        writeElapsedSeconds: Double
+                    )
                     do {
-                        try checkProgress(deadline: deadline)
+                        let currentDeadline = effectiveDeadline()
+                        try checkProgress(deadline: currentDeadline)
                         try await waitForTransportSendAdmission(
                             owner: owner,
-                            deadline: deadline,
+                            deadline: currentDeadline,
                             cancellable: true,
                             priority: priority)
                         guard
@@ -3424,88 +3684,233 @@ actor SessionDriver {
                         else {
                             throw missingSFTPResource
                         }
-                        let currentOffset = offset
-                        let chunkCap = hasActiveInteractiveChannel
-                            ? Self.interactiveCoexistenceSFTPWriteChunkBytes
-                            : Self.maxSFTPWriteChunkBytes
-                        let chunkLength = transportSendOwner == owner
-                            ? min(data.count - currentOffset, lastChunkLength)
-                            : min(data.count - currentOffset, chunkCap)
-                        lastChunkLength = chunkLength
-                        let written = data.withUnsafeBytes { bytes -> Int in
-                            guard let baseAddress = bytes.baseAddress else { return 0 }
-                            return libssh2_sftp_write(
-                                file,
-                                baseAddress.advanced(by: currentOffset).assumingMemoryBound(to: CChar.self),
-                                chunkLength)
-                        }
-                        let disposition = notePacketProducingWriteLazy(
-                            written,
-                            owner: owner,
-                            session: session,
-                            makeDrain: {
-                                { Self.rawSFTPWriteOnce(file, data: data, offset: currentOffset, chunkLength: chunkLength) }
-                            })
-                        if written < 0, written != Int(LIBSSH2_ERROR_EAGAIN) {
-                            let mappedError = mappedSFTPError(
-                                sftp: state.handle,
-                                code: Int32(written))
+                        let writeStartedAt = ContinuousClock.now
+                        var turnWritten = 0
+                        var waitPlan: SessionWaitPlan?
+                        var parkedForTesting = false
+                        var blockedOutbound = false
+                        var sawInteractiveWaiter = false
+
+                        while bufferOffset < buffer.count {
+                            let interactiveWaiter = hasWaitingInteractiveOperation
+                            if interactiveWaiter {
+                                sawInteractiveWaiter = true
+                            }
+                            let bounds = Self.sftpWindowBounds(
+                                hasActiveInteractiveChannel: hasActiveInteractiveChannel,
+                                throughputBytesPerSecond: ewmaBytesPerSecond)
+                            let effectiveCap = interactiveWaiter
+                                ? Self.interactiveFloorSFTPWriteChunkBytes
+                                : min(max(windowBytes, bounds.floor), bounds.cap)
+                            let currentOffset = bufferOffset
+                            let available = buffer.count - currentOffset
+                            let chunkLength = transportSendOwner == owner
+                                ? min(available, lastChunkLength)
+                                : min(available, effectiveCap)
+                            lastChunkLength = chunkLength
+                            let written = buffer.withUnsafeBytes { bytes -> Int in
+                                guard let baseAddress = bytes.baseAddress else { return 0 }
+                                return libssh2_sftp_write(
+                                    file,
+                                    baseAddress.advanced(by: currentOffset).assumingMemoryBound(to: CChar.self),
+                                    chunkLength)
+                            }
+                            let drainBuffer = buffer
+                            let disposition = notePacketProducingWriteLazy(
+                                written,
+                                owner: owner,
+                                session: session,
+                                makeDrain: {
+                                    { Self.rawSFTPWriteOnce(file, data: drainBuffer, offset: currentOffset, chunkLength: chunkLength) }
+                                })
+                            if written < 0, written != Int(LIBSSH2_ERROR_EAGAIN) {
+                                let mappedError = mappedSFTPError(
+                                    sftp: state.handle,
+                                    code: Int32(written))
+                                applyTransportSendOwnerDisposition(disposition)
+                                throw mappedError
+                            }
                             applyTransportSendOwnerDisposition(disposition)
-                            throw mappedError
+                            if written > 0 {
+                                bufferOffset += written
+                                turnWritten += written
+                                let remainingUnread = buffer.count - bufferOffset
+                                let needsRefill = !reachedEOF && remainingUnread < Self.maxSFTPWriteChunkBytes
+                                let progressReady = onProgress != nil
+                                    && Self.shouldEmitIntermediateProgress(
+                                        unreportedWritten: unreportedWritten + turnWritten,
+                                        lastEmission: lastProgressEmission,
+                                        startedAt: startedAt,
+                                        now: ContinuousClock.now)
+                                if !operationWaiters.isEmpty
+                                    || turnWritten >= Self.sftpWriteBurstLimitBytes
+                                    || needsRefill
+                                    || progressReady
+                                    || Task.isCancelled
+                                {
+                                    break
+                                }
+                            } else {
+                                let isEAGAIN = written == Int(LIBSSH2_ERROR_EAGAIN)
+                                parkedForTesting = isEAGAIN
+                                blockedOutbound = isEAGAIN
+                                    && (transportSendOwner == owner || sessionReportsOutbound(session))
+                                waitPlan = sessionWaitPlan(session)
+                                break
+                            }
                         }
-                        applyTransportSendOwnerDisposition(disposition)
-                        let needsWait = written <= 0
+
+                        if hasWaitingInteractiveOperation {
+                            sawInteractiveWaiter = true
+                        }
+                        let holdsOwner = transportSendOwner == owner
+                        let exhausted = bufferOffset >= buffer.count && reachedEOF
+                        let writeElapsedSeconds = max(
+                            0,
+                            Self.durationSeconds(writeStartedAt.duration(to: ContinuousClock.now)))
                         progress = (
-                            written,
-                            needsWait ? sessionWaitPlan(session) : nil,
-                            written == Int(LIBSSH2_ERROR_EAGAIN)
+                            turnWritten,
+                            waitPlan,
+                            parkedForTesting,
+                            blockedOutbound,
+                            holdsOwner,
+                            sawInteractiveWaiter,
+                            exhausted,
+                            writeElapsedSeconds
                         )
                         releaseOperation()
                     } catch {
                         let normalized = normalize(error)
                         if normalized == .connectionInvalidated { invalidateResources() }
+                        let finishBuffer = buffer
+                        let finishOffset = bufferOffset
+                        let finishChunkLength = lastChunkLength
                         await finishOwnedSendIfNeeded(owner: owner) {
                             writeSFTPOnce(
                                 sftpID: sftpID,
                                 fileID: fileID,
-                                data: data,
-                                offset: offset,
-                                chunkLength: lastChunkLength)
+                                data: finishBuffer,
+                                offset: finishOffset,
+                                chunkLength: finishChunkLength)
                         }
                         releaseOperation()
                         throw normalized
                     }
 
+                    activeTransferSeconds += progress.writeElapsedSeconds
                     if progress.written > 0 {
-                        offset += progress.written
-                        if let onProgress {
-                            await onProgress(progress.written)
+                        inactivityDeadline = ContinuousClock.now.advanced(by: timeout)
+                        unreportedWritten += progress.written
+                        windowAckBytes += progress.written
+                        if activeTransferSeconds >= Self.sftpThroughputSampleMinSeconds {
+                            let sample = Double(windowAckBytes) / activeTransferSeconds
+                            ewmaBytesPerSecond = Self.updatedSFTPThroughputEWMA(
+                                previous: ewmaBytesPerSecond,
+                                sample: sample)
+                            windowAckBytes = 0
+                            activeTransferSeconds = 0
                         }
-                        await Task.yield()
-                    } else if let wait = progress.wait {
+                    }
+
+                    let bounds = Self.sftpWindowBounds(
+                        hasActiveInteractiveChannel: hasActiveInteractiveChannel,
+                        throughputBytesPerSecond: ewmaBytesPerSecond)
+
+                    if progress.hadInteractiveWaiter {
+                        windowBytes = bounds.floor
+                        setBulkLowatLease(false)
+                    } else if progress.blockedOutbound {
+                        let hasHighThroughput = (ewmaBytesPerSecond ?? 0) >= Self.sftpHighThroughputBytesPerSecond
+                        let isSustainedStall = windowAckBytes == 0
+                            && activeTransferSeconds >= Self.sftpBackpressureStallSeconds
+                        if hasHighThroughput && !isSustainedStall {
+                            windowBytes = max(bounds.floor, min(windowBytes, bounds.cap) / 2)
+                            setBulkLowatLease(windowBytes >= Self.bulkLowatActivationWindowBytes)
+                        } else {
+                            windowBytes = bounds.floor
+                            setBulkLowatLease(false)
+                        }
+                    } else if progress.written > 0 {
+                        windowBytes = Self.nextSFTPWriteWindow(
+                            after: windowBytes,
+                            floor: bounds.floor,
+                            maxCap: bounds.cap)
+                        let allowBulkLowat = windowBytes >= Self.bulkLowatActivationWindowBytes
+                            && (ewmaBytesPerSecond ?? 0) >= Self.sftpHighThroughputBytesPerSecond
+                        setBulkLowatLease(allowBulkLowat)
+                    } else {
+                        windowBytes = min(max(windowBytes, bounds.floor), bounds.cap)
+                        if windowBytes < Self.bulkLowatActivationWindowBytes
+                            || (ewmaBytesPerSecond ?? 0) < Self.sftpHighThroughputBytesPerSecond
+                        {
+                            setBulkLowatLease(false)
+                        }
+                    }
+
+                    if let wait = progress.wait {
                         #if DEBUG
-                        if progress.parkedOutbound {
+                        if progress.parkedForTesting {
                             await holdOutboundWriteParkForTestingIfNeeded()
                         }
                         #endif
+                        let waitStart = ContinuousClock.now
                         do {
-                            try await awaitSessionProgress(wait, until: deadline, isInteractive: isInteractive)
+                            try await awaitSessionProgress(
+                                wait,
+                                until: effectiveDeadline(),
+                                isInteractive: isInteractive)
                         } catch {
                             let normalized = normalize(error)
                             if normalized == .connectionInvalidated { invalidateResources() }
                             await acquireOperation(priority: priority)
+                            let finishBuffer = buffer
+                            let finishOffset = bufferOffset
+                            let finishChunkLength = lastChunkLength
                             await finishOwnedSendIfNeeded(owner: owner) {
                                 writeSFTPOnce(
                                     sftpID: sftpID,
                                     fileID: fileID,
-                                    data: data,
-                                    offset: offset,
-                                    chunkLength: lastChunkLength)
+                                    data: finishBuffer,
+                                    offset: finishOffset,
+                                    chunkLength: finishChunkLength)
                             }
                             releaseOperation()
                             throw normalized
                         }
+                        activeTransferSeconds += max(
+                            0,
+                            Self.durationSeconds(waitStart.duration(to: ContinuousClock.now)))
+                    } else {
+                        if !progress.holdsTransportSendOwner,
+                            let onProgress,
+                            unreportedWritten > 0,
+                            !Task.isCancelled || progress.bufferExhausted
+                        {
+                            let now = ContinuousClock.now
+                            if progress.bufferExhausted
+                                || Self.shouldEmitIntermediateProgress(
+                                    unreportedWritten: unreportedWritten,
+                                    lastEmission: lastProgressEmission,
+                                    startedAt: startedAt,
+                                    now: now)
+                            {
+                                let delta = unreportedWritten
+                                unreportedWritten = 0
+                                lastProgressEmission = now
+                                await onProgress(delta)
+                            }
+                        }
+
+                        if !progress.bufferExhausted {
+                            await Task.yield()
+                        }
                     }
+                }
+
+                if unreportedWritten > 0, transportSendOwner != owner, let onProgress {
+                    let delta = unreportedWritten
+                    unreportedWritten = 0
+                    await onProgress(delta)
                 }
             }
         }
@@ -7943,6 +8348,7 @@ actor SessionDriver {
         streamLocalChannels.removeAll()
         ptyChannels.removeAll()
         sftpClients.removeAll()
+        currentSocketNotSentLowatBytes = SocketConnector.defaultNotSentLowatBytes
         oneShotChannels.removeAll()
         resumeChannelOpenWaiters(effects.channelOpenWaitersToWake)
         resumePTYTeardownWaiters(effects.ptyTeardownWaitersToWake)

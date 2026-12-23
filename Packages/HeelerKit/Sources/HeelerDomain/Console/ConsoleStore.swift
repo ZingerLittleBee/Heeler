@@ -1648,6 +1648,10 @@ package final class ConsoleStore {
         return hostStates[id.hostID]?.projection === rex
     }
 
+    package func runAgentMessage(_ script: Data, on hostID: Host.ID) async throws -> String {
+        try await projection(for: hostID).withHostServices { try await $0.runAgentMessage(script) }
+    }
+
     package func piModelSwitcher(for agent: ConsoleAgent, sessionID: String) -> PiModelSwitcher {
         if let existing = piModelSwitchers[agent.id], existing.sessionID == sessionID { return existing }
         let hostID = agent.hostID
@@ -2832,6 +2836,10 @@ package final class ConsoleStore {
                 guard let queryOpenCode = try await liveChatHostFiles(for: hostID).queryOpenCode else {
                     throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
                 }
+                var query = query
+                if let agentID {
+                    query.database = await declaredOpenCodeDatabase(of: agentID)
+                }
                 return try await queryOpenCode(query)
             },
             accountDirectories: { [weak self] kind in
@@ -2869,6 +2877,10 @@ package final class ConsoleStore {
         claudeTaskRoots[hostID] = roots
         files.claudeTaskRoots = roots
         return files
+    }
+
+    private func declaredOpenCodeDatabase(of agentID: ConsoleAgent.ID) -> String? {
+        hostStates[agentID.hostID]?.projection.agentsByPane[agentID.paneID]?.agent.openCodeDeclaration?.database
     }
 
     private func liveChatHostFiles(for hostID: Host.ID) throws -> ChatHostFiles {
@@ -3536,6 +3548,9 @@ package final class ConsoleStore {
 
     private func listsConversationsInResume(of agent: ConsoleAgent) -> Bool {
         guard let program = ChatProgram(rawValue: agent.agent.kind) else { return false }
+        if let declaration = agent.agent.openCodeDeclaration, declaration.hasOwnName || declaration.database != nil {
+            return false
+        }
         return capabilities(for: agent.hostID).startsAgents && readsConversations(of: program, on: agent.hostID)
     }
 
@@ -3603,6 +3618,7 @@ package final class ConsoleStore {
         } else {
             try await projection.closePane(terminal.paneID)
         }
+        pins.removePin(hostID: terminal.hostID, paneID: terminal.paneID)
         await terminalConnections.remove(
             hostID: terminal.hostID,
             identity: ShellTerminalIdentity(
@@ -4669,7 +4685,7 @@ package final class ConsoleStore {
                 !departedIDs.contains(id),
                 !panesAwaitingForeground.contains(id),
                 !shownIDs.contains(id),
-                !session.composer.hasUnsentDraft
+                !session.hasUnsentDraft
             else { continue }
             session.end()
             composerSessions[id] = nil
