@@ -195,7 +195,10 @@ struct AgentComposerView: View {
     var buttonLayout = ComposerButtonLayout.standard
     var sendTo: AgentComposerSendTo? = nil
     var modelButtons: AgentComposerModelButtons? = nil
-    @State private var sendToTarget: SendToTarget?
+    var addressee: String? = nil
+    var statusOverride: AgentStatus? = nil
+    var onEscape: (() -> Void)? = nil
+    @State private var declinedAddressee: String?
     @State private var sendToNotice: AgentComposerSendToNotice?
     @State private var isSendingToAgent = false
     /// The app's microphone owner; absent in previews and tests, which
@@ -302,7 +305,7 @@ struct AgentComposerView: View {
             hasDraft: { offersSend && store.canSend },
             send: {
                 guard offersSend else { return }
-                if let sendTo, let target = sendToTarget {
+                if let sendTo, let target = store.recipient?.agent {
                     await sendToAgent(sendTo, target)
                     return
                 }
@@ -310,6 +313,16 @@ struct AgentComposerView: View {
             }))
         .modifier(ComposerVoiceSetupSheet(isPresented: $isVoiceSetupPresented))
         .modifier(ComposerAttachmentPreview(item: $previewedImage, attachments: store.imageAttachments))
+        .modifier(ComposerRecipientWatch(
+            store: store,
+            addressee: addressee,
+            isKeyboardPresented: isKeyboardPresented,
+            declinedAddressee: $declinedAddressee,
+            focus: {
+                guard inputReplacement == nil, liveVoiceRecorder == nil else { return }
+                setKeyboardPresentation(.system)
+                isInputFocused = true
+            }))
         .onAppear {
             defer { isOpening = false }
             guard inheritsKeyboardHandoff else { return }
@@ -352,7 +365,7 @@ struct AgentComposerView: View {
     private var statusChrome: some View {
         if let hostTelemetryProvider {
             ComposerStatusChromeSlot(
-                status: status,
+                status: statusOverride ?? status,
                 hostTelemetryProvider: hostTelemetryProvider,
                 changes: changes,
                 session: session,
@@ -360,7 +373,7 @@ struct AgentComposerView: View {
                 chromeColorScheme: chromeColorScheme)
         } else {
             AgentDetailStatusChrome(
-                status: status,
+                status: statusOverride ?? status,
                 hostTelemetry: hostTelemetry,
                 changes: changes,
                 session: session,
@@ -384,7 +397,15 @@ struct AgentComposerView: View {
                     onRemove: { store.removeImageAttachment(id: $0) })
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
-            editorRow
+            VStack(alignment: .leading, spacing: 0) {
+                if !store.isCommandMode, let member = store.recipient?.member {
+                    memberChip(member)
+                        .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
+                        .transition(.opacity)
+                }
+                editorRow
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.recipient?.member)
             if let failure = latestFailure {
                 failureRow(failure)
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
@@ -393,7 +414,7 @@ struct AgentComposerView: View {
                 outcomeUnknownRow(unanswered)
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
-            if let target = sendToTarget {
+            if sendTo != nil, let target = store.recipient?.agent {
                 sendToChip(target)
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
@@ -500,45 +521,34 @@ struct AgentComposerView: View {
                         lineLimit: isCollapsed ? 1 : 5,
                         isMonospaced: store.isCommandMode,
                         isVisuallyHidden: showsLiveVoiceRecorder,
+                        draftLabel: draftLabel,
                         keyboardHandoffID: keyboardHandoffID,
                         isKeyboardHandoffCurrent: isKeyboardHandoffCurrent,
                         onFirstResponderRequest: onFirstResponderRequest,
                         onKeyboardHandoffSettled: onKeyboardHandoffSettled,
                         onHardwareReturn: sendDraft,
-                        onHardwareEscape: store.isCommandMode
-                            ? {
-                                withAnimation(
-                                    reduceMotion ? nil : .spring(response: 0.266, dampingFraction: 1)
-                                ) {
-                                    store.setCommandMode(false)
-                                }
-                            }
-                            : nil,
+                        onHardwareEscape: hardwareEscape,
                         onComposingChange: { store.setEditorComposing($0) },
                         onPasteImage: (actions.canBegin && !store.isCommandMode) ? actions.pasteImage : nil)
                     if store.draft.isEmpty {
                         let _ = dynamicTypeSize
-                        Text(
-                            store.isCommandMode
-                                ? String(localized: "Run shell command…")
-                                : String(localized: "Message Agent")
-                        )
-                        .font(
-                            store.isCommandMode
-                                ? Font(AgentComposerUITextView.typographyMetrics(for: .current).monoFont)
-                                : .body
-                        )
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .contentTransition(.identity)
-                        .padding(
-                            .top,
-                            AgentComposerUITextView.verticalTextInset(
-                                isMonospaced: store.isCommandMode,
-                                traits: .current)
-                        )
-                        .allowsHitTesting(false)
-                        .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
+                        Text(verbatim: placeholder)
+                            .font(
+                                store.isCommandMode
+                                    ? Font(AgentComposerUITextView.typographyMetrics(for: .current).monoFont)
+                                    : .body
+                            )
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .contentTransition(.identity)
+                            .padding(
+                                .top,
+                                AgentComposerUITextView.verticalTextInset(
+                                    isMonospaced: store.isCommandMode,
+                                    traits: .current)
+                            )
+                            .allowsHitTesting(false)
+                            .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
                     }
                 }
             }
@@ -559,6 +569,78 @@ struct AgentComposerView: View {
                 }
             }
         }
+    }
+
+    private var placeholder: String {
+        if store.isCommandMode { return String(localized: "Run shell command…") }
+        if store.recipient?.member != nil {
+            return String(
+                localized: "The Agent passes it on",
+                comment: "Placeholder of the message field while the message is addressed to a swarm member")
+        }
+        if let addressee, store.recipient == nil, declinedAddressee != addressee {
+            return String(
+                localized: "Tell \(addressee)",
+                comment: "Placeholder of the message field: a message for this swarm member, passed on by the Agent")
+        }
+        return String(localized: "Message Agent")
+    }
+
+    private var draftLabel: String {
+        guard !store.isCommandMode, let member = store.recipient?.member else {
+            return String(localized: "Message the Agent")
+        }
+        return String(
+            localized: "Tell \(member)",
+            comment: "Placeholder of the message field: a message for this swarm member, passed on by the Agent")
+    }
+
+    private var showsSuggestions: Bool {
+        guard isInputFocused, !isSuggestionsDismissed else { return false }
+        if commandSuggestions != nil { return true }
+        if let sendTo, let mention = mentionTrigger, !mention.matches(in: sendTo.targets).isEmpty { return true }
+        return skills != nil && suggestionTrigger != nil
+    }
+
+    private var hardwareEscape: (() -> Void)? {
+        if store.isCommandMode {
+            return {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.266, dampingFraction: 1)) {
+                    store.setCommandMode(false)
+                }
+            }
+        }
+        guard let onEscape else { return nil }
+        return showsSuggestions ? { isSuggestionsDismissed = true } : onEscape
+    }
+
+    private func memberChip(_ member: String) -> some View {
+        HStack(spacing: 5) {
+            Text(
+                "To \(Text(verbatim: member).fontWeight(.semibold).foregroundStyle(.primary))",
+                comment: "Recipient of the message above the message field: swarm member name")
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Button {
+                declinedAddressee = addressee
+                store.recipient = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 36, height: 30)
+                    .contentShape(Rectangle().inset(by: -7))
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, -4)
+            .accessibilityLabel(Text("Send directly to the Agent"))
+            .accessibilityIdentifier("composer.member.remove")
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 4)
+        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("composer.member")
     }
 
     @ViewBuilder
@@ -757,7 +839,7 @@ struct AgentComposerView: View {
             if let sendTo, !sendTo.targets.isEmpty {
                 ForEach(sendTo.targets) { target in
                     Button {
-                        sendToTarget = target
+                        store.recipient = .agent(target)
                         sendToNotice = nil
                     } label: {
                         Text(verbatim: "\(target.name) · \(target.paneID)")
@@ -769,10 +851,10 @@ struct AgentComposerView: View {
         } label: {
             Image(systemName: "arrowshape.turn.up.right")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(sendToTarget == nil ? secondaryActionTint : Color.white)
+                .foregroundStyle(store.recipient?.agent == nil ? secondaryActionTint : Color.white)
                 .frame(width: 32, height: 32)
                 .background(
-                    sendToTarget == nil ? secondaryActionTint.opacity(0.14) : Color.accentColor,
+                    store.recipient?.agent == nil ? secondaryActionTint.opacity(0.14) : Color.accentColor,
                     in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(.circle)
@@ -791,7 +873,7 @@ struct AgentComposerView: View {
             Text("Next message goes to \(target.name)")
                 .lineLimit(1)
             Button {
-                sendToTarget = nil
+                store.recipient = nil
             } label: {
                 Image(systemName: "xmark.circle.fill")
             }
@@ -832,13 +914,12 @@ struct AgentComposerView: View {
 
     private func sendToAgent(_ sendTo: AgentComposerSendTo, _ target: SendToTarget) async {
         let text = store.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isSendingToAgent else { return }
+        guard !text.isEmpty, !isSendingToAgent, !store.isSendHeld else { return }
         isSendingToAgent = true
         defer { isSendingToAgent = false }
         do {
             let delivery = try await sendTo.send(text, target)
-            store.replaceDraft(with: "")
-            sendToTarget = nil
+            store.didSendToRecipient()
             sendToNotice = delivery == .held ? .held(target) : .sent(target.name)
         } catch {
             sendToNotice = .failed(
@@ -979,7 +1060,7 @@ struct AgentComposerView: View {
 
     private func sendDraft() {
         guard offersSend else { return }
-        if let sendTo, let target = sendToTarget {
+        if let sendTo, let target = store.recipient?.agent {
             Task { await sendToAgent(sendTo, target) }
             return
         }
@@ -1634,6 +1715,46 @@ struct ComposerOverlayReplacementLayout: Layout {
         for subview in subviews {
             subview.place(at: bounds.origin, anchor: .topLeading, proposal: childProposal)
         }
+    }
+}
+
+private struct ComposerRecipientWatch: ViewModifier {
+    let store: AgentComposerStore
+    let addressee: String?
+    let isKeyboardPresented: Bool
+    @Binding var declinedAddressee: String?
+    let focus: () -> Void
+
+    private struct Key: Equatable {
+        let addressee: String?
+        let takesInput: Bool
+        let isBlank: Bool
+    }
+
+    private var key: Key {
+        Key(
+            addressee: addressee,
+            takesInput: isKeyboardPresented || store.voice.blocksSend || !store.imageAttachments.isEmpty,
+            isBlank: store.recipient == nil && store.draft.isEmpty && !store.isCommandMode)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.inputFocusRequests) { _, _ in focus() }
+            .onChange(of: addressee) { _, _ in
+                declinedAddressee = nil
+                store.settleRecipient()
+            }
+            .onChange(of: key.takesInput) { _, takesInput in
+                guard !takesInput else { return }
+                declinedAddressee = nil
+                store.settleRecipient()
+            }
+            .onChange(of: key, initial: true) { _, key in
+                guard key.takesInput, key.isBlank, let addressee = key.addressee, addressee != declinedAddressee
+                else { return }
+                store.address(addressee)
+            }
     }
 }
 
