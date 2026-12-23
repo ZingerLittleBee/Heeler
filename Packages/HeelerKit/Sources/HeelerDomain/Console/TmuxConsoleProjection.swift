@@ -2016,6 +2016,9 @@ package final class TmuxConsoleProjection: ConsoleHostProjection {
         files.skimTranscript = { request in
             try await session.withTransport { $0.hostServices }.skimTranscript(request)
         }
+        files.scanSwarm = { request in
+            try await session.withTransport { $0.hostServices }.scanSwarm(request)
+        }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await session.withTransport { $0.hostServices }.readHostFileHeadAndTailResult(
                 path: path,

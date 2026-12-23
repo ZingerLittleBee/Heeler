@@ -2288,6 +2288,12 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             guard request.path.hasPrefix("/") else { throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat")) }
             return try await Self.reads(session).skimTranscript(request)
         }
+        files.scanSwarm = { request in
+            guard request.hasOnlyAbsolutePaths else {
+                throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+            }
+            return try await Self.reads(session).scanSwarm(request)
+        }
         files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
             try await Self.reads(session).readHostFileHeadAndTailResult(
                 path: RemoteFilePath.windowsForSFTP(path),

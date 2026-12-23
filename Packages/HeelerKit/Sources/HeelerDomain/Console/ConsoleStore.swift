@@ -2873,6 +2873,14 @@ package final class ConsoleStore {
             }
             return try await skim(request)
         }
+        files.scanSwarm = { [weak self] request in
+            try Task.checkCancellation()
+            guard let self else { throw TransportError.cancelled }
+            guard let scan = try await liveChatHostFiles(for: hostID).scanSwarm else {
+                throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+            }
+            return try await scan(request)
+        }
         files.readHeadAndTail = { [weak self] path, headBytes, tailBytes, expectedSize in
             try Task.checkCancellation()
             guard let self else { throw TransportError.cancelled }

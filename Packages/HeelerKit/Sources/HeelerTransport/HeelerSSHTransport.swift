@@ -5891,6 +5891,23 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         return try HostTranscriptSkim.parse(stdout: result.stdout, request: request)
     }
 
+    package func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
+        guard !transcriptSkimUnavailable, try await hostPlatform() == .posix, !transcriptSkimUnavailable else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        let result = try await runBoundedScript(
+            HostSwarmScan.script(request), feature: String(localized: "Chat"),
+            deadline: HostSwarmScan.deadline, remoteSeconds: HostSwarmScan.remoteSeconds,
+            timeoutMarkerPrefix: "__HEELER_SWARM_SCAN_TIMEOUT_", timedOut: .hostFileTimedOut,
+            priority: .background)
+        if result.exitStatus == HostSwarmScan.unavailableStatus {
+            transcriptSkimUnavailable = true
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+        }
+        guard result.exitStatus == 0 else { throw HostSwarmScan.Failure.unusable }
+        return try HostSwarmScan.parse(stdout: result.stdout, request: request)
+    }
+
     private func runWindowsProcessRead(_ command: String) async throws -> GitExecResult {
         let bound = WindowsHostExec.processRead.bound
         let result = try await withRequestDeadline(timeout: bound) {

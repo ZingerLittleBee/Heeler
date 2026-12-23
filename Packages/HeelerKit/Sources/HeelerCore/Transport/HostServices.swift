@@ -166,6 +166,8 @@ package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReadi
 
     func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page
 
+    func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page
+
     /// Replaces one Host text file only while it still holds `expected`, or while
     /// there is none when `expected` is nil, and otherwise throws
     /// `HostTextFileError.changedSinceRead` with nothing written. A nil `contents`
@@ -283,6 +285,10 @@ package extension HostServices {
     }
 
     func skimTranscript(_ request: HostTranscriptSkim.Request) async throws -> HostTranscriptSkim.Page {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
+    func scanSwarm(_ request: HostSwarmScan.Request) async throws -> HostSwarmScan.Page {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 
