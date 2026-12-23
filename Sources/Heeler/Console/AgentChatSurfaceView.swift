@@ -378,11 +378,12 @@ struct AgentChatSurfaceView: View {
             let resolved = entriesMemo.resolve(
                 generation: feed.generation,
                 revision: feed.revision,
+                turnsRevision: feed.turnsRevision,
                 history: feed.history,
                 outputs: feed.outputs,
                 shellCommands: feed.shellCommands,
                 rawEntries: transcript?.entries ?? [],
-                rawTurns: transcript?.turns ?? [])
+                rawTurns: chat?.timelineTurns ?? [])
             activeTimeline.updateIfNeeded(
                 conversation: feed.generation,
                 input: ChatTimelineInput(
@@ -1379,6 +1380,7 @@ struct AgentChatSurfaceView: View {
     private struct TimelineFeed: Equatable {
         var generation: Int
         var revision: Int
+        var turnsRevision: Int
         var older: ChatOlderHistory
         var pending: [ChatPendingEcho]
         /// Blocked card answers the entries can't show by themselves.
@@ -1395,8 +1397,8 @@ struct AgentChatSurfaceView: View {
         defer { PerfTrace.end(span) }
         guard let chat else {
             return TimelineFeed(
-                generation: 0, revision: 0, older: .reachedStart, pending: [], history: BlockedHistory(),
-                outputs: ChatToolOutputs(), shellCommands: ChatShellCommandHistory(),
+                generation: 0, revision: 0, turnsRevision: 0, older: .reachedStart, pending: [],
+                history: BlockedHistory(), outputs: ChatToolOutputs(), shellCommands: ChatShellCommandHistory(),
                 signals: ChatTurnSignals(), isReady: false)
         }
         let conversation = chat.conversation
@@ -1411,8 +1413,8 @@ struct AgentChatSurfaceView: View {
             olderAwaitsUser: conversation.olderAwaitsUser || conversation.seeksLatestPrompt)
         return TimelineFeed(
             generation: chat.conversationGeneration, revision: conversation.revision,
-            older: conversation.older, pending: pending, history: chat.blocked.history, outputs: chat.outputs,
-            shellCommands: chat.shellCommands,
+            turnsRevision: chat.timelineTurnsRevision, older: conversation.older, pending: pending,
+            history: chat.blocked.history, outputs: chat.outputs, shellCommands: chat.shellCommands,
             signals: signals, isReady: isReady)
     }
 
@@ -3809,11 +3811,14 @@ private final class ChatTimelineEntriesMemo {
     private var lastKey: Key?
     private var lastEntries: [ChatEntry] = []
     private var lastTurns: [ChatTurn] = []
+    private var lastShellTurns: [ChatTurn] = []
+    private var lastTurnsRevision = 0
     private var entriesRevision = 0
 
     func resolve(
         generation: Int,
         revision: Int,
+        turnsRevision: Int,
         history: BlockedHistory,
         outputs: ChatToolOutputs,
         shellCommands: ChatShellCommandHistory,
@@ -3825,6 +3830,10 @@ private final class ChatTimelineEntriesMemo {
             outputs: outputs, shellCommands: shellCommands)
         let added = shellCommands.records.count + (history.terminalReply == nil ? 0 : 1)
         if lastKey == key, lastEntries.count == rawEntries.count + added {
+            if lastTurnsRevision != turnsRevision {
+                lastTurnsRevision = turnsRevision
+                lastTurns = rawTurns + lastShellTurns
+            }
             return (lastEntries, lastTurns, entriesRevision)
         }
         entriesRevision &+= 1
@@ -3833,6 +3842,8 @@ private final class ChatTimelineEntriesMemo {
         lastKey = key
         lastEntries = merged.entries
         lastTurns = merged.turns
+        lastShellTurns = Array(merged.turns.dropFirst(rawTurns.count))
+        lastTurnsRevision = turnsRevision
         return (merged.entries, merged.turns, entriesRevision)
     }
 }

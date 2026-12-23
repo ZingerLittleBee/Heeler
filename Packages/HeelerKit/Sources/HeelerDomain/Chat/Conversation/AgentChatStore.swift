@@ -537,7 +537,7 @@ package final class AgentChatStore {
     package var shouldPreemptBackgroundPrefetch: Bool {
         isPerformingForegroundInitialLoad || isPerformingPreemptingVisibleStep || hasPendingPreemptingVisibleRead
     }
-    @ObservationIgnored private var warmedPrefetchKey: (generation: Int, revision: Int)?
+    @ObservationIgnored private var warmedPrefetchKey: (generation: Int, revision: Int, turns: Int)?
     @ObservationIgnored private var prefetchEntriesRevision = 0
 
     package var hasRunningBackgroundWork: Bool {
@@ -1324,7 +1324,7 @@ package final class AgentChatStore {
     private func warmTimelineFromPrefetch() async {
         guard !isVisible, !conversation.transcript.entries.isEmpty else { return }
         if source.hasVisibleChatOnHost?() == true { return }
-        let key = (generation: conversationGeneration, revision: conversation.revision)
+        let key = (generation: conversationGeneration, revision: conversation.revision, turns: timelineTurnsRevision)
         if let warmedPrefetchKey, warmedPrefetchKey == key { return }
         let transcript = conversation.transcript
         let markedEntries = outputs.marking(blocked.history.marking(transcript.entries))
@@ -1346,7 +1346,7 @@ package final class AgentChatStore {
                 pending: [],
                 older: conversation.older,
                 entriesRevision: prefetchEntriesRevision),
-            turns: transcript.turns,
+            turns: timelineTurns,
             precedingTurnEnd: transcript.precedingTurnEnd,
             signals: signals,
             isReady: isReady)
@@ -4525,6 +4525,25 @@ package final class AgentChatStore {
             isBackgroundWorkRunningForTurns = nextRunningForTurns
         }
         notifyRunningBackgroundWorkIfNeeded()
+        refreshTimelineTurns()
+    }
+
+    @ObservationIgnored private var turnSwarms = ChatTurnSwarmResolver()
+    package private(set) var timelineTurnsRevision = 0
+
+    package var timelineTurns: [ChatTurn] {
+        turnSwarms.marking(conversation.transcript.turns, conversation: conversationGeneration)
+    }
+
+    private func refreshTimelineTurns() {
+        guard program == .agy,
+            turnSwarms.update(
+                conversation.transcript.turns, conversation: conversationGeneration, revision: conversation.revision,
+                swarm: swarm)
+        else { return }
+        timelineTurnsRevision &+= 1
+        let shown = turnSwarms.shown
+        Task { [engine] in await engine?.keepTurnSwarms(shown) }
     }
 
     private var isForegroundTurnActiveForStrip: Bool {
