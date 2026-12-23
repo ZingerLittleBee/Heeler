@@ -116,6 +116,8 @@ struct ChatRowView: View {
             ChatTurnHeaderRow(header: header) { actions.toggle(row.id) }
         case .toolGroup(let group):
             ChatToolGroupRow(group: group) { actions.toggle(row.id) }
+        case .swarm(let swarm):
+            ChatSwarmTimelineRow(row: swarm, open: actions.openSwarm)
         }
     }
 
@@ -189,6 +191,9 @@ private struct ChatRowAccessibility: ViewModifier {
         case .turn(let id): "chat.turn.\(id.rawValue)"
         case .group(let id): "chat.group.\(id.rawValue)"
         case .liveGroup(let id): "chat.group.live.\(id.rawValue)"
+        case .swarm(let id, .started): "chat.swarm.started.\(id.rawValue)"
+        case .swarm(let id, .finished): "chat.swarm.finished.\(id.rawValue)"
+        case .swarm(let id, .passed): "chat.swarm.passed.\(id.rawValue)"
         }
     }
 }
@@ -726,6 +731,104 @@ private struct ChatToolGroupRow: View {
             parts.append(String(localized: "\(group.failed) failed"))
         }
         return parts.joined(separator: ", ")
+    }
+}
+
+private struct ChatSwarmTimelineRow: View {
+    let row: ChatSwarmRow
+    let open: @MainActor (ChatSwarmPanelState.Target) -> Void
+
+    var body: some View {
+        if let target {
+            Button {
+                open(target)
+            } label: {
+                label(opens: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+            .accessibilityHint("Opens the swarm")
+            .accessibilityAddTraits(.isButton)
+        } else {
+            label(opens: false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(text)
+        }
+    }
+
+    @ViewBuilder
+    private func label(opens: Bool) -> some View {
+        switch row.kind {
+        case .started, .finished:
+            HStack(alignment: .firstTextBaseline, spacing: ChatTimelineMetrics.inlineIconSpacing) {
+                if row.kind == .finished {
+                    ChatInlineRowIcon(image: Image(systemName: "checkmark"), size: 13)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(ChatBackgroundWorkPalette.statusInk(.completed))
+                } else {
+                    ChatToolKindIcon(kind: .coordination)
+                }
+                Text(verbatim: text)
+                    .monospacedDigit()
+                if opens { chevron }
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .contentShape(.rect)
+        case .passed:
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(verbatim: text)
+                    .multilineTextAlignment(.trailing)
+                if opens { chevron.imageScale(.small) }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(EdgeInsets(top: 4, leading: 12, bottom: 6, trailing: 4))
+            .contentShape(.rect)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.caption2.weight(.semibold))
+    }
+
+    private var text: String {
+        switch row.subject {
+        case .started(let tasks):
+            String(
+                localized: "Started \(tasks) tasks",
+                comment: "Chat row under a message: how many tasks the Agent gave to swarm members in reply")
+        case .finished(let text):
+            text
+        case .passed(let members):
+            if let member = members.first, members.count == 1 {
+                String(
+                    localized: "Passed to \(member)",
+                    comment: "Under a message in Chat: the swarm member the Agent passed the message on to")
+            } else {
+                String(
+                    localized: "Passed to \(members.count) members",
+                    comment: "Under a message in Chat: how many swarm members the Agent passed the message on to")
+            }
+        }
+    }
+
+    private var target: ChatSwarmPanelState.Target? {
+        switch row.subject {
+        case .started, .finished:
+            row.round.map { ChatSwarmPanelState.Target.round($0) }
+        case .passed(let members):
+            if let member = members.first, members.count == 1 {
+                .member(member, roundID: row.round)
+            } else {
+                .members(members, roundID: row.round)
+            }
+        }
     }
 }
 

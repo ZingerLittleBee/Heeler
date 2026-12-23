@@ -22,12 +22,13 @@ package enum ChatRowID: Hashable, Sendable {
     /// apart from the settled id, so a group opened while it ran settles
     /// closed.
     case liveGroup(ChatEntryID)
+    case swarm(ChatEntryID, ChatSwarmRow.Kind)
 
     /// Whether the row folds others away rather than showing an entry.
     package var isHeader: Bool {
         switch self {
         case .liveTurn, .turn, .group, .liveGroup: true
-        case .entry, .pending, .olderHistory: false
+        case .entry, .pending, .olderHistory, .swarm: false
         }
     }
 }
@@ -90,6 +91,7 @@ package struct ChatRow: Identifiable, Sendable {
         case olderHistory(ChatOlderHistory)
         case turnHeader(ChatTurnHeader)
         case toolGroup(ChatToolGroup)
+        case swarm(ChatSwarmRow)
     }
 
     package let id: ChatRowID
@@ -123,7 +125,7 @@ package struct ChatRow: Identifiable, Sendable {
         case .notice, .divider, .turnHeader: .system
         case .pending: .pending
         case .olderHistory: .olderStatus
-        case .toolGroup: .tool
+        case .toolGroup, .swarm: .tool
         }
     }
 
@@ -408,7 +410,7 @@ package struct ChatRow: Identifiable, Sendable {
                 [notice.title, notice.rawDetail ?? notice.detail].compactMap { $0 }.joined(separator: "\n")
             case .pending(let echo): echo.text
             case .toolGroup(let group): group.summary
-            case .divider, .olderHistory, .turnHeader: nil
+            case .divider, .olderHistory, .turnHeader, .swarm: nil
             }
         guard let text, !text.isEmpty else { return nil }
         return text
@@ -530,6 +532,36 @@ package struct ChatToolGroup: Hashable, Sendable {
         self.isRunning = isRunning
         self.calls = calls
         self.isOpen = isOpen
+    }
+}
+
+package struct ChatSwarmRow: Hashable, Sendable {
+    package enum Kind: Hashable, Sendable {
+        case started
+        case finished
+        case passed
+    }
+
+    package enum Subject: Hashable, Sendable {
+        case started(tasks: Int)
+        case finished(text: String)
+        case passed(members: [String])
+    }
+
+    package var subject: Subject
+    package var round: Int?
+
+    package init(subject: Subject, round: Int?) {
+        self.subject = subject
+        self.round = round
+    }
+
+    package var kind: Kind {
+        switch subject {
+        case .started: .started
+        case .finished: .finished
+        case .passed: .passed
+        }
     }
 }
 
