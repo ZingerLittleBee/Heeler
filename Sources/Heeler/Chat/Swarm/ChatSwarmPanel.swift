@@ -28,6 +28,7 @@ struct ChatSwarmPanel: View {
                 ChatPanelContentLayout(fillsHeight: isFullScreen) {
                     layers(timeline.date)
                 }
+                .geometryGroup()
                 .clipShape(ChatSwarmContentClip())
             }
         }
