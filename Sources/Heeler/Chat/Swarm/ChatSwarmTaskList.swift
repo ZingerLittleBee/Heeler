@@ -102,6 +102,8 @@ struct ChatSwarmTaskList: View {
                     } action: { frame in
                         scroller.moved(entry.id, to: frame)
                     }
+                    .onAppear { scroller.entered(entry.id) }
+                    .onDisappear { scroller.left(entry.id) }
             }
         }
     }

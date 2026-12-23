@@ -38,6 +38,8 @@ final class ChatSwarmScroller {
     @ObservationIgnored private weak var scrollView: UIScrollView?
     @ObservationIgnored private var rows: [Row] = []
     @ObservationIgnored private var frames: [Row: CGRect] = [:]
+    @ObservationIgnored private var mounted: [Row: Int] = [:]
+    @ObservationIgnored private var leaving: [Row] = []
     @ObservationIgnored private var offset: CGFloat = 0
     @ObservationIgnored private var pinnedTitleHeight: CGFloat = 0
     @ObservationIgnored private var goal: Goal?
@@ -103,7 +105,7 @@ final class ChatSwarmScroller {
         var above: Anchor?
         var below: Anchor?
         for row in rows {
-            guard let frame = frames[row] else { continue }
+            guard isMounted(row), let frame = frames[row] else { continue }
             let distance = frame.minY - offset
             if distance <= 1 {
                 if above.map({ $0.distance <= distance }) ?? true { above = Anchor(row: row, distance: distance) }
@@ -113,6 +115,18 @@ final class ChatSwarmScroller {
         }
         anchor = above ?? below
         anchorEnd = ContinuousClock.now + Self.anchorLife
+    }
+
+    func entered(_ row: Row) {
+        mounted[row, default: 0] += 1
+    }
+
+    func left(_ row: Row) {
+        leaving.append(row)
+        guard leaving.count == 1 else { return }
+        Task { [weak self] in
+            self?.dropLeaving()
+        }
     }
 
     func moved(_ row: Row, to frame: CGRect) {
@@ -168,14 +182,18 @@ final class ChatSwarmScroller {
         guard isPlaced else { return nil }
         var item: Int?
         var top: CGFloat = 0
-        for row in rows {
-            guard let frame = frames[row], frame.minY <= offset + 1, item == nil || frame.minY >= top else { continue }
+        let first = rows.lastIndex { row in
+            guard isMounted(row), let frame = frames[row] else { return false }
+            return frame.minY <= offset + 1
+        }
+        for row in rows.prefix(first.map { $0 + 1 } ?? 0).reversed() {
             switch row {
             case .round(let id): item = -id
             case .task(let id): item = id
             case .conclusion, .notice, .narration, .group, .text: continue
             }
-            top = frame.minY
+            top = self.frame(of: row)?.minY ?? offset
+            break
         }
         return ChatSwarmPanelState.Place(
             item: item, offset: Double(item == nil ? 0 : offset - top),
@@ -222,6 +240,36 @@ final class ChatSwarmScroller {
 
     private var isTouched: Bool {
         scrollView.map { $0.isTracking || $0.isDragging || $0.isDecelerating } ?? false
+    }
+
+    private func isMounted(_ row: Row) -> Bool {
+        mounted.isEmpty || mounted[row] != nil
+    }
+
+    private func dropLeaving() {
+        for row in leaving {
+            guard let count = mounted[row] else { continue }
+            mounted[row] = count > 1 ? count - 1 : nil
+        }
+        leaving.removeAll()
+    }
+
+    private func frame(of row: Row) -> CGRect? {
+        guard let known = frames[row] else { return nil }
+        guard !isMounted(row), let index = rows.firstIndex(of: row) else { return known }
+        var gap: CGFloat = 0
+        for below in rows[(index + 1)...] {
+            guard let frame = frames[below] else { break }
+            if isMounted(below) { return known.offsetBy(dx: 0, dy: frame.minY - gap - known.maxY) }
+            gap += frame.height
+        }
+        gap = 0
+        for above in rows[..<index].reversed() {
+            guard let frame = frames[above] else { break }
+            if isMounted(above) { return known.offsetBy(dx: 0, dy: frame.maxY + gap - known.minY) }
+            gap += frame.height
+        }
+        return nil
     }
 
     private func hold(_ anchor: Anchor, at frame: CGRect) {
@@ -285,27 +333,28 @@ final class ChatSwarmScroller {
         case .top:
             return 0
         case .round(let id):
-            return frames[.round(id)].map { roundOffset($0, greatestOffset: greatestOffset) }
+            return frame(of: .round(id)).map { roundOffset($0, greatestOffset: greatestOffset) }
         case .task(let id, let round):
             guard let frame = extent(of: .task(id)) else { return nil }
             let start = frames[.round(round)].map { roundOffset($0, greatestOffset: greatestOffset) } ?? frame.minY
             return visibleOffset(frame, from: start)
         case .place(let row, let distance):
-            return frames[row].map { $0.minY + distance }
+            return frame(of: row).map { $0.minY + distance }
         case .visible(let row):
             return extent(of: row).map { visibleOffset($0, from: offset) }
         case .near(let row):
-            guard let frame = frames[row] else { return nil }
+            guard let frame = self.frame(of: row) else { return nil }
             return frame.minY - offset > viewportHeight * Self.keyboardReach ? frame.minY : offset
         }
     }
 
     private func extent(of row: Row) -> CGRect? {
-        guard var extent = frames[row] else { return nil }
+        guard var extent = frame(of: row) else { return nil }
         guard case .round = row, let index = rows.firstIndex(of: row) else { return extent }
         for following in rows[(index + 1)...] {
             if case .round = following { break }
-            if let frame = frames[following] { extent = extent.union(frame) }
+            guard let frame = frames[following] else { continue }
+            if isMounted(following) { extent = extent.union(frame) } else { extent.size.height += frame.height }
         }
         return extent
     }
