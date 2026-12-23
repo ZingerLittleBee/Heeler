@@ -443,7 +443,8 @@ actor ChatSwarmMessagesBuilder {
         }
         let text = post.body.isEmpty ? post.text : post.body
         let (shownText, shots) = ChatSwarmShotLines.split(text)
-        let images = shots + Self.images(in: shownText).filter { path in !shots.contains { $0.path == path } }
+        let named = post.isAgent ? [] : Self.images(in: shownText)
+        let images = shots + named.filter { path in !shots.contains { $0.path == path } }
             .map { ChatSwarmShot(path: $0) }
         let measure = Self.measure(shownText)
         let chrome = Self.postChrome + (images.isEmpty ? 0 : Self.shotsChrome)
@@ -542,7 +543,7 @@ actor ChatSwarmMessagesBuilder {
     private static func images(in text: String) -> [String] {
         guard namesImage(text) else { return [] }
         return ChatRow.computeMessageImages(for: .assistant(source: text, blocks: ChatMarkdown.blocks(from: text)))
-            .filter { $0.mediaKind == .image }
+            .filter { $0.mediaKind == .image && ChatSwarmShotLines.namesFile($0.path) }
             .map(\.path)
     }
 

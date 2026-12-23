@@ -34,6 +34,10 @@ package enum ChatSwarmShotLines {
         return (kept.joined(separator: "\n"), shots)
     }
 
+    package static func namesFile(_ path: String) -> Bool {
+        RemoteHostPath.isAbsolute(path) || path.hasPrefix("~/") || path.lowercased().hasPrefix("file:")
+    }
+
     private static func shot(on line: Substring) -> ChatSwarmShot? {
         var rest = line
         if let mark = rest.first, "-*".contains(mark), rest.dropFirst().first == " " {
@@ -46,9 +50,9 @@ package enum ChatSwarmShotLines {
         let divider = value.firstIndex(of: "|")
         let written = value[..<(divider ?? value.endIndex)].trimmingCharacters(in: .whitespaces)
             .trimmingCharacters(in: CharacterSet(charactersIn: "`"))
-        guard let path = ChatImageLink.path(written: written), ChatImageLink.mediaKind(for: path) == .image else {
-            return nil
-        }
+        guard let path = ChatImageLink.path(written: written), namesFile(path),
+            ChatImageLink.mediaKind(for: path) == .image
+        else { return nil }
         let caption = divider.map { value[value.index(after: $0)...].trimmingCharacters(in: .whitespaces) } ?? ""
         return ChatSwarmShot(path: path, caption: caption.isEmpty ? nil : caption)
     }

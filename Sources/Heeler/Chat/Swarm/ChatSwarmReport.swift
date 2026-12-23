@@ -47,7 +47,9 @@ struct ChatSwarmReportText: Equatable, Sendable {
             }
             for content in contents {
                 for reference in ChatImageLink.references(in: content)
-                where reference.mediaKind == .image && !paths.contains(reference.path) {
+                where reference.mediaKind == .image && ChatSwarmShotLines.namesFile(reference.path)
+                    && !paths.contains(reference.path)
+                {
                     paths.append(reference.path)
                 }
             }
