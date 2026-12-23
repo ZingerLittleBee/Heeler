@@ -17,6 +17,7 @@
 #define PUMP_BUFFER_SIZE (64 * 1024)
 #define PUMP_WAIT_SLICE_MIN_MS 1
 #define PUMP_WAIT_SLICE_MAX_MS 25
+#define PUMP_ACTIVE_WINDOW_MS 200
 #define PUMP_STALL_BUDGET_MS 90000
 #define PUMP_DRAIN_BUDGET_MS 2000
 #define CONNECT_SLICE_MS 50
@@ -519,6 +520,56 @@ static void zt_pump_drain(heeler_overlay_pump *pump, pump_endpoint *destination,
     }
 }
 
+static int zt_poll_local(
+    heeler_overlay_pump *pump,
+    int local_fd,
+    int local_wait_read,
+    int local_wait_write,
+    int timeout_ms,
+    int *ready_out) {
+    struct pollfd fds[2];
+    short local_events = (short)((local_wait_read ? POLLIN : 0) | (local_wait_write ? POLLOUT : 0));
+    fds[0].fd = local_events != 0 ? local_fd : -1;
+    fds[0].events = local_events;
+    fds[0].revents = 0;
+    fds[1].fd = pump->wake_read_fd;
+    fds[1].events = POLLIN;
+    fds[1].revents = 0;
+
+    int waited = poll(fds, 2, timeout_ms);
+    if (waited < 0) {
+        return errno == EINTR ? 0 : -1;
+    }
+    if (fds[1].revents & POLLIN) {
+        if (atomic_load(&pump->stop)) {
+            return -1;
+        }
+        pump_drain_wake(pump->wake_read_fd);
+    }
+    if (fds[0].fd >= 0 && fds[0].revents != 0) {
+        *ready_out = posix_revents_to_ready(fds[0].revents, local_wait_read);
+        return 1;
+    }
+    *ready_out = 0;
+    return 0;
+}
+
+static void zt_handle_remote_error(
+    heeler_overlay_pump *pump,
+    pump_endpoint ends[2],
+    pump_buffer buffers[2],
+    int ready,
+    int want_remote_read) {
+    if ((ready & READY_READ) && want_remote_read) {
+        size_t space = buffer_space(&buffers[1]);
+        ssize_t received = zt_recv(ends[1].fd, buffers[1].data + buffers[1].end, space);
+        if (received > 0) {
+            buffers[1].end += (size_t)received;
+        }
+    }
+    posix_pump_drain(pump, &ends[0], &buffers[1]);
+}
+
 static void zt_pump_run(heeler_overlay_pump *pump) {
     pump_buffer *buffers = calloc(2, sizeof(pump_buffer));
     if (buffers == NULL) {
@@ -533,9 +584,11 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
     };
 
     long long stalled_since = 0;
+    long long last_progress_ms = monotonic_ms();
     int slice_ms = PUMP_WAIT_SLICE_MIN_MS;
     int remote_claimed_writable = 0;
     int remote_stalled_write = 0;
+    int poll_remote_next = 1;
 
     while (!atomic_load(&pump->stop)) {
         int want_read[2];
@@ -615,14 +668,15 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
             }
         }
 
+        long long now = monotonic_ms();
         if (progressed) {
+            last_progress_ms = now;
             stalled_since = 0;
             slice_ms = PUMP_WAIT_SLICE_MIN_MS;
             continue;
         }
 
         if (send_blocked[0] || send_blocked[1]) {
-            long long now = monotonic_ms();
             if (stalled_since == 0) {
                 stalled_since = now;
             } else if (now - stalled_since > PUMP_STALL_BUDGET_MS) {
@@ -645,38 +699,44 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
         int wait_local = local_wait_read || local_wait_write;
         int wait_remote = remote_wait_read || remote_wait_write;
 
-        if (wait_local || !wait_remote) {
-            struct pollfd fds[2];
-            short local_events = (short)((local_wait_read ? POLLIN : 0) | (local_wait_write ? POLLOUT : 0));
-            fds[0].fd = local_events != 0 ? ends[0].fd : -1;
-            fds[0].events = local_events;
-            fds[0].revents = 0;
-            fds[1].fd = pump->wake_read_fd;
-            fds[1].events = POLLIN;
-            fds[1].revents = 0;
+        int has_pending = buffer_pending(&buffers[0]) > 0 || buffer_pending(&buffers[1]) > 0;
+        int recently_active = (now - last_progress_ms) < PUMP_ACTIVE_WINDOW_MS;
+        int prolonged_stall = stalled_since > 0 && (now - stalled_since) >= PUMP_DRAIN_BUDGET_MS;
+        int keep_fast_poll = recently_active || (has_pending && !prolonged_stall);
+        int wait_slice = keep_fast_poll ? PUMP_WAIT_SLICE_MIN_MS : slice_ms;
 
-            int local_timeout = (!wait_remote && !send_blocked[1]) ? -1 : slice_ms;
-            int waited = poll(fds, 2, local_timeout);
-            if (waited < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
+        if (has_pending || (wait_local && wait_remote)) {
+            int local_ready = 0;
+            int local_status = zt_poll_local(
+                pump, ends[0].fd, local_wait_read, local_wait_write, 0, &local_ready);
+            if (local_status < 0) {
                 break;
             }
-            if (fds[1].revents & POLLIN) {
-                if (atomic_load(&pump->stop)) {
-                    break;
-                }
-                pump_drain_wake(pump->wake_read_fd);
-            }
-            if (fds[0].fd >= 0 && fds[0].revents != 0) {
-                int ready = posix_revents_to_ready(fds[0].revents, local_wait_read);
-                if ((ready & READY_ERROR) && !(ready & READY_READ)) {
+            if (local_status > 0) {
+                if ((local_ready & READY_ERROR) && !(local_ready & READY_READ)) {
                     zt_pump_drain(pump, &ends[1], &buffers[0]);
                     break;
                 }
                 slice_ms = PUMP_WAIT_SLICE_MIN_MS;
                 continue;
+            }
+
+            if (wait_remote) {
+                int remote_ready = zt_wait(ends[1].fd, remote_wait_read, remote_wait_write, 0);
+                if (atomic_load(&pump->stop)) {
+                    break;
+                }
+                if (remote_ready & READY_ERROR) {
+                    zt_handle_remote_error(pump, ends, buffers, remote_ready, want_read[1]);
+                    break;
+                }
+                if (remote_ready != 0) {
+                    if (remote_ready & READY_WRITE) {
+                        remote_claimed_writable = 1;
+                    }
+                    slice_ms = PUMP_WAIT_SLICE_MIN_MS;
+                    continue;
+                }
             }
         }
 
@@ -684,35 +744,58 @@ static void zt_pump_run(heeler_overlay_pump *pump) {
             break;
         }
 
-        if (wait_remote) {
-            int ready = zt_wait(ends[1].fd, remote_wait_read, remote_wait_write, slice_ms);
+        int wait_on_remote = 0;
+        if (wait_remote && !wait_local) {
+            wait_on_remote = 1;
+        } else if (wait_remote && wait_local) {
+            wait_on_remote = poll_remote_next;
+            poll_remote_next = !poll_remote_next;
+        }
+
+        if (wait_on_remote) {
+            int ready = zt_wait(ends[1].fd, remote_wait_read, remote_wait_write, wait_slice);
             if (atomic_load(&pump->stop)) {
                 break;
             }
             if (ready & READY_ERROR) {
-                if ((ready & READY_READ) && want_read[1]) {
-                    size_t space = buffer_space(&buffers[1]);
-                    ssize_t received = zt_recv(ends[1].fd, buffers[1].data + buffers[1].end, space);
-                    if (received > 0) {
-                        buffers[1].end += (size_t)received;
-                    }
-                }
-                posix_pump_drain(pump, &ends[0], &buffers[1]);
+                zt_handle_remote_error(pump, ends, buffers, ready, want_read[1]);
                 break;
             }
             if (ready != 0) {
                 if (ready & READY_WRITE) {
                     remote_claimed_writable = 1;
                 }
+                remote_stalled_write = 0;
+                slice_ms = PUMP_WAIT_SLICE_MIN_MS;
+                continue;
+            }
+        } else {
+            int local_timeout = (!wait_remote && !send_blocked[1]) ? -1 : wait_slice;
+            int local_ready = 0;
+            int local_status = zt_poll_local(
+                pump, ends[0].fd, local_wait_read, local_wait_write, local_timeout, &local_ready);
+            if (local_status < 0) {
+                break;
+            }
+            if (local_status > 0) {
+                if ((local_ready & READY_ERROR) && !(local_ready & READY_READ)) {
+                    zt_pump_drain(pump, &ends[1], &buffers[0]);
+                    break;
+                }
+                remote_stalled_write = 0;
                 slice_ms = PUMP_WAIT_SLICE_MIN_MS;
                 continue;
             }
         }
 
         remote_stalled_write = 0;
-        slice_ms *= 2;
-        if (slice_ms > PUMP_WAIT_SLICE_MAX_MS) {
-            slice_ms = PUMP_WAIT_SLICE_MAX_MS;
+        if (keep_fast_poll) {
+            slice_ms = PUMP_WAIT_SLICE_MIN_MS;
+        } else {
+            slice_ms *= 2;
+            if (slice_ms > PUMP_WAIT_SLICE_MAX_MS) {
+                slice_ms = PUMP_WAIT_SLICE_MAX_MS;
+            }
         }
     }
 
@@ -761,6 +844,19 @@ static int set_nonblocking(int fd) {
     return flags < 0 ? -1 : fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 }
 
+static void configure_socket_buffers(int fd) {
+    static const int options[] = {SO_SNDBUF, SO_RCVBUF};
+    static const int sizes[] = {256 * 1024, 128 * 1024, 64 * 1024};
+    for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
+        for (size_t j = 0; j < sizeof(sizes) / sizeof(sizes[0]); j++) {
+            int requested = sizes[j];
+            if (setsockopt(fd, SOL_SOCKET, options[i], &requested, sizeof(requested)) == 0) {
+                break;
+            }
+        }
+    }
+}
+
 static int pump_start(
     int remote_fd,
     const endpoint_ops *remote_ops,
@@ -780,6 +876,8 @@ static int pump_start(
         remote_ops->close(remote_fd);
         return HEELER_OVERLAY_ERR_SOCKET;
     }
+    configure_socket_buffers(pair[0]);
+    configure_socket_buffers(pair[1]);
 
     int wake_pipe[2] = {-1, -1};
     if (pipe(wake_pipe) != 0
