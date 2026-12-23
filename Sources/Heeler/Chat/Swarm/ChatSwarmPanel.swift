@@ -188,6 +188,7 @@ private struct ChatSwarmTasksLayer: View {
         .overlay(alignment: .bottom) {
             ChatSwarmTasksFade(list: listScroller, detail: context.isColumns ? detailScroller : nil)
         }
+        .background { ChatSwarmMessagesFeed(swarm: context.swarm, panel: context.panel) }
         .modifier(ChatSwarmCoveredLayer(isCovered: isCovered))
         .layoutValue(key: ChatSwarmLayerHeightKey.self, value: isLong ? height ?? ChatSwarmLayerLayout.tallest : nil)
         .layoutValue(key: ChatSwarmLayerKey.self, value: .tasks)

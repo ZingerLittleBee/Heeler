@@ -99,7 +99,9 @@ struct ChatSwarmTaskDetail: View {
         ForEach(reports, id: \.self) { @Sendable seq in
             MainActorContent {
                 if seq != reports.first {
-                    Text("New report")
+                    Text(
+                        "New report",
+                        comment: "Heading over a report that came while an older one of the same swarm task was open.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .padding(.top, 14)
