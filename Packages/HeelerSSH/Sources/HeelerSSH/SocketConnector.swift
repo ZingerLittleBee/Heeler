@@ -4,7 +4,7 @@ import Foundation
 import Synchronization
 
 enum SocketConnector {
-    static let defaultNotSentLowatBytes: Int32 = 128 * 1_024
+    static let defaultNotSentLowatBytes: Int32 = 24 * 1_024
     static let bulkNotSentLowatBytes: Int32 = 256 * 1_024
 
     enum ConnectionState: Sendable {
