@@ -60,6 +60,9 @@ struct HostListView: View {
     private let discoveries: HostServerDiscoveryStore
     @Environment(\.hostOnboardingDependencies) private var onboardingDependencies
     @Environment(\.hostRemovalDependencies) private var removalDependencies
+    @Environment(\.hostMergeDependencies) private var mergeDependencies
+    @State private var merge: HostMergeStore
+    @State private var reviewedMerge: HostMergeProposal?
     /// Which Hosts hold an older Plugin or Helper; nil in previews and tests.
     @Environment(HostUpdatesStore.self) private var updates: HostUpdatesStore?
     @State private var updatesRequest: HostUpdatesRequest?
@@ -138,6 +141,7 @@ struct HostListView: View {
                 ? [.settings]
                 : Self.requestedPath(initialHostID, opensHostHelper: opensHostHelper, in: store))
         _removal = State(initialValue: HostRemovalStore(store: store))
+        _merge = State(initialValue: HostMergeStore(store: store))
         _systemMetrics = State(initialValue: harnessEdits.map { HostSystemMetricsStore(console: $0) })
         _collapsedGroups = State(initialValue: HostHealthGroup.collapsed(in: .standard))
     }
@@ -313,6 +317,32 @@ struct HostListView: View {
         }
         // Over whichever page is up: Host detail and a Server's page ask too.
         .modifier(HostRemovalAlerts(removal: removal))
+        .task(id: store.hosts.map(\.id)) { await merge.refresh(dependencies: mergeDependencies) }
+        .sheet(item: $reviewedMerge) { proposal in
+            HostMergeSheet(
+                proposal: proposal, isMerging: merge.isMerging,
+                merge: {
+                    Task {
+                        if await merge.merge(proposal, dependencies: mergeDependencies) { reviewedMerge = nil }
+                    }
+                },
+                notNow: {
+                    merge.dismiss(proposal)
+                    reviewedMerge = nil
+                },
+                cancel: { reviewedMerge = nil })
+        }
+        .alert(
+            String(localized: "Merge Failed"),
+            isPresented: Binding(
+                get: { merge.errorMessage != nil },
+                set: { if !$0 { merge.dismissError() } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(merge.errorMessage ?? "")
+        }
         .modifier(HostUpdatesSheet(store: updates, request: $updatesRequest))
         .sshCertificateRenewalSheets(controller: certRenewal)
         .alert(
@@ -402,6 +432,7 @@ struct HostListView: View {
                     }
                 }
                 updatesCard
+                mergeCard
                 ForEach(HostListEntry.grouped(entries)) { @Sendable section in
                     MainActorContent {
                         let isCollapsed = isCollapsed(section.group)
@@ -548,6 +579,20 @@ struct HostListView: View {
         for machine: HostMachine
     ) -> ActionableSSHCertificateIssue? {
         certProfileStore.actionableIssue(for: machine)
+    }
+
+    @ViewBuilder
+    private var mergeCard: some View {
+        if let proposal = merge.proposal {
+            Section {
+                HostMergeCard(
+                    proposal: proposal, review: { reviewedMerge = proposal },
+                    notNow: { merge.dismiss(proposal) }
+                )
+                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 14))
+                .listRowBackground(ListCard.fill)
+            }
+        }
     }
 
     /// Over the groups: the updates the Hosts wait on, and one button for all

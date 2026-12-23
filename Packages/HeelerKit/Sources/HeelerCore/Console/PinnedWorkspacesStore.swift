@@ -12,7 +12,7 @@ package final class PinnedWorkspacesStore {
         let entries: [Entry]
     }
 
-    private struct Entry: Codable, Equatable {
+    private struct Entry: Codable, Hashable {
         let hostID: UUID
         let workspaceKey: String
     }
@@ -116,6 +116,23 @@ package final class PinnedWorkspacesStore {
         let kept = entries.filter { $0.hostID != hostID }
         guard kept.count != entries.count else { return }
         entries = kept
+        rebuildRanks()
+        persist()
+        revision += 1
+    }
+
+    package func moveHost(from source: Host.ID, to destination: Host.ID) {
+        reloadIfAwaitingProtectedData()
+        guard !isAwaitingProtectedData, source != destination,
+            entries.contains(where: { $0.hostID == source })
+        else { return }
+        var seen = Set<Entry>()
+        entries = entries.compactMap { entry in
+            let moved =
+                entry.hostID == source
+                ? Entry(hostID: destination, workspaceKey: entry.workspaceKey) : entry
+            return seen.insert(moved).inserted ? moved : nil
+        }
         rebuildRanks()
         persist()
         revision += 1

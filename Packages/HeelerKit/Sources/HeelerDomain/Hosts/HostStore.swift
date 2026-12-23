@@ -781,6 +781,11 @@ package final class HostStore {
         }
     }
 
+    package func moveUsageChoice(from source: Host.ID, to destination: Host.ID) {
+        guard let defaults else { return }
+        AgentUsageSettings.moveChoice(from: source, to: destination, in: defaults)
+    }
+
     /// The stored password for a Host, or nil when none was saved.
     package func password(for host: Host) throws -> String? {
         try secrets.read(account: Self.passwordAccount(for: host.id))

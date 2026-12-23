@@ -502,6 +502,29 @@
         }
       }
     },
+    "%@ and %@ look like one machine" : {
+      "comment" : "Title of the Hosts-tab card that offers to merge two Hosts reaching one machine.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@と%@は同じマシンのようです"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 和 %@ 似乎是同一台机器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 和 %@ 似乎是同一台機器"
+          }
+        }
+      }
+    },
     "%@ can't run here." : {
       "comment" : "EasyTier status subtitle. %@ is a list of network names.",
       "localizations" : {
@@ -32390,6 +32413,29 @@
         }
       }
     },
+    "Fold In" : {
+      "comment" : "Merge Hosts sheet section: the Host that is folded into the kept one.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "統合する側"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "并入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "併入"
+          }
+        }
+      }
+    },
     "Folder Not Found" : {
       "localizations" : {
         "ja" : {
@@ -38513,6 +38559,29 @@
         }
       }
     },
+    "Heeler tries every Route and keeps the first that reaches the machine. Both Hosts trust the same host key (%@), and use the same account and sign-in." : {
+      "comment" : "Footer under the merged Routes; the argument is the shared host key fingerprint.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heelerはすべてのルートを試し、最初にマシンへ届いたものを使います。両方のホストが同じホストキー（%@）を信頼し、同じアカウントとサインイン方法を使っています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 会尝试每条路由，并使用最先连上这台机器的那条。两个主机信任同一个主机密钥（%@），并使用相同的账户和登录方式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 會嘗試每條路由，並使用最先連上這台機器的那條。兩個主機信任同一個主機金鑰（%@），並使用相同的帳號和登入方式。"
+          }
+        }
+      }
+    },
     "Heeler tries every route when it connects, and every server on the Host uses the first that reaches it. Routes over this device's own network start first, and Heeler moves to one of them when it comes into reach." : {
       "localizations" : {
         "ja" : {
@@ -44372,6 +44441,29 @@
         }
       }
     },
+    "Its addresses become Routes. Its Chats, pins, files and other settings on this device move to the Host you keep, then it is removed." : {
+      "comment" : "Footer under the folded Host in the Merge Hosts sheet.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このホストのアドレスはルートになります。このデバイス上のチャット、ピン、ファイル、その他の設定は残すホストに移り、その後このホストは削除されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它的地址将成为路由。此设备上的聊天、置顶、文件和其他设置会移到保留的主机，然后删除该主机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它的位址將成為路由。此裝置上的聊天、釘選、檔案和其他設定會移到保留的主機，然後刪除該主機。"
+          }
+        }
+      }
+    },
     "Its first start can take up to 35 seconds." : {
       "localizations" : {
         "ja" : {
@@ -45021,6 +45113,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "把你常傳給 Agent 的片語存起來，輕點一下就能送出。"
+          }
+        }
+      }
+    },
+    "Keeps its name, password, Notification Key and settings." : {
+      "comment" : "Footer under the Host that is kept in the Merge Hosts sheet.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前、パスワード、通知キー、設定はそのまま残ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留其名称、密码、通知密钥和设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留其名稱、密碼、通知金鑰和設定。"
           }
         }
       }
@@ -47936,6 +48051,75 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "合併"
+          }
+        }
+      }
+    },
+    "Merge Failed" : {
+      "comment" : "Title of the alert shown when merging Hosts failed.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "統合に失敗しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合併失敗"
+          }
+        }
+      }
+    },
+    "Merge Hosts" : {
+      "comment" : "Title of the Merge Hosts sheet.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを統合"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合併主機"
+          }
+        }
+      }
+    },
+    "Merge into One Host" : {
+      "comment" : "Confirm button of the Merge Hosts sheet.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1つのホストに統合"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并为一个主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合併為一個主機"
           }
         }
       }
@@ -67923,6 +68107,29 @@
         }
       }
     },
+    "Routes After Merge" : {
+      "comment" : "Merge Hosts sheet section header listing the Routes the merged Host will have.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "統合後のルート"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并后的路由"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合併後的路由"
+          }
+        }
+      }
+    },
     "Row %lld" : {
       "localizations" : {
         "ja" : {
@@ -83092,6 +83299,52 @@
         }
       }
     },
+    "The Hosts could not be merged." : {
+      "comment" : "Alert message when merging Hosts failed before anything changed.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストを統合できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法合并这些主机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法合併這些主機。"
+          }
+        }
+      }
+    },
+    "The Hosts were merged, but a duplicate could not be removed." : {
+      "comment" : "Alert message when the merge worked but the folded Host could not be removed.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストは統合されましたが、重複したホストを削除できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机已合并，但无法删除重复的主机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主機已合併，但無法刪除重複的主機。"
+          }
+        }
+      }
+    },
     "The IP address stays the same while the machine is in the tailnet." : {
       "localizations" : {
         "ja" : {
@@ -89632,6 +89885,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這些欄位只存在於 Heeler。"
+          }
+        }
+      }
+    },
+    "They present the same SSH host key. Merge them into one Host." : {
+      "comment" : "Subtitle of the Hosts-tab merge card.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じSSHホストキーを提示しています。1つのホストにまとめます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它们出示了相同的 SSH 主机密钥。将它们合并为一个主机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它們出示了相同的 SSH 主機金鑰。將它們合併為一個主機。"
           }
         }
       }

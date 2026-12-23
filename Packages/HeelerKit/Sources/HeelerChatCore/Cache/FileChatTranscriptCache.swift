@@ -203,6 +203,22 @@ package actor FileChatTranscriptCache: ChatTranscriptCache {
         scheduleDeferredPrune()
     }
 
+    package func moveHost(from source: UUID, to destination: UUID) async {
+        guard source != destination, isAllowed(destination) else { return }
+        let agentsFile = agentDirectoryURL(source).lastPathComponent
+        for url in contents(of: hostDirectory(source)) where url.lastPathComponent != agentsFile {
+            guard let data = try? Data(contentsOf: url),
+                var document = try? Self.makeDecoder().decode(ChatCacheDocument.self, from: data),
+                document.formatVersion == ChatCacheDocument.currentFormatVersion
+            else { continue }
+            document.key = ChatCacheKey(
+                hostID: destination, herdrSession: document.key.herdrSession, program: document.key.program,
+                conversationID: document.key.conversationID)
+            guard !fileManager.fileExists(atPath: fileURL(document.key).path) else { continue }
+            save(document)
+        }
+    }
+
     package func removeHost(_ hostID: UUID) {
         removedHosts.insert(hostID)
         allowedHosts?.remove(hostID)

@@ -100,6 +100,18 @@ package final class AgentUsageSettings {
         choice(records.map { Self.fields(for: $0, in: defaults) })
     }
 
+    package nonisolated static func moveChoice(from source: Host.ID, to destination: Host.ID, in defaults: UserDefaults) {
+        guard source != destination else { return }
+        for field in Field.allCases {
+            let key = field.key(for: source)
+            if let kept = defaults.object(forKey: key) as? Bool,
+                defaults.object(forKey: field.key(for: destination)) == nil
+            {
+                defaults.set(kept, forKey: field.key(for: destination))
+            }
+        }
+    }
+
     package nonisolated static func removeChoice(for id: Host.ID, in defaults: UserDefaults) {
         for field in Field.allCases { defaults.removeObject(forKey: field.key(for: id)) }
     }

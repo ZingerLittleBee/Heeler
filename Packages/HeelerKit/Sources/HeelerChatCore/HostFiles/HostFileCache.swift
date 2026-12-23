@@ -249,6 +249,28 @@ package actor HostFileCache: DeviceCache {
         scheduleDeferredPrune(reason: "retainHosts")
     }
 
+    package func moveHost(from source: UUID, to destination: UUID) {
+        guard source != destination, isAllowed(destination), let sourceOpeners = loadOpeners(source) else { return }
+        var destinationOpeners = loadOpeners(destination) ?? [:]
+        let destinationFolder = hostFolder(destination)
+        do { try ensureDirectory(destinationFolder) } catch {
+            Self.logFailure("move", error)
+            return
+        }
+        for child in contents(of: hostFolder(source)) where isDirectory(child) {
+            let digest = child.lastPathComponent
+            let target = destinationFolder.appending(path: digest, directoryHint: .isDirectory)
+            guard !fileManager.fileExists(atPath: target.path) else { continue }
+            do { try fileManager.moveItem(at: child, to: target) } catch {
+                Self.logFailure("move", error)
+                continue
+            }
+            if let agents = sourceOpeners[digest] { destinationOpeners[digest, default: []].formUnion(agents) }
+        }
+        saveOpeners(destinationOpeners, on: destination)
+        knownTotalBytes = nil
+    }
+
     /// Deletes one explicitly removed Host's copies and refuses later ones for it.
     package func removeHost(_ hostID: UUID) {
         removedHosts.insert(hostID)

@@ -238,10 +238,12 @@ package protocol ChatTranscriptCache: DeviceCache {
     /// Deletes one explicitly removed Host's documents and refuses later saves
     /// for it.
     func removeHost(_ hostID: UUID) async
+    func moveHost(from source: UUID, to destination: UUID) async
     func prune() async
 }
 
 package extension ChatTranscriptCache {
+    func moveHost(from source: UUID, to destination: UUID) async {}
     func loadAgentDirectory(for host: HeelerCore.Host) async -> ChatAgentDirectory.Contents { .init() }
     func loadAgentDirectorySync(for host: HeelerCore.Host) -> ChatAgentDirectory.Contents? { nil }
     func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: HeelerCore.Host) async {}
@@ -300,6 +302,19 @@ package actor VolatileChatTranscriptCache: ChatTranscriptCache {
         allowedHosts = hostIDs
         documents = documents.filter { hostIDs.contains($0.key.hostID) }
         agentDirectories = agentDirectories.filter { hostIDs.contains($0.key) }
+    }
+
+    package func moveHost(from source: UUID, to destination: UUID) async {
+        guard source != destination, isAllowed(destination) else { return }
+        for (key, document) in documents where key.hostID == source {
+            let moved = ChatCacheKey(
+                hostID: destination, herdrSession: key.herdrSession, program: key.program,
+                conversationID: key.conversationID)
+            guard documents[moved] == nil else { continue }
+            var copy = document
+            copy.key = moved
+            documents[moved] = copy
+        }
     }
 
     package func removeHost(_ hostID: UUID) {

@@ -1017,6 +1017,21 @@ package final class ConsoleStore {
         await task.value
     }
 
+    package func moveHostRecords(from source: Host.ID, to destination: Host.ID) async {
+        pins.moveHost(from: source, to: destination)
+        workspacePins.moveHost(from: source, to: destination)
+        try? rowLayouts.moveLayout(from: source, to: destination)
+        unsentText.moveHost(from: source, to: destination)
+        let previous = chatCacheRetention
+        let task = Task { [chatCache, hostFileCache] in
+            await previous?.value
+            await chatCache.moveHost(from: source, to: destination)
+            await hostFileCache.moveHost(from: source, to: destination)
+        }
+        chatCacheRetention = task
+        await task.value
+    }
+
     package func settleCacheRetention() async {
         await chatCacheRetention?.value
     }
