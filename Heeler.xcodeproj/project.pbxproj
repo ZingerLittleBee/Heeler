@@ -26,6 +26,7 @@
 		0A6FF2E2D4F5CFF465D41F7C /* HeelerOverlay in Frameworks */ = {isa = PBXBuildFile; productRef = 91A9C5576393F944C6406F2C /* HeelerOverlay */; };
 		0B16C3BC4CB409E4ABE44C19 /* AgentSceneDirectoryRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBADA22CCD6F2F3FAAA32E29 /* AgentSceneDirectoryRecoveryTests.swift */; };
 		0B45804585BD82EEE10FC7E7 /* ChatTextSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FB458B40FE973747F51430F /* ChatTextSelection.swift */; };
+		0BF0DF04B90E9DC87A35F362 /* PresentationPullDown.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E45FCC7D70CAFC3A2FFF501 /* PresentationPullDown.swift */; };
 		0CA75907397EA525E9E7D742 /* ShellTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 819E36D9E9AE398B986ECACC /* ShellTerminalView.swift */; };
 		0D1D9C64659D74946FC761C6 /* SolvingOrbView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6137F891C34AE9E7951804F7 /* SolvingOrbView.swift */; };
 		0D5004AF03F46533BF3B27FA /* ChatTimelineController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57CF1E3AF234B1D2D550EC3F /* ChatTimelineController.swift */; };
@@ -606,6 +607,7 @@
 		2C6805573EEF14C24FAE65F2 /* OverlayNetworksSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayNetworksSettingsView.swift; sourceTree = "<group>"; };
 		2C7E98BBFFE1277FE0D33B11 /* RexTerminalLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexTerminalLiveTests.swift; sourceTree = "<group>"; };
 		2D477D8FB1181A245B416F1E /* TmuxLoopText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxLoopText.swift; sourceTree = "<group>"; };
+		2E45FCC7D70CAFC3A2FFF501 /* PresentationPullDown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresentationPullDown.swift; sourceTree = "<group>"; };
 		2F6451A20326DC01EDBFE50D /* ConsoleCommandRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleCommandRegistry.swift; sourceTree = "<group>"; };
 		2F723208857FB73CC20C9B46 /* RexChatTypingLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexChatTypingLiveTests.swift; sourceTree = "<group>"; };
 		2FE4F39B2717F7D30D5A05FF /* AgyTranscriptFixtureHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgyTranscriptFixtureHelpers.swift; sourceTree = "<group>"; };
@@ -1715,6 +1717,7 @@
 				46D647D9C68850D06947E7E5 /* CommandBlock.swift */,
 				E4B8CA038484ECB64A060AC6 /* ErrorInk.swift */,
 				DEA3183D520456C5A554DC8B /* MainActorContent.swift */,
+				2E45FCC7D70CAFC3A2FFF501 /* PresentationPullDown.swift */,
 				294F4A83D4E66B59366F3EFD /* PullDownGesture.swift */,
 				BA34B35B5CAE41E2AAC2DF75 /* ReadableColumn.swift */,
 				9113E30B3BEBEC4A02ECD620 /* ScrollHeaderTitle.swift */,
@@ -2515,6 +2518,7 @@
 				25E5A6098BDAA4979889A1A4 /* PortPreviewPresenter.swift in Sources */,
 				44B902F4DA28808CEFAA1ECB /* PortPreviewView.swift in Sources */,
 				9CF8D7603678E3F512EBEDCD /* PortsListView.swift in Sources */,
+				0BF0DF04B90E9DC87A35F362 /* PresentationPullDown.swift in Sources */,
 				4C6FA72253DA1D5A1A865CD5 /* PullDownGesture.swift in Sources */,
 				D0FB5DB03D5D3AA5A0BF3FB4 /* PushRegistrationDelegate.swift in Sources */,
 				C038D3091EC326076D76EDC8 /* QuestionFormCardView.swift in Sources */,

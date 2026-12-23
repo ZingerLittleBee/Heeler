@@ -23,7 +23,8 @@ final class TerminalPreviewStore {
     }
 
     private var slots: [String: Slot] = [:]
-    private var visiblePaneIDs: Set<String> = []
+    private var appearedPaneIDs: [TerminalOverviewScope: Set<String>] = [:]
+    private var shownPages: Set<TerminalOverviewScope> = []
     private var sleepTask: Task<Void, Never>?
     private var needsRefresh = false
 
@@ -45,16 +46,32 @@ final class TerminalPreviewStore {
         slot(for: paneID).preview
     }
 
-    func cardDidAppear(_ paneID: String) {
-        visiblePaneIDs.insert(paneID)
-        if case .loading = slot(for: paneID).preview {
-            needsRefresh = true
-            sleepTask?.cancel()
-        }
+    func cardDidAppear(_ paneID: String, on page: TerminalOverviewScope) {
+        appearedPaneIDs[page, default: []].insert(paneID)
+        if shownPages.contains(page) { refreshNowIfLoading([paneID]) }
     }
 
-    func cardDidDisappear(_ paneID: String) {
-        visiblePaneIDs.remove(paneID)
+    func cardDidDisappear(_ paneID: String, on page: TerminalOverviewScope) {
+        appearedPaneIDs[page]?.remove(paneID)
+    }
+
+    func pageDidChangeVisibility(_ page: TerminalOverviewScope, isShown: Bool) {
+        guard isShown else {
+            shownPages.remove(page)
+            return
+        }
+        guard shownPages.insert(page).inserted else { return }
+        refreshNowIfLoading(appearedPaneIDs[page] ?? [])
+    }
+
+    private func refreshNowIfLoading(_ paneIDs: some Sequence<String>) {
+        let isLoading = paneIDs.contains { paneID in
+            if case .loading = slot(for: paneID).preview { return true }
+            return false
+        }
+        guard isLoading else { return }
+        needsRefresh = true
+        sleepTask?.cancel()
     }
 
     func refresh(
@@ -97,11 +114,11 @@ final class TerminalPreviewStore {
     }
 
     private func activeTargets(from paneIDs: [String]) -> [String] {
-        let visible = paneIDs.filter { visiblePaneIDs.contains($0) }
-        guard !visible.isEmpty else {
+        guard !shownPages.isEmpty else {
             return Array(paneIDs.prefix(Self.initialFallbackLimit))
         }
-        return visible
+        let visible = shownPages.reduce(into: Set<String>()) { $0.formUnion(appearedPaneIDs[$1] ?? []) }
+        return paneIDs.filter { visible.contains($0) }
     }
 
     private func readOnce(
@@ -176,6 +193,7 @@ struct WorkspaceTerminalOverview: View {
     let onClose: () -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previews = TerminalPreviewStore()
     @State private var pickedScope: TerminalOverviewScope?
     @ScaledMetric(relativeTo: .footnote) private var compactColumnWidth: CGFloat = 150
@@ -193,14 +211,10 @@ struct WorkspaceTerminalOverview: View {
     private var scope: TerminalOverviewScope { pickedScope ?? initialScope }
 
     var body: some View {
-        let shown = scope.shown(terminals)
-        let keys = shown.map(previewKey)
+        let keys = terminals.map(previewKey)
         NavigationStack {
             GeometryReader { geometry in
-                grid(shown, isLandscape: geometry.size.width > geometry.size.height)
-            }
-            .overlay {
-                if shown.isEmpty { emptyScope }
+                pages(isLandscape: geometry.size.width > geometry.size.height, sides: geometry.safeAreaInsets)
             }
             .safeAreaInset(edge: .top) { scopePicker }
             .background(themeColors.background.ignoresSafeArea())
@@ -210,6 +224,7 @@ struct WorkspaceTerminalOverview: View {
             .toolbar { toolbar }
         }
         .wearsTheme(themeColors)
+        .pullDownToClose(onClose)
         .task(id: keys) {
             await previews.refresh(
                 keys,
@@ -220,8 +235,47 @@ struct WorkspaceTerminalOverview: View {
         }
     }
 
+    private func pages(isLandscape: Bool, sides: EdgeInsets) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(TerminalOverviewScope.allCases) { @Sendable page in
+                        MainActorContent {
+                            self.page(page, isLandscape: isLandscape, sides: sides)
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: Binding(get: { scope }, set: { if let page = $0 { pickedScope = page } }))
+            .scrollIndicators(.hidden)
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { _ in
+                proxy.scrollTo(scope, anchor: .leading)
+            }
+        }
+    }
+
+    private func page(_ page: TerminalOverviewScope, isLandscape: Bool, sides: EdgeInsets) -> some View {
+        let shown = page.shown(terminals)
+        return grid(shown, on: page, isLandscape: isLandscape)
+            .overlay {
+                if shown.isEmpty { emptyPage(page) }
+            }
+            .safeAreaPadding(.leading, sides.leading)
+            .safeAreaPadding(.trailing, sides.trailing)
+            .containerRelativeFrame(.horizontal)
+            .id(page)
+            .accessibilityHidden(page != scope)
+            .onScrollVisibilityChange(threshold: 0.01) { previews.pageDidChangeVisibility(page, isShown: $0) }
+    }
+
     private var scopePicker: some View {
-        Picker("Overview", selection: Binding(get: { scope }, set: { pickedScope = $0 })) {
+        let picked = Binding(
+            get: { scope },
+            set: { page in withAnimation(reduceMotion ? nil : .snappy) { pickedScope = page } })
+        return Picker("Overview", selection: picked) {
             ForEach(TerminalOverviewScope.allCases) { @Sendable scope in
                 Text(scope.title).tag(scope)
             }
@@ -234,14 +288,14 @@ struct WorkspaceTerminalOverview: View {
     }
 
     @ViewBuilder
-    private var emptyScope: some View {
-        switch scope {
+    private func emptyPage(_ page: TerminalOverviewScope) -> some View {
+        switch page {
         case .agents: ContentUnavailableView("No Agents", systemImage: "rectangle.on.rectangle.slash")
         case .all, .terminals: ContentUnavailableView("No Terminals", systemImage: "terminal")
         }
     }
 
-    private func grid(_ ordered: [ConsoleTerminal], isLandscape: Bool) -> some View {
+    private func grid(_ ordered: [ConsoleTerminal], on page: TerminalOverviewScope, isLandscape: Bool) -> some View {
         let columnWidth = isLandscape ? landscapeColumnWidth : isRegular ? regularColumnWidth : compactColumnWidth
         let aspectRatio = isLandscape ? Self.landscapeAspectRatio : Self.portraitAspectRatio
         return ScrollViewReader { proxy in
@@ -254,8 +308,8 @@ struct WorkspaceTerminalOverview: View {
                         MainActorContent {
                             card(terminal, aspectRatio: aspectRatio)
                                 .id(previewKey(terminal))
-                                .onAppear { previews.cardDidAppear(previewKey(terminal)) }
-                                .onDisappear { previews.cardDidDisappear(previewKey(terminal)) }
+                                .onAppear { previews.cardDidAppear(previewKey(terminal), on: page) }
+                                .onDisappear { previews.cardDidDisappear(previewKey(terminal), on: page) }
                         }
                     }
                 }
