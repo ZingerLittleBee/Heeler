@@ -217,6 +217,7 @@ struct AgentComposerView: View {
     @Environment(\.themeColors) private var themeColors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var isToolsKeyboardPresented: Bool {
         keyboardPresentation == .tools
@@ -235,8 +236,14 @@ struct AgentComposerView: View {
                 VStack(spacing: 0) {
                     if floatsOverConversation {
                         // Clear of the keyboard grabber while it shows.
-                        statusChrome
-                            .padding(.top, isKeyboardPresented ? 16 : 10)
+                        if isMemberInStatusPlace, let member = shownMember {
+                            memberChip(member)
+                                .padding(.horizontal, inputAreaInsets.leading)
+                                .padding(.top, 10)
+                        } else {
+                            statusChrome
+                                .padding(.top, isKeyboardPresented ? 16 : 10)
+                        }
                     }
                     ComposerOverlayReplacementLayout {
                         inputArea
@@ -398,7 +405,7 @@ struct AgentComposerView: View {
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
             VStack(alignment: .leading, spacing: 0) {
-                if !store.isCommandMode, let member = store.recipient?.member {
+                if !isMemberInStatusPlace, let member = shownMember {
                     memberChip(member)
                         .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
                         .transition(.opacity)
@@ -612,6 +619,14 @@ struct AgentComposerView: View {
         }
         guard let onEscape else { return nil }
         return showsSuggestions ? { isSuggestionsDismissed = true } : onEscape
+    }
+
+    private var shownMember: String? {
+        store.isCommandMode ? nil : store.recipient?.member
+    }
+
+    private var isMemberInStatusPlace: Bool {
+        shownMember != nil && floatsOverConversation && isKeyboardPresented && verticalSizeClass == .compact
     }
 
     private func memberChip(_ member: String) -> some View {
