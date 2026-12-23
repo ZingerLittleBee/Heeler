@@ -998,11 +998,12 @@ struct AgentChatSurfaceView: View {
 
     private func closeSwarm() {
         guard presentationModel.openPanel == .swarm else { return }
+        let dropsKeyboard = keyboardTakesRoom && !composer.hasDraftContent
         leaveComposer()
-        foldSwarm()
+        foldSwarm(fadesAway: dropsKeyboard)
     }
 
-    private func foldSwarm() {
+    private func foldSwarm(fadesAway: Bool = false) {
         guard presentationModel.openPanel == .swarm else { return }
         var rest = ChatSwarmRestingForm.none
         if let swarm = chat?.swarm, swarm.isPresent {
@@ -1013,7 +1014,7 @@ struct AgentChatSurfaceView: View {
                 swarm, approvals: swarmApprovals, acknowledged: panel.acknowledged)
         }
         animateSwarm {
-            presentationModel.swarmStage.close(into: rest)
+            presentationModel.swarmStage.close(into: rest, fadesAway: fadesAway)
             presentationModel.openPanel = nil
         }
     }
@@ -1079,7 +1080,7 @@ struct AgentChatSurfaceView: View {
     private func chatDidSend(_ send: AgentComposerStore.ChatSend) {
         let reminder = presentationModel.pendingReminder
         if !composer.isPrefillUntouched { presentationModel.pendingReminder = nil }
-        guard let member = send.member else { return foldSwarm() }
+        guard let member = send.member else { return foldSwarm(fadesAway: keyboardTakesRoom) }
         if reminder?.kind == .unanswered, reminder?.member == member {
             chat?.memberApprovals.forgetExpired(member: member)
         }

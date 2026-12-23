@@ -18,6 +18,7 @@ final class ChatSwarmStage {
     private(set) var isLingering = false
     private(set) var holdsLine = false
     private(set) var growsFromLine = false
+    private(set) var fadesAway = false
     var isTight = false
     var isShort = false
     var showsNote = false
@@ -82,12 +83,14 @@ final class ChatSwarmStage {
         stopLingering()
         holdsLine = fromLine || form == .line
         growsFromLine = fromLine
+        fadesAway = false
     }
 
-    func close(into next: ChatSwarmRestingForm) {
+    func close(into next: ChatSwarmRestingForm, fadesAway: Bool) {
         stopLingering()
         if form != next { form = next }
         growsFromLine = next == .line
+        self.fadesAway = fadesAway && next == .line
         holdsLine = false
         isTight = false
         coversPinnedPrompt = false
@@ -95,6 +98,7 @@ final class ChatSwarmStage {
 
     func squeeze(_ isTight: Bool) {
         growsFromLine = true
+        fadesAway = false
         self.isTight = isTight
     }
 

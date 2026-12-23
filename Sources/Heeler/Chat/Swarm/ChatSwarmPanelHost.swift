@@ -168,7 +168,8 @@ private struct ChatSwarmPanelGrowth: Transition {
     private static let buttonRise: CGFloat = AgentDetailHeader.controlSize / 2
 
     func body(content: Content, phase: TransitionPhase) -> some View {
-        let isGrown = phase.isIdentity
+        let isShown = phase.isIdentity
+        let isGrown = isShown || stage.fadesAway
         let growsFromLine = stage.growsFromLine
         let lineHeight = stage.lineHeight(isCondensed: isCondensed)
         let drag = isGrown ? 0 : pull.offset
@@ -194,7 +195,7 @@ private struct ChatSwarmPanelGrowth: Transition {
                 return effect.scaleEffect(isGrown || growsFromLine ? 1 : seed, anchor: anchor)
             }
             .animation(isGrown ? .easeOut(duration: 0.12) : .easeIn(duration: 0.12).delay(0.16)) {
-                $0.opacity(isGrown ? 1 : 0)
+                $0.opacity(isShown ? 1 : 0)
             }
     }
 }
