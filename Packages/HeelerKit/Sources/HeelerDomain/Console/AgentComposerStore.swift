@@ -153,6 +153,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     package private(set) var messages: [Message] = []
     package private(set) var lastChatSend: ChatSend?
+    package private(set) var isCheckingSendToAgent = false
     package var recipient: Recipient?
     package private(set) var draft = "" {
         didSet {
@@ -659,6 +660,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
         settleRecipient()
     }
 
+    private func resumePrefill(_ text: String?) {
+        guard let text, !isCommandMode, draft == text else { return }
+        prefilledText = text
+    }
+
     package func address(_ member: String) {
         guard !isCommandMode, draft.isEmpty, stashedDraft == nil,
             recipient?.agent == nil, recipient?.member != member
@@ -1041,6 +1047,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             observedWorkingAfterSend: false,
             tracksAgentProgress: true,
             state: .sending)
+        let prefilled = prefilledText
         draft = ""
         draftSelection = NSRange(location: 0, length: 0)
         if !commandMode {
@@ -1051,13 +1058,17 @@ package final class AgentComposerStore: ComposerDraftOperations {
         }
         stop.holdAfterSend()
         messages.append(message)
-        lastChatSend = ChatSend(id: message.id, member: member)
+        isCheckingSendToAgent = member == nil
         var policy = policy
-        if let refusal = await policy.prepare(message.text, for: message.droidSessionID) {
+        let refusal = await policy.prepare(message.text, for: message.droidSessionID)
+        isCheckingSendToAgent = false
+        if let refusal {
             isSendingOverStash = false
             returnRefused(message.id, policy: policy)
+            resumePrefill(prefilled)
             return .refused(refusal)
         }
+        lastChatSend = ChatSend(id: message.id, member: member)
         let result = await deliver(message.id, policy: policy)
         if commandMode, result == .deliveredViaPrompt || result == .submittedViaAttach {
             finishCommandModeDelivery()
@@ -1066,6 +1077,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
             isSendingOverStash = false
             if stashedDraft != nil { settleRecipient() }
         }
+        if case .refused = result { resumePrefill(prefilled) }
         return result
     }
 
@@ -1270,7 +1282,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
             return
         }
         prependToDraft(removed.draftText, attachments: removed.stagedImages)
-        if let member = removed.member { recipient = .member(member) }
+        if let member = removed.member {
+            recipient = .member(member)
+        } else if isDraftFree, recipient?.member != nil {
+            recipient = nil
+        }
     }
 
     /// The Transcript recorded these, so a step with no answer reached the

@@ -433,7 +433,8 @@ struct AgentChatSurfaceView: View {
                     || presentationModel.isPresentingModal(
                         certRenewalPendingManualPaste: certRenewal.pendingManualPaste != nil),
                 isTyping: presentationModel.composerKeyboardPresentation == .system,
-                didSend: { chatDidSend($0) }))
+                didSend: { chatDidSend($0) },
+                didCheckSend: { settleSwarmRoom() }))
         .onChange(of: chat?.sendStatuses, initial: true) { _, statuses in
             guard let statuses else { return }
             composer.settleUnknownOutcomes(recorded: Set(statuses.filter { $0.value == .recorded }.keys))
@@ -1012,7 +1013,8 @@ struct AgentChatSurfaceView: View {
 
     private func settleSwarmRoom() {
         let stage = presentationModel.swarmStage
-        let isTight = presentationModel.openPanel == .swarm && keyboardTakesRoom && stage.isCramped
+        let isTight = presentationModel.openPanel == .swarm
+            && (keyboardTakesRoom && stage.isCramped || stage.isTight && composer.isCheckingSendToAgent)
         guard stage.isTight != isTight else { return }
         animateSwarm { stage.squeeze(isTight) }
     }
@@ -1055,7 +1057,7 @@ struct AgentChatSurfaceView: View {
 
     private func chatDidSend(_ send: AgentComposerStore.ChatSend) {
         let reminder = presentationModel.pendingReminder
-        presentationModel.pendingReminder = nil
+        if !composer.isPrefillUntouched { presentationModel.pendingReminder = nil }
         guard let member = send.member else { return foldSwarm() }
         if reminder?.kind == .unanswered, reminder?.member == member {
             chat?.memberApprovals.forgetExpired(member: member)
@@ -4420,6 +4422,7 @@ private struct SwarmComposerWatch: ViewModifier {
     let holdsInput: Bool
     let isTyping: Bool
     let didSend: (AgentComposerStore.ChatSend) -> Void
+    let didCheckSend: () -> Void
 
     private struct Busy: Equatable {
         let chat: ObjectIdentifier?
@@ -4440,6 +4443,9 @@ private struct SwarmComposerWatch: ViewModifier {
             }
             .onChange(of: composer.lastChatSend) { _, send in
                 if let send { didSend(send) }
+            }
+            .onChange(of: composer.isCheckingSendToAgent) { _, isChecking in
+                if !isChecking { didCheckSend() }
             }
     }
 }
