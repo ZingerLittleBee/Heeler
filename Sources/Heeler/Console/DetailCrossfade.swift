@@ -28,11 +28,32 @@ import UIKit
 final class DetailCrossfade {
     static let duration: TimeInterval = 0.22
     static let revealFallback: Duration = .milliseconds(700)
+    static let zoomDuration: TimeInterval = 0.4
+    static let zoomHold: TimeInterval = 0.25
+    static let zoomLandingGrace: Duration = .milliseconds(300)
+    static let zoomLandingRadius: CGFloat = 38
+    static let zoomOutline: CGFloat = 1
+
+    struct ZoomSource {
+        let frame: CGRect
+        let cornerRadius: CGFloat
+        let contentInset: CGFloat
+        let fill: UIColor
+    }
+
+    private struct Zoom {
+        let startedAt: CFTimeInterval
+        var hasLanded = false
+    }
 
     private(set) var cover: UIView?
     private var fallback: Task<Void, Never>?
+    private var zoom: Zoom?
+
+    var isZooming: Bool { zoom != nil }
 
     func beginSwap(in window: UIWindow) {
+        guard zoom == nil else { return }
         discardCover()
         // The last presented frame: the state change this accompanies has
         // not been committed yet, so this is the leaving screen.
@@ -44,20 +65,103 @@ final class DetailCrossfade {
         cover.addSubview(snapshot)
         window.addSubview(cover)
         self.cover = cover
+        reveal(after: Self.revealFallback)
+    }
+
+    func beginZoom(
+        from source: ZoomSource, in window: UIWindow, fillingWindow: Bool, reducesMotion: Bool
+    ) -> Bool {
+        guard let snapshot = window.snapshotView(afterScreenUpdates: false) else { return false }
+        let frame = source.frame
+        let thumbnail = reducesMotion || frame.width <= 0
+            ? nil
+            : window.resizableSnapshotView(
+                from: frame.insetBy(dx: Self.zoomOutline, dy: Self.zoomOutline), afterScreenUpdates: false,
+                withCapInsets: .zero)
+        discardCover()
+        let cover = UIView(frame: window.bounds)
+        cover.accessibilityElementsHidden = true
+        snapshot.frame = cover.bounds
+        cover.addSubview(snapshot)
+        window.addSubview(cover)
+        self.cover = cover
+        zoom = Zoom(startedAt: CACurrentMediaTime())
+        reveal(after: Self.revealFallback)
+        guard let thumbnail else { return true }
+        let landing = fillingWindow ? window.bounds : Self.landingFrame(in: window)
+        let backdrop = UIView(frame: cover.bounds)
+        backdrop.alpha = 0
+        if landing != window.bounds,
+           let surroundings = window.rootViewController?.view.snapshotView(afterScreenUpdates: false) {
+            backdrop.addSubview(surroundings)
+        }
+        let floor = UIView(frame: landing)
+        floor.backgroundColor = source.fill
+        backdrop.addSubview(floor)
+        cover.addSubview(backdrop)
+        let cornerRadius = source.cornerRadius
+        let card = UIView(frame: frame)
+        card.backgroundColor = source.fill
+        card.clipsToBounds = true
+        card.layer.cornerRadius = cornerRadius
+        card.layer.cornerCurve = .continuous
+        card.layer.borderWidth = Self.zoomOutline
+        card.layer.borderColor = UIColor.label.withAlphaComponent(0.14)
+            .resolvedColor(with: window.traitCollection).cgColor
+        thumbnail.frame = card.bounds
+        thumbnail.clipsToBounds = true
+        thumbnail.layer.cornerRadius = cornerRadius
+        thumbnail.layer.cornerCurve = .continuous
+        card.addSubview(thumbnail)
+        cover.addSubview(card)
+        let safe = window.bounds.inset(by: window.safeAreaInsets)
+        let leading = max(0, safe.minX - landing.minX)
+        let top = max(0, safe.minY - landing.minY)
+        let width = landing.width - leading - max(0, landing.maxX - safe.maxX)
+        let scale = width / max(frame.width - 2 * source.contentInset, 1)
+        let inset = source.contentInset * scale
+        UIView.animate(withDuration: Self.zoomDuration, delay: 0, options: .curveEaseIn) {
+            backdrop.alpha = 1
+        }
+        UIView.animate(springDuration: Self.zoomDuration, bounce: 0) {
+            card.frame = landing
+            card.layer.cornerRadius = landing == window.bounds ? Self.zoomLandingRadius : 0
+            card.layer.borderWidth = 0
+            thumbnail.frame = CGRect(
+                x: leading - inset, y: top - inset, width: frame.width * scale, height: frame.height * scale)
+            thumbnail.layer.cornerRadius = cornerRadius * scale
+        }
+        return true
+    }
+
+    func zoomDidLand() {
+        guard let zoom, !zoom.hasLanded else { return }
+        self.zoom?.hasLanded = true
+        reveal(after: Self.zoomLandingGrace)
+    }
+
+    func contentDidAppear() {
+        if let zoom, !zoom.hasLanded { return }
+        reveal()
+    }
+
+    private func reveal(after delay: Duration) {
+        fallback?.cancel()
         fallback = Task { [weak self] in
-            try? await Task.sleep(for: Self.revealFallback)
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             self?.reveal()
         }
     }
 
-    func contentDidAppear() {
-        reveal()
-    }
-
     private func reveal() {
+        if let zoom {
+            let remaining = zoom.startedAt + Self.zoomHold - CACurrentMediaTime()
+            if remaining > 0 { return reveal(after: .seconds(remaining)) }
+        }
         fallback?.cancel()
         fallback = nil
+        zoom = nil
         guard let cover else { return }
         self.cover = nil
         UIView.animate(
@@ -72,8 +176,24 @@ final class DetailCrossfade {
     private func discardCover() {
         fallback?.cancel()
         fallback = nil
+        zoom = nil
         cover?.removeFromSuperview()
         cover = nil
+    }
+
+    private static func landingFrame(in window: UIWindow) -> CGRect {
+        guard let split = window.rootViewController.flatMap(shownSplit), !split.isCollapsed,
+              let detail = split.viewController(for: .secondary)?.viewIfLoaded, detail.window === window
+        else { return window.bounds }
+        return detail.convert(detail.bounds, to: window)
+    }
+
+    private static func shownSplit(under controller: UIViewController) -> UISplitViewController? {
+        if let split = controller as? UISplitViewController, split.viewIfLoaded?.window != nil { return split }
+        for child in controller.children {
+            if let split = shownSplit(under: child) { return split }
+        }
+        return nil
     }
 }
 

@@ -94,7 +94,7 @@ struct TerminalScreenThumbnail: View {
     private static let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
     static let cellWidth: CGFloat = ("0" as NSString).size(withAttributes: [.font: font]).width
     private static let lineHeight: CGFloat = font.lineHeight
-    private static let inset: CGFloat = 8
+    static let inset: CGFloat = 8
     private static let minimumColumns = 64
     private static let maximumZoom: CGFloat = 0.6
 

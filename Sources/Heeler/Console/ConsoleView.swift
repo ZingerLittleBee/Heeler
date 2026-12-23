@@ -1109,8 +1109,10 @@ struct ConsoleView: View {
         if selection != nil { detailDidOpenFromSidebar() }
     }
 
-    func detailDidOpenFromSidebar() {
-        withAnimation(reduceMotion ? nil : .snappy) {
+    func detailDidOpenFromSidebar(animated: Bool = true) {
+        var transaction = Transaction(animation: reduceMotion || !animated ? nil : .snappy)
+        transaction.disablesAnimations = !animated
+        withTransaction(transaction) {
             splitVisibilities[currentTab]?.selectionDidOpenDetail()
         }
     }

@@ -188,13 +188,17 @@ struct WorkspaceTerminalOverview: View {
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
     var readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
     var hostLatency: (@MainActor () -> Duration?)? = nil
+    var detailCrossfade: DetailCrossfade? = nil
+    var zoomFillsWindow = false
     let onSelect: (ConsoleTerminal) -> Void
     var onNewTerminal: (() -> Void)?
     let onClose: () -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var mountedWindow = WindowReference()
     @State private var previews = TerminalPreviewStore()
+    @State private var thumbnailFrames = TerminalOverviewThumbnailFrames()
     @State private var pickedScope: TerminalOverviewScope?
     @ScaledMetric(relativeTo: .footnote) private var compactColumnWidth: CGFloat = 150
     @ScaledMetric(relativeTo: .footnote) private var regularColumnWidth: CGFloat = 220
@@ -224,6 +228,7 @@ struct WorkspaceTerminalOverview: View {
             .toolbar { toolbar }
         }
         .wearsTheme(themeColors)
+        .background { WindowReader(onWindow: { mountedWindow.attach($0) }) }
         .pullDownToClose(onClose)
         .task(id: keys) {
             await previews.refresh(
@@ -306,7 +311,7 @@ struct WorkspaceTerminalOverview: View {
                 ) {
                     ForEach(ordered) { @Sendable terminal in
                         MainActorContent {
-                            card(terminal, aspectRatio: aspectRatio)
+                            card(terminal, on: page, aspectRatio: aspectRatio)
                                 .id(previewKey(terminal))
                                 .onAppear { previews.cardDidAppear(previewKey(terminal), on: page) }
                                 .onDisappear { previews.cardDidDisappear(previewKey(terminal), on: page) }
@@ -350,18 +355,24 @@ struct WorkspaceTerminalOverview: View {
         }
     }
 
-    private func card(_ terminal: ConsoleTerminal, aspectRatio: CGFloat) -> some View {
+    private func card(
+        _ terminal: ConsoleTerminal, on page: TerminalOverviewScope, aspectRatio: CGFloat
+    ) -> some View {
         let isSelected = terminal.paneID == selectedPaneID
         let name = WorkspaceTerminalDrawer.rowName(for: terminal)
         let status = agentStatus(terminal)
         let marksChat = terminal.isAgent && opensOnChat(terminal)
+        let source = TerminalOverviewThumbnailFrames.ID(page: page, key: previewKey(terminal))
         return Button {
-            onSelect(terminal)
+            select(terminal, zoomingFrom: source)
         } label: {
             VStack(alignment: .leading, spacing: 9) {
                 thumbnail(for: terminal)
                     .frame(maxWidth: .infinity)
                     .aspectRatio(aspectRatio, contentMode: .fit)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                        thumbnailFrames.frames[source] = frame
+                    }
                     .overlay(alignment: .topTrailing) {
                         if marksChat { chatMark }
                     }
@@ -372,13 +383,26 @@ struct WorkspaceTerminalOverview: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TerminalOverviewCardStyle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             terminal.isAgent
                 ? String(localized: "Agent, \(name.title)") : String(localized: "Terminal, \(name.title)"))
         .accessibilityValue(spokenValue(for: terminal, tab: name.tab, status: status, opensOnChat: marksChat))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func select(_ terminal: ConsoleTerminal, zoomingFrom id: TerminalOverviewThumbnailFrames.ID) {
+        guard let detailCrossfade, let window = mountedWindow.window, let frame = thumbnailFrames.frames[id],
+              detailCrossfade.beginZoom(
+                  from: DetailCrossfade.ZoomSource(
+                      frame: frame, cornerRadius: Self.cornerRadius, contentInset: TerminalScreenThumbnail.inset,
+                      fill: UIColor(screenColors.background)),
+                  in: window, fillingWindow: zoomFillsWindow, reducesMotion: reduceMotion)
+        else { return onSelect(terminal) }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { onSelect(terminal) }
     }
 
     private var chatMark: some View {
@@ -492,6 +516,27 @@ struct WorkspaceTerminalOverview: View {
     }
 }
 
+@MainActor
+private final class TerminalOverviewThumbnailFrames {
+    struct ID: Hashable {
+        let page: TerminalOverviewScope
+        let key: String
+    }
+
+    var frames: [ID: CGRect] = [:]
+}
+
+private struct TerminalOverviewCardStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .opacity(configuration.isPressed && reduceMotion ? 0.6 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 private struct TerminalOverviewThumbnailSlotView: View {
     let slot: TerminalPreviewStore.Slot
     let colors: TerminalScreenColors
@@ -526,6 +571,7 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
     let onPick: (TerminalOverviewPick) -> Void
 
     @Environment(\.themeColors) private var themeColors
+    @Environment(\.detailCrossfade) private var detailCrossfade
     @State private var pick: TerminalOverviewPick?
 
     func body(content: Content) -> some View {
@@ -545,6 +591,7 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
                     localScreen: localScreen,
                     readBatch: readBatch,
                     hostLatency: hostLatency,
+                    detailCrossfade: detailCrossfade,
                     onSelect: { target in
                         if target.paneID != drawer.selectedPaneID { pick = .terminal(target) }
                         isPresented = false
@@ -567,9 +614,13 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
     }
 
     private func complete() {
-        guard let pick else { return }
-        self.pick = nil
-        onPick(pick)
+        if let pick {
+            self.pick = nil
+            var transaction = Transaction()
+            transaction.disablesAnimations = detailCrossfade?.isZooming == true
+            withTransaction(transaction) { onPick(pick) }
+        }
+        detailCrossfade?.zoomDidLand()
     }
 }
 
@@ -641,6 +692,8 @@ extension ConsoleView {
             hostLatency: { [console] in
                 byKey.values.compactMap { console.hostLatencies[$0.hostID] }.max()
             },
+            detailCrossfade: detailCrossfade,
+            zoomFillsWindow: splitVisibility(for: currentTab).selectionOpensDetailAlone,
             onSelect: { target in
                 ui.homeOverviewPick = .terminal(target)
                 ui.homeOverview = nil
@@ -657,8 +710,12 @@ extension ConsoleView {
         ui.homeOverviewPick = nil
         switch pick {
         case .terminal(let target):
-            selectTerminal(target)
-            detailDidOpenFromSidebar()
+            let isZooming = detailCrossfade.isZooming
+            var transaction = Transaction()
+            transaction.disablesAnimations = isZooming
+            withTransaction(transaction) { selectTerminal(target) }
+            detailDidOpenFromSidebar(animated: !isZooming)
+            detailCrossfade.zoomDidLand()
         case .newTerminal:
             isStartingTerminal = true
         }
