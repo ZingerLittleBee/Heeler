@@ -130,9 +130,12 @@ package struct AgySwarmTask: Identifiable, Equatable, Sendable {
         self.changedAt = changedAt
     }
 
+    package var openingSeq: Int { id % AgySwarmRoundFolder.sharedPostStride }
+
+    package var wasGiven: Bool { id < AgySwarmRoundFolder.wokenOffset * AgySwarmRoundFolder.sharedPostStride }
+
     package var brief: Int? {
-        let stride = AgySwarmRoundFolder.sharedPostStride
-        return id < AgySwarmRoundFolder.unassignedOffset * stride ? id % stride : nil
+        id < AgySwarmRoundFolder.unassignedOffset * AgySwarmRoundFolder.sharedPostStride ? openingSeq : nil
     }
 }
 

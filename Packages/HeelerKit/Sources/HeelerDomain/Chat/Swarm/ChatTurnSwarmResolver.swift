@@ -106,11 +106,11 @@ package struct ChatTurnSwarmResolver {
         var byPost: [Int: [Briefed]] = [:]
         var byMember: [String: [Briefed]] = [:]
         for round in swarm.rounds {
-            for task in round.tasks {
+            for task in round.tasks where task.wasGiven {
                 let briefed = Briefed(task: task.id, round: round.id)
-                if posted.contains(task.id) {
-                    byPost[task.id, default: []].append(briefed)
-                } else if task.helps == nil {
+                if posted.contains(task.openingSeq) {
+                    byPost[task.openingSeq, default: []].append(briefed)
+                } else if task.helps == nil, swarm.post(task.openingSeq)?.kind == .brief {
                     byMember[task.member, default: []].append(briefed)
                 }
             }
@@ -149,7 +149,7 @@ package struct ChatTurnSwarmResolver {
                 continue
             }
             if let earlier = closed[id] {
-                guard earlier.prompts == prompts || round.tasks.contains(where: { $0.id > earlier.seq }) else {
+                guard earlier.prompts == prompts || round.tasks.contains(where: { $0.openingSeq > earlier.seq }) else {
                     resolved[index]?.finished = nil
                     continue
                 }
