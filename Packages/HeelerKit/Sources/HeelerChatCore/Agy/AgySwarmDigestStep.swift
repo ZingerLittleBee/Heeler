@@ -5,7 +5,8 @@ import HeelerExtensionCore
 struct AgySwarmDigestStep: Equatable, Sendable {
     struct Call: Equatable, Sendable {
         var name: String
-        var label: String
+        var label: String?
+        var changesMembers: Bool
         var goesToBackground: Bool
         var kills: String?
 
@@ -15,15 +16,15 @@ struct AgySwarmDigestStep: Equatable, Sendable {
             goesToBackground =
                 (call.name == "run_command" || call.name == "run_workflow")
                 && !AgySwarmDigestText.isTrue(call.args?["IsDaemon"])
-            if call.name == "swarm", AgySwarmDigestText.unquoted(call.args?["action"]) == "kill" {
-                kills = AgySwarmDigestText.unquoted(call.args?["name"])
-            }
+            let action = call.name == "swarm" ? AgySwarmDigestText.unquoted(call.args?["action"]) : nil
+            changesMembers = action == "add" || action == "kill"
+            if action == "kill" { kills = AgySwarmDigestText.unquoted(call.args?["name"]) }
         }
 
         func isWork(byCoordinator: Bool) -> Bool {
             switch name {
             case "read_board", "swarm_wait", "post_message", "update_steps": false
-            case "swarm": !byCoordinator
+            case "swarm": changesMembers && !byCoordinator
             default: true
             }
         }
@@ -78,7 +79,9 @@ struct AgySwarmDigestStep: Equatable, Sendable {
 }
 
 enum AgySwarmDigestText {
-    static func label(of call: AgyStep.Call) -> String {
+    private static let unlabeledTools: Set<String> = ["swarm", "manage_task", "schedule"]
+
+    static func label(of call: AgyStep.Call) -> String? {
         if let summary = unquoted(call.args?["toolSummary"]) ?? unquoted(call.args?["toolAction"]) {
             return oneLine(summary)
         }
@@ -88,11 +91,14 @@ enum AgySwarmDigestText {
         if call.name == "run_workflow", let description = unquoted(call.args?["Description"]) {
             return oneLine(description)
         }
+        if call.name == "search_web", let query = unquoted(call.args?["query"]) {
+            return oneLine(query)
+        }
         guard let verb = fileVerb(call.name),
             let path = unquoted(call.args?["Path"]) ?? unquoted(call.args?["AbsolutePath"])
                 ?? unquoted(call.args?["TargetFile"]),
             let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last
-        else { return call.name }
+        else { return unlabeledTools.contains(call.name) ? nil : call.name }
         return "\(verb) \(name)"
     }
 

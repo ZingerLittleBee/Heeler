@@ -96,11 +96,12 @@ struct AgySwarmDigest: Sendable {
                             offset: offset, result: step.index + position + 1,
                             kill: AgySwarmMemberDigest.Kill(member: name, date: step.date)))
                 }
-                if let call = calls.last(where: { $0.isWork(byCoordinator: isCoordinator) }) {
+                let own = calls.filter { $0.isWork(byCoordinator: isCoordinator) }
+                if !own.isEmpty {
                     work = offset
                     parked = []
                     next.hasWorked = true
-                    next.activity = call.label
+                    next.activity = own.compactMap(\.label).last ?? next.activity
                     next.lastWorkAt = step.date
                     next.pausedSince = nil
                 } else if calls.isEmpty, parked.isEmpty {
@@ -118,7 +119,7 @@ struct AgySwarmDigest: Sendable {
                 if let taskID, call.goesToBackground {
                     opened[taskID] = Opened(
                         offsets: [batch.offset, offset],
-                        command: .init(id: taskID, label: call.label, startedAt: step.date ?? batch.date))
+                        command: .init(id: taskID, label: call.label ?? call.name, startedAt: step.date ?? batch.date))
                 }
                 if call.name == "swarm_wait", status == .done, parked.isEmpty {
                     parked = [batch.offset, offset]
