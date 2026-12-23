@@ -873,6 +873,8 @@ package final class AgentChatStore {
         }
     }
 
+    @ObservationIgnored private var hasRunSinceEvidence = false
+
     private static func awaitsFirstPrompt(_ reason: ChatUnavailableReason?) -> Bool {
         guard case .noConversationYet? = reason else { return false }
         return true
@@ -1208,6 +1210,9 @@ package final class AgentChatStore {
     /// its own token, so one window leaving does not stop another's.
     package func show(_ viewer: UUID = AgentChatStore.soleViewer) {
         if viewers.isEmpty {
+            if hasRunSinceEvidence, awaitsEvidence, resolution == .noSession {
+                conversation.phase = .locating
+            }
             consecutiveAgentRefreshLinkFailures = 0
             needsFastInitialOpen = true
             if conversation.readFailure != nil {
@@ -2230,6 +2235,7 @@ package final class AgentChatStore {
         guard statusChanged else { return }
         reconcileRetiredStripContent()
         let activity = ChatAgentActivity(next.status)
+        if [.working, .blocked].contains(activity) { hasRunSinceEvidence = true }
         blocked.update(activity: activity)
         sideNote?.update(activity: activity)
         noteActivity(activity)
@@ -3216,6 +3222,7 @@ package final class AgentChatStore {
 
     private func adoptEvidence(_ evidence: ChatSessionEvidence, droid: DroidDialogTarget? = nil) {
         if program.pinsComposerToSession { displayedDroidTarget = droid }
+        hasRunSinceEvidence = false
         if let amp = source.files.amp {
             if let before = ampBinding, let after = amp.current, before != after,
                 before.binding.thread == after.binding.thread {
@@ -3284,7 +3291,9 @@ package final class AgentChatStore {
                 leaveUnconfirmedConversation()
             } else if resolution != .noSession {
                 adopt(.noSession)
-            } else if !isAwaitingSession {
+            } else if isAwaitingSession {
+                conversation.phase = awaitingPhase
+            } else {
                 showUnavailable()
             }
         }
@@ -3640,7 +3649,8 @@ package final class AgentChatStore {
     }
 
     private var awaitsEvidence: Bool {
-        source.sessionEvidence != nil && evidenceReason == nil
+        source.sessionEvidence != nil
+            && (evidenceReason == nil || hasRunSinceEvidence && Self.awaitsFirstPrompt(evidenceReason))
     }
 
     private var awaitingPhase: ChatConversationSnapshot.Phase {
