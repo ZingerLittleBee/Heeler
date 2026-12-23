@@ -306,6 +306,10 @@ package final class AgentChatStore {
         /// before standing in for a missing parent `SYSTEM_MESSAGE`.
         package var agySubagentIdleSettle: TimeInterval = 5
         package var backgroundWorkStaleness = ChatBackgroundWork.Staleness()
+        package var swarmWake: Duration = .seconds(1)
+        package var swarmRetry: Duration = .seconds(5)
+        package var swarmHidden: Duration = .seconds(10)
+        package var swarmResting: Duration = .seconds(30)
 
         package init(
             activeInterval: Duration = .seconds(1),
@@ -429,9 +433,7 @@ package final class AgentChatStore {
     /// Built timeline rows, Markdown memos, and measured row heights kept
     /// across surface mounts while this Agent's Chat store lives.
     package let timeline = ChatTimelineModel()
-    /// Pre-parsed Swarm Board Markdown memos and measured card heights kept
-    /// across Swarm tab switches and sheet presentations.
-    package let swarmBoard = ChatSwarmBoardModel()
+    package let swarm = ChatSwarmModel()
     /// The conversation as last read, or why there is none.
     package private(set) var conversation: ChatConversationSnapshot
     /// Whether a Chat view is showing this conversation.
@@ -500,9 +502,6 @@ package final class AgentChatStore {
                 && statuses[send.id] == .awaiting
         }
     }
-    /// Antigravity CLI's native Swarm (`members.json`, `board.jsonl`, member
-    /// transcripts, and narrator `view.json`), as last read.
-    package private(set) var agySwarm: AgySwarmSnapshot?
     package private(set) var agySideQuestions: AgySideQuestionSnapshot?
     package private(set) var sideChat = ChatSideChat()
     @ObservationIgnored private var stoppingSideQuestions: [UUID: Task<ChatSideQuestionControl.Outcome, Never>] = [:]
@@ -511,7 +510,7 @@ package final class AgentChatStore {
     @ObservationIgnored private var sideQuestionsHoldActivePace = false
     package private(set) var artifacts = ChatArtifactSnapshot()
     /// Isolated boolean for `ChatTurnSignals.isBackgroundWorkRunning` so 1-second
-    /// Swarm / Background Work progress updates do not invalidate `AgentChatSurfaceView`.
+    /// Background Work progress updates do not invalidate `AgentChatSurfaceView`.
     package private(set) var isBackgroundWorkRunningForTurns = false
 
     /// Whether a visible Chat is still confirming its initial transcript open
@@ -544,7 +543,7 @@ package final class AgentChatStore {
 
     package var hasRunningBackgroundWork: Bool {
         isHostConnected
-            && ((backgroundWork.holdsActivePace && canRetireBackgroundWork) || agySwarm?.holdsActivePace == true)
+            && ((backgroundWork.holdsActivePace && canRetireBackgroundWork) || swarm.holdsActivePace)
     }
 
     private var canRetireBackgroundWork: Bool {
@@ -1037,7 +1036,17 @@ package final class AgentChatStore {
     /// Live SFTP and screen evidence for Antigravity CLI Background Work.
     @ObservationIgnored private var agyFileEvidence: [String: ChatBackgroundWorkEvidence] = [:]
     @ObservationIgnored private var agyScreenEvidence: [String: ChatBackgroundWorkEvidence] = [:]
-    @ObservationIgnored private var rawAgySwarm: AgySwarmSnapshot?
+    @ObservationIgnored private var swarmState: AgySwarmState?
+    @ObservationIgnored private var hintedSwarmMembers: Set<String> = []
+    @ObservationIgnored private var hasFreshSwarmState = false
+    @ObservationIgnored private var isSwarmStateCurrent = false
+    @ObservationIgnored private var swarmReadOffset: UInt64?
+    @ObservationIgnored private var swarmLoop: Task<Void, Never>?
+    @ObservationIgnored private var swarmLoopID: UUID?
+    @ObservationIgnored private var finishingSwarmLoop: Task<Void, Never>?
+    @ObservationIgnored private var swarmSleeper: Task<Void, Never>?
+    @ObservationIgnored private var swarmRest = Duration.zero
+    @ObservationIgnored private var isSwarmLookDue = false
     @ObservationIgnored private var rawAgySideQuestions: AgySideQuestionSnapshot?
     @ObservationIgnored private var artifactSideScan = ChatArtifactSideScanResult()
     @ObservationIgnored private var artifactRefreshTask: Task<Void, Never>?
@@ -1232,6 +1241,7 @@ package final class AgentChatStore {
             wake()
         }
         startLoop()
+        wakeSwarm()
         blocked.show()
         memberApprovals.show()
         sideNote?.show()
@@ -1248,6 +1258,7 @@ package final class AgentChatStore {
         needsUserRequestedVisibleRead = false
         stopLoop()
         startLoop(afterPause: true)
+        if !swarm.holdsActivePace { stopSwarmLoop() }
         blocked.hide()
         memberApprovals.hide()
         sideNote?.hide()
@@ -1260,6 +1271,7 @@ package final class AgentChatStore {
     package func suspend() {
         isSuspended = true
         stopLoop()
+        stopSwarmLoop()
         blocked.suspend()
         memberApprovals.suspend()
         sideNote?.suspend()
@@ -1273,6 +1285,7 @@ package final class AgentChatStore {
         needsAgyScreenCheck = true
         refreshCodexModelCatalogIfNeeded()
         startLoop()
+        if watchesSwarm { wakeSwarm() }
         blocked.resume()
         memberApprovals.resume()
         sideNote?.resume()
@@ -1299,15 +1312,13 @@ package final class AgentChatStore {
         stopLoop()
         cancelOutputReads()
         timeline.reset()
-        swarmBoard.reset()
         blocked.end()
         memberApprovals.end()
         sideNote?.end()
         backgroundWork = ChatBackgroundWork()
         retiredStripWork.removeAll()
         retiredStripStepsOffset = nil
-        rawAgySwarm = nil
-        agySwarm = nil
+        resetSwarm()
         rawAgySideQuestions = nil
         agySideQuestions = nil
         sideQuestionsHoldActivePace = false
@@ -1327,7 +1338,6 @@ package final class AgentChatStore {
         guard !isVisible else { return }
         warmedPrefetchKey = nil
         timeline.reset()
-        swarmBoard.reset()
         if !outputs.isEmpty {
             outputs = ChatToolOutputs()
         }
@@ -1570,10 +1580,8 @@ package final class AgentChatStore {
         outputReads.removeAll()
     }
 
-    /// Reads the tail window of one Antigravity CLI Swarm member's full
-    /// transcript for the Swarm sheet's read-only worker conversation peek.
-    package func loadSwarmWorkerTranscript(
-        conversationID: String, isWorking: Bool, loadsEarlier: Bool = false
+    package func loadSwarmConversation(
+        conversationID: String, isWorking: Bool, loadsEarlier: Bool
     ) async -> Result<ChatTranscript, ChatToolOutputFailure> {
         guard program == .agy, case .following = conversation.phase, isHostConnected, let engine else {
             return .failure(.notFollowing)
@@ -1582,13 +1590,138 @@ package final class AgentChatStore {
             of: conversationID, isWorking: isWorking, loadsEarlier: loadsEarlier)
     }
 
-    package func loadSwarmWorkerOutput(
+    package func loadSwarmConversationOutput(
         conversationID: String, tool: ChatToolActivity
     ) async -> Result<ChatExpandedOutput, ChatToolOutputFailure> {
         guard program == .agy, case .following = conversation.phase, isHostConnected, let engine else {
             return .failure(.notFollowing)
         }
         return await engine.agySwarmOutput(of: conversationID, tool: tool)
+    }
+
+    // MARK: Swarm
+
+    private var watchesSwarm: Bool {
+        isVisible || swarm.holdsActivePace || swarmState?.holdsActivePace == true
+    }
+
+    private var canReadSwarm: Bool {
+        guard program == .agy, engine != nil, !hasEnded, !isSuspended, isHostConnected, !isAwaitingSession,
+            case .following = conversation.phase, !conversation.isFromCache, conversation.readFailure == nil
+        else { return false }
+        return swarmState != nil || conversation.transcript.hasSwarmActivity || !conversation.readsFromStart
+    }
+
+    private var swarmAgentStatus: AgySwarmAgentStatus {
+        switch agent.status {
+        case .working: .working
+        case .blocked: .blocked
+        case .idle, .done, .error: .idle
+        default: conversation.transcript.turns.last.map { $0.ending == nil } == true ? .working : .idle
+        }
+    }
+
+    private func followSwarm() {
+        guard canReadSwarm else { return }
+        let hasNewSteps = swarmReadOffset != conversation.readOffset
+        swarmReadOffset = conversation.readOffset
+        if swarmLoop == nil {
+            if hasNewSteps || watchesSwarm { startSwarmLoop() }
+        } else if isVisible, hasNewSteps && swarmRest > .seconds(2) || swarmState != nil && !isSwarmStateCurrent {
+            wakeSwarm()
+        }
+    }
+
+    private func wakeSwarm() {
+        isSwarmLookDue = true
+        if swarmLoop == nil {
+            startSwarmLoop()
+        } else {
+            swarmSleeper?.cancel()
+        }
+    }
+
+    private func startSwarmLoop() {
+        guard swarmLoop == nil, canReadSwarm else { return }
+        let previous = finishingSwarmLoop
+        finishingSwarmLoop = nil
+        let id = UUID()
+        swarmLoopID = id
+        swarmLoop = Task { [weak self] in
+            await previous?.value
+            while !Task.isCancelled {
+                guard let self, self.canReadSwarm, let engine = self.engine else { break }
+                if !self.isVisible {
+                    await self.source.yieldToVisibleChat?()
+                    guard !Task.isCancelled, self.canReadSwarm, engine === self.engine else { break }
+                }
+                self.isSwarmLookDue = false
+                let look = await engine.lookAtAgySwarm(agent: self.swarmAgentStatus)
+                guard !Task.isCancelled, engine === self.engine else { break }
+                self.takeSwarm(look)
+                guard self.watchesSwarm else { break }
+                await self.pauseSwarm(for: self.swarmPause(after: look))
+            }
+            guard let self, self.swarmLoopID == id else { return }
+            self.swarmLoop = nil
+            self.swarmLoopID = nil
+        }
+    }
+
+    private func stopSwarmLoop() {
+        guard let swarmLoop else { return }
+        swarmLoop.cancel()
+        swarmSleeper?.cancel()
+        finishingSwarmLoop = swarmLoop
+        self.swarmLoop = nil
+        swarmLoopID = nil
+    }
+
+    private func pauseSwarm(for duration: Duration) async {
+        let rest = isSwarmLookDue ? min(duration, timing.swarmWake) : duration
+        swarmRest = rest
+        let sleeper = Task<Void, Never> { try? await Task.sleep(for: rest) }
+        swarmSleeper = sleeper
+        await sleeper.value
+        swarmSleeper = nil
+    }
+
+    private func swarmPause(after look: AgySwarmLook?) -> Duration {
+        guard isVisible else { return timing.swarmHidden }
+        if let look { return look.nextLook ?? timing.swarmResting }
+        return swarmState != nil || conversation.transcript.hasSwarmActivity ? timing.swarmRetry : timing.swarmResting
+    }
+
+    private func takeSwarm(_ look: AgySwarmLook?) {
+        guard let look else { return }
+        swarmState = look.state
+        hintedSwarmMembers = look.hintedMembers
+        hasFreshSwarmState = true
+        refreshBackgroundWork()
+        if !isVisible { startLoop(afterPause: true) }
+    }
+
+    private func publishSwarm(isLive: Bool) {
+        guard hasReadLive, let swarmState else {
+            swarm.reset()
+            return
+        }
+        let isFresh = hasFreshSwarmState
+        hasFreshSwarmState = false
+        isSwarmStateCurrent = isLive && (isFresh || isSwarmStateCurrent)
+        guard isFresh || swarm.isLive != isSwarmStateCurrent else { return }
+        swarm.apply(swarmState, isLive: isSwarmStateCurrent)
+        memberApprovals.update(members: swarm.members, hinted: hintedSwarmMembers, isLive: isSwarmStateCurrent)
+    }
+
+    private func resetSwarm() {
+        stopSwarmLoop()
+        swarmState = nil
+        hintedSwarmMembers = []
+        hasFreshSwarmState = false
+        isSwarmStateCurrent = false
+        swarmReadOffset = nil
+        swarm.reset()
     }
 
     package var supportsSideChat: Bool {
@@ -1762,8 +1895,10 @@ package final class AgentChatStore {
         refreshBackgroundWork()
         guard isConnected else {
             if isWatchingWhileHidden { stopLoop() }
+            stopSwarmLoop()
             return
         }
+        if watchesSwarm { wakeSwarm() }
         // Whatever happened meanwhile sent no event this Chat saw, and opens
         // that failed while offline backed off against no Host rather than a
         // missing transcript.
@@ -2112,6 +2247,7 @@ package final class AgentChatStore {
         nextOpen = nil
         failedOpens = 0
         wake()
+        if isVisible || swarmState != nil { wakeSwarm() }
     }
 
     /// Working to Blocked or back: a dialog the turn opened, or its answer.
@@ -2472,12 +2608,6 @@ package final class AgentChatStore {
                 let fileEvidence = await engine.followAgyBackgroundWork()
                 if engine === self.engine {
                     agyFileEvidence = stampingEndPromptOffsets(fileEvidence, previous: agyFileEvidence)
-                }
-            }
-            if snapshot.transcript.hasSwarmActivity || !snapshot.readsFromStart || rawAgySwarm != nil {
-                let swarm = await engine.followAgySwarm()
-                if engine === self.engine {
-                    rawAgySwarm = swarm
                 }
             }
         }
@@ -2846,7 +2976,7 @@ package final class AgentChatStore {
         // herdr can report the Agent idle while its program still runs
         // work in the background.
         if backgroundWork.holdsActivePace
-            || agySwarm?.holdsActivePace == true
+            || swarm.holdsActivePace
             || agySideQuestions?.holdsActivePace == true
             || sideQuestionsHoldActivePace
             || sideChat.isAnswering
@@ -3664,8 +3794,7 @@ package final class AgentChatStore {
         claudeTeammateEvidence = [:]
         agyFileEvidence = [:]
         agyScreenEvidence = [:]
-        rawAgySwarm = nil
-        agySwarm = nil
+        resetSwarm()
         rawAgySideQuestions = nil
         agySideQuestions = nil
         sideQuestionsHoldActivePace = false
@@ -3675,7 +3804,6 @@ package final class AgentChatStore {
         if !artifacts.isEmpty || artifacts.isIncomplete || artifacts.directoryFailure != nil || artifacts.isScanningEarlier {
             artifacts = ChatArtifactSnapshot()
         }
-        swarmBoard.reset()
         needsAgyScreenCheck = true
         lastAgyScreenCheck = nil
         backgroundWork = ChatBackgroundWork()
@@ -4492,27 +4620,7 @@ package final class AgentChatStore {
             : ChatBackgroundWork()
         if next != backgroundWork { backgroundWork = next }
         reconcileRetiredStripContent()
-        let nextSwarm: AgySwarmSnapshot?
-        if hasReadLive, var raw = rawAgySwarm {
-            let effectiveLive = isLive && isHostConnected
-            if !effectiveLive {
-                raw.isLive = false
-                raw.systemAlerts = []
-                for index in raw.members.indices where !raw.members[index].isKilled {
-                    raw.members[index].status = .waiting
-                    raw.members[index].isStuck = false
-                    raw.members[index].activity = nil
-                    raw.members[index].failure = nil
-                }
-            }
-            nextSwarm = raw
-        } else {
-            nextSwarm = nil
-        }
-        if nextSwarm != agySwarm {
-            agySwarm = nextSwarm
-            swarmBoard.warm(swarm: nextSwarm)
-        }
+        publishSwarm(isLive: isLive && isHostConnected)
         let nextSideQuestions: AgySideQuestionSnapshot?
         if hasReadLive, var raw = rawAgySideQuestions, !raw.items.isEmpty {
             let effectiveLive = isLive && isHostConnected
@@ -4532,13 +4640,13 @@ package final class AgentChatStore {
         if !(isLive && isHostConnected), sideQuestionsHoldActivePace {
             sideQuestionsHoldActivePace = false
         }
-        let nextRunningForTurns =
-            next.rows.contains { $0.isRunning && !$0.isStale } || nextSwarm?.holdsActivePace == true
+        let nextRunningForTurns = next.rows.contains { $0.isRunning && !$0.isStale }
         if nextRunningForTurns != isBackgroundWorkRunningForTurns {
             isBackgroundWorkRunningForTurns = nextRunningForTurns
         }
         notifyRunningBackgroundWorkIfNeeded()
         refreshTimelineTurns()
+        followSwarm()
     }
 
     @ObservationIgnored private var turnSwarms = ChatTurnSwarmResolver()
