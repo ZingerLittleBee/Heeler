@@ -131,13 +131,22 @@ private struct ChatSwarmStepRow: View {
         }
     }
 
+    private static func title(of tool: ChatToolActivity) -> String {
+        switch tool.kind {
+        case .fileRead, .fileEdit, .fileWrite, .listing:
+            RemoteHostPath.isAbsolute(tool.title) ? RemoteHostPath.lastComponent(of: tool.title) : tool.title
+        default:
+            tool.title
+        }
+    }
+
     private func toolRow(_ tool: ChatToolActivity) -> some View {
         let column = max(iconColumn, ChatSwarmMetrics.iconColumn)
         let isRunning = tool.status == .running
         return HStack(alignment: .firstTextBaseline, spacing: ChatSwarmMetrics.iconGap) {
             ChatToolKindIcon(kind: tool.imagePath == nil ? tool.kind : .image)
                 .frame(width: column)
-            Text(verbatim: tool.title)
+            Text(verbatim: Self.title(of: tool))
                 .modifier(ChatFontDesign(isCode: tool.titleIsCode))
                 .lineLimit(1)
             if let diff = tool.diff {
