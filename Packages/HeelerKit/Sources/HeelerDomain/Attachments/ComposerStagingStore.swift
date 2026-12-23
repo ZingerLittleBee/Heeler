@@ -353,9 +353,15 @@ package final class ComposerStagingStore {
     private let clipboard: any AttachmentClipboard
     private let composer: any ComposerDraftOperations
 
+    private struct VideoPreviewTask: Sendable {
+        let fileURL: URL
+        let task: Task<Void, Never>
+    }
+
     private var preparedSource: PreparedSource?
     private var operationTask: Task<Void, Never>?
-    private var videoPreviewTasks: [UInt64: Task<Void, Never>] = [:]
+    @ObservationIgnored
+    private var videoPreviewTasks: [UInt64: VideoPreviewTask] = [:]
     private var operationID: UInt64 = 0
     private var cancellationDisposition: CancellationDisposition?
     private var insertsPathIntoComposer = true
@@ -379,6 +385,33 @@ package final class ComposerStagingStore {
         fileAdapter = FileAdapter(preparer: filePreparer, stage: stageFile)
         self.clipboard = clipboard
         self.composer = composer
+    }
+
+    deinit {
+        for entry in videoPreviewTasks.values {
+            entry.task.cancel()
+        }
+    }
+
+    package func cancelVideoPreview(for operationID: UInt64) {
+        videoPreviewTasks.removeValue(forKey: operationID)?.task.cancel()
+    }
+
+    package func cancelVideoPreview(for fileURL: URL) {
+        let matchingIDs = videoPreviewTasks.compactMap { key, entry in
+            entry.fileURL == fileURL ? key : nil
+        }
+        for id in matchingIDs {
+            videoPreviewTasks.removeValue(forKey: id)?.task.cancel()
+        }
+    }
+
+    package func cancelAllVideoPreviews() {
+        let entries = Array(videoPreviewTasks.values)
+        videoPreviewTasks.removeAll()
+        for entry in entries {
+            entry.task.cancel()
+        }
     }
 
     package func startPrefetch(_ source: Source) -> Task<PreparedPayload, any Error> {
@@ -485,6 +518,7 @@ package final class ComposerStagingStore {
         guard !state.isBusy, operationTask == nil else { return nil }
         switch state {
         case .failed, .backgroundInterrupted:
+            cancelVideoPreview(for: operationID)
             if activeOperationIsPill {
                 composer.imageStagingDidDismiss(operationID: operationID)
             }
@@ -542,7 +576,7 @@ package final class ComposerStagingStore {
         let task = operationTask
         operationTask = nil
         cancellationDisposition = nil
-        videoPreviewTasks.removeValue(forKey: abandonedID)?.cancel()
+        cancelAllVideoPreviews()
         task?.cancel()
         await task?.value
         discardRetainedPreparedSource()
@@ -568,7 +602,7 @@ package final class ComposerStagingStore {
     private func cancel() {
         guard state.isBusy, let operationTask else { return }
         cancellationDisposition = .user
-        videoPreviewTasks.removeValue(forKey: operationID)?.cancel()
+        cancelVideoPreview(for: operationID)
         operationTask.cancel()
     }
 
@@ -597,6 +631,7 @@ package final class ComposerStagingStore {
                 preview: preview,
                 progress: initialProgress)
         }
+        startVideoPreviewIfNeeded(for: preparedSource, operationID: currentID)
         operationTask = Task { [weak self] in
             guard let self else { return }
             await self.runUpload(preparedSource, operationID: currentID)
@@ -619,12 +654,17 @@ package final class ComposerStagingStore {
         let previous = state
         let wasPill = activeOperationIsPill
         let id = operationID
+        switch previous {
+        case .failed, .backgroundInterrupted:
+            cancelVideoPreview(for: id)
+        case .idle, .preparing, .uploading, .completed:
+            break
+        }
         discardRetainedPreparedSource()
         activeOperationIsPill = false
         state = .idle
         switch previous {
         case .failed, .backgroundInterrupted:
-            videoPreviewTasks.removeValue(forKey: id)?.cancel()
             if wasPill {
                 composer.imageStagingDidDismiss(operationID: id)
             }
@@ -710,8 +750,8 @@ package final class ComposerStagingStore {
             preview?.thumbnail == nil
         else { return }
         let fileURL = file.fileURL
-        videoPreviewTasks[operationID]?.cancel()
-        videoPreviewTasks[operationID] = Task { [weak self] in
+        videoPreviewTasks[operationID]?.task.cancel()
+        let task = Task { [weak self] in
             let generated = await ComposerImageAttachment.makeVideoPreview(from: file)
             guard !Task.isCancelled, let self else { return }
             self.videoPreviewTasks.removeValue(forKey: operationID)
@@ -726,6 +766,7 @@ package final class ComposerStagingStore {
                 fileURL: fileURL,
                 preview: generated)
         }
+        videoPreviewTasks[operationID] = VideoPreviewTask(fileURL: fileURL, task: task)
     }
 
     private func prepare(_ source: Source) async throws -> PreparedSource {
@@ -863,6 +904,9 @@ package final class ComposerStagingStore {
                     medium: medium,
                     message: medium.uploadPaused,
                     isRetryable: preparedSource != nil)
+                if !failure.isRetryable {
+                    cancelVideoPreview(for: operationID)
+                }
                 let preview = preparedSource?.imagePreview
                 state = .backgroundInterrupted(failure)
                 if activeOperationIsPill {
@@ -873,6 +917,7 @@ package final class ComposerStagingStore {
                 }
                 publish(.failed(id: operationID, retryable: failure.isRetryable))
             case .user, .none:
+                cancelVideoPreview(for: operationID)
                 discardRetainedPreparedSource()
                 let wasPill = activeOperationIsPill
                 activeOperationIsPill = false
@@ -892,6 +937,7 @@ package final class ComposerStagingStore {
             preview = preparedSource?.imagePreview
         } else {
             preview = nil
+            cancelVideoPreview(for: operationID)
             discardRetainedPreparedSource()
         }
         state = .failed(failure)

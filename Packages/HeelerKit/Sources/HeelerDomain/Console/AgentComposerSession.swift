@@ -197,6 +197,8 @@ package final class AgentComposerSession {
     /// upload is exactly the work worth finishing while the app is briefly
     /// out of sight.
     package func didSuspend() {
+        composer.suspendPrefetches()
+        sideQuestion.suspendPrefetches()
         staging.didEnterBackground()
         sideQuestionStaging.didEnterBackground()
     }

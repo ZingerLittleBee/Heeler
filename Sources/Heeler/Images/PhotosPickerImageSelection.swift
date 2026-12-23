@@ -146,14 +146,26 @@ extension AgentComposerSession {
     }
 }
 
+private func isWithinSourcePixelLimit(_ cgImage: CGImage) -> Bool {
+    let (pixelCount, overflow) = cgImage.width.multipliedReportingOverflow(by: cgImage.height)
+    return !overflow && pixelCount <= ImagePreparer.maximumSourcePixelCount
+}
+
 private struct DeferredClipboardImageSelection: ImageSelection {
     let image: UIImage
 
     func loadData() async throws -> Data {
         try Task.checkCancellation()
         let data: Data?
-        if let cgImage = image.cgImage, !ImagePreparer.hasTransparentPixels(cgImage) {
-            data = image.jpegData(compressionQuality: 0.85)
+        if let cgImage = image.cgImage {
+            guard isWithinSourcePixelLimit(cgImage) else {
+                throw ImagePreparationError.sourceTooLarge
+            }
+            if !ImagePreparer.hasTransparentPixels(cgImage) {
+                data = image.jpegData(compressionQuality: 0.95)
+            } else {
+                data = image.pngData()
+            }
         } else {
             data = image.pngData()
         }
@@ -516,8 +528,16 @@ extension ClipboardImageSelection {
             if let type = encodedTypes.first(where: { listed.contains($0.identifier) }) {
                 pasteboard.data(forPasteboardType: type.identifier)
             } else if let image = pasteboard.image {
-                if let cgImage = image.cgImage, !ImagePreparer.hasTransparentPixels(cgImage) {
-                    image.jpegData(compressionQuality: 0.85)
+                if let cgImage = image.cgImage {
+                    if isWithinSourcePixelLimit(cgImage) {
+                        if !ImagePreparer.hasTransparentPixels(cgImage) {
+                            image.jpegData(compressionQuality: 0.95)
+                        } else {
+                            image.pngData()
+                        }
+                    } else {
+                        nil
+                    }
                 } else {
                     image.pngData()
                 }
