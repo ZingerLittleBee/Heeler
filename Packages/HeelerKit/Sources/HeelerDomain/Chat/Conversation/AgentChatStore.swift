@@ -3033,7 +3033,8 @@ package final class AgentChatStore {
         }
         // Devin can replace the ACP writer during /resume without changing
         // the pane's status or the last session reported by a hook.
-        let watchesForeground = isVisible && (program == .amp || program == .devin)
+        let watchesForeground = isVisible
+            && (program == .amp || program == .devin || (program == .agy && agent.status == .unknown))
         guard source.sessionEvidence == nil || watchesForeground else { return false }
         let interval: TimeInterval
         if engine == nil || isUnavailable || consecutiveAgentRefreshLinkFailures > 0 {
