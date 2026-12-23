@@ -134,7 +134,7 @@ private struct ChatSwarmLineContent: View {
             Text(verbatim: line.title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
-                .lineLimit(isStacked ? nil : 1)
+                .lineLimit(isStacked ? 2 : 1)
             ChatSwarmLineDetail(line: line)
         }
         .multilineTextAlignment(.leading)
@@ -182,7 +182,7 @@ private struct ChatSwarmLineDetail: View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
                 Text(verbatim: line.detail + (tail ?? ""))
-                    .lineLimit(3)
+                    .lineLimit(2)
             } else {
                 HStack(spacing: 0) {
                     Text(verbatim: line.detail)
