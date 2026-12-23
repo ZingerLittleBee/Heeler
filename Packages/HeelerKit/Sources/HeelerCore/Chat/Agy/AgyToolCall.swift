@@ -724,8 +724,6 @@ package struct AgyToolCall: Sendable {
         }
     }
 
-    // MARK: Swarm
-
     package var addedMember: String? {
         guard name == "swarm", string("action") == "add", string("brief") != nil, let result, result.status == .done,
             let member = string("name") ?? Self.quotedValue(of: "name", in: result.resultBody),
