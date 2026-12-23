@@ -144,8 +144,12 @@ private extension AgySwarmOverlay {
         case .idle where !own.openCommands.isEmpty: return false
         case .idle, .gone: break
         }
-        let moments = [index.entries.last?.source.date, own.lastStepAt, plan.lastReportAt].compactMap { $0 }
-        return moments.max().map { hasPassed(Self.quietEndInterval, since: $0) } ?? true
+        var moments = [index.entries.last?.source.date, own.lastStepAt, plan.lastReportAt]
+        for task in plan.tasks {
+            guard let report = task.finalReport, let asked = task.additions.last, asked > report else { continue }
+            moments.append(evidence.digests[task.member]?.lastStepAt)
+        }
+        return moments.compactMap { $0 }.max().map { hasPassed(Self.quietEndInterval, since: $0) } ?? true
     }
 
     func restartDate(in plan: AgySwarmRoundPlan) -> Date? {
@@ -190,7 +194,9 @@ private extension AgySwarmOverlay {
 
     func isReworking(_ digest: AgySwarmMemberDigest, since reported: Date?) -> Bool {
         guard agent != .gone, let reported, let worked = digest.lastWorkAt else { return false }
-        return worked > reported.addingTimeInterval(Self.clockGrain) && !isPaused(digest)
+        let settled = reported.addingTimeInterval(Self.clockGrain)
+        guard worked > settled else { return false }
+        return !isPaused(digest) || digest.openCommands.contains { ($0.startedAt ?? .distantFuture) > settled }
     }
 
     func hasPausedOnTask(_ task: AgySwarmTaskPlan, digest: AgySwarmMemberDigest) -> Bool {
