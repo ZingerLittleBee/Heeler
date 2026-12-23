@@ -110,11 +110,11 @@ private struct ChatSwarmApprovalRequestCard: View {
     @ViewBuilder
     private var content: some View {
         switch subject {
-        case .command(let command):
-            ChatTerminalText(text: command, isCommand: true)
-        case .editFile(let path), .createFile(let path):
+        case .command:
+            ChatTerminalText(text: item.request.shownTarget, isCommand: true)
+        case .editFile, .createFile:
             underTitle {
-                Text(verbatim: path)
+                Text(verbatim: item.request.shownTarget)
                     .font(.system(.footnote, design: .monospaced))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -136,8 +136,8 @@ private struct ChatSwarmApprovalRequestCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-        case .other(_, let target):
-            ChatTerminalText(text: target)
+        case .other:
+            ChatTerminalText(text: item.request.shownTarget)
         case .question(let question):
             BlockedCardText(question)
         }

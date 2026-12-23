@@ -33,6 +33,7 @@ package enum AgyMemberApproval {
     package struct Request: Identifiable, Equatable, Sendable {
         package let id: AgyMemberApproval.ID
         package let subject: Subject
+        package let shownTarget: String
         package let changes: [String]
         package let changesAreCut: Bool
         package let changesAreMissing: Bool
@@ -46,7 +47,8 @@ package enum AgyMemberApproval {
         ) {
             self.id = id
             self.subject = subject
-            self.changes = changes
+            shownTarget = AgyMemberApproval.shown(subject.target)
+            self.changes = changes.map { AgyMemberApproval.shown($0) }
             self.changesAreCut = changesAreCut
             self.changesAreMissing = changesAreMissing
             self.mark = mark
@@ -216,6 +218,29 @@ package enum AgyMemberApproval {
             id: ID(cascadeID: line.cascade, trajectoryID: line.trajectory, stepIndex: line.step),
             subject: subject, changes: changes, changesAreCut: line.argumentsAreCut && !changes.isEmpty,
             changesAreMissing: changesAreMissing, mark: line.mark, isPermission: isPermission, isCut: line.isCut)
+    }
+
+    private static func shown(_ text: String) -> String {
+        var shown = ""
+        var previous: Unicode.Scalar?
+        for scalar in text.unicodeScalars {
+            if isReadable(scalar, after: previous) {
+                shown.unicodeScalars.append(scalar)
+            } else {
+                shown += "\\u{" + String(scalar.value, radix: 16, uppercase: true) + "}"
+            }
+            previous = scalar
+        }
+        return shown
+    }
+
+    private static func isReadable(_ scalar: Unicode.Scalar, after previous: Unicode.Scalar?) -> Bool {
+        if scalar == "\n" || scalar == "\t" { return true }
+        if scalar.value == 0xFE0F, let previous, !previous.isASCII, previous.properties.isEmoji { return true }
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator: return false
+        default: return !scalar.properties.isDefaultIgnorableCodePoint
+        }
     }
 
     private static let common = #"""
