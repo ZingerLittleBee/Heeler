@@ -4,9 +4,11 @@ For feature-branch builds installed over HTTPS on registered devices, use
 [Ad Hoc installation](adhoc-install.md). Its dedicated Xcode Cloud workflow
 publishes verified artifacts to Cloudflare without a TestFlight upload or release tag.
 
-One upload path, one immutable tag per candidate. App Store publication selects
-an existing TestFlight build in App Store Connect; it does not build again,
-create another tag, or run another repository command.
+One immutable tag and one upload per candidate. GitHub Actions builds it by
+default; [Xcode Cloud](#building-in-xcode-cloud) builds it on request, for when
+GitHub has no macOS runner to give. App Store publication selects an existing
+TestFlight build in App Store Connect; it does not build again, create another
+tag, or run another repository command.
 
 ```sh
 make testflight-changelog VERSION=0.2.0 # merged changes without an entry, and whether a cut takes the notes
@@ -14,9 +16,11 @@ make testflight VERSION=0.2.0 DRY_RUN=1 # inspect the first candidate plan
 make testflight VERSION=0.2.0           # tag main as a build of the intended version
 make testflight                         # another build of the same version
 make testflight VERSION=0.2.1           # explicitly start the next version
+make testflight BUILDER=xcode-cloud     # the same cut, archived and uploaded by Xcode Cloud
 make release-status TAG=builds/0.2.0/39
 make testflight-retry TAG=builds/0.2.0/39
 make release-check VERSION=0.2.0        # signing/validation rehearsal only
+make release-check BUILDER=xcode-cloud  # rehearse the pushed branch you are on in Xcode Cloud
 make testflight-notes TAG=builds/0.2.0/39  # changelog entries external testers have not had
 make testflight-beta TAG=builds/0.2.0/39 NOTES=notes.txt  # release to external testers
 gh release edit builds/0.2.0/39 --prerelease=false --latest --title "0.2.0 (39)"  # after the App Store releases it
@@ -26,15 +30,16 @@ Numbers are illustrative; migration must establish the real counter first.
 Mutating commands print their plan and ask for confirmation. `YES=1` skips
 only the prompt; `DRY_RUN=1` creates no tag, push, dispatch, or upload.
 Options are make variables, not `--dry-run` (which make interprets as `-n`).
-Requires Git, authenticated `gh` and Python 3.9+.
+Requires Git, authenticated `gh` and Python 3.12+.
 
 `make publish`, `make bump`, and `make upload` are retired and fail with an
 explanation. They are not aliases: `make testflight` now pushes a tag and starts
 CI instead of uploading from the local Mac. `make archive` remains available
 for local inspection, and `make plugin` remains independent.
 
-The implementation is [testflight.py](../../scripts/testflight.py) and
-[release.yml](../../.github/workflows/release.yml). The rationale is
+The implementation is [testflight.py](../../scripts/testflight.py),
+[release.yml](../../.github/workflows/release.yml) and, for Xcode Cloud, the
+hooks in [ci_scripts](../../ci_scripts). The rationale is
 ADR 0038, with builds that tag `main`
 and run no tests from ADR 0039.
 
@@ -43,8 +48,9 @@ and run no tests from ADR 0039.
 `builds/X.Y.Z/N` is an annotated, immutable tag: `X.Y.Z` is the numeric Apple
 marketing version and `N` is the actual integer Apple build number. Its JSON
 annotation records bundle ID, platform, version, build, source commit, and
-bundled plugin version. Historical `v*` tags retain their old meaning and stay
-unchanged. A tag reserves a build; it does not prove an upload or store release.
+bundled plugin version. A build made by Xcode Cloud adds `builder` and `run`,
+the Xcode Cloud build allowed to upload it. Historical `v*` tags retain their
+old meaning and stay unchanged. A tag reserves a build; it does not prove an upload or store release.
 
 The tag, not the committed project, names the version and build. The archive
 passes both to all three signed targets, and the IPA check verifies each bundle.
@@ -62,7 +68,8 @@ move the entries the newest build included from `[Unreleased]` under its
 `## [X.Y.Z]` heading; the cut refuses until then. Duplicate categories/entries
 or a historical section collision require explicit reconciliation. Each tag's
 commit fixes its notes, so store metadata uses the selected build's notes, not
-newer notes on `main`.
+newer notes on `main`. Notes with an `@name` outside backticks are refused:
+GitHub would list that user under the release's Contributors and notify them.
 
 ## Cutting a build
 
@@ -91,7 +98,9 @@ build.
    checkpoint and every later job needs it, so the tag is void.
 4. Refuse the commit the newest build already has, unless that tag is void or
    its binary was rejected. A pre-upload failure is retried with
-   `make testflight-retry`; otherwise merge a change or pass a new `VERSION`.
+   `make testflight-retry` when GitHub built it and builds it again; when either
+   build is Xcode Cloud's, the commit gets a new number. Otherwise merge a
+   change or pass a new `VERSION`.
 5. Allocate one above the maximum committed counter and all well-formed remote
    build-tag numbers. Print the tag, commit, plugin version and notes.
 6. After confirmation, recheck settlement, annotate the tag on the `main` commit
@@ -108,6 +117,7 @@ when a change needs full coverage.
 | Entry | Result |
 | --- | --- |
 | Push `builds/**` | Exact tag/annotation/source validation, a signed archive with the tag's version and build, Apple validation and a single upload. No tests |
+| Push `builds/**` whose annotation names Xcode Cloud | `meta` validates the tag and stops; [Xcode Cloud](#building-in-xcode-cloud) builds it |
 | Push ordinary `main` or a historical `v*` tag | No distribution workflow |
 | `make release-check VERSION=X.Y.Z` | Manual dispatch from `main`, explicit version, next unreserved build as an override; archive and validate, never upload or reserve a number |
 | `make testflight-retry TAG=...` | Re-run failed jobs of the original tag's run after reporting the recovery action |
@@ -151,6 +161,90 @@ Record retries reuse an existing matching manifest without replacing it, and
 stop on conflicting contents. A published record without its matching manifest
 or dSYM attachment is unfinished. Once valid, its original Apple observation
 stays frozen so reruns do not change the manifest identity.
+
+## Building in Xcode Cloud
+
+`make testflight BUILDER=xcode-cloud` moves the archive and the upload to the
+Xcode Cloud workflow **TestFlight**. The tag, its checks, the checkpoint, the
+retained dSYMs, the manifest and the published prerelease stay the same; the
+order of the upload steps does too. GitHub stays the default builder.
+
+The cut runs steps 1 to 4 above, then:
+
+1. Reads the workflow and Apple's inventory with the Team API key from the
+   Keychain (see [External testing](#external-testing)) and prints the plan.
+2. After confirmation, starts a build of `main` in the workflow. Xcode Cloud
+   names the build number; the cut does not choose it.
+3. Tags `main` as `builds/X.Y.Z/N` with that number, `builder` and the build's
+   ID in the annotation, and pushes the tag. `release.yml` validates the tag
+   and stops there.
+
+Inside the build, three hooks call `testflight.py`:
+
+| Hook | Work |
+| --- | --- |
+| `ci_post_clone.sh` | Install `gh` and Python 3.12 with Homebrew, wait up to 5 minutes for the tag with this build's number, require its annotation to name this build and commit, save the draft checkpoint, check Apple's inventory and the preceding builds |
+| `ci_pre_xcodebuild.sh` | Verify the HeelerSSH native artifacts, then write the version, build and source commit to `ci_scripts/testflight.generated.xcconfig`. [testflight.xcconfig](../../ci_scripts/testflight.xcconfig) includes it and carries the settings the GitHub archive passes on the command line |
+| `ci_post_xcodebuild.sh` | Check the App Store IPA Xcode Cloud exported (each bundle's version, build and entitlements, and the source commit), validate it with Apple, retain the dSYMs, save `upload_started`, upload, watch Apple for up to 10 minutes and publish the record |
+
+Xcode Cloud signs with its own managed certificate and profiles, so the
+signing secrets of the GitHub builder play no part.
+
+### Numbers
+
+Xcode Cloud counts builds per app, across workflows: an Ad Hoc build, a
+rehearsal and a failed build each take a number, so the tags skip numbers. A
+cut accepts only a number above every build tag and every build Apple holds.
+After GitHub builds have spent numbers, the next Xcode Cloud build can come out
+too low; the cut then stops before tagging, the started build stops by itself,
+and the message names the value to enter as **Next Build Number** in App Store
+Connect (Xcode Cloud, Settings, Build Number). A GitHub cut allocates above
+every tag and needs no alignment.
+
+### Recovery
+
+Xcode Cloud never builds a number twice, so there is no rerun.
+
+| Outcome | Recovery |
+| --- | --- |
+| The build fails before `upload_started` | `make testflight BUILDER=xcode-cloud` again. The same commit is accepted and gets a new number; the failed tag remains |
+| Upload response is lost, Apple is still processing after 10 minutes, or publication fails | `make testflight-retry TAG=...` finishes it from the Mac: it observes Apple and repairs the record, without building or uploading |
+| The cut stops after starting the build, as for a low number or a lost tag push | The build finds no tag and fails. Fix the cause and cut again |
+| A GitHub build waits for a runner | Cancel its run, then cut with `BUILDER=xcode-cloud`. The same commit is accepted; the cancelled tag remains and can no longer upload |
+
+### Rehearsal
+
+`make release-check BUILDER=xcode-cloud`, run on a pushed branch other than
+`main`, starts the same workflow on that branch. The build archives, checks the
+IPA, validates it with Apple and packages the dSYMs; it reads GitHub and App
+Store Connect but creates no tag, checkpoint or upload. It takes a build
+number. A build of `main` that no cut started finds no tag and fails.
+
+### Setup
+
+In App Store Connect, under Xcode Cloud:
+
+1. Create the workflow **TestFlight**: Xcode 27.2, clean builds, manual start
+   only, one Archive action for iOS with scheme `Heeler` and Distribution
+   Preparation **None**, and no post-actions. A TestFlight post-action would upload the
+   build a second time, outside the checkpoint.
+2. Give it these environment variables:
+
+   | Name | Kind | Content |
+   | --- | --- | --- |
+   | `HEELER_TESTFLIGHT` | variable | `1`; the hooks do nothing in a workflow without it |
+   | `XCODE_XCCONFIG_FILE` | variable | `/Volumes/workspace/repository/ci_scripts/testflight.xcconfig` |
+   | `GH_TOKEN` | secret | Fine-grained token for this repository only, Contents read and write |
+   | `ASC_API_KEY_ID` | secret | API key ID |
+   | `ASC_API_ISSUER_ID` | secret | Team issuer ID |
+   | `ASC_API_KEY_P8` | secret | The Team API `.p8` in base64, as in the Keychain |
+
+3. Set **Next Build Number** (Settings, Build Number) to one above the newest
+   build tag.
+4. Rehearse from a branch before the first cut.
+
+The workflow hands its secrets to whatever branch it builds. Start it only on
+branches whose `ci_scripts` and `scripts` you have read, and keep it manual.
 
 ## Failure and recovery
 
@@ -249,13 +343,15 @@ the environment has no additional reviewer. Keep credentials environment-scoped.
 The read-only Apple inventory client uses the same Team API key. Signing remains
 in a throwaway keychain; cleanup runs even after failure. Rotate expired profiles
 and certificates, then rehearse before cutting another candidate. Local development
-continues to use automatic signing. No Xcode Cloud setup is required.
+continues to use automatic signing. The GitHub builder needs no Xcode Cloud
+setup; [the Xcode Cloud builder](#setup) needs none of these signing secrets.
 
 ## Public dSYM retention
 
 The maintainer chose to publish debug symbols with each build's release in this
 open-source repository. No separate private repository, storage service or
-credential is required; the existing job's `contents: write` permission suffices.
+credential is required; the existing job's `contents: write` permission suffices,
+as does the Xcode Cloud workflow's `GH_TOKEN`.
 Symbols may expose function names and compile-time paths. This is an intentional
 public artifact, not a guarantee that DWARF contents have been redacted.
 
