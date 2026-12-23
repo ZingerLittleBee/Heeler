@@ -1,6 +1,6 @@
 # Connect Tmux
 
-Connect Heeler to a Tmux server you already run on a Mac or Linux Host over SSH, alongside Herdr TUI and [Herdr Core](herdr-core.md). Each Tmux socket is a Server of its Host in Heeler, with your sessions, windows, and coding Agents in the Console and native [Chat](#chat).
+Connect Heeler to a Tmux server you already run on a Mac or Linux Host over SSH, alongside [Herdr TUI](herdr-tui.md) and [Herdr Core](herdr-core.md). Each Tmux socket is a Server of its Host in Heeler, with your sessions, windows, and coding Agents in the Console and native [Chat](#chat).
 
 ## Before you start
 
@@ -155,7 +155,7 @@ In **Chat**, you can read conversations, **Send** messages, **Stop** a turn, and
 | Claude Code | Follows `/clear` and `/resume` when launched from **New Agent** or with [Claude Code hooks](#claude-code-hooks); otherwise use **Choose a Conversation**. |
 | Devin CLI | On macOS and Linux, open a [local Devin session](chat.md#devin-cli) with a foreground ACP writer. The Host needs Python 3. |
 | Droid | On macOS and Linux, **New Agent** supplies the [Droid hook](chat.md#droid). Chat follows the conversation in this terminal. |
-| Codex | Binds on the first message when started with `--no-daemon` ([why `--no-daemon` is needed](chat.md#set-up-the-host)). |
+| Codex | Binds on the first message when started with `--no-daemon` ([why `--no-daemon` is needed](chat.md#codex)). |
 | Grok Build | Binds while Grok Build lists one conversation; after `/new`, restart or use **Choose a Conversation**. |
 | Pi | Binds when started from **New Agent** or with the [Host Helper](#host-helper); otherwise use **Choose a Conversation**. |
 | Oh My Pi | Binds with the [Host Helper](#host-helper), or after its first message opens its session file; otherwise use **Choose a Conversation**. |

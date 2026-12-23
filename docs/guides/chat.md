@@ -2,33 +2,28 @@
 
 Use your coding Agent in Heeler's native Chat on iPhone or iPad. Read conversations and reply over SSH while your Agents keep running on the Host.
 
-You need a Host running Herdr, [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), or [Rex](rex.md#chat) (see its supported programs), and a supported coding Agent running there (Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, or Amp). Droid and local Devin CLI Chat support all four backends on macOS and Linux. The available controls depend on the foreground evidence each backend provides.
+You need a Host running [Herdr TUI](herdr-tui.md#chat), [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), or [Rex](rex.md#chat) (see its supported programs), and a supported coding Agent running there (Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, or Amp). Droid and local Devin CLI Chat support all four backends on macOS and Linux. The available controls depend on the foreground evidence each backend provides.
 
 ## Set up the Host
 
+What Chat needs on the Host depends on its backend:
+
+| Backend | What to set up |
+| --- | --- |
+| Herdr TUI | Herdr's integration for each program you use: [Chat on Herdr TUI](herdr-tui.md#chat). |
+| Herdr Core, Tmux, or Rex | No integration to install. Chat says when a program needs an add-on, such as the Host Helper for Pi: see the program notes for [Herdr Core](herdr-core.md#chat), [Tmux](tmux.md#chat), and [Rex](rex.md#chat). |
+
+### Codex
+
 **Run on: Mac or Linux**
 
-Chat needs Herdr's integration for each program you use. Check them:
-
-```sh
-herdr integration status
-```
-
-If a program doesn't read `current`, install its integration, then restart that Agent:
-
-```sh
-herdr integration install claude
-```
-
-Replace `claude` with `codex`, `pi`, `omp`, `grok`, `opencode`, `antigravity-cli`, or `droid` as needed. OpenCode must be version 2.x, and the Host needs `sqlite3` or `python3` for it.
-
-Start Codex with `--no-daemon`, and continue a conversation with `codex --no-daemon resume`:
+On every backend, start Codex with `--no-daemon`, and continue a conversation with `codex --no-daemon resume`:
 
 ```sh
 codex --no-daemon
 ```
 
-Codex's shared background server can't tell Herdr which terminal a conversation is in, so Chat shows no conversation for a Codex started without `--no-daemon`. Turning off `daemon_auto_start` in Codex's settings isn't enough.
+Codex's shared background server holds the conversation instead of the Codex in your terminal, so nothing on the Host can tell which terminal a conversation is in, and Chat shows no conversation for a Codex started without `--no-daemon`. Turning off `daemon_auto_start` in Codex's settings isn't enough.
 
 Until Codex fixes this, add an alias to your shell's startup file (such as `~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`). It also covers Agents that Herdr brings back after a restart:
 
@@ -38,13 +33,15 @@ alias codex='codex --no-daemon'
 
 With the alias, run plain `codex` and `codex resume`: Codex refuses `--no-daemon` given twice.
 
+### Antigravity CLI and Amp
+
 For Antigravity CLI on a macOS or Linux Rex Host, **Chat** opens when Heeler can match the foreground to its official conversation, or when `agy` has no conversation yet. Then answer its folder trust prompt and send the first message from Chat. While Heeler checks, an Agent you last viewed in Chat stays in Chat and shows that it is looking for the conversation. If no conversation matches, it shows the Terminal. Use Chat for history, messages, attachments, approvals, and **Stop**, which also ends the background commands the turn started. Open the same Agent’s Terminal for commands.
 
 On macOS and Linux, Amp Chat reads and sends messages in the thread selected in that terminal through Heeler’s Amp plugin on Herdr TUI, Herdr Core, Tmux, and Rex Hosts. Use the terminal for attachments, commands, and approvals. See [Amp setup on Rex](rex.md#chat).
 
 ### OpenCode under another name
 
-On a Herdr Host, Chat also works with a launcher that runs an unmodified OpenCode 2.x under its own name or with its own database (`OPENCODE_DB`). The launcher [reports itself to Herdr](https://herdr.dev/docs/add-herdr-support/) and adds three tokens to its Pane:
+On a Herdr TUI Host, Chat also works with a launcher that runs an unmodified OpenCode 2.x under its own name or with its own database (`OPENCODE_DB`). The launcher [reports itself to Herdr](https://herdr.dev/docs/add-herdr-support/) and adds three tokens to its Pane:
 
 ```sh
 herdr pane report-agent "$HERDR_PANE_ID" --source my-agent --agent my-agent --state idle
@@ -165,7 +162,7 @@ Answer in the terminal when Codex asks "Implement this plan?", or to type your o
 
 ### Claude Code Answers
 
-On a Herdr TUI Host, Chat can hand your answers to Claude Code directly instead of pressing keys in its terminal. The Host needs [Heeler plugin](pairing.md#2-install-the-heeler-plugin) 0.16.0 or later.
+On a Herdr TUI Host, Chat can hand your answers to Claude Code directly instead of pressing keys in its terminal. The Host needs [Heeler plugin](herdr-tui.md#the-heeler-plugin) 0.16.0 or later.
 
 1. In **Hosts**, open the Host, then its **Herdr TUI** Server.
 2. Under **Claude Code Answers**, tap **Add Hooks**. Heeler shows what it adds to Claude Code's `settings.json`.

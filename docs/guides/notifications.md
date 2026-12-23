@@ -32,7 +32,7 @@ On iPhone, a Live Activity keeps one Host's Agents on the Lock Screen and in the
 
 | Host runs | What sends them | Statuses | Live Activity |
 | --- | --- | --- | --- |
-| Herdr TUI on macOS or Linux | The [Heeler plugin](pairing.md#2-install-the-heeler-plugin), which Herdr runs when an Agent's status changes | Blocked, Done | Yes |
+| Herdr TUI on macOS or Linux | The [Heeler plugin](herdr-tui.md#the-heeler-plugin), which Herdr runs when an Agent's status changes | Blocked, Done | Yes |
 | Herdr desktop (Herdr Core) on macOS or Linux | The [Host Helper](herdr-core.md#host-helper) | Blocked, Error, Done | Yes |
 | Tmux on macOS or Linux | The [Host Helper](tmux.md#host-helper) | Blocked, Error, Done | Yes |
 | Rex on macOS or Linux | The [Host Helper](rex.md#host-helper) 0.5.14 or newer | Blocked, Error, Done | Yes |
