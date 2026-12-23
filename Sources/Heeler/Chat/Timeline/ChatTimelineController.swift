@@ -382,6 +382,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
 
     /// The rows' breathing room inside the list's edges.
     private static let contentInsets = UIEdgeInsets(top: 8, left: 0, bottom: 12, right: 0)
+    private static let liveTurnSlideDuration: CFTimeInterval = 0.3
+    private static let liveTurnSlideLimit: CGFloat = 200
+    private static let liveTurnSlideKey = "chat.live-turn-slide"
+    private var liveTurnSlide: CABasicAnimation?
 
     override func loadView() {
         collectionView.backgroundColor = .clear
@@ -587,6 +591,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             pendingTopJumpLoad = nil
             topJumpHoldSawFailure = false
             activeMessageJumpTarget = nil
+            liveTurnSlide = nil
             latch.reset()
             noteFollowing()
             if let model = timelineModel,
@@ -656,6 +661,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             anchor: anchor,
             oldRows: oldRows,
             previousOpenLiveGroups: previousOpenLiveGroups)
+        let slideOrigins = liveTurnSlideOrigins(for: anchor, shown: previousShownIDs)
         let changed = PerfTrace.span("chat.apply.changed") { changedRows(since: oldRows, in: snapshot) }
         PerfTrace.count("chat.apply.changed-rows", changed.count)
         // The layout still holds the shown rows' last heights.
@@ -727,6 +733,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
                     }
                 }
             }
+            slideInLiveTurn(from: slideOrigins)
         }
         redrawResizedRows(changed, heightsBefore: heightsBefore)
         if var pending = pendingTopJumpLoad {
@@ -782,6 +789,51 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             return false
         }
         return true
+    }
+
+    private func liveTurnSlideOrigins(for anchor: ScrollAnchor, shown: [ChatRowID]) -> [(id: ChatRowID, y: CGFloat)] {
+        guard case .end = anchor, rowsByID[.liveTurn] != nil, layout.index(of: .liveTurn) == nil, !isJumpAnimating,
+            collectionView.window != nil, !UIAccessibility.isReduceMotionEnabled,
+            !collectionView.isTracking, !collectionView.isDecelerating
+        else { return [] }
+        let offset = collectionView.contentOffset.y
+        return shown.suffix(3).reversed().compactMap { id in
+            layout.index(of: id).map { (id, layout.geometry.minY(at: $0) - offset) }
+        }
+    }
+
+    private func slideInLiveTurn(from origins: [(id: ChatRowID, y: CGFloat)]) {
+        guard let path = dataSource?.indexPath(for: .liveTurn),
+            let origin = origins.first(where: { layout.index(of: $0.id) != nil }),
+            let index = layout.index(of: origin.id)
+        else { return }
+        let shift = origin.y - (layout.geometry.minY(at: index) - collectionView.contentOffset.y)
+        guard shift > 0.5, shift <= Self.liveTurnSlideLimit else { return }
+        let slide = CABasicAnimation(keyPath: "position.y")
+        slide.isAdditive = true
+        slide.fromValue = shift
+        slide.toValue = 0
+        slide.duration = Self.liveTurnSlideDuration
+        slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        liveTurnSlide = slide
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, liveTurnSlide === slide else { return }
+            liveTurnSlide = nil
+        }
+        for cell in collectionView.visibleCells {
+            cell.layer.add(slide, forKey: Self.liveTurnSlideKey)
+        }
+        if let header = collectionView.cellForItem(at: path) {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = slide.duration
+            fade.timingFunction = slide.timingFunction
+            header.layer.add(fade, forKey: nil)
+        }
+        CATransaction.commit()
+        slide.beginTime = collectionView.layer.convertTime(CACurrentMediaTime(), from: nil)
     }
 
     private func rowHeights(_ ids: [ChatRowID]) -> [ChatRowID: CGFloat] {
@@ -2240,6 +2292,16 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     }
 
     // MARK: Cells
+
+    func collectionView(
+        _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath
+    ) {
+        guard let liveTurnSlide else { return }
+        let running = collectionView.visibleCells.lazy
+            .compactMap { $0.layer.animation(forKey: Self.liveTurnSlideKey) }
+            .first { $0.beginTime > 0 }
+        cell.layer.add(running ?? liveTurnSlide, forKey: Self.liveTurnSlideKey)
+    }
 
     /// UIKit keeps the cell of a row the list dropped, hidden, for reuse,
     /// with the row still in it, and the automation tree UI tests read
