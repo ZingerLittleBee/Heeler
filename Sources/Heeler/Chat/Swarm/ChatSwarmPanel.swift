@@ -38,6 +38,10 @@ struct ChatSwarmPanel: View {
         .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: panel.page?.member)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: panel.tab)
         .onChange(of: swarm.current?.id, initial: true) { panel.follow(swarm, approvals: approvals) }
+        .onChange(of: panel.selectedTask.map { swarm.round(containing: $0) != nil } ?? true) { _, exists in
+            guard !exists, panel.showsColumns else { return }
+            panel.selectedTask = panel.choice(in: swarm, approvals: approvals)
+        }
         .onChange(of: fitsColumns, initial: true) { _, fits in
             guard let fits, fits != panel.showsColumns else { return }
             if fits { panel.showColumns(of: swarm, approvals: approvals) } else { panel.leaveColumns(swarm: swarm) }
