@@ -185,6 +185,7 @@ package struct AgySwarmPost: Identifiable, Equatable, Sendable {
     package var text: String
     package var body: String
     package var preview: String
+    package var report: String?
     package var date: Date?
     package var channel: String
     package var recipients: [String]
@@ -195,9 +196,9 @@ package struct AgySwarmPost: Identifiable, Equatable, Sendable {
     package var roundID: Int?
 
     package init(
-        seq: Int, author: String, isAgent: Bool, kind: Kind, text: String, body: String, preview: String, date: Date?,
-        channel: String, recipients: [String] = [], addressesAll: Bool = false, mentions: Set<String> = [],
-        mentionsAll: Bool = false, citations: [Int] = [], roundID: Int? = nil
+        seq: Int, author: String, isAgent: Bool, kind: Kind, text: String, body: String, preview: String,
+        report: String? = nil, date: Date?, channel: String, recipients: [String] = [], addressesAll: Bool = false,
+        mentions: Set<String> = [], mentionsAll: Bool = false, citations: [Int] = [], roundID: Int? = nil
     ) {
         self.seq = seq
         self.author = author
@@ -206,6 +207,7 @@ package struct AgySwarmPost: Identifiable, Equatable, Sendable {
         self.text = text
         self.body = body
         self.preview = preview
+        self.report = report
         self.date = date
         self.channel = channel
         self.recipients = recipients

@@ -66,7 +66,7 @@ struct ChatSwarmTaskDetail: View {
             .padding(.leading, ChatSwarmMetrics.textEdge(at: dynamicTypeSize))
             .padding(.trailing, ChatSwarmMetrics.edge)
             ChatSwarmTaskFooter(
-                task: task.id, text: footerText, copied: reports.shown.last.flatMap { swarm.post($0)?.readableText },
+                task: task.id, text: footerText, copied: reports.shown.last.flatMap { swarm.post($0)?.reportText },
                 offersConversation: swarm.member(task.member) != nil, isPinnable: !isKeyboardUp, scroller: scroller,
                 openConversation: { commands.openMember(task.member, round: round.id) })
         }

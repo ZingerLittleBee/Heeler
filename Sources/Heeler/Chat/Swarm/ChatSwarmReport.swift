@@ -6,6 +6,7 @@ import UIKit
 
 extension AgySwarmPost {
     var readableText: String { body.isEmpty ? text : body }
+    var reportText: String { report ?? readableText }
 }
 
 struct ChatSwarmReportText: Equatable, Sendable {
@@ -87,7 +88,7 @@ final class ChatSwarmReportTexts {
         if let started = running[key] {
             task = started
         } else {
-            let body = post.readableText
+            let body = post.reportText
             let citations = post.citations
             task = Task.detached(priority: .userInitiated) {
                 ChatSwarmReportText(body: body, known: citations)
@@ -171,7 +172,7 @@ struct ChatSwarmReportView: View, Equatable {
                 if let text {
                     parts(text.parts)
                 } else {
-                    Text(verbatim: post.readableText)
+                    Text(verbatim: post.reportText)
                         .font(.body)
                         .foregroundStyle(isMuted ? .secondary : .primary)
                 }
@@ -182,7 +183,7 @@ struct ChatSwarmReportView: View, Equatable {
                 Button("Copy", systemImage: "doc.on.doc", action: copy)
                 Button("Select Text", systemImage: "selection.pin.in.out", action: selectText)
             } preview: {
-                ChatSwarmReportExcerpt(text: post.preview.isEmpty ? post.readableText : post.preview, font: font)
+                ChatSwarmReportExcerpt(text: post.preview.isEmpty ? post.reportText : post.preview, font: font)
             }
             if let images = text?.images, !images.isEmpty {
                 ChatSwarmShots(
@@ -245,11 +246,11 @@ struct ChatSwarmReportView: View, Equatable {
     }
 
     private func copy() {
-        UIPasteboard.general.string = post.readableText
+        UIPasteboard.general.string = post.reportText
     }
 
     private func selectText() {
-        scroller.selectText(post.readableText, size: dynamicTypeSize, font: font)
+        scroller.selectText(post.reportText, size: dynamicTypeSize, font: font)
     }
 }
 

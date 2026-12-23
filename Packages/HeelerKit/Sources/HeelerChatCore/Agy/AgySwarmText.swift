@@ -60,7 +60,6 @@ struct AgySwarmOpening: Equatable, Sendable {
             tag = found
             report = part.body
             body = body[..<lineEnd].trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + part.body
-            for name in part.names where !names.contains(name) { names.append(name) }
             return
         }
     }

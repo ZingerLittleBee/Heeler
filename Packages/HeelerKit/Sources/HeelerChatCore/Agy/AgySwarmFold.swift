@@ -99,8 +99,9 @@ package struct AgySwarmFold: Sendable {
             while round + 1 < plans.count, plans[round + 1].id <= post.seq { round += 1 }
             return AgySwarmPost(
                 seq: post.seq, author: post.author, isAgent: index.names.isAgent(post.author), kind: kind(of: entry),
-                text: post.text, body: entry.opening.body, preview: entry.preview, date: clock.phone(post.date),
-                channel: post.channel, recipients: entry.opening.names.filter { $0 != post.author },
+                text: post.text, body: entry.opening.body, preview: entry.preview, report: entry.opening.report,
+                date: clock.phone(post.date), channel: post.channel,
+                recipients: entry.opening.names.filter { $0 != post.author },
                 addressesAll: entry.opening.addressesAll, mentions: entry.mentions, mentionsAll: entry.mentionsAll,
                 citations: post.tokens.citedSeqs.filter { $0 != post.seq && known.contains($0) },
                 roundID: plans.isEmpty ? nil : plans[round].id)
