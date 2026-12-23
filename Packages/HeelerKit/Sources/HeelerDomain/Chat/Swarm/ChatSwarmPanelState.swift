@@ -92,6 +92,7 @@ package final class ChatSwarmPanelState {
     var heldSections: [Int: [AgySwarmRound.Section]] = [:]
     package private(set) var revealRequest: RevealRequest?
     package private(set) var conversationFollowRequest = 0
+    package let messages = ChatSwarmMessagesModel()
 
     package init() {}
 
