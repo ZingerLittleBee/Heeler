@@ -236,13 +236,15 @@ struct AgentComposerView: View {
                 VStack(spacing: 0) {
                     if floatsOverConversation {
                         // Clear of the keyboard grabber while it shows.
-                        if isMemberInStatusPlace, let member = shownMember {
+                        if isSingleRow, showsSuggestions {
+                            Color.clear.frame(height: 12)
+                        } else if isMemberInStatusPlace, let member = shownMember {
                             memberChip(member)
                                 .padding(.horizontal, inputAreaInsets.leading)
                                 .padding(.top, 10)
                         } else {
                             statusChrome
-                                .padding(.top, isKeyboardPresented ? 16 : 10)
+                                .padding(.top, isKeyboardPresented ? isSingleRow ? 12 : 16 : 10)
                         }
                     }
                     ComposerOverlayReplacementLayout {
@@ -460,7 +462,7 @@ struct AgentComposerView: View {
                 leftRunningRow(leftRunning)
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
-            if !isCollapsed {
+            if !isSingleRow {
                 actionRow
                     .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
             }
@@ -472,6 +474,7 @@ struct AgentComposerView: View {
         if let commands = commandSuggestions, isInputFocused, !isSuggestionsDismissed {
             ChatCommandSuggestions(
                 commands: commands,
+                showsTitle: !isSingleRow,
                 onSelect: { command in
                     if command.kind == .conversationSwitch, let opensPicker = sendPolicy.opensPicker,
                         opensPicker("/" + command.name)
@@ -487,6 +490,7 @@ struct AgentComposerView: View {
         {
             AgentComposerMentionSuggestions(
                 targets: matches,
+                showsTitle: !isSingleRow,
                 onSelect: { target in
                     store.replaceTrailingToken(mention.token, with: target.paneID + " ")
                 },
@@ -505,13 +509,24 @@ struct AgentComposerView: View {
         }
     }
 
-    /// The input, with Add and Send beside it while it is folded. The
+    /// The input, with the buttons beside it while they share one row. The
     /// editor keeps its place in this row in both layouts: a new text view
     /// would drop the focus and any keyboard handoff in flight.
     private var editorRow: some View {
-        HStack(spacing: 8) {
-            if isCollapsed {
-                ForEach(buttonLayout.left.filter(\.showsWhenFolded), id: \.self) { foldedButton($0) }
+        HStack(alignment: rowAlignment, spacing: 8) {
+            coverableEditorRow
+            if isSingleRow {
+                ForEach(rowButtons(buttonLayout.right), id: \.self) { rowButton($0) }
+                primaryButton
+                    .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown || showsLiveVoiceRecorder))
+            }
+        }
+    }
+
+    private var coverableEditorRow: some View {
+        HStack(alignment: rowAlignment, spacing: 8) {
+            if isSingleRow {
+                ForEach(rowButtons(buttonLayout.left), id: \.self) { rowButton($0) }
             }
             HStack(alignment: .top, spacing: 6) {
                 if store.isCommandMode {
@@ -525,9 +540,9 @@ struct AgentComposerView: View {
                         onEdit: { store.applyEditorDraft($0, selection: $1) },
                         isFocused: inputFocus,
                         keyboardPresentation: keyboardPresentation,
-                        lineLimit: isCollapsed ? 1 : 5,
+                        lineLimit: isCollapsed ? 1 : isSingleRow ? 3 : 5,
                         isMonospaced: store.isCommandMode,
-                        isVisuallyHidden: showsLiveVoiceRecorder,
+                        isVisuallyHidden: showsLiveVoiceRecorder || coversEditorRow,
                         draftLabel: draftLabel,
                         keyboardHandoffID: keyboardHandoffID,
                         isKeyboardHandoffCurrent: isKeyboardHandoffCurrent,
@@ -560,20 +575,16 @@ struct AgentComposerView: View {
                 }
             }
             .frame(minHeight: 36, alignment: .topLeading)
+            .padding(.vertical, isSingleRow && !isCollapsed ? editorRowInset : 0)
             .accessibilityElement(children: .contain)
-            .modifier(ComposerVoiceCover(isCovered: coversEditorRow))
-            if isCollapsed {
-                ForEach(buttonLayout.right.filter(\.showsWhenFolded), id: \.self) { foldedButton($0) }
-                primaryButton
-                    .modifier(ComposerVoiceCover(isCovered: isVoiceBarShown || showsLiveVoiceRecorder))
-            }
         }
-        .overlay(alignment: .leading) {
+        .overlay {
             if coversEditorRow {
-                HStack(spacing: 8) {
-                    voiceBar
-                    Color.clear.frame(width: foldedRightWidth, height: 1)
-                }
+                voiceBar
+                    .frame(height: 44)
+                    .frame(maxHeight: .infinity, alignment: Alignment(horizontal: .center, vertical: rowAlignment))
+                    .background(Color.black.opacity(0.001))
+                    .contentShape(Rectangle())
             }
         }
     }
@@ -626,7 +637,7 @@ struct AgentComposerView: View {
     }
 
     private var isMemberInStatusPlace: Bool {
-        shownMember != nil && floatsOverConversation && isKeyboardPresented && verticalSizeClass == .compact
+        shownMember != nil && isSingleRow && isKeyboardPresented
     }
 
     private func memberChip(_ member: String) -> some View {
@@ -658,25 +669,19 @@ struct AgentComposerView: View {
         .accessibilityIdentifier("composer.member")
     }
 
-    @ViewBuilder
-    private func foldedButton(_ button: ComposerButton) -> some View {
-        switch button {
-        case .add:
-            if offersAddMenu {
-                addMenu
-                    .modifier(ComposerVoiceCover(isCovered: coversEditorRow || showsLiveVoiceRecorder))
-            }
-        case .voice:
-            voiceButton
-                .modifier(ComposerVoiceCover(isCovered: showsLiveVoiceRecorder))
-        case .commandMode, .links, .sendTo, .model, .effort:
-            EmptyView()
-        }
+    private func rowButtons(_ side: [ComposerButton]) -> [ComposerButton] {
+        side.filter { isCollapsed ? $0.showsWhenFolded : $0 != .model && $0 != .effort }
     }
 
-    private var foldedRightWidth: CGFloat {
-        let count = buttonLayout.right.filter(\.showsWhenFolded).count + (offersSend ? 1 : 0)
-        return CGFloat(max(count, 1)) * 44 + CGFloat(max(count - 1, 0)) * 8
+    private func rowButton(_ button: ComposerButton) -> some View {
+        composerButton(button)
+            .modifier(
+                ComposerVoiceCover(isCovered: showsLiveVoiceRecorder || coversEditorRow && button != .voice))
+    }
+
+    private var editorRowInset: CGFloat {
+        let _ = dynamicTypeSize
+        return max(0, (44 - AgentComposerUITextView.typographyMetrics(for: .current).bodySingleLineHeight) / 2)
     }
 
     private var commandPrefixChip: some View {
@@ -692,9 +697,9 @@ struct AgentComposerView: View {
             .accessibilityIdentifier("composer.commandPrefix")
     }
 
-    /// While folded, the recording bar takes Add's and the draft's place.
+    /// In a single row, the recording bar takes Add's and the draft's place.
     private var coversEditorRow: Bool {
-        isCollapsed && isVoiceBarShown
+        isSingleRow && isVoiceBarShown
     }
 
     private func failureRow(
@@ -1135,9 +1140,15 @@ struct AgentComposerView: View {
         return EdgeInsets(
             top: top,
             leading: 12,
-            bottom: isCollapsed ? 6 : 8,
+            bottom: isSingleRow ? 6 : 8,
             trailing: 12)
     }
+
+    private var isSingleRow: Bool {
+        isCollapsed || floatsOverConversation && verticalSizeClass == .compact
+    }
+
+    private var rowAlignment: VerticalAlignment { isCollapsed ? .center : .bottom }
 
     private var isCollapsed: Bool {
         AgentComposerCollapse.isCollapsed(
@@ -1445,6 +1456,7 @@ private struct ComposerCardSurface: ViewModifier {
 
 private struct AgentComposerMentionSuggestions: View {
     let targets: [SendToTarget]
+    let showsTitle: Bool
     let onSelect: (SendToTarget) -> Void
     let onDismiss: () -> Void
     @State private var listHeight: CGFloat = Self.maximumListHeight
@@ -1453,23 +1465,25 @@ private struct AgentComposerMentionSuggestions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Agents")
-                    .font(.caption.weight(.semibold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark")
+            if showsTitle {
+                HStack(spacing: 8) {
+                    Text("Agents")
                         .font(.caption.weight(.semibold))
+                        .textCase(.uppercase)
                         .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(.rect)
+                    Spacer(minLength: 0)
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss Agent Suggestions")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Dismiss Agent Suggestions")
+                .padding(.horizontal, 14)
             }
-            .padding(.horizontal, 14)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(targets) { target in
@@ -1497,7 +1511,7 @@ private struct AgentComposerMentionSuggestions: View {
                     listHeight = height
                 }
             }
-            .frame(height: min(listHeight, Self.maximumListHeight))
+            .frame(minHeight: 0, maxHeight: min(listHeight, Self.maximumListHeight))
             .scrollBounceBehavior(.basedOnSize)
             Divider()
         }

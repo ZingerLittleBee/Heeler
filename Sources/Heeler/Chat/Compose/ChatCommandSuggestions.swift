@@ -6,6 +6,7 @@ import HeelerChatCore
 /// nothing; an unavailable one stays visible but cannot be picked.
 struct ChatCommandSuggestions: View {
     let commands: [ChatCommand]
+    let showsTitle: Bool
     let onSelect: (ChatCommand) -> Void
     let onDismiss: () -> Void
     /// Sized to the rows so one match does not reserve the whole cap.
@@ -15,23 +16,25 @@ struct ChatCommandSuggestions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Commands")
-                    .font(.caption.weight(.semibold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Button {
-                    onDismiss()
-                } label: {
-                    Image(systemName: "xmark")
+            if showsTitle {
+                HStack(spacing: 8) {
+                    Text("Commands")
                         .font(.caption.weight(.semibold))
+                        .textCase(.uppercase)
                         .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(.rect)
+                    Spacer(minLength: 0)
+                    Button {
+                        onDismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss Commands")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Dismiss Commands")
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -47,7 +50,7 @@ struct ChatCommandSuggestions: View {
                     listHeight = height
                 }
             }
-            .frame(height: min(listHeight, Self.maximumListHeight))
+            .frame(minHeight: 0, maxHeight: min(listHeight, Self.maximumListHeight))
             .scrollBounceBehavior(.basedOnSize)
             Divider()
         }

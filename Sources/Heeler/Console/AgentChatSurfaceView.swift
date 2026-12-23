@@ -46,6 +46,8 @@ struct AgentChatSurfaceView: View {
     @State private var pinnedPromptHeight: CGFloat = 0
     @State private var bottomEdge = ChatTimelineBottomEdge()
     @State private var surfaceHeight: CGFloat = 0
+    @State private var conversationRoom = ConversationRoom.ample
+    @FocusState private var isRevisionFocused: Bool
     @State private var sideChatFullWidth: CGFloat = 0
     @State private var collapseControlHeight: CGFloat = 0
     @State private var artifactControlHeight: CGFloat = 0
@@ -681,7 +683,9 @@ struct AgentChatSurfaceView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sideChatFullWidth = $0 }
+            .onGeometryChange(for: CGFloat.self) { [displayScale] in $0.size.width.snapped(to: displayScale) } action: {
+                sideChatFullWidth = $0
+            }
             .padding(.horizontal, sideChatSideMargin)
         }
         .animation(reduceMotion ? nil : ChatPanelMotion.spring, value: sideChatCoversComposer)
@@ -1124,7 +1128,7 @@ struct AgentChatSurfaceView: View {
             floatingTimelineControls
                 .modifier(
                     CoveredByChatPanel(
-                        isCovered: swarmIsShown || showsFullScreenSideChat
+                        isCovered: swarmIsShown || showsFullScreenSideChat || conversationRoom != .ample
                             || (showsSideChatPanel && sideChatFloatsOverComposer)))
         }
         .onChange(of: keyboardInset.keyboardRideTarget > 0) { _, isRising in
@@ -1155,13 +1159,15 @@ struct AgentChatSurfaceView: View {
                     store: whatsNew, keyboardInset: keyboardInset,
                     isInputFocused: presentationModel.composerKeyboardPresentation == .system)
                     .padding(.trailing, edgeHandleReserve)
-                    .modifier(CoveredByChatPanel(isCovered: showsSideChatPanel || swarmIsShown))
+                    .modifier(
+                        CoveredByChatPanel(
+                            isCovered: showsSideChatPanel || swarmIsShown || conversationRoom != .ample))
             }
         }
         .overlay {
             if let workspaceDrawer, !isBackHeaderExpanded {
                 workspaceDrawer.opening(openTerminalOverview).palette(themePalette)
-                    .modifier(CoveredByChatPanel(isCovered: swarmIsShown))
+                    .modifier(CoveredByChatPanel(isCovered: swarmIsShown || conversationRoom != .ample))
             }
         }
         .overlay { swarmPanelHost }
@@ -1267,12 +1273,17 @@ struct AgentChatSurfaceView: View {
                 .accessibilityHidden(!isToolsShown)
             }
         }
+        .frame(
+            minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity,
+            alignment: isRevisionFocused ? .top : .bottom)
         .coordinateSpace(.named(ChatSwarmStage.space))
         .padding(.top, topInset)
         .overlayPreferenceValue(ChatBottomChromeHeight.self) { height in
             ZStack(alignment: .top) {
                 backHeader
-                    .modifier(CoveredByChatPanel(isCovered: showsFullScreenSwarm && fullScreenPanelCoversHeader))
+                    .modifier(
+                        CoveredByChatPanel(
+                            isCovered: showsFullScreenSwarm && fullScreenPanelCoversHeader || composerCoversHeader))
                     .accessibilityHidden(showsFullScreenSideChat && fullScreenPanelCoversHeader)
                     .zIndex(presentationModel.sideChatOverlapsHeader && fullScreenPanelCoversHeader ? 0 : 2)
                 sideChatPanel(over: height)
@@ -1446,11 +1457,14 @@ struct AgentChatSurfaceView: View {
                 trailingReserve: edgeHandleReserve,
                 textSize: ChatTextSettings.size(system: dynamicTypeSize, offset: textSizeOffset),
                 font: chatFont)
-                .modifier(CoveredByChatPanel(isCovered: swarmCoversPinnedPrompt))
+                .modifier(CoveredByChatPanel(isCovered: swarmCoversPinnedPrompt || conversationRoom != .ample))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedPromptHeight = $0 }
                 .padding(.top, headerObstruction)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+        .onGeometryChange(for: ConversationRoom.self) { [headerObstruction, displayScale] proxy in
+            ConversationRoom(height: proxy.size.height.snapped(to: displayScale), below: headerObstruction)
+        } action: { conversationRoom = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { edge in
             bottomEdge.update(
                 edge: edge, keyboardLift: keyboardLift,
@@ -1464,6 +1478,27 @@ struct AgentChatSurfaceView: View {
     private var hidesConversation: Bool {
         if case .unavailable(let reason) = presentation { return reason.hidesConversation }
         return false
+    }
+
+    private enum ConversationRoom {
+        case ample
+        case tight
+        case none
+
+        init(height: CGFloat, below headerObstruction: CGFloat) {
+            self =
+                if height >= headerObstruction + AgentDetailHeader.controlSize {
+                    .ample
+                } else if height >= headerObstruction - 12 {
+                    .tight
+                } else {
+                    .none
+                }
+        }
+    }
+
+    private var composerCoversHeader: Bool {
+        conversationRoom == .none && keyboardTakesRoom && !presentationModel.keyboardServesSideChat
     }
 
     /// Hides the timeline and keeps touches off it, without rebuilding it,
@@ -3668,6 +3703,7 @@ struct AgentChatSurfaceView: View {
                 VStack(alignment: .leading) {
                     TextField(program == .devin ? String(localized: "Plan feedback") : String(localized: "Spec feedback"), text: $draft.text, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
+                        .focused($isRevisionFocused)
                     if let notice = revision.notice { Text(verbatim: notice).font(.caption) }
                     Button("Send Feedback") {
                         Task {
