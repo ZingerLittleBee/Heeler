@@ -89,7 +89,7 @@ private struct ChatSwarmMemberPage: View {
 
     private var firstBrief: Int? {
         for round in swarm.rounds {
-            if let task = round.tasks.first(where: { $0.member == page.member }) { return task.id }
+            if let task = round.tasks.first(where: { $0.member == page.member }) { return task.brief }
         }
         return nil
     }
@@ -293,7 +293,8 @@ private struct ChatSwarmMemberPage: View {
         guard let round else { return .newest }
         let isCurrent = round.id == swarm.current?.id
         if let task = round.tasks.last(where: { $0.member == name }) {
-            return isCurrent && !task.state.isSettled ? .newest : .post(task.id)
+            guard !isCurrent || task.state.isSettled else { return .newest }
+            return task.brief.map(Opening.post) ?? .newest
         }
         guard !isCurrent,
             let post = swarm.posts.first(where: {

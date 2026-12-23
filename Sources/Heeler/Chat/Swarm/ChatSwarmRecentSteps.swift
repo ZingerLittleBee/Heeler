@@ -33,7 +33,7 @@ struct ChatSwarmRecentSteps: View {
 
     private var firstBrief: Int? {
         for round in swarm.rounds {
-            if let task = round.tasks.first(where: { $0.member == member }) { return task.id }
+            if let task = round.tasks.first(where: { $0.member == member }) { return task.brief }
         }
         return nil
     }
