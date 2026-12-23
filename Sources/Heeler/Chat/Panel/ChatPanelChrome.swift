@@ -16,6 +16,7 @@ struct ChatPanelChrome: ViewModifier {
     var isDropTargeted = false
     var isKeyboardPresented = false
     var hideKeyboard: () -> Void = {}
+    var headerPullHeight: CGFloat?
     let setFullScreen: (Bool) -> Void
     let close: () -> Void
     var escape: (() -> Void)?
@@ -52,7 +53,7 @@ struct ChatPanelChrome: ViewModifier {
                     .geometryGroup()
                     .offset(x: isFullScreen ? (screenMargins.trailing - screenMargins.leading) / 2 : 0)
             }
-            .gesture(fullScreenPull)
+            .gesture(panelPull)
             .environment(\.themeColors, colors)
             .offset(y: pull.offset)
             .accessibilityElement(children: .contain)
@@ -65,10 +66,17 @@ struct ChatPanelChrome: ViewModifier {
         isFullScreen ? Self.fullScreenCornerRadius : Self.cardCornerRadius
     }
 
-    private var fullScreenPull: ChatPanelPullDown {
+    private var panelPull: ChatPanelPullDown {
         ChatPanelPullDown(
-            isEnabled: isFullScreen,
-            changed: { pull.offset = max(0, $0) },
+            isEnabled: isFullScreen || headerPullHeight != nil,
+            handleHeight: isFullScreen ? nil : headerPullHeight,
+            changed: { distance in
+                if isFullScreen {
+                    pull.offset = max(0, distance)
+                } else {
+                    pull.follow(distance)
+                }
+            },
             ended: {
                 pull.end(
                     at: $0, isFullScreen: isFullScreen, reduceMotion: reduceMotion,
