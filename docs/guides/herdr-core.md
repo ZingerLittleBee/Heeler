@@ -46,7 +46,7 @@ If the Host asks for a second step after your key or password, such as a Duo pus
 
 Heeler looks once without starting anything and lists what the machine runs:
 
-<a href="images/hosts/add-host-servers.png"><img src="images/hosts/add-host-servers.png" width="300" alt="New Host sheet on the Servers step listing Herdr TUI, Herdr Core, and Tmux as checked, an optional Name field, and Add Host with 3 Servers"></a>
+<a href="images/hosts/add-host-servers.png"><img src="images/hosts/add-host-servers.png" width="300" alt="New Host sheet on the Servers step listing Herdr TUI, Herdr Core, and Tmux as checked and Rex as not running, an optional Name field, and Add Host with 3 Servers"></a>
 
 | Heeler found | What to do |
 | --- | --- |
@@ -59,11 +59,11 @@ Each Server has a switch on the Host's page. Tap a Server that is on to open its
 
 | The Host's page | Add by Name |
 | --- | --- |
-| <a href="images/hosts/host-page.png"><img src="images/hosts/host-page.png" width="260" alt="Host page for Studio Mac showing Herdr TUI, Herdr Core, and Tmux running with their switches on, Scan Again, Add by Name…, Routes with the route in use, and Plugin & Helper"></a> | <a href="images/hosts/add-by-name.png"><img src="images/hosts/add-by-name.png" width="260" alt="Add by Name sheet with a Kind picker, a name field, and Turn On"></a> |
+| <a href="images/hosts/host-page.png"><img src="images/hosts/host-page.png" width="260" alt="Host page for Studio Mac showing Herdr TUI, Herdr Core, and Tmux running with their switches on, Rex not running, Scan Again, Add by Name…, Routes with the route in use, and Plugin & Helper"></a> | <a href="images/hosts/add-by-name.png"><img src="images/hosts/add-by-name.png" width="260" alt="Add by Name sheet with a Kind picker, a name field, and Turn On"></a> |
 
 **It worked if** the Host's row shows a green **Herdr Core** tag, the Host's page lists Herdr Core as **Running** with its version, and the Server's page shows **Herdr Core running** passing.
 
-<a href="images/hosts/hosts-list.png"><img src="images/hosts/hosts-list.png" width="300" alt="Hosts tab showing Studio Mac connected with green tags for Herdr TUI, Tmux, and Herdr Core"></a>
+<a href="images/hosts/hosts-list.png"><img src="images/hosts/hosts-list.png" width="300" alt="Hosts tab showing Studio Mac connected with green tags for Herdr TUI, Herdr Core, and Tmux"></a>
 
 ## When it does not connect
 
@@ -202,7 +202,7 @@ macOS may notify that `node` can run in the background and list it under Login I
 2. Choose **Done** and **Live Activity** on the same page. They apply to every Host.
 3. Tap **Hosts** and check that the Host's switch is on. Every Host you add starts on.
 
-<a href="images/herdr-core/notifications.png"><img src="images/herdr-core/notifications.png" width="260" alt="Notifications with Agent Notifications, Done, and Live Activity on, and Hosts reading 1 of 1"></a>
+<a href="images/herdr-core/notifications.png"><img src="images/herdr-core/notifications.png" width="260" alt="Notifications with Agent Notifications, Done, Live Activity, and In-App Banner Sound on, and Hosts reading 1 of 1"></a>
 
 **It worked if** the line under the Host's name reads **Herdr Core** and **Needs Setup** doesn't list the Host. **Blocked**, **Error**, and **Done** then reach this device with Heeler closed, and a tap opens the Agent.
 
