@@ -955,6 +955,28 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         return ClaudePermissionMode.Launch(pid: pid, facts: facts)
     }
 
+    package var answersAgyMembers: Bool { false }
+
+    package func agyProcessIDs(paneID: String) async throws -> [Int] {
+        guard !isAwaitingSnapshot, departedAgentsByPane[paneID] == nil, let address = RexPaneAddress(paneID: paneID),
+            let listed = listedDetails(at: address), let activeServer = server
+        else { return [] }
+        let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
+        let binder = chatBinder(at: address, details: details, program: .agy, server: activeServer)
+        guard
+            let tree = try await binder.readTerminalProcesses(of: chatRecord(at: address, details: details), ask: .init()),
+            binder.agentProcess(in: tree) != nil, server == activeServer
+        else { return [] }
+        return tree.facts.keys.compactMap { Int($0) }
+    }
+
+    package func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String {
+        guard !isAnswer, let services = try await session.withConnection({ $0.transport.hostServices }) else {
+            throw Self.unavailable
+        }
+        return try await services.runAgyMemberScript(script, isAnswer: false)
+    }
+
     package func chatCandidates(paneID: String, program: ChatProgram) async throws -> ChatCandidatesAnswer {
         guard program != .agy else { return .noProcess }
         guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }

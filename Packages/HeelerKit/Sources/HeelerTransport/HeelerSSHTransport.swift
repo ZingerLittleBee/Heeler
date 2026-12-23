@@ -1278,6 +1278,14 @@ package actor HeelerSSHTransport: Transport {
         return String(decoding: result.stdout, as: UTF8.self)
     }
 
+    package func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String {
+        let result = try await runBoundedScript(
+            script, feature: String(localized: "Chat"), deadline: .seconds(8), remoteSeconds: 6,
+            timeoutMarkerPrefix: "__HEELER_AGY_MEMBERS_TIMEOUT_", timedOut: .hostFileTimedOut,
+            priority: isAnswer ? .interactive : .background)
+        return String(decoding: result.stdout, as: UTF8.self)
+    }
+
     package func runAgentMessage(_ script: Data) async throws -> String {
         let result = try await runBoundedScript(
             script, feature: String(localized: "Chat"), deadline: .seconds(14), remoteSeconds: 12,

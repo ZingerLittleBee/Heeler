@@ -122,6 +122,8 @@ package protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReadi
 
     func runPiQuestionAnswer(_ script: Data) async throws -> String
 
+    func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String
+
     func runAgentMessage(_ script: Data) async throws -> String
 
     func runPiModelBridge(_ script: Data) async throws -> String
@@ -211,6 +213,10 @@ package extension HostServices {
     }
 
     func runPiQuestionAnswer(_ script: Data) async throws -> String {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
+    func runAgyMemberScript(_ script: Data, isAnswer: Bool) async throws -> String {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 
