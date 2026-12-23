@@ -27,7 +27,7 @@
         "en": "Daily use",
         "zh": "日常使用"
       },
-      "guides": ["chat", "chat-troubleshooting", "notifications", "voice-input", "usage", "updates", "selinux"]
+      "guides": ["agents-and-terminals", "chat", "chat-troubleshooting", "notifications", "voice-input", "usage", "updates", "selinux"]
     }
   ],
   "sidebarTitles": {
@@ -49,6 +49,7 @@
       "host-routes": "Multiple routes",
       "windows-setup": "Windows setup",
       "selinux": "Fedora/RHEL SELinux",
+      "agents-and-terminals": "Agents and Terminals",
       "chat": "Chat with an Agent",
       "chat-troubleshooting": "Troubleshooting",
       "notifications": "Agent Notifications",
@@ -73,6 +74,7 @@
       "host-routes": "多条路由",
       "windows-setup": "Windows 配置",
       "selinux": "SELinux（Fedora/RHEL）",
+      "agents-and-terminals": "Agents 与 Terminals",
       "chat": "在 Chat 中使用 Agent",
       "chat-troubleshooting": "疑难排解",
       "notifications": "Agent 通知",
@@ -117,6 +119,10 @@
       "windows-setup": {
         "seoTitle": "Windows 11 Setup: OpenSSH and Native Herdr TUI",
         "seoDescription": "Set up OpenSSH, the firewall and native Herdr TUI auto-start on Windows 11 for live Agents, terminals and Chat in Heeler. Windows Hosts are added by hand."
+      },
+      "agents-and-terminals": {
+        "seoTitle": "Manage Claude Code & Codex Agents on iPhone and iPad",
+        "seoDescription": "Group, filter, search and pin Claude Code, Codex and other coding Agents and terminals in Heeler, preview every screen in Overview, and pick an iPad layout."
       },
       "chat": {
         "seoTitle": "Claude Code & Codex Chat on iPhone and iPad",
@@ -180,6 +186,10 @@
         "seoTitle": "Windows 11 配置 OpenSSH 与 Herdr TUI",
         "seoDescription": "在 Windows 11 上配置 OpenSSH、防火墙和原生 Herdr TUI 开机自启，在 Heeler 中使用实时 Agent、终端与 Chat；Windows 主机需手动添加，不支持扫码配对。"
       },
+      "agents-and-terminals": {
+        "seoTitle": "手机管理 Claude Code、Codex Agent 与终端",
+        "seoDescription": "在 iPhone 和 iPad 上对 Claude Code、Codex 等 Agent 与终端列表分组、筛选、搜索和置顶，用 Overview 同时预览所有屏幕，并选择 iPad 的 Sidebar 或 Full Screen 布局。"
+      },
       "chat": {
         "seoTitle": "手机用原生 Chat 操作 Claude Code、Codex",
         "seoDescription": "在 iPhone 和 iPad 的原生 Chat 中阅读并回复 Claude Code、Codex 等编程 Agent：发送提示、停止运行，Agent 处于 Blocked 时点按钮回答。"
@@ -220,6 +230,7 @@
     "host-routes": "Route",
     "windows-setup": "MonitorCog",
     "selinux": "ShieldAlert",
+    "agents-and-terminals": "LayoutList",
     "chat": "MessagesSquare",
     "chat-troubleshooting": "MessageSquareWarning",
     "notifications": "Bell",

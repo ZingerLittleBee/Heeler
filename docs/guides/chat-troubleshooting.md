@@ -59,6 +59,10 @@ Chat only types into an empty input box. Tap **Open in Terminal**, send or delet
 
 To send now instead, tap **Send Anyway**. Your message is added to the text in the box, and both go as one message.
 
+## A question card's options are greyed out
+
+Claude Code is asking a question while its input box holds text you haven't sent, so a key from the card would be typed into that text. Tap **Open in Terminal** on the card, send or clear the text there, then answer on the card. **Stop** still works.
+
 ## Chat holds a message for another reason
 
 Before typing, Chat checks that the Agent's input box is on screen, empty and not in shell mode, and that no dialog or menu covers it. It also holds text that would do something else, such as a message starting with `!` or a word that exits the Agent. Fix what the note names in the terminal and tap **Send** again, or tap **Send Anyway** to send the message as the terminal would. It then goes in as typed: in shell mode it runs as a shell command, and with a dialog open its Enter answers the dialog.
@@ -73,7 +77,7 @@ Subagents and background tasks can keep an Agent working after **Stop**. Check t
 
 ## Waiting for Input
 
-Heeler doesn't recognize this question, for example any question from Pi. Use the card's keys to press Esc, Tab, the arrows, or Enter (tap **Keys** first if they're hidden), or tap **Open in Terminal** and answer there.
+Heeler doesn't recognize this question, for example a Pi prompt other than its folder trust prompt and its question add-on. Use the card's keys to press Esc, Tab, the arrows, or Enter (tap **Keys** first if they're hidden), or tap **Open in Terminal** and answer there.
 
 ## Reading OpenCode's conversations needs sqlite3 or python3 on the Host
 
@@ -83,4 +87,4 @@ Install `sqlite3` or Python 3 on the Host, then tap **Check Again**. If Chat say
 
 **Add Image** and **Add File** upload over SFTP. Turn on SFTP in the Host's SSH server settings, then add the file again.
 
-Last checked on 2026-10-25 against Herdr 0.9.5.
+Last checked on 2026-12-23 against Herdr 0.9.5.
