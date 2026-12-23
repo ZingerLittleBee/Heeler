@@ -138,7 +138,7 @@ package enum ChatSwarmPostLinks {
         let start = characters.index(mark, offsetBy: -contextLength, limitedBy: characters.startIndex)
             ?? characters.startIndex
         let context = String(characters[start..<mark]).trimmingCharacters(in: .whitespaces).lowercased()
-        if foreignPhrases.contains(where: context.hasSuffix) { return true }
+        if foreignPhrases.contains(where: { context.hasSuffix($0) }) { return true }
         let word = context.reversed().prefix { $0.isASCII && $0.isLetter }
         return foreignWords.contains(String(word.reversed()))
     }
