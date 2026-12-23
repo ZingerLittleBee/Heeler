@@ -93,6 +93,33 @@ struct ConsoleListPresentationStoreTests {
         #expect(cards.map(\.primary.id.workspaceID) == ["lead", "h1", "other", "calm"])
     }
 
+    @Test func aHelperNamedByItsLeadRanksTheGroupByItsNewestMemberUnderLastActivity() {
+        let host = Host.fixture(name: "studio")
+        let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
+        var reviewer = ConsoleWorkspace(id: "h1", label: "reviewer", order: 0)
+        reviewer.helperLead = .declared("lead")
+        let workspaces = [
+            reviewer,
+            ConsoleWorkspace(id: "lead", label: "lead", order: 1),
+            ConsoleWorkspace(id: "other", label: "other", order: 2),
+            ConsoleWorkspace(id: "calm", label: "calm", order: 3),
+        ]
+        let agents = [
+            makeAgent(host: host, workspaceID: "h1", paneID: "h1:p1", label: "reviewer", status: .idle),
+            makeAgent(host: host, workspaceID: "lead", paneID: "lead:p1", status: .idle),
+            makeAgent(host: host, workspaceID: "other", paneID: "other:p1", status: .blocked),
+            makeAgent(host: host, workspaceID: "calm", paneID: "calm:p1", status: .idle),
+        ]
+        let stamps: [String: Date] = [
+            "h1:p1": Date(timeIntervalSince1970: 400), "other:p1": Date(timeIntervalSince1970: 300),
+            "calm:p1": Date(timeIntervalSince1970: 100), "lead:p1": Date(timeIntervalSince1970: 50),
+        ]
+        let ordered = agents.consoleSorted(lastActivity: { stamps[$0.agent.paneID] })
+        let cards = ConsoleWorkspaceCard.cards(
+            presentation.workspaceSections(hosts: [host], agents: ordered, workspaces: [host.id: workspaces]))
+        #expect(cards.map(\.primary.id.workspaceID) == ["lead", "h1", "other", "calm"])
+    }
+
     @Test func workspacesWithoutHelperLabelsKeepStatusOrder() {
         let host = Host.fixture(name: "studio")
         let presentation = ConsoleListPresentationStore(defaults: InMemoryUserDefaults())
