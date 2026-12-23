@@ -45,27 +45,7 @@ extension ConsoleView {
                     .hoverEffect(.highlight)
             }
         case .noSearchResults:
-            if agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ContentUnavailableView {
-                    Label("No Matching Agents", systemImage: "line.3.horizontal.decrease.circle")
-                } actions: {
-                    Button("Show All") { listPresentation.clearStatusFilter() }
-                        .hoverEffect(.highlight)
-                        .accessibilityIdentifier("agents.status-filter.clear-empty")
-                }
-            } else if !listPresentation.statusFilter.isEmpty {
-                ContentUnavailableView {
-                    Label("No Results for \u{201C}\(agentSearchText)\u{201D}", systemImage: "magnifyingglass")
-                } description: {
-                    Text("The status filter is on.")
-                } actions: {
-                    Button("Show All Statuses") { listPresentation.clearStatusFilter() }
-                        .hoverEffect(.highlight)
-                        .accessibilityIdentifier("agents.status-filter.clear-search")
-                }
-            } else {
-                ContentUnavailableView.search(text: agentSearchText)
-            }
+            agentSearchEmptyView()
         case .rows:
             if mode != .grouped && filtered.isEmpty && !visibleIssues.isEmpty {
                 ConsoleOfflineHostsEmptyView(
@@ -97,6 +77,33 @@ extension ConsoleView {
         }
     }
 
+    @ViewBuilder
+    func agentSearchEmptyView(showsWorkspaces: Bool = false) -> some View {
+        if agentSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            ContentUnavailableView {
+                Label(
+                    showsWorkspaces ? "No Matching Workspaces" : "No Matching Agents",
+                    systemImage: "line.3.horizontal.decrease.circle")
+            } actions: {
+                Button("Show All") { listPresentation.clearStatusFilter() }
+                    .hoverEffect(.highlight)
+                    .accessibilityIdentifier("agents.status-filter.clear-empty")
+            }
+        } else if !listPresentation.statusFilter.isEmpty {
+            ContentUnavailableView {
+                Label("No Results for \u{201C}\(agentSearchText)\u{201D}", systemImage: "magnifyingglass")
+            } description: {
+                Text("The status filter is on.")
+            } actions: {
+                Button("Show All Statuses") { listPresentation.clearStatusFilter() }
+                    .hoverEffect(.highlight)
+                    .accessibilityIdentifier("agents.status-filter.clear-search")
+            }
+        } else {
+            ContentUnavailableView.search(text: agentSearchText)
+        }
+    }
+
     var noHostsView: some View {
         ContentUnavailableView {
             Label("No Hosts", systemImage: "server.rack")
@@ -114,10 +121,13 @@ extension ConsoleView {
 
     @ViewBuilder
     var agentHostIssueCornerOverlay: some View {
-        if ConsoleHostIssuePlacement(mode: listPresentation.mode) == .floatingCorner,
+        if (listPresentation.scope == .workspaces
+            || ConsoleHostIssuePlacement(mode: listPresentation.mode) == .floatingCorner),
             !hosts.consoleHosts.isEmpty
         {
-            let issues = visibleHostIssues
+            let issues = listPresentation.scope == .workspaces && listPresentation.workspaceMode == .byHost
+                ? visibleHostIssues.filter { $0.severity != .informational }
+                : visibleHostIssues
             ConsoleHostIssueCornerBadge(
                 issues: issues,
                 onOpenHost: { openHostIssue($0) },
@@ -152,7 +162,8 @@ extension ConsoleView {
 
     func makeAgentRowKeys(
         for agents: [ConsoleAgent], pass: Int,
-        qualifiers: [ConsoleAgent.ID: String], saved: [ConsoleAgent.ID: HostReadiness]
+        qualifiers: [ConsoleAgent.ID: String], saved: [ConsoleAgent.ID: HostReadiness],
+        hiding tokens: Set<AgentRowToken> = []
     ) -> [ConsoleAgentRowKey] {
         let selection = selectedItem.wrappedValue
         let shownAgentID = notificationRouter.path.last
@@ -182,7 +193,7 @@ extension ConsoleView {
                 capabilities.renamesConversationTitles
                 && ChatProgram(rawValue: agent.agent.kind).map(AgentTitleNaming.supportsRename) == true
             let savedEntry = saved[agent.id]
-            let presentation = passTracker.presentation(for: agent, layout: layout, hiding: [])
+            let presentation = passTracker.presentation(for: agent, layout: layout, hiding: tokens)
             let display = makeAgentRowDisplay(
                 agent, presentation: presentation, capabilities: capabilities, isSaved: savedEntry != nil)
             return ConsoleAgentRowKey(
@@ -670,7 +681,7 @@ extension ConsoleView {
         }
     }
 
-    func agentRow(_ key: ConsoleAgentRowKey) -> some View {
+    func agentRow(_ key: ConsoleAgentRowKey, opensByButton: Bool = false) -> some View {
         let _ = PerfTrace.count("ConsoleView.agentRow")
         return agentLink(
             key.agent,
@@ -683,7 +694,8 @@ extension ConsoleView {
             renamesExistingTabs: key.display.renamesExistingTabs,
             copyablePaneID: key.display.copyablePaneID,
             closeActionTitle: key.display.closeActionTitle,
-            background: ConsoleRowSelectionBackground(isSelected: key.isSelected)
+            background: ConsoleRowSelectionBackground(isSelected: key.isSelected),
+            opensByButton: opensByButton
         ) {
             AgentCardView(
                 agent: key.agent,
@@ -717,11 +729,26 @@ extension ConsoleView {
         copyablePaneID: String?, closeActionTitle: String,
         newAgentOrigin: StartAgentStore.LaunchOrigin? = nil,
         background: Background,
+        opensByButton: Bool = false,
         @ViewBuilder label: () -> RowContent, @ViewBuilder preview: @escaping () -> Preview
     ) -> some View {
-        NavigationLink(value: ConsoleSelection.agent(agent.id)) {
-            label()
-                .modifier(ConsoleRowSelectionContent())
+        Group {
+            if opensByButton || usesPhoneAgentsNavigation {
+                Button { pickFromList(.agent(agent.id)) } label: {
+                    HStack {
+                        label()
+                        ConsoleListRowChevron()
+                    }
+                    .modifier(ConsoleRowSelectionContent())
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink(value: ConsoleSelection.agent(agent.id)) {
+                    label()
+                        .modifier(ConsoleRowSelectionContent())
+                }
+            }
         }
         .onAppear { console.rowChanges.rowAppeared(agent) }
         .onDisappear { console.rowChanges.rowDisappeared(agent.id) }
@@ -849,7 +876,10 @@ extension ConsoleView {
     }
 
     var visibleAgentIDs: [ConsoleAgent.ID] {
-        switch listPresentation.mode {
+        if listPresentation.scope == .workspaces {
+            return selectedWorkspace?.agents.map(\.id) ?? []
+        }
+        return switch listPresentation.mode {
         case .flat:
             listPresentation.filteredAgentSlice(
                 in: console,
@@ -917,7 +947,11 @@ extension ConsoleView {
     }
 
     var statusFilterCounts: [ConsoleAgentStatusFilter: Int] {
-        Dictionary(grouping: searchedAgents.compactMap { ConsoleAgentStatusFilter($0.agent.status) }) { $0 }
+        let agents = listPresentation.scope == .workspaces
+            ? workspaceProjection.workspaces(filteredHostIDs: hostFilter, searchQuery: agentSearchText)
+                .flatMap(\.agents)
+            : searchedAgents
+        return Dictionary(grouping: agents.compactMap { ConsoleAgentStatusFilter($0.agent.status) }) { $0 }
             .mapValues(\.count)
     }
 
@@ -989,7 +1023,7 @@ extension ConsoleView {
         return offered.first { host.contains($0.id) }?.id
     }
 
-    private var agentGridColumns: [GridItem] {
+    var agentGridColumns: [GridItem] {
         [GridItem(
             .adaptive(minimum: CGFloat(ConsoleIPadLayoutPolicy.gridMinimumCardWidth)),
             spacing: CGFloat(ConsoleIPadLayoutPolicy.gridColumnSpacing),

@@ -78,6 +78,7 @@ final class ConsoleViewState {
     var filterAnchorFrame: CGRect? = nil
     var filterAnchorItem: String? = nil
     var agentSearchText = ""
+    var selectedWorkspaceID: ConsoleWorkspaceListItem.ID? = nil
     var terminalSearchText = ""
     var isAgentSearchPresented = false
     var isTerminalSearchPresented = false
@@ -95,11 +96,12 @@ final class ConsoleViewState {
     @ObservationIgnored var isInBackground = false
     @ObservationIgnored var initialListTab: ConsoleTab? = nil
     @ObservationIgnored var lastPresentedSheetKind: ConsoleActiveSheet.Kind? = nil
+    @ObservationIgnored private let listPresentationDefaults: UserDefaults
     @ObservationIgnored private var _terminalPresentation: TerminalListPresentationStore?
     @ObservationIgnored private var _keyboardInset: TerminalKeyboardInset?
     @ObservationIgnored let detailCores = ConsoleDetailCores()
     @ObservationIgnored let commandRegistry = ConsoleCommandRegistry()
-    @ObservationIgnored let listPresentation = ConsoleListPresentationStore()
+    @ObservationIgnored let listPresentation: ConsoleListPresentationStore
     @ObservationIgnored let agentListScrollActivity = ConsoleScrollActivity()
     @ObservationIgnored let keyboardHandoff = TerminalKeyboardHandoff(hardwareKeyboard: .system)
     @ObservationIgnored let detailCrossfade = DetailCrossfade()
@@ -109,9 +111,14 @@ final class ConsoleViewState {
     @ObservationIgnored let compactPop = CompactPop()
     @ObservationIgnored let passTracker = ConsolePassTracker()
 
+    init(listPresentationDefaults: UserDefaults) {
+        self.listPresentationDefaults = listPresentationDefaults
+        listPresentation = ConsoleListPresentationStore(defaults: listPresentationDefaults)
+    }
+
     var terminalPresentation: TerminalListPresentationStore {
         if let existing = _terminalPresentation { return existing }
-        let created = TerminalListPresentationStore()
+        let created = TerminalListPresentationStore(defaults: listPresentationDefaults)
         _terminalPresentation = created
         return created
     }
@@ -128,7 +135,7 @@ struct ConsoleView: View {
     let deps: ConsoleDependencies
     let bannerStore: AgentNotificationBannerStore
 
-    @State var ui = ConsoleViewState()
+    @State var ui: ConsoleViewState
     @State private var whatsNewResume = WhatsNewResumeAction()
     @SceneStorage("console.list-tab") var sceneListTab = ""
     @AppStorage("console.last-list-tab") var lastListTab: ConsoleTab = .agents
@@ -159,8 +166,10 @@ struct ConsoleView: View {
         notificationRouter: AgentNotificationRouter,
         bannerStore: AgentNotificationBannerStore,
         liveActivities: HostLiveActivityCoordinator,
-        activity: AppActivityCoordinator
+        activity: AppActivityCoordinator,
+        listPresentationDefaults: UserDefaults = .standard
     ) {
+        _ui = State(initialValue: ConsoleViewState(listPresentationDefaults: listPresentationDefaults))
         self.deps = ConsoleDependencies(
             hosts: hosts,
             console: console,
@@ -737,7 +746,10 @@ struct ConsoleView: View {
 
     var usesSidebarNavigation: Bool { iPadLayoutPolicy.usesSidebarNavigation }
     var usesFullScreenPush: Bool { iPadLayoutPolicy.usesFullScreenPush }
-    var pushesDetailOverList: Bool { iPadLayoutPolicy.pushesDetailOverList }
+    var usesPhoneAgentsNavigation: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+    var pushesDetailOverList: Bool {
+        (currentTab == .agents && usesPhoneAgentsNavigation) || iPadLayoutPolicy.pushesDetailOverList
+    }
     var usesSplitColumns: Bool { iPadLayoutPolicy.usesSplitColumns }
 
     var settingsUnderHosts: Bool { console.isUsageEnabled && console.isGitHubEnabled }
@@ -948,10 +960,13 @@ struct ConsoleView: View {
             })
     }
 
-    func fullScreenDetailPresented(for tab: ConsoleTab) -> Binding<Bool> {
+    func fullScreenDetailPresented(for tab: ConsoleTab, inWorkspace: Bool = false) -> Binding<Bool> {
         Binding(
             get: {
                 guard tab == currentTab, let shown = pickedDetail else { return false }
+                if tab == .agents, usesPhoneAgentsNavigation, (selectedWorkspace != nil) != inWorkspace {
+                    return false
+                }
                 if let leaving = compactPop.leaving, leaving.tab == tab,
                     leaving.detail == shown
                 {
@@ -979,6 +994,10 @@ struct ConsoleView: View {
         }
         compactPop.leaving = CompactPop.Leaving(
             tab: tab, detail: shown, closingAgent: closingAgent)
+        if tab == .agents, usesPhoneAgentsNavigation, selectedWorkspace != nil {
+            tabBarRequest.detailWillLeave()
+            return
+        }
         let popped = detailDeparture.popToList(in: tab, animated: !reduceMotion) {
             detailColumnDidDisappear(in: tab)
         }
@@ -1050,7 +1069,7 @@ struct ConsoleView: View {
                 selectedTab.wrappedValue = tab
                 if usesSplitColumns {
                     splitVisibilities[tab, default: ConsoleSplitVisibilityState()].showSidebar()
-                } else if usesFullScreenPush, detailOnStage != nil {
+                } else if usesFullScreenPush || (tab == .agents && usesPhoneAgentsNavigation), detailOnStage != nil {
                     leaveDetail(in: tab)
                 }
                 if tab == .terminals {
@@ -1063,6 +1082,10 @@ struct ConsoleView: View {
             newAgent: {
                 if currentTab == .terminals {
                     isStartingTerminal = true
+                } else if listPresentation.scope == .workspaces, let workspace = selectedWorkspace {
+                    if let origin = workspaceLaunchOrigin(workspace) {
+                        startAgentRequest = StartAgentRequest(origin: origin)
+                    }
                 } else {
                     startAgentRequest = StartAgentRequest()
                 }
