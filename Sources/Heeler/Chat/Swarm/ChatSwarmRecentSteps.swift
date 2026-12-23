@@ -9,6 +9,7 @@ struct ChatSwarmRecentSteps: View {
         var since: Date?
         var isConnected: Bool
         var isWorking: Bool
+        var isOnScreen: Bool
     }
 
     static let count = 3
@@ -21,6 +22,7 @@ struct ChatSwarmRecentSteps: View {
 
     @State private var steps: [ChatEntry]?
     @State private var hasFailed = false
+    @State private var isOnScreen = false
 
     private var conversation: String? { swarm.member(member)?.conversationID }
 
@@ -57,9 +59,16 @@ struct ChatSwarmRecentSteps: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(ChatSwarmLinks(actions: actions))
+        .onGeometryChange(for: Bool.self) { proxy in
+            guard let viewport = proxy.bounds(of: .scrollView(axis: .vertical)) else { return true }
+            return viewport.maxY >= 0 && viewport.minY <= proxy.size.height
+        } action: {
+            isOnScreen = $0
+        }
         .task(
             id: ReadKey(
-                conversation: conversation, since: since, isConnected: isHostConnected, isWorking: isWorking)
+                conversation: conversation, since: since, isConnected: isHostConnected, isWorking: isWorking,
+                isOnScreen: isOnScreen)
         ) {
             await follow()
         }
@@ -71,7 +80,7 @@ struct ChatSwarmRecentSteps: View {
         guard let conversation else { return }
         let queue = ChatSwarmReaderQueue.shared
         if let kept = queue.kept(conversation) { await show(kept) }
-        guard isHostConnected else { return }
+        guard isHostConnected, isOnScreen else { return }
         while !Task.isCancelled {
             let result = await queue.read(for: .recentSteps) {
                 await actions.loadConversation(conversation, isWorking, false)

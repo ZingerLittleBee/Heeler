@@ -625,7 +625,7 @@ package actor ChatConversationEngine {
         var hasStart = false
     }
 
-    private static let keptMemberPeeks = 3
+    private static let keptMemberPeeks = 8
     private static let startSearchPages = 8
 
     private let agySwarmLimits: AgySwarmFollower.Limits
