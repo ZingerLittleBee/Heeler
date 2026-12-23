@@ -90,7 +90,12 @@ Heeler reads your Rex layout from the server.
 | **Done** | Finished a turn while closed here. Opening the Agent clears **Done** on this device only. |
 | **Unknown** | The Agent has not reported a status to Rex, or the last report came from another program, such as one that has since exited. |
 
-**Helper sessions:** In **Agents By Workspace**, a helper session is listed after its lead session. Rex has no field that names a lead, so the helper's terminal carries it as an environment variable, set when the terminal is created: `rex new 'helper' --env HEELER_LEAD=<lead session id>`, where the lead's id is the one `rex session ls --json` shows. Heeler reads the variable from the Agent's process on the Host, once for each Agent process, on macOS and Linux Hosts; a Windows Host does not read it. When no variable names a lead, a session whose name starts with `└` is still listed after the session above it. A variable that names a session not on the Host leaves the helper sorted on its own.
+**Helper sessions:** In **Agents By Workspace**, a helper session is listed after its lead session. Rex has no field that names a lead, so the helper names it when its terminal is created, in either of two ways, where the lead's id is the one `rex session ls --json` shows.
+
+- **A label:** `rex new 'helper' --window 'heeler-lead=<lead session id>'`. Heeler reads the label from the terminals Rex lists, so it works for every Agent, Codex included, and on a Windows Host. A block label of the same form works as well (a terminal's own label is read ahead of its window's). Heeler leaves the marker out of the names it shows. Renaming that window or block removes the marker.
+- **An environment variable:** `rex new 'helper' --env HEELER_LEAD=<lead session id>`. Heeler reads the variable from the Agent's process on the Host, once for each Agent process, on macOS and Linux Hosts; a Windows Host does not read it, and an Agent that hides its process environment, such as Codex, cannot be read.
+
+When both are set, the label wins, and Heeler does not read the process of a session that has one. When neither names a lead, a session whose name starts with `└` is still listed after the session above it. A lead that names a session not on the Host leaves the helper sorted on its own.
 
 An Agent started as a Rex terminal's own command rather than from its shell, or started with `exec`, stays in **Terminals**. Heeler sees a terminal's program change when the terminal next prints, so an Agent can take a moment to arrive in **Agents** or to leave it.
 

@@ -42,9 +42,11 @@ package struct RexLeadEnvironment: Equatable, Sendable {
         return value
     }
 
-    package static func candidates(in inventory: RexInventory, agentPaneIDs: Set<String>) -> [Candidate] {
+    package static func candidates(
+        in inventory: RexInventory, agentPaneIDs: Set<String>, excludingSessions: Set<String> = []
+    ) -> [Candidate] {
         var found: [Candidate] = []
-        for session in inventory.sessions {
+        for session in inventory.sessions where !excludingSessions.contains(session.id) {
             for terminal in session.terminals {
                 let paneID = RexPaneAddress(sessionID: session.id, blockID: terminal.blockID).paneID
                 guard agentPaneIDs.contains(paneID), let processID = terminal.details.processID, processID > 0

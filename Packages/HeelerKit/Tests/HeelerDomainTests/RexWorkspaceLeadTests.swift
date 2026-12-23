@@ -38,28 +38,36 @@ struct RexWorkspaceLeadTests {
         let server: FakeRexServer
     }
 
-    private static func session(_ id: String, label: String, pid: Int, block: String) -> FakeRexWorld.Session {
+    private static func session(
+        _ id: String, label: String, pid: Int, block: String, windowLabel: String = "main", blockLabel: String = "shell"
+    ) -> FakeRexWorld.Session {
         var agent = FakeRexWorld.Block.running(block, program: "claude")
         agent.directory = "/home/dev/app"
         agent.processID = pid
+        agent.label = blockLabel
         return FakeRexWorld.Session(
             id: id, label: label, activeWindowID: "window:\(block)",
             windows: [
                 FakeRexWorld.Window(
-                    id: "window:\(block)", label: "main",
+                    id: "window:\(block)", label: windowLabel,
                     layers: [FakeRexWorld.Layer(layout: .block(agent.id), blocks: [agent])])
             ])
     }
 
     private static func world(
-        helperLabel: String = "task", platform: String = "linux_x86_64"
+        helperLabel: String = "task", platform: String = "linux_x86_64", helperWindow: String = "main",
+        helperBlock: String = "shell"
     ) -> FakeRexWorld {
         FakeRexWorld(
             sessions: [
                 session(leadID, label: "alpha", pid: leadPID, block: "block:lead"),
-                session(helperID, label: helperLabel, pid: helperPID, block: "block:helper"),
+                session(
+                    helperID, label: helperLabel, pid: helperPID, block: "block:helper", windowLabel: helperWindow,
+                    blockLabel: helperBlock),
             ], platform: platform)
     }
+
+    private static func marker(_ lead: String) -> String { "heeler-lead=\(lead)" }
 
     private static func process(_ pid: Int, lead: String?) -> ScriptedProcessTable.Process {
         .init(
@@ -268,6 +276,307 @@ struct RexWorkspaceLeadTests {
         #expect(helperLead(rig) == .listedBefore)
         let ordered = rig.projection.workspaces.sorted { $0.order < $1.order }
         #expect(WorkspaceHelperGrouping.leads(in: ordered) == [Self.helperID: Self.leadID])
+    }
+
+    private func relabelHelperWindow(_ world: FakeRexWorld, _ rig: Rig, to label: String) async {
+        world.update { $0[1].windows[0].label = label }
+        await rig.server.push(
+            "window_label_changed", ["window_id": "window:block:helper", "label": .string(label)],
+            session: Self.helperID)
+    }
+
+    private func helperPIDsRead(_ table: ScriptedProcessTable) async -> Bool {
+        await table.requests.contains { $0.pids.contains(String(Self.helperPID)) }
+    }
+
+    @Test func aWindowMarkerLinksAHelperWhoseEnvironmentTheHostWithholdsAndItsProcessIsNotRead() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        let rig = await rig(Self.world(helperWindow: Self.marker(Self.leadID)), table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared(Self.leadID) }
+        try await waitUntil("the read") { await table.requests.count == 1 }
+        try await settle(rig, title: "after")
+
+        #expect(WorkspaceHelperGrouping.leads(in: rig.projection.workspaces) == [Self.helperID: Self.leadID])
+        #expect(await table.requests.map(\.pids) == [[String(Self.leadPID)]])
+        #expect(!(await helperPIDsRead(table)))
+    }
+
+    @Test func aBlockMarkerLinksAHelperWhoseEnvironmentTheHostWithholds() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        let rig = await rig(Self.world(helperBlock: Self.marker(Self.leadID)), table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared(Self.leadID) }
+        try await waitUntil("the read") { await table.requests.count == 1 }
+
+        #expect(WorkspaceHelperGrouping.leads(in: rig.projection.workspaces) == [Self.helperID: Self.leadID])
+        #expect(!(await helperPIDsRead(table)))
+    }
+
+    @Test func theBlockMarkerWinsOverTheWindowMarkerWhenTheyDisagree() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        let rig = await rig(
+            Self.world(helperWindow: Self.marker("session:window"), helperBlock: Self.marker(Self.leadID)),
+            table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+
+        try await waitUntil("the block's lead") { helperLead(rig) == .declared(Self.leadID) }
+    }
+
+    @Test func aMarkerOutranksTheVariableAndTheVariableIsNotRead() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        await table.add(Self.process(Self.helperPID, lead: "session:from-variable"))
+        let rig = await rig(Self.world(helperWindow: Self.marker(Self.leadID)), table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+        try await waitUntil("the read") { await table.requests.count == 1 }
+        try await settle(rig, title: "after")
+
+        #expect(helperLead(rig) == .declared(Self.leadID))
+        #expect(!(await helperPIDsRead(table)))
+    }
+
+    @Test func aRenameThatRemovesTheMarkerFallsBackToTheVariable() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        await table.add(Self.process(Self.helperPID, lead: "session:from-variable"))
+        let world = Self.world(helperLabel: "└ task", helperWindow: Self.marker(Self.leadID))
+        let rig = await rig(world, table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared(Self.leadID) }
+
+        await relabelHelperWindow(world, rig, to: "renamed")
+
+        try await waitUntil("the variable's lead") { helperLead(rig) == .declared("session:from-variable") }
+    }
+
+    @Test func aRenameThatRemovesTheMarkerFallsBackToPositionWhenThereIsNoVariable() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        await table.add(Self.process(Self.helperPID, lead: nil))
+        let world = Self.world(helperLabel: "└ task", helperWindow: Self.marker(Self.leadID))
+        let rig = await rig(world, table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared(Self.leadID) }
+
+        await relabelHelperWindow(world, rig, to: "renamed")
+
+        try await waitUntil("position") { helperLead(rig) == .listedBefore }
+        let ordered = rig.projection.workspaces.sorted { $0.order < $1.order }
+        #expect(WorkspaceHelperGrouping.leads(in: ordered) == [Self.helperID: Self.leadID])
+    }
+
+    @Test func aMarkerAddedLaterLinksTheHelperWithoutAReconnect() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        let world = Self.world(helperLabel: "└ task")
+        let rig = await rig(world, table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+        try await waitUntil("the read") { await table.requests.count == 1 }
+        #expect(helperLead(rig) == .listedBefore)
+
+        await relabelHelperWindow(world, rig, to: Self.marker(Self.leadID))
+
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared(Self.leadID) }
+    }
+
+    @Test(arguments: [
+        "heeler-lead=", "heeler-lead=   ", "heeler-lead=session: lead", "heeler-lead=session:lead extra",
+        "heeler-lead=a\u{1}b", "Heeler-Lead=session:lead", "my heeler-lead=session:lead", "heeler-lead",
+        "heeler-lead=" + String(repeating: "x", count: 257),
+    ])
+    func aMarkerWithAnInvalidValueIsIgnoredAndTheHelperKeepsPosition(label: String) async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        let rig = await rig(Self.world(helperLabel: "└ task", helperWindow: label), table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+        try await waitUntil("the read of both agents") { await table.requests.count == 1 }
+        try await settle(rig, title: "after")
+
+        #expect(helperLead(rig) == .listedBefore)
+        #expect(await helperPIDsRead(table))
+    }
+
+    @Test(arguments: ["heeler-lead=session:lead\n", "  heeler-lead=session:lead  ", "\theeler-lead=session:lead\r\n"])
+    func aMarkerIsReadAroundItsSurroundingWhitespace(label: String) async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        let rig = await rig(Self.world(helperWindow: label), table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared(Self.leadID) }
+    }
+
+    @Test func aMarkerNamingAnotherServersSessionLeavesTheHelperUnlinked() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        let rig = await rig(Self.world(helperLabel: "└ task", helperWindow: Self.marker("session:elsewhere")), table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared("session:elsewhere") }
+
+        #expect(WorkspaceHelperGrouping.leads(in: rig.projection.workspaces.sorted { $0.order < $1.order }).isEmpty)
+    }
+
+    @Test func aMarkerNamingTheHelperItselfLeavesItUnlinked() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        let rig = await rig(Self.world(helperLabel: "└ task", helperWindow: Self.marker(Self.helperID)), table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared(Self.helperID) }
+
+        #expect(WorkspaceHelperGrouping.leads(in: rig.projection.workspaces.sorted { $0.order < $1.order }).isEmpty)
+    }
+
+    @Test func aWindowsHostLinksAHelperByItsMarkerAndMakesNoProcessRead() async throws {
+        let table = ScriptedProcessTable()
+        let rig = await rig(
+            Self.world(platform: "windows_x86_64", helperWindow: Self.marker(Self.leadID)), table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+        try await settle(rig, title: "after")
+
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared(Self.leadID) }
+        #expect(WorkspaceHelperGrouping.leads(in: rig.projection.workspaces) == [Self.helperID: Self.leadID])
+        #expect(await table.requests.isEmpty)
+    }
+
+    @Test func nothingButTheLeadVariableIsAskedForAndOnlyTheLeadIdIsKept() async throws {
+        let table = ScriptedProcessTable()
+        let secret = "sk-secret-value"
+        var lead = Self.process(Self.leadPID, lead: nil)
+        lead.environment["OPENAI_API_KEY"] = secret
+        await table.add(lead)
+        let rig = await rig(
+            Self.world(helperWindow: Self.marker(Self.leadID), helperBlock: "notes for later"), table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared(Self.leadID) }
+        try await waitUntil("the read") { await table.requests.count == 1 }
+
+        for request in await table.requests {
+            #expect(request.valuesOf == ["HEELER_LEAD"])
+            #expect(request.namesOf.isEmpty && !request.readsOpenFiles && !request.readsArguments)
+            #expect(request.descendantsOf == nil)
+        }
+        #expect(!String(describing: rig.projection.workspaces).contains(secret))
+        #expect(!String(describing: rig.projection.workspaces).contains(RexLeadMarker.prefix))
+    }
+
+    @Test func theMarkerIsNotShownAsAnAgentOrTerminalName() async throws {
+        let table = ScriptedProcessTable()
+        await table.add(Self.process(Self.leadPID, lead: nil))
+        let rig = await rig(
+            Self.world(helperWindow: Self.marker(Self.leadID), helperBlock: Self.marker(Self.leadID)), table: table)
+        defer { rig.projection.end() }
+        try await ready(rig)
+        try await waitUntil("the marked lead") { helperLead(rig) == .declared(Self.leadID) }
+
+        let shown = String(describing: rig.projection.agentsByPane) + String(describing: rig.projection.terminalsByPane)
+            + String(describing: rig.projection.workspaces)
+        #expect(!shown.contains(RexLeadMarker.prefix))
+    }
+}
+
+@Suite("Rex lead marker")
+struct RexLeadMarkerTests {
+    @Test(arguments: [
+        ("heeler-lead=session:abc", "session:abc"), ("heeler-lead=x", "x"), (" heeler-lead=x\n", "x"),
+        ("heeler-lead=", nil), ("heeler-lead=a b", nil), ("heeler-lead=a\nb", nil), ("heeler-lead=a\u{0}b", nil),
+        ("heeler-lead= x", nil), ("x heeler-lead=y", nil), ("HEELER-LEAD=y", nil), ("heeler_lead=y", nil), ("", nil),
+        ("heeler-lead=" + String(repeating: "x", count: 256), String(repeating: "x", count: 256)),
+        ("heeler-lead=" + String(repeating: "x", count: 257), nil),
+    ] as [(String, String?)])
+    func aLabelNamesALeadOnlyWhenItIsTheMarkerWithAShortPlainValue(label: String, expected: String?) {
+        #expect(RexLeadMarker.lead(inLabel: label) == expected)
+    }
+
+    @Test func aMissingLabelNamesNoLeadAndShowsNothing() {
+        #expect(RexLeadMarker.lead(inLabel: nil) == nil)
+        #expect(RexLeadMarker.displayLabel(nil) == nil)
+    }
+
+    @Test(arguments: ["heeler-lead=session:abc", "heeler-lead=", "  heeler-lead=a b\n"])
+    func aMarkerLabelIsNotShownEvenWhenItsValueIsNotUsable(label: String) {
+        #expect(RexLeadMarker.displayLabel(label) == nil)
+    }
+
+    @Test(arguments: ["notes", "my heeler-lead=x", "Window", "└ helper"])
+    func anyOtherLabelIsShownAsItIs(label: String) {
+        #expect(RexLeadMarker.displayLabel(label) == label)
+    }
+
+    private static func terminal(_ id: String, label: String? = nil) -> RexInventory.Terminal {
+        RexInventory.Terminal(blockID: id, label: label, details: RexTerminalDetails())
+    }
+
+    @Test func theTerminalsOwnMarkerOutranksItsWindowsAndTheFirstMarkedTerminalInRexOrderWins() {
+        let inventory = RexInventory(sessions: [
+            RexInventory.Session(
+                id: "s1", label: "one",
+                windows: [
+                    RexInventory.Window(
+                        id: "w1", label: "heeler-lead=window-lead",
+                        terminals: [Self.terminal("b1", label: "heeler-lead=block-lead"), Self.terminal("b2")]),
+                    RexInventory.Window(
+                        id: "w2", label: "heeler-lead=later", terminals: [Self.terminal("b3", label: "heeler-lead=later")]),
+                ], detached: []),
+            RexInventory.Session(
+                id: "s2", label: "two",
+                windows: [
+                    RexInventory.Window(id: "w3", label: "notes", terminals: [Self.terminal("b4")]),
+                    RexInventory.Window(
+                        id: "w4", label: "heeler-lead=window-lead", terminals: [Self.terminal("b5", label: "heeler-lead=")]),
+                ], detached: [Self.terminal("b6", label: "heeler-lead=detached")]),
+            RexInventory.Session(
+                id: "s3", label: "three", windows: [], detached: [Self.terminal("b7", label: "heeler-lead=detached")]),
+            RexInventory.Session(
+                id: "s4", label: "four", windows: [RexInventory.Window(id: "w5", terminals: [Self.terminal("b8")])],
+                detached: []),
+        ])
+
+        #expect(
+            RexLeadMarker.leads(in: inventory) == ["s1": "block-lead", "s2": "window-lead", "s3": "detached"])
+    }
+
+    @Test func theMarkerIsLeftOutOfTheTabAndPaneNamesTheConsoleShows() {
+        var details = RexTerminalDetails(program: "claude", processID: 7, argv0: "claude")
+        details.title = "working"
+        let inventory = RexInventory(sessions: [
+            RexInventory.Session(
+                id: "s1", label: "one",
+                windows: [
+                    RexInventory.Window(
+                        id: "w1", label: "heeler-lead=lead",
+                        terminals: [
+                            RexInventory.Terminal(blockID: "b1", label: "heeler-lead=lead", details: details),
+                            RexInventory.Terminal(blockID: "b2", label: "notes", details: details),
+                        ])
+                ], detached: [])
+        ])
+
+        let snapshot = RexOrganization.build(inventory)
+
+        #expect(snapshot.tabs.map(\.label) == [""])
+        #expect(snapshot.panes.map(\.label) == [nil, "notes"])
+        #expect(snapshot.agents.map(\.name) == [nil, "notes"])
     }
 }
 

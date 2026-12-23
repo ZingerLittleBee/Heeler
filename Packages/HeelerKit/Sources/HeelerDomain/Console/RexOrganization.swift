@@ -29,7 +29,7 @@ package enum RexOrganization {
         var agents: [AgentInfo] = []
         for (position, session) in inventory.sessions.enumerated() {
             var sessionTabs: [(id: String, label: String, terminals: [RexInventory.Terminal])] = session.windows.map {
-                ($0.id, $0.label ?? "", $0.terminals)
+                ($0.id, RexLeadMarker.displayLabel($0.label) ?? "", $0.terminals)
             }
             if !session.detached.isEmpty {
                 sessionTabs.append(
@@ -60,7 +60,7 @@ package enum RexOrganization {
                         PaneInfo(
                             agentStatus: status, focused: false, paneID: paneID, revision: 0, tabID: tab.id,
                             terminalID: paneID, workspaceID: session.id, agent: kind, cwd: details.directory,
-                            foregroundCwd: details.directory, label: terminal.label,
+                            foregroundCwd: details.directory, label: RexLeadMarker.displayLabel(terminal.label),
                             terminalTitle: details.title, terminalTitleStripped: details.title.map(TerminalTitleGlyphs.strip),
                             title: details.program))
                     if let kind {
@@ -100,7 +100,7 @@ package enum RexOrganization {
         return AgentInfo(
             agentStatus: status, focused: false, paneID: paneID, revision: 0, tabID: tabID, terminalID: paneID,
             workspaceID: workspaceID, agent: kind, cwd: details.directory, foregroundCwd: details.directory,
-            name: terminal.label, terminalTitle: details.title,
+            name: RexLeadMarker.displayLabel(terminal.label), terminalTitle: details.title,
             terminalTitleStripped: stripped ?? AgentNotificationIdentity.kindLabel(kind), tokens: [:])
     }
 }

@@ -616,11 +616,13 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 session.launchDirectory.map { (session.id, RemoteHostPath.abbreviatingHome($0, home: session.home)) }
             }
         ) { first, _ in first }
-        let leadCandidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agents.keys))
+        let markedLeads = RexLeadMarker.leads(in: inventory)
+        let leadCandidates = RexLeadEnvironment.candidates(
+            in: inventory, agentPaneIDs: Set(agents.keys), excludingSessions: Set(markedLeads.keys))
         leadEnvironment.retain(leadCandidates)
         let declaredLeads = leadEnvironment.leads(among: leadCandidates)
         workspaces = builder.workspaceRows(launchDirectory: { directories[$0] }).map { workspace in
-            guard let lead = declaredLeads[workspace.id] else { return workspace }
+            guard let lead = markedLeads[workspace.id] ?? declaredLeads[workspace.id] else { return workspace }
             var declared = workspace
             declared.helperLead = .declared(lead)
             return declared
@@ -1668,7 +1670,9 @@ package final class RexConsoleProjection: ConsoleHostProjection {
 
     private func refreshLeadReads(in inventory: RexInventory) {
         guard supportsProjectOperations, leadTask == nil else { return }
-        let candidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agentsByPane.keys))
+        let candidates = RexLeadEnvironment.candidates(
+            in: inventory, agentPaneIDs: Set(agentsByPane.keys),
+            excludingSessions: Set(RexLeadMarker.leads(in: inventory).keys))
         guard !leadEnvironment.pending(candidates, now: sendClock.now()).isEmpty else { return }
         leadRefresh &+= 1
         let generation = leadRefresh
@@ -1689,7 +1693,9 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         }
         var noted = false
         while !Task.isCancelled, !hasEnded, generation == leadRefresh, let inventory {
-            let candidates = RexLeadEnvironment.candidates(in: inventory, agentPaneIDs: Set(agentsByPane.keys))
+            let candidates = RexLeadEnvironment.candidates(
+                in: inventory, agentPaneIDs: Set(agentsByPane.keys),
+                excludingSessions: Set(RexLeadMarker.leads(in: inventory).keys))
             let asked = leadEnvironment.pending(candidates, now: sendClock.now())
             guard !asked.isEmpty else { break }
             let request = HostProcessReader.Request(
