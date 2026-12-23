@@ -15,6 +15,10 @@ Entries reference the pull request that made the change.
 - Pin a single Terminal: touch and hold it in **Terminals** and choose **Pin Terminal**. A pinned shell shows a pin and leads its Workspace card, which moves up below any pinned Workspaces, and the pin stays when an Agent starts or exits in that pane. Pin items now say what they pin: **Pin Agent** on Agent rows and in the Agent switcher, **Pin Workspace** on a Workspace header's swipe. A Terminal's menu no longer has **New Terminal Here**; **New Terminal** on the Workspace card and the **+** button remain. (#1331; PR #1334)
 - Use **Chat** with an OpenCode that runs under another name or with its own database (`OPENCODE_DB`) on a Herdr TUI Host. Have its launcher report the pane tokens `heeler_opencode_agent`, `heeler_opencode_session` and `heeler_opencode_db` with `herdr pane report-metadata`; Heeler then treats that Agent as OpenCode under its own name, reads the database it names, and pastes your messages in after checking that the same Agent is still there and the shell is not in the foreground. **Resume Conversation** still lists only the default database. (#1253; PR #1265)
 
+### Changed
+
+- Photos, videos and files you attach upload to the Host faster, most of all on a fast local network. Screenshots and other images without transparency are now sent as JPEG, so they are also smaller; images with transparency stay PNG. (PR #1348)
+
 ### Fixed
 
 - Open a folder path tapped in **Chat** straight in **Files**. The full-screen file preview slid up first and closed itself before Files appeared. (PR #1341)
