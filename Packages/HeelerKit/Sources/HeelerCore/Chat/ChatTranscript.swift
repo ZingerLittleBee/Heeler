@@ -289,6 +289,7 @@ package struct ChatToolActivity: Equatable, Codable, Sendable {
         case todo
         case mcp
         case image
+        case coordination
         case other
     }
 
@@ -1494,12 +1495,17 @@ package struct ChatTurn: Equatable, Codable, Sendable {
     package var endedAt: Date?
     /// How the loaded records say it ended; nil while none does.
     package var ending: Ending?
+    package var swarm: ChatTurnSwarm?
 
-    package init(firstEntryID: ChatEntryID, startedAt: Date? = nil, endedAt: Date? = nil, ending: Ending? = nil) {
+    package init(
+        firstEntryID: ChatEntryID, startedAt: Date? = nil, endedAt: Date? = nil, ending: Ending? = nil,
+        swarm: ChatTurnSwarm? = nil
+    ) {
         self.firstEntryID = firstEntryID
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.ending = ending
+        self.swarm = swarm
     }
 }
 
@@ -1776,6 +1782,7 @@ package struct ChatTranscript: Equatable, Sendable {
     /// Antigravity CLI: whether the loaded lines record native Swarm tools or
     /// board wakeups, which prompts the engine to follow `.system_generated/swarm`.
     package var hasSwarmActivity = false
+    package var entryDates: [ChatEntryID: Date] = [:]
     package var steps: ChatStepList? = nil
     package var artifacts: [ChatArtifact] = []
     package var expectedFrameLinkCount: Int? = nil

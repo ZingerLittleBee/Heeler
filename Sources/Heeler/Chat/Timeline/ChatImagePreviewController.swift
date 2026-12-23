@@ -22,6 +22,8 @@ final class ChatImagePreviewController: UIViewController, UIScrollViewDelegate {
     private let imageView = AnimatedImageView()
     private let spinner = UIActivityIndicatorView(style: .large)
     private let message = UILabel()
+    private let captionLabel = UILabel()
+    private let caption: String?
     private let retry = UIButton(type: .system)
     private var loadTask: Task<Void, Never>?
     private var lastSize = CGSize.zero
@@ -30,6 +32,7 @@ final class ChatImagePreviewController: UIViewController, UIScrollViewDelegate {
     init(
         path: String,
         displayTitle: String? = nil,
+        caption: String? = nil,
         placeholder: UIImage? = nil,
         onDone: (() -> Void)? = nil,
         decodeImage: @escaping Decoder = ChatImagePreviewController.stillImage,
@@ -37,6 +40,7 @@ final class ChatImagePreviewController: UIViewController, UIScrollViewDelegate {
         loadImage: @escaping Loader
     ) {
         self.path = path
+        self.caption = caption
         self.placeholder = placeholder
         self.onDone = onDone
         self.decodeImage = decodeImage
@@ -69,6 +73,13 @@ final class ChatImagePreviewController: UIViewController, UIScrollViewDelegate {
         imageView.accessibilityLabel = title
         scroll.addSubview(imageView)
         view.addSubview(scroll)
+        captionLabel.text = caption
+        captionLabel.numberOfLines = 0
+        captionLabel.font = .preferredFont(forTextStyle: .subheadline)
+        captionLabel.adjustsFontForContentSizeCategory = true
+        captionLabel.textColor = .secondaryLabel
+        captionLabel.accessibilityIdentifier = "chat.image-preview.caption"
+        view.addSubview(captionLabel)
         view.addSubview(spinner)
         message.numberOfLines = 0
         message.textAlignment = .center
@@ -105,7 +116,15 @@ final class ChatImagePreviewController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        scroll.frame = view.safeAreaLayoutGuide.layoutFrame
+        let area = view.safeAreaLayoutGuide.layoutFrame
+        let captionWidth = max(0, area.width - 36)
+        let captionHeight = caption == nil ? 0 : min(
+            captionLabel.sizeThatFits(CGSize(width: captionWidth, height: .greatestFiniteMagnitude)).height,
+            area.height / 3)
+        captionLabel.frame = CGRect(
+            x: area.minX + 18, y: area.maxY - captionHeight - 12, width: captionWidth, height: captionHeight)
+        let captionSpace = caption == nil ? 0 : captionHeight + 24
+        scroll.frame = area.inset(by: UIEdgeInsets(top: 0, left: 0, bottom: captionSpace, right: 0))
         spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         let textSize = message.sizeThatFits(CGSize(width: max(0, view.bounds.width - 40), height: .greatestFiniteMagnitude))
         message.frame = CGRect(x: 20, y: max(20, view.bounds.midY - textSize.height / 2 - 22),
