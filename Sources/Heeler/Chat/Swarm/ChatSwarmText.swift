@@ -68,8 +68,8 @@ struct ChatSwarmText: View {
             width = newWidth
             store.remember(newWidth, for: ChatSwarmTextStore.WidthKey(textStyle: textStyle, hang: hang))
         }
-        .onChange(of: fold != nil, initial: true) { _, folds in
-            foldable(folds)
+        .onChange(of: meter.width > 0 ? fold != nil : nil, initial: true) { _, folds in
+            if let folds { foldable(folds) }
         }
         .task(id: Request(id: id, source: source, linked: parsed?.numbers.map { $0.intersection(known) })) {
             let changed = await store.prepare(source, id: id, known: known)
@@ -97,6 +97,7 @@ struct ChatSwarmText: View {
     }
 
     private func plainFold(_ meter: ChatMarkdownLineMeter) -> ChatMarkdownFold? {
+        guard meter.width > 0 else { return ChatMarkdownFold(lastBlock: 0, lineLimit: foldedTo) }
         guard meter.lines(in: source, limit: foldsOver + 1) > foldsOver else { return nil }
         return ChatMarkdownFold(lastBlock: 0, lineLimit: foldedTo)
     }
