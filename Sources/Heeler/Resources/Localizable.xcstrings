@@ -36587,6 +36587,29 @@
         }
       }
     },
+    "Heeler can't show this change." : {
+      "comment" : "On a Swarm member's approval card, under the file's path: the request changes the file, but Heeler could not read what changes",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler ではこの変更を表示できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 无法显示此更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 無法顯示此變更。"
+          }
+        }
+      }
+    },
     "Heeler can't show this kind of file. Share it or save it to open it in another app. Nothing is copied from the Host until you do." : {
       "localizations" : {
         "ja" : {
