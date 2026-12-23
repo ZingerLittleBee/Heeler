@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import HeelerCore
 
 /// Owns one cross-media Composer staging workflow. Prepared local files belong
@@ -214,9 +215,13 @@ package final class ComposerStagingStore {
         let stage: ImageStager
 
         func prepare(_ selection: any ImageSelection) async throws -> PreparedSource {
-            let prepared = try await preparer.prepare(selection)
-            let preview = ComposerImageAttachment.makePreview(from: prepared)
-            return .image(prepared, preview)
+            let result = try await preparer.prepareWithThumbnail(
+                selection,
+                maximumThumbnailPixelSize: 120)
+            let preview = ComposerImageAttachment.makePreview(
+                from: result.image,
+                thumbnailCGImage: result.thumbnail)
+            return .image(result.image, preview)
         }
 
         func upload(
@@ -235,7 +240,7 @@ package final class ComposerStagingStore {
             let prepared = try await preparer.prepare(sourceURL)
             let preview: ComposerImageAttachment.Preview? =
                 generatesVideoPreview && prepared.isVideo
-                ? await ComposerImageAttachment.makeVideoPreview(from: prepared)
+                ? ComposerImageAttachment.makePendingVideoPreview(from: prepared)
                 : nil
             return .file(prepared, preview)
         }
@@ -246,6 +251,30 @@ package final class ComposerStagingStore {
         ) async throws -> StagedSource {
             .file(try await stage(file, reporter))
         }
+    }
+
+    package struct PreparedPayload: Sendable {
+        fileprivate let source: PreparedSource
+
+        package var fileURL: URL {
+            switch source {
+            case .image(let image, _): image.fileURL
+            case .file(let file, _): file.fileURL
+            }
+        }
+
+        package var imagePreview: ComposerImageAttachment.Preview? {
+            source.imagePreview
+        }
+
+        package func remove() throws {
+            try source.remove()
+        }
+    }
+
+    private struct ProgressThrottleState: Sendable {
+        var lastFraction: Double = -1
+        var lastReport: ContinuousClock.Instant?
     }
 
     private enum PreparedSource: Sendable {
@@ -326,6 +355,7 @@ package final class ComposerStagingStore {
 
     private var preparedSource: PreparedSource?
     private var operationTask: Task<Void, Never>?
+    private var videoPreviewTasks: [UInt64: Task<Void, Never>] = [:]
     private var operationID: UInt64 = 0
     private var cancellationDisposition: CancellationDisposition?
     private var insertsPathIntoComposer = true
@@ -351,10 +381,107 @@ package final class ComposerStagingStore {
         self.composer = composer
     }
 
-    /// Starts one attachment. Returns the operation id, or `nil` when busy.
-    /// Retry keeps that same id. The picker keeps the default path insertion.
+    package func startPrefetch(_ source: Source) -> Task<PreparedPayload, any Error> {
+        let imageAdapter = self.imageAdapter
+        let fileAdapter = self.fileAdapter
+        let generatesVideoPreview = composer.retainsImageAttachments && source.pillKind != nil
+        return Task.detached(priority: .userInitiated) {
+            var unclaimed: PreparedSource?
+            do {
+                let prepared = try await Self.prepareSource(
+                    source,
+                    imageAdapter: imageAdapter,
+                    fileAdapter: fileAdapter,
+                    generatesVideoPreview: generatesVideoPreview)
+                unclaimed = prepared
+                try Task.checkCancellation()
+                unclaimed = nil
+                return PreparedPayload(source: prepared)
+            } catch {
+                try? unclaimed?.remove()
+                throw error
+            }
+        }
+    }
+
+    @discardableResult
+    package func beginPrefetched(
+        _ result: Result<PreparedPayload, any Error>,
+        medium: Medium,
+        pillKind: ComposerImageAttachment.MediaKind?,
+        insertPathIntoComposer: Bool = true
+    ) -> UInt64? {
+        guard let currentID = startOperation(
+            medium: medium,
+            pillKind: pillKind,
+            insertPathIntoComposer: insertPathIntoComposer)
+        else { return nil }
+        switch result {
+        case .success(let payload):
+            let prepared = payload.source
+            preparedSource = prepared
+            let initialProgress = AttachmentStageProgress(
+                transferredBytes: 0,
+                totalBytes: prepared.byteCount)
+            state = .uploading(prepared.medium, initialProgress)
+            if let preview = prepared.imagePreview {
+                composer.imageStagingDidPrepare(
+                    operationID: currentID,
+                    preview: preview,
+                    progress: initialProgress)
+            }
+            startVideoPreviewIfNeeded(for: prepared, operationID: currentID)
+            operationTask = Task { [weak self] in
+                guard let self else { return }
+                await self.runUploadBody(prepared, operationID: currentID)
+            }
+        case .failure(let error):
+            operationTask = Task { [weak self] in
+                guard let self else { return }
+                self.finish(error: error, medium: medium, operationID: currentID)
+            }
+        }
+        return currentID
+    }
+
+    @discardableResult
+    package func beginPrefetching(
+        _ task: Task<PreparedPayload, any Error>,
+        medium: Medium,
+        pillKind: ComposerImageAttachment.MediaKind?,
+        insertPathIntoComposer: Bool = true
+    ) -> UInt64? {
+        guard let currentID = startOperation(
+            medium: medium,
+            pillKind: pillKind,
+            insertPathIntoComposer: insertPathIntoComposer)
+        else { return nil }
+        operationTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runPrefetching(task, medium: medium, operationID: currentID)
+        }
+        return currentID
+    }
+
     @discardableResult
     package func begin(_ source: Source, insertPathIntoComposer: Bool = true) -> UInt64? {
+        guard let currentID = startOperation(
+            medium: source.medium,
+            pillKind: source.pillKind,
+            insertPathIntoComposer: insertPathIntoComposer)
+        else { return nil }
+        operationTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runSelection(source, operationID: currentID)
+        }
+        return currentID
+    }
+
+    private func startOperation(
+        medium: Medium,
+        pillKind: ComposerImageAttachment.MediaKind?,
+        insertPathIntoComposer: Bool
+    ) -> UInt64? {
         guard !state.isBusy, operationTask == nil else { return nil }
         switch state {
         case .failed, .backgroundInterrupted:
@@ -370,15 +497,11 @@ package final class ComposerStagingStore {
         insertsPathIntoComposer = insertPathIntoComposer
         operationID &+= 1
         let currentID = operationID
-        let pillKind = composer.retainsImageAttachments ? source.pillKind : nil
-        activeOperationIsPill = pillKind != nil
-        state = .preparing(source.medium)
-        if let pillKind {
-            composer.imageStagingDidBegin(operationID: currentID, kind: pillKind)
-        }
-        operationTask = Task { [weak self] in
-            guard let self else { return }
-            await self.runSelection(source, operationID: currentID)
+        let resolvedPillKind = composer.retainsImageAttachments ? pillKind : nil
+        activeOperationIsPill = resolvedPillKind != nil
+        state = .preparing(medium)
+        if let resolvedPillKind {
+            composer.imageStagingDidBegin(operationID: currentID, kind: resolvedPillKind)
         }
         return currentID
     }
@@ -419,6 +542,7 @@ package final class ComposerStagingStore {
         let task = operationTask
         operationTask = nil
         cancellationDisposition = nil
+        videoPreviewTasks.removeValue(forKey: abandonedID)?.cancel()
         task?.cancel()
         await task?.value
         discardRetainedPreparedSource()
@@ -444,6 +568,7 @@ package final class ComposerStagingStore {
     private func cancel() {
         guard state.isBusy, let operationTask else { return }
         cancellationDisposition = .user
+        videoPreviewTasks.removeValue(forKey: operationID)?.cancel()
         operationTask.cancel()
     }
 
@@ -499,6 +624,7 @@ package final class ComposerStagingStore {
         state = .idle
         switch previous {
         case .failed, .backgroundInterrupted:
+            videoPreviewTasks.removeValue(forKey: id)?.cancel()
             if wasPill {
                 composer.imageStagingDidDismiss(operationID: id)
             }
@@ -530,6 +656,7 @@ package final class ComposerStagingStore {
                     preview: preview,
                     progress: initialProgress)
             }
+            startVideoPreviewIfNeeded(for: prepared, operationID: operationID)
             await runUploadBody(prepared, operationID: operationID)
         } catch {
             try? unclaimedSource?.remove()
@@ -537,8 +664,84 @@ package final class ComposerStagingStore {
         }
     }
 
+    private func runPrefetching(
+        _ task: Task<PreparedPayload, any Error>,
+        medium: Medium,
+        operationID: UInt64
+    ) async {
+        var unclaimedSource: PreparedSource?
+        do {
+            let payload = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            let prepared = payload.source
+            unclaimedSource = prepared
+            try Task.checkCancellation()
+            guard operationID == self.operationID else {
+                try? prepared.remove()
+                return
+            }
+            preparedSource = prepared
+            unclaimedSource = nil
+            let initialProgress = AttachmentStageProgress(
+                transferredBytes: 0,
+                totalBytes: prepared.byteCount)
+            state = .uploading(prepared.medium, initialProgress)
+            if let preview = prepared.imagePreview {
+                composer.imageStagingDidPrepare(
+                    operationID: operationID,
+                    preview: preview,
+                    progress: initialProgress)
+            }
+            startVideoPreviewIfNeeded(for: prepared, operationID: operationID)
+            await runUploadBody(prepared, operationID: operationID)
+        } catch {
+            try? unclaimedSource?.remove()
+            finish(error: error, medium: medium, operationID: operationID)
+        }
+    }
+
+    private func startVideoPreviewIfNeeded(for source: PreparedSource, operationID: UInt64) {
+        guard activeOperationIsPill,
+            case .file(let file, let preview) = source,
+            file.isVideo,
+            preview?.thumbnail == nil
+        else { return }
+        let fileURL = file.fileURL
+        videoPreviewTasks[operationID]?.cancel()
+        videoPreviewTasks[operationID] = Task { [weak self] in
+            let generated = await ComposerImageAttachment.makeVideoPreview(from: file)
+            guard !Task.isCancelled, let self else { return }
+            self.videoPreviewTasks.removeValue(forKey: operationID)
+            if self.operationID == operationID,
+                case .file(let currentFile, _) = self.preparedSource,
+                currentFile.fileURL == fileURL
+            {
+                self.preparedSource = .file(currentFile, generated)
+            }
+            self.composer.imageStagingDidUpdatePreview(
+                operationID: operationID,
+                fileURL: fileURL,
+                preview: generated)
+        }
+    }
+
     private func prepare(_ source: Source) async throws -> PreparedSource {
-        let generatesVideoPreview = activeOperationIsPill
+        try await Self.prepareSource(
+            source,
+            imageAdapter: imageAdapter,
+            fileAdapter: fileAdapter,
+            generatesVideoPreview: activeOperationIsPill)
+    }
+
+    private nonisolated static func prepareSource(
+        _ source: Source,
+        imageAdapter: ImageAdapter,
+        fileAdapter: FileAdapter,
+        generatesVideoPreview: Bool
+    ) async throws -> PreparedSource {
         switch source {
         case .photo(let selection):
             return try await imageAdapter.prepare(selection)
@@ -557,7 +760,28 @@ package final class ComposerStagingStore {
 
     private func runUploadBody(_ source: PreparedSource, operationID: UInt64) async {
         do {
+            let throttle = OSAllocatedUnfairLock(initialState: ProgressThrottleState())
             let reporter = AttachmentStageProgressReporter { [weak self] progress in
+                let shouldDeliver = throttle.withLock { state -> Bool in
+                    let isTerminal = progress.totalBytes > 0 && progress.transferredBytes >= progress.totalBytes
+                    if isTerminal {
+                        state.lastFraction = progress.fractionCompleted
+                        state.lastReport = ContinuousClock.now
+                        return true
+                    }
+                    let now = ContinuousClock.now
+                    let fraction = progress.fractionCompleted
+                    if state.lastReport == nil
+                        || fraction - state.lastFraction >= 0.02
+                        || (state.lastReport.map { now - $0 >= .milliseconds(50) } ?? true)
+                    {
+                        state.lastFraction = fraction
+                        state.lastReport = now
+                        return true
+                    }
+                    return false
+                }
+                guard shouldDeliver else { return }
                 await self?.receive(progress: progress, operationID: operationID)
             }
             let staged: StagedSource
@@ -576,8 +800,9 @@ package final class ComposerStagingStore {
 
     private func receive(progress: AttachmentStageProgress, operationID: UInt64) {
         guard operationID == self.operationID, operationTask != nil,
-            case .uploading(let medium, _) = state
+            case .uploading(let medium, let previous) = state
         else { return }
+        if previous == progress { return }
         state = .uploading(medium, progress)
         if activeOperationIsPill {
             composer.imageStagingDidProgress(operationID: operationID, progress: progress)

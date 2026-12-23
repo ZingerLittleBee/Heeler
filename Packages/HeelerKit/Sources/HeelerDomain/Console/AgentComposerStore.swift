@@ -23,6 +23,10 @@ package protocol ComposerDraftOperations: AnyObject {
         operationID: UInt64,
         preview: ComposerImageAttachment.Preview,
         progress: AttachmentStageProgress)
+    func imageStagingDidUpdatePreview(
+        operationID: UInt64,
+        fileURL: URL,
+        preview: ComposerImageAttachment.Preview)
     func imageStagingDidProgress(operationID: UInt64, progress: AttachmentStageProgress)
     func imageStagingDidComplete(
         operationID: UInt64,
@@ -47,6 +51,11 @@ extension ComposerDraftOperations {
         operationID: UInt64,
         preview: ComposerImageAttachment.Preview,
         progress: AttachmentStageProgress
+    ) {}
+    package func imageStagingDidUpdatePreview(
+        operationID: UInt64,
+        fileURL: URL,
+        preview: ComposerImageAttachment.Preview
     ) {}
     package func imageStagingDidProgress(operationID: UInt64, progress: AttachmentStageProgress) {}
     package func imageStagingDidComplete(
@@ -313,6 +322,11 @@ package final class AgentComposerStore: ComposerDraftOperations {
     private var queuedFileSelections: [any FileSelection] = []
     /// Maps active `ComposerStagingStore` operation ids to attachment ids.
     @ObservationIgnored private var activeImageOperations: [UInt64: UUID] = [:]
+    @ObservationIgnored private var prefetchWork: [UUID: Task<ComposerStagingStore.PreparedPayload, any Error>] = [:]
+    @ObservationIgnored private var prefetchedPayloads: [UUID: Result<ComposerStagingStore.PreparedPayload, any Error>] = [:]
+    @ObservationIgnored private var claimedPrefetchIDs: Set<UUID> = []
+    @ObservationIgnored private let retainedPrefetchURLs = OSAllocatedUnfairLock(initialState: Set<URL>())
+    private static let maximumPrefetchCount = 2
     /// Identifies the queued attachment currently entering `staging.begin(_:)`.
     @ObservationIgnored private var startingQueuedAttachmentID: UUID?
     /// Set by ``abandonDroppedImagesForTeardown()`` so leave/cancel events
@@ -403,7 +417,12 @@ package final class AgentComposerStore: ComposerDraftOperations {
             urls.removeAll()
             return copy
         }
-        for url in urls.union(inboxURLs) {
+        let prefetchURLs = retainedPrefetchURLs.withLock { urls -> Set<URL> in
+            let copy = urls
+            urls.removeAll()
+            return copy
+        }
+        for url in urls.union(inboxURLs).union(prefetchURLs) {
             try? FileManager.default.removeItem(at: url)
         }
     }
@@ -735,8 +754,10 @@ package final class AgentComposerStore: ComposerDraftOperations {
                 }
                 video.discard()
             }
+            discardPrefetch(for: id)
             let removed = imageAttachments.remove(at: index)
             releaseLocalPreviewIfUnreferenced(removed.preview)
+            prefetchQueuedAttachmentsIfNeeded()
         case .preparing, .uploading:
             if let staging {
                 staging.perform(.cancel)
@@ -784,6 +805,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
         queuedVideoSelections.removeAll()
         let abandonedFiles = queuedFileSelections
         queuedFileSelections.removeAll()
+        discardAllPrefetches()
         for file in abandonedVideos + abandonedFiles {
             if let cleanupURL = file.cleanupURL {
                 _ = retainedInboxURLs.withLock { $0.remove(cleanupURL) }
@@ -1468,6 +1490,22 @@ package final class AgentComposerStore: ComposerDraftOperations {
         imageAttachments[index].phase = .uploading(progress)
     }
 
+    package func imageStagingDidUpdatePreview(
+        operationID: UInt64,
+        fileURL: URL,
+        preview: ComposerImageAttachment.Preview
+    ) {
+        if let attachmentID = activeImageOperations[operationID],
+            let index = imageAttachments.firstIndex(where: { $0.id == attachmentID })
+        {
+            imageAttachments[index].preview = preview
+            return
+        }
+        if let index = imageAttachments.firstIndex(where: { $0.preview?.fileURL == fileURL }) {
+            imageAttachments[index].preview = preview
+        }
+    }
+
     package func imageStagingDidProgress(operationID: UInt64, progress: AttachmentStageProgress) {
         guard let attachmentID = activeImageOperations[operationID],
             let index = imageAttachments.firstIndex(where: { $0.id == attachmentID })
@@ -1561,19 +1599,63 @@ package final class AgentComposerStore: ComposerDraftOperations {
 
     private func startNextQueuedImageIfNeeded() {
         guard let staging, !isTearingDownImages else { return }
-        guard activeImageOperations.isEmpty else { return }
+        guard activeImageOperations.isEmpty else {
+            prefetchQueuedAttachmentsIfNeeded()
+            return
+        }
         switch staging.state {
         case .idle, .completed:
             break
-        case .failed, .backgroundInterrupted, .preparing, .uploading:
+        case .failed, .backgroundInterrupted:
+            return
+        case .preparing, .uploading:
+            prefetchQueuedAttachmentsIfNeeded()
             return
         }
         if let next = imageAttachments.first(where: { $0.phase == .queued }) {
+            let medium: ComposerStagingStore.Medium = next.kind == .image ? .image : .file
+            if let result = prefetchedPayloads.removeValue(forKey: next.id) {
+                if case .success(let payload) = result {
+                    _ = retainedPrefetchURLs.withLock { $0.remove(payload.fileURL) }
+                }
+                startingQueuedAttachmentID = next.id
+                if staging.beginPrefetched(
+                    result,
+                    medium: medium,
+                    pillKind: next.kind,
+                    insertPathIntoComposer: false) == nil
+                {
+                    startingQueuedAttachmentID = nil
+                    prefetchedPayloads[next.id] = result
+                    if case .success(let payload) = result {
+                        _ = retainedPrefetchURLs.withLock { $0.insert(payload.fileURL) }
+                    }
+                }
+                prefetchQueuedAttachmentsIfNeeded()
+                return
+            }
+            if let work = prefetchWork.removeValue(forKey: next.id) {
+                claimedPrefetchIDs.insert(next.id)
+                startingQueuedAttachmentID = next.id
+                if staging.beginPrefetching(
+                    work,
+                    medium: medium,
+                    pillKind: next.kind,
+                    insertPathIntoComposer: false) == nil
+                {
+                    claimedPrefetchIDs.remove(next.id)
+                    startingQueuedAttachmentID = nil
+                    prefetchWork[next.id] = work
+                }
+                prefetchQueuedAttachmentsIfNeeded()
+                return
+            }
             if let selection = queuedImageSelections[next.id] {
                 startingQueuedAttachmentID = next.id
                 if staging.begin(.photo(selection), insertPathIntoComposer: false) == nil {
                     startingQueuedAttachmentID = nil
                 }
+                prefetchQueuedAttachmentsIfNeeded()
                 return
             }
             if let video = queuedVideoSelections[next.id] {
@@ -1587,6 +1669,7 @@ package final class AgentComposerStore: ComposerDraftOperations {
                         _ = retainedInboxURLs.withLock { $0.insert(cleanupURL) }
                     }
                 }
+                prefetchQueuedAttachmentsIfNeeded()
                 return
             }
         }
@@ -1599,6 +1682,112 @@ package final class AgentComposerStore: ComposerDraftOperations {
                 nextFile.discard()
             }
         }
+    }
+
+    private func prefetchQueuedAttachmentsIfNeeded() {
+        guard let staging, !isTearingDownImages else { return }
+        switch staging.state {
+        case .idle, .completed, .preparing, .uploading:
+            break
+        case .failed, .backgroundInterrupted:
+            return
+        }
+        var activeOrReadyCount = prefetchWork.count + prefetchedPayloads.count
+        guard activeOrReadyCount < Self.maximumPrefetchCount else { return }
+
+        for attachment in imageAttachments where attachment.phase == .queued {
+            guard activeOrReadyCount < Self.maximumPrefetchCount else { break }
+            let id = attachment.id
+            guard prefetchWork[id] == nil, prefetchedPayloads[id] == nil else { continue }
+
+            let source: ComposerStagingStore.Source
+            if let imageSelection = queuedImageSelections.removeValue(forKey: id) {
+                source = .photo(imageSelection)
+            } else if let videoSelection = queuedVideoSelections.removeValue(forKey: id) {
+                if let cleanupURL = videoSelection.cleanupURL {
+                    _ = retainedInboxURLs.withLock { $0.remove(cleanupURL) }
+                }
+                source = .fileSelection(videoSelection)
+            } else {
+                continue
+            }
+
+            let work = staging.startPrefetch(source)
+            prefetchWork[id] = work
+            activeOrReadyCount += 1
+
+            Task { [weak self] in
+                let result = await work.result
+                guard let self else {
+                    if case .success(let payload) = result {
+                        try? payload.remove()
+                    }
+                    return
+                }
+                self.prefetchDidFinish(id: id, result: result)
+            }
+        }
+    }
+
+    private func prefetchDidFinish(
+        id: UUID,
+        result: Result<ComposerStagingStore.PreparedPayload, any Error>
+    ) {
+        if claimedPrefetchIDs.remove(id) != nil {
+            return
+        }
+        guard prefetchWork.removeValue(forKey: id) != nil else {
+            if case .success(let payload) = result {
+                try? payload.remove()
+            }
+            return
+        }
+        guard !isTearingDownImages,
+            let index = imageAttachments.firstIndex(where: { $0.id == id && $0.phase == .queued })
+        else {
+            if case .success(let payload) = result {
+                try? payload.remove()
+            }
+            return
+        }
+        prefetchedPayloads[id] = result
+        if case .success(let payload) = result {
+            let fileURL = payload.fileURL
+            _ = retainedPrefetchURLs.withLock { $0.insert(fileURL) }
+            if imageAttachments[index].kind == .image, let preview = payload.imagePreview {
+                imageAttachments[index].preview = preview
+            }
+        }
+    }
+
+    private func discardPrefetch(for id: UUID) {
+        if let work = prefetchWork.removeValue(forKey: id) {
+            work.cancel()
+        }
+        if let result = prefetchedPayloads.removeValue(forKey: id),
+            case .success(let payload) = result
+        {
+            _ = retainedPrefetchURLs.withLock { $0.remove(payload.fileURL) }
+            try? payload.remove()
+        }
+        claimedPrefetchIDs.remove(id)
+    }
+
+    private func discardAllPrefetches() {
+        let works = Array(prefetchWork.values)
+        prefetchWork.removeAll()
+        for work in works {
+            work.cancel()
+        }
+        let results = Array(prefetchedPayloads.values)
+        prefetchedPayloads.removeAll()
+        for result in results {
+            if case .success(let payload) = result {
+                _ = retainedPrefetchURLs.withLock { $0.remove(payload.fileURL) }
+                try? payload.remove()
+            }
+        }
+        claimedPrefetchIDs.removeAll()
     }
 
     private func retainLocalPreview(_ preview: ComposerImageAttachment.Preview?) {

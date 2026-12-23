@@ -89,8 +89,31 @@ package struct CapturedImageSelection: ImageSelection {
     }
 }
 
+package struct PreparedImageResult: @unchecked Sendable {
+    package let image: PreparedImage
+    package let thumbnail: CGImage?
+
+    package init(image: PreparedImage, thumbnail: CGImage?) {
+        self.image = image
+        self.thumbnail = thumbnail
+    }
+}
+
 package protocol ImagePreparing: Sendable {
     func prepare(_ selection: any ImageSelection) async throws -> PreparedImage
+    func prepareWithThumbnail(
+        _ selection: any ImageSelection,
+        maximumThumbnailPixelSize: Int
+    ) async throws -> PreparedImageResult
+}
+
+package extension ImagePreparing {
+    func prepareWithThumbnail(
+        _ selection: any ImageSelection,
+        maximumThumbnailPixelSize: Int
+    ) async throws -> PreparedImageResult {
+        PreparedImageResult(image: try await prepare(selection), thumbnail: nil)
+    }
 }
 
 package enum ImagePreparationError: Error, Sendable, Equatable {
@@ -136,9 +159,27 @@ package actor ImagePreparer: ImagePreparing {
         maximumEncodedByteCount: maximumEncodedByteCount,
         maximumSourcePixelCount: 200_000_000)
     private static let jpegQualities: [CGFloat] = [
-        0.90, 0.82, 0.74, 0.66, 0.58, 0.50, 0.42, 0.35,
+        0.85, 0.78, 0.70, 0.62, 0.54, 0.46, 0.38, 0.32,
     ]
     private static let minimumDimension = 16
+    private static let metadataPropertyKeys: [CFString] = [
+        kCGImagePropertyExifDictionary,
+        kCGImagePropertyGPSDictionary,
+        kCGImagePropertyIPTCDictionary,
+        kCGImagePropertyTIFFDictionary,
+        kCGImagePropertyExifAuxDictionary,
+        kCGImagePropertyMakerAppleDictionary,
+        kCGImagePropertyMakerCanonDictionary,
+        kCGImagePropertyMakerNikonDictionary,
+        kCGImagePropertyMakerMinoltaDictionary,
+        kCGImagePropertyMakerFujiDictionary,
+        kCGImagePropertyMakerOlympusDictionary,
+        kCGImagePropertyMakerPentaxDictionary,
+        kCGImageProperty8BIMDictionary,
+        kCGImagePropertyDNGDictionary,
+        kCGImagePropertyCIFFDictionary,
+        kCGImagePropertyRawDictionary,
+    ]
 
     private let configuration: Configuration
     private let directory: URL
@@ -155,9 +196,37 @@ package actor ImagePreparer: ImagePreparing {
     }
 
     package func prepare(_ selection: any ImageSelection) async throws -> PreparedImage {
+        try await prepareImage(selection, maximumThumbnailPixelSize: nil).image
+    }
+
+    package func prepareWithThumbnail(
+        _ selection: any ImageSelection,
+        maximumThumbnailPixelSize: Int
+    ) async throws -> PreparedImageResult {
+        try await prepareImage(selection, maximumThumbnailPixelSize: maximumThumbnailPixelSize)
+    }
+
+    private func prepareImage(
+        _ selection: any ImageSelection,
+        maximumThumbnailPixelSize: Int?
+    ) async throws -> PreparedImageResult {
         try Task.checkCancellation()
         let sourceData = try await selection.loadData()
         guard !sourceData.isEmpty else { throw ImagePreparationError.selectionUnavailable }
+        try Task.checkCancellation()
+
+        let configuration = self.configuration
+        let worker = Task.detached(priority: .userInitiated) {
+            try Self.processSourceData(
+                sourceData,
+                configuration: configuration,
+                maximumThumbnailPixelSize: maximumThumbnailPixelSize)
+        }
+        let processed = try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
         try Task.checkCancellation()
 
         do {
@@ -165,27 +234,78 @@ package actor ImagePreparer: ImagePreparing {
         } catch {
             throw ImagePreparationError.localStorageFailed
         }
-        let sourceURL = directory.appendingPathComponent(
-            "\(UUID().uuidString.lowercased()).source")
+        let outputURL = directory.appendingPathComponent(
+            "\(UUID().uuidString.lowercased()).\(processed.format.fileExtension)")
         do {
-            try Self.writeProtected(sourceData, to: sourceURL, fileManager: fileManager)
+            try Self.writeProtected(processed.data, to: outputURL, fileManager: fileManager)
         } catch {
             throw ImagePreparationError.localStorageFailed
         }
-        defer { try? fileManager.removeItem(at: sourceURL) }
+        let prepared = PreparedImage(
+            fileURL: outputURL,
+            format: processed.format,
+            pixelWidth: processed.pixelWidth,
+            pixelHeight: processed.pixelHeight,
+            byteCount: Int64(processed.data.count))
+        return PreparedImageResult(image: prepared, thumbnail: processed.thumbnail)
+    }
 
+    private struct ProcessedImage: @unchecked Sendable {
+        let data: Data
+        let format: PreparedImageFormat
+        let pixelWidth: Int
+        let pixelHeight: Int
+        let thumbnail: CGImage?
+    }
+
+    private static func processSourceData(
+        _ sourceData: Data,
+        configuration: Configuration,
+        maximumThumbnailPixelSize: Int?
+    ) throws -> ProcessedImage {
+        try Task.checkCancellation()
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard
-            let source = CGImageSourceCreateWithURL(sourceURL as CFURL, sourceOptions),
+            let source = CGImageSourceCreateWithData(sourceData as CFData, sourceOptions),
             CGImageSourceGetCount(source) > 0
         else {
             throw ImagePreparationError.invalidImage
         }
-        let dimensions = try Self.sourceDimensions(source)
+        guard
+            let properties = CGImageSourceCopyPropertiesAtIndex(
+                source,
+                0,
+                [kCGImageSourceShouldCache: false] as CFDictionary)
+                as? [CFString: Any]
+        else {
+            throw ImagePreparationError.invalidImage
+        }
+        let dimensions = try Self.sourceDimensions(from: properties)
         guard Self.isSafelyBounded(dimensions, configuration: configuration) else {
             throw ImagePreparationError.sourceTooLarge
         }
         try Task.checkCancellation()
+
+        let sourceType = CGImageSourceGetType(source) as String?
+        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        let fitsBounds =
+            orientation == 1
+            && dimensions.0 <= configuration.maximumLongEdge
+            && dimensions.1 <= configuration.maximumLongEdge
+            && sourceData.count <= configuration.maximumEncodedByteCount
+        let metadataFree = fitsBounds && !Self.hasMetadata(source: source, properties: properties)
+
+        if metadataFree, sourceType == UTType.jpeg.identifier {
+            let thumbnail = maximumThumbnailPixelSize.flatMap {
+                Self.makeThumbnail(from: source, maxPixelSize: $0)
+            }
+            return ProcessedImage(
+                data: sourceData,
+                format: .jpeg,
+                pixelWidth: dimensions.0,
+                pixelHeight: dimensions.1,
+                thumbnail: thumbnail)
+        }
 
         let thumbnailOptions: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -199,27 +319,37 @@ package actor ImagePreparer: ImagePreparing {
         else {
             throw ImagePreparationError.invalidImage
         }
-        let format: PreparedImageFormat =
-            Self.hasAlpha(orientedImage) ? .png : .jpeg
+        try Task.checkCancellation()
+
+        let transparent = Self.hasTransparentPixels(orientedImage)
+        if transparent, metadataFree, sourceType == UTType.png.identifier {
+            let thumbnail = maximumThumbnailPixelSize.flatMap {
+                Self.makeThumbnail(from: orientedImage, maxPixelSize: $0)
+            }
+            return ProcessedImage(
+                data: sourceData,
+                format: .png,
+                pixelWidth: orientedImage.width,
+                pixelHeight: orientedImage.height,
+                thumbnail: thumbnail)
+        }
+
+        let format: PreparedImageFormat = transparent ? .png : .jpeg
         let encoded = try Self.encodeBounded(
             orientedImage,
             format: format,
             maximumByteCount: configuration.maximumEncodedByteCount)
         try Task.checkCancellation()
 
-        let outputURL = directory.appendingPathComponent(
-            "\(UUID().uuidString.lowercased()).\(format.fileExtension)")
-        do {
-            try Self.writeProtected(encoded.data, to: outputURL, fileManager: fileManager)
-        } catch {
-            throw ImagePreparationError.localStorageFailed
+        let thumbnail = maximumThumbnailPixelSize.flatMap {
+            Self.makeThumbnail(from: encoded.image, maxPixelSize: $0)
         }
-        return PreparedImage(
-            fileURL: outputURL,
+        return ProcessedImage(
+            data: encoded.data,
             format: format,
             pixelWidth: encoded.image.width,
             pixelHeight: encoded.image.height,
-            byteCount: Int64(encoded.data.count))
+            thumbnail: thumbnail)
     }
 
     package static func cleanupRemnants(
@@ -299,13 +429,8 @@ package actor ImagePreparer: ImagePreparing {
         }
     }
 
-    private static func sourceDimensions(_ source: CGImageSource) throws -> (Int, Int) {
+    private static func sourceDimensions(from properties: [CFString: Any]) throws -> (Int, Int) {
         guard
-            let properties = CGImageSourceCopyPropertiesAtIndex(
-                source,
-                0,
-                [kCGImageSourceShouldCache: false] as CFDictionary)
-                as? [CFString: Any],
             let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
             let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
             width > 0,
@@ -314,6 +439,24 @@ package actor ImagePreparer: ImagePreparing {
             throw ImagePreparationError.invalidImage
         }
         return (width, height)
+    }
+
+    private static func hasMetadata(source: CGImageSource, properties: [CFString: Any]) -> Bool {
+        for key in metadataPropertyKeys {
+            if let dictionary = properties[key] as? [CFString: Any], !dictionary.isEmpty {
+                return true
+            }
+            if properties[key] != nil, !(properties[key] is [CFString: Any]) {
+                return true
+            }
+        }
+        if let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil),
+            let tags = CGImageMetadataCopyTags(metadata) as? [Any],
+            !tags.isEmpty
+        {
+            return true
+        }
+        return false
     }
 
     private static func isSafelyBounded(
@@ -328,15 +471,161 @@ package actor ImagePreparer: ImagePreparing {
             && dimensions.1 <= 65_535
     }
 
-    private static func hasAlpha(_ image: CGImage) -> Bool {
+    package static func hasTransparentPixels(_ image: CGImage) -> Bool {
         switch image.alphaInfo {
-        case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly:
-            true
         case .none, .noneSkipFirst, .noneSkipLast:
-            false
+            return false
+        case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly:
+            break
         @unknown default:
-            true
+            return true
         }
+
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0 else { return false }
+
+        if image.bitsPerComponent == 8,
+            image.bitsPerPixel == 32,
+            !image.bitmapInfo.contains(.floatComponents),
+            let alphaOffset = alphaByteOffset(alphaInfo: image.alphaInfo, bitmapInfo: image.bitmapInfo),
+            let cfData = image.dataProvider?.data,
+            let basePtr = CFDataGetBytePtr(cfData)
+        {
+            let bytesPerRow = image.bytesPerRow
+            let totalLength = CFDataGetLength(cfData)
+            if bytesPerRow >= width * 4,
+                totalLength >= (height - 1) * bytesPerRow + width * 4
+            {
+                let rawPtr = UnsafeRawPointer(basePtr)
+                let alphaMask64: UInt64 =
+                    alphaOffset == 0 ? 0x0000_00FF_0000_00FF : 0xFF00_0000_FF00_0000
+                let pairCount = width / 2
+                let hasOddTail = (width & 1) != 0
+                let tailOffset = pairCount * 8 + alphaOffset
+                for row in 0..<height {
+                    let rowStart = row * bytesPerRow
+                    var byteOffset = rowStart
+                    for _ in 0..<pairCount {
+                        let pair = rawPtr.loadUnaligned(fromByteOffset: byteOffset, as: UInt64.self)
+                        if (pair & alphaMask64) != alphaMask64 {
+                            return true
+                        }
+                        byteOffset += 8
+                    }
+                    if hasOddTail, basePtr[rowStart + tailOffset] != 255 {
+                        return true
+                    }
+                }
+                return false
+            }
+        }
+
+        guard
+            let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width,
+                space: nil,
+                bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+            let rawData = context.data
+        else {
+            return true
+        }
+        context.setBlendMode(.copy)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let totalPixels = width * height
+        let qwordCount = totalPixels / 8
+        let bytes = rawData.assumingMemoryBound(to: UInt8.self)
+        var offset = 0
+        for _ in 0..<qwordCount {
+            if rawData.loadUnaligned(fromByteOffset: offset, as: UInt64.self) != UInt64.max {
+                return true
+            }
+            offset += 8
+        }
+        while offset < totalPixels {
+            if bytes[offset] != 255 {
+                return true
+            }
+            offset += 1
+        }
+        return false
+    }
+
+    private static func alphaByteOffset(
+        alphaInfo: CGImageAlphaInfo,
+        bitmapInfo: CGBitmapInfo
+    ) -> Int? {
+        let byteOrder = bitmapInfo.intersection(.byteOrderMask)
+        if byteOrder.isEmpty || byteOrder == .byteOrder32Big {
+            switch alphaInfo {
+            case .first, .premultipliedFirst:
+                return 0
+            case .last, .premultipliedLast:
+                return 3
+            default:
+                return nil
+            }
+        }
+        if byteOrder == .byteOrder32Little {
+            switch alphaInfo {
+            case .first, .premultipliedFirst:
+                return 3
+            case .last, .premultipliedLast:
+                return 0
+            default:
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private static func makeThumbnail(from source: CGImageSource, maxPixelSize: Int) -> CGImage? {
+        guard maxPixelSize > 0 else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    private static func makeThumbnail(from image: CGImage, maxPixelSize: Int) -> CGImage? {
+        guard maxPixelSize > 0, image.width > 0, image.height > 0 else { return nil }
+        let longEdge = max(image.width, image.height)
+        if longEdge <= maxPixelSize {
+            return image
+        }
+        let scale = Double(maxPixelSize) / Double(longEdge)
+        let width = max(1, Int((Double(image.width) * scale).rounded()))
+        let height = max(1, Int((Double(image.height) * scale).rounded()))
+        let preservesAlpha =
+            switch image.alphaInfo {
+            case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly:
+                true
+            default:
+                false
+            }
+        let alphaInfo: CGImageAlphaInfo = preservesAlpha ? .premultipliedLast : .noneSkipLast
+        guard
+            let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: alphaInfo.rawValue).rawValue)
+        else {
+            return nil
+        }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 
     private struct EncodedImage {

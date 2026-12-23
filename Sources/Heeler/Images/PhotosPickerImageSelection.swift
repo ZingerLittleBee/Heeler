@@ -116,7 +116,51 @@ extension PickedMedia {
 
 extension AgentComposerSession {
     func pasteClipboard(into kind: DraftKind = .message) {
-        pasteClipboard(.current(), into: kind)
+        let pasteboard = UIPasteboard.general
+        if let videoType = ClipboardAttachment.preferredVideoType(in: pasteboard.types) {
+            pasteClipboard(
+                .file(ClipboardVideoSelection.current(from: pasteboard, preferredType: videoType)),
+                into: kind)
+            return
+        }
+        composer(for: kind).enqueueImages([Self.currentClipboardImageSelection(pasteboard: pasteboard)])
+    }
+
+    private static func currentClipboardImageSelection(
+        pasteboard: UIPasteboard
+    ) -> any ImageSelection {
+        guard pasteboard.hasImages else {
+            return ClipboardImageSelection(content: .noImage)
+        }
+        let listed = Set(pasteboard.types)
+        if let type = ClipboardImageSelection.encodedTypes.first(where: { listed.contains($0.identifier) }) {
+            if let data = pasteboard.data(forPasteboardType: type.identifier), !data.isEmpty {
+                return ClipboardImageSelection(content: .image(data))
+            }
+            return ClipboardImageSelection(content: .unreadable)
+        }
+        guard let image = pasteboard.image else {
+            return ClipboardImageSelection(content: .unreadable)
+        }
+        return DeferredClipboardImageSelection(image: image)
+    }
+}
+
+private struct DeferredClipboardImageSelection: ImageSelection {
+    let image: UIImage
+
+    func loadData() async throws -> Data {
+        try Task.checkCancellation()
+        let data: Data?
+        if let cgImage = image.cgImage, !ImagePreparer.hasTransparentPixels(cgImage) {
+            data = image.jpegData(compressionQuality: 0.85)
+        } else {
+            data = image.pngData()
+        }
+        guard let data, !data.isEmpty else {
+            throw ImagePreparationError.clipboardUnreadable
+        }
+        return data
     }
 }
 
@@ -471,8 +515,14 @@ extension ClipboardImageSelection {
         let data: Data? =
             if let type = encodedTypes.first(where: { listed.contains($0.identifier) }) {
                 pasteboard.data(forPasteboardType: type.identifier)
+            } else if let image = pasteboard.image {
+                if let cgImage = image.cgImage, !ImagePreparer.hasTransparentPixels(cgImage) {
+                    image.jpegData(compressionQuality: 0.85)
+                } else {
+                    image.pngData()
+                }
             } else {
-                pasteboard.image?.pngData()
+                nil
             }
         guard let data, !data.isEmpty else { return ClipboardImageSelection(content: .unreadable) }
         return ClipboardImageSelection(content: .image(data))
