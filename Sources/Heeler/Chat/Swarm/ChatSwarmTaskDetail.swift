@@ -225,7 +225,7 @@ private struct ChatSwarmTaskFooter: View {
     @Environment(\.themeColors) private var themeColors
 
     var body: some View {
-        let isPinnable = self.isPinnable
+        let isPinnable = self.isPinnable && !dynamicTypeSize.isAccessibilitySize
         content
             .frame(minHeight: ChatSwarmMetrics.footerHeight)
             .frame(maxWidth: .infinity, alignment: .leading)

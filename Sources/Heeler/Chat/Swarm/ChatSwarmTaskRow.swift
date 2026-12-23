@@ -182,6 +182,7 @@ struct ChatSwarmTaskItem: View, Equatable {
 
     private var title: some View {
         let isOpen = self.isOpen
+        let pins = isOpen && !dynamicTypeSize.isAccessibilitySize
         return ChatSwarmTaskRow(
             id: task.id, title: task.title, text: text, isOpen: isOpen, isSelected: isSelected,
             selects: selects, commands: commands
@@ -197,10 +198,10 @@ struct ChatSwarmTaskItem: View, Equatable {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isPinned)
         }
         .visualEffect { content, proxy in
-            content.offset(y: isOpen ? ChatSwarmPinning.titleOffset(proxy) : 0)
+            content.offset(y: pins ? ChatSwarmPinning.titleOffset(proxy) : 0)
         }
         .onGeometryChange(for: CGFloat?.self) { proxy in
-            isOpen && ChatSwarmPinning.titleOffset(proxy) > 0.5 ? proxy.size.height : nil
+            pins && ChatSwarmPinning.titleOffset(proxy) > 0.5 ? proxy.size.height : nil
         } action: { height in
             pin(height)
         }
