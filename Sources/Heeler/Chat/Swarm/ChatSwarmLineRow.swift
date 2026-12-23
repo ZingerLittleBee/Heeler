@@ -15,7 +15,7 @@ struct ChatSwarmStrip {
     let showApproval: () -> Void
 
     @MainActor
-    var showsLine: Bool { !isPanelShown && (stage.restsAsLine || stage.isTight) }
+    var showsLine: Bool { !isPanelShown && stage.restsAsLine }
 
     @MainActor
     func line(at date: Date) -> ChatSwarmLine? {

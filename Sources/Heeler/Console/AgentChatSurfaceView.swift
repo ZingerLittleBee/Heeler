@@ -77,6 +77,7 @@ struct AgentChatSurfaceView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.portPreviewOpener) private var portPreview
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.sceneWindow) private var sceneWindow
     @Environment(\.detailCrossfade) private var detailCrossfade
@@ -1017,8 +1018,12 @@ struct AgentChatSurfaceView: View {
         let stage = presentationModel.swarmStage
         let isTight = presentationModel.openPanel == .swarm
             && (keyboardTakesRoom && stage.isCramped || stage.isTight && composer.isCheckingSendToAgent)
-        guard stage.isTight != isTight else { return }
-        animateSwarm { stage.squeeze(isTight) }
+        let isShort = keyboardTakesRoom && verticalSizeClass == .compact
+        guard stage.isTight != isTight || stage.isShort != isShort else { return }
+        animateSwarm {
+            stage.isShort = isShort
+            if stage.isTight != isTight { stage.squeeze(isTight) }
+        }
     }
 
     private func animateSwarm(_ change: () -> Void) {
@@ -1105,6 +1110,7 @@ struct AgentChatSurfaceView: View {
             if !canShow { foldSwarm() }
         }
         .onChange(of: keyboardTakesRoom) { settleSwarmRoom() }
+        .onChange(of: verticalSizeClass) { settleSwarmRoom() }
         .overlay(alignment: .bottom) {
             if let whatsNew, offersConversationSwitch, showsChatInput, presentation == .timeline,
                 !showsBlockedCard

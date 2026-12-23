@@ -19,6 +19,7 @@ final class ChatSwarmStage {
     private(set) var holdsLine = false
     private(set) var growsFromLine = false
     var isTight = false
+    var isShort = false
     var showsNote = false
     var showsOtherRows = false
     var coversPinnedPrompt = false
@@ -31,8 +32,8 @@ final class ChatSwarmStage {
     @ObservationIgnored private var swarmID: String?
     @ObservationIgnored private var lingerTask: Task<Void, Never>?
 
-    var restsAsLine: Bool { form == .line || isLingering }
-    var restsAsButton: Bool { form == .button && !isLingering && !isTight }
+    var restsAsLine: Bool { !isShort && (form == .line || isLingering || isTight) }
+    var restsAsButton: Bool { isShort ? form != .none : form == .button && !isLingering && !isTight }
 
     func lineHeight(isCondensed: Bool) -> CGFloat {
         isCondensed ? condensedLineHeight : restingLineHeight
