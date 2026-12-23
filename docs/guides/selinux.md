@@ -5,9 +5,13 @@ from opening Herdr's socket. Heeler then reports that it cannot open the socket
 even though Herdr is running. This guide shows how to confirm the denial and
 allow it.
 
+It is written for [Herdr TUI](herdr-tui.md). Herdr Core and Rex are reached
+through sockets of their own, which this guide has not been checked against.
+Tmux uses no socket forwarding.
+
 ## Symptom
 
-The connection checks fail at **Herdr server running** with:
+On the **Herdr TUI** Server's page, **Preflight** fails at **Herdr server running** with:
 
 > Could not open the Herdr socket at /home/&lt;user&gt;/.config/herdr/herdr.sock.
 > Start Herdr on the Host, or enable SSH stream-local forwarding and run the

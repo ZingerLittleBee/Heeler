@@ -100,7 +100,7 @@ narrow it when it isn't, as the last troubleshooting row describes.
 ## 4. Add the Mac as a Host
 
 Follow [Prepare the Host](overlay-networks.md#prepare-the-host) for the Mac's
-user, sign-in method, and Herdr session, then add the Host with these values:
+backend, user, and sign-in method, then add the Host with these values:
 
 1. Open **Hosts** and tap **+**. Fill in the address from step 2. Under **More
    Options**, **Network** stays **Direct**, the port `22`, and **Jump Host**

@@ -13,7 +13,7 @@
         "en": "Backends",
         "zh": "后端配置"
       },
-      "guides": ["herdr-core", "tmux", "rex", "windows-setup"]
+      "guides": ["herdr-tui", "herdr-core", "tmux", "rex", "windows-setup"]
     },
     {
       "title": {
@@ -42,6 +42,7 @@
       "cloudflare-tunnel": "Cloudflare Tunnel",
       "vps-jump-host-setup": "Set up a Jump Host",
       "vps-jump-host": "Jump Host in depth",
+      "herdr-tui": "Herdr TUI",
       "herdr-core": "Herdr Core",
       "tmux": "Tmux",
       "rex": "Rex",
@@ -67,6 +68,7 @@
       "cloudflare-tunnel": "Cloudflare Tunnel",
       "vps-jump-host-setup": "配置 Jump Host",
       "vps-jump-host": "Jump Host 详解",
+      "herdr-tui": "Herdr TUI",
       "herdr-core": "Herdr Core",
       "tmux": "Tmux",
       "rex": "Rex",
@@ -103,6 +105,10 @@
       "cloudflare-tunnel": {
         "seoTitle": "SSH to a Mac from iPhone via Cloudflare Tunnel",
         "seoDescription": "Reach your Mac over SSH through Cloudflare Tunnel with no open port. The Cloudflare One Agent app on iPhone carries the connection, or a VPS runs cloudflared."
+      },
+      "herdr-tui": {
+        "seoTitle": "Herdr TUI on iPhone and iPad: Connect over SSH",
+        "seoDescription": "Connect Heeler over SSH to Herdr TUI on macOS, Linux or Windows. Add the Heeler plugin for QR pairing, notifications and Usage, and set up native Chat."
       },
       "herdr-core": {
         "seoTitle": "Herdr Core & Herdr Desktop on iPhone and iPad",
@@ -170,6 +176,10 @@
         "seoTitle": "Cloudflare Tunnel：iPhone 连接 Mac",
         "seoDescription": "通过 Cloudflare Tunnel 用 SSH 连接 Mac，路由器无需开放端口：由手机上的 Cloudflare One Agent 承载连接，或用一台 VPS 运行 cloudflared。"
       },
+      "herdr-tui": {
+        "seoTitle": "手机远程控制 Herdr TUI：通过 SSH 连接",
+        "seoDescription": "通过 SSH 把 Heeler 连接到 macOS、Linux 或 Windows 上的 Herdr TUI。装上 Heeler 插件即可扫码配对、接收通知和查看用量，并配置原生 Chat。"
+      },
       "herdr-core": {
         "seoTitle": "手机远程控制 Herdr Core 与 Herdr 桌面端",
         "seoDescription": "通过 SSH 在 iPhone 和 iPad 上使用 macOS、Linux 或 Windows 上的 Herdr 桌面端或 Herdr Core，支持原生 Chat；通知和用量需要 macOS/Linux 上的 Host Helper。"
@@ -223,6 +233,7 @@
     "cloudflare-tunnel": "Cloud",
     "vps-jump-host-setup": "ListChecks",
     "vps-jump-host": "ShieldCheck",
+    "herdr-tui": "PanelsTopLeft",
     "herdr-core": "Server",
     "tmux": "SquareTerminal",
     "rex": "Terminal",

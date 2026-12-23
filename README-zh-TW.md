@@ -75,7 +75,7 @@ Heeler 是 iPhone 和 iPad 上免費、獨立、開源的 Agent 主控台，也�
 
 | 後端 | 適用情境 | 執行平台 | 指南 (English) |
 | --- | --- | --- | --- |
-| **[Herdr TUI](https://herdr.dev/tui/)** | 想要以 Agent 為優先的終端機工作區，並透過 Heeler 外掛內建 QR 配對、通知與用量。 | macOS、Linux、Windows（0.9.3 或更新版本） | [掃碼配對](https://docs.heelerapp.com/pairing) · [Windows 設定](https://docs.heelerapp.com/windows-setup) |
+| **[Herdr TUI](https://herdr.dev/tui/)** | 想要以 Agent 為優先的終端機工作區，並透過 Heeler 外掛內建 QR 配對、通知與用量。 | macOS、Linux、Windows（0.9.3 或更新版本） | [Herdr TUI](https://docs.heelerapp.com/herdr-tui) · [掃碼配對](https://docs.heelerapp.com/pairing) · [Windows 設定](https://docs.heelerapp.com/windows-setup) |
 | **[Herdr 桌面應用程式 / Herdr Core](https://herdr.dev/download/)** | 使用 Herdr 桌面應用程式，或想在 Linux 上執行獨立的靜態伺服器執行檔（[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux、原生 Windows | [連線到 Herdr Core](https://docs.heelerapp.com/herdr-core) |
 | **Tmux 3.3 或更新版本** | 已經習慣在 macOS 或 Linux 上使用 `tmux`，不想更換終端機多工器。 | macOS、Linux | [連線到 Tmux](https://docs.heelerapp.com/tmux) |
 | **[Rex](https://www.superlogical.com/rex/docs/linux/installation)** | 執行個人的 Rex 伺服器（`rex server install` / `rex server start`）。 | macOS、Linux、原生 Windows | [連線到 Rex](https://docs.heelerapp.com/rex) |

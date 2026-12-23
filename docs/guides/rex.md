@@ -1,6 +1,6 @@
 # Connect Rex
 
-[Rex](https://www.superlogical.com/rex/docs/linux/installation) is a terminal session server that keeps your shells and coding Agents running across macOS, Linux, and Windows. Connect Heeler over SSH to a Rex server already running under your account to open its terminals, start new Agents, and use native [Chat](#chat) on iPhone or iPad. A Host's Rex server is one of its Servers in Heeler, beside Herdr TUI, [Herdr Core](herdr-core.md), and [Tmux](tmux.md).
+[Rex](https://www.superlogical.com/rex/docs/linux/installation) is a terminal session server that keeps your shells and coding Agents running across macOS, Linux, and Windows. Connect Heeler over SSH to a Rex server already running under your account to open its terminals, start new Agents, and use native [Chat](#chat) on iPhone or iPad. A Host's Rex server is one of its Servers in Heeler, beside [Herdr TUI](herdr-tui.md), [Herdr Core](herdr-core.md), and [Tmux](tmux.md).
 
 ## Before you start
 
@@ -157,7 +157,7 @@ Chat keeps a draft and staged attachments with the conversation where you prepar
 | Claude Code | Binds from the running Claude Code itself, on Windows too. After `/clear` or `/resume`, Chat checks again before it sends your next message. |
 | Devin CLI | On macOS and Linux, open a [local Devin session](chat.md#devin-cli) with a foreground ACP writer. The Host needs Python 3. |
 | Droid | On macOS and Linux, [install the Droid hook](chat.md#droid) and resume Droid in this terminal. Chat checks its current session before sending. |
-| Codex | Binds once it holds its conversation file, after the first message. Start it with `--no-daemon` ([why](chat.md#set-up-the-host)); without it, Chat shows [**Codex Started Without --no-daemon**](chat-troubleshooting.md#codex-started-without---no-daemon) instead of the conversation. |
+| Codex | Binds once it holds its conversation file, after the first message. Start it with `--no-daemon` ([why](chat.md#codex)); without it, Chat shows [**Codex Started Without --no-daemon**](chat-troubleshooting.md#codex-started-without---no-daemon) instead of the conversation. |
 | Grok Build | The local registry must identify a single conversation held by this foreground and process start. If several entries still match after a desktop `/new`, use **Choose a Conversation** on macOS and Linux, or the terminal. |
 | Pi | Binds through [Heeler's extension](#pi-and-oh-my-pi), as soon as Pi starts. After `/new`, Chat checks again before it sends your next message. |
 | Oh My Pi | Binds through [Heeler's extension](#pi-and-oh-my-pi), as soon as Oh My Pi starts. Without the extension, Chat follows the conversation after its first message. After `/new`, Chat checks again before it sends your next message. |

@@ -75,7 +75,7 @@ Heeler は、iPhone と iPad で無料で使える、独立したオープンソ
 
 | バックエンド | こんな場合に | 対応環境 | ガイド (English) |
 | --- | --- | --- | --- |
-| **[Herdr TUI](https://herdr.dev/tui/)** | Heeler プラグインによる QR ペアリング、通知、Usage を標準で備えた、Agent 優先のターミナルワークスペースを使いたい場合。 | macOS、Linux、Windows（0.9.3 以降） | [スキャンでペアリング](https://docs.heelerapp.com/pairing) · [Windows のセットアップ](https://docs.heelerapp.com/windows-setup) |
+| **[Herdr TUI](https://herdr.dev/tui/)** | Heeler プラグインによる QR ペアリング、通知、Usage を標準で備えた、Agent 優先のターミナルワークスペースを使いたい場合。 | macOS、Linux、Windows（0.9.3 以降） | [Herdr TUI](https://docs.heelerapp.com/herdr-tui) · [スキャンでペアリング](https://docs.heelerapp.com/pairing) · [Windows のセットアップ](https://docs.heelerapp.com/windows-setup) |
 | **[Herdr デスクトップアプリ / Herdr Core](https://herdr.dev/download/)** | Herdr デスクトップアプリを使っている場合、または Linux で単体の静的なサーバーバイナリを使いたい場合（[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux、ネイティブの Windows | [Herdr Core に接続する](https://docs.heelerapp.com/herdr-core) |
 | **Tmux 3.3 以降** | macOS または Linux ですでに `tmux` を常用していて、マルチプレクサを乗り換えたくない場合。 | macOS、Linux | [Tmux に接続する](https://docs.heelerapp.com/tmux) |
 | **[Rex](https://www.superlogical.com/rex/docs/linux/installation)** | 個人用の Rex サーバーを動かしている場合（`rex server install` / `rex server start`）。 | macOS、Linux、ネイティブの Windows | [Rex に接続する](https://docs.heelerapp.com/rex) |

@@ -1,6 +1,6 @@
 # Connect Herdr Core
 
-Agents in the Herdr desktop app belong to Herdr Core, a server separate from [Herdr TUI](https://herdr.dev/tui/). On a machine that runs both, each is a Server of the same Host in Heeler. Most people run Herdr Core with the Herdr desktop app on a Mac, and Heeler also connects to headless Linux Herdr Core and [native Windows](#native-windows) `herdr-core.exe`. On macOS and Linux, Agent Notifications, Live Activity, and Usage need the [Host Helper](#host-helper).
+Agents in the Herdr desktop app belong to Herdr Core, a server separate from [Herdr TUI](herdr-tui.md). On a machine that runs both, each is a Server of the same Host in Heeler. Most people run Herdr Core with the Herdr desktop app on a Mac, and Heeler also connects to headless Linux Herdr Core and [native Windows](#native-windows) `herdr-core.exe`. On macOS and Linux, Agent Notifications, Live Activity, and Usage need the [Host Helper](#host-helper).
 
 ## Before you start
 
@@ -155,7 +155,7 @@ In **Chat**, you can read conversations, send messages, stop a turn, and answer 
 
 ## Host Helper
 
-The Host Helper is a small background service Heeler installs on a macOS or Linux Herdr Core Host. Herdr Core cannot run plugins, so with Heeler closed nothing on the Host tells your devices about your Agents. The Helper follows the core and sends them encrypted notifications. Herdr TUI Hosts get this from the Heeler plugin and need no Helper.
+The Host Helper is a small background service Heeler installs on a macOS or Linux Herdr Core Host. Herdr Core cannot run plugins, so with Heeler closed nothing on the Host tells your devices about your Agents. The Helper follows the core and sends them encrypted notifications. Herdr TUI Hosts get this from the [Heeler plugin](herdr-tui.md#the-heeler-plugin) and need no Helper.
 
 | | Without the Helper | With the Helper |
 | --- | --- | --- |

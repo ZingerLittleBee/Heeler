@@ -151,10 +151,12 @@ These options keep the PTY, exec, and SFTP features Heeler needs while
 disabling agent and X11 forwarding.
 
 Do not add `no-port-forwarding` here. OpenSSH applies it to stream-local
-forwarding as well as TCP, and Heeler reaches the Herdr API socket through
-`direct-streamlocal` channels (ADR 0011). With that option, preflight fails at
-the Herdr socket even though SSH authentication succeeds. It would add little
-protection anyway, because this key can already run commands on the Mac.
+forwarding as well as TCP, and Heeler reaches Herdr TUI, Herdr Core, and Rex
+through their Unix sockets over `direct-streamlocal` channels (ADR 0011). With
+that option, the Server's checks fail at its socket even though SSH
+authentication succeeds. Only Tmux works without socket forwarding. The option
+would add little protection anyway, because this key can already run commands
+on the Mac.
 
 Checkpoint:
 
@@ -560,19 +562,20 @@ Heeler presents two independent host-key confirmations, one after the other:
 Confirm each fingerprint through its trusted system. Do not assume that
 trusting the VPS also trusts the Mac.
 
-On the last step, leave **Herdr TUI** checked (the default session at
-`~/.config/herdr/herdr.sock`; a named session that runs is listed as
-**Herdr TUI · name**), name the Host if you like, and add it. Open the Host
-and tap **Herdr TUI** for its **Preflight** checks.
+On the last step, leave the Servers you want checked: **Herdr TUI**,
+**Herdr Core**, **Tmux**, or **Rex**. A named Herdr session that runs is listed
+as **Herdr TUI · name**. Name the Host if you like, and add it. Open the Host
+and tap a Server for its **Preflight** checks.
 
 Successful preflight must verify:
 
 - Jump Host authentication;
 - Mac authentication;
-- Herdr socket reachability;
-- protocol compatibility.
+- that the Server is installed and running, which for Herdr TUI, Herdr Core,
+  and Rex means its socket is reachable;
+- protocol compatibility (Tmux has no such check).
 
-Open an Agent through Attach to complete functional acceptance.
+Open an Agent's terminal to complete functional acceptance.
 
 ## Step 14: Prove Automatic Recovery
 

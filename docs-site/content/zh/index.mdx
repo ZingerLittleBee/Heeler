@@ -6,7 +6,7 @@ description: 配置 Heeler：一款免费的 iPhone 和 iPad 应用，通过 SSH
 import { Step, Steps } from '@fumadocs/base-ui/components/steps';
 import { GuideCard } from '@/components/guide-card';
 
-Heeler 是一款免费、开源（Apache-2.0）的 iPhone 和 iPad 应用，通过 SSH 连接你自己的 Mac、Linux 或 Windows 电脑上的 [Herdr TUI](https://herdr.dev/tui/)、[Herdr 桌面端（Herdr Core）](/zh/herdr-core)、[Tmux](/zh/tmux) 或 [Rex](/zh/rex)，让你查看并操控 Claude Code、Codex 和其他编程 Agent。
+Heeler 是一款免费、开源（Apache-2.0）的 iPhone 和 iPad 应用，通过 SSH 连接你自己的 Mac、Linux 或 Windows 电脑上的 [Herdr TUI](/zh/herdr-tui)、[Herdr 桌面端（Herdr Core）](/zh/herdr-core)、[Tmux](/zh/tmux) 或 [Rex](/zh/rex)，让你查看并操控 Claude Code、Codex 和其他编程 Agent。
 Agent 始终在你的 Host（运行 Herdr、Tmux 或 Rex 的电脑）上运行，而不是在手机上。
 这些指南介绍如何选择后端、连接 Host、使用 [Agents 与 Terminals 列表](/zh/agents-and-terminals)、在[原生 Chat](/zh/chat) 中发送指令，以及设置[用量小组件](/zh/usage#添加小组件)。
 
@@ -15,7 +15,7 @@ Agent 始终在你的 Host（运行 Herdr、Tmux 或 Rex 的电脑）上运行�
 ## 概览
 
 - **App Store：** 名为“Heeler: Agent Console”，支持 iOS 和 iPadOS 18 或更高版本的 iPhone 与 iPad。免费、无需注册账号，并以 Apache-2.0 许可在 [GitHub 开源](https://github.com/ZingerLittleBee/Heeler)。首次打开可轻点 **体验演示（Try Demo）**，无需配置 SSH 即可浏览 Agent、对话、终端与代码变更。
-- **后端：** macOS、Linux 与原生 Windows（0.9.3+）上的 [Herdr TUI](https://herdr.dev/tui/)；macOS、Linux 与原生 Windows 上的 [Herdr 桌面端（Herdr Core）](/zh/herdr-core)；macOS 与 Linux 上的 [Tmux 3.3+](/zh/tmux)；macOS、Linux 与原生 Windows 上的 [Rex](/zh/rex)。
+- **后端：** macOS、Linux 与原生 Windows（0.9.3+）上的 [Herdr TUI](/zh/herdr-tui)；macOS、Linux 与原生 Windows 上的 [Herdr 桌面端（Herdr Core）](/zh/herdr-core)；macOS 与 Linux 上的 [Tmux 3.3+](/zh/tmux)；macOS、Linux 与原生 Windows 上的 [Rex](/zh/rex)。
 - **连接：** Heeler 通过 SSH 直连 Host（支持设备密钥、RSA 密钥、密码，以及 **设置 > SSH Identity** 中的 SSH 证书），代码不经过 Heeler 的服务器。App 内置 Tailscale、ZeroTier、EasyTier 和 tailcat，手机无需安装 VPN 应用。
 - **Chat：** macOS 和 Linux 上支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Droid、Amp 和 Devin CLI。原生 Windows 上支持 Claude Code、Grok Build、Pi 和 Oh My Pi，Herdr TUI 上还支持 Codex、Antigravity CLI 和 Droid。
 - **[通知](/zh/notifications)与[用量](/zh/usage)：** 端到端加密的 Blocked/Done 推送、锁屏实时活动、用量额度统计，以及可选的 **GitHub** 标签页（在 **设置 > GitHub** 中开启，展示 Host 上 `gh` 读取的 PR 与 Issue）。在 macOS 和 Linux 上，通知和用量由 Herdr TUI 上的 Heeler 插件或 Herdr Core、Tmux、Rex 上可选的 Host Helper 提供。
@@ -33,7 +33,7 @@ Heeler 通过 SSH 连接到你电脑上已经运行的终端服务端。如果�
 
 | 后端 | 适合场景 | 支持平台 | 教程 |
 | --- | --- | --- | --- |
-| **Herdr TUI** | 想要专为 Agent 打造的终端工作区，并通过 Heeler 插件一站式获得扫码配对、通知与用量统计（[herdr.dev/tui](https://herdr.dev/tui/)）。 | macOS、Linux、Windows（0.9.3+） | [扫码配对](/zh/pairing) · [Windows 配置](/zh/windows-setup) |
+| **Herdr TUI** | 想要专为 Agent 打造的终端工作区，并通过 Heeler 插件一站式获得扫码配对、通知与用量统计（[herdr.dev/tui](https://herdr.dev/tui/)）。 | macOS、Linux、Windows（0.9.3+） | [Herdr TUI](/zh/herdr-tui) · [扫码配对](/zh/pairing) · [Windows 配置](/zh/windows-setup) |
 | **Herdr 桌面端（Herdr Core）** | 正在使用 Herdr 桌面端，或想在 Linux 上运行轻量独立二进制服务端（[herdr.dev/download](https://herdr.dev/download/)、[herdr.dev/core](https://herdr.dev/core/)）。 | macOS、Linux、Windows | [Herdr Core](/zh/herdr-core) |
 | **Tmux（3.3+）** | 习惯在 macOS 或 Linux 上用 `tmux`，不想更换终端复用器。 | macOS、Linux | [Tmux](/zh/tmux) |
 | **Rex** | 已经在 macOS、Linux 或 Windows 上运行个人 Rex 服务端（`rex server install` / `rex server start`）。 | macOS、Linux、Windows | [Rex](/zh/rex) |
@@ -87,6 +87,7 @@ Heeler 通过 SSH 连接到你电脑上已经运行的终端服务端。如果�
 ## 后端配置
 
 <Cards>
+  <GuideCard slug="herdr-tui" locale="zh">在 macOS、Linux 与 Windows 上安装并连接 Herdr TUI，装上 Heeler 插件，并配置 Chat。</GuideCard>
   <GuideCard slug="herdr-core" locale="zh">在 macOS、Linux 与 Windows 上安装并连接 Herdr 桌面端或无界面 Herdr Core。</GuideCard>
   <GuideCard slug="tmux" locale="zh">在 macOS 或 Linux 上安装 Tmux 3.3+ 并连接 Tmux 服务端，支持 Claude Code hooks 与 Host Helper。</GuideCard>
   <GuideCard slug="rex" locale="zh">在 macOS、Linux 或 Windows 上安装并启动个人 Rex 服务端，打开终端并使用原生 Chat。</GuideCard>

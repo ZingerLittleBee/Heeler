@@ -191,7 +191,7 @@ repository root.
 ### Published guides
 
 `pairing`, `overlay-networks`, `tailscale`, `zerotier`, `easytier`,
-`tailcat`, `cloudflare-tunnel`, `vps-jump-host-setup`, `vps-jump-host`, `herdr-core`,
+`tailcat`, `cloudflare-tunnel`, `vps-jump-host-setup`, `vps-jump-host`, `herdr-tui`, `herdr-core`,
 `tmux`, `rex`, `updates`, `host-routes`, `windows-setup`, `selinux`,
 `agents-and-terminals`, `chat`, `chat-troubleshooting`, `notifications`,
 `voice-input`, and `usage`.

@@ -48,7 +48,7 @@ The values shown are examples.
 Do these steps on the machine Heeler will connect to, signed in as the SSH account Heeler will use. (For a Windows Host, follow [Windows setup](windows-setup.md#1-enable-ssh) instead.)
 
 1. **Install and start your backend:**
-   - **Herdr TUI:** install from [herdr.dev/tui](https://herdr.dev/tui/) and start `herdr`.
+   - **Herdr TUI:** follow [Install and start Herdr TUI](herdr-tui.md#install-and-start-herdr-tui).
    - **Herdr Core / Herdr desktop:** follow [Install and start Herdr Core](herdr-core.md#install-and-start-herdr-core).
    - **Tmux (3.3+):** follow [Install or upgrade Tmux](tmux.md#install-or-upgrade-tmux) and start `tmux`.
    - **Rex:** follow [Install and start Rex](rex.md#install-and-start-rex).
