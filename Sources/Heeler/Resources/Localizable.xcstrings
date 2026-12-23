@@ -46449,28 +46449,6 @@
         }
       }
     },
-    "Letter" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文字"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字母"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字母"
-          }
-        }
-      }
-    },
     "Lets Claude work in this folder for the session." : {
       "localizations" : {
         "ja" : {
@@ -46489,6 +46467,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "讓 Claude 在這次工作階段中於此資料夾內工作。"
+          }
+        }
+      }
+    },
+    "Letter" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字母"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字母"
           }
         }
       }
