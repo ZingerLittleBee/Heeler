@@ -63,12 +63,13 @@ package struct AgySwarmEvidence: Equatable, Sendable {
     package var reading: Reading
     package var isCaughtUp: Bool
     package var clockSkew: TimeInterval
+    package var seenAt: Date?
 
     package init(
         swarmID: String, members: [Member] = [], channels: [AgySwarmSnapshot.Channel] = [], posts: [Post] = [],
         structureRevision: Int = 0, coordinator: AgySwarmCoordinatorDigest = AgySwarmCoordinatorDigest(),
         digests: [String: AgySwarmMemberDigest] = [:], reading: Reading = .waiting, isCaughtUp: Bool = false,
-        clockSkew: TimeInterval = 0
+        clockSkew: TimeInterval = 0, seenAt: Date? = nil
     ) {
         self.swarmID = swarmID
         self.members = members
@@ -80,6 +81,7 @@ package struct AgySwarmEvidence: Equatable, Sendable {
         self.reading = reading
         self.isCaughtUp = isCaughtUp
         self.clockSkew = clockSkew
+        self.seenAt = seenAt
     }
 }
 

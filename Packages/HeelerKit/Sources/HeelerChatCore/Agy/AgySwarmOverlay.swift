@@ -31,7 +31,7 @@ struct AgySwarmOverlay {
         self.kills = kills
         self.hasCaughtUp = hasCaughtUp
         clock = AgySwarmClock(skew: evidence.clockSkew)
-        hostNow = now.addingTimeInterval(evidence.clockSkew)
+        hostNow = min(now.addingTimeInterval(evidence.clockSkew), evidence.seenAt ?? .distantFuture)
     }
 
     var reading: AgySwarmEvidence.Reading {

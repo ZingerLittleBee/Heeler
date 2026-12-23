@@ -335,7 +335,19 @@ struct AgySwarmRecord: Sendable {
         return AgySwarmEvidence(
             swarmID: coordinatorID, members: members, channels: channels, posts: posts,
             structureRevision: structureRevision, coordinator: coordinator, digests: digests, reading: reading,
-            isCaughtUp: isCaughtUp, clockSkew: clockSkew)
+            isCaughtUp: isCaughtUp, clockSkew: clockSkew, seenAt: seenAt?.addingTimeInterval(clockSkew))
+    }
+
+    private var seenAt: Date? {
+        var looks: [Date] = []
+        if let own, !own.isRefused, let lastLookAt = own.lastLookAt { looks.append(lastLookAt) }
+        for followed in self.followed() {
+            guard let transcript = transcripts[followed.id], !transcript.isRefused,
+                transcript.digest.value.pausedSince == nil, let lastLookAt = transcript.lastLookAt
+            else { continue }
+            looks.append(lastLookAt)
+        }
+        return looks.min()
     }
 
     private mutating func resolveDates() {
