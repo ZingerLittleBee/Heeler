@@ -126,7 +126,11 @@ struct AgySwarmDigest: Sendable {
                     next.pausedSince = step.date
                 }
             case .message(let endedTaskID, let isRestart):
-                if let endedTaskID { opened[endedTaskID] = nil }
+                if let endedTaskID {
+                    opened[endedTaskID] = nil
+                    parked = []
+                    next.pausedSince = nil
+                }
                 if isRestart { opened = [:] }
             case .error:
                 next.hasSteps = true
