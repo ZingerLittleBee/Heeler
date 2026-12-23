@@ -512,7 +512,12 @@ package final class AgyMemberApprovalStore {
 
     private var shouldRead: Bool {
         guard io != nil, isVisible, !isSuspended, isLive, !isUnsupported else { return false }
-        return !working.isEmpty || !hintedSince.isEmpty || !items.isEmpty || !pending.isEmpty || !settling.isEmpty
+        return !working.isEmpty || !items.isEmpty || !pending.isEmpty || !settling.isEmpty
+            || hasFreshHint(at: clock.now())
+    }
+
+    private func hasFreshHint(at now: ContinuousClock.Instant) -> Bool {
+        hintedSince.values.contains { $0.duration(to: now) < timing.hintLife }
     }
 
     private func updateReading() {
@@ -567,11 +572,10 @@ package final class AgyMemberApprovalStore {
             let ready = (began[id] ?? now).advanced(by: timing.firstSight)
             due.append(ready > lastReadAt ? ready : lastReadAt.advanced(by: timing.watchInterval))
         }
-        let isHintFresh = hintedSince.values.contains { $0.duration(to: now) < timing.hintLife }
-        if !items.isEmpty || !settling.isEmpty || isHintFresh {
+        if !items.isEmpty || !settling.isEmpty || hasFreshHint(at: now) {
             due.append(lastReadAt.advanced(by: timing.watchInterval))
         }
-        if !working.isEmpty || !hintedSince.isEmpty {
+        if !working.isEmpty {
             due.append(lastReadAt.advanced(by: timing.sweepInterval))
         }
         guard let next = due.min() else { return nil }
