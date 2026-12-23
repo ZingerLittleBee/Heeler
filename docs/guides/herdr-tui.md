@@ -90,6 +90,10 @@ Or install it from Heeler: open the Host, tap **Herdr TUI**, tap **Heeler Plugin
 
 The plugin doesn't run on native Windows, where the row reads **Not supported on Windows**. Herdr Core, Tmux, and Rex Hosts use the [Host Helper](herdr-core.md#host-helper) instead.
 
+## Helper Workspaces
+
+In **Agents By Workspace**, a Workspace whose `heeler_lead` token holds the lead Workspace's id is listed after its lead Workspace, with no `└` in its name. Herdr doesn't record which Workspace started another, so whatever creates the helper sets the token, from a pane of the lead: `herdr workspace report-metadata <helper workspace id> --source <name> --token "heeler_lead=$HERDR_WORKSPACE_ID"`. The helper's id is the one `herdr workspace list` shows, and `<name>` is any name for what sets the token. Without a token, a Workspace whose name starts with `└` is still listed after the Workspace above it. A token that names a Workspace that is not on the Host leaves the helper sorted on its own.
+
 ## Chat
 
 **Run on: Mac or Linux**
