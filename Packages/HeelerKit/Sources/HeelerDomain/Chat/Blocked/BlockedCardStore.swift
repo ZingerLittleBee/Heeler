@@ -1983,6 +1983,10 @@ package final class BlockedCardStore {
         closedPromptNotice = nil
     }
 
+    package func noteClosedPrompt() {
+        closedPromptNotice = Self.closedMessage
+    }
+
     private func finish(notice: String) {
         progress = unconfirmedFingerprint == nil ? .ready : .unconfirmed
         self.notice = notice

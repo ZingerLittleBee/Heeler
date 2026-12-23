@@ -2305,6 +2305,21 @@ package final class ConsoleStore {
                 return AgyAnswer.outcome(stdout: output)
             }
         }
+        if program == .agy {
+            source.memberApprovals = .live(
+                canAnswer: hostProjection.answersAgyMembers,
+                processIDs: { [weak self] in
+                    guard let self else { throw TransportError.cancelled }
+                    if await self.hostPlatforms[hostID] == .nativeWindows {
+                        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                    }
+                    return try await self.projection(for: hostID).agyProcessIDs(paneID: paneID)
+                },
+                run: { [weak self] script, isAnswer in
+                    guard let self else { throw TransportError.cancelled }
+                    return try await self.projection(for: hostID).runAgyMemberScript(script, isAnswer: isAnswer)
+                })
+        }
         if program == .claude, hostProjection is HostConsoleProjection {
             let projection = hostProjection
             let availability = ClaudeAnswer.Availability()

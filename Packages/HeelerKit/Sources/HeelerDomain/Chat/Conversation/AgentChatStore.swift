@@ -37,6 +37,7 @@ package struct AgentChatSource: Sendable {
     package var forgetSwitch: (@MainActor @Sendable () -> Void)? = nil
     /// The Agent's pane, which a Blocked card reads and answers.
     package var screen: BlockedScreenIO = .unavailable
+    package var memberApprovals: AgyMemberApprovalIO? = nil
     /// A herdr-core Host reports no session, so Chat checks the Agent's process
     /// in place of `agentInfo`, and only when Chat opens or an event says the
     /// answer may have changed, never on a timer (ADR 0034).
@@ -449,6 +450,7 @@ package final class AgentChatStore {
     }
     /// The dialog the Agent waits on while herdr reports it Blocked.
     package let blocked: BlockedCardStore
+    package let memberApprovals: AgyMemberApprovalStore
     package let sideNote: SideNoteStore?
     /// Output read again for expanded tool rows in this conversation.
     package private(set) var outputs = ChatToolOutputs()
@@ -1123,6 +1125,7 @@ package final class AgentChatStore {
         self.resolution = resolution
         conversation = ChatConversationSnapshot()
         blocked = BlockedCardStore(program: program, io: source.screen)
+        memberApprovals = AgyMemberApprovalStore(io: source.memberApprovals)
         sideNote = SideNote.isDrawn(by: program) ? SideNoteStore(io: source.screen, program: program) : nil
         if source.requiresIndependentInputSession, !program.pinsComposerToSession {
             blocked.captureSessionCheck = { [weak self] in
@@ -1176,6 +1179,7 @@ package final class AgentChatStore {
         }
         if program == .agy {
             blocked.agyConversation = { [weak self] in self?.agyRootSessionID }
+            memberApprovals.onClosedBeforeAnswer = { [weak blocked = self.blocked] in blocked?.noteClosedPrompt() }
         }
         blocked.update(activity: ChatAgentActivity(agent.status))
         sideNote?.update(activity: ChatAgentActivity(agent.status))
@@ -1229,6 +1233,7 @@ package final class AgentChatStore {
         }
         startLoop()
         blocked.show()
+        memberApprovals.show()
         sideNote?.show()
     }
 
@@ -1244,6 +1249,7 @@ package final class AgentChatStore {
         stopLoop()
         startLoop(afterPause: true)
         blocked.hide()
+        memberApprovals.hide()
         sideNote?.hide()
     }
 
@@ -1255,6 +1261,7 @@ package final class AgentChatStore {
         isSuspended = true
         stopLoop()
         blocked.suspend()
+        memberApprovals.suspend()
         sideNote?.suspend()
     }
 
@@ -1267,6 +1274,7 @@ package final class AgentChatStore {
         refreshCodexModelCatalogIfNeeded()
         startLoop()
         blocked.resume()
+        memberApprovals.resume()
         sideNote?.resume()
     }
 
@@ -1293,6 +1301,7 @@ package final class AgentChatStore {
         timeline.reset()
         swarmBoard.reset()
         blocked.end()
+        memberApprovals.end()
         sideNote?.end()
         backgroundWork = ChatBackgroundWork()
         retiredStripWork.removeAll()
@@ -3612,6 +3621,7 @@ package final class AgentChatStore {
             && (previousFollowed == nil
                 || (sameSession && previousPhase == .unavailable(.awaitingFirstMessage(program))))
         blocked.displayedInputSessionChanged()
+        memberApprovals.reset()
         droidTaskStops.removeAll()
         agyRootSessionID = nil
         agySessionFamily = []
