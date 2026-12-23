@@ -2827,6 +2827,254 @@ struct ConsoleStoreTests {
         }
     }
 
+    @Test func toggleDeferredCloseMarkedDoneUnmarksPreviouslyDoneConversationAndUndoRestoresIt() async throws {
+        let host = Host.fixture()
+        let connection = HostMachine.Connection(host)
+        let sessionUUID = "e951205e-24af-4a5e-baa7-3ccbebd2de2c"
+        let session = AgentSessionInfo(
+            agent: "claude", kind: .id, source: "herdr:claude", value: sessionUUID)
+        let conversationID = ResumableConversation(program: .claude, sessionID: sessionUUID).id
+        let agentInfo = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "w1:t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: session, cwd: "/home/dev/proj")
+        let tabs = [
+            TabInfo(
+                agentStatus: .idle, focused: false, label: "1", number: 1,
+                paneCount: 1, tabID: "w1:t1", workspaceID: "w1"),
+            TabInfo(
+                agentStatus: .idle, focused: false, label: "2", number: 2,
+                paneCount: 1, tabID: "w1:t2", workspaceID: "w1"),
+        ]
+        let transport = ScriptedTransport(
+            snapshot: SessionSnapshot(
+                agents: [agentInfo], layouts: [], panes: [], protocolVersion: 17, tabs: tabs,
+                version: "0.7.5-fake", workspaces: [.fixture(workspaceID: "w1", label: "Proj")]))
+        let doneConversations = ResumeDoneStore(defaults: InMemoryUserDefaults())
+        doneConversations.markDone(conversationID, on: connection)
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            pins: PinnedAgentsStore(defaults: InMemoryUserDefaults()),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            },
+            chatAdapter: { _ in NumberedChatReducer.adapter() },
+            doneConversations: doneConversations,
+            deferredCloseDelay: .seconds(60))
+        defer { store.setHosts([]) }
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the connected Host lists the Agent") {
+            store.hostStatuses[host.id] == .connected && store.agents.count == 1
+        }
+        await store.resolveHostPlatform(host.id)
+        try await waitUntil("the Host platform is known") { store.hostPlatforms[host.id] == .posix }
+
+        let agent = try #require(store.agents.first { $0.agent.paneID == "w1:p1" })
+        store.scheduleDeferredClose(agent, title: "Claude")
+        #expect(store.pendingAgentClose?.isMarkedDone == true)
+        #expect(doneConversations.isDone(conversationID, on: connection))
+
+        store.toggleDeferredCloseMarkedDone()
+        #expect(store.pendingAgentClose?.isMarkedDone == false)
+        #expect(!doneConversations.isDone(conversationID, on: connection))
+
+        store.undoDeferredClose()
+        #expect(store.pendingAgentClose == nil)
+        #expect(doneConversations.isDone(conversationID, on: connection))
+
+        store.scheduleDeferredClose(agent, title: "Claude")
+        #expect(store.pendingAgentClose?.isMarkedDone == true)
+        store.toggleDeferredCloseMarkedDone()
+        #expect(store.pendingAgentClose?.isMarkedDone == false)
+        #expect(!doneConversations.isDone(conversationID, on: connection))
+
+        store.commitPendingAgentCloseNow()
+        try await waitUntil("deferred close sends closeTab") {
+            await transport.closedTabs == [TabTarget(tabID: "w1:t1")]
+        }
+        #expect(!doneConversations.isDone(conversationID, on: connection))
+    }
+
+    @Test func deferredCloseIsRefusedWhileADirectCloseOfTheSameAgentIsInFlight() async throws {
+        let rig = try await DeferredCloseRig.start(
+            agents: [Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID)],
+            tabs: [Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1)])
+        defer { rig.store.setHosts([]) }
+        let agent = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+        let gate = ScriptedTransportCallGate()
+        await rig.transport.gateNextPaneOrTabClose(using: gate)
+
+        let directClose = Task { try await rig.store.closeAgent(agent) }
+        await gate.waitForEntry()
+        rig.store.scheduleDeferredClose(agent, title: "Claude")
+        #expect(rig.store.pendingAgentClose == nil)
+        rig.store.commitPendingAgentCloseNow()
+
+        await rig.transport.setCloseFailure(.malformedResponse("refused"))
+        await gate.open()
+        await #expect(throws: TransportError.self) { try await directClose.value }
+        try await waitUntil("the Agent whose close failed stays listed") {
+            rig.store.agents.contains { $0.id == agent.id }
+        }
+    }
+
+    @Test func enrichingADeferredCloseDoesNotMarkAnUnfinishedConversationDone() async throws {
+        let host = Host.fixture()
+        let connection = HostMachine.Connection(host)
+        let reportedID = ResumableConversation(program: .claude, sessionID: Self.reportedSessionUUID).id
+        let cachedUUID = "7d0c3f6a-1b2e-4c5d-9e8f-0a1b2c3d4e5f"
+        let cachedID = ResumableConversation(program: .claude, sessionID: cachedUUID).id
+        let live = Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: nil)
+        let cache = DirectoryGateCache()
+        await cache.saveAgentDirectory(
+            [ChatCachedAgent(ConsoleAgent(
+                hostID: host.id, hostName: host.displayName,
+                agent: Agent(Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: cachedUUID)),
+                workspaceLabel: nil, repositoryCheckout: nil))],
+            for: host)
+        let doneConversations = ResumeDoneStore(defaults: InMemoryUserDefaults())
+        doneConversations.markDone(reportedID, on: connection)
+        let rig = try await DeferredCloseRig.start(
+            host: host,
+            agents: [live],
+            tabs: [Self.tabInfo("w1:t1", number: 1, paneCount: 1), Self.tabInfo("w1:t2", number: 2, paneCount: 1)],
+            doneConversations: doneConversations, chatCache: cache)
+        defer { rig.store.setHosts([]) }
+        let agent = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+        rig.store.endedResumes.seed(
+            agent.id,
+            with: AgentSessionInfo(
+                agent: "claude", kind: .id, source: "herdr:claude", value: Self.reportedSessionUUID))
+
+        rig.store.scheduleDeferredClose(agent, title: "Claude")
+        #expect(rig.store.pendingAgentClose?.conversationIDs == [reportedID])
+        #expect(rig.store.pendingAgentClose?.isMarkedDone == true)
+        await cache.release()
+        try await waitUntil("the cached conversation joins the pending close") {
+            rig.store.pendingAgentClose?.conversationIDs.contains(cachedID) == true
+        }
+
+        #expect(rig.store.pendingAgentClose?.isMarkedDone == false)
+        #expect(!doneConversations.isDone(cachedID, on: connection))
+        #expect(doneConversations.isDone(reportedID, on: connection))
+    }
+
+    @Test(arguments: [false, true])
+    func closingTheTabUnderAPendingCloseHidesItsUndoAndKeepsTheAgentHidden(closeFails: Bool) async throws {
+        let host = Host.fixture()
+        let connection = HostMachine.Connection(host)
+        let reportedID = ResumableConversation(program: .claude, sessionID: Self.reportedSessionUUID).id
+        let doneConversations = ResumeDoneStore(defaults: InMemoryUserDefaults())
+        let rig = try await DeferredCloseRig.start(
+            host: host,
+            agents: [
+                Self.claudeAgentInfo(paneID: "w1:p1", tabID: "w1:t1", session: Self.reportedSessionUUID),
+                Self.claudeAgentInfo(paneID: "w1:p2", tabID: "w1:t1", session: nil, terminalID: "term-2"),
+            ],
+            tabs: [Self.tabInfo("w1:t1", number: 1, paneCount: 2)],
+            doneConversations: doneConversations)
+        defer { rig.store.setHosts([]) }
+        let pendingAgent = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p1" })
+        let other = try #require(rig.store.agents.first { $0.agent.paneID == "w1:p2" })
+
+        rig.store.scheduleDeferredClose(pendingAgent, title: "Claude")
+        rig.store.toggleDeferredCloseMarkedDone()
+        #expect(doneConversations.isDone(reportedID, on: connection))
+
+        let gate = ScriptedTransportCallGate()
+        await rig.transport.gateNextPaneOrTabClose(using: gate)
+        if closeFails {
+            await rig.transport.setCloseFailure(.malformedResponse("refused"))
+        }
+        let tabClose = Task { try await rig.store.closeAgent(other) }
+        await gate.waitForEntry()
+
+        #expect(rig.store.pendingAgentClose == nil)
+        rig.store.undoDeferredClose()
+        #expect(doneConversations.isDone(reportedID, on: connection))
+        #expect(!rig.store.agents.contains { $0.id == pendingAgent.id })
+
+        await gate.open()
+        if closeFails {
+            await #expect(throws: TransportError.self) { try await tabClose.value }
+            #expect(rig.store.pendingAgentClose?.agent.id == pendingAgent.id)
+            #expect(!rig.store.agents.contains { $0.id == pendingAgent.id })
+        } else {
+            try await tabClose.value
+            #expect(await rig.transport.closedTabs == [TabTarget(tabID: "w1:t1")])
+            #expect(rig.store.pendingAgentClose == nil)
+            #expect(!rig.store.agents.contains { $0.id == pendingAgent.id })
+        }
+        #expect(doneConversations.isDone(reportedID, on: connection))
+    }
+
+    private static let reportedSessionUUID = "e951205e-24af-4a5e-baa7-3ccbebd2de2c"
+
+    private static func claudeAgentInfo(
+        paneID: String, tabID: String, session: String?, terminalID: String = "term-1"
+    ) -> AgentInfo {
+        AgentInfo(
+            agentStatus: .idle, focused: false, paneID: paneID, revision: 1,
+            tabID: tabID, terminalID: terminalID, workspaceID: "w1", agent: "claude",
+            agentSession: session.map {
+                AgentSessionInfo(agent: "claude", kind: .id, source: "herdr:claude", value: $0)
+            },
+            cwd: "/home/dev/proj")
+    }
+
+    private static func tabInfo(_ tabID: String, number: Int, paneCount: Int) -> TabInfo {
+        TabInfo(
+            agentStatus: .idle, focused: false, label: "\(number)", number: number,
+            paneCount: paneCount, tabID: tabID, workspaceID: "w1")
+    }
+
+    @MainActor private struct DeferredCloseRig {
+        let store: ConsoleStore
+        let transport: ScriptedTransport
+
+        static func start(
+            host: Host = .fixture(),
+            agents: [AgentInfo],
+            tabs: [TabInfo],
+            doneConversations: ResumeDoneStore = ResumeDoneStore(defaults: InMemoryUserDefaults()),
+            chatCache: any ChatTranscriptCache = VolatileChatTranscriptCache()
+        ) async throws -> DeferredCloseRig {
+            let transport = ScriptedTransport(
+                snapshot: SessionSnapshot(
+                    agents: agents, layouts: [], panes: [], protocolVersion: 17, tabs: tabs,
+                    version: "0.7.5-fake", workspaces: [.fixture(workspaceID: "w1", label: "Proj")]))
+            let store = ConsoleStore(
+                snapshotRetryDelay: .milliseconds(10),
+                pins: PinnedAgentsStore(defaults: InMemoryUserDefaults()),
+                chatCache: chatCache,
+                makeSession: { _, subscriptions in
+                    EventsSession(
+                        subscriptions: subscriptions, connect: { transport },
+                        reconnectPolicy: ConsoleStoreTests.fastPolicy, keepalive: nil)
+                },
+                chatAdapter: { _ in NumberedChatReducer.adapter() },
+                doneConversations: doneConversations,
+                deferredCloseDelay: .seconds(60))
+            store.setHosts([host])
+            await store.resume()
+            let deadline = ContinuousClock.now + .seconds(20)
+            while !(store.hostStatuses[host.id] == .connected && store.agents.count == agents.count) {
+                guard ContinuousClock.now < deadline else { throw CancellationError() }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            await store.resolveHostPlatform(host.id)
+            while store.hostPlatforms[host.id] != .posix {
+                guard ContinuousClock.now < deadline else { throw CancellationError() }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            return DeferredCloseRig(store: store, transport: transport)
+        }
+    }
+
     private func withClosingAgent(
         status: AgentStatus = .idle, hasSecondTab: Bool = false, sharesTab: Bool = false,
         resumeListsConversations: Bool = true,

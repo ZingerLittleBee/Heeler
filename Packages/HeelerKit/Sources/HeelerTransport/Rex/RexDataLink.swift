@@ -167,6 +167,7 @@ package actor RexDataLink {
         package var answerDeadline: Duration = .seconds(10)
         /// The deadline of `data.connect`.
         package var ticketDeadline: Duration = .seconds(30)
+        package var closeDeadline: Duration = .seconds(2)
         /// Client pings, so a connection that went silent is noticed. The
         /// server answers them, and pings this side every 120 seconds.
         package var keepalive: WebSocketLink.Options.Keepalive? = .init(interval: .seconds(30), pongDeadline: .seconds(30))
@@ -175,6 +176,7 @@ package actor RexDataLink {
             var options = WebSocketLink.Options()
             options.maximumMessageBytes = maximumMessageBytes
             options.readAheadBytes = readAheadBytes
+            options.closeDeadline = closeDeadline
             options.keepalive = keepalive
             return options
         }

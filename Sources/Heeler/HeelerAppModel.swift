@@ -83,6 +83,7 @@ final class HeelerAppModel {
                 defaults: .standard,
                 saveDebounce: HerdrCoreHostMemory.defaultSaveDebounce),
             harnessEdits: HarnessConfigEditStore(defaults: .standard),
+            doneConversations: ResumeDoneStore(defaults: .standard),
             pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard),
             unsentText: UnsentTextStore(file: UnsentTextStore.defaultFile)),
         overlayNetworks: OverlayNetworkStore = OverlayNetworkStore(),
@@ -457,6 +458,7 @@ final class HeelerAppModel {
         case .background:
             HostLatencySampleStore.shared.didEnterBackground()
             console.saveUnsentText()
+            console.flushPendingAgentCloseForBackground()
             console.flushCoreHostMemory()
             console.cancelForegroundActivationPreparation()
             activity.didEnterBackground()
