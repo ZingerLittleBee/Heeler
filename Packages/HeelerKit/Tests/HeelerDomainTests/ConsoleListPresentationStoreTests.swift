@@ -40,6 +40,161 @@ struct ConsoleListPresentationStoreTests {
             repositoryCheckout: checkout)
     }
 
+    @Test func workspaceScopeAndViewRestoreIndependentlyOfAgentGrouping() {
+        let defaults = InMemoryUserDefaults()
+        let presentation = ConsoleListPresentationStore(defaults: defaults)
+        #expect(presentation.scope == .agents)
+        #expect(presentation.workspaceMode == .byHost)
+        #expect(presentation.mode == .flat)
+
+        presentation.select(.byWorkspace)
+        presentation.selectScope(.workspaces)
+        presentation.selectWorkspaceMode(.allWorkspaces)
+
+        let restored = ConsoleListPresentationStore(defaults: defaults)
+        #expect(restored.scope == .workspaces)
+        #expect(restored.workspaceMode == .allWorkspaces)
+        #expect(restored.mode == .byWorkspace)
+
+        restored.selectScope(.agents)
+        restored.select(.grouped)
+        #expect(ConsoleListPresentationStore(defaults: defaults).scope == .agents)
+        #expect(ConsoleListPresentationStore(defaults: defaults).workspaceMode == .allWorkspaces)
+        #expect(ConsoleListPresentationStore(defaults: defaults).mode == .grouped)
+    }
+
+    @Test func workspaceListRanksRepositoryByItsWorktreeAndKeepsEmptyRows() {
+        let host = Host.fixture(name: "alpha", address: "alpha.example")
+        let other = Host.fixture(name: "beta", address: "beta.example")
+        let main = RepositoryCheckout(
+            repoKey: "/src/app/.git", repoName: "app", repoRoot: "/src/app",
+            checkoutPath: "/src/app", isLinkedWorktree: false)
+        let worktree = RepositoryCheckout(
+            repoKey: main.repoKey, repoName: main.repoName, repoRoot: main.repoRoot,
+            checkoutPath: "/wt/edit", isLinkedWorktree: true)
+        let projection = ConsoleWorkspaceListProjection(
+            hosts: [host, other],
+            agents: [
+                makeAgent(host: host, workspaceID: "working", paneID: "working-1", status: .working),
+                makeAgent(host: host, workspaceID: "edit", paneID: "edit-1", status: .blocked),
+                makeAgent(host: other, workspaceID: "done", paneID: "done-1", status: .done),
+            ],
+            terminals: [],
+            workspacesByHost: [
+                host.id: [
+                    .init(id: "empty", label: "Empty", order: 0),
+                    .init(id: "working", label: "Working", order: 1),
+                    .init(id: "edit", label: "Edit", order: 2, checkout: worktree),
+                    .init(id: "main", label: "Main", order: 3, checkout: main),
+                ],
+                other.id: [
+                    .init(id: "pinned", label: "Pinned", order: 0),
+                    .init(id: "done", label: "Done", order: 1),
+                ],
+            ],
+            pinnedWorkspaceRanks: [other.id: ["pinned": 0]])
+
+        let rows = projection.workspaces()
+        #expect(rows.map(\.workspaceID) == ["pinned", "main", "edit", "done", "working", "empty"])
+        #expect(rows.first?.isPinned == true)
+        let root = projection.workspace(.init(hostID: host.id, workspaceID: "main"))
+        let child = projection.workspace(.init(hostID: host.id, workspaceID: "edit"))
+        #expect(child?.parentID == root?.id)
+        #expect(root?.agents.isEmpty == true)
+        #expect(child?.agents.map(\.agent.paneID) == ["edit-1"])
+        #expect(root?.pinKeys == [PinnedWorkspacesStore.repositoryKey(main.repoKey), "main", "edit"])
+        #expect(child?.pinKeys == root?.pinKeys)
+        #expect(projection.hostGroups().map { $0.workspaces.map(\.workspaceID) }
+            == [["main", "edit", "working", "empty"], ["pinned", "done"]])
+        #expect(projection.showsHostHeaders())
+        #expect(!projection.showsHostHeaders(filteredHostIDs: [host.id]))
+    }
+
+    @Test func workspaceFiltersKeepWholeRowsAndNeverMixSameWorkspaceIDAcrossHosts() {
+        let alpha = Host.fixture(name: "alpha", address: "alpha.example")
+        let beta = Host.fixture(name: "beta", address: "beta.example")
+        let projection = ConsoleWorkspaceListProjection(
+            hosts: [alpha, beta],
+            agents: [
+                makeAgent(host: alpha, workspaceID: "shared", paneID: "needle", status: .working),
+                makeAgent(host: alpha, workspaceID: "shared", paneID: "blocked-1", status: .blocked),
+                makeAgent(host: alpha, workspaceID: "shared", paneID: "blocked-2", status: .blocked),
+                makeAgent(host: alpha, workspaceID: "shared", paneID: "error", status: .error),
+                makeAgent(host: beta, workspaceID: "shared", paneID: "needle", status: .working),
+            ],
+            terminals: [
+                workspaceTerminal(host: alpha, workspaceID: "shared", paneID: "needle", agent: true),
+                workspaceTerminal(host: alpha, workspaceID: "shared", paneID: "shell-alpha"),
+                workspaceTerminal(host: alpha, workspaceID: "shell-only", paneID: "shell-other"),
+                workspaceTerminal(host: beta, workspaceID: "shared", paneID: "shell-beta"),
+            ],
+            workspacesByHost: [
+                alpha.id: [
+                    .init(id: "shared", label: "Client Work"),
+                    .init(id: "shell-only", label: "Playground"),
+                ],
+                beta.id: [.init(id: "shared", label: "Server Work")],
+            ])
+
+        let id = ConsoleWorkspaceListItem.ID(hostID: alpha.id, workspaceID: "shared")
+        let matches = projection.workspaces(searchQuery: "  NEEDLE ", statusFilter: [.blocked])
+        #expect(matches.map(\.id) == [id])
+        #expect(matches.first?.agents.map(\.agent.paneID) == ["needle", "blocked-1", "blocked-2", "error"])
+        #expect(matches.first?.statusCounts.blocked == 2)
+        #expect(matches.first?.terminals.map(\.paneID) == ["shell-alpha"])
+        #expect(projection.workspaces(filteredHostIDs: [beta.id], statusFilter: [.blocked]).isEmpty)
+        #expect(projection.workspaces(searchQuery: "Playground").first?.terminals.map(\.paneID) == ["shell-other"])
+        #expect(projection.workspace(.init(hostID: beta.id, workspaceID: "shared"))?.terminals.map(\.paneID)
+            == ["shell-beta"])
+        #expect(projection.workspace(id) == matches.first)
+    }
+
+    @Test func workspaceIconsUseTheLeadingEmojiOrLetterAndKeepTheirColorAcrossReordering() {
+        let host = Host.fixture(name: "alpha", address: "alpha.example")
+        let first = ConsoleWorkspace(id: "one", label: "  éclair")
+        let second = ConsoleWorkspace(id: "two", label: "🧑🏽‍💻 Tools")
+        func glyphs(_ workspaces: [ConsoleWorkspace]) -> [ConsoleWorkspaceListItem] {
+            ConsoleWorkspaceListProjection(
+                hosts: [host], agents: [], terminals: [], workspacesByHost: [host.id: workspaces]
+            ).workspaces()
+        }
+        let before = glyphs([first, second])
+        let after = glyphs([second, first])
+        #expect(before.map(\.iconGlyph) == ["É", "🧑🏽‍💻"])
+        #expect(after.map(\.iconGlyph) == ["🧑🏽‍💻", "É"])
+        #expect(before.map(\.iconColor) == Array(after.map(\.iconColor).reversed()))
+        let palette: Set<UInt32> = [0x1B8A7E, 0xC8653A, 0x3F74D9, 0x7461E0, 0x2F8F55, 0xC24F84]
+        #expect(before.allSatisfy { palette.contains($0.iconColor) })
+    }
+
+    @Test func workspaceHostGroupKeepsAnUnavailableHostWithNoInventory() {
+        let host = Host.fixture(name: "alpha", address: "alpha.example")
+        let status = EventsSessionStatus.failed(.sshUnreachable(detail: "Offline"))
+        let issue = ConsoleHostStatusPresentation(host: host, status: status, syncError: nil)
+        let projection = ConsoleWorkspaceListProjection(
+            hosts: [host], agents: [], terminals: [], workspacesByHost: [:],
+            serverStates: [
+                host.id: .init(hostID: host.id, connectionStatus: status, isAwaitingSnapshot: false, issue: issue)
+            ])
+
+        #expect(projection.hostGroups().first?.host.issues.map(\.condition) == [.cannotConnect])
+        #expect(projection.hostGroups().first?.workspaces.isEmpty == true)
+        #expect(!projection.showsHostHeaders())
+        #expect(projection.hostGroups(searchQuery: "missing").isEmpty)
+    }
+
+    private func workspaceTerminal(
+        host: Host, workspaceID: String, paneID: String, agent: Bool = false
+    ) -> ConsoleTerminal {
+        ConsoleTerminal(
+            hostID: host.id, hostName: host.hostName,
+            pane: PaneInfo(
+                agentStatus: .unknown, focused: false, paneID: paneID, revision: 1,
+                tabID: "\(workspaceID):t1", terminalID: "term-\(paneID)", workspaceID: workspaceID),
+            workspaceLabel: nil, tabLabel: nil, workspaceOrder: 0, tabPosition: 0,
+            snapshotOrder: 0, snapshotAgentKind: agent ? "codex" : nil)
+    }
+
     @Test func pinnedMultiSessionWorkspaceFloatsAboveUnpinnedAndSurvivesSessionChurn() {
         let host = Host.fixture(name: "studio")
         let workspacePins = PinnedWorkspacesStore(defaults: InMemoryUserDefaults())

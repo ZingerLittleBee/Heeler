@@ -1292,6 +1292,8 @@ package final class ConsoleListPresentationStore {
     }
 
     private static let modeDefaultsKey = "console-list.presentation-mode"
+    private static let scopeDefaultsKey = "console-list.scope"
+    private static let workspaceModeDefaultsKey = "console-list.workspace-mode"
     private static let collapsedHostsDefaultsKey = "console-list.collapsed-hosts"
     private static let collapsedWorkspacesDefaultsKey = "console-list.collapsed-workspaces"
     private static let hostFilterDefaultsKey = "console-list.host-filter"
@@ -1367,6 +1369,8 @@ package final class ConsoleListPresentationStore {
     }
 
     package private(set) var mode: ConsoleListPresentationMode
+    package private(set) var scope: ConsoleListScope
+    package private(set) var workspaceMode: ConsoleWorkspaceListMode
     private var collapsedHostIDs: Set<Host.ID>
     private var collapsedWorkspaceIDs: Set<ConsoleWorkspaceSection.ID>
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
@@ -1377,6 +1381,10 @@ package final class ConsoleListPresentationStore {
         mode =
             defaults.string(forKey: Self.modeDefaultsKey)
             .flatMap(ConsoleListPresentationMode.init(rawValue:)) ?? .flat
+        scope = defaults.string(forKey: Self.scopeDefaultsKey)
+            .flatMap(ConsoleListScope.init(rawValue:)) ?? .agents
+        workspaceMode = defaults.string(forKey: Self.workspaceModeDefaultsKey)
+            .flatMap(ConsoleWorkspaceListMode.init(rawValue:)) ?? .byHost
         collapsedHostIDs = Set(
             (defaults.stringArray(forKey: Self.collapsedHostsDefaultsKey) ?? [])
                 .compactMap(UUID.init(uuidString:)))
@@ -1396,6 +1404,19 @@ package final class ConsoleListPresentationStore {
         resetScrollTracking()
         self.mode = mode
         defaults.set(mode.rawValue, forKey: Self.modeDefaultsKey)
+    }
+
+    package func selectScope(_ scope: ConsoleListScope) {
+        guard scope != self.scope else { return }
+        resetScrollTracking()
+        self.scope = scope
+        defaults.set(scope.rawValue, forKey: Self.scopeDefaultsKey)
+    }
+
+    package func selectWorkspaceMode(_ mode: ConsoleWorkspaceListMode) {
+        guard mode != workspaceMode else { return }
+        workspaceMode = mode
+        defaults.set(mode.rawValue, forKey: Self.workspaceModeDefaultsKey)
     }
 
     /// Whether the Host whose Servers have the records `hostIDs` is folded:
