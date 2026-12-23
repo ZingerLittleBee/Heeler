@@ -21,9 +21,15 @@ Each list remembers how you arrange it with the buttons at the top.
 - **+** starts a **New Agent** or **New Terminal**, or opens [**Resume**](chat.md#resume-a-conversation) for an earlier conversation.
 - Pull the list down for **Search Agents** or **Search Terminals**.
 
+| The grouping menu | By Workspace |
+| --- | --- |
+| <a href="images/agents/grouping-menu.png"><img src="images/agents/grouping-menu.png" width="260" alt="Agents list with the grouping menu open on All Agents, By Host, and By Workspace"></a> | <a href="images/agents/by-workspace.png"><img src="images/agents/by-workspace.png" width="260" alt="Agents grouped By Workspace, one card per Workspace with its Agent, Host, and changed lines"></a> |
+
 ## Overview
 
 Tap **Overview** (the four squares) in either tab for a grid of live previews: every Agent's and terminal's screen as it is now, refreshed every few seconds.
+
+<a href="images/agents/overview.png"><img src="images/agents/overview.png" width="300" alt="Overview set to Agents, a grid of live previews, each with a Chat mark and the Agent's title, status, and program"></a>
 
 - **All**, **Agents**, and **Terminals** at the top choose what the grid holds.
 - Each preview has its name under it, with an Agent's status or the command a terminal is running. A **Chat** mark means the Agent opens in Chat.
