@@ -889,6 +889,14 @@ def cut_notes(text: str, version: str) -> str:
     return text[:headings[0].start()] + f"## [Unreleased]\n\n## [{version}]\n\n{merged}\n\n" + text[stop:]
 
 
+def require_no_mentions(notes: str) -> None:
+    prose = re.sub(r"(?ms)^(`{3,}|~{3,}).*?^\1[^\n]*$|`[^`\n]*`", "", notes)
+    found = sorted(set(re.findall(r"(?<![A-Za-z0-9_/])@[A-Za-z0-9][A-Za-z0-9-]*", prose)))
+    if found:
+        raise ReleaseError(f"Release notes mention {', '.join(found)} outside backticks; GitHub would link the "
+                           "release to those users and notify them")
+
+
 def next_build(latest: str) -> tuple[str, str, int]:
     """The version a cut continues (the newest build tag's, empty before the
     first), the lowest version it may take, and the next build number. Builds
@@ -970,6 +978,7 @@ def check_changelog() -> None:
             print(f"  {entry}")
     sys.stdout.flush()
     notes = build_notes(text, version)
+    require_no_mentions(notes)
     if latest and version != current:
         require_folded(notes, latest, tags[latest], version)
     entries = changelog_entries(notes)
@@ -1052,6 +1061,7 @@ def cut(skip_ci_check: bool = False) -> None:
         raise ReleaseError(f"Local {tag} already exists; inspect the previous push before proceeding")
     plugin = run("bash", "scripts/check-plugin-published.sh")
     notes = build_notes(Path("CHANGELOG.md").read_text(), version)
+    require_no_mentions(notes)
     if latest and version != current:
         require_folded(notes, latest, tags[latest], version)
     print(f"TestFlight {version} ({build})\nTag: {tag} on {source[:12]}, main\nPlugin: {plugin}\n"
