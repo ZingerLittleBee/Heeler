@@ -1093,12 +1093,12 @@ private struct ChatToolRow: View {
     private var titleText: some View {
         let base = Text(verbatim: tool.title)
             .font(.subheadline)
-            .modifier(ChatFontDesign(isCode: titleIsCode))
+            .modifier(ChatFontDesign(isCode: tool.titleIsCode))
             .lineLimit(canExpand && isExpanded ? nil : 1)
         if needsTitleTruncationProbe {
             base.modifier(
                 ChatTextTruncationProbe(
-                    text: tool.title, font: .subheadline, isCode: titleIsCode, lineLimit: 1,
+                    text: tool.title, font: .subheadline, isCode: tool.titleIsCode, lineLimit: 1,
                     trailingAllowance: titleIsTruncated ? 16 : 0,
                     isTruncated: $titleIsTruncated))
         } else {
@@ -1122,17 +1122,6 @@ private struct ChatToolRow: View {
         case (false, false, true): String(localized: "Shows the output")
         case (true, false, false): String(localized: "Hides the details")
         case (false, false, false): String(localized: "Shows the details")
-        }
-    }
-
-    /// Commands, paths and patterns read as code. A command row with a
-    /// subtitle is titled by its description, and the command moves below,
-    /// unless the program put its description there (`subtitleIsProse`).
-    private var titleIsCode: Bool {
-        switch tool.kind {
-        case .command: tool.subtitleIsProse == true || (tool.subtitle?.isEmpty ?? true)
-        case .fileEdit, .fileWrite, .fileRead, .search, .listing: true
-        default: false
         }
     }
 
@@ -1299,7 +1288,20 @@ private struct ChatInlineRowIcon: View {
     }
 }
 
-private struct ChatToolKindIcon: View {
+extension ChatToolActivity {
+    /// Commands, paths and patterns read as code. A command row with a
+    /// subtitle is titled by its description, and the command moves below,
+    /// unless the program put its description there (`subtitleIsProse`).
+    var titleIsCode: Bool {
+        switch kind {
+        case .command: subtitleIsProse == true || (subtitle?.isEmpty ?? true)
+        case .fileEdit, .fileWrite, .fileRead, .search, .listing: true
+        default: false
+        }
+    }
+}
+
+struct ChatToolKindIcon: View {
     let kind: ChatToolActivity.Kind
 
     var body: some View {
@@ -1358,7 +1360,7 @@ private struct ChatRunningSpinner: View {
     }
 }
 
-private struct ChatToolStatusBadge: View {
+struct ChatToolStatusBadge: View {
     let status: ChatToolActivity.Status
     let exitCode: Int?
     /// Set only where the status agrees: `allowed` on a call that ran,

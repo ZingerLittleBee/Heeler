@@ -27,6 +27,9 @@ package struct ChatSwarmConversation: Equatable, Sendable {
     private static let parentMargin: TimeInterval = 8
     private static let smallestSkew: TimeInterval = 5
     private static let wakeWindow: ClosedRange<TimeInterval> = -1...3
+    private static let coordinationTools: Set<String> = [
+        "swarm", "post_message", "read_board", "swarm_wait", "update_steps",
+    ]
 
     package var entries: [ChatEntry]
     package var received: [ChatEntryID: Received]
@@ -63,13 +66,48 @@ package struct ChatSwarmConversation: Equatable, Sendable {
         posts.filter { $0.author == author }
     }
 
+    package static func recentSteps(
+        in transcript: ChatTranscript, posts: [AgySwarmPost], member: String, isFork: Bool, firstBrief: Int?,
+        since: Date?, limit: Int
+    ) async -> [ChatEntry] {
+        steps(
+            in: transcript, posts: posts, member: member, isFork: isFork, firstBrief: firstBrief, since: since,
+            limit: limit)
+    }
+
+    package static func steps(
+        in transcript: ChatTranscript, posts: [AgySwarmPost], member: String, isFork: Bool, firstBrief: Int?,
+        since: Date?, limit: Int
+    ) -> [ChatEntry] {
+        let named = posts.filter { $0.seq >= (firstBrief ?? 0) && reaches(member, $0) }
+        let skew = Self.skew(of: transcript, against: named, firstBrief: isFork ? nil : firstBrief)
+        let brief = firstBrief.flatMap { brief in named.first { $0.seq == brief }?.date }
+        let start = (since ?? brief)?.addingTimeInterval(skew)
+        var recent: [ChatEntry] = []
+        for step in Self.steps(of: transcript).reversed() {
+            if let start, let date = step.date, date < start { break }
+            guard isWork(step.entry) else { continue }
+            recent.append(step.entry)
+            if recent.count == limit { break }
+        }
+        return recent.reversed()
+    }
+
+    private static func isWork(_ entry: ChatEntry) -> Bool {
+        switch entry.content {
+        case .assistant: true
+        case .tool(let tool): !coordinationTools.contains(tool.name)
+        case .user, .reasoning, .plan, .questions, .notice, .divider: false
+        }
+    }
+
     package static func merging(
         _ transcript: ChatTranscript, posts: [AgySwarmPost], member: String, isFork: Bool, firstBrief: Int?
     ) -> ChatSwarmConversation {
         let named = posts.filter { $0.seq >= (firstBrief ?? 0) && reaches(member, $0) }
-        let skew = skew(of: transcript, against: named, firstBrief: isFork ? nil : firstBrief)
-        let arrivals = arrivals(of: named, skew: skew)
-        let steps = steps(of: transcript)
+        let skew = Self.skew(of: transcript, against: named, firstBrief: isFork ? nil : firstBrief)
+        let arrivals = Self.arrivals(of: named, skew: skew)
+        let steps = Self.steps(of: transcript)
         let ownStart = firstBrief
             .flatMap { brief in arrivals.first { $0.post.seq == brief }?.date }
             .map { $0.addingTimeInterval(-parentMargin) }

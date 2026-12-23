@@ -27,9 +27,20 @@ final class ChatConversationReader {
         outputs.marking(entries)
     }
 
+    func show(_ kept: ChatTranscript?) {
+        guard transcript == nil, let kept else { return }
+        transcript = kept
+        revision &+= 1
+    }
+
     func wake() {
         isWoken = true
         sleeper?.cancel()
+    }
+
+    func retry() {
+        failure = nil
+        wake()
     }
 
     func loadEarlier() {
@@ -59,6 +70,7 @@ final class ChatConversationReader {
         isRunning: @MainActor () -> Bool,
         load: @MainActor (_ isWorking: Bool, _ loadsEarlier: Bool) async -> Result<ChatTranscript, ChatToolOutputFailure>
     ) async {
+        isWoken = false
         await refresh(isRunning: isRunning, load: load)
         while !Task.isCancelled {
             var wokeEarly = false
