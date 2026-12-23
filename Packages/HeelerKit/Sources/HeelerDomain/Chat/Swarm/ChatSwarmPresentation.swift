@@ -359,10 +359,11 @@ private extension ChatSwarmPresentation {
                 focusTask: focus)
         }
         guard let first = approvals.waiting.first else { return nil }
+        let members = Set(approvals.waiting.map(\.member)).count
         let text =
-            approvals.waiting.count > 1
+            members > 1
             ? String(
-                localized: "\(approvals.waiting.count) members need your approval",
+                localized: "\(members) members need your approval",
                 comment: "Several Swarm members ask for approval")
             : ChatSwarmWording.joined([ChatSwarmWording.request(first.subject), first.member])
         return Alert(
