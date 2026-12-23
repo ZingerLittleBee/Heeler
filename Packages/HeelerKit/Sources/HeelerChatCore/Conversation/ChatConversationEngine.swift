@@ -711,6 +711,7 @@ package actor ChatConversationEngine {
         transcript.permissionMode = document.permissionMode
         transcript.steps = document.steps
         transcript.artifacts = document.artifacts ?? []
+        transcript.hasSwarmActivity = document.hasSwarmActivity ?? false
         return transcript
     }
 
@@ -1169,6 +1170,7 @@ package actor ChatConversationEngine {
             olderAwaitsUser: snapshot.olderAwaitsUser ? true : nil,
             artifacts: mergedArtifacts,
             artifactScanCoverageStart: savedArtifactScanCoverage,
+            hasSwarmActivity: transcript.hasSwarmActivity ? true : nil,
             localization: localization)
         await cache.save(document)
         cached = document
@@ -2922,6 +2924,7 @@ package actor ChatConversationEngine {
                 }
             }
             transcript.carryArtifacts(joined.artifacts ?? [], before: windowStart)
+            if joined.hasSwarmActivity == true { transcript.hasSwarmActivity = true }
             reachedStart = joined.reachedStart
             gaveUpSeekingPrompt =
                 joined.olderAwaitsUser == true && olderSearch == nil && source.latestPromptSearch != nil
