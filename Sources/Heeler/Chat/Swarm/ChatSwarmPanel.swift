@@ -28,6 +28,7 @@ struct ChatSwarmPanel: View {
                 ChatPanelContentLayout(fillsHeight: isFullScreen) {
                     layers(timeline.date)
                 }
+                .clipShape(ChatSwarmContentClip())
             }
         }
         .onGeometryChange(for: Bool.self) { proxy in
@@ -122,6 +123,14 @@ struct ChatSwarmPanel: View {
 
     private func goBack() {
         withAnimation(reduceMotion ? nil : ChatPanelMotion.spring) { _ = panel.stepBack() }
+    }
+}
+
+private struct ChatSwarmContentClip: Shape {
+    private static let sideReach: CGFloat = 100
+
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: -Self.sideReach, dy: 0))
     }
 }
 
